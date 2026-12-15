@@ -6,12 +6,7 @@ Theophilus is a personal AI agent for one user, and it runs on the user's own ma
 
 Theophilus currently works with Claude Code, on the user's existing Claude subscription. Support for other model providers through their APIs is planned.
 
-<p align="center"><img src="docs/screenshots/desktop-conversation.png" alt="The App on the desktop: the morning after the memory was updated, the user asks which day to visit the Uffizi, and the agent answers from what the user said the evening before" width="100%"></p>
-
-<p align="center">
-  <img src="docs/screenshots/phone-conversation.png" alt="The same conversation on a phone" width="320">
-  <img src="docs/screenshots/phone-permission.png" alt="A permission request on a phone: the agent asks to write a file, with Deny, Allow and Always allow" width="320">
-</p>
+<p align="center"><img src="docs/theophilus.png" alt="Theophilus, a self-hosted personal AI agent that never forgets: the App on the desktop and on a phone, where the agent answers a question about the Uffizi from what the user said the evening before" width="100%"></p>
 
 ## Features
 
