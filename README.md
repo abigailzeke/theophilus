@@ -121,7 +121,9 @@ It removes the program, the launch agents and `Runs`, and asks before it removes
 
 ## Documents
 
-Design documents: [docs/README.md](docs/README.md).
+- [docs/theophilus.md](docs/theophilus.md): the architecture.
+- [docs/mind-palace.md](docs/mind-palace.md): the memory.
+- [docs/evaluation.md](docs/evaluation.md): the evaluation set of the memory's prompts.
 
 ## License
 
