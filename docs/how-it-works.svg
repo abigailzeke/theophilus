@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1836" viewBox="0 0 960 1836" role="img" aria-labelledby="hiw-title hiw-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="hiw-title">How Theophilus works</title>
+<desc id="hiw-desc">Theophilus's parts, and one message's ten steps through them. 1: the App sends a message to the API server, which calls the Chat turn. 2: the Chat turn builds the session's context from Mind Palace, and 3: records the message in it. 4: it starts Claude Code, a child process, which 5: calls the model, and only if the model asks, 6: searches the memory or 7: asks permission, both through the Tool server; the Tool server passes a permission request to Guardrails, which allows it by a grant saved in settings.json or asks the user in the App. 8: the API server streams the reply to the App, and 9: the Chat turn records the reply in Mind Palace. 10: the Scheduler wraps up the session, and the Worker runs the memory's tasks through Claude Code: extract, decide and update, then the day and week summaries. Mind Palace keeps it all in palace.db, an encrypted SQLite file, with its key in a file beside it.</desc>
+<defs><marker id="hiw-step" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,6 L0,12 Z" fill="#db2777"/></marker><marker id="hiw-call" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,6 L0,12 Z" fill="#6e7781"/></marker><marker id="hiw-mp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#7c3aed"/></marker></defs>
+<rect x="16" y="16" width="928" height="104" rx="14" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="40" y="64" font-size="40" fill="#1f2328" font-weight="bold">How Theophilus works</text>
+<text x="40" y="102" font-size="28" fill="#57606a">One message, step by step, through its parts</text>
+<rect x="16" y="148" width="584" height="102" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2.5"/>
+<text x="308" y="193" font-size="30" fill="#0c4a6e" font-weight="bold" text-anchor="middle">App</text>
+<text x="308" y="231" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">web page, in a browser or on a phone</text>
+<path d="M34,384 L926,384 A18,18 0 0 1 944,402 L944,1424 A18,18 0 0 1 926,1442 L624,1442 A18,18 0 0 1 606,1424 L606,1234 A18,18 0 0 0 588,1216 L34,1216 A18,18 0 0 1 16,1198 L16,402 A18,18 0 0 1 34,384 Z" fill="none" stroke="#8c959f" stroke-width="2"/>
+<rect x="40" y="362" width="187.297" height="44" rx="22" fill="#57606a" stroke="#57606a" stroke-width="0"/>
+<text x="56" y="394" font-size="28" fill="#ffffff" font-weight="bold">Theophilus</text>
+<rect x="36" y="412" width="524" height="92" rx="12" fill="#ccfbf1" stroke="#0d9488" stroke-width="2.5"/>
+<text x="298" y="452" font-size="30" fill="#134e4a" font-weight="bold" text-anchor="middle">API server</text>
+<text x="298" y="490" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">HTTP server</text>
+<rect x="620" y="412" width="304" height="148" rx="12" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2.5"/>
+<text x="772" y="446" font-size="30" fill="#312e81" font-weight="bold" text-anchor="middle">Guardrails</text>
+<text x="772" y="484" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">class</text>
+<g fill="none" stroke="#4f46e5" stroke-width="2"><ellipse cx="687.067" cy="499" rx="9" ry="4"/><path d="M678.067,499 V513 a9,4 0 0 0 18,0 V499"/></g>
+<text x="704.067" y="518" font-size="28" fill="#312e81">grants in</text>
+<text x="704.067" y="552" font-size="28" fill="#312e81">settings.json</text>
+<rect x="36" y="620" width="214" height="210" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.5"/>
+<text x="143" y="719" font-size="30" fill="#78350f" font-weight="bold" text-anchor="middle">Chat turn</text>
+<text x="143" y="757" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">function</text>
+<rect x="620" y="624" width="276" height="546" rx="12" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.5"/>
+<text x="758" y="670" font-size="30" fill="#4c1d95" font-weight="bold" text-anchor="middle">Mind Palace</text>
+<text x="758" y="708" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">library</text>
+<text x="758" y="758" font-size="28" fill="#4c1d95" text-anchor="middle">a wrap-up:</text>
+<rect x="674" y="776" width="168" height="40" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="758" y="805" font-size="28" fill="#4c1d95" text-anchor="middle">extract</text>
+<path d="M758,817 V841" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#hiw-mp)"/>
+<rect x="674" y="842" width="168" height="40" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="758" y="871" font-size="28" fill="#4c1d95" text-anchor="middle">decide</text>
+<path d="M758,883 V907" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#hiw-mp)"/>
+<rect x="674" y="908" width="168" height="40" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="758" y="937" font-size="28" fill="#4c1d95" text-anchor="middle">update</text>
+<text x="758" y="994" font-size="28" fill="#4c1d95" text-anchor="middle">day and week</text>
+<text x="758" y="1028" font-size="28" fill="#4c1d95" text-anchor="middle">summaries</text>
+<g fill="none" stroke="#7c3aed" stroke-width="2"><ellipse cx="654.462" cy="1059" rx="9" ry="4"/><path d="M645.462,1059 V1073 a9,4 0 0 0 18,0 V1059"/></g>
+<text x="671.462" y="1078" font-size="28" fill="#4c1d95">palace.db,</text>
+<text x="671.462" y="1112" font-size="28" fill="#4c1d95">encrypted,</text>
+<text x="671.462" y="1146" font-size="28" fill="#4c1d95">its key beside it</text>
+<rect x="76" y="950" width="174" height="170" rx="12" fill="#ccfbf1" stroke="#0d9488" stroke-width="2.5"/>
+<text x="163" y="993" font-size="30" fill="#134e4a" font-weight="bold" text-anchor="middle">Scheduler</text>
+<text x="163" y="1031" font-size="30" fill="#134e4a" font-weight="bold" text-anchor="middle">Worker</text>
+<text x="163" y="1069" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">daily timer,</text>
+<text x="163" y="1103" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">task thread</text>
+<rect x="620" y="1282" width="276" height="130" rx="12" fill="#ccfbf1" stroke="#0d9488" stroke-width="2.5"/>
+<text x="758" y="1341" font-size="30" fill="#134e4a" font-weight="bold" text-anchor="middle">Tool server</text>
+<text x="758" y="1379" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">MCP server</text>
+<rect x="36" y="1252" width="214" height="240" rx="12" fill="#ecfccb" stroke="#65a30d" stroke-width="2.5"/>
+<text x="143" y="1298" font-size="30" fill="#365314" font-weight="bold" text-anchor="middle">Claude Code</text>
+<text x="143" y="1336" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">agent harness,</text>
+<text x="143" y="1370" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">child process</text>
+<g fill="none" stroke="#65a30d" stroke-width="2"><ellipse cx="61.2874" cy="1385" rx="9" ry="4"/><path d="M52.2874,1385 V1399 a9,4 0 0 0 18,0 V1385"/></g>
+<text x="78.2874" y="1404" font-size="28" fill="#365314">its sign-in to</text>
+<text x="78.2874" y="1438" font-size="28" fill="#365314">the user's</text>
+<text x="78.2874" y="1472" font-size="28" fill="#365314">Claude plan</text>
+<rect x="620" y="1482" width="276" height="124" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="2.5"/>
+<text x="758" y="1521" font-size="30" fill="#7c2d12" font-weight="bold" text-anchor="middle">Model</text>
+<text x="758" y="1559" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">remote API,</text>
+<text x="758" y="1593" font-size="28" fill="#334155" font-style="italic" text-anchor="middle">Anthropic's</text>
+<polyline points="300,250 300,412" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<polyline points="520,412 520,250" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="153.88" y="260" width="292.239" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="177.88" cy="282" r="20" fill="#db2777"/>
+<text x="177.88" y="292" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">1</text>
+<text x="205.88" y="292" font-size="28" fill="#1f2328">sends a message</text>
+<rect x="376.333" y="312" width="287.334" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="400.333" cy="334" r="20" fill="#db2777"/>
+<text x="400.333" y="344" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">8</text>
+<text x="428.333" y="344" font-size="28" fill="#1f2328">streams the reply</text>
+<polyline points="772,412 772,199 600,199" fill="none" stroke="#6e7781" stroke-width="2" stroke-linejoin="round" marker-end="url(#hiw-call)"/>
+<rect x="669.408" y="286" width="205.184" height="44" rx="22" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="685.408" y="318" font-size="28" fill="#57606a">asks the user</text>
+<polyline points="143,504 143,620" fill="none" stroke="#6e7781" stroke-width="2" stroke-linejoin="round" marker-end="url(#hiw-call)"/>
+<rect x="97.8729" y="540" width="90.2542" height="44" rx="22" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="113.873" y="572" font-size="28" fill="#57606a">calls</text>
+<polyline points="250,662 620,662" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="289.684" y="640" width="290.633" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="313.684" cy="662" r="20" fill="#db2777"/>
+<text x="313.684" y="672" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">2</text>
+<text x="341.684" y="672" font-size="28" fill="#1f2328">builds the context</text>
+<polyline points="250,726 620,726" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="267.04" y="704" width="335.919" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="291.04" cy="726" r="20" fill="#db2777"/>
+<text x="291.04" y="736" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">3</text>
+<text x="319.04" y="736" font-size="28" fill="#1f2328">records the message</text>
+<polyline points="250,790 620,790" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="294.561" y="768" width="280.879" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="318.561" cy="790" r="20" fill="#db2777"/>
+<text x="318.561" y="800" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">9</text>
+<text x="346.561" y="800" font-size="28" fill="#1f2328">records the reply</text>
+<polyline points="54,830 54,1252" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="31" y="868" width="313.269" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="55" cy="890" r="20" fill="#db2777"/>
+<text x="55" y="900" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">4</text>
+<text x="83" y="900" font-size="28" fill="#1f2328">starts Claude Code</text>
+<polyline points="250,1010 620,1010" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="266.223" y="988" width="337.555" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="290.223" cy="1010" r="20" fill="#db2777"/>
+<text x="290.223" y="1020" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">10</text>
+<text x="318.223" y="1020" font-size="28" fill="#1f2328">wraps up the session</text>
+<polyline points="200,1120 200,1252" fill="none" stroke="#6e7781" stroke-width="2" stroke-linejoin="round" marker-end="url(#hiw-call)"/>
+<rect x="75.022" y="1138" width="277.956" height="44" rx="22" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="91.022" y="1170" font-size="28" fill="#57606a">runs memory tasks</text>
+<polyline points="790,1282 790,1170" fill="none" stroke="#6e7781" stroke-width="2" stroke-linejoin="round" marker-end="url(#hiw-call)"/>
+<rect x="692.278" y="1204" width="195.445" height="44" rx="22" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="708.278" y="1236" font-size="28" fill="#57606a">calls retrieve</text>
+<polyline points="896,1378 914,1378 914,560" fill="none" stroke="#6e7781" stroke-width="2" stroke-linejoin="round" marker-end="url(#hiw-call)"/>
+<rect x="625.945" y="570" width="278.055" height="44" rx="22" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="641.945" y="602" font-size="28" fill="#57606a">passes the request</text>
+<polyline points="250,1316 620,1316" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 6" marker-end="url(#hiw-step)"/>
+<rect x="256.009" y="1294" width="343.981" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2" stroke-dasharray="7 5"/>
+<circle cx="280.009" cy="1316" r="20" fill="#db2777"/>
+<text x="280.009" y="1326" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">6</text>
+<text x="308.009" y="1326" font-size="28" fill="#1f2328">searches the memory</text>
+<polyline points="250,1378 620,1378" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" stroke-dasharray="9 6" marker-end="url(#hiw-step)"/>
+<rect x="291.62" y="1356" width="272.76" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2" stroke-dasharray="7 5"/>
+<circle cx="315.62" cy="1378" r="20" fill="#db2777"/>
+<text x="315.62" y="1388" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">7</text>
+<text x="343.62" y="1388" font-size="28" fill="#1f2328">asks permission</text>
+<polyline points="143,1492 143,1544 620,1544" fill="none" stroke="#db2777" stroke-width="3" stroke-linejoin="round" marker-end="url(#hiw-step)"/>
+<rect x="305.886" y="1522" width="258.228" height="44" rx="22" fill="#ffffff" stroke="#db2777" stroke-width="2"/>
+<circle cx="329.886" cy="1544" r="20" fill="#db2777"/>
+<text x="329.886" y="1554" font-size="28" fill="#ffffff" font-weight="bold" text-anchor="middle">5</text>
+<text x="357.886" y="1554" font-size="28" fill="#1f2328">calls the model</text>
+<rect x="16" y="1642" width="928" height="178" rx="14" fill="#ffffff" stroke="#d0d7de" stroke-width="1.5"/>
+<line x1="40" y1="1685" x2="106" y2="1685" stroke="#db2777" stroke-width="3" marker-end="url(#hiw-step)"/>
+<text x="122" y="1694" font-size="28" fill="#1f2328">one message's steps</text>
+<line x1="486.0" y1="1685" x2="552.0" y2="1685" stroke="#db2777" stroke-width="3" stroke-dasharray="9 6" marker-end="url(#hiw-step)"/>
+<text x="568" y="1694" font-size="28" fill="#1f2328">only if the model asks</text>
+<line x1="40" y1="1731" x2="106" y2="1731" stroke="#6e7781" stroke-width="2" marker-end="url(#hiw-call)"/>
+<text x="122" y="1740" font-size="28" fill="#1f2328">a call between parts</text>
+<rect x="486.0" y="1713" width="66" height="28" rx="8" fill="none" stroke="#8c959f" stroke-width="2"/>
+<text x="568" y="1740" font-size="28" fill="#1f2328">a process</text>
+<g fill="none" stroke="#57606a" stroke-width="2"><ellipse cx="73" cy="1768" rx="9" ry="4"/><path d="M64,1768 V1782 a9,4 0 0 0 18,0 V1768"/></g>
+<text x="122" y="1786" font-size="28" fill="#1f2328">where its state is kept</text>
+<rect x="486" y="1762" width="8" height="26" rx="2" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.5"/>
+<rect x="496" y="1762" width="8" height="26" rx="2" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
+<rect x="506" y="1762" width="8" height="26" rx="2" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+<rect x="516" y="1762" width="8" height="26" rx="2" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.5"/>
+<rect x="526" y="1762" width="8" height="26" rx="2" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+<rect x="536" y="1762" width="8" height="26" rx="2" fill="#ecfccb" stroke="#65a30d" stroke-width="1.5"/>
+<rect x="546" y="1762" width="8" height="26" rx="2" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+<text x="568" y="1786" font-size="28" fill="#1f2328">colour: the kind of part</text>
+</svg>
