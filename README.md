@@ -1,14 +1,18 @@
 # Theophilus
 
-Theophilus is a self-hosted personal AI agent for a single user, with a long-term memory of its own. It runs on the user's own machine, either in Docker or installed from source on macOS, and uses Claude Code with the user's Claude subscription as its model provider.
+**A self-hosted personal AI agent that remembers.**
+
+Theophilus is a personal AI agent for one user, and it runs on the user's own machine. It keeps a long-term memory of every conversation, so each session begins with what the agent already knows about the user, their work and the people in their life. It uses Claude Code with the user's existing Claude subscription, and runs either in Docker or from source on macOS.
 
 ## Features
 
-- **Long-term memory.** Mind Palace, the memory component, records every conversation, consolidates it into events and profiles, and summarises days and weeks. Each new session starts with what the agent already knows.
-- **Permission control.** Each action the agent requests is allowed by a grant the user has saved, or presented to the user for approval in the App.
-- **Web App.** A browser App for desktop and phone, with the conversation, permission requests, settings and an activity log.
-- **Tools.** The agent uses Claude Code's built-in tools, the user's MCP servers and the connectors of the user's Claude account.
-- **Self-hosted.** Settings, memory and files are kept on the user's machine. The memory is stored in an encrypted SQLite database.
+- **It remembers, so the user never explains twice.** Mind Palace, the memory component, records every conversation. Each day it consolidates what was said into events, profiles of the people and things discussed, and summaries of days and weeks. The agent starts every session with that context and can search the rest on demand.
+- **The memory belongs to the user.** It is stored on the user's machine in an encrypted SQLite database. When the user corrects the agent, the memory replaces the earlier record with the correction.
+- **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time.
+- **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account.
+- **It runs on an existing Claude subscription.** Theophilus uses Claude Code as its provider, so no API key is required.
+- **It is available on desktop and phone.** The App runs in a browser, and can be opened from a phone over a private network.
+- **Its activity is visible.** A log in the App shows what the agent did, in plain sentences, and stores no message content.
 
 ## How it works
 
