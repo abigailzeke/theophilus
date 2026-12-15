@@ -117,7 +117,7 @@ Data is kept in three named volumes:
 | Volume | Contents |
 |---|---|
 | `theophilus-data` | Settings, grants, the agent's photo, the memory, its key and the log. |
-| `theophilus-sign-in` | The Claude Code sign-in and the records of its runs. |
+| `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. |
 
 A memory deleted together with its key cannot be recovered.
@@ -168,7 +168,7 @@ The agent runs as the user's own account and has that account's access to the Ma
 
 ### Data
 
-- `~/Library/Application Support/Theophilus`: `Settings`, `Memory`, `Key`, `Log`, `Provider` (the Claude Code sign-in), `Program` and `Runs`.
+- `~/Library/Application Support/Theophilus`: `Settings`, `Memory`, `Key`, `Log`, `Provider` (Claude Code's own files, including its sign-in), `Program` and `Runs`.
 - `~/Library/Logs/Theophilus/theophilus.log`: the server's output.
 - `~/Library/LaunchAgents`: `local.theophilus.plist` and `local.theophilus.awake.plist`.
 - `~/Theophilus`, or the folder chosen at install: the Workspace.
