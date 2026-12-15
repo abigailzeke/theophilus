@@ -37,7 +37,30 @@ docker compose -f deploy/docker/compose.yaml logs theophilus
 
 The port is 8642 unless `THEOPHILUS_PORT` names another, and the memory's days follow `TZ`, UTC unless it names a zone such as `Europe/London`. Either is set in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8650` in `deploy/docker/.env`, which git ignores. The App is then at that port.
 
-To open the App from another device, such as a phone, publish the port through a private tunnel that ends on this computer, such as Tailscale's `serve`, and set `THEOPHILUS_HOSTS` to the address the tunnel gives, as a host or a host:port, the same way. The server refuses a request that names any other address.
+If another program holds the port, the start fails with `address already in use`: set `THEOPHILUS_PORT` and run the command of step 1 again.
+
+## From a phone
+
+The App opens from another device over a private network that ends on this computer. With Tailscale, installed and signed in on both devices:
+
+1. On this computer, serve the port inside the tailnet over HTTPS, at the port Theophilus is on. Tailscale asks to turn HTTPS on for the tailnet if it is off.
+
+   ```sh
+   tailscale serve --bg --https=8642 http://127.0.0.1:8642
+   ```
+
+   `tailscale serve status` shows the address, such as `https://computer.example.ts.net:8642`.
+
+2. Give Theophilus that address, without `https://`, in `deploy/docker/.env`, and start the container again. The server refuses a request that names an address it was not given.
+
+   ```sh
+   echo 'THEOPHILUS_HOSTS=computer.example.ts.net:8642' >> deploy/docker/.env
+   docker compose -f deploy/docker/compose.yaml up -d
+   ```
+
+3. On the phone, with Tailscale on, open the address.
+
+`tailscale serve --https=8642 off` stops serving it.
 
 ## Stop and update
 
