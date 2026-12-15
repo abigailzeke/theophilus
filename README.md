@@ -31,7 +31,11 @@ Theophilus is a self-hosted personal AI agent for one user. It serves a web App,
 
 4. Open http://127.0.0.1:8642 and give the two names the App asks for, the user's and the agent's. Neither can be changed later.
 
-`docker compose -f deploy/docker/compose.yaml logs theophilus` shows what Theophilus prints. The port, the time zone and opening the App from a phone are in [deploy/docker/README.md](deploy/docker/README.md).
+`docker compose -f deploy/docker/compose.yaml logs theophilus` shows what Theophilus prints. The port and the time zone are set as [Settings](deploy/docker/README.md#settings) describes.
+
+### From a phone
+
+The App opens from a phone over Tailscale, in three steps: [From a phone](deploy/docker/README.md#from-a-phone).
 
 ## Install on a Mac
 
