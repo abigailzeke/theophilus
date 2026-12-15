@@ -99,7 +99,7 @@ def test_the_build_lets_in_what_the_image_is_built_from(path):
 
 @pytest.mark.parametrize("path", [
     ".git/HEAD", ".gitignore", ".dockerignore", ".env", ".venv/bin/python",
-    ".dev-home/settings.json", "docs/theophilus.md", "evals/cases.py",
+    ".dev-home/settings.json", "ARCHITECTURE.md", "evals/cases.py",
     "deploy/mac/install.py", "spike/notes.md", "secret.txt"])
 def test_the_build_keeps_out_what_the_image_is_not_built_from(path):
     assert kept_out(path)
