@@ -1,6 +1,6 @@
 """The cases of the evaluation set: each is well formed, and each passes
 with the hand-written outputs recorded for it, so that a case asks only
-what an output that follows the design can give, and its recording stays
+what an output that follows the prompts can give, and its recording stays
 in step with the code that queues the tasks. A recording altered as a
 model might go wrong is caught by the check written for it."""
 

@@ -1,5 +1,5 @@
-"""Nothing stray: the package holds what its design asks for and nothing
-more, and its tests and its evaluation set reach it as they should.
+"""Nothing stray: the package holds what is listed here and nothing more,
+and its tests and its evaluation set reach it as they should.
 
   files    every module and template
            on the list is in the
@@ -46,8 +46,8 @@ TESTS = ROOT / "tests" / "mindpalace"
 EVAL_TESTS = ROOT / "tests" / "evals"
 EVALS = ROOT / "evals"
 
-# The package's modules, as its design lists them, with the leaf module of
-# what shows nothing at its root.
+# The package's modules, with the leaf module of what shows nothing at its
+# root.
 MODULES = {
     "__init__.py", "palace.py", "interface.py", "errors.py", "keys.py",
     "ignorable.py",
