@@ -1,0 +1,5 @@
+# The patterns of the week
+
+<patterns>
+{{patterns}}
+</patterns>

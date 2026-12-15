@@ -1,0 +1,43 @@
+# Theophilus in one container. THEOPHILUS_PORT, THEOPHILUS_HOSTS and TZ are
+# read from the shell or from deploy/docker/.env. The port is published on
+# the machine's loopback address alone, at the number the server listens on
+# inside, so that the Host a browser on the machine sends is one the server
+# accepts.
+name: theophilus
+
+services:
+  theophilus:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      THEOPHILUS_PORT: "${THEOPHILUS_PORT:-8642}"
+      # The addresses a request may name besides the loopback names, for a
+      # private tunnel that ends on this machine. None by default.
+      THEOPHILUS_HOSTS: "${THEOPHILUS_HOSTS:-}"
+      TZ: "${TZ:-Etc/UTC}"
+    ports:
+      - "127.0.0.1:${THEOPHILUS_PORT:-8642}:${THEOPHILUS_PORT:-8642}"
+    volumes:
+      - theophilus-data:/var/lib/theophilus
+      - theophilus-sign-in:/home/theo/.claude
+      - theophilus-workspace:/workspace
+    # Longer than Theophilus's own orderly stop.
+    stop_grace_period: 130s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: 1m
+        max-file: "3"
+
+volumes:
+  theophilus-data:
+  theophilus-sign-in:
+  theophilus-workspace:

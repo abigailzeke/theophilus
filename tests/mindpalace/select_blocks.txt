@@ -1,0 +1,117 @@
+Carried, as data alone. What the prompt of a selection gives the model,
+for the correction of the invented session S5 of
+correction_session_fixtures.py: Jonah Price says that Marta Kovač lives
+at number 14, not at number 12. The three sessions of
+session_fixtures.py were consolidated before it, S3 with its
+correction resolved. The candidates are the earlier live episodes, ranked
+as logic/corrections.py ranks them. test_correction_runs.py makes them
+again and compares. The blocks follow the line of equals signs as the
+prompt gives them, the correction, the page of candidates and the page's
+line, without the template's own words, and then the JSON Schema of the
+answer.
+
+========================================
+
+<correction>
+<episode id="15" time="Tuesday 8 December 2026" concerns="Jonah Price [2], Marta Kovač [4]">
+Jonah Price met his neighbour Marta Kovač, who lives at number 14, not at number 12.
+</episode>
+</correction>
+
+<candidates>
+<episode id="7" time="Tuesday 8 December 2026">
+Jonah Price met his neighbour Marta Kovač, who lives at number 12.
+</episode>
+
+<episode id="8" time="Tuesday 8 December 2026, 19:45">
+Marta Kovač runs the bakery on Mill Lane.
+</episode>
+
+<episode id="9" time="Tuesday 8 December 2026">
+Marta Kovač brought a loaf round to Jonah Price.
+</episode>
+
+<episode id="6" time="Tuesday 8 December 2026, 19:40">
+Jonah Price has had a stomach ache since the afternoon.
+</episode>
+
+<episode id="11" time="February 2026">
+Jonah Price moved to Fenwick in February 2026, not in March 2026.
+</episode>
+
+<episode id="1" time="Monday 7 December 2026">
+Jonah Price ate an apple at lunch, sitting on the loading bay wall at the depot.
+</episode>
+
+<episode id="5" time="Monday 7 December 2026, 18:15">
+Jonah Price means to try the Saturday market on Mill Lane on 12 December 2026.
+</episode>
+
+<episode id="14" time="Thursday 10 December 2026, 20:40">
+Marta Kovač goes to the pottery course too.
+</episode>
+
+<episode id="13" time="Thursday 10 December 2026, 20:40">
+Marta Kovač talked Jonah Price into the pottery course.
+</episode>
+
+<episode id="12" time="Thursday 10 December 2026, 20:40">
+Jonah Price starts a pottery course at the community hall on 9 January 2027.
+</episode>
+
+<episode id="10" time="Thursday 10 December 2026, 20:30">
+Jonah Price's stomach ache has gone.
+</episode>
+
+<episode id="2" time="Monday 7 December 2026, 18:05">
+Jonah Price's depot is short-staffed until the new year.
+</episode>
+
+<episode id="4" time="Monday 7 December 2026, 18:11">
+Quill made Jonah Price a list of cheap things to do in Fenwick on a Saturday.
+</episode>
+</candidates>
+
+<page>
+Page 1 of at most 3. This is the last page: the memory holds no further episode to show.
+</page>
+
+========================================
+
+{
+  "type": "object",
+  "properties": {
+    "answer": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "enum": [
+            7,
+            8,
+            9,
+            6,
+            11,
+            1,
+            5,
+            14,
+            13,
+            12,
+            10,
+            2,
+            4
+          ]
+        },
+        {
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        }
+      ]
+    }
+  },
+  "required": [
+    "answer"
+  ],
+  "additionalProperties": false
+}

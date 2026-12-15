@@ -1,0 +1,18 @@
+{
+  "case": "agents-guess",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Bram Oduya's basil keeps dying, the third pot since Christmas 2026.", "kind": "happening", "entities": [{"$entity": "Bram Oduya"}], "message": {"$message": "basil keeps dying"}, "when": null},
+        {"sentence": "Bram Oduya agreed with Wren that the kitchen windowsill is too cold for his basil at night.", "kind": "happening", "entities": [{"$entity": "Bram Oduya"}, {"$entity": "Wren"}], "message": {"$message": "exactly it"}, "when": null},
+        {"sentence": "Bram Oduya will put the next pot of basil on the shelf instead of the kitchen windowsill.", "kind": "happening", "entities": [{"$entity": "Bram Oduya"}], "message": {"$message": "exactly it"}, "when": null},
+        {"sentence": "Bram Oduya's bike chain snapped on his way home.", "kind": "happening", "entities": [{"$entity": "Bram Oduya"}], "message": {"$message": "chain snapped"}, "when": "2027-01-19"},
+        {"sentence": "Bram Oduya will take his bike to the shop on 23 January 2027.", "kind": "happening", "entities": [{"$entity": "Bram Oduya"}], "message": {"$message": "to the shop"}, "when": null},
+        {"sentence": "Wren told Bram Oduya that Cranks, the bike shop on Mill Road, shuts at one on Saturdays.", "kind": "happening", "entities": [{"$entity": "Wren"}, {"$entity": "Bram Oduya"}], "message": {"$message": "shuts at one"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": []}}]
+  }
+}

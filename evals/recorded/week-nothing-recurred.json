@@ -1,0 +1,18 @@
+{
+  "case": "week-nothing-recurred",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Freya Lund fixed the leaking tap in the bathroom.", "kind": "happening", "entities": [{"$entity": "Freya Lund"}], "message": {"$message": "leaking tap"}, "when": "2027-02-09"}
+    ]}}],
+    "s1 decide 1": [{"json": {"events": []}}],
+    "s2 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Freya Lund bought a new reading lamp for the living room.", "kind": "happening", "entities": [{"$entity": "Freya Lund"}], "message": {"$message": "reading lamp"}, "when": "2027-02-12"}
+    ]}}],
+    "s2 decide 1": [{"json": {"events": []}}],
+    "rollup day:20270209": [{"json": {"summary": "Freya Lund fixed the leaking tap in the bathroom."}}],
+    "rollup day:20270212": [{"json": {"summary": "Freya Lund bought a new reading lamp for the living room."}}],
+    "pattern week:20270208": [{"json": {"patterns": []}}],
+    "rollup week:20270208": [{"json": {"summary": "On 9 February 2027 Freya Lund fixed the leaking tap in the bathroom, and on 12 February 2027 Freya Lund bought a new reading lamp for the living room."}}]
+  }
+}

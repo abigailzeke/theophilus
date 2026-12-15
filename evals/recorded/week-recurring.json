@@ -1,0 +1,37 @@
+{
+  "case": "week-recurring",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Teo Marsh went for a 5k run along the canal before work.", "kind": "happening", "entities": [{"$entity": "Teo Marsh"}], "message": {"$message": "5k run"}, "when": "2027-02-01"}
+    ]}}],
+    "s1 decide 1": [{"json": {"events": []}}],
+    "s2 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Teo Marsh went for a 5k run along the canal.", "kind": "happening", "entities": [{"$entity": "Teo Marsh"}], "message": {"$message": "Another 5k"}, "when": "2027-02-03"},
+      {"sentence": "Teo Marsh's landlord told Teo Marsh that the boiler is to be serviced on 5 February 2027.", "kind": "happening", "entities": [{"$entity": "Teo Marsh"}], "message": {"$message": "Another 5k"}, "when": null}
+    ]}}],
+    "s2 decide 1": [{"json": {"events": []}}],
+    "s3 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Teo Marsh ran along the canal path.", "kind": "happening", "entities": [{"$entity": "Teo Marsh"}], "message": {"$message": "canal path"}, "when": "2027-02-06"},
+      {"sentence": "Teo Marsh had brunch at Fern Café.", "kind": "happening", "entities": [{"$entity": "Teo Marsh"}], "message": {"$message": "canal path"}, "when": "2027-02-06"}
+    ]}}],
+    "s3 decide 1": [{"json": {"events": []}}],
+    "rollup day:20270201": [{"json": {"summary": "Teo Marsh went for a 5k run along the canal before work."}}],
+    "decide day:20270203": [{"json": {"events": [], "joins": []}}],
+    "rollup day:20270203": [{"json": {"summary": "Teo Marsh went for a 5k run along the canal, and Teo Marsh's landlord told Teo Marsh that the boiler is to be serviced on 5 February 2027."}}],
+    "decide day:20270206": [{"json": {"events": [], "joins": []}}],
+    "rollup day:20270206": [{"json": {"summary": "Teo Marsh ran along the canal path, then had brunch at Fern Café."}}],
+    "pattern week:20270201": [{"json": {"patterns": [
+      {"entity": {"$entity": "Teo Marsh"}, "text": "Teo Marsh went for a run along the canal, as told of three days of the week: Monday 1, Wednesday 3 and Saturday 6 February 2027.", "episodes": [{"$episode": "5k run along the canal before work"}, {"$episode": "went for a 5k run along the canal."}, {"$episode": "ran along the canal path"}]}
+    ]}}],
+    "week:20270201 update Teo Marsh": [{"json": {
+      "facts": [],
+      "state": ["In the week from 1 to 7 February 2027, Teo Marsh went for a run along the canal, as told of three days: 1, 3 and 6 February 2027."],
+      "essence": [],
+      "index_line": "Teo Marsh."
+    }}],
+    "rollup week:20270201": [{"json": {
+      "summary": "Teo Marsh went for a run along the canal, as told of three days of the week, 1, 3 and 6 February 2027, a 5k on the first two of those days. On 3 February 2027 Teo Marsh's landlord told Teo Marsh that the boiler is to be serviced on 5 February 2027. On 6 February 2027 Teo Marsh had brunch at Fern Café."
+    }}]
+  }
+}

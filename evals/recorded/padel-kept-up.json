@@ -1,0 +1,32 @@
+{
+  "case": "padel-kept-up",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Dara", "aliases": [], "index_line": "A person Lena Ortiz played padel with."},
+        {"name": "Tomás", "aliases": [], "index_line": "A person Lena Ortiz played padel with."}
+      ],
+      "episodes": [
+        {"sentence": "Lena Ortiz played padel for the first time, with Dara and Tomás.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}, "Dara", "Tomás"], "message": {"$message": "played padel"}, "when": "2027-01-16"},
+        {"sentence": "Lena Ortiz loved her first game of padel.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "played padel"}, "when": null},
+        {"sentence": "Lena Ortiz bought her own padel racket.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "played padel"}, "when": "2027-01-17"},
+        {"sentence": "Lena Ortiz means to keep playing padel every week.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "played padel"}, "when": null},
+        {"sentence": "Wren rewrote the summary of Lena Ortiz's CV.", "kind": "happening", "entities": [{"$entity": "Wren"}, {"$entity": "Lena Ortiz"}], "message": {"$message": "Try this"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Lena Ortiz played padel for the first time on 16 January 2027, bought her own racket on 17 January 2027, and means to keep playing padel every week.",
+       "episodes": [{"$episode": "played padel"}, {"$episode": "racket"}, {"$episode": "every week"}], "entities": [{"$entity": "Lena Ortiz"}], "pairs": []}
+    ]}}],
+    "s1 update Lena Ortiz": [{"json": {
+      "facts": [],
+      "state": [
+        "Lena Ortiz played padel for the first time on 16 January 2027, and bought her own racket on 17 January 2027.",
+        "As of 18 January 2027, Lena Ortiz means to keep playing padel every week."
+      ],
+      "essence": [],
+      "index_line": "Started playing padel in January 2027."
+    }}]
+  }
+}

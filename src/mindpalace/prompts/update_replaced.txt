@@ -1,0 +1,57 @@
+# Events replaced since
+
+Some events that this profile took in before have since been superseded, because a correction showed that what they stated was wrong. At the end of this prompt, after <events>, <replacements> gives each of them as an <old_event>, followed by the <new_event> that supersedes it now, each with its range. The old event stays in the record as it was written, and the memory no longer reads it: its wording is what the profile may still state, and it is wrong. The new event states the same event as it now stands; it may still concern this profile, or no longer concern it at all.
+
+Bring the profile into line with each superseded event:
+
+- A statement that rests on an old event is changed to what its new event states, or taken out when the new event says that the thing did not happen, or does not concern this profile.
+- A new event that also appears in <events> is taken in once, as a correction of the old one.
+- Nothing else changes. A statement that no old event, new event or event in <events> touches stays exactly as it was, and nothing is taken out because it is merely related to a superseded event.
+- When nothing in the profile is left standing, every part is returned empty, and the profile is stored empty. This is the one case, with a correction that leaves nothing standing, in which the profile is returned with no statement; the index line is still returned.
+
+<example>
+<subject>
+An entity: Alex Moreau [2], the user
+Index line: A librarian at Westbury Library, who has a cat called Biscuit.
+</subject>
+
+<profile>
+## Facts
+
+- Alex Moreau is a librarian at Westbury Library.
+- Alex Moreau has a cat called Biscuit.
+
+## State
+
+- As of 1 December 2026, Alex Moreau is training for a 10k run in March 2027.
+
+## Essence
+
+Nothing recorded.
+</profile>
+
+<events>
+(None.)
+</events>
+
+<replacements>
+<old_event id="205" time="Tuesday 1 December 2026, 18:40" replaced_by="251">
+Alex Moreau has a cat called Biscuit.
+</old_event>
+
+<new_event id="251" time="Tuesday 1 December 2026, 18:40" replaces="205">
+Alex Moreau never had a cat called Biscuit, though it was recorded that he had one: Biscuit is his sister Nina Moreau's cat.
+</new_event>
+</replacements>
+
+<output>
+{
+  "facts": ["Alex Moreau is a librarian at Westbury Library."],
+  "state": ["As of 1 December 2026, Alex Moreau is training for a 10k run in March 2027."],
+  "essence": [],
+  "index_line": "A librarian at Westbury Library."
+}
+</output>
+
+Why: the statement about Biscuit rested on event 205, which has been superseded, and the new event states that Alex Moreau never had the cat, so the statement is taken out, and the index line no longer mentions it. That Biscuit is Nina Moreau's cat belongs in her profile, not in his. The training does not rest on event 205, so its line stays exactly as it was.
+</example>

@@ -1,0 +1,426 @@
+<script setup lang="ts">
+// ConversationView: the conversation screen.
+//
+// Renders the open session's messages, oldest first, with the newest in
+// view, below the earlier messages (muted, paged by "Show earlier
+// messages"). Between sessions it shows a note on that session's memory
+// update. Also renders day headings, message times, permission and
+// failure notes, and the typing indicator. The agent's portrait and name
+// appear once the start of the conversation is reached. Suggested answers
+// appear under the first agent message; they fill MessageComposer and send
+// nothing.
+//
+// A tap on a message shows its time and "View log", which opens the log of
+// the user message it belongs to. For keyboard and screen reader users,
+// each message also has a focusable control, named by its time, that does
+// the same. The control is not drawn; its focus ring is drawn round the
+// message.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { store } from '../app'
+import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun } from '../lib/conversation'
+import type { About } from '../lib/log'
+import { marksAcross, type Timed } from '../lib/timeline'
+import type { Pending } from '../lib/store'
+import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
+import { W } from '../lib/words'
+import AgentPortrait from './AgentPortrait.vue'
+import NoteLine from './NoteLine.vue'
+import ReplyText from './ReplyText.vue'
+import SuggestedAnswers from './SuggestedAnswers.vue'
+
+const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: string]; answerWith: [words: string] }>()
+
+const state = store.state
+const agent = computed(() => state.names?.agent ?? '')
+const entries = computed(() => buildEntries(state.server, state.pending, state.notes, state.firstWords, state.answering))
+const scroller = ref<HTMLElement | null>(null)
+
+// The current time for day headings and times. Updated every minute, so
+// "Today" becomes "Yesterday" at midnight.
+const now = ref(new Date())
+let ticking = 0
+
+// A message's time: as shown, to the minute, and as ISO 8601 for its time
+// element.
+function shownTime(entry: Entry): { text: string; iso: string } | null {
+  const date = timeOf(entryTime(entry))
+  return date ? { text: clockTime(date, undefined, false), iso: date.toISOString() } : null
+}
+// The earlier messages, above the open session's: muted, one run per
+// session, with their own day headings and a time under every message,
+// and nothing to tap, answer or resend. After each run, a note says what
+// became of that session's memory update. If it failed, the note is the
+// unsaved session's line with its Retry control, which is then not
+// repeated at the end.
+const runs = computed(() => earlierRuns(state.earlier?.messages ?? []))
+// A session's state: failed if the unsaved sessions list it, otherwise as
+// its page reported.
+const standing = (run: EarlierRun) => {
+  const unsaved = state.unsaved.find((session) => session.id === run.session)
+  if (unsaved) return { consolidation: 'failed' as const, wrappedUpAt: unsaved.wrapped_up_at, wrappedUpBy: null }
+  return state.earlier?.sessions[run.session] ?? null
+}
+// The session note's text: memory updated (by the user or automatically,
+// when recorded), or being updated; otherwise null. When the server gave a
+// valid time, it is shown under the note, as under a message.
+const says = (run: EarlierRun) => {
+  const held = standing(run)
+  if (held?.consolidation === 'done') {
+    if (held.wrappedUpBy === 'user') return W.earlier.keptByYou
+    if (held.wrappedUpBy === 'schedule') return W.earlier.keptAutomatically
+    return W.earlier.kept
+  }
+  if (held?.consolidation === 'pending') return W.earlier.taking
+  return null
+}
+// Marks for every message and every session note with text, in drawn
+// order: a day heading where a later day begins, and a time under each.
+const marks = computed(() => {
+  const items: Timed[] = []
+  for (const run of runs.value) {
+    for (const entry of run.entries) items.push({ entry })
+    if (says(run)) {
+      const at = standing(run)?.wrappedUpAt ?? null
+      items.push({ plaque: { key: run.key, time: at && timeOf(at) ? at : null } })
+    }
+  }
+  for (const entry of entries.value) items.push({ entry })
+  return marksAcross(items, now.value)
+})
+const dayOf = (key: string) => marks.value.get(key)?.day ?? null
+const stampOf = (key: string) => marks.value.get(key)?.stamp ?? null
+// A session note's time as ISO 8601, for its time element.
+const plaqueIso = (run: EarlierRun) => {
+  const date = timeOf(standing(run)?.wrappedUpAt ?? null)
+  return date ? date.toISOString() : undefined
+}
+const failedWhen = (run: EarlierRun) => {
+  const at = standing(run)?.wrappedUpAt
+  return at ? sessionWhen(at) : W.log.anUnknownTime
+}
+const failedHere = computed(() => new Set(runs.value.filter((run) => standing(run)?.consolidation === 'failed').map((run) => run.session)))
+const unsavedAtEnd = computed(() => state.unsaved.filter((session) => !failedHere.value.has(session.id)))
+// Whether there is an older page to load.
+const more = computed(() => state.earlier !== null && state.earlier.before !== null)
+// Whether to show suggested answers: the agent's first message is the only
+// one and is complete, with no earlier messages and nothing sent since.
+const suggesting = computed(() => {
+  const [only, ...rest] = entries.value
+  return only?.type === 'agent' && !rest.length && !only.streaming && !only.empty && !runs.value.length && !more.value && !state.pending.length
+})
+
+// The opening (portrait and name) marks the start of the conversation. It
+// is not shown when only the open session's newest messages are shown
+// (the server sends at most 1,000), or while older pages remain.
+const opening = computed(() => state.server.length < 1000 && !more.value)
+// Whether to show the empty-session line: not when there are earlier
+// messages, and not while the server has yet to say whether there are
+// (`renewing`).
+const none = computed(() => !state.server.length && !state.pending.length && !state.firstWords && !runs.value.length && !state.renewing)
+
+// "Show earlier messages": the older page is inserted above, and what the
+// reader is looking at stays where it is on screen. The anchor is measured
+// as the page is inserted, not when it was requested, so a message sent
+// meanwhile stays in view. While the page loads, the control is marked
+// busy and ignores presses. It uses aria-disabled rather than disabled, so
+// it keeps the focus.
+const earlierSection = ref<HTMLElement | null>(null)
+async function readEarlier() {
+  if (state.earlier?.loading) return
+  const element = scroller.value
+  let anchor: HTMLElement | undefined
+  let was: number | undefined
+  const placing = () => {
+    if (!element) return
+    const view = element.getBoundingClientRect()
+    anchor = [...element.querySelectorAll<HTMLElement>('.message, .note, .unsaved')].find((each) => each.getBoundingClientRect().bottom > view.top)
+    was = anchor?.getBoundingClientRect().top
+  }
+  await store.readEarlier(placing)
+  await nextTick()
+  if (element && anchor && was !== undefined && anchor.isConnected) element.scrollTop += anchor.getBoundingClientRect().top - was
+  // When no older page remains, the control is removed: move the focus to
+  // the earlier messages.
+  if (!more.value && document.activeElement === document.body) earlierSection.value?.focus({ preventScroll: true })
+}
+
+// A message's time for its controls' accessible names: the time of day to
+// the second, with the day when it is not today.
+function messageWhen(time: string | null): string {
+  const date = timeOf(time)
+  if (!date) return W.log.anUnknownTime
+  const seconds = clockTime(date)
+  if (dayKey(date) === dayKey(new Date())) return seconds
+  return `${sessionWhen(date.toISOString()).replace(/ at .*$/, '')} at ${seconds}`
+}
+
+// A message's first line, cut at 40 characters. It follows the time in the
+// controls' names, so two messages sent in the same second can be told
+// apart.
+function firstWords(text: string): string {
+  const line = [...(text.split('\n')[0] ?? '').trim()]
+  return line.length > 40 ? `${line.slice(0, 40).join('')}…` : line.join('')
+}
+
+// Key of the message whose menu (its time and "View log") is open. One at
+// a time.
+const menu = ref<string | null>(null)
+function toggleMenu(key: string) {
+  menu.value = menu.value === key ? null : key
+}
+function whatHappened(about: About, key: string) {
+  menu.value = null
+  emit('whatHappened', about, `more-${key}`)
+}
+// Toggles a message's menu on a tap, except on a link or button in it, or
+// at the end of a text selection. A double click selects a word and undoes
+// its first click's toggle; a triple click selects a paragraph and does
+// nothing more.
+let tapped: string | null = null
+function tap(event: MouseEvent, entry: Entry) {
+  if (entry.type === 'note' || !entry.about) return
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('a, button, summary')) return
+  if (event.detail > 1) {
+    if (event.detail === 2 && tapped === entry.key) toggleMenu(entry.key)
+    tapped = null
+    return
+  }
+  tapped = null
+  const chosen = window.getSelection?.()
+  const box = event.currentTarget instanceof Element ? event.currentTarget : null
+  if (chosen && !chosen.isCollapsed && box && chosen.anchorNode && box.contains(chosen.anchorNode)) return
+  toggleMenu(entry.key)
+  tapped = entry.key
+}
+
+function act(pending: Pending | null, action: string | null) {
+  if (!pending) return
+  if (action === 'send_again') store.sendAgain(pending)
+  else if (action === 'send_as_new') store.sendAsNew(pending)
+  else if (action === 'confirm_names') emit('confirmNames')
+}
+
+function actionLabel(action: string | null): string {
+  if (action === 'send_again') return W.failure.sendAgain
+  if (action === 'send_as_new') return W.failure.sendAsNew
+  if (action === 'confirm_names') return W.failure.confirmNames
+  return ''
+}
+
+// Keeps the newest message in view as content arrives, unless the user has
+// scrolled up to read.
+let following = true
+function onScroll() {
+  const element = scroller.value
+  if (!element) return
+  following = element.scrollHeight - element.scrollTop - element.clientHeight < 96
+}
+function toEnd() {
+  const element = scroller.value
+  if (element) element.scrollTop = element.scrollHeight
+}
+const last = computed(() => {
+  const entry = entries.value[entries.value.length - 1]
+  const said = !entry
+    ? ''
+    : entry.type === 'user'
+      ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
+      : entry.type === 'agent'
+        ? `${entry.text.length}:${entry.streaming}`
+        : entry.key
+  // Includes the newest earlier message and its session's state. Older
+  // pages are inserted above, so they change neither and never move the
+  // view.
+  const earlierMessages = state.earlier?.messages ?? []
+  const newestEarlier = earlierMessages[earlierMessages.length - 1]
+  const newestStanding = newestEarlier ? state.earlier?.sessions[newestEarlier.session] : undefined
+  const earlierSaid = newestEarlier ? `${newestEarlier.time}:${newestStanding?.consolidation ?? ''}:${newestStanding?.wrappedUpAt ?? ''}` : ''
+  return `${entries.value.length}:${state.unsaved.length}:${JSON.stringify(state.unsavedSentence)}:${earlierSaid}:${said}`
+})
+watch(last, async () => {
+  const follow = following
+  await nextTick()
+  if (follow) toEnd()
+})
+// Sending a message scrolls to the end.
+watch(
+  () => state.pending.length,
+  async (now, before) => {
+    if (now <= before) return
+    following = true
+    await nextTick()
+    toEnd()
+  },
+)
+// When the view resizes, as when MessageComposer grows or the phone is
+// rotated, keep the end in view if it was.
+let resized: ResizeObserver | null = null
+onMounted(() => {
+  ticking = window.setInterval(() => {
+    now.value = new Date()
+  }, 60000)
+  void nextTick(toEnd)
+  if (scroller.value) {
+    resized = new ResizeObserver(() => {
+      if (following) toEnd()
+    })
+    resized.observe(scroller.value)
+  }
+})
+onBeforeUnmount(() => {
+  resized?.disconnect()
+  window.clearInterval(ticking)
+})
+</script>
+
+<template>
+  <main ref="scroller" class="conversation" :aria-label="W.conversation.label" @scroll.passive="onScroll">
+    <div class="conversation-inner">
+      <div v-if="opening" class="opening">
+        <AgentPortrait :name="agent" size="opening" />
+        <p class="opening-name"><bdi>{{ agent }}</bdi></p>
+      </div>
+      <div v-if="more" class="earlier-more">
+        <button
+          id="earlier-messages"
+          class="button"
+          type="button"
+          :aria-disabled="state.earlier?.loading ? 'true' : undefined"
+          :aria-busy="state.earlier?.loading ? 'true' : 'false'"
+          @click="readEarlier"
+        >
+          {{ W.earlier.more }}
+        </button>
+        <p v-if="state.earlier?.sentence" class="unsaved-sentence" role="alert">{{ state.earlier.sentence }}</p>
+      </div>
+      <section v-if="runs.length" ref="earlierSection" class="earlier" :aria-label="W.earlier.label" tabindex="-1">
+        <template v-for="run in runs" :key="run.key">
+          <template v-for="entry in run.entries" :key="entry.key">
+            <h2 v-if="dayOf(entry.key)" class="day">
+              <b>{{ dayOf(entry.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(entry.key)?.time }}</span>
+            </h2>
+            <div v-if="entry.type === 'user'" class="message message-user">
+              <div class="message-row">
+                <p class="bubble bubble-user"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+              </div>
+              <p v-if="stampOf(entry.key)" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+            </div>
+            <div v-else-if="entry.type === 'agent'" class="message message-agent">
+              <div class="message-row">
+                <div class="bubble bubble-agent">
+                  <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>
+                  <ReplyText v-if="entry.text" :text="entry.text" />
+                </div>
+              </div>
+              <p v-if="stampOf(entry.key)" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+            </div>
+          </template>
+          <div v-if="says(run)" class="session-end">
+            <h2 v-if="dayOf(run.key)" class="day">
+              <b>{{ dayOf(run.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(run.key)?.time }}</span>
+            </h2>
+            <p class="note session-says"><span class="note-says">{{ says(run) }}</span></p>
+            <p v-if="stampOf(run.key)" class="stamp"><time :datetime="plaqueIso(run)">{{ stampOf(run.key) }}</time></p>
+          </div>
+          <div v-else-if="standing(run)?.consolidation === 'failed'" class="unsaved session-unsaved" role="status">
+            <p class="unsaved-says">{{ W.unsaved.line(failedWhen(run)) }}</p>
+            <p v-if="state.unsavedSentence[run.session]" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[run.session] }}</p>
+            <button
+              class="button"
+              type="button"
+              :disabled="state.unsavedBusy[run.session]"
+              @click="store.retryUnsaved({ id: run.session, wrapped_up_at: standing(run)?.wrappedUpAt ?? '' }, failedWhen(run))"
+            >
+              {{ state.unsavedBusy[run.session] ? W.unsaved.retrying : W.unsaved.retry }}
+            </button>
+          </div>
+        </template>
+      </section>
+      <p v-if="state.server.length >= 1000" class="note note-plain"><span class="note-says">{{ W.conversation.newest }}</span></p>
+      <p v-if="none" class="note conversation-none">{{ W.conversation.none }}</p>
+      <template v-for="entry in entries" :key="entry.key">
+        <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" class="day">
+          <b>{{ dayOf(entry.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(entry.key)?.time }}</span>
+        </h2>
+        <div v-if="entry.type === 'user'" class="message message-user" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
+          <div class="message-row">
+            <button
+              v-if="entry.about"
+              :id="`more-${entry.key}`"
+              class="message-more"
+              type="button"
+              :aria-label="W.log.moreAboutMessage(messageWhen(entry.about.time), firstWords(entry.about.text))"
+              :aria-expanded="menu === entry.key ? 'true' : 'false'"
+              :aria-controls="`menu-${entry.key}`"
+              @click="toggleMenu(entry.key)"
+            ></button>
+            <p class="bubble bubble-user" @click="tap($event, entry)"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+          </div>
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" class="message-menu">
+            <time v-if="shownTime(entry)" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
+            <button class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
+          </div>
+          <p v-else-if="stampOf(entry.key)" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-if="entry.status === 'sending'" class="message-status" role="status">{{ W.conversation.sending }}</p>
+          <div v-if="entry.failure" class="message-failure" :class="{ 'message-waiting': entry.status === 'waiting' }" role="alert">
+            <p>{{ entry.failure.sentence }}</p>
+            <button
+              v-if="entry.failure.action && entry.status === 'failed'"
+              class="button"
+              type="button"
+              :disabled="state.streaming"
+              @click="act(entry.pending, entry.failure.action)"
+            >
+              {{ actionLabel(entry.failure.action) }}
+            </button>
+          </div>
+        </div>
+        <div v-else-if="entry.type === 'agent'" class="message message-agent" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
+          <div class="message-row">
+            <p v-if="entry.empty" class="bubble bubble-agent bubble-empty" @click="tap($event, entry)">
+              <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>{{ W.conversation.emptyReply }}
+            </p>
+            <div v-else class="bubble bubble-agent" :aria-busy="entry.streaming ? 'true' : 'false'" @click="tap($event, entry)">
+              <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>
+              <ReplyText v-if="entry.text" :text="entry.text" />
+              <p v-if="entry.streaming" class="replying" role="status" :aria-label="W.conversation.typing(agent)">
+                <span class="visually-hidden">{{ W.conversation.typing(agent) }}</span>
+                <span class="typing" aria-hidden="true"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></span>
+              </p>
+            </div>
+            <button
+              v-if="entry.about"
+              :id="`more-${entry.key}`"
+              class="message-more"
+              type="button"
+              :aria-label="W.log.moreAboutReply(messageWhen(entry.about.time), firstWords(entry.about.text))"
+              :aria-expanded="menu === entry.key ? 'true' : 'false'"
+              :aria-controls="`menu-${entry.key}`"
+              @click="toggleMenu(entry.key)"
+            ></button>
+          </div>
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" class="message-menu">
+            <time v-if="shownTime(entry)" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
+            <button class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
+          </div>
+          <p v-else-if="stampOf(entry.key)" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+        </div>
+        <NoteLine v-else :note="entry.note" />
+      </template>
+      <SuggestedAnswers v-if="suggesting" @answer-with="(words: string) => emit('answerWith', words)" />
+      <div v-for="session in unsavedAtEnd" :key="session.id" class="unsaved" role="status">
+        <p class="unsaved-says">{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</p>
+        <p v-if="state.unsavedSentence[session.id]" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[session.id] }}</p>
+        <button
+          class="button"
+          type="button"
+          :disabled="state.unsavedBusy[session.id]"
+          @click="store.retryUnsaved(session, sessionWhen(session.wrapped_up_at))"
+        >
+          {{ state.unsavedBusy[session.id] ? W.unsaved.retrying : W.unsaved.retry }}
+        </button>
+      </div>
+    </div>
+  </main>
+</template>

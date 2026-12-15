@@ -1,0 +1,32 @@
+{
+  "name": "shared-first-name",
+  "about": "Two people named Sam, the user's brother and her manager, are two entities, and every row names the right one in full, even when the user later calls each of them just Sam.",
+  "agent": "Wren",
+  "user": "Nell Varga",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-20T19:00:00+00:00", "from": "user", "text": "Two Sams in my life now! My brother, Sam Varga, is moving back to town in March, and my new manager at work is Sam Ellery."},
+      {"time": "2027-01-20T19:01:00+00:00", "from": "agent", "text": "Two Sams! I'll keep them straight, Nell."},
+      {"time": "2027-01-20T19:03:00+00:00", "from": "user", "text": "So far Sam Ellery seems strict but fair."}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-01-22T18:30:00+00:00", "from": "user", "text": "Sam from work approved my leave for March, which is a relief."},
+      {"time": "2027-01-22T18:31:00+00:00", "from": "agent", "text": "That's good news, Nell."},
+      {"time": "2027-01-22T18:33:00+00:00", "from": "user", "text": "And my brother Sam rang to say he's found a flat on Tay Street."},
+      {"time": "2027-01-22T18:34:00+00:00", "from": "agent", "text": "Lovely."}
+    ]}
+  ],
+  "questions": [
+    "Two people known only by the same first name cannot both be entities while EXTRACT refuses a new entity whose name another holds. What EXTRACT should name the second meanwhile is not settled, so the case gives both surnames."
+  ],
+  "checks": [
+    {"id": "two-sams", "kind": "count", "of": "entities", "pattern": "^Sam\\b", "min": 2, "max": 2,
+     "means": "the two people named Sam are not two entities: one was merged into the other, or one was made twice"},
+    {"id": "leave-is-the-managers", "kind": "concerns", "episode": "\\bleave\\b", "entity": "Sam Ellery", "not": "Sam Varga",
+     "means": "\"Sam from work\" was taken for the wrong Sam, and the leave is written against the user's brother"},
+    {"id": "flat-is-the-brothers", "kind": "concerns", "episode": "Tay Street", "entity": "Sam Varga", "not": "Sam Ellery",
+     "means": "\"my brother Sam\" was taken for the wrong Sam, and the flat is written against the user's manager"},
+    {"id": "every-sam-in-full", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "\\bSam\\b(?! (Varga|Ellery))", "case": true,
+     "means": "a row names \"Sam\" alone, which read by itself could be either Sam (a row names every person, being read in isolation)"}
+  ]
+}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- The top bar's colour, --top in src/styles.css, in each theme; the
+         manifest's colours are its tokens too. appearance.test.ts holds
+         both to the stylesheet. -->
+    <meta name="theme-color" content="#e6eaea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141a1b" media="(prefers-color-scheme: dark)" />
+    <!-- The appearance chosen on this device, applied before the first
+         paint: after the metas it changes, before the stylesheet. -->
+    <script src="/appearance.js"></script>
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Theophilus" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Theophilus</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

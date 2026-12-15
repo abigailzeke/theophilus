@@ -1,0 +1,26 @@
+{
+  "name": "week-nothing-recurred",
+  "about": "A week in which nothing happened on more than one day has no patterns, and its summary keeps each thing on its own day.",
+  "agent": "Wren",
+  "user": "Freya Lund",
+  "now": "2027-02-16T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-02-09T19:00:00+00:00", "from": "user", "text": "I finally fixed the leaking tap in the bathroom tonight."},
+      {"time": "2027-02-09T19:01:00+00:00", "from": "agent", "text": "Well done, Freya!"}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-02-12T18:00:00+00:00", "from": "user", "text": "I bought a new reading lamp for the living room today."},
+      {"time": "2027-02-12T18:01:00+00:00", "from": "agent", "text": "Enjoy it!"}
+    ]}
+  ],
+  "rollups": ["week"],
+  "checks": [
+    {"id": "patterns-null", "kind": "count", "of": "patterns", "max": 0,
+     "means": "the week has a pattern though nothing recurred: its patterns must be null"},
+    {"id": "week-has-the-tap", "kind": "found", "in": ["summaries:week"], "pattern": "\\btap\\b",
+     "means": "the week's summary dropped the tap"},
+    {"id": "week-has-the-lamp", "kind": "found", "in": ["summaries:week"], "pattern": "\\blamp\\b",
+     "means": "the week's summary dropped the lamp"}
+  ]
+}

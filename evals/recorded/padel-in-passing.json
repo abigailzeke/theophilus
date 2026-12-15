@@ -1,0 +1,18 @@
+{
+  "case": "padel-in-passing",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Dara", "aliases": [], "index_line": "A person Lena Ortiz played padel with."},
+        {"name": "Tomás", "aliases": [], "index_line": "A person Lena Ortiz played padel with."}
+      ],
+      "episodes": [
+        {"sentence": "Lena Ortiz played padel for the first time, with Dara and Tomás.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}, "Dara", "Tomás"], "message": {"$message": "played padel"}, "when": "2027-01-16"},
+        {"sentence": "Lena Ortiz's first game of padel was good fun.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "played padel"}, "when": null},
+        {"sentence": "Wren rewrote the summary of Lena Ortiz's CV.", "kind": "happening", "entities": [{"$entity": "Wren"}, {"$entity": "Lena Ortiz"}], "message": {"$message": "Try this"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": []}}]
+  }
+}

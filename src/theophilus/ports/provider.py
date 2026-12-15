@@ -1,0 +1,195 @@
+"""The Provider port: the interface that reaches the agent, with a
+provider behind it (docs/theophilus.md, 4 and 5.4). Claude Code is the
+one provider.
+
+The Chat turn submits a message through it. The Memory task reaches the
+Model through background, the operation Mind Palace's design describes
+(docs/mind-palace.md, 3.1).
+
+Errors: Unavailable when the provider could not make the call;
+CallFailed when the call was made and failed; ModelUnavailable, an
+Unavailable that names the model, when the provider refused the model.
+Each carries, besides its message, the facts the log keeps instead of
+the message's words, which may quote what was sent: a word for why, the
+exit code of the provider's run, and the time limit that stopped it,
+each None when it does not apply.
+
+Models are chosen for three roles, ROLES. "conversation" covers the
+agent's replies and first words (submit); "memory" covers every model
+call the memory makes (background); "subagents" covers the agents the
+provider starts inside a conversation run. The provider lists the models
+that may be chosen, each with a name to pass and a label to show,
+"Default" first, whose name is None: the provider's own."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Protocol, runtime_checkable
+
+# The roles a model is chosen for, in the order they are shown.
+CONVERSATION = "conversation"
+MEMORY = "memory"
+SUBAGENTS = "subagents"
+ROLES = (CONVERSATION, MEMORY, SUBAGENTS)
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """A model that may be chosen for a role.
+
+    name is what is passed to the provider, None for "Default", which
+    leaves the model to the deployment or the provider's own default.
+    label is what the App shows."""
+    name: str | None
+    label: str
+
+
+@dataclass(frozen=True)
+class Submission:
+    """A message submitted to the agent.
+
+    session is the session it belongs to; context the session context it
+    starts from, one text with the stable parts first; text the message's
+    text. tools is whether the agent has its tools for it: False for an
+    instruction of Theophilus's own that the agent answers in words only,
+    such as its first words."""
+    session: str
+    context: str
+    text: str
+    tools: bool = True
+
+
+@dataclass(frozen=True)
+class Reply:
+    """The agent's reply to a message.
+
+    text is its text. context_tokens is how many tokens the conversation
+    holds in the Model's context window after the reply, and
+    context_window that window's size, which the context bar shows. Each
+    number is None when the provider did not report it."""
+    text: str
+    context_tokens: int | None = None
+    context_window: int | None = None
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The model's answer to a memory prompt: its text, and the call's
+    usage as the provider reported it, or None."""
+    text: str
+    usage: dict[str, Any] | None = None
+
+
+class Unavailable(Exception):
+    """The provider could not make the call, and nothing reached the Model.
+
+    reason is a word for why, such as "not_started" or "refused";
+    exit_code the provider's run's exit code; timed_out_after the seconds
+    after which it was stopped. Each is None when it does not apply.
+
+    Design: mind-palace.md 8.4; theophilus.md 8.2."""
+
+    def __init__(self, message: str = "", *, reason: str | None = None,
+                 exit_code: int | None = None,
+                 timed_out_after: float | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.exit_code = exit_code
+        self.timed_out_after = timed_out_after
+
+
+class ModelUnavailable(Unavailable):
+    """The provider refused the model the call named, and nothing reached
+    the Model.
+
+    The model does not exist, or the account cannot use it. model is its
+    name, or None when the provider named none. The message is one plain
+    sentence that names it and says it is not available, and reason is
+    "model_unavailable".
+
+    Design: theophilus.md 5.4."""
+
+    def __init__(self, model: str | None, *,
+                 exit_code: int | None = None) -> None:
+        said = f"The model {model} is not available." if model else \
+            "The model is not available."
+        super().__init__(said, reason="model_unavailable",
+                         exit_code=exit_code)
+        self.model = model
+
+
+class CallFailed(Exception):
+    """The call was made and failed.
+
+    usage is the failed call's usage as the provider reported it, or None.
+    reason, exit_code and timed_out_after are as for Unavailable.
+
+    Design: mind-palace.md 8.4; theophilus.md 8.2."""
+
+    def __init__(self, message: str,
+                 usage: dict[str, Any] | None = None, *,
+                 reason: str | None = None, exit_code: int | None = None,
+                 timed_out_after: float | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
+        self.reason = reason
+        self.exit_code = exit_code
+        self.timed_out_after = timed_out_after
+
+
+@runtime_checkable
+class Provider(Protocol):
+    """The Provider port.
+
+    Design: theophilus.md 4, 5.4."""
+
+    def submit(self, submission: Submission,
+               on_text: Callable[[str], None] | None = None) -> Reply:
+        """Submit a message to the agent and return the agent's reply.
+
+        It runs in the provider's conversation for its session. Before it
+        starts the agent, the provider reads the MCP server list through
+        User settings. The agent's tools are the provider's and the Tool
+        server's, and each permission request goes to Guardrails. A
+        submission whose tools is False is answered with no tool at all:
+        none of the provider's, the Tool server's or an External MCP
+        server's, the account's own included. So it raises no permission
+        request, and the MCP server list is not read for it. It is in the
+        session's conversation, so the next message continues it.
+
+        The provider's conversation is named from the session's ID. So a
+        session's ID must never be reused for another conversation by
+        anything that shares the provider's home, as a random ID never is.
+        A session's messages run one at a time: a second submit for a
+        session waits until the first has ended, and two sessions never
+        wait for each other.
+
+        Whatever the user typed reaches the agent as a message. A message
+        the provider's program would read as its own command may be passed
+        with a mark before it, such as a space; the text itself is never
+        changed. Nothing the provider says on its own account, without the
+        Model, is ever a Reply: such a run raises Unavailable.
+
+        The reply's text streams: on_text, if given, is called with each
+        piece in order, and the pieces joined are the Reply's text. An
+        exception on_text raises stops the agent and is raised again. When
+        submit raises, the pieces already passed to on_text are void.
+
+        Design: theophilus.md 5.2, 5.4, 6.1, 8.1."""
+        ...
+
+    def background(self, prompt: str, schema: dict[str, Any]) -> Answer:
+        """Send a memory prompt to the Model as one stateless completion
+        with no tools, and return the answer, which the JSON Schema
+        describes.
+
+        Design: theophilus.md 5.4, 6.2.3; mind-palace.md 3.1."""
+        ...
+
+    def models(self) -> tuple[ModelChoice, ...]:
+        """Return the models that may be chosen for each of ROLES, the same
+        for every role: ModelChoice(None, "Default") first, then each model
+        the provider accepts, by the name it takes. Nothing is started to
+        list them.
+
+        Design: theophilus.md 5.4."""
+        ...

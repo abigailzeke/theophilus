@@ -1,0 +1,1100 @@
+"""The composition root: the one place that wires Theophilus's parts
+(docs/theophilus.md, 4 and 5.1).
+
+It makes an outbound adapter behind each port: Mind Palace behind the
+Memory port, Claude Code twice behind the Provider port, the key file
+behind the Secret store port, the SQLite log behind the Log port, and the
+notice board behind the Notices port. It binds each use case to its ports
+and gives it to the API server, the Tool server, the Scheduler or the
+Worker, which call it. The App's folder is APP_FILES when it holds an
+index.html, and None otherwise, so that a checkout that has not built the
+App still starts.
+
+Logging (docs/theophilus.md, 8.2). Each adapter, User settings and the
+agent's photo is put at once behind a recording proxy for each caller,
+and no raw adapter is kept where a consumer can reach it. Each use case,
+and the Worker's wake, is behind a recording wrapper. Guardrails'
+immediate decisions are recorded by the wrapper round its request, and
+its waits and settlements by the recorder's watcher. The Chat turn's
+provider, which First words shares, hands what a run does to the
+recorder. The Tool server and Guardrails get a log that stamps each entry
+with the message being answered. The API server gets Guardrails with
+each answer tied to its request's message; anything else the App does
+through it belongs to no message. The root records the start, a start
+refused (by its class), and the stop.
+
+What the parts share:
+
+- The turn: one lock. A message's turn holds it from before its session
+  is chosen until its reply is recorded, First words while its words are
+  written, and every wrap-up. "Update now" during a reply is refused with
+  409, and the Scheduler's wrap-up waits for the turn.
+- Guardrails' window, in which a permission request is put to the user:
+  open while a message's turn runs. The user's time to answer counts
+  against CHAT_TIMEOUT, the turn's limit. First words runs in the Chat
+  turn's provider with no window, since its run has no tool.
+- Each message's run's tool list, which the Chat turn's provider hands to
+  Guardrails.
+- Waking the Worker: whoever queues work wakes it. That is "Update now"
+  and the Scheduler after a wrap-up, the Scheduler after a rollup request
+  that queued anything, a retry of a failed session, and the Worker's own
+  start.
+- Rollups: requested by the Scheduler at start and at the start of a day
+  when it wrapped nothing up, and by the Worker each time it has emptied
+  the queue after running at least one task. A day holds nothing for its
+  rollup until its session's consolidation has stored what was said, so
+  the day is summarised the same night.
+- The memory task's provider: a Claude Code provider of its own. Its
+  prompts run in an empty directory made at start, each stopped after
+  MEMORY_TIMEOUT seconds, so that no task is left running.
+- Models: each run reads the user's choice for its role, through User
+  settings, as it starts. A role left at "Default" runs on
+  THEOPHILUS_MODEL, or else the provider's own default. Each provider
+  reports the model each role last ran on to one record, held in the
+  process only, which the API server reads.
+- Servers seen: the MCP servers each message's run names as it starts,
+  with the time, each server's tools and whether the run had the
+  account's connectors on. Held in the process only, and announced as
+  "servers" each time it is kept. The first words' and memory runs leave
+  it alone.
+- Connections: the user's MCP servers and the account's connectors, read
+  and changed through Connections, over User settings, and the servers
+  THEOPHILUS_OFFER_SERVERS_FROM offers to copy. The Chat turn's provider
+  reads whether the connectors are on as each message's run starts: the
+  user's choice or, until there is one, THEOPHILUS_CONNECTORS.
+
+The environment:
+
+  THEOPHILUS_SETTINGS_DIR        the Settings' directory; required
+  THEOPHILUS_MEMORY_DIR          the memory's directory; required
+  THEOPHILUS_MEMORY_KEY_FILE     the Memory key's file; required
+  THEOPHILUS_WORKSPACE           the Workspace; required
+  THEOPHILUS_ADDRESS             the API server's address; 127.0.0.1
+  THEOPHILUS_PORT                its port; 8642
+  THEOPHILUS_HOSTS               the names a request's Host may carry
+                                 besides the loopback names, each a host
+                                 or a host:port, separated by commas; none
+  THEOPHILUS_PROVIDER_COMMAND    the provider's program, as a command
+                                 line; claude
+  THEOPHILUS_MODEL               the model for a role left at "Default";
+                                 the provider's own when unset
+  THEOPHILUS_CONNECTORS          on or off: whether the account's
+                                 connectors are available until the user
+                                 chooses; on
+  THEOPHILUS_OFFER_SERVERS_FROM  a Claude Code configuration file whose
+                                 MCP servers the settings screen offers
+                                 to copy; none
+  THEOPHILUS_LOG_DIR             the log's directory; the Settings'
+  THEOPHILUS_RUN_DIR             the folder for a message's run's MCP
+                                 servers and session context files (see
+                                 claude_code.RUN_FILES); with none, they
+                                 are passed as arguments
+
+A required variable that is missing or empty, or a variable that cannot
+be read, refuses the start with a message that names it. A missing
+directory is made, its parents included, each readable by its owner
+only.
+
+The start, in order:
+
+1. The Memory key: create_memory_key makes it when its file is missing
+   and no memory database exists. When the key is missing and a
+   database exists, the start is refused: a memory is never given a new
+   key.
+2. The API server's port is bound, so that a second start on the same
+   port fails before it touches the first one's memory.
+3. LOCK_FILE in the memory's directory is locked by flock for the life
+   of the process; the system releases it when the process ends, a crash
+   included. A second start on the same memory is refused, with a
+   message that names the directory.
+4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed.
+5. The Tool server's port is bound on the loopback address, at a port
+   the system picks, and the Chat turn's provider is given its address.
+6. The orchestrator's start (docs/mind-palace.md, 5.2): the memory is
+   given the saved names, if any, by set_parties; the Worker starts and
+   recovers the tasks left running; the Scheduler does what is due at
+   start; the Tool server serves; and the API server serves.
+
+The stop, on SIGINT or SIGTERM, in order: the API server takes no more
+requests; Guardrails withdraws every waiting permission request and
+denies every later one; a run in flight is stopped and its turn waited
+for; the Tool server stops; the Scheduler and the Worker are stopped,
+the Worker's call with it; the memory is closed; "theophilus · stopped"
+is recorded; and the log is closed last, so that a start refused in
+Theophilus's own making is recorded too.
+
+Standard error keeps what the log cannot:
+
+- the API server's and the Tool server's listening lines, and "stopped";
+- a start refused, with its message;
+- the log's own failures to open or to write;
+- last, how many log entries could not be kept, when any could not.
+
+Design: docs/theophilus.md 4, 5.1, 5.3, 7 and 8.2; docs/mind-palace.md
+5.2."""
+
+import errno
+import fcntl
+import os
+import re
+import shlex
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+# The parts it wires.
+from theophilus import __version__
+from theophilus.adapters.inbound.api_server import ApiServer
+from theophilus.adapters.inbound.scheduler import Scheduler, next_start
+from theophilus.adapters.inbound.worker import Worker
+from theophilus.adapters.outbound.claude_code import (
+    ChildProcessRunner,
+    ClaudeCodeProvider,
+    Run,
+    Runner,
+    clear_run_files,
+)
+from theophilus.adapters.outbound.claude_code_servers import (
+    ClaudeCodeServers,
+)
+from theophilus.adapters.outbound.key_file import (
+    KeyExists,
+    KeyFileSecretStore,
+    create_memory_key,
+)
+from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.adapters.outbound.sqlite_log import FILE_NAME as LOG_FILE
+from theophilus.adapters.outbound.sqlite_log import SqliteLog
+from theophilus.agent_photo import AgentPhoto
+from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
+from theophilus.connections import Connections, connectors_on
+from theophilus.guardrails import Guardrails
+from theophilus.http_guard import LOOPBACK
+from theophilus.notices import NoticeBoard
+from theophilus.ports.log import Log
+from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
+from theophilus.ports.notices import SERVERS
+from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS
+from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
+from theophilus.tool_server import SEARCH_TOOL, ToolServer
+from theophilus.use_cases.chat_turn import chat_turn
+from theophilus.use_cases.first_words import first_words
+from theophilus.use_cases.memory_task import memory_task
+from theophilus.use_cases.naming import naming
+from theophilus.use_cases.wrap_up import wrap_up
+from theophilus.user_settings import (
+    DEFAULT_AGENT_NAME,
+    SettingsUnreadable,
+    UserSettings,
+)
+
+__all__ = ["main"]
+
+SETTINGS_DIR = "THEOPHILUS_SETTINGS_DIR"
+MEMORY_DIR = "THEOPHILUS_MEMORY_DIR"
+MEMORY_KEY_FILE = "THEOPHILUS_MEMORY_KEY_FILE"
+WORKSPACE = "THEOPHILUS_WORKSPACE"
+ADDRESS = "THEOPHILUS_ADDRESS"
+PORT = "THEOPHILUS_PORT"
+PROVIDER_COMMAND = "THEOPHILUS_PROVIDER_COMMAND"
+MODEL = "THEOPHILUS_MODEL"
+CONNECTORS = "THEOPHILUS_CONNECTORS"
+HOSTS = "THEOPHILUS_HOSTS"
+LOG_DIR = "THEOPHILUS_LOG_DIR"
+OFFER_SERVERS_FROM = "THEOPHILUS_OFFER_SERVERS_FROM"
+RUN_DIR = "THEOPHILUS_RUN_DIR"
+
+# The required variables, each with what it names.
+NEEDED = {
+    SETTINGS_DIR: "the Settings' directory",
+    MEMORY_DIR: "the memory's directory",
+    MEMORY_KEY_FILE: "the Memory key's file",
+    WORKSPACE: "the Workspace",
+}
+
+DEFAULT_PORT = 8642
+DEFAULT_PROVIDER_COMMAND = "claude"
+SWITCH = {"on": True, "off": False}
+
+# One entry of THEOPHILUS_HOSTS: a name, an IPv4 address or a bracketed
+# IPv6 address, then an optional port.
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+_HOST = re.compile(rf"(?:{_LABEL}(?:\.{_LABEL})*|\[[0-9A-Fa-f:.]+\])"
+                   r"(?::([0-9]{1,5}))?")
+
+# In the memory's directory: the memory database's file, and the lock
+# file that keeps a second start off one memory.
+MEMORY_DATABASE = "palace.db"
+LOCK_FILE = "theophilus.lock"
+
+# Seconds before a message's run is stopped, and a memory prompt's. A
+# memory answer for a whole segment of a session, 15,000 tokens by
+# default, takes a minute or two on the smallest model, so five minutes
+# means the call hangs.
+CHAT_TIMEOUT = 600
+MEMORY_TIMEOUT = 300
+
+# Seconds shutdown waits for the message being answered to end once its
+# run is stopped, and for each of the Scheduler and the Worker to end.
+STOP_WAIT = 30
+
+# The permission tool's name on the Tool server; Claude Code knows it as
+# mcp__theophilus__approve.
+PERMISSION_TOOL = "approve"
+
+# Seconds the log has to keep what is queued as it closes, and that
+# Guardrails' recording watcher has to drain.
+LOG_CLOSE_WAIT = 2
+WATCHER_DRAIN = 1
+
+# The folder the App is built into from web/, beside the package's own
+# modules, and the page it holds once built.
+APP_FILES = Path(__file__).resolve().parent / "app_files"
+APP_PAGE = "index.html"
+
+
+class StartRefused(Exception):
+    """Theophilus did not start. The message says why, naming the variable
+    or the file."""
+
+
+@dataclass(frozen=True)
+class Configuration:
+    """Where things are, as the environment gives them."""
+    settings_dir: Path
+    memory_dir: Path
+    memory_key_file: Path
+    workspace: Path
+    address: str = LOOPBACK
+    port: int = DEFAULT_PORT
+    provider_command: tuple[str, ...] = (DEFAULT_PROVIDER_COMMAND,)
+    model: str | None = None
+    connectors: bool = True
+    hosts: tuple[str, ...] = ()
+    log_dir: Path | None = None
+    offer_servers_from: Path | None = None
+    run_dir: Path | None = None
+
+    @property
+    def log_directory(self) -> Path:
+        """The log's directory: the one given, or the Settings'."""
+        return self.log_dir if self.log_dir is not None else \
+            self.settings_dir
+
+
+def configuration(environ: Mapping[str, str]) -> Configuration:
+    """Read the THEOPHILUS_ variables in environ into a Configuration.
+
+    A required variable that is missing, or any that cannot be read,
+    raises StartRefused, which names it."""
+    places = {}
+    for name, what in NEEDED.items():
+        value = environ.get(name, "")
+        if not value:
+            raise StartRefused(f"{name} is not set: it names {what}")
+        places[name] = Path(os.path.abspath(value))
+    port = environ.get(PORT) or str(DEFAULT_PORT)
+    if not (port.isascii() and port.isdigit() and int(port) <= 65535):
+        raise StartRefused(f"{PORT} is {port!r}, and a port is a whole "
+                           f"number from 0 to 65535")
+    try:
+        command = tuple(shlex.split(environ.get(PROVIDER_COMMAND) or
+                                    DEFAULT_PROVIDER_COMMAND))
+    except ValueError as error:
+        raise StartRefused(f"{PROVIDER_COMMAND} cannot be read as a command "
+                           f"line: {error}") from None
+    if not command:
+        raise StartRefused(f"{PROVIDER_COMMAND} names no program")
+    connectors = environ.get(CONNECTORS) or "on"
+    if connectors not in SWITCH:
+        raise StartRefused(f"{CONNECTORS} is {connectors!r}, and it is on "
+                           f"or off")
+    log_dir = environ.get(LOG_DIR) or None
+    offer = environ.get(OFFER_SERVERS_FROM) or None
+    run_dir = environ.get(RUN_DIR) or None
+    return Configuration(
+        settings_dir=places[SETTINGS_DIR], memory_dir=places[MEMORY_DIR],
+        memory_key_file=places[MEMORY_KEY_FILE],
+        workspace=places[WORKSPACE],
+        address=environ.get(ADDRESS) or LOOPBACK, port=int(port),
+        provider_command=command, model=environ.get(MODEL) or None,
+        connectors=SWITCH[connectors], hosts=_hosts(environ.get(HOSTS, "")),
+        log_dir=None if log_dir is None else Path(os.path.abspath(log_dir)),
+        offer_servers_from=None if offer is None
+        else Path(os.path.abspath(offer)),
+        run_dir=None if run_dir is None else Path(os.path.abspath(run_dir)))
+
+
+def _hosts(given: str) -> tuple[str, ...]:
+    """Parse THEOPHILUS_HOSTS: comma-separated hosts or host:ports, in
+    lower case; none when empty. An entry that is neither stops the
+    start."""
+    if not given.strip():
+        return ()
+    hosts = []
+    for entry in given.split(","):
+        entry = entry.strip()
+        found = _HOST.fullmatch(entry)
+        if not found or (found.group(1) is not None and
+                         not 1 <= int(found.group(1)) <= 65535):
+            raise StartRefused(
+                f"{HOSTS} holds {entry!r}, and each of its entries, "
+                f"separated by commas, is a host or a host:port")
+        hosts.append(entry.lower())
+    return tuple(hosts)
+
+
+class Theophilus:
+    """Theophilus, wired as configuration places it.
+
+    Construction makes the Memory key at the first start; start starts
+    Theophilus and stop stops it.
+
+    runner: starts the provider's program; a ChildProcessRunner of the
+        configured command when None.
+    memory_runner: starts it for the memory's prompts; runner when None.
+    new_session: makes a new session's ID.
+    clock: the time, for the Chat turn, the Scheduler and Guardrails.
+    seconds: a monotonic clock, for how long a permission request waits.
+    app_files: the folder the App's files are looked for in at start.
+    log: the Log port every part records into. With None, Theophilus
+        opens the configured log itself, and closes it as it stops.
+
+    A start refused, here or in start, is recorded as theophilus ·
+    start_refused, by its class."""
+
+    def __init__(self, configuration: Configuration, *,
+                 runner: Runner | None = None,
+                 memory_runner: Runner | None = None,
+                 new_session: Callable[[], str] = lambda: str(uuid.uuid4()),
+                 clock: Callable[[], datetime] =
+                 lambda: datetime.now().astimezone(),
+                 seconds: Callable[[], float] = time.monotonic,
+                 app_files: Path = APP_FILES,
+                 log: Log | None = None) -> None:
+        self.configuration = configuration
+        self.app_files = app_files
+        self._own_log = log is None
+        if log is None:
+            log = open_log(configuration, clock)
+        self.log = log
+        self.recorder = Recorder(log, clock=clock,
+                                 search_tool=tool_prefix(TOOL_SERVER) +
+                                 SEARCH_TOOL)
+        self.recorder.record("theophilus", "starting", fields={
+            "version": __version__, "connectors": configuration.connectors,
+            "model": configuration.model})
+        try:
+            self._wire(runner, memory_runner, new_session, clock, seconds)
+        except START_REFUSALS as refused:
+            _refused(self.recorder, refused)
+            if self._own_log:
+                self.log.close(LOG_CLOSE_WAIT)
+            raise
+
+    def _wire(self, runner: Runner | None, memory_runner: Runner | None,
+              new_session: Callable[[], str],
+              clock: Callable[[], datetime],
+              seconds: Callable[[], float]) -> None:
+        """Make every part, each adapter behind a recording proxy for each
+        caller, and wire them."""
+        configuration = self.configuration
+        recorder = self.recorder
+        self._seconds = seconds
+        self._clock = clock
+        for directory in (configuration.settings_dir,
+                          configuration.memory_dir,
+                          configuration.memory_key_file.parent,
+                          configuration.workspace,
+                          *([] if configuration.run_dir is None
+                            else [configuration.run_dir])):
+            _make_private(directory)
+        if _first_key(configuration.memory_key_file,
+                      configuration.memory_dir / MEMORY_DATABASE):
+            recorder.record("theophilus", "memory_key_made")
+
+        # User settings, behind a proxy for each caller.
+        settings = UserSettings(configuration.settings_dir)
+        settings_of = {caller: recorder.proxy(settings, caller,
+                                              "user_settings")
+                       for caller in ("chat_turn", "first_words",
+                                      "api_server", "naming", "provider",
+                                      "theophilus")}
+        settings_of["guardrails"] = recorder.proxy(settings, "guardrails",
+                                                   "user_settings")
+        self.settings = settings_of["theophilus"]
+        self._names = _names_of(settings_of["naming"])
+
+        # The agent's photo, beside the Settings file, behind a proxy for
+        # its one caller, the API server. The agent is told nothing of it.
+        self.agent_photo = recorder.proxy(
+            AgentPhoto(configuration.settings_dir), "api_server",
+            "agent_photo")
+
+        # The memory, behind a proxy for each caller, and its key behind
+        # one for the memory.
+        memory = MindPalaceMemory(
+            configuration.memory_dir,
+            recorder.proxy(KeyFileSecretStore(configuration.memory_key_file),
+                           "memory", "secret_store"))
+        memory_of = {caller: recorder.proxy(memory, caller, "memory")
+                     for caller in ("chat_turn", "first_words", "naming",
+                                    "wrap_up", "memory_task", "worker",
+                                    "scheduler", "api_server", "theophilus")}
+        memory_of["tool_server"] = recorder.proxy(memory, "tool_server",
+                                                  "memory", stamp="current")
+        self.memory = memory_of["theophilus"]
+        self._memory_of = memory_of
+
+        self.guardrails = Guardrails(
+            settings_of["guardrails"], own_tools=tool_prefix(TOOL_SERVER),
+            search_tool=tool_prefix(TOOL_SERVER) + SEARCH_TOOL,
+            turn_limit=CHAT_TIMEOUT, clock=seconds, now=clock,
+            log=recorder.stamped())
+        if runner is None:
+            runner = ChildProcessRunner(configuration.provider_command)
+        self.runs = _Runs(runner)
+        # The model each role last ran on, held in the process only, and
+        # the user's choice for each, read as each run starts.
+        self.models_used = _ModelsUsed()
+        chosen = _models_of(settings_of["provider"])
+        # The notice board: every part that changes what the App reads
+        # announces to it, and the API server serves it to every open App.
+        # servers_seen holds the MCP servers the latest message's run named,
+        # in the process only, announced as they are kept.
+        self.notices = NoticeBoard()
+        self.servers_seen = _ServersSeen(
+            clock, recorder.proxy(self.notices, "provider", "notices"))
+        # The Chat turn's provider. It gets the Tool server's address and
+        # tools' names at start, once that port is bound; the proxy passes
+        # them on. First words reaches the same adapter through a proxy of
+        # its own. So its run is in the session's conversation, runs one at
+        # a time with the session's messages, and is stopped with them.
+        # connectors is read as each message's run starts: the user's
+        # choice, or the deployment's until there is one. What the run had
+        # is kept with the servers it names.
+        def connectors() -> bool:
+            on = connectors_on(settings_of["provider"],
+                               configuration.connectors)
+            self.servers_seen.connectors_read(on)
+            return on
+
+        def run_tools(tools: tuple[str, ...]) -> None:
+            self.guardrails.run_tools(tools)
+            self.servers_seen.tools(tools)
+
+        chat_provider = ClaudeCodeProvider(
+            self.runs,
+            mcp_servers=lambda: settings_of["provider"].read().mcp_servers,
+            connectors=connectors,
+            on_tools=run_tools,
+            on_servers=self.servers_seen.ran,
+            every_shell_command=self.guardrails.run_starts,
+            on_activity=recorder.activity, model=configuration.model,
+            chosen_models=chosen, on_model=self.models_used.ran,
+            timeout=CHAT_TIMEOUT, workspace=str(configuration.workspace),
+            run_files=None if configuration.run_dir is None
+            else str(configuration.run_dir))
+        self.provider = recorder.proxy(chat_provider, CHAT_TURN_PART,
+                                       "provider")
+        self.first_words_provider = recorder.proxy(
+            chat_provider, FIRST_WORDS_PART, "provider")
+        api_chat_provider = recorder.proxy(chat_provider, "api_server",
+                                           "provider")
+        del chat_provider
+        self.memory_runs = _Runs(memory_runner if memory_runner is not None
+                                 else runner)
+        # Its empty directory is made at start.
+        memory_provider = ClaudeCodeProvider(
+            self.memory_runs, model=configuration.model,
+            chosen_models=chosen, on_model=self.models_used.ran,
+            timeout=MEMORY_TIMEOUT)
+        self.memory_provider = recorder.proxy(memory_provider, "memory_task",
+                                              "provider")
+        api_memory_provider = recorder.proxy(memory_provider, "api_server",
+                                             "provider")
+        del memory_provider
+        # The choices of each role, from the provider that runs it.
+        self._model_choices = {CONVERSATION: api_chat_provider.models,
+                               MEMORY: api_memory_provider.models,
+                               SUBAGENTS: api_chat_provider.models}
+        # The one lock that a message's turn and every wrap-up hold.
+        self.turn = threading.Lock()
+        # A notice board proxy for each use case that announces; the API
+        # server, which serves the streams, gets the board itself.
+        notices_of = {caller: recorder.proxy(self.notices, caller, "notices")
+                      for caller in ("chat_turn", "first_words", "naming",
+                                     "wrap_up", "memory_task")}
+        self.chat = recorder.chat(_in_turn(
+            partial(chat_turn, memory=memory_of["chat_turn"],
+                    provider=self.provider,
+                    names=_names_of(settings_of["chat_turn"]),
+                    new_session=new_session, clock=clock,
+                    notices=notices_of["chat_turn"]), self.guardrails))
+        self.first_words = recorder.first_words(partial(
+            first_words, memory=memory_of["first_words"],
+            provider=self.first_words_provider,
+            names=_names_of(settings_of["first_words"]),
+            new_session=new_session, clock=clock,
+            notices=notices_of["first_words"]))
+        self.naming = recorder.naming(partial(
+            naming, memory=memory_of["naming"],
+            save_names=settings_of["naming"].save_names, names=self._names,
+            notices=notices_of["naming"]))
+        self.wrap_up = recorder.wrap_up(
+            partial(wrap_up, memory=memory_of["wrap_up"],
+                    notices=notices_of["wrap_up"], requested_by="user"),
+            "api_server")
+        self._wake = recorder.wake(lambda: self.worker.wake(), "api_server")
+        self._api_names = _names_of(settings_of["api_server"])
+        self._api_settings = settings_of["api_server"]
+        # Connections, through the API server's own User settings; and the
+        # servers the deployment's Claude Code configuration file offers,
+        # read when asked and never written.
+        offer = configuration.offer_servers_from
+        self.connections = Connections(
+            settings_of["api_server"],
+            found=None if offer is None else ClaudeCodeServers(offer).read,
+            deployment=configuration.connectors)
+        self._theophilus_names = _names_of(settings_of["theophilus"])
+        self.worker = Worker(
+            recorder.memory_task(partial(
+                memory_task, memory=memory_of["memory_task"],
+                provider=self.memory_provider,
+                notices=notices_of["memory_task"])),
+            memory_of["worker"].recover_tasks,
+            when_empty=lambda: self.scheduler.request_rollups(),
+            stop_call=self.memory_runs.stop, log=self.log)
+        scheduled = memory_of["scheduler"]
+        self.scheduler = Scheduler(
+            recorder.wrap_up(partial(wrap_up, memory=memory_of["wrap_up"],
+                                     notices=notices_of["wrap_up"],
+                                     requested_by="schedule"),
+                             "scheduler"),
+            scheduled.request_rollup, open_session=scheduled.open_session,
+            read_messages=scheduled.read_messages,
+            day_start_hour=scheduled.day_start_hour, turn=self.turn,
+            wake=recorder.wake(lambda: self.worker.wake(), "scheduler"),
+            clock=clock, log=self.log)
+        self.api: ApiServer | None = None
+        self.tools: ToolServer | None = None
+        self._lock_file: int | None = None
+        self._empty_directory: str | None = None
+        self._unwatch: Callable[..., bool] | None = None
+        self._stopped = False
+
+    def start(self) -> None:
+        """Start Theophilus, in the order the module docstring gives.
+
+        A port already taken raises OSError, and a memory another
+        Theophilus holds raises StartRefused, before the memory is touched.
+        """
+        try:
+            self._start()
+        except START_REFUSALS as refused:
+            _refused(self.recorder, refused)
+            raise
+
+    def _start(self) -> None:
+        api = self._memory_of["api_server"]
+        recorder = self.recorder
+        self.api = ApiServer(
+            chat=self.chat, naming=self.naming, names=self._api_names,
+            default_agent_name=DEFAULT_AGENT_NAME,
+            open_session=api.open_session, read_messages=api.read_messages,
+            new_session=recorder.passing(self._new_session),
+            permissions=recorder.answering(self.guardrails), turn=self.turn,
+            wrapping_up=lambda: self.scheduler.wrapping_up,
+            failed_consolidations=api.failed_consolidations,
+            retry_consolidation=recorder.passing(self._retry_consolidation),
+            consolidation_state=api.consolidation_state,
+            consolidation_begun=api.consolidation_begun,
+            consolidation_requested_by=api.consolidation_requested_by,
+            # The memory's line at the top of the conversation: the hour a
+            # day starts, and the next start of a day, reckoned as the
+            # Scheduler reckons it.
+            day_start_hour=api.day_start_hour,
+            next_day_start=lambda hour: next_start(self._clock(), hour),
+            first_words=self.first_words, agent_photo=self.agent_photo,
+            model_choices=self._model_choices,
+            chosen_models=_models_of(self._api_settings),
+            choose_model=self._api_settings.set_model,
+            # What "Default" means on this deployment: THEOPHILUS_MODEL, if
+            # set, for the conversation and the memory. The subagents get
+            # nothing for "Default", whatever it holds.
+            model_defaults={CONVERSATION: self.configuration.model,
+                            MEMORY: self.configuration.model,
+                            SUBAGENTS: None},
+            models_used=self.models_used.read,
+            mcp_servers=self.servers_seen.read,
+            connections=self.connections,
+            seconds=self._seconds,
+            app_files=built_app(self.app_files), log=self.log,
+            last_reply=self.recorder.last_reply,
+            address=self.configuration.address,
+            port=self.configuration.port, hosts=self.configuration.hosts,
+            notices=self.notices)
+        self._lock_file = _locked(self.configuration.memory_dir)
+            # Run files a killed process left, cleared once no other start
+            # holds this memory.
+        if self.configuration.run_dir is not None:
+            clear_run_files(str(self.configuration.run_dir))
+        self.tools = ToolServer(
+            self._memory_of["tool_server"], permission_tool=PERMISSION_TOOL,
+            permissions=recorder.permissions(self.guardrails.request),
+            log=recorder.stamped(), begin=recorder.bound)
+        self._unwatch = self.guardrails.watch(recorder.watcher)
+        self.provider.tool_server = self.tools.url
+        self.provider.permission_tool = PERMISSION_TOOL
+        self.provider.search_tool = SEARCH_TOOL
+        names = self._theophilus_names()
+        if names is not None:
+            self.memory.set_parties(names)
+        self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
+        self.memory_provider.empty_directory = self._empty_directory
+        self.worker.start()
+        self.scheduler.start()
+        self.tools.start()
+        self.api.start()
+        host, port = self.api.address
+        recorder.record("theophilus", "started", fields={
+            "address": host, "port": port,
+            "tool_server_port": self.tools.address[1],
+            "app_files": self.api.app_files is not None,
+            "names_saved": names is not None})
+
+    def stop(self) -> None:
+        """Stop Theophilus, in order; stopping twice does nothing more.
+
+        The API server takes no more requests. Guardrails withdraws every
+        waiting permission request and denies every later one. A run in
+        flight is stopped, and the message being answered waited for, at
+        most STOP_WAIT seconds. The Tool server stops, then the Scheduler
+        and the Worker, the Worker's call with it. The memory is closed and
+        its lock file released. Then theophilus · stopped is recorded, and
+        a log Theophilus opened itself is closed."""
+        if self._stopped:
+            return
+        self._stopped = True
+        began = time.monotonic()
+        if self.api is not None:
+            self.api.stop()
+        self.guardrails.stop()
+        self.runs.stop()
+        in_time = None
+        if self.api is not None:
+            in_time = self.api.wait_for_turn(STOP_WAIT)
+        if self.tools is not None:
+            self.tools.stop()
+        scheduler_stopped = self.scheduler.stop(STOP_WAIT)
+        worker_stopped = self.worker.stop(STOP_WAIT)
+        self.memory.close()
+        if self._lock_file is not None:
+            os.close(self._lock_file)
+            self._lock_file = None
+        if self._empty_directory is not None:
+            shutil.rmtree(self._empty_directory, ignore_errors=True)
+        if self._unwatch is not None:
+            self._unwatch(drain=WATCHER_DRAIN)
+        self.recorder.record("theophilus", "stopped",
+                             duration_ms=round((time.monotonic() - began)
+                                               * 1000),
+                             fields={"in_time": in_time,
+                                     "scheduler_stopped": scheduler_stopped,
+                                     "worker_stopped": worker_stopped})
+        if self._own_log:
+            self.log.close(LOG_CLOSE_WAIT)
+
+    def stopping(self, signal_number: int | None) -> None:
+        """Record that Theophilus was told to stop, by the signal's name."""
+        try:
+            name = signal.Signals(signal_number).name
+        except (TypeError, ValueError):
+            name = None
+        self.recorder.record("theophilus", "stopping",
+                             fields={"signal": name})
+
+    def _new_session(self) -> str | None:
+        """The App's "Update now", called with the turn held.
+
+        Wraps up the open session, if there is one, wakes the Worker, and
+        returns the session's ID, or None."""
+        session = self._memory_of["api_server"].open_session()
+        if session is None:
+            return None
+        self.wrap_up(session)
+        self._wake()
+        return session
+
+    def _retry_consolidation(self, session: str) -> bool:
+        """Retry a failed session at the user's press.
+
+        Makes its failed tasks pending again and wakes the Worker, which
+        runs them, then returns True. Returns False, waking nothing, for any
+        other session."""
+        if not self._memory_of["api_server"].retry_consolidation(session):
+            return False
+        self._wake()
+        return True
+
+
+def open_log(configuration: Configuration,
+             clock: Callable[[], datetime] =
+             lambda: datetime.now().astimezone()) -> SqliteLog:
+    """Open the log, LOG_FILE in the log's directory.
+
+    The directory is made when missing, readable by its owner only. A log
+    that cannot be opened is unavailable, and Theophilus starts as usual.
+    """
+    try:
+        _make_private(configuration.log_directory)
+    except OSError:
+        pass
+    return SqliteLog(configuration.log_directory / LOG_FILE, clock=clock)
+
+
+def _names_of(settings: Any) -> Callable[[], Parties | None]:
+    """Return a reader of the confirmed names, through one caller's
+    settings proxy."""
+    def names() -> Parties | None:
+        return settings.read().names
+    return names
+
+
+def _models_of(settings: Any) -> Callable[[], dict[str, str]]:
+    """Return a reader of the user's model choice for each role that has
+    one, through one caller's settings proxy."""
+    def models() -> dict[str, str]:
+        return settings.read().models
+    return models
+
+
+def _refused(recorder: Recorder, refused: BaseException) -> None:
+    """Record a start refused by its class, and an OSError's errno by its
+    symbolic name; never its message, which names a path."""
+    number = getattr(refused, "errno", None)
+    recorder.record("theophilus", "start_refused", "error",
+                    outcome=type(refused).__name__,
+                    fields={"error": type(refused).__name__,
+                            "errno": errno.errorcode.get(number)
+                            if isinstance(number, int) else None})
+
+
+def built_app(folder: Path) -> Path | None:
+    """Return folder if it holds the App's page, so the API server serves
+    the App from it; else None, as in a checkout that has not built it."""
+    return folder if (folder / APP_PAGE).is_file() else None
+
+
+def _in_turn(chat: Callable[..., Any],
+             guardrails: Guardrails) -> Callable[..., Any]:
+    """Wrap the Chat turn so Guardrails' window is open while it runs: a
+    permission request is put to the user only during a message's turn."""
+    def in_turn(*args: Any, **kwargs: Any) -> Any:
+        with guardrails.turn():
+            return chat(*args, **kwargs)
+    return in_turn
+
+
+class _ModelsUsed:
+    """The model each role last ran on, as its run's first event named it.
+
+    Held in the process only: none for a role until it has run, and none
+    after a restart."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._used: dict[str, str] = {}
+
+    def ran(self, role: str, model: str) -> None:
+        """Record that role last ran on model."""
+        with self._lock:
+            self._used[role] = model
+
+    def read(self) -> dict[str, str]:
+        """Return the model each role that has run last ran on, by role."""
+        with self._lock:
+            return dict(self._used)
+
+
+class _ServersSeen:
+    """The MCP servers the latest message's run named as it started.
+
+    Each holds its name, state, source and where it came from, as the
+    provider's adapter hands them, and its tools. Kept with when they were
+    seen and whether the run had the account's connectors on, in the
+    process only: none until a message's run has started, and none after a
+    restart. Each keeping is announced as "servers" to every open App, and
+    an announcement never fails the keeping.
+
+    A server's tools are those of the run's tool list that are its own,
+    each named as its server names it. The provider names an MCP server's
+    tool mcp__<server>__<tool>, with every character of the server's name
+    outside A-Z, a-z, 0-9, "_" and "-" made "_" (code.claude.com/docs/en/
+    mcp; the connector "claude.ai Gmail" has mcp__claude_ai_Gmail__<tool>).
+    A tool belongs to the server whose prefix is the longest that begins
+    its name. The tool list and the connectors are each reported as the
+    run starts, before the servers, one message's run at a time."""
+
+    # The most servers kept of one run, and the most tools of one server.
+    MOST = 256
+    MOST_TOOLS = 1024
+
+    def __init__(self, clock: Callable[[], datetime], notices: Any) -> None:
+        self._clock = clock
+        self._notices = notices
+        self._lock = threading.Lock()
+        self._seen: tuple[datetime, tuple[dict[str, Any], ...],
+                          bool | None] | None = None
+        self._tools: tuple[str, ...] | None = None
+        self._connectors: bool | None = None
+
+    def tools(self, tools: Sequence[str]) -> None:
+        """Keep the tool list of the run about to name its servers."""
+        with self._lock:
+            self._tools = tuple(tool for tool in tools
+                                if isinstance(tool, str))
+
+    def connectors_read(self, on: bool) -> None:
+        """Keep whether the run about to start has the account's connectors
+        on."""
+        with self._lock:
+            self._connectors = on
+
+    def ran(self, servers: Sequence[Mapping[str, Any]]) -> None:
+        """Keep servers as the latest seen, now, each with its tools."""
+        kept = [dict(server) for server in tuple(servers)[:self.MOST]]
+        with self._lock:
+            tools, self._tools = self._tools, None
+            connectors = self._connectors
+        for server, own in zip(kept, _tools_of(kept, tools)):
+            server["tools"] = own
+        with self._lock:
+            self._seen = (self._clock(), tuple(kept), connectors)
+        try:
+            self._notices.announce(SERVERS)
+        except Exception:
+            pass
+
+    def read(self) -> tuple[datetime, tuple[dict[str, Any], ...],
+                            bool | None] | None:
+        """Return (seen_at, servers, connectors) for the latest run, or
+        None."""
+        with self._lock:
+            return self._seen
+
+
+def _tools_of(servers: Sequence[Mapping[str, Any]],
+              tools: Sequence[str] | None) -> list[list[str] | None]:
+    """Split a run's tool list among servers, by name.
+
+    Each tool is named as its server names it. Returns None for each
+    server when no tool list was reported."""
+    if tools is None:
+        return [None for _ in servers]
+    prefixes = [tool_prefix(name)
+                if isinstance(name := server.get("name"), str) else None
+                for server in servers]
+    own: list[list[str]] = [[] for _ in servers]
+    for tool in tools:
+        found = max((index for index, prefix in enumerate(prefixes)
+                     if prefix is not None and tool.startswith(prefix) and
+                     len(tool) > len(prefix)),
+                    key=lambda index: len(prefixes[index]), default=None)
+        if found is not None and len(own[found]) < _ServersSeen.MOST_TOOLS:
+            own[found].append(tool[len(prefixes[found]):])
+    return list(own)
+
+
+class _Runs:
+    """The Runner the providers start their program through.
+
+    Wraps runner and keeps each run until it has ended, so stop stops
+    every run in flight. A start after stop raises OSError."""
+
+    def __init__(self, runner: Runner) -> None:
+        self._runner = runner
+        self._runs: set[Run] = set()
+        self._lock = threading.Lock()
+        self._stopping = False
+
+    def start(self, args: Sequence[str], input: str,
+              cwd: str | None) -> Run:
+        with self._lock:
+            if self._stopping:
+                raise OSError("Theophilus is stopping")
+            run = self._runner.start(args, input, cwd)
+            self._runs.add(run)
+        return _KeptRun(run, self)
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stopping = True
+            runs = list(self._runs)
+        for run in runs:
+            run.stop()
+
+    def ended(self, run: Run) -> None:
+        with self._lock:
+            self._runs.discard(run)
+
+
+class _KeptRun:
+    """A run, kept among the runs in flight until it has ended."""
+
+    def __init__(self, run: Run, runs: _Runs) -> None:
+        self._run = run
+        self._runs = runs
+
+    def output(self) -> Iterator[str]:
+        return self._run.output()
+
+    def wait(self) -> int:
+        try:
+            return self._run.wait()
+        finally:
+            self._runs.ended(self._run)
+
+    def errors(self) -> str:
+        return self._run.errors()
+
+    def stop(self) -> None:
+        self._run.stop()
+
+
+def _make_private(directory: Path) -> None:
+    """Make directory, with each missing parent, readable, writable and
+    searchable by its owner only. A directory that exists is left as it
+    is."""
+    missing = []
+    while not os.path.lexists(directory):
+        missing.append(directory)
+        directory = directory.parent
+    for made in reversed(missing):
+        try:
+            made.mkdir(mode=0o700)
+        except FileExistsError:
+            continue
+        made.chmod(0o700)
+
+
+def _locked(directory: Path) -> int:
+    """Lock LOCK_FILE in the memory's directory and return its descriptor.
+
+    The file is made when missing, readable by its owner only. The lock
+    holds until the descriptor is closed or the process ends, a crash
+    included. Raises StartRefused, which names the directory, when another
+    process, or another start in this one, holds it."""
+    descriptor = os.open(directory / LOCK_FILE,
+                         os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(descriptor)
+        raise StartRefused(
+            f"another Theophilus is running on the memory in {directory}: "
+            f"one memory is used by one Theophilus at a time") from None
+    except OSError:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _first_key(key: Path, database: Path) -> bool:
+    """Make the Memory key at the first start, and return whether it was
+    made.
+
+    It is made when its file is missing and no memory database exists.
+    The start is refused when the key is missing and a database exists."""
+    if os.path.lexists(key):
+        return False
+    try:
+        create_memory_key(key, database=database)
+        return True
+    except KeyExists:
+        if os.path.lexists(database):
+            raise StartRefused(
+                f"the Memory key's file {key} is missing, and a memory "
+                f"database is at {database}: a memory is never given a new "
+                f"key, so Theophilus does not start without its own") \
+                from None
+        # The key's file was made meanwhile by another process.
+        return False
+
+
+# What stops a start, each with a message that says why.
+START_REFUSALS = (StartRefused, MemoryUnavailable, MemoryKeyUnavailable,
+                  SettingsUnreadable, NameTaken, OSError)
+
+# The exit code of a refused start: a success, so that a launch agent,
+# which restarts Theophilus only after a failure, does not restart it in
+# a loop (docs/theophilus.md, 7.1.2). The same in every deployment.
+REFUSED = 0
+
+
+def main(environ: Mapping[str, str] | None = None) -> int:
+    """Wire the parts as the environment places them, and serve.
+
+    Opens the log, starts Theophilus, and serves until SIGINT or SIGTERM.
+    Returns 0 once stopped, and 0 when the start was refused. So whatever
+    restarts Theophilus after a failure, a Mac's launch agent among them,
+    does not restart it in a loop for a cause only the user can mend
+    (docs/theophilus.md, 7.1.2). A failure outside
+    START_REFUSALS is raised, and the process exits as Python does for it.
+    The log is closed last, and a start refused once it is open is
+    recorded in it. A refused configuration names where the log is, so it
+    goes to standard error only."""
+    stopping = threading.Event()
+    signalled: list[int] = []
+
+    def stop(signal_number: int, frame: Any) -> None:
+        signalled.append(signal_number)
+        stopping.set()
+
+    for signal_number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signal_number, stop)
+    try:
+        config = configuration(os.environ if environ is None else environ)
+    except StartRefused as refused:
+        print(f"theophilus: did not start: {refused}", file=sys.stderr)
+        return REFUSED
+    log = open_log(config)
+    theophilus = None
+    try:
+        try:
+            theophilus = Theophilus(config, log=log)
+            theophilus.start()
+        except START_REFUSALS as refused:
+            if theophilus is not None:
+                theophilus.stop()
+            print(f"theophilus: did not start: {refused}", file=sys.stderr)
+            return REFUSED
+        host, port = theophilus.api.address
+        shown = f"[{host}]" if ":" in host else host
+        print(f"theophilus: listening on http://{shown}:{port}",
+              file=sys.stderr, flush=True)
+        print(f"theophilus: the tool server is on {theophilus.tools.url}",
+              file=sys.stderr, flush=True)
+        while not stopping.wait(0.5):
+            pass
+        theophilus.stopping(signalled[0] if signalled else None)
+        theophilus.stop()
+        print("theophilus: stopped", file=sys.stderr, flush=True)
+        return 0
+    finally:
+        log.close(LOG_CLOSE_WAIT)
+        dropped = log.dropped()
+        if dropped:
+            print(f"theophilus: {dropped:,} log entries could not be kept",
+                  file=sys.stderr, flush=True)

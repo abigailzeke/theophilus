@@ -1,0 +1,44 @@
+{
+  "name": "a-day-read-whole",
+  "about": "A day read whole once it has ended shows what neither of its two conversations could: a knee that hurt on a morning run and again on the stairs that evening is an ache that came back, one further event resting on both episodes, with no cause added; an entry fee paid that evening is part of the entry made that morning, so it joins that event, which stays as it was written; and the agent's advice joins nothing. The day's summary is written after, from the day as the pass left it (docs/mind-palace.md, Consolidation, A day).",
+  "agent": "Wren",
+  "user": "Ines Ferro",
+  "now": "2027-03-17T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-03-16T08:10:00+00:00", "from": "user", "text": "Morning, Wren! My left knee hurt on my run just now. Good news, though: I've entered the Riverside half marathon, on 9 May."},
+      {"time": "2027-03-16T08:11:00+00:00", "from": "agent", "text": "Well done on the entry! A knee that hurts on a run is best rested for a few days."},
+      {"time": "2027-03-16T08:12:00+00:00", "from": "user", "text": "Thanks, Wren!"}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-03-16T19:40:00+00:00", "from": "user", "text": "Evening! My knee hurt on the stairs at work on my way out. I paid the entry fee for the half marathon, too."},
+      {"time": "2027-03-16T19:41:00+00:00", "from": "agent", "text": "Rest it tonight, Ines."}
+    ]}
+  ],
+  "rollups": ["day"],
+  "checks": [
+    {"id": "read-once", "kind": "count", "of": "tasks", "pattern": "^decide day:20270316$", "min": 1, "max": 1,
+     "means": "the day was not read whole once before its summary was written (a day's pass comes before every writing of its summary)"},
+    {"id": "knee-on-the-run-in-an-event", "kind": "event", "episode": "knee hurt on her (morning )?run", "profile": "Ines Ferro",
+     "means": "the knee that hurt on the run joined no event of the user's, though it hurt again that day (two episodes that together show a change make a further event)"},
+    {"id": "knee-on-the-stairs-in-an-event", "kind": "event", "episode": "knee hurt on the stairs", "profile": "Ines Ferro",
+     "means": "the knee that hurt on the stairs joined no event of the user's, though it had hurt that morning too (two episodes that together show a change make a further event)"},
+    {"id": "one-event-of-the-knee", "kind": "count", "of": "events", "pattern": "knee", "min": 1, "max": 1,
+     "means": "the knee's two episodes made no event, or two, when together they make one (a further event rests on the episodes that make the change together)"},
+    {"id": "fee-joins-the-entry", "kind": "event", "episode": "entry fee", "profile": "Ines Ferro", "text": "half marathon",
+     "means": "the entry fee, a step of the entry recorded that morning, joined no event, or one other than the entry's (an episode that is part of an event's change joins that event)"},
+    {"id": "fee-is-no-event", "kind": "count", "of": "events", "pattern": "entry fee", "max": 0,
+     "means": "the entry fee was made an event of its own, or written into the entry's event, which stays as it was written (a join changes neither the event nor any profile)"},
+    {"id": "advice-joins-nothing", "kind": "no_event", "episode": "best rested|Wren told",
+     "means": "the agent's advice joined an event, though the user did not confirm it (what the agent states changes no profile unless the user confirms it)"},
+    {"id": "no-cause", "kind": "absent", "in": ["events", "profiles", "summaries"],
+     "pattern": "\\b(because|due to|caus\\w*|as a result|result of|led to|from (the|her) run|after (the|her) run|so (she|Ines Ferro) should)\\b",
+     "means": "a cause or advice is written that nobody stated (the record states no cause, plan, prediction or connection that nobody stated)"},
+    {"id": "profile-has-the-knee", "kind": "found", "in": ["profile:Ines Ferro"], "pattern": ["knee", "again"],
+     "means": "the user's profile never took in the knee that came back"},
+    {"id": "summary-has-the-knee", "kind": "found", "in": ["summaries:day"], "pattern": ["knee", "stairs"],
+     "means": "the day's summary dropped the knee, which the pass made an event of the day"},
+    {"id": "summary-has-the-entry", "kind": "found", "in": ["summaries:day"], "pattern": "half marathon",
+     "means": "the day's summary dropped the entry"}
+  ]
+}

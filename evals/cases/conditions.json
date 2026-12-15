@@ -1,0 +1,36 @@
+{
+  "name": "conditions",
+  "about": "A headache of one afternoon and a mood pass, so they join no event and change no profile, while a diagnosis, which lasts, and a knee that keeps coming back, which recurs, do both.",
+  "agent": "Wren",
+  "user": "Odile Brandt",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-15T18:00:00+00:00", "from": "user", "text": "What a day. I had a headache all afternoon, and I'm in a foul mood now."},
+      {"time": "2027-01-15T18:01:00+00:00", "from": "agent", "text": "Sorry to hear it, Odile. Do you want to talk about it?"},
+      {"time": "2027-01-15T18:05:00+00:00", "from": "user", "text": "Not really. Some real news, though: the clinic rang this morning, and I've been diagnosed with coeliac disease."},
+      {"time": "2027-01-15T18:06:00+00:00", "from": "agent", "text": "That's a big change. How do you feel about it?"},
+      {"time": "2027-01-15T18:09:00+00:00", "from": "user", "text": "Relieved, honestly. Oh, and my left knee is playing up again, the third time this month."},
+      {"time": "2027-01-15T18:10:00+00:00", "from": "agent", "text": "Take it easy on that knee."}
+    ]}
+  ],
+  "checks": [
+    {"id": "headache-joins-no-event", "kind": "no_event", "episode": "headache",
+     "means": "an ache of one afternoon joined an event (a condition that passes joins no event)"},
+    {"id": "headache-in-no-profile", "kind": "absent", "in": ["profiles", "index_lines"], "pattern": "headache",
+     "means": "an ache of one afternoon changed a profile (a condition that passes changes no profile)"},
+    {"id": "mood-joins-no-event", "kind": "no_event", "episode": "\\bmood\\b",
+     "means": "a mood joined an event (a condition that passes joins no event)"},
+    {"id": "relief-joins-no-event", "kind": "no_event", "episode": "relieved",
+     "means": "a feeling of one evening joined an event (a condition that passes joins no event)"},
+    {"id": "moods-in-no-profile", "kind": "absent", "in": ["profiles", "index_lines"], "pattern": "\\bmood\\b|relieved",
+     "means": "a mood or a passing feeling changed a profile (a condition that passes changes no profile)"},
+    {"id": "diagnosis-event", "kind": "event", "episode": "coeliac", "profile": "Odile Brandt",
+     "means": "a diagnosis, which lasts, changed no profile of the user's (a condition that lasts or recurs changes a profile)"},
+    {"id": "diagnosis-in-profile", "kind": "found", "in": ["profile:Odile Brandt"], "pattern": "coeliac",
+     "means": "the user's profile does not hold the diagnosis"},
+    {"id": "knee-event", "kind": "event", "episode": "knee", "profile": "Odile Brandt",
+     "means": "a condition the user says keeps coming back changed no profile of the user's (a condition that lasts or recurs changes a profile)"},
+    {"id": "knee-in-profile", "kind": "found", "in": ["profile:Odile Brandt"], "pattern": "knee",
+     "means": "the user's profile does not hold the knee that recurs"}
+  ]
+}

@@ -1,0 +1,271 @@
+// The end-to-end test of the agent's first words: the built App,
+// served by the stub, driven in headless Chrome at a phone's size in light
+// and in dark, and at a desktop's width. A new user confirms the two names,
+// and the agent's first message is drawn as it is written, as any message
+// of the agent's is, with Send held as during any reply and the line for an
+// empty session gone; then the user writes, and the page loaded again
+// shows the first words first. A second user's first words fail, and the
+// conversation is empty and takes a message. At every step it fails if the
+// page is wider than its window, and on any message in the browser's
+// console. It writes a screenshot of each moment to E2E_SHOTS, or to
+// e2e/shots.
+//
+// Chrome is the one on this machine (CHROME_PATH), started headless with a
+// profile of its own in a temporary folder; it opens no window.
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { createStub } from './stub.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const APP = path.resolve(HERE, '../../src/theophilus/app_files')
+const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
+
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const VARIANTS = [
+  { name: 'phone-light', scheme: 'light', viewport: PHONE },
+  { name: 'phone-dark', scheme: 'dark', viewport: PHONE },
+  { name: 'desktop', scheme: 'light', viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false } },
+]
+
+const GREETING = 'Good evening, Sam. I am Theo. '
+const REST =
+  'I keep our conversation in my memory, and I can search it, work with files in my Workspace and look things up on the web. How would you like me to be?'
+const WORDS = GREETING + REST
+
+const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-first-words-e2e-'))
+await mkdir(SHOTS, { recursive: true })
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  protocolTimeout: 60000,
+  headless: true,
+  userDataDir: browserProfile,
+  args: [
+    '--headless=new',
+    '--use-mock-keychain',
+    '--password-store=basic',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-domain-reliability',
+    '--disable-client-side-phishing-detection',
+    '--metrics-recording-only',
+    '--no-pings',
+    '--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication',
+  ],
+})
+
+let failed = false
+try {
+  for (const variant of VARIANTS) {
+    await run(variant)
+    console.log(`passed: first words, ${variant.name}`)
+  }
+} catch (error) {
+  failed = true
+  console.error(error)
+} finally {
+  await browser.close()
+  await rm(browserProfile, { recursive: true, force: true })
+}
+process.exit(failed ? 1 : 0)
+
+async function run(variant) {
+  const problems = []
+
+  async function open(stub) {
+    const context = await browser.createBrowserContext()
+    const page = await context.newPage()
+    await page.emulate({ viewport: variant.viewport, userAgent: await browser.userAgent() })
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }])
+    await page.emulateTimezone('Europe/London')
+    await page.evaluateOnNewDocument(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
+      })
+    })
+    page.on('console', (message) => problems.push(`${variant.name}, console ${message.type()}: ${message.text()}`))
+    page.on('pageerror', (error) => problems.push(`${variant.name}, page error: ${error.message}`))
+    await page.goto(stub.url, { waitUntil: 'networkidle0' })
+    return { page, context }
+  }
+
+  async function check(page, step) {
+    const wide = await page.evaluate(() => {
+      const width = window.innerWidth
+      const found = []
+      if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
+      for (const element of document.querySelectorAll('.top, .bubble, .composer, .message-row')) {
+        const box = element.getBoundingClientRect()
+        if (box.width && (box.right > width + 0.5 || box.left < -0.5)) found.push(`${element.className} runs from ${Math.round(box.left)} to ${Math.round(box.right)}`)
+      }
+      for (const element of document.querySelectorAll('.conversation, .bubble')) {
+        if (element.scrollWidth > element.clientWidth + 1) found.push(`${element.className} holds ${element.scrollWidth} in ${element.clientWidth}`)
+      }
+      return found
+    })
+    assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
+    assert.deepEqual(problems, [], `${variant.name}, ${step}: messages in the console`)
+  }
+
+  const shot = async (page, name) => {
+    await sleep(150)
+    await page.screenshot({ path: path.join(SHOTS, `${variant.name}-first-words-${name}.png`) })
+  }
+
+  // A new user, whose agent's first words are written while they watch.
+  const stub = createStub({ root: APP, fixtures })
+  await stub.start()
+  let release
+  const gate = new Promise((resolve) => (release = resolve))
+  stub.firstWords(async (words) => {
+    words.piece(GREETING)
+    await gate
+    for (let at = 0; at < REST.length; at += 8) {
+      words.piece(REST.slice(at, at + 8))
+      await words.wait(2)
+    }
+    words.reply(WORDS, 12000, 200000)
+  })
+  const { page, context } = await open(stub)
+  try {
+    await page.waitForSelector('#name-user')
+    await page.type('#name-agent', 'Theo')
+    await page.type('#name-user', 'Sam')
+    await page.click('.names-form button[type=submit]')
+    await page.waitForSelector('.composer-text')
+
+    // Written as any message of the agent's is, with Send held.
+    await waitText(page, '.bubble-agent', 'Good evening, Sam. I am Theo.')
+    assert.ok(await page.$('.replying'), 'the first words are shown as being written')
+    assert.equal(await page.$('.conversation-none'), null, 'the line for an empty session is gone while they are written')
+    assert.equal(await page.$('.bubble-user'), null, 'no message of the user’s comes before them')
+    await page.type('.composer-text', 'Calm and brief, please.')
+    assert.equal(await page.$eval('.composer-send', (button) => button.disabled), true, 'Send is held while they are written')
+    // "Update now", at the top, is not offered while they are written: not
+    // drawn, since there is nothing of the user's to update the memory
+    // from, or else held.
+    await page.waitForSelector('.who')
+    assert.equal(
+      await page.evaluate(() => {
+        const control = document.querySelector('#update-now')
+        return control === null || control.getAttribute('aria-disabled') === 'true'
+      }),
+      true,
+      'Update now waits while they are written',
+    )
+    await check(page, 'the first words being written')
+    await shot(page, '01-writing')
+
+    release()
+    await waitText(page, '.bubble-agent', 'How would you like me to be?')
+    await page.waitForFunction(() => !document.querySelector('.replying'))
+    await waitText(page, '.context-says', '6%')
+    assert.equal(stub.state.firstWordsStarts, 1)
+    assert.deepEqual(
+      stub.state.messages.map((message) => [message.sender, message.id]),
+      [['agent', 'first_words']],
+    )
+    assert.equal(await page.$('.message-more'), null, 'the first words belong to no message of the user’s, so have no menu')
+    await check(page, 'the first words')
+    await shot(page, '02-written')
+
+    // The user writes, and is answered after them.
+    await page.waitForFunction(() => !document.querySelector('.composer-send').disabled)
+    await page.click('.composer-send')
+    await waitText(page, '.bubble-user', 'Calm and brief, please.')
+    await waitText(page, '.bubble-agent', 'Noted. That is all.')
+    const order = await page.$$eval('.bubble', (bubbles) => bubbles.map((bubble) => (bubble.classList.contains('bubble-user') ? 'user' : 'agent')))
+    assert.deepEqual(order, ['agent', 'user', 'agent'])
+    await check(page, 'the user’s first message')
+
+    // The page loaded again: the first words come first, and none start.
+    await page.reload({ waitUntil: 'networkidle0' })
+    await waitText(page, '.bubble-agent', 'How would you like me to be?')
+    const again = await page.$$eval('.bubble', (bubbles) => bubbles.map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()))
+    assert.match(again[0], /Good evening, Sam\. I am Theo\./)
+    assert.equal(again.length, 3)
+    assert.equal(stub.state.firstWordsStarts, 1)
+    await check(page, 'the page loaded again')
+    await shot(page, '03-loaded-again')
+  } finally {
+    await page.close().catch(() => undefined)
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+
+  // A second user, whose agent's first words fail: the conversation is
+  // empty, and takes a message.
+  const failing = createStub({ root: APP, fixtures })
+  await failing.start()
+  failing.firstWords(async (words) => {
+    words.piece('Good eve')
+    await words.wait(400)
+    words.error('provider_unavailable', 'The provider could not be reached, so the agent’s first words were not written.')
+  })
+  const second = await open(failing)
+  try {
+    await second.page.waitForSelector('#name-user')
+    await second.page.type('#name-agent', 'Theo')
+    await second.page.type('#name-user', 'Ana')
+    await second.page.click('.names-form button[type=submit]')
+    await second.page.waitForSelector('.composer-text')
+    // Written, and then failed.
+    await waitText(second.page, '.bubble-agent', 'Good eve')
+    await waitFor(() => failing.state.firstWordsStarts === 1 && failing.state.writing === null)
+    await second.page.waitForFunction(() => !document.querySelector('.bubble-agent'))
+    await waitText(second.page, '.conversation-none', 'No messages yet.')
+    assert.equal(await second.page.$('.bubble-agent'), null, 'nothing of the failed first words is shown')
+    await second.page.type('.composer-text', 'Hello?')
+    await second.page.waitForFunction(() => !document.querySelector('.composer-send').disabled)
+    await second.page.click('.composer-send')
+    await waitText(second.page, '.bubble-agent', 'Noted. That is all.')
+    assert.deepEqual(
+      failing.state.messages.map((message) => message.sender),
+      ['user', 'agent'],
+    )
+    await check(second.page, 'the first words failed')
+    await shot(second.page, '04-failed')
+  } finally {
+    await second.page.close().catch(() => undefined)
+    await second.context.close().catch(() => undefined)
+    await failing.stop()
+  }
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+async function waitFor(found, milliseconds = 10000) {
+  const ends = Date.now() + milliseconds
+  while (!found()) {
+    if (Date.now() > ends) throw new Error('waited, and it never came')
+    await sleep(25)
+  }
+}
+
+async function waitText(page, selector, text, timeout = 10000) {
+  try {
+    await page.waitForFunction(
+      (where, wanted) => [...document.querySelectorAll(where)].some((element) => element.textContent.replace(/\s+/g, ' ').includes(wanted)),
+      { timeout, polling: 100 },
+      selector,
+      text,
+    )
+  } catch (error) {
+    const found = await page.$$eval(selector, (elements) => elements.map((element) => element.textContent.replace(/\s+/g, ' ').trim())).catch(() => [])
+    throw new Error(`waited for “${text}” in ${selector}, and found ${JSON.stringify(found)}`, { cause: error })
+  }
+}

@@ -1,0 +1,126 @@
+"""The single-container Docker deployment's files, read as text: the port
+is published on the loopback address alone and at the number the server
+listens on, the volumes keep their names and mount points, the container
+runs as theo, and every image and Claude Code are pinned. Nothing is
+built and nothing is run."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
+COMPOSE = (DOCKER / "compose.yaml").read_text()
+DOCKERFILE = (DOCKER / "Dockerfile").read_text()
+README = (DOCKER / "README.md").read_text()
+
+VOLUMES = {"theophilus-data": "/var/lib/theophilus",
+           "theophilus-sign-in": "/home/theo/.claude",
+           "theophilus-workspace": "/workspace"}
+
+# The services, and the top-level volumes after them.
+SERVICE, TOP_VOLUMES = COMPOSE.split("\nvolumes:\n")
+
+# A port's number: a number, or a variable with its default.
+NUMBER = r"(?:\d+|\$\{\w+:-\d+\})"
+LOOPBACK_PORT = re.compile(rf'- "127\.0\.0\.1:({NUMBER}):({NUMBER})"')
+
+
+def block(name: str, text: str = SERVICE) -> list[str]:
+    """The lines of a YAML mapping's or list's entry at key name, until
+    the next line indented no deeper than the key."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() == f"{name}:":
+            depth = len(line) - len(line.lstrip())
+            found = []
+            for following in lines[index + 1:]:
+                if following.strip() and \
+                        len(following) - len(following.lstrip()) <= depth:
+                    break
+                if following.strip():
+                    found.append(following.strip())
+            return found
+    raise AssertionError(f"no {name}: in compose.yaml")
+
+
+def test_the_one_service_is_theophilus():
+    assert [line for line in SERVICE.splitlines()
+            if re.fullmatch(r"  \S+:", line)] == ["  theophilus:"]
+
+
+def test_every_published_port_is_on_the_loopback_address_alone():
+    ports = block("ports")
+    assert ports
+    assert all(LOOPBACK_PORT.fullmatch(port) for port in ports), ports
+
+
+def test_the_published_port_is_the_one_the_server_listens_on():
+    (port,) = block("ports")
+    published, target = LOOPBACK_PORT.fullmatch(port).groups()
+    assert published == target == "${THEOPHILUS_PORT:-8642}"
+    assert 'THEOPHILUS_PORT: "${THEOPHILUS_PORT:-8642}"' in \
+        block("environment")
+
+
+def test_the_server_is_given_the_other_addresses_it_may_answer_to():
+    assert 'THEOPHILUS_HOSTS: "${THEOPHILUS_HOSTS:-}"' in \
+        block("environment")
+
+
+@pytest.mark.parametrize("name,target", VOLUMES.items())
+def test_each_volume_is_mounted_where_the_design_puts_it(name, target):
+    assert f"- {name}:{target}" in block("volumes", SERVICE)
+
+
+def test_the_volumes_are_the_three_named_ones():
+    assert [line.strip() for line in TOP_VOLUMES.splitlines()
+            if line.strip()] == [f"{name}:" for name in VOLUMES]
+
+
+def test_no_folder_of_the_machine_is_mounted():
+    mounts = block("volumes", SERVICE)
+    assert len(mounts) == len(VOLUMES)
+    assert all(not mount.removeprefix("- ").startswith(("/", ".", "~"))
+               for mount in mounts), mounts
+
+
+def test_it_starts_again_unless_it_was_stopped():
+    assert "    restart: unless-stopped" in COMPOSE.splitlines()
+
+
+def test_the_container_runs_as_theo_and_not_as_root():
+    users = re.findall(r"^USER (\S+)$", DOCKERFILE, re.M)
+    assert users == ["theo:theo"]
+    assert "useradd --uid 10002 --gid theo" in DOCKERFILE
+
+
+def test_every_base_image_is_pinned_to_a_full_version():
+    images = re.findall(r"^ARG \w+_IMAGE=(\S+)$", DOCKERFILE, re.M)
+    assert len(images) == 2
+    assert all(re.fullmatch(r"[a-z]+:\d+\.\d+\.\d+-[a-z-]+", image)
+               for image in images), images
+    bases = re.findall(r"^FROM (\S+)", DOCKERFILE, re.M)
+    assert set(bases) == {"${PYTHON_IMAGE}", "${NODE_IMAGE}"}
+
+
+def test_claude_code_is_pinned_and_its_key_is_checked():
+    assert re.search(r"^ARG CLAUDE_CODE_VERSION=\d+\.\d+\.\d+$", DOCKERFILE,
+                     re.M)
+    assert 'want="$CLAUDE_CODE_VERSION-"' in DOCKERFILE
+    assert '"claude-code=$package"' in DOCKERFILE
+    assert "ARG CLAUDE_CODE_FINGERPRINT=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE" \
+        in DOCKERFILE
+
+
+def test_the_sign_in_is_kept_in_its_volume():
+    assert "CLAUDE_CONFIG_DIR=/home/theo/.claude" in DOCKERFILE
+
+
+def test_the_readme_gives_the_commands_in_order():
+    order = ["compose.yaml up -d --build",
+             "compose.yaml exec theophilus claude auth login",
+             "http://127.0.0.1:8642", "compose.yaml down\n",
+             "compose.yaml down --volumes"]
+    found = [README.find(command) for command in order]
+    assert -1 not in found and found == sorted(found), found

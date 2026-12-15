@@ -1,0 +1,537 @@
+// The API server's routes, as typed calls.
+//
+// createApi(fetcher) returns the Api the App calls, and
+// createLogApi(fetcher) the log's two reads. Every call is same-origin,
+// with a relative URL and, where it has a body, a JSON body. A read or a
+// write resolves to a Result: the body of a 2xx, the server's Refusal, or
+// Unreachable when no answer came. send(), firstWords() and notices() read
+// server-sent events through lib/events.ts, and resolve to how the stream
+// ended. A failed fetch or a body that is not JSON resolves to one of
+// these; nothing throws.
+//
+// The types here are the server's wire shapes. Most bodies are passed on
+// as they come. The models, the memory update times, the connections, the
+// latest run's servers and the log are typed as unknown and shaped by
+// their own modules.
+
+import { readEventStream } from './events'
+
+export interface Names {
+  confirmed: boolean
+  agent: string
+  user: string | null
+  // The version of the agent's photo, or null when there is none.
+  photo: string | null
+}
+
+export interface ServerMessage {
+  id: string | null
+  sender: 'user' | 'agent'
+  text: string
+  time: string
+}
+
+export interface Messages {
+  session: string | null
+  // Newest first, as the server gives them.
+  messages: ServerMessage[]
+  // The context bar's numbers, from the open session's last reply. Each
+  // is a whole number, or null if no reply has come since the server
+  // started.
+  context_tokens: number | null
+  context_window: number | null
+  // Whether the agent's first words are being written. If so, the App
+  // streams them.
+  first_words: boolean
+  // The first page of messages before the open session, or null when there
+  // is none.
+  earlier: EarlierPage | null
+  // ID of the user message being answered, sent from any device, or null.
+  answering: string | null
+}
+
+// An earlier message: session, sender, text and time. It is typed apart
+// from ServerMessage, so it is never taken for one of the open session's.
+export interface EarlierMessage {
+  session: string
+  sender: 'user' | 'agent'
+  text: string
+  time: string
+  // The ID of a user message. Used only to match messages across pages.
+  id?: string
+}
+
+// A session's state in the memory:
+// - consolidation: in the memory's own words, or null before its wrap-up
+//   has begun;
+// - wrapped_up_at: when it was wrapped up;
+// - wrapped_up_by: who requested it, or null when the memory recorded no
+//   one.
+export interface SessionState {
+  consolidation: 'pending' | 'done' | 'failed' | null
+  wrapped_up_at: string | null
+  wrapped_up_by: 'user' | 'schedule' | null
+}
+
+// A page of earlier messages, newest first as the server sends them, with
+// each session's state and the cursor of the next older page (null when no
+// message is older).
+export interface EarlierPage {
+  messages: EarlierMessage[]
+  sessions: Record<string, SessionState>
+  before: string | null
+}
+
+// A grant as the settings file holds it: its tool, its subject under
+// `family`, `path` or `host` depending on the tool, and its `id` once saved.
+export interface Grant {
+  id?: string
+  tool: string
+  family?: string
+  path?: string
+  host?: string
+  [field: string]: unknown
+}
+
+export interface PermissionRequest {
+  id: string
+  tool: string
+  input: unknown
+  grants: Grant[]
+  withdrawn_at: string
+  seconds_left: number
+  // True for a shell request from a run started with "Allow all shell
+  // commands" on. Such a request offers no grant.
+  run_under_setting: boolean
+}
+
+export interface Settled {
+  id: string
+  answer: 'allow' | 'always' | 'deny' | null
+  by: 'user' | 'grant' | null
+  withdrawn: string | null
+}
+
+export interface Answered {
+  id: string
+  answer: 'allow' | 'always' | 'deny'
+  saved: Grant[]
+}
+
+export interface Grants {
+  grants: Grant[]
+  every_shell_command: boolean
+}
+
+export interface UnsavedSession {
+  id: string
+  wrapped_up_at: string
+}
+
+// The models, as GET and PUT /api/models return them. For each role:
+// - choices: the models that may be chosen, "Default" first, with no name;
+// - chosen: the user's choice, or null for "Default";
+// - default: what "Default" means on this deployment, or null for the
+//   provider's own default;
+// - last_used: the model the role last ran on, or null if it has not run
+//   since the server started.
+export interface ModelChoice {
+  name: string | null
+  label: string
+}
+
+export interface ModelRole {
+  role: string
+  choices: ModelChoice[]
+  chosen: string | null
+  default: string | null
+  last_used: string | null
+}
+
+// A server added in Settings: a local program, or one reached at a URL.
+export type NewConnection = { name: string; command: string; args: string[]; env: Record<string, string> } | { name: string; url: string }
+
+// A refusal: HTTP status, error code and message. A refusal of the names
+// that is about one name also has `field`, "user" or "agent".
+export type Refusal = { ok: false; kind: 'refused'; status: number; error: string; message: string; field?: string }
+export type Unreachable = { ok: false; kind: 'unreachable' }
+// `notice`, on reads that carry one, is the number of the last notice the
+// server had announced when the read began. The data reflects every change
+// up to that notice.
+export type Result<T> = { ok: true; data: T; notice?: number } | Refusal | Unreachable
+
+export type Answer = 'allow' | 'always' | 'deny'
+
+// How a sent message ended.
+export type Outcome =
+  | { kind: 'reply'; text: string; contextTokens: number | null; contextWindow: number | null }
+  | { kind: 'error'; error: string; message: string }
+  | { kind: 'refused'; status: number; error: string; message: string }
+  | { kind: 'unreachable' }
+  | { kind: 'broken' }
+
+// How a first-words stream ended: as a reply stream does, or `none` when no
+// words were being written or nothing was recorded.
+export type WordsOutcome = Outcome | { kind: 'none' }
+
+export interface StreamHandlers {
+  // Called on any bytes received: the response headers or any chunk,
+  // keep-alive comments included.
+  heard?: () => void
+  // Called when the stream begins, once the server has accepted the
+  // message.
+  started?: () => void
+  text?: (piece: string) => void
+  permission?: (request: PermissionRequest) => void
+  settled?: (settled: Settled) => void
+  // Called with the number of the last notice announced before this turn
+  // began. Every notice of the turn is numbered above it.
+  notice?: (number: number) => void
+}
+
+// Handlers for the notices stream. A notice carries a kind and an
+// increasing number, never the content that changed.
+export interface NoticeHandlers {
+  heard?: () => void
+  // Called once the stream is open, with the number of the last notice
+  // announced before it opened.
+  open?: (number: number) => void
+  notice?: (number: number, kind: string) => void
+}
+
+// How a notices stream ended: `ended` (by itself or by abort),
+// `unreachable`, or `refused`.
+export type NoticesOutcome = { kind: 'ended' } | { kind: 'unreachable' } | { kind: 'refused'; status: number; error: string }
+
+export interface Api {
+  names(): Promise<Result<Names>>
+  confirmNames(user: string, agent: string): Promise<Result<Names>>
+  messages(): Promise<Result<Messages>>
+  // The page of earlier messages that the cursor `before` names.
+  earlier(before: string): Promise<Result<EarlierPage>>
+  send(id: string, text: string, handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome>
+  firstWords(handlers: StreamHandlers, signal?: AbortSignal): Promise<WordsOutcome>
+  newSession(): Promise<Result<{ wrapped_up: string | null }>>
+  // Also returns the agent's photo version, or null.
+  permissions(): Promise<Result<{ permissions: PermissionRequest[]; photo: string | null }>>
+  answer(id: string, answer: Answer): Promise<Result<Answered>>
+  grants(): Promise<Result<Grants>>
+  removeGrant(id: string): Promise<Result<{ removed: string }>>
+  everyShellCommand(on: boolean): Promise<Result<{ every_shell_command: boolean }>>
+  unsavedSessions(): Promise<Result<{ sessions: UnsavedSession[] }>>
+  retryUnsaved(id: string): Promise<Result<{ id: string }>>
+  // models() reads every role's models. setModel() sets one role's choice:
+  // a model name, or null for "Default". Both return untrusted JSON, shaped
+  // by lib/models.ts.
+  models(): Promise<Result<unknown>>
+  setModel(role: string, model: string | null): Promise<Result<unknown>>
+  // When the memory was last updated, the hour a day starts, and the next
+  // start of a day. Untrusted JSON, shaped by lib/top.ts.
+  memory(): Promise<Result<unknown>>
+  // The connections: the user's own servers, the account's connectors and
+  // the servers found in Claude Code. Untrusted JSON, shaped by
+  // lib/connections.ts. Each change returns the connections as they now
+  // stand. A program is added with its command, arguments and environment
+  // variables; a URL server with its URL.
+  connections(): Promise<Result<unknown>>
+  addConnection(server: NewConnection): Promise<Result<unknown>>
+  removeConnection(name: string): Promise<Result<unknown>>
+  copyConnection(name: string): Promise<Result<unknown>>
+  accountConnectors(on: boolean): Promise<Result<unknown>>
+  // The MCP servers the agent's latest run reported, each with its tools.
+  mcpServers(): Promise<Result<unknown>>
+  // Holds the notices stream open until it ends or `signal` aborts it.
+  notices(handlers: NoticeHandlers, signal?: AbortSignal): Promise<NoticesOutcome>
+}
+
+// Response header carrying a notice number, on reads and on a message's
+// stream.
+export const NOTICE_HEADER = 'Theophilus-Notice'
+
+export function noticeOf(response: Response): number | null {
+  const given = response.headers?.get(NOTICE_HEADER)
+  if (given === null || given === undefined || !/^[0-9]{1,16}$/.test(given.trim())) return null
+  return Number(given.trim())
+}
+
+type Fetch = typeof fetch
+
+// A lone surrogate (half of a pair), which no URL can carry.
+const HALF_PAIR = /\p{Surrogate}/u
+
+// Builds a path from a template, percent-encoding each value. Returns null
+// when a value holds a lone surrogate, which encodeURIComponent cannot
+// encode (it throws).
+function pathOf(parts: TemplateStringsArray, ...values: string[]): string | null {
+  if (values.some((value) => HALF_PAIR.test(value))) return null
+  return parts.reduce((path, part, index) => path + encodeURIComponent(values[index - 1]) + part)
+}
+
+// Returned, without sending anything, for a call whose path could not be
+// built: the same refusal the server gives a request it cannot read.
+const UNWRITABLE: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_request', message: '' })
+
+export function createApi(fetcher: Fetch): Api {
+  async function call<T>(method: string, path: string | null, body?: unknown): Promise<Result<T>> {
+    if (path === null) return UNWRITABLE
+    let response: Response
+    try {
+      response = await fetcher(path, {
+        method,
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+    } catch {
+      return { ok: false, kind: 'unreachable' }
+    }
+    return read<T>(response)
+  }
+
+  return {
+    names: () => call('GET', '/api/names'),
+    confirmNames: (user, agent) => call('PUT', '/api/names', { agent, user }),
+    messages: () => call('GET', '/api/messages'),
+    earlier: (before) => call('GET', pathOf`/api/messages?before=${before}`),
+    send: (messageId, text, handlers, signal) => send(fetcher, messageId, text, handlers, signal),
+    firstWords: (handlers, signal) => firstWords(fetcher, handlers, signal),
+    newSession: () => call('POST', '/api/new-session', {}),
+    permissions: () => call('GET', '/api/permissions'),
+    answer: (requestId, answer) => call('POST', pathOf`/api/permissions/${requestId}`, { answer }),
+    grants: () => call('GET', '/api/grants'),
+    removeGrant: (grantId) => call('DELETE', pathOf`/api/grants/${grantId}`),
+    everyShellCommand: (on) => call('PUT', '/api/every-shell-command', { on }),
+    unsavedSessions: () => call('GET', '/api/unsaved-sessions'),
+    retryUnsaved: (sessionId) => call('POST', pathOf`/api/unsaved-sessions/${sessionId}/retry`, {}),
+    models: () => call('GET', '/api/models'),
+    setModel: (role, model) => call('PUT', '/api/models', { role, model }),
+    memory: () => call('GET', '/api/memory'),
+    connections: () => call('GET', '/api/connections'),
+    addConnection: (server) => call('POST', '/api/connections', server),
+    removeConnection: (name) => call('DELETE', pathOf`/api/connections/${name}`),
+    copyConnection: (name) => call('POST', '/api/found-connections', { name }),
+    accountConnectors: (on) => call('PUT', '/api/account-connectors', { on }),
+    mcpServers: () => call('GET', '/api/mcp-servers'),
+    notices: (handlers, signal) => notices(fetcher, handlers, signal),
+  }
+}
+
+// Reads a response as JSON: its body on a 2xx, or the server's refusal. A
+// body that is not JSON, as from a proxy in between, becomes a refusal
+// with error `unreadable`.
+async function read<T>(response: Response): Promise<Result<T>> {
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch {
+    return { ok: false, kind: 'refused', status: response.status, error: 'unreadable', message: '' }
+  }
+  if (response.ok) {
+    const notice = noticeOf(response)
+    return notice === null ? { ok: true, data: body as T } : { ok: true, data: body as T, notice }
+  }
+  return refusal(response.status, body)
+}
+
+function refusal(status: number, body: unknown): Refusal {
+  const shaped = body !== null && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  return {
+    ok: false,
+    kind: 'refused',
+    status,
+    error: typeof shaped.error === 'string' ? shaped.error : 'unreadable',
+    message: typeof shaped.message === 'string' ? shaped.message : '',
+    ...(typeof shaped.field === 'string' ? { field: shaped.field } : {}),
+  }
+}
+
+// Sends a message and reads the reply stream: `text` pieces and permission
+// events, then one `reply` or `error`. A stream that ends before either is
+// `broken`.
+export async function send(fetcher: Fetch, id: string, text: string, handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
+  const outcome = await streamed(
+    fetcher,
+    '/api/messages',
+    {
+      signal,
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, text }),
+    },
+    handlers,
+    false,
+  )
+  return outcome as Outcome
+}
+
+// Streams the agent's first words: `text` pieces, then one `reply`,
+// `error`, or `none` when no words were being written. A stream that ends
+// before any of them is `broken`.
+export async function firstWords(fetcher: Fetch, handlers: StreamHandlers, signal?: AbortSignal): Promise<WordsOutcome> {
+  return streamed(
+    fetcher,
+    '/api/first-words',
+    { signal, method: 'GET', cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'text/event-stream' } },
+    handlers,
+    true,
+  )
+}
+
+// Reads a reply or first-words event stream to its end. Only a first-words
+// stream (`words`) may end with `none`.
+async function streamed(fetcher: Fetch, path: string, init: RequestInit, handlers: StreamHandlers, words: boolean): Promise<WordsOutcome> {
+  let response: Response
+  try {
+    response = await fetcher(path, init)
+  } catch {
+    return { kind: 'unreachable' }
+  }
+  const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
+  if (!response.ok || type !== 'text/event-stream' || response.body === null) {
+    const result = await read<unknown>(response)
+    if (result.ok) return { kind: 'refused', status: response.status, error: 'unreadable', message: '' }
+    if (result.kind === 'unreachable') return { kind: 'unreachable' }
+    return { kind: 'refused', status: result.status, error: result.error, message: result.message }
+  }
+  handlers.heard?.()
+  const turn = noticeOf(response)
+  if (turn !== null) handlers.notice?.(turn)
+  handlers.started?.()
+  let outcome: WordsOutcome | null = null
+  await readEventStream(response.body, (event) => {
+    let data: unknown
+    try {
+      data = JSON.parse(event.data)
+    } catch {
+      return false
+    }
+    const shaped = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : null
+    if (shaped === null) return false
+    switch (event.event) {
+      case 'text':
+        if (typeof shaped.text === 'string') handlers.text?.(shaped.text)
+        return false
+      case 'permission':
+        if (typeof shaped.id === 'string') handlers.permission?.(shaped as unknown as PermissionRequest)
+        return false
+      case 'permission_settled':
+        if (typeof shaped.id === 'string') handlers.settled?.(shaped as unknown as Settled)
+        return false
+      case 'reply':
+        outcome = {
+          kind: 'reply',
+          text: typeof shaped.text === 'string' ? shaped.text : '',
+          contextTokens: count(shaped.context_tokens),
+          contextWindow: count(shaped.context_window),
+        }
+        return true
+      case 'error':
+        outcome = {
+          kind: 'error',
+          error: typeof shaped.error === 'string' ? shaped.error : 'failed',
+          message: typeof shaped.message === 'string' ? shaped.message : '',
+        }
+        return true
+      case 'none':
+        if (!words) return false
+        outcome = { kind: 'none' }
+        return true
+      default:
+        return false
+    }
+  }, () => handlers.heard?.())
+  return outcome ?? { kind: 'broken' }
+}
+
+// Holds the notices stream open: one `open` event, then `notice` events,
+// each with its number, until the stream ends or `signal` aborts it.
+// Malformed events are skipped.
+export async function notices(fetcher: Fetch, handlers: NoticeHandlers, signal?: AbortSignal): Promise<NoticesOutcome> {
+  let response: Response
+  try {
+    response = await fetcher('/api/notices', { signal, method: 'GET', cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'text/event-stream' } })
+  } catch {
+    return { kind: 'unreachable' }
+  }
+  const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase()
+  if (!response.ok || type !== 'text/event-stream' || response.body === null) {
+    const result = await read<unknown>(response)
+    if (result.ok) return { kind: 'refused', status: response.status, error: 'unreadable' }
+    if (result.kind === 'unreachable') return { kind: 'unreachable' }
+    return { kind: 'refused', status: result.status, error: result.error }
+  }
+  handlers.heard?.()
+  await readEventStream(
+    response.body,
+    (event) => {
+      let data: unknown
+      try {
+        data = JSON.parse(event.data)
+      } catch {
+        return false
+      }
+      const shaped = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : null
+      const number = shaped?.notice
+      if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 0) return false
+      if (event.event === 'open') handlers.open?.(number)
+      else if (event.event === 'notice' && typeof shaped?.kind === 'string') handlers.notice?.(number, shaped.kind)
+      return false
+    },
+    () => handlers.heard?.(),
+  )
+  return { kind: 'ended' }
+}
+
+export function count(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+// The log's two routes. Their bodies are passed on as they come and shaped
+// by lib/log.ts, since any string in a log entry may be hostile.
+
+export type Level = 'debug' | 'info' | 'warning' | 'error'
+
+export interface LogQuery {
+  // The lowest level shown.
+  level: Level
+  // The components to show; all of them when empty.
+  components: readonly string[]
+  // `before`: the page older than this entry. `after`: the entries newer
+  // than it.
+  before?: number
+  after?: number
+}
+
+export interface LogApi {
+  read(query: LogQuery): Promise<Result<unknown>>
+  readMessage(id: string): Promise<Result<unknown>>
+}
+
+export function logQuery(query: LogQuery): string {
+  const params = new URLSearchParams()
+  params.set('level', query.level)
+  for (const component of query.components) params.append('component', component)
+  if (query.before !== undefined) params.set('before', String(query.before))
+  if (query.after !== undefined) params.set('after', String(query.after))
+  return `/api/log?${params.toString()}`
+}
+
+export function createLogApi(fetcher: Fetch): LogApi {
+  async function get(path: string | null): Promise<Result<unknown>> {
+    if (path === null) return UNWRITABLE
+    let response: Response
+    try {
+      response = await fetcher(path, { method: 'GET', cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    } catch {
+      return { ok: false, kind: 'unreachable' }
+    }
+    return read<unknown>(response)
+  }
+  return {
+    read: (query) => get(logQuery(query)),
+    readMessage: (id) => get(pathOf`/api/log/messages/${id}`),
+  }
+}

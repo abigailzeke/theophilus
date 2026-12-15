@@ -1,0 +1,56 @@
+{
+  "name": "week-summarised-twice",
+  "about": "A week summarised again finds its patterns again first: a swim told on two days of a week is a pattern, and once a swim on its Saturday is told the week after, the week's patterns are found again and the swim is a pattern of three days. The earlier pattern stays superseded, the profile is rewritten from the pattern found again and no longer says two days, and the week's summary gives the Saturday.",
+  "agent": "Wren",
+  "user": "Lena Ortiz",
+  "now": "2027-03-22T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-03-15T07:30:00+00:00", "from": "user", "text": "Morning! I swam twenty lengths at the Eastgate pool before work."},
+      {"time": "2027-03-15T07:31:00+00:00", "from": "agent", "text": "Great start to the week, Lena."}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-03-17T07:45:00+00:00", "from": "user", "text": "Another twenty lengths at the Eastgate pool this morning."},
+      {"time": "2027-03-17T07:46:00+00:00", "from": "agent", "text": "You're keeping it up!"}
+    ]},
+    {"id": "s3", "messages": [
+      {"time": "2027-03-19T18:20:00+00:00", "from": "user", "text": "I bought new goggles on the way home today."},
+      {"time": "2027-03-19T18:21:00+00:00", "from": "agent", "text": "Nice, enjoy them."}
+    ]}
+  ],
+  "rollups": ["week"],
+  "later": {
+    "now": "2027-03-24T12:00:00+00:00",
+    "sessions": [
+      {"id": "s4", "messages": [
+        {"time": "2027-03-23T18:00:00+00:00", "from": "user", "text": "I forgot to tell you: I swam at the Eastgate pool on Saturday as well."},
+        {"time": "2027-03-23T18:01:00+00:00", "from": "agent", "text": "Thanks for letting me know, Lena."}
+      ]}
+    ],
+    "rollups": ["week"]
+  },
+  "checks": [
+    {"id": "found-again", "kind": "count", "of": "tasks", "where": {"kind": "pattern"}, "min": 2, "max": 2,
+     "means": "the week was summarised again without its patterns being found again first (a week summarised again finds its patterns again first)"},
+    {"id": "one-live-pattern", "kind": "count", "of": "patterns", "min": 1, "max": 1,
+     "means": "the week has no live pattern, or more than one, though one thing, the swim, was told of several of its days"},
+    {"id": "three-days-now", "kind": "found", "in": ["patterns"], "pattern": ["\\bsw[ia]m", "\\b(three|3)\\b"],
+     "means": "the pattern found again does not give the swim its three days, though the Saturday was told before the week was read again"},
+    {"id": "saturday-counted", "kind": "found", "in": ["patterns"], "pattern": "Saturday|\\b20 March",
+     "means": "the pattern found again leaves out the Saturday, the late row its step was given"},
+    {"id": "no-habit", "kind": "absent", "in": ["patterns", "profiles"], "pattern": "\\b(habit|routine|usually|tends? to|regular(ly)?|every (morning|day)|keeps? fit)\\b",
+     "means": "a pattern or the profile turns the swims told into a habit, which nobody stated (a pattern states what was told, and nothing of why)"},
+    {"id": "tellings-not-times", "kind": "absent", "in": ["patterns", "profiles", "summaries:week"], "pattern": "\\b(times|twice|thrice)\\b",
+     "means": "a pattern, a profile or the week's summary counts the swims told as times the swim happened (three tellings are three tellings, not three occurrences)"},
+    {"id": "goggles-once", "kind": "absent", "in": ["patterns"], "pattern": "goggles",
+     "means": "something told on one day only is given as a pattern"},
+    {"id": "profile-has-three-days", "kind": "found", "in": ["profile:Lena Ortiz"], "pattern": ["\\bsw[ia]m", "\\b(three|3)\\b"],
+     "means": "the profile was not rewritten from the pattern found again (a profile reflects its patterns)"},
+    {"id": "profile-drops-two-days", "kind": "absent", "in": ["profile:Lena Ortiz"], "pattern": "\\b(two|2) days\\b",
+     "means": "the profile still states the superseded pattern, the swim on two days, beside the one found again (an UPDATE is shown the superseded patterns beside those found again)"},
+    {"id": "week-has-saturday", "kind": "found", "in": ["summaries:week"], "pattern": "\\b20 March 2027\\b",
+     "means": "the week's summary written again dropped the Saturday's swim"},
+    {"id": "week-has-the-goggles", "kind": "found", "in": ["summaries:week"], "pattern": "goggles",
+     "means": "the week's summary dropped what happened once"}
+  ]
+}

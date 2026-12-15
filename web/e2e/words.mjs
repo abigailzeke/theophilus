@@ -1,0 +1,727 @@
+// The end-to-end test of the App's words: the built App, served
+// by the stub, driven in headless Chrome at a phone's size, 390 by 844
+// points at a scale of 2, and at a laptop's, 1280 by 800, in light and in
+// dark. It checks the gear named Settings, the context
+// usage under the agent's name, empty and at 1% and 60%, in view at all
+// times and at 320 points wide; the typing indicator in the agent's place,
+// with its name, moving and still when less motion is asked for, at the
+// first start too; Settings under its title in its five groups; the shell
+// setting's warning and the line under it; a permission request; the
+// Log's labels with its filters open; and the icons a phone asks for at
+// the site's root. At each screen it measures the
+// contrast of every piece of text against what is behind it, and fails
+// below 4.5 to 1, the size of every control, and fails below 44 by 44
+// points, and the page's width, and it fails on any message in the
+// browser's console. It writes a picture of each screen, named by the
+// screen, the size and the theme, to WORDS_SHOTS, or to e2e/shots.
+//
+// Chrome is the one on this machine (CHROME_PATH), started headless with a
+// profile of its own in a temporary folder; it opens no window.
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { createStub } from './stub.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const APP = path.resolve(HERE, '../../src/theophilus/app_files')
+const SHOTS = path.resolve(process.env.WORDS_SHOTS ?? path.join(HERE, 'shots'))
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
+
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const LAPTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+const VARIANTS = [
+  { name: 'phone', viewport: PHONE, theme: 'light' },
+  { name: 'phone', viewport: PHONE, theme: 'dark' },
+  { name: 'laptop', viewport: LAPTOP, theme: 'light' },
+  { name: 'laptop', viewport: LAPTOP, theme: 'dark' },
+]
+
+// The words, word for word.
+const WARNING =
+  'The agent runs shell commands without asking. A command can read, change or send any data your account can access, and content the agent reads, such as a web page, can instruct it to run one. Built-in checks still ask before a few destructive commands, but do not catch every case.'
+const TAKES_EFFECT = 'Takes effect from the next reply.'
+const MINUTE = 60 * 1000
+
+const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-words-e2e-'))
+await mkdir(SHOTS, { recursive: true })
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  protocolTimeout: 60000,
+  headless: true,
+  userDataDir: browserProfile,
+  args: [
+    '--headless=new',
+    '--use-mock-keychain',
+    '--password-store=basic',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-domain-reliability',
+    '--disable-client-side-phishing-detection',
+    '--metrics-recording-only',
+    '--no-pings',
+    '--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication',
+  ],
+})
+
+let failed = false
+let passed = 0
+try {
+  for (const variant of VARIANTS) {
+    const lowest = await run(variant)
+    passed += 1
+    console.log(`passed: the words, ${variant.name} ${variant.theme}; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.contrastWhere}); smallest control ${lowest.control}`)
+  }
+  await firstStart()
+  passed += 1
+  console.log('passed: the typing indicator at the first start, while the first words are on their way')
+  await icons()
+  passed += 1
+  console.log('passed: the icons iOS Safari and a browser ask for at the root, served, opaque where iOS needs it')
+} catch (error) {
+  failed = true
+  console.error(error)
+} finally {
+  await browser.close()
+  await rm(browserProfile, { recursive: true, force: true })
+}
+console.log(`${passed} passed, ${failed ? 1 : 0} failed`)
+process.exit(failed ? 1 : 0)
+
+async function run({ name, viewport, theme }) {
+  const problems = []
+  const lowest = { contrast: 99, contrastWhere: '', control: '', controlArea: Infinity }
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  const start = Date.now() - 20 * MINUTE
+  const at = (minutes) => new Date(start + minutes * MINUTE).toISOString()
+  stub.state.messages = [
+    { id: 'first_words', sender: 'agent', text: 'Hello Ines, I’m Rowan. How would you like me to be?', time: at(0) },
+    { id: 'a1', sender: 'user', text: 'Calm and brief, please. I’m in Florence from the 14th of May.', time: at(1) },
+    { id: null, sender: 'agent', text: 'Noted. I’ll keep it short.', time: at(1.2) },
+  ]
+  stub.state.grants = [
+    { id: '1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a', tool: 'WebFetch', host: 'fares.example.com' },
+    { id: '3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c', tool: 'Bash', family: 'git' },
+  ]
+  await stub.start()
+
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  await page.emulate({ viewport, userAgent: await browser.userAgent() })
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+  await page.evaluateOnNewDocument(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
+    })
+  })
+  page.on('console', (message) => problems.push(`${name} ${theme}, console ${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => problems.push(`${name} ${theme}, page error: ${error.message}`))
+
+  // Measures the screen as it stands, and keeps a picture of it, or with no
+  // name, keeps none.
+  async function screen(shot, step) {
+    if (shot) await sleep(250)
+    const found = await page.evaluate(audit)
+    assert.deepEqual(found.problems, [], `${name} ${theme}, ${step}`)
+    assert.deepEqual(problems, [], `${name} ${theme}, ${step}: messages in the console`)
+    if (found.lowest < lowest.contrast) {
+      lowest.contrast = found.lowest
+      lowest.contrastWhere = `${step}: ${found.lowestWhere}`
+    }
+    if (found.smallest && found.smallest.area < lowest.controlArea) {
+      lowest.controlArea = found.smallest.area
+      lowest.control = `${found.smallest.size} (${step}: ${found.smallest.what})`
+    }
+    if (shot) await page.screenshot({ path: path.join(SHOTS, `${shot}-${name}-${theme}.png`) })
+  }
+
+  // The context usage in the box to type in: its label, whether its bar is
+  // a meter, what it says, whether all of it is inside the window, and
+  // whether it stands under the text.
+  const contextInBox = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.composer .context')
+      const rect = box?.getBoundingClientRect()
+      const text = document.querySelector('.composer-text')?.getBoundingClientRect()
+      const says = document.querySelector('.composer .context-says')
+      return {
+        label: document.querySelector('.composer .context-label')?.textContent,
+        percent: box?.dataset.percent,
+        meter: document.querySelector('.composer [role=meter]')?.getAttribute('aria-valuetext') ?? null,
+        named: document.querySelector('.composer [role=meter]')
+          ? document.getElementById(document.querySelector('.composer [role=meter]').getAttribute('aria-labelledby'))?.textContent
+          : null,
+        says: says?.textContent,
+        saysHidden: says?.classList.contains('visually-hidden'),
+        track: Boolean(document.querySelector('.composer .context-track')),
+        inView: Boolean(rect && rect.width > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth),
+        underText: Boolean(rect && text && rect.top >= text.bottom - 1),
+      }
+    })
+
+  try {
+    await page.goto(stub.url, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.composer-text')
+
+    // The gear, named Settings, is the top's one control, and the portrait
+    // keeps a plain border, with no arc.
+    const top = await page.evaluate(() => {
+      const gear = document.querySelector('#open-settings')
+      const rect = gear?.getBoundingClientRect()
+      return {
+        buttons: [...document.querySelectorAll('.top button')].map((button) => button.id),
+        name: gear?.getAttribute('aria-label'),
+        icon: Boolean(gear?.querySelector('svg[aria-hidden="true"]')),
+        size: rect ? [Math.round(rect.width), Math.round(rect.height)] : null,
+        arc: Boolean(document.querySelector('.top .portrait svg, .top .arc')),
+        border: getComputedStyle(document.querySelector('.top .portrait'), '::after').borderTopStyle,
+      }
+    })
+    // With a message of the user's to update the memory
+    // from, Update now stands before the gear.
+    assert.deepEqual(top, { buttons: ['update-now', 'open-settings'], name: 'Settings', icon: true, size: [44, 44], arc: false, border: 'solid' })
+
+    // Send and Update now: a round face of 36 points in a target of 44,
+    // named by their words as a screen reader hears them, with the words as
+    // their tooltip, and an icon a screen reader does not read.
+    const rounds = {}
+    for (const [where, words] of [['.composer-send', 'Send'], ['#update-now', 'Update now']]) {
+      const handle = await page.$(where)
+      const heard = await page.accessibility.snapshot({ root: handle })
+      const drawn = await handle.evaluate((button) => {
+        const box = button.getBoundingClientRect()
+        const face = getComputedStyle(button, '::before')
+        return {
+          title: button.title,
+          icon: Boolean(button.querySelector('svg[aria-hidden="true"]')),
+          target: [Math.round(box.width), Math.round(box.height)],
+          face: [Math.round(parseFloat(face.width)), Math.round(parseFloat(face.height))],
+          round: face.borderTopLeftRadius,
+          // How far the icon's centre is from the face's, in half points.
+          off: (() => {
+            const icon = button.querySelector('svg').getBoundingClientRect()
+            const x = box.left + (parseFloat(face.left) + box.width - parseFloat(face.right)) / 2
+            const y = box.top + (parseFloat(face.top) + box.height - parseFloat(face.bottom)) / 2
+            return [Math.round((icon.left + icon.width / 2 - x) * 2) / 2, Math.round((icon.top + icon.height / 2 - y) * 2) / 2]
+          })(),
+        }
+      })
+      rounds[words] = { role: heard?.role, name: heard?.name, ...drawn }
+      assert.deepEqual(rounds[words], { role: 'button', name: words, title: words, icon: true, target: [44, 44], face: [36, 36], round: '50%', off: [0, 0] }, `${words}, round and named`)
+    }
+
+    // With no numbers: the label and an empty bar, and no sentence shown.
+    assert.deepEqual(await contextInBox(), {
+      label: 'Context',
+      percent: '0',
+      meter: null,
+      named: null,
+      says: 'No data yet',
+      saysHidden: true,
+      track: true,
+      inView: true,
+      underText: true,
+    })
+    await screen('01-conversation-no-numbers', 'the conversation, with no numbers')
+
+    // A reply on its way: the typing indicator in the agent's place, with
+    // its name, its three dots moving, and still when less motion is asked.
+    // The stream opens with a keep-alive comment, before any text.
+    stub.state.keepAlive = 200
+    let release
+    const gate = new Promise((resolve) => (release = resolve))
+    stub.script(async (turn) => {
+      turn.record()
+      await gate
+      turn.piece('The Uffizi opens at 8:15.')
+      turn.reply('The Uffizi opens at 8:15.', 2000, 200000)
+    })
+    await send(page, 'When does the Uffizi open?')
+    await page.waitForSelector('.message-agent .replying')
+    const typing = await page.evaluate(() => {
+      const indicator = document.querySelector('.message-agent .replying')
+      const dots = [...indicator.querySelectorAll('.typing-dot')]
+      return {
+        role: indicator.getAttribute('role'),
+        name: indicator.getAttribute('aria-label'),
+        said: indicator.querySelector('.visually-hidden')?.textContent,
+        dots: dots.length,
+        moving: dots.map((dot) => getComputedStyle(dot).animationName),
+        alone: indicator.closest('.bubble-agent')?.textContent.replace(/\s+/g, ' ').trim(),
+        sentence: document.body.textContent.includes('The reply is being written.'),
+      }
+    })
+    assert.deepEqual(typing, {
+      role: 'status',
+      name: 'Rowan is typing',
+      said: 'Rowan is typing',
+      dots: 3,
+      moving: ['typing', 'typing', 'typing'],
+      alone: 'Rowan: Rowan is typing',
+      sentence: false,
+    })
+    await screen('02-typing', 'a reply on its way')
+    await page.emulateMediaFeatures([
+      { name: 'prefers-color-scheme', value: theme },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ])
+    assert.deepEqual(
+      await page.$$eval('.message-agent .typing-dot', (dots) => dots.map((dot) => getComputedStyle(dot).animationName)),
+      ['none', 'none', 'none'],
+      'the dots stay still when the system asks for less motion',
+    )
+    await page.emulateMediaFeatures([
+      { name: 'prefers-color-scheme', value: theme },
+      { name: 'prefers-reduced-motion', value: 'no-preference' },
+    ])
+    release()
+    stub.state.keepAlive = 15000
+    await waitText(page, '.bubble-agent', 'The Uffizi opens at 8:15.')
+    await page.waitForFunction(() => !document.querySelector('.replying'))
+
+    // 2,000 of 200,000 tokens is 1%.
+    await page.waitForFunction(() => document.querySelector('.composer .context')?.dataset.percent === '1')
+    assert.deepEqual(await contextInBox(), {
+      label: 'Context',
+      percent: '1',
+      meter: '1%',
+      named: 'Context',
+      says: '1%',
+      saysHidden: false,
+      track: true,
+      inView: true,
+      underText: true,
+    })
+    await screen('03-conversation-1-percent', 'the conversation at 1%')
+
+    // 120,000 of 200,000 tokens is 60%, still in view with the
+    // conversation scrolled to its start.
+    stub.script(async (turn) => {
+      turn.record()
+      turn.reply('Booked for 8:30 on Sunday.', 120000, 200000)
+    })
+    await send(page, 'Book it for Sunday.')
+    await page.waitForFunction(() => document.querySelector('.composer .context')?.dataset.percent === '60')
+    await page.$eval('.conversation', (box) => {
+      box.scrollTop = 0
+    })
+    const sixty = await contextInBox()
+    assert.deepEqual([sixty.percent, sixty.meter, sixty.says, sixty.inView, sixty.underText], ['60', '60%', '60%', true, true])
+    assert.equal(await page.$eval('.composer .context-fill', (fill) => fill.style.width), '60%')
+    await page.$eval('.conversation', (box) => {
+      box.scrollTop = box.scrollHeight
+    })
+    await screen('04-conversation-60-percent', 'the conversation at 60%')
+
+    // At 320 points wide, the context usage stays in view, inside the
+    // window.
+    if (name === 'phone') {
+      await page.setViewport({ ...viewport, width: 320 })
+      const narrow = await contextInBox()
+      assert.deepEqual([narrow.label, narrow.says, narrow.inView], ['Context', '60%', true], 'at 320 points wide')
+      await screen(null, 'the conversation at 320 points wide')
+      await page.setViewport(viewport)
+    }
+
+    // A permission request, in its words.
+    stub.script(async (turn) => {
+      turn.record()
+      const request = turn.permission({
+        tool: 'Bash',
+        input: { command: 'curl -s "https://fares.example.com/v1/fares?from=Firenze&to=Siena"', description: 'Look up the train fare to Siena' },
+        grants: [{ tool: 'Bash', family: 'curl' }],
+        seconds_left: 570,
+      })
+      await turn.answered(request.id)
+      turn.reply('The 9:10 is €9.90.', 121000, 200000)
+    })
+    await send(page, 'Check the fare to Siena.')
+    await page.waitForSelector('.request')
+    await page.waitForFunction(() => !document.querySelector('.answer-deny').disabled, { polling: 50 })
+    const request = await page.evaluate(() => ({
+      headline: document.querySelector('.request-headline')?.textContent.replace(/\s+/g, ' ').trim(),
+      labels: [...document.querySelectorAll('.request .field-label')].map((label) => label.textContent.trim()),
+      answers: [...document.querySelectorAll('.request button')].map((button) => button.textContent.trim()),
+      saves: document.querySelector('.always-says p')?.textContent,
+    }))
+    assert.deepEqual(request, {
+      headline: 'Rowan wants to run a shell command.',
+      // The agent's own words are marked by its portrait beside
+      // them, and a screen reader hears the label.
+      labels: ['Command'],
+      answers: ['Deny', 'Allow', 'Always allow'],
+      saves: 'Always allow also saves permission for:',
+    })
+    await screen('05-permission-request', 'a permission request')
+    await page.click('.answer-deny')
+    await waitText(page, '.note', 'You denied it: running a shell command.')
+    await waitText(page, '.bubble-agent', 'The 9:10 is €9.90.')
+
+    // Settings, under its title, in its four sections.
+    await page.click('#open-settings')
+    await page.waitForSelector('.settings .grant')
+    await page.waitForSelector('.model-row')
+    await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
+    const settings = await page.evaluate(() => {
+      const title = document.querySelector('#settings-title')
+      const rect = title.getBoundingClientRect()
+      return {
+        title: [title.textContent, title.classList.contains('visually-hidden'), rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight],
+        headings: [...document.querySelectorAll('.settings-section-title, .settings-sub')].map((heading) => heading.textContent.trim()),
+        // The Connections group's own lines and headings are read by
+        // e2e/connections.mjs.
+        sub: [...document.querySelectorAll('.settings-subheading:not(.connections *)')].map((heading) => heading.textContent.trim()),
+        agent: [document.querySelector('.profile-label')?.textContent, document.querySelector('.settings-user dt')?.textContent],
+        session: document.querySelector('#settings-section-session .context-label')?.textContent,
+        models: document.querySelector('#settings-models')?.nextElementSibling?.textContent,
+        log: document.querySelector('#open-log')?.textContent.trim(),
+        says: [...document.querySelectorAll('.settings-says:not(.connections *)')].map((line) => line.textContent.trim()),
+        shell: document.querySelector('.settings-permissions .switch-label')?.textContent,
+        warning: document.querySelector('.risk-warning')?.textContent,
+        under: document.querySelector('.risk-change')?.textContent,
+        below: document.querySelector('.risk-change').getBoundingClientRect().top >= document.querySelector('.risk-warning').getBoundingClientRect().bottom,
+        described: document.querySelector('.settings-permissions .switch')?.getAttribute('aria-describedby'),
+      }
+    })
+    assert.deepEqual(settings, {
+      title: ['Settings', false, true],
+      headings: ['Agent', 'Models', 'Connections', 'Session', 'You', 'Permissions', 'Log'],
+      sub: ['Saved permissions'],
+      agent: ['Agent name', 'Your name'],
+      session: 'Context usage',
+      models: 'ConversationThe agent’s replies.DefaultFableSonnetOpusHaiku',
+      log: 'View log',
+      says: [
+        'The agent’s replies.',
+        'The model that updates memory. A more capable model writes more accurate memories.',
+        'Takes effect from the next reply or memory update.',
+        'Updating memory resets it.',
+        'Requests you chose to always allow. Remove one and the agent asks again.',
+      ],
+      shell: 'Allow all shell commands',
+      warning: WARNING,
+      under: TAKES_EFFECT,
+      below: true,
+      described: 'shell-warning shell-change',
+    })
+    await screen(null, 'Settings')
+    // The whole page in one picture: the window as tall as Settings.
+    const tall = await page.evaluate(() => {
+      const box = document.querySelector('.settings-page')
+      return Math.ceil(box.scrollHeight + box.getBoundingClientRect().top + 8)
+    })
+    await page.setViewport({ ...viewport, height: Math.max(viewport.height, tall) })
+    await sleep(250)
+    await page.screenshot({ path: path.join(SHOTS, `06-settings-whole-${name}-${theme}.png`) })
+    await page.setViewport(viewport)
+
+    // The shell setting, off and on, its warning in view beside it at all
+    // times.
+    const permissions = await page.$('[aria-labelledby="settings-permissions"]')
+    await permissions.scrollIntoView()
+    await sleep(250)
+    await permissions.screenshot({ path: path.join(SHOTS, `07-shell-off-${name}-${theme}.png`) })
+    await page.click('.settings-permissions .switch')
+    await page.waitForFunction(() => document.querySelector('.settings-permissions .switch')?.getAttribute('aria-checked') === 'true')
+    assert.equal(await page.$eval('.settings-permissions .switch-state', (state) => state.textContent), 'On')
+    assert.deepEqual(
+      await page.$$eval('.risk-warning, .risk-change', (lines) => lines.map((line) => line.textContent)),
+      [WARNING, TAKES_EFFECT],
+      'the warning is the same with the setting on',
+    )
+    await screen(null, 'Settings, the shell setting on')
+    await sleep(250)
+    await permissions.screenshot({ path: path.join(SHOTS, `08-shell-on-${name}-${theme}.png`) })
+    await page.click('.settings-permissions .switch')
+    await page.waitForFunction(() => document.querySelector('.settings-permissions .switch')?.getAttribute('aria-checked') === 'false')
+
+    // The Log, with its filters open.
+    stub.keepEntries(logEntries())
+    await page.click('#open-log')
+    await page.waitForSelector('.log .entry')
+    const filters = await page.evaluate(() => ({
+      level: [document.querySelector('label[for="log-level"]')?.textContent, document.querySelector('label[for="log-level"]')?.classList.contains('visually-hidden')],
+      options: [...document.querySelectorAll('#log-level option')].map((option) => option.textContent),
+      button: document.querySelector('.log-parts-button')?.textContent.trim(),
+    }))
+    assert.deepEqual(filters, { level: ['Level', false], options: ['Error', 'Warning', 'Info', 'Debug'], button: 'Components' })
+    await page.click('.log-parts-button')
+    await page.waitForSelector('#log-parts')
+    const sheet = await page.evaluate(() => ({
+      legend: document.querySelector('.log-parts-legend')?.textContent,
+      quick: [...document.querySelectorAll('.log-parts-quick button')].map((button) => button.textContent.trim()),
+      parts: [...document.querySelectorAll('.log-part span')].map((part) => part.textContent),
+      done: document.querySelector('.log-parts-done')?.textContent.trim(),
+    }))
+    assert.deepEqual(sheet, {
+      legend: 'Filter by component',
+      quick: ['All', 'None'],
+      parts: ['Conversation', 'Agent', 'Permissions', 'Memory', 'Scheduler', 'Tool server', 'App requests', 'Settings', 'Theophilus', 'Log'],
+      done: 'Done',
+    })
+    await screen('09-log-filters-open', 'the Log, with its filters open')
+    return lowest
+  } finally {
+    await page.close().catch(() => undefined)
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+}
+
+// The first start: the names confirmed, and the agent's first words on
+// their way, shown as the typing indicator in the agent's place.
+async function firstStart() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: false, agent: 'Rowan', user: null }
+  await stub.start()
+  let release
+  const gate = new Promise((resolve) => (release = resolve))
+  stub.firstWords(async (words) => {
+    await gate
+    words.piece('Hello Ines, I’m Rowan.')
+    words.reply('Hello Ines, I’m Rowan.', 2000, 200000)
+  })
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  const problems = []
+  page.on('console', (message) => problems.push(`console ${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+  try {
+    await page.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }])
+    await page.goto(stub.url, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('#name-user')
+    const start = await page.evaluate(() => ({
+      title: document.querySelector('.names-title')?.textContent,
+      intro: document.querySelector('.names-intro')?.textContent,
+      labels: [...document.querySelectorAll('.names-form label')].map((label) => label.textContent),
+      submit: document.querySelector('.names-form button[type=submit]')?.textContent.trim(),
+      photo: document.querySelector('.photo-choose')?.textContent.trim(),
+    }))
+    assert.deepEqual(start, { title: 'Names', intro: 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.', labels: ['Agent name', 'Your name'], submit: 'Continue', photo: 'Add photo' })
+    await page.screenshot({ path: path.join(SHOTS, '00-first-start-phone-light.png') })
+    await page.type('#name-agent', 'Rowan')
+    await page.type('#name-user', 'Ines')
+    await page.click('.names-form button[type=submit]')
+    await page.waitForSelector('.message-agent .replying')
+    const typing = await page.evaluate(() => ({
+      name: document.querySelector('.message-agent .replying')?.getAttribute('aria-label'),
+      dots: document.querySelectorAll('.message-agent .typing-dot').length,
+      sentence: document.body.textContent.includes('The reply is being written.'),
+    }))
+    assert.deepEqual(typing, { name: 'Rowan is typing', dots: 3, sentence: false })
+    await sleep(250)
+    await page.screenshot({ path: path.join(SHOTS, '02b-typing-first-words-phone-light.png') })
+    release()
+    await waitText(page, '.bubble-agent', 'Hello Ines, I’m Rowan.')
+    await page.waitForFunction(() => !document.querySelector('.replying'))
+    assert.deepEqual(problems, [], 'messages in the console')
+  } finally {
+    await page.close().catch(() => undefined)
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+}
+
+// The icons a phone asks for at the site's root: the Apple touch icon
+// under both names iOS Safari asks for, square, 180 pixels and opaque, in
+// bottle green at its corner; favicon.ico, with a 16 and a 32 pixel PNG;
+// and the manifest's, as the manifest names them. The page names the
+// touch icon and favicon.ico.
+async function icons() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  await stub.start()
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  try {
+    await page.goto(stub.url, { waitUntil: 'networkidle0' })
+    const links = await page.$$eval('link[rel~="icon"], link[rel="apple-touch-icon"]', (each) => each.map((link) => `${link.rel} ${link.getAttribute('href')}`))
+    assert.deepEqual(links, ['icon /favicon.ico', 'icon /icon.svg', 'apple-touch-icon /apple-touch-icon.png'])
+    const fetched = async (name) => {
+      const response = await fetch(`${stub.url}/${name}`)
+      return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()) }
+    }
+    const pngSize = (bytes) => [bytes.readUInt32BE(16), bytes.readUInt32BE(20)]
+    for (const name of ['apple-touch-icon.png', 'apple-touch-icon-precomposed.png']) {
+      const { status, bytes } = await fetched(name)
+      assert.equal(status, 200, name)
+      assert.equal(bytes.subarray(1, 4).toString('ascii'), 'PNG', name)
+      assert.deepEqual(pngSize(bytes), [180, 180], name)
+      // Drawn by the browser: a corner and the middle, each opaque, the
+      // corner in bottle green and the middle in the arch's light.
+      const pixels = await page.evaluate(async (src) => {
+        const image = new Image()
+        image.src = src
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const g = canvas.getContext('2d')
+        g.drawImage(image, 0, 0)
+        return { corner: [...g.getImageData(0, 0, 1, 1).data], middle: [...g.getImageData(90, 100, 1, 1).data] }
+      }, `/${name}`)
+      assert.deepEqual(pixels.corner, [0x1d, 0x3d, 0x30, 255], `${name}: its corner is bottle green and opaque`)
+      assert.equal(pixels.middle[3], 255, `${name}: opaque`)
+      assert.ok(pixels.middle[0] > 200, `${name}: the arch is light`)
+    }
+    const favicon = await fetched('favicon.ico')
+    assert.equal(favicon.status, 200)
+    assert.deepEqual([favicon.bytes.readUInt16LE(0), favicon.bytes.readUInt16LE(2), favicon.bytes.readUInt16LE(4)], [0, 1, 2], 'an icon file of two images')
+    const images = [0, 1].map((index) => {
+      const entry = 6 + 16 * index
+      const offset = favicon.bytes.readUInt32LE(entry + 12)
+      const data = favicon.bytes.subarray(offset, offset + favicon.bytes.readUInt32LE(entry + 8))
+      return [favicon.bytes[entry], data.subarray(1, 4).toString('ascii'), ...pngSize(data)]
+    })
+    assert.deepEqual(images, [[16, 'PNG', 16, 16], [32, 'PNG', 32, 32]])
+    const manifest = JSON.parse((await fetched('manifest.webmanifest')).bytes.toString('utf8'))
+    for (const icon of manifest.icons) {
+      const { status, bytes } = await fetched(icon.src.slice(1))
+      const [width] = icon.sizes.split('x').map(Number)
+      assert.equal(status, 200, icon.src)
+      assert.deepEqual(pngSize(bytes), [width, width], icon.src)
+    }
+    assert.equal((await fetched('icon.svg')).status, 200)
+    await page.goto(`${stub.url}/apple-touch-icon.png`)
+    await page.screenshot({ path: path.join(SHOTS, '10-apple-touch-icon.png') })
+  } finally {
+    await page.close().catch(() => undefined)
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+}
+
+// A few entries of the log, of the turn just answered.
+function logEntries() {
+  const now = Date.now()
+  return [
+    { at: now - 9000, component: 'chat_turn', name: 'began', level: 'info' },
+    { at: now - 8800, component: 'chat_turn', name: 'memory.record_message', level: 'info', fields: { sender: 'user', created: true } },
+    { at: now - 8000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', call: 'toolu_1', command: 'curl -s https://fares.example.com' } },
+    { at: now - 7900, component: 'guardrails', name: 'waiting', level: 'info', fields: { tool: 'Bash', command: 'curl -s https://fares.example.com' } },
+    { at: now - 5000, component: 'guardrails', name: 'settled', level: 'info', fields: { by: 'user', answer: 'deny' } },
+    { at: now - 4000, component: 'agent', name: 'tool_returned', level: 'warning', fields: { tool: 'Bash', call: 'toolu_1', result: 'error', decision: 'user_reject' } },
+    { at: now - 2000, component: 'chat_turn', name: 'memory.record_message', level: 'info', fields: { sender: 'agent', created: true } },
+    { at: now - 1000, component: 'chat_turn', name: 'ended', level: 'info' },
+  ]
+}
+
+// The measure of a screen, run in the page: its width; every piece of text
+// against what is behind it; and every control's size, a box whose control
+// is in a label measured by its label, and the control of a message, which
+// is not drawn, left out.
+function audit() {
+  const problems = []
+  const width = window.innerWidth
+  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
+  const parse = (colour) => {
+    const found = colour.match(/rgba?\(([^)]+)\)/)
+    if (!found) return null
+    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
+  }
+  const lum = ({ r, g, b }) => {
+    const f = (v) => {
+      v /= 255
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+  }
+  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
+  const behind = (element) => {
+    const layers = []
+    for (let at = element; at; at = at.parentElement) {
+      const background = parse(getComputedStyle(at).backgroundColor)
+      if (background && background.a > 0) layers.push(background)
+      if (background && background.a === 1) break
+    }
+    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
+    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
+    return colour
+  }
+  const opacity = (element) => {
+    let found = 1
+    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
+    return found
+  }
+  const unseen = (element) => {
+    for (let at = element; at; at = at.parentElement) {
+      const style = getComputedStyle(at)
+      if (style.visibility === 'hidden' || style.display === 'none') return true
+      if (at.classList?.contains('visually-hidden') || at.classList?.contains('message-more')) return true
+    }
+    return false
+  }
+  const ratio = (a, b) => {
+    const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
+    return (high + 0.05) / (low + 0.05)
+  }
+  let lowest = 99
+  let lowestWhere = ''
+  const seen = new Set()
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent.trim()) continue
+    const element = node.parentElement
+    if (!element || seen.has(element) || unseen(element)) continue
+    seen.add(element)
+    const box = element.getBoundingClientRect()
+    if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) continue
+    const under = behind(element)
+    const fg = parse(getComputedStyle(element).color)
+    const shown = blend({ ...fg, a: fg.a * opacity(element) }, under)
+    const found = ratio(shown, under)
+    if (found < lowest) {
+      lowest = found
+      lowestWhere = `"${node.textContent.trim().slice(0, 30)}" (${element.className || element.tagName})`
+    }
+    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}" (${element.className || element.tagName})`)
+  }
+  let smallest = null
+  for (const control of document.querySelectorAll('button, input, textarea, summary, select')) {
+    if (unseen(control)) continue
+    const measuredBy = control.matches('input[type=checkbox], input[type=radio]') && control.closest('label') ? control.closest('label') : control
+    const box = measuredBy.getBoundingClientRect()
+    if (!box.width) continue
+    const what = (control.getAttribute('aria-label') || control.textContent || control.placeholder || control.value || control.tagName).trim().slice(0, 30)
+    if (!smallest || box.width * box.height < smallest.area) smallest = { area: box.width * box.height, size: `${Math.round(box.width)} by ${Math.round(box.height)}`, what }
+    if (box.width < 44 - 0.5 || box.height < 44 - 0.5) problems.push(`a control of ${Math.round(box.width)} by ${Math.round(box.height)}: "${what}"`)
+  }
+  return { problems, lowest, lowestWhere, smallest }
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+async function send(page, text) {
+  await page.click('.composer-text')
+  await page.type('.composer-text', text)
+  await page.click('.composer-send')
+}
+
+async function waitText(page, selector, text, timeout = 10000) {
+  try {
+    await page.waitForFunction(
+      (where, wanted) => [...document.querySelectorAll(where)].some((element) => element.textContent.replace(/\s+/g, ' ').includes(wanted)),
+      { timeout, polling: 100 },
+      selector,
+      text,
+    )
+  } catch (error) {
+    const seen = await page.$$eval(selector, (each) => each.map((element) => element.textContent.trim()))
+    throw new Error(`waited for "${text}" in ${selector}; saw ${JSON.stringify(seen)}: ${error.message}`)
+  }
+}

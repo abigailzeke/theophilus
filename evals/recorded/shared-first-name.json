@@ -1,0 +1,77 @@
+{
+  "case": "shared-first-name",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Sam Varga", "aliases": [], "index_line": "Nell Varga's brother."},
+        {"name": "Sam Ellery", "aliases": [], "index_line": "Nell Varga's manager at work."}
+      ],
+      "episodes": [
+        {"sentence": "Sam Varga, Nell Varga's brother, is moving back to town in March 2027.", "kind": "happening", "entities": ["Sam Varga", {"$entity": "Nell Varga"}], "message": {"$message": "Two Sams in my life"}, "when": null},
+        {"sentence": "Sam Ellery is Nell Varga's new manager at work.", "kind": "happening", "entities": ["Sam Ellery", {"$entity": "Nell Varga"}], "message": {"$message": "Two Sams in my life"}, "when": null},
+        {"sentence": "Sam Ellery seems strict but fair to Nell Varga so far.", "kind": "happening", "entities": ["Sam Ellery", {"$entity": "Nell Varga"}], "message": {"$message": "strict but fair"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Sam Varga, Nell Varga's brother, is moving back to town in March 2027.",
+       "episodes": [{"$episode": "moving back"}], "entities": [{"$entity": "Sam Varga"}], "pairs": [[{"$entity": "Nell Varga"}, {"$entity": "Sam Varga"}]]},
+      {"text": "Sam Ellery is Nell Varga's new manager at work.",
+       "episodes": [{"$episode": "new manager"}], "entities": [{"$entity": "Sam Ellery"}], "pairs": [[{"$entity": "Nell Varga"}, {"$entity": "Sam Ellery"}]]}
+    ]}}],
+    "s1 update Sam Varga": [{"json": {
+      "facts": ["Sam Varga is Nell Varga's brother."],
+      "state": ["As of 20 January 2027, Sam Varga is moving back to town in March 2027."],
+      "essence": [],
+      "index_line": "Nell Varga's brother."
+    }}],
+    "s1 update Sam Ellery": [{"json": {
+      "facts": ["Sam Ellery is Nell Varga's manager at work."],
+      "state": [],
+      "essence": [],
+      "index_line": "Nell Varga's manager at work."
+    }}],
+    "s1 update Nell Varga & Sam Varga": [{"json": {
+      "facts": ["Sam Varga is Nell Varga's brother."],
+      "state": ["As of 20 January 2027, Sam Varga is moving back to town in March 2027."],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Siblings."
+    }}],
+    "s1 update Nell Varga & Sam Ellery": [{"json": {
+      "facts": ["Sam Ellery is Nell Varga's manager at work."],
+      "state": [],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Sam Ellery manages Nell Varga at work."
+    }}],
+    "s2 extract 1": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Sam Ellery approved Nell Varga's leave for March 2027.", "kind": "happening", "entities": [{"$entity": "Sam Ellery"}, {"$entity": "Nell Varga"}], "message": {"$message": "approved my leave"}, "when": null},
+        {"sentence": "Sam Varga told Nell Varga that he has found a flat on Tay Street.", "kind": "happening", "entities": [{"$entity": "Sam Varga"}, {"$entity": "Nell Varga"}], "message": {"$message": "Tay Street"}, "when": null}
+      ]
+    }}],
+    "s2 decide 1": [{"json": {"events": [
+      {"text": "Sam Ellery approved Nell Varga's leave for March 2027.",
+       "episodes": [{"$episode": "leave"}], "entities": [{"$entity": "Nell Varga"}], "pairs": []},
+      {"text": "Sam Varga told Nell Varga that he has found a flat on Tay Street.",
+       "episodes": [{"$episode": "Tay Street"}], "entities": [{"$entity": "Sam Varga"}], "pairs": []}
+    ]}}],
+    "s2 update Nell Varga": [{"json": {
+      "facts": [],
+      "state": ["As of 22 January 2027, Sam Ellery has approved Nell Varga's leave for March 2027."],
+      "essence": [],
+      "index_line": "Sam Varga's sister, managed at work by Sam Ellery."
+    }}],
+    "s2 update Sam Varga": [{"json": {
+      "facts": ["Sam Varga is Nell Varga's brother."],
+      "state": [
+        "As of 20 January 2027, Sam Varga is moving back to town in March 2027.",
+        "As of 22 January 2027, Sam Varga has told Nell Varga that he has found a flat on Tay Street."
+      ],
+      "essence": [],
+      "index_line": "Nell Varga's brother."
+    }}]
+  }
+}

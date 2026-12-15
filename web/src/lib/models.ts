@@ -1,0 +1,56 @@
+// The models as Settings shows them. shapeModels() shapes the untrusted
+// JSON of GET or PUT /api/models into the shown roles, onFable() says
+// whether a row runs on Fable, and refusedModel() reads the model a
+// message refusal names.
+
+import type { ModelChoice, ModelRole } from './api'
+
+// The roles Settings shows, in order. The API also has a subagents role,
+// which is not shown, since no run in version 1 starts a subagent.
+export const SHOWN_ROLES = ['conversation', 'memory'] as const
+
+const object = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+
+function choicesOf(value: unknown): ModelChoice[] {
+  if (!Array.isArray(value)) return []
+  const choices: ModelChoice[] = []
+  for (const each of value) {
+    const shaped = object(each)
+    if (!shaped || typeof shaped.label !== 'string') continue
+    if (shaped.name !== null && typeof shaped.name !== 'string') continue
+    choices.push({ name: shaped.name, label: shaped.label })
+  }
+  return choices
+}
+
+// Returns the shown roles present in the answer, in SHOWN_ROLES order. A
+// missing role is left out.
+export function shapeModels(raw: unknown): ModelRole[] {
+  const models = object(raw)?.models
+  if (!Array.isArray(models)) return []
+  const roles: ModelRole[] = []
+  for (const role of SHOWN_ROLES) {
+    const given = models.map(object).find((each) => each?.role === role)
+    if (!given) continue
+    roles.push({ role, choices: choicesOf(given.choices), chosen: text(given.chosen), default: text(given.default), last_used: text(given.last_used) })
+  }
+  return roles
+}
+
+// Whether a row runs on Fable: its choice is Fable, "Default" means Fable
+// on this deployment, or it last ran on a Fable model.
+export function onFable(role: ModelRole): boolean {
+  const chosen = role.chosen === null ? role.default : role.chosen
+  const label = role.choices.find((choice) => choice.name !== null && choice.name === role.chosen)?.label ?? null
+  return [chosen, label, role.last_used].some((each) => each !== null && /fable/i.test(each))
+}
+
+// The model named in a model_unavailable refusal. The server writes "The
+// model <name> is not available."; the name is taken only if it looks
+// like a model name: printable ASCII, with no space.
+export function refusedModel(message: string): string | null {
+  const found = /^The model ([\x21-\x7e]{1,200}) is not available\b/.exec(message)
+  return found ? found[1] : null
+}

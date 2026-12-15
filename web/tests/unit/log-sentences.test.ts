@@ -1,0 +1,264 @@
+// A sentence for every entry the design lists, each by its part and its name,
+// and the fallback for an entry the App does not know, which is shown by its
+// name and never hidden.
+
+import { describe, expect, it } from 'vitest'
+import { plain } from '../../src/lib/grants'
+import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
+
+function entry(component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null): LogEntry {
+  return {
+    id: 1,
+    time: '2026-12-11T14:13:05.123+08:00',
+    level: 'info',
+    component,
+    name,
+    message_id: null,
+    session: null,
+    task: null,
+    duration_ms: null,
+    outcome,
+    repeated: 1,
+    last_time: null,
+    fields: Object.entries(fields),
+  }
+}
+
+const says = (component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null) => plain(sentenceOf(entry(component, name, fields, outcome)))
+const UNKNOWN = 'Unknown entry: '
+
+// Every entry of part 1, as its part and its name: a call across a port
+// under each part that makes it.
+const LISTED: Array<[string, string]> = [
+  ['theophilus', 'starting'],
+  ['theophilus', 'memory_key_made'],
+  ['theophilus', 'start_refused'],
+  ['theophilus', 'memory.set_parties'],
+  ['theophilus', 'started'],
+  ['theophilus', 'stopping'],
+  ['theophilus', 'memory.close'],
+  ['theophilus', 'stopped'],
+  ['theophilus', 'user_settings.read'],
+  ['api_server', 'request'],
+  ['api_server', 'failed'],
+  ['api_server', 'request_failed'],
+  ['api_server', 'user_settings.read'],
+  ['api_server', 'memory.open_session'],
+  ['api_server', 'memory.read_messages'],
+  ['api_server', 'memory.failed_consolidations'],
+  ['api_server', 'memory.retry_consolidation'],
+  ['chat_turn', 'began'],
+  ['chat_turn', 'ended'],
+  ['chat_turn', 'user_settings.read'],
+  ['chat_turn', 'memory.open_session'],
+  ['chat_turn', 'memory.build_context'],
+  ['chat_turn', 'memory.record_message'],
+  ['chat_turn', 'memory.read_messages'],
+  ['chat_turn', 'provider.submit'],
+  ['naming', 'ran'],
+  ['naming', 'memory.set_parties'],
+  ['naming', 'memory.retrieve'],
+  ['naming', 'user_settings.save_names'],
+  ['naming', 'user_settings.read'],
+  ['wrap_up', 'ran'],
+  ['wrap_up', 'memory.begin_consolidation'],
+  ['worker', 'woken'],
+  ['worker', 'memory.recover_tasks'],
+  ['worker', 'attempt_failed'],
+  ['worker', 'outcome_dropped'],
+  ['worker', 'waiting'],
+  ['worker', 'queue_empty'],
+  ['memory_task', 'ran'],
+  ['memory_task', 'memory.next_task'],
+  ['memory_task', 'memory.complete_task'],
+  ['memory_task', 'memory.fail_task'],
+  ['memory_task', 'memory.release_task'],
+  ['memory_task', 'provider.background'],
+  ['guardrails', 'decided'],
+  ['guardrails', 'waiting'],
+  ['guardrails', 'settled'],
+  ['guardrails', 'withdrawn'],
+  ['guardrails', 'run_tools'],
+  ['guardrails', 'watcher_dropped'],
+  ['guardrails', 'watcher_failed'],
+  ['guardrails', 'settings_unreadable'],
+  ['guardrails', 'user_settings.read'],
+  ['guardrails', 'user_settings.add_grants'],
+  ['guardrails', 'user_settings.remove_grant'],
+  ['guardrails', 'user_settings.set_every_shell_command'],
+  ['guardrails', 'user_settings.save_grants'],
+  ['theophilus', 'user_settings.save_mcp_servers'],
+  // Every call of User settings as an entry of its own part.
+  ['user_settings', 'user_settings.read'],
+  ['user_settings', 'user_settings.save_names'],
+  ['user_settings', 'user_settings.save_mcp_servers'],
+  ['user_settings', 'user_settings.save_grants'],
+  ['user_settings', 'user_settings.add_grants'],
+  ['user_settings', 'user_settings.remove_grant'],
+  ['user_settings', 'user_settings.set_every_shell_command'],
+  ['scheduler', 'at_start'],
+  ['scheduler', 'at_day_start'],
+  ['scheduler', 'waited_for_turn'],
+  ['scheduler', 'rollups_requested'],
+  ['scheduler', 'rollup_failed'],
+  ['scheduler', 'failed'],
+  ['scheduler', 'stopped'],
+  ['scheduler', 'memory.read_messages'],
+  ['scheduler', 'memory.open_session'],
+  ['scheduler', 'memory.request_rollup'],
+  ['scheduler', 'memory.day_start_hour'],
+  ['tool_server', 'request'],
+  ['tool_server', 'call_let_go'],
+  ['tool_server', 'request_failed'],
+  ['tool_server', 'memory.search_tool'],
+  ['tool_server', 'memory.retrieve'],
+  ['provider', 'run_started'],
+  ['provider', 'conversation_started'],
+  ['provider', 'run_ended'],
+  ['provider', 'user_settings.read'],
+  ['agent', 'model_call'],
+  ['agent', 'tool_called'],
+  ['agent', 'tool_returned'],
+  ['memory', 'secret_store.read_memory_key'],
+  ['log', 'opened'],
+  ['log', 'pruned'],
+  ['log', 'dropped'],
+  ['log', 'refused'],
+  ['log', 'reset'],
+]
+
+describe('a sentence for every entry of the design', () => {
+  for (const [component, name] of LISTED) {
+    it(`says ${component} · ${name} in a whole sentence of its own`, () => {
+      const bare = says(component, name)
+      expect(bare.startsWith(UNKNOWN)).toBe(false)
+      expect(bare).toMatch(/^[A-Z0-9].*\.$/)
+      // A call that failed says so, by its outcome's kind.
+      const failed = says(component, name, {}, 'SessionClosed')
+      expect(failed.startsWith(UNKNOWN)).toBe(false)
+      expect(failed).toMatch(/\.$/)
+      expect(failed).toContain('SessionClosed')
+    })
+  }
+
+  it('says the design’s examples', () => {
+    expect(says('chat_turn', 'memory.record_message', { sender: 'user', created: true }, 'ok')).toBe('Recorded your message.')
+    expect(says('chat_turn', 'memory.record_message', { sender: 'agent', created: true }, 'ok')).toBe('Recorded the agent’s reply.')
+    expect(says('tool_server', 'memory.retrieve', { key: 'entity', next_page: false, rows: 7 }, 'ok')).toBe('Searched the memory by name: 7 rows.')
+    expect(says('chat_turn', 'provider.submit', { exit_code: 1 }, 'CallFailed')).toBe('Sending your message to the agent failed: exit code 1.')
+    expect(says('guardrails', 'waiting', { tool: 'Write', path: '/Users/sample/itinerary.md' })).toBe('Asked you whether the agent may write /Users/sample/itinerary.md.')
+    expect(says('agent', 'tool_called', { tool: 'Bash', command: 'git status' })).toBe('Started to run the shell command git status.')
+  })
+
+  it('says what the agent did by its tool, and what the log keeps of it alone', () => {
+    expect(says('agent', 'tool_called', { tool: 'WebFetch', host: 'www.trenitalia.com' })).toBe('Started to fetch a page from www.trenitalia.com.')
+    expect(says('agent', 'tool_called', { tool: 'WebSearch' })).toBe('Started to search the web.')
+    expect(says('agent', 'tool_called', { tool: 'mcp__calendar__list_events' })).toBe('Started to use the tool list_events of the server calendar.')
+    expect(says('agent', 'tool_called', { tool: 'mcp__theophilus__search_memory', key: 'words' })).toBe('Started to search the memory by keywords.')
+    expect(says('agent', 'tool_returned', { tool: 'Bash', result: 'error', decision: 'user_reject' })).toBe('The call to run a shell command failed (denied).')
+    expect(says('guardrails', 'decided', { tool: 'Bash', command: 'git push', by: 'grant', answer: 'allow' })).toBe('Allowed the agent to run the shell command git push (saved permission).')
+    expect(says('guardrails', 'decided', { tool: 'Read', path: '/etc/hosts', by: 'too_many', answer: 'deny' })).toBe('Denied the agent’s request to read /etc/hosts (too many requests waiting).')
+    expect(says('guardrails', 'settled', { by: 'user', answer: 'always', saved: 2 })).toBe('You always allowed it, and 2 permissions were saved.')
+    expect(says('guardrails', 'withdrawn', { reason: 'timed_out' })).toBe('Denied automatically because nobody answered in time.')
+    expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
+    expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
+    expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+  })
+
+  it('says a call across a port that failed by what it was doing and the kind of what went wrong', () => {
+    expect(says('chat_turn', 'memory.record_message', { sender: 'user' }, 'SessionClosed')).toBe('Recording your message failed: SessionClosed.')
+    expect(says('chat_turn', 'ended', {}, 'NoNames')).toBe('Stopped replying to your message: NoNames.')
+    expect(says('agent', 'model_call', {}, 'Odd')).toBe('Sent a prompt to the model. Outcome: Odd.')
+  })
+})
+
+describe('what an entry does not give, said as unknown', () => {
+  // A missing field is said as unknown,
+  // never as its usual value; and so is a call's missing outcome.
+  it('says a call with no outcome as unknown, never as done', () => {
+    expect(says('chat_turn', 'memory.record_message', { sender: 'user' })).toBe('Recording your message, outcome unknown.')
+    expect(says('user_settings', 'user_settings.set_every_shell_command', { caller: 'guardrails', on: true })).toBe(
+      'Changing “Allow all shell commands” for Guardrails, outcome unknown.',
+    )
+    expect(says('chat_turn', 'ended')).toBe('Ended the reply to your message, outcome unknown.')
+    expect(says('naming', 'ran')).toBe('Checked the names, outcome unknown.')
+    expect(says('wrap_up', 'ran')).toBe('Closing the session ended, outcome unknown.')
+  })
+
+  it('says each flag and word the entry does not give as unknown, and each it gives as it is', () => {
+    expect(says('agent', 'tool_returned', { tool: 'Bash' })).toBe('The call to run a shell command ended.')
+    expect(says('agent', 'tool_returned', { tool: 'Bash', result: 'ok' })).toBe('The call to run a shell command returned.')
+    expect(says('agent', 'tool_returned', { tool: 'Bash', result: 'odd' })).toBe('The call to run a shell command returned: odd.')
+    expect(says('log', 'reset')).toBe('The log was reset.')
+    expect(says('scheduler', 'at_start')).toBe('At startup, checked for a session to close, outcome unknown.')
+    expect(says('scheduler', 'at_start', { wrapped: false })).toBe('At startup, found no session to close.')
+    expect(says('scheduler', 'at_day_start')).toBe('A new day began. Whether the open session was closed is unknown.')
+    expect(says('memory_task', 'ran')).toBe('Checked for a memory task, outcome unknown.')
+    expect(says('memory_task', 'ran', { ran: true })).toBe('Ran a memory task.')
+    expect(says('guardrails', 'user_settings.remove_grant', {}, 'ok')).toBe('Tried to remove a saved permission, outcome unknown.')
+    expect(says('guardrails', 'user_settings.remove_grant', { removed: false }, 'ok')).toBe('Found no saved permission to remove.')
+  })
+})
+
+describe('a request, by its outcome', () => {
+  // From the server as built: a request's entry carries an outcome taken
+  // from its status, ok, refused or failed.
+  it('says a request answered, refused or failed', () => {
+    expect(says('api_server', 'request', { method: 'GET', route: '/api/messages', status: 200 }, 'ok')).toBe('Answered the App’s request GET /api/messages: 200.')
+    expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' }, 'refused')).toBe('Rejected the App’s request POST /api/messages: 409 (busy).')
+    expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 500, kind: 'failed' }, 'failed')).toBe('Failed to answer the App’s request POST /api/messages: 500 (failed).')
+    expect(says('tool_server', 'request', { rpc: 'tools/call', tool: 'search_memory', status: 400 }, 'refused')).toBe('Rejected the agent’s MCP request tools/call for search_memory: 400.')
+    expect(says('api_server', 'request', { method: 'GET', route: '/x', status: 200 }, 'odd')).toBe('Answered the App’s request GET /x: 200. Outcome: odd.')
+  })
+})
+
+describe('a call of User settings, as an entry of its own part with its caller', () => {
+  // Every call of User settings is an
+  // entry of the component user_settings, with caller naming who made it.
+  it('says who changed what', () => {
+    expect(says('user_settings', 'user_settings.set_every_shell_command', { caller: 'guardrails', on: true }, 'ok')).toBe('Guardrails turned on “Allow all shell commands”.')
+    expect(says('user_settings', 'user_settings.save_names', { caller: 'naming' }, 'ok')).toBe('Naming saved the names to the settings.')
+    expect(says('user_settings', 'user_settings.add_grants', { caller: 'guardrails', saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe(
+      'Guardrails saved a permission: every command that runs git, with any arguments.',
+    )
+    expect(says('user_settings', 'user_settings.read', { caller: 'chat_turn' }, 'ok')).toBe('The Chat turn read the settings.')
+    expect(says('user_settings', 'user_settings.remove_grant', { caller: 'api_server', removed: true }, 'ok')).toBe('The API server removed a saved permission.')
+  })
+
+  it('says a caller it does not know by what the entry says, and a call that failed with its caller', () => {
+    const words = sentenceOf(entry('user_settings', 'user_settings.read', { caller: 'odd<b>' }, 'ok'))
+    expect(plain(words)).toBe('The component odd<b> read the settings.')
+    expect(words).toContainEqual({ subject: 'odd<b>' })
+    expect(says('user_settings', 'user_settings.add_grants', { caller: 'guardrails' }, 'SettingsUnreadable')).toBe('Saving a permission for Guardrails failed: SettingsUnreadable.')
+  })
+
+  it('says no caller where the entry gives none', () => {
+    expect(says('user_settings', 'user_settings.save_names', {}, 'ok')).toBe('Saved the names to the settings.')
+  })
+})
+
+describe('an entry the App does not know', () => {
+  it('is shown by its name, which is a subject drawn with its characters made visible', () => {
+    const words = sentenceOf(entry('agent', 'compacted'))
+    expect(plain(words)).toBe(`${UNKNOWN}compacted.`)
+    expect(words).toContainEqual({ subject: 'compacted' })
+  })
+
+  it('is so under a part the App does not know, with a name a part of its knows', () => {
+    expect(says('evil', 'began')).toBe(`${UNKNOWN}began.`)
+    expect(says('', '')).toBe('Unnamed entry.')
+  })
+
+  it('is so when its part or its name is a member of every object', () => {
+    for (const [component, name] of [
+      ['constructor', 'name'],
+      ['__proto__', 'toString'],
+      ['agent', 'constructor'],
+      ['agent', '__proto__'],
+      ['toString', 'hasOwnProperty'],
+      ['log', 'valueOf'],
+    ]) {
+      expect(says(component, name)).toBe(`${UNKNOWN}${name}.`)
+    }
+  })
+})

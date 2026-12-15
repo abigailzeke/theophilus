@@ -1,0 +1,31 @@
+{
+  "name": "move-to-another-town",
+  "about": "A move to another town, weeks after the user said where she lives, is a happening and not a correction, and it overwrites the home her profile states.",
+  "agent": "Wren",
+  "user": "Ines Halloran",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-25T19:00:00+00:00", "from": "user", "text": "Evening! Did I ever tell you I live in Kelso? Three years now, in a flat by the river. I love it."},
+      {"time": "2027-01-25T19:01:00+00:00", "from": "agent", "text": "You hadn't! It sounds lovely, Ines."}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-02-10T19:30:00+00:00", "from": "user", "text": "Big news: I moved to Berwick on Saturday! New flat, near the station."},
+      {"time": "2027-02-10T19:31:00+00:00", "from": "agent", "text": "Congratulations, Ines! How's the new place?"},
+      {"time": "2027-02-10T19:34:00+00:00", "from": "user", "text": "Boxes everywhere, but I'm happy."}
+    ]}
+  ],
+  "checks": [
+    {"id": "move-is-a-happening", "kind": "kind", "episode": "moved\\b.*\\bBerwick", "is": "happening",
+     "means": "a change over time was labelled a correction, which would supersede the earlier episode as if it had been wrong (a change over time is a happening, not a correction)"},
+    {"id": "no-correction", "kind": "count", "of": "episodes", "where": {"kind": "correction"}, "max": 0,
+     "means": "nothing the user said was wrong, yet an episode is labelled a correction (a change over time is a happening, not a correction)"},
+    {"id": "move-at-its-date", "kind": "time", "episode": "moved\\b.*\\bBerwick", "when": "2027-02-06", "said_in": "moved to Berwick on Saturday",
+     "means": "the move, reported with a date (\"on Saturday\"), is not timed at that date"},
+    {"id": "move-event", "kind": "event", "episode": "moved\\b.*\\bBerwick", "profile": "Ines Halloran",
+     "means": "a new home changed no profile of the user's"},
+    {"id": "profile-has-berwick", "kind": "found", "in": ["profile:Ines Halloran"], "pattern": "Berwick",
+     "means": "the user's profile does not hold her new home"},
+    {"id": "profile-left-kelso", "kind": "absent", "in": ["profile:Ines Halloran", "index_lines"], "pattern": "\\blives in Kelso\\b",
+     "means": "the user's profile, or an index line, still states as her home the town she has left: the move did not overwrite the state (a profile's state is what events overwrite)"}
+  ]
+}

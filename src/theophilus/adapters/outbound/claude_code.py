@@ -1,0 +1,1432 @@
+"""The Provider port's adapter for Claude Code (docs/theophilus.md, 5.4).
+
+Claude Code runs as the provider's own program, installed as the
+provider distributes it and never modified. There are three kinds of
+run:
+
+- A message: one run at a time per session, in the session's
+  conversation, in the Workspace. It has the built-in tools in TOOLS,
+  the Tool server, the MCP server list and, while they are on, the
+  account's connectors. The session context is appended to the system
+  prompt.
+- The first words, a submission with tools False: run as a message is,
+  but with no tool, no MCP server and no connector.
+- A memory prompt: one process per call, with no tools, no saved
+  conversation, BACKGROUND_SYSTEM_PROMPT and an empty working directory.
+  The answer is held to the given JSON Schema.
+
+No run loads a settings source of Claude Code's own, keeps Claude
+Code's memory or runs a hook. Message and first-words runs never
+compact their conversation. A message Claude Code would read as a
+command is passed as text (as_message). A run Claude Code answers
+itself all the same raises Unavailable, and a model the API refuses
+raises ModelUnavailable.
+
+The program is started through a Runner, an interface of this adapter's
+own. ChildProcessRunner is the Runner on a Mac; in the container, the
+Launcher's client is (docs/theophilus.md, 5.4, 7.1 and 7.2).
+
+Every flag and event shape is Claude Code's own, from its CLI reference
+and the Agent SDK reference at code.claude.com, as verified with Claude
+Code 2.1.341.
+
+Design: docs/theophilus.md 2, 5.2, 5.4, 6.1 and 8.1; docs/mind-palace.md
+3.1 and 8.4."""
+
+import json
+import os
+import re
+import signal
+import string
+import subprocess
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from theophilus.claude_code_tools import (
+    BASH,
+    EDIT,
+    GLOB,
+    GREP,
+    NAMED_LIKE_A_CONNECTOR,
+    READ,
+    TOOL_SEARCH,
+    TOOL_SERVER,
+    WEB_FETCH,
+    WEB_SEARCH,
+    WRITE,
+    name_problem,
+    tool_prefix,
+)
+from theophilus.ports.provider import (
+    CONVERSATION,
+    MEMORY,
+    SUBAGENTS,
+    Answer,
+    CallFailed,
+    ModelChoice,
+    ModelUnavailable,
+    Reply,
+    Submission,
+    Unavailable,
+)
+
+# Seconds added to the run's timeout for the Tool server's entry in the
+# run's MCP configuration. Without an entry timeout, Claude Code cuts a
+# call that waits more than 60 seconds to begin its answer, a permission
+# request waiting for the user among them. With one, it waits that long
+# for the whole call (code.claude.com/docs/en/mcp, "Time limits on MCP
+# tool calls"; verified with Claude Code 2.1.341).
+ENTRY_MARGIN = 60
+
+# Namespace of a session's conversation UUID, made from the session's ID,
+# so the adapter keeps no record of its own.
+CONVERSATIONS = uuid.UUID("5d0f3c2e-8a4b-5e61-9c7d-2f1b6a8e4c90")
+
+# How a --resume that names no saved conversation shows. Claude Code
+# exits with 1 and writes NO_CONVERSATION to standard error, as documented
+# (code.claude.com/docs/en/errors, "No conversation found with the
+# session ID"), and to the result's errors. The result's
+# startup_failure_reason is RESUME_NOT_FOUND, which the documentation does
+# not list: it rests on recordings/message-resume-not-found.json (Claude
+# Code 2.1.341).
+NO_CONVERSATION = "No conversation found with session ID"
+RESUME_NOT_FOUND = "resume_target_not_found"
+
+# Assistant-message error categories, and result HTTP statuses, that mean
+# the call was refused before the Model took it
+# (code.claude.com/docs/en/agent-sdk/typescript, SDKAssistantMessage and
+# SDKResultMessage). An overloaded API counts too: "overloaded" is the
+# API's 529, and when a 529 ends the turn the assistant message carries
+# "server_error" while the result's api_error_status is 529.
+REFUSED = frozenset({"authentication_failed", "oauth_org_not_allowed",
+                     "account_on_hold", "billing_error", "rate_limit",
+                     "overloaded", "model_not_found",
+                     "cloud_credential_error"})
+REFUSED_STATUSES = frozenset({401, 403, 429, 529})
+
+# Joins two text blocks of the reply, in the stream and in the Reply.
+BETWEEN_BLOCKS = "\n\n"
+
+# --setting-sources with an empty value, as one argument: no run loads a
+# settings source of Claude Code's own. So no settings file, hook,
+# instruction file or rule applies from the provider's configuration
+# directory, the working directory, or a folder above or below it
+# (docs/theophilus.md, 5.4). Nor are the account's plugins downloaded or
+# loaded, which user settings enable and the claude.ai sign-in syncs
+# (code.claude.com/docs/en/plugins/loading, "Sign-in requirements for
+# terminal sync"). Verified with Claude Code 2.1.337: no hook,
+# instruction file or rule of the Workspace or a folder above it ran or
+# loaded, where the "project" source ran them all.
+NO_SETTING_SOURCES = "--setting-sources="
+
+# Settings of every run (code.claude.com/docs/en/settings-reference): no
+# auto memory beside Mind Palace (autoMemoryEnabled); no hook, wherever
+# one is configured (disableAllHooks); and, with the connectors off, none
+# of the account's connectors fetched (disableClaudeAiConnectors).
+NO_AUTO_MEMORY = {"autoMemoryEnabled": False}
+NO_HOOKS = {"disableAllHooks": True}
+
+# Message and first-words runs turn Claude Code's own compaction off
+# (autoCompactEnabled). The context then grows until the memory is
+# updated, by the user or at the start of a day, and the context bar
+# measures the share of the Model's window. Verified with Claude Code
+# 2.1.337: with it on, a run reported system/compact_boundary, trigger
+# auto, near the window's end; with it off, the context stayed whole. A
+# memory prompt is one prompt, and needs neither.
+NO_AUTO_COMPACT = {"autoCompactEnabled": False}
+NO_CONNECTORS = {"disableClaudeAiConnectors": True}
+
+# A message's run while the account's connectors are on. Either of two
+# things keeps them out (verified with Claude Code 2.1.337 under a
+# claude.ai sign-in):
+#
+# - --strict-mcp-config, which skips every server but those of
+#   --mcp-config (code.claude.com/docs/en/cli-reference);
+# - a run that begins before they connect, since Claude Code connects
+#   them in the background (code.claude.com/docs/en/agent-sdk/mcp,
+#   "Connection timing").
+#
+# So such a run is started without --strict-mcp-config, and its startup
+# waits for its servers. MCP_CONNECTION_NONBLOCKING "0" makes "startup
+# wait for the whole connection batch", and MCP_CONNECT_TIMEOUT_MS is how
+# long the batch is waited for before the tool list is taken (the same
+# page, "Make startup wait for servers"; code.claude.com/docs/en/env-vars).
+# Both go in the env block of the run's --settings, which Claude Code
+# applies at startup, so that no Runner needs an environment of its own.
+#
+# CONNECT_BATCH_MS does not bound the wait. A connector still connecting
+# when it passes is waited for again before the first turn, until it
+# connects or its own MCP_TIMEOUT passes, 30 seconds by default: one run
+# took 31.4 seconds to reach system/init. So a reply waits about 1.5
+# seconds as a rule (1.2 to 2.0 seconds in eleven runs), and up to about
+# 30 seconds per message while a connector does not answer. Turning the
+# connectors off is the user's way out. A run whose system/init comes
+# later than SLOW_START_S is logged with its servers' states. The adapter
+# neither restarts a run nor lowers another timeout.
+CONNECT_BATCH_MS = 5000
+CONNECTORS_AWAITED = {"MCP_CONNECTION_NONBLOCKING": "0",
+                      "MCP_CONNECT_TIMEOUT_MS": str(CONNECT_BATCH_MS)}
+SLOW_START_S = 5
+
+# Variables blanked in the same env block, which outranks the inherited
+# environment, so the process's environment brings nothing into a
+# message's run that is not held to its own servers.
+# CLAUDE_CODE_PLUGIN_DIRS would load a plugin folder as --plugin-dir does,
+# even with no settings source. Claude Code's list has other variables
+# that could bring in a plugin, a marketplace, an MCP server or a
+# configuration file. Of those, none reached a run when planted, and the
+# rest act only on what a settings source enables or on a flag no run
+# passes.
+ENVIRONMENT_SHUT = {"CLAUDE_CODE_PLUGIN_DIRS": ""}
+
+# The env block of a message's run while the connectors are on.
+CONNECTORS_ENV = {**CONNECTORS_AWAITED, **ENVIRONMENT_SHUT}
+
+# Names of the files a run is given in the adapter's own folder:
+#
+# - its MCP servers, since --mcp-config takes a path as it takes a string
+#   (code.claude.com/docs/en/cli-reference, "Load MCP servers from JSON
+#   files or strings"; verified with Claude Code 2.1.337);
+# - the session context, since --append-system-prompt-file appends from a
+#   file in interactive and non-interactive modes alike (the same page,
+#   "System prompt flags").
+#
+# Each is written whole, readable and writable by its
+# owner only, under a fresh name, and removed when the run ends, however
+# it ends. clear_run_files removes those a killed process left.
+RUN_FILES = re.compile(r"(servers|context)-[0-9a-f]{32}\.(json|txt)")
+CONTEXT_FILE_FLAG = "--append-system-prompt-file"
+
+# Without --strict-mcp-config, NO_SETTING_SOURCES keeps out the servers
+# of the configuration directory's .claude.json, of a .mcp.json in or
+# above the working directory, and of a plugin enabled there or synced
+# for the account. Planting one of each and reading the run's system/init
+# verified it. ENVIRONMENT_SHUT keeps out what the environment names.
+
+# Where a server named in a run's system/init came from, by the source
+# Claude Code gives it, "where the server's definition came from"
+# (code.claude.com/docs/en/agent-sdk/typescript, McpServerStatus and
+# McpServerProvenance). A server of --mcp-config is "dynamic": the Tool
+# server by its name, a server of the MCP server list by its own. An
+# account's connector is "claudeai", and anything else is "other". A name
+# alone decides only when Claude Code gives no source, as releases before
+# the field did not.
+FROM_TOOL_SERVER = "tool_server"
+FROM_SERVER_LIST = "server_list"
+FROM_ACCOUNT = "account"
+FROM_OTHER = "other"
+DYNAMIC = "dynamic"
+CLAUDE_AI = "claudeai"
+
+# The memory prompt's whole system prompt, in place of Claude Code's.
+BACKGROUND_SYSTEM_PROMPT = "Answer the request exactly as it asks."
+
+# Longest single argument on Linux: 32 pages (MAX_ARG_STRLEN), its
+# terminating null byte included (execve(2), "Limits on size of arguments
+# and environment", and E2BIG). That is 131,072 bytes with the 4 KiB pages
+# of the container's kernel.
+ARGUMENT_LIMIT = 32 * 4096
+CONTEXT_FLAG = "--append-system-prompt="
+
+# The model Claude Code names on a message it makes up itself, such as its
+# own answer to a command (recordings/message-slash-command.json).
+SYNTHETIC = "<synthetic>"
+
+# Put before a message Claude Code would read as a command, so that it
+# hands the message to the Model as text (as_message). One space is the
+# least of what was tried, and enough (recordings/message-slash-as-text.json).
+COMMAND_MARK = " "
+
+# The built-in tools of a message's run, passed by --tools, which limits a
+# run's built-in tools to those named and leaves MCP tools alone
+# (code.claude.com/docs/en/cli-reference). They are the design's file,
+# shell and web tools (docs/theophilus.md, 5.2), by their names in
+# code.claude.com/docs/en/tools-reference, and ToolSearch, which loads an
+# MCP tool whose description is deferred. There is no Agent, and no tool
+# that schedules, notifies or reaches another session. A memory prompt
+# has none.
+TOOLS = (READ, WRITE, EDIT, GLOB, GREP, BASH, WEB_SEARCH, WEB_FETCH,
+         TOOL_SEARCH)
+
+# The provider's own rule that allows its shell tool: the bare tool name
+# in --allowedTools, with no pattern, so that it matches every command
+# (code.claude.com/docs/en/permissions). Claude Code then runs a shell
+# command without a permission request, but still asks where its own
+# checks hold back a command they can read. Verified with Claude Code
+# 2.1.341, with the search tool and this rule allowed, these each asked:
+#
+# - a redirect, tee -a, cp or sed -i onto .zshrc, .bashrc, .gitconfig or
+#   a file under ~/.claude, inside the working directory or outside it;
+# - rm -rf of the working directory or its parent.
+# The same act through
+# another program did not ask: python3 -c wrote .zshrc, sh -c wrote
+# .bashrc, and python3 -c removed the working directory. Output
+# redirected to any other file outside the working directories ran
+# unasked too. The checks read commands, not what they do
+# (docs/theophilus.md, 8.1).
+SHELL_RULE = BASH
+
+# The models a role may be given. "Default" comes first, and leaves the
+# model to the deployment or to Claude Code. Then come the four aliases
+# of the alias table in code.claude.com/docs/en/model-config ("Model
+# aliases"), in its order. --model takes an alias (claude --help, Claude
+# Code 2.1.337), and an alias follows the newest version Claude Code
+# knows, so the list does not go stale with a release. Left out of the
+# table: "default", which "Default" stands for; "best", the same model as
+# opus; "sonnet[1m]" and "opus[1m]", which have no effect where the alias
+# already has a native 1M window, as on the Anthropic API; and
+# "opusplan", which changes model only in plan mode, which no run uses.
+CHOICES = (ModelChoice(None, "Default"), ModelChoice("fable", "Fable"),
+           ModelChoice("sonnet", "Sonnet"), ModelChoice("opus", "Opus"),
+           ModelChoice("haiku", "Haiku"))
+
+# --model for "Default" when the deployment names no model: the alias
+# that "reverts to the runtime default for your account" (model-config,
+# "Model aliases"). It is passed to every run of the conversation and of
+# the memory, new or resumed, because a session resumed without --model
+# "keeps the model it was saved on" ("Which model a resumed session
+# uses"). Verified with Claude Code 2.1.341: without --model a resumed
+# conversation stayed on Haiku, and with --model default it moved to the
+# account's default. So "Default" means the same in every run, and the
+# adapter keeps no record of what a session last ran on.
+RUNTIME_DEFAULT = "default"
+
+# The subagents' model, set in the env block of the run's --settings,
+# which Claude Code applies at startup (settings-reference, "When Claude
+# Code applies env values"). CLAUDE_CODE_SUBAGENT_MODEL alone does not
+# move the built-in Explore and Plan subagents, a model Claude passes as
+# it starts one, or a subagent's own model field. With
+# CLAUDE_CODE_SUBAGENT_MODEL_FORCE "1", Claude Code applies the one model
+# "to every subagent, teammate, and workflow agent", the built-in
+# web-fetch subagent among them. A fork is the exception, and no run makes
+# one (code.claude.com/docs/en/sub-agents, "Choose a model" and "Run every
+# subagent on one model"; Claude Code 2.1.257 or later).
+SUBAGENT_MODEL = "CLAUDE_CODE_SUBAGENT_MODEL"
+SUBAGENT_MODEL_FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+
+# The assistant-message error category for a model the API refused: "the
+# selected model doesn't exist or isn't available to your account or
+# deployment" (code.claude.com/docs/en/agent-sdk/typescript,
+# SDKAssistantMessage).
+MODEL_REFUSED = "model_not_found"
+
+
+@dataclass(frozen=True)
+class Activity:
+    """One thing a message's run did, as Claude Code's stream told it.
+
+    kind is "run_started", "conversation_started", "model_call",
+    "tool_called", "tool_returned", "run_ended", "server_skipped" or
+    "slow_to_start". A call carries the tool's full name, the call's ID,
+    and its input as the Model wrote it, which the receiver keeps only in
+    part. A result carries the tool's name, the call's ID, whether it was
+    an error, and the permission decision's source as a word, when the
+    stream gave one. The other kinds carry facts: each a number, a word or
+    a flag. No text, thinking or tool result is ever in one."""
+    kind: str
+    tool: str | None = None
+    call: str | None = None
+    input: Mapping[str, Any] | None = None
+    error: bool | None = None
+    source: str | None = None
+    facts: Mapping[str, int | str | bool | None] = field(default_factory=dict)
+
+
+class Run(Protocol):
+    """One run of the provider's program."""
+
+    def output(self) -> Iterator[str]:
+        """Each line of its standard output, without its line ending, as it
+        comes, until the program closes it."""
+        ...
+
+    def wait(self) -> int:
+        """Wait for the program to end, and return its exit code: 128 plus
+        the signal's number when a signal ended it."""
+        ...
+
+    def errors(self) -> str:
+        """Its standard error, once it has ended."""
+        ...
+
+    def stop(self) -> None:
+        """Ends the run, if it has not ended."""
+        ...
+
+
+class Runner(Protocol):
+    """Starts the provider's program."""
+
+    def start(self, args: Sequence[str], input: str,
+              cwd: str | None) -> Run:
+        """Start the program with args, in cwd, or where the Runner chooses
+        when None, and write input to its standard input, then close it.
+        Raises OSError when the program cannot be started."""
+        ...
+
+
+class ChildProcessRunner:
+    """The Runner that starts the program as a child process, in a process
+    group of its own.
+
+    program is the command the arguments follow, and env the environment,
+    or this process's own when None."""
+
+    def __init__(self, program: Sequence[str] = ("claude",),
+                 env: Mapping[str, str] | None = None) -> None:
+        self.program = tuple(program)
+        self.env = dict(env) if env is not None else None
+
+    def start(self, args: Sequence[str], input: str,
+              cwd: str | None) -> Run:
+        process = subprocess.Popen(
+            [*self.program, *args], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+            env=self.env, start_new_session=True)
+        return _ChildRun(process, input)
+
+
+class _ChildRun:
+    # Seconds a run has to end after SIGTERM before it is killed.
+    GRACE = 5
+
+    def __init__(self, process: subprocess.Popen, input: str) -> None:
+        self._process = process
+        self._stderr: list[bytes] = []
+        self._writer = threading.Thread(target=self._write, args=(input,),
+                                        daemon=True)
+        self._reader = threading.Thread(target=self._read_errors,
+                                        daemon=True)
+        self._writer.start()
+        self._reader.start()
+
+    def _write(self, input):
+        try:
+            self._process.stdin.write(input.encode("utf-8"))
+        except OSError:
+            pass
+        finally:
+            try:
+                self._process.stdin.close()
+            except OSError:
+                pass
+
+    def _read_errors(self):
+        for chunk in iter(lambda: self._process.stderr.read(65536), b""):
+            self._stderr.append(chunk)
+
+    def output(self) -> Iterator[str]:
+        for line in self._process.stdout:
+            yield line.decode("utf-8", "replace").rstrip("\r\n")
+
+    def wait(self) -> int:
+        code = self._process.wait()
+        self._reader.join()
+        self._writer.join()
+        self._process.stdout.close()
+        self._process.stderr.close()
+        return 128 - code if code < 0 else code
+
+    def errors(self) -> str:
+        return b"".join(self._stderr).decode("utf-8", "replace")
+
+    def stop(self) -> None:
+        if self._process.poll() is not None:
+            return
+        try:
+            os.killpg(self._process.pid, signal.SIGTERM)
+            self._process.wait(self.GRACE)
+        except ProcessLookupError:
+            return
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(self._process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+class ClaudeCodeProvider:
+    """The Provider port, with Claude Code behind it.
+
+    runner: starts Claude Code.
+    tool_server: the Tool server's URL. With None, the agent has no tool of
+        Theophilus's.
+    permission_tool: the name of the Tool server's tool that answers
+        permission requests. It needs tool_server, and its name is
+        reserved. With None, Claude Code itself denies a call that needs
+        approval, as a -p run with nothing to answer it does
+        (code.claude.com/docs/en/headless, "Auto-approve tools").
+    search_tool: the name of the Tool server's search tool. A message's
+        run allows it unasked by --allowedTools, under its full name,
+        mcp__theophilus__<search_tool>, which matches that one tool
+        (code.claude.com/docs/en/permissions, "MCP"). Never the whole
+        server, since the permission tool is served from it too. With
+        None, nothing is allowed unasked.
+    mcp_servers: returns the MCP server list, read before each message.
+        Each entry holds its server's name under "name", and the rest as
+        Claude Code's MCP configuration takes a server. An entry whose
+        name name_problem refuses is left out: the run goes on, and
+        on_activity is told why.
+    connectors: whether the account's connectors are available to the
+        agent, True or False, or a function returning it. It is read once
+        before each message's run, and only True turns them on. The first
+        words and memory prompts always run without them. What it raises
+        is raised, and nothing starts. With them on, the run is started
+        without --strict-mcp-config, its startup waits for them, and
+        CONNECTORS_ENV shuts out what the environment could bring in.
+    on_tools: given each message's run's tool list, the tools' full names,
+        from its system/init event.
+    on_servers: given the MCP servers each message's run names in its
+        system/init event, as a tuple in Claude Code's order. Each is a
+        dict of "name"; "status" and "source" as Claude Code gives them,
+        None when not a string; and "from": FROM_TOOL_SERVER,
+        FROM_SERVER_LIST, FROM_ACCOUNT or FROM_OTHER.
+    every_shell_command: returns the setting that allows every shell
+        command. It is read once before each message's run, never for a
+        memory prompt. When it returns True, the run allows SHELL_RULE
+        unasked; anything else starts the run without it. What it raises
+        is raised, and nothing starts.
+    on_activity: given an Activity for each thing a message's run does,
+        never a memory prompt's, on the caller's thread. It also hears of
+        a skipped server, and of a run whose system/init event comes more
+        than SLOW_START_S seconds after its start.
+    model: the deployment's model. With None, Claude Code chooses.
+    chosen_models: returns the user's choice for each role, by role, None
+        or missing for "Default". It is read once as each run starts,
+        never in the middle of one. What it raises is raised, and nothing
+        starts. A conversation run (submit) or memory run (background)
+        gets its role's choice, else model, else RUNTIME_DEFAULT. A
+        message's run gives the subagents the user's choice for them, and
+        nothing when there is none, so Claude Code chooses theirs as it
+        would without Theophilus.
+    on_model: told the model each role ran on, once the run has ended.
+        The conversation's and the memory's come from the run's
+        system/init event, unless the run raised ModelUnavailable. The
+        subagents' comes from the first message, naming its model, of the
+        last subagent the run started.
+    max_turns: limits a run's turns. With None, Claude Code decides.
+    timeout: seconds after which a run is stopped, or None for no limit.
+        The Tool server's entry then gets a timeout ENTRY_MARGIN seconds
+        longer, in milliseconds.
+    workspace, empty_directory: the working directory of a message's run
+        and of a memory prompt. With None, the runner decides.
+    run_files: a folder of the adapter's own. A run's servers and session
+        context are written there, each a file only its owner can read,
+        passed by its path and removed as the run ends. With None, they
+        are passed as arguments.
+    clock: a monotonic clock, in seconds, that a run's start is measured
+        by.
+
+    What on_servers, on_activity or on_model raises is dropped, and the
+    run goes on. A run whose model Claude Code refused raises
+    ModelUnavailable, which names the model. A session's messages run one
+    at a time: a second submit for a session waits until the first has
+    ended, and two sessions never wait for each other. An argument longer
+    than Linux takes is refused before anything starts."""
+
+    def __init__(self, runner: Runner, *, tool_server: str | None = None,
+                 permission_tool: str | None = None,
+                 search_tool: str | None = None,
+                 mcp_servers: Callable[[], Iterable[Mapping[str, Any]]] =
+                 tuple,
+                 connectors: bool | Callable[[], bool] = True,
+                 on_tools: Callable[[tuple[str, ...]], None] | None = None,
+                 on_servers: Callable[[tuple[dict[str, str | None], ...]],
+                                      None] | None = None,
+                 every_shell_command: Callable[[], bool] | None = None,
+                 on_activity: Callable[[Activity], None] | None = None,
+                 model: str | None = None,
+                 chosen_models: Callable[[], Mapping[str, str | None]] |
+                 None = None,
+                 on_model: Callable[[str, str], None] | None = None,
+                 max_turns: int | None = None,
+                 timeout: float | None = None,
+                 workspace: str | None = None,
+                 empty_directory: str | None = None,
+                 run_files: str | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        if permission_tool is not None and tool_server is None:
+            raise ValueError("a permission tool is served by the Tool "
+                             "server, so it needs the Tool server's address")
+        self.runner = runner
+        self.tool_server = tool_server
+        self.permission_tool = permission_tool
+        self.search_tool = search_tool
+        self.mcp_servers = mcp_servers
+        self.connectors = connectors
+        self.on_tools = on_tools
+        self.on_servers = on_servers
+        self.every_shell_command = every_shell_command
+        self.on_activity = on_activity
+        self.model = model
+        self.chosen_models = chosen_models
+        self.on_model = on_model
+        self.max_turns = max_turns
+        self.timeout = timeout
+        self.workspace = workspace
+        self.empty_directory = empty_directory
+        self.run_files = run_files
+        self.clock = clock
+        # For each session with a submit running or waiting: its lock, and
+        # how many submits hold it or wait for it.
+        self._sessions: dict[str, list] = {}
+        self._sessions_guard = threading.Lock()
+
+    def models(self) -> tuple[ModelChoice, ...]:
+        return CHOICES
+
+    def submit(self, submission: Submission,
+               on_text: Callable[[str], None] | None = None) -> Reply:
+        with self._one_at_a_time(submission.session), \
+                _RunFiles(self.run_files) as files:
+            chosen = self._chosen()
+            model = chosen.get(CONVERSATION) or self.model or \
+                RUNTIME_DEFAULT
+            if submission.tools:
+                servers, skipped = self._servers()
+                args = self._message_args(submission, model,
+                                          chosen.get(SUBAGENTS), servers,
+                                          files)
+            else:
+                servers, skipped = {}, ()
+                args = self._words_args(submission, model, files)
+            conversation = str(uuid.uuid5(CONVERSATIONS, submission.session))
+            stream = _Stream(on_text,
+                             self.on_tools if submission.tools else None,
+                             self.on_activity,
+                             self.on_servers if submission.tools else None,
+                             frozenset(servers),
+                             clock=self.clock if submission.tools else None)
+            for name, reason in skipped:
+                stream.skipped(name, reason)
+            text = as_message(submission.text)
+            outcome = self._run([*args, "--resume", conversation],
+                                text, self.workspace, stream)
+            if outcome.no_conversation():
+                stream.started_anew()
+                outcome = self._run([*args, "--session-id", conversation],
+                                    text, self.workspace, stream)
+            try:
+                result = outcome.checked(model)
+            except (Unavailable, CallFailed) as error:
+                self._ran(outcome, CONVERSATION, error)
+                stream.ended(outcome, error)
+                raise
+            self._ran(outcome, CONVERSATION, None)
+            stream.ended(outcome, None)
+            return Reply(outcome.text(), *outcome.context(result))
+
+    def background(self, prompt: str, schema: dict[str, Any]) -> Answer:
+        try:
+            chosen = self._chosen()
+        except Exception as error:
+            # A choice that cannot be read is a call never made: the
+            # memory's task is released with no attempt counted, and tried
+            # again after the Worker's wait.
+            raise Unavailable("the model chosen for the memory could not be "
+                              "read", reason="settings_unreadable") \
+                from error
+        model = chosen.get(MEMORY) or self.model or RUNTIME_DEFAULT
+        args = [*self._common_args(model), "--tools", "",
+                "--no-session-persistence",
+                "--settings", json.dumps({**NO_AUTO_MEMORY, **NO_HOOKS,
+                                          **NO_CONNECTORS}),
+                "--system-prompt", BACKGROUND_SYSTEM_PROMPT,
+                f"--json-schema={json.dumps(schema)}"]
+        outcome = self._run(args, as_message(prompt), self.empty_directory)
+        try:
+            result = outcome.checked(model)
+        except (Unavailable, CallFailed) as error:
+            self._ran(outcome, MEMORY, error)
+            raise
+        self._ran(outcome, MEMORY, None)
+        if "structured_output" in result:
+            text = json.dumps(result["structured_output"], ensure_ascii=False,
+                              separators=(",", ":"))
+        else:
+            text = result.get("result") or ""
+        return Answer(text, result.get("usage"))
+
+    @contextmanager
+    def _one_at_a_time(self, session):
+        with self._sessions_guard:
+            held = self._sessions.setdefault(session, [threading.Lock(), 0])
+            held[1] += 1
+        try:
+            with held[0]:
+                yield
+        finally:
+            with self._sessions_guard:
+                held[1] -= 1
+                if not held[1]:
+                    del self._sessions[session]
+
+    def _chosen(self):
+        """Read the user's model choice for each role, once for the run
+        about to start. Returns {} when there is nothing to read them by."""
+        if self.chosen_models is None:
+            return {}
+        chosen = self.chosen_models()
+        return {role: name for role, name in dict(chosen).items()
+                if isinstance(name, str) and name}
+
+    def _ran(self, outcome, role, error):
+        """Tell on_model the model each role of the run ran on.
+
+        The role's own model comes from the run's system/init event, unless
+        it was refused. The subagents' comes from the first message, naming
+        a model, of the last subagent the run started. What on_model raises
+        is dropped."""
+        if self.on_model is None:
+            return
+        ran = []
+        init = outcome.first("system", "init") or {}
+        if isinstance(init.get("model"), str) and init["model"] and \
+                not isinstance(error, ModelUnavailable):
+            ran.append((role, init["model"]))
+        if role == CONVERSATION:
+            subagent = outcome.subagent_model()
+            if subagent is not None:
+                ran.append((SUBAGENTS, subagent))
+        for each, model in ran:
+            try:
+                self.on_model(each, model)
+            except Exception:
+                pass
+
+    def _connectors(self):
+        """Whether the account's connectors are on for the message's run
+        about to start, read once as it starts."""
+        on = self.connectors() if callable(self.connectors) \
+            else self.connectors
+        return on is True
+
+    def _common_args(self, model, strict=True):
+        """Return the arguments every run begins with.
+
+        strict adds --strict-mcp-config, which holds the run to the servers
+        of its --mcp-config and keeps out every other, the account's
+        connectors among them."""
+        args = ["-p", "--output-format", "stream-json", "--verbose",
+                NO_SETTING_SOURCES,
+                *(["--strict-mcp-config"] if strict else []),
+                "--disable-slash-commands", "--model", model]
+        if self.max_turns is not None:
+            args += ["--max-turns", str(self.max_turns)]
+        return args
+
+    def _servers(self):
+        """Return a message's run's --mcp-config servers, by name, and the
+        list's servers left out.
+
+        The servers are the MCP server list, read once for the run about to
+        start, and the Tool server when there is one. Each server left out
+        comes with name_problem's reason."""
+        servers, skipped = {}, []
+        for entry in self.mcp_servers():
+            server = dict(entry)
+            name = server.pop("name", None)
+            reason = name_problem(name)
+            if reason is not None:
+                skipped.append((name, reason))
+                continue
+            servers[name] = server
+        if self.tool_server is not None:
+            # "alwaysLoad" puts the Tool server's tools in the Model's
+            # context from the start. Otherwise Claude Code defers every MCP
+            # tool behind ToolSearch, and the agent spends one more Model
+            # call loading the search tool before its first search
+            # (code.claude.com/docs/en/mcp, "Exempt a server from
+            # deferral"). Startup then waits for this server's tools, as the
+            # first turn waits for every server of --mcp-config, until it
+            # connects or times out. No other server gets it.
+            entry = {"type": "http", "url": self.tool_server,
+                     "alwaysLoad": True}
+            if self.timeout is not None:
+                entry["timeout"] = round((self.timeout + ENTRY_MARGIN) * 1000)
+            servers[TOOL_SERVER] = entry
+        return servers, tuple(skipped)
+
+    def _message_args(self, submission, model, subagents, servers,
+                      files=None):
+        """Return the arguments of a message's run, with servers by
+        --mcp-config.
+
+        With the connectors on, the run is not held to those servers, and
+        waits for the connectors at its start, with CONNECTORS_ENV. Given
+        files, the servers and the session context are passed as files."""
+        connectors = self._connectors()
+        config = json.dumps({"mcpServers": servers})
+        args = [*self._common_args(model, strict=not connectors),
+                "--include-partial-messages",
+                "--tools", ",".join(TOOLS),
+                "--permission-mode", "default",
+                "--mcp-config",
+                config if files is None else files.write("servers", config)]
+        unasked = []
+        if self.tool_server is not None and self.search_tool is not None:
+            unasked.append(tool_prefix(TOOL_SERVER) + self.search_tool)
+        # Read once, as the run starts: the run keeps what it read.
+        if self.every_shell_command is not None and \
+                self.every_shell_command() is True:
+            unasked.append(SHELL_RULE)
+        if unasked:
+            args += ["--allowedTools", *unasked]
+        if self.permission_tool is not None:
+            args += ["--permission-prompt-tool",
+                     tool_prefix(TOOL_SERVER) + self.permission_tool]
+        # The env block: the wait for the connectors while they are on, and
+        # the subagents' model, which every subagent the run starts runs on,
+        # when the user chose one.
+        env = dict(CONNECTORS_ENV) if connectors else {}
+        if subagents is not None:
+            env.update({SUBAGENT_MODEL: subagents, SUBAGENT_MODEL_FORCE: "1"})
+        args += ["--settings", json.dumps(
+            {**NO_AUTO_MEMORY, **NO_HOOKS, **NO_AUTO_COMPACT,
+             **({} if connectors else NO_CONNECTORS),
+             **({"env": env} if env else {})})]
+        return args + _context_args(submission.context, files)
+
+    def _words_args(self, submission, model, files=None):
+        """Return the arguments of a run with no tools, for a submission
+        whose tools is False.
+
+        It has no built-in tool (--tools with an empty value), no MCP
+        server (--strict-mcp-config with no --mcp-config) and none of the
+        account's connectors. So it has no permission tool, nothing allowed
+        unasked, and no read of every_shell_command. Otherwise it is a
+        message's run: in the Workspace, in the session's conversation,
+        with the session context appended, by a file when files are given,
+        so that the session's next message continues it."""
+        args = [*self._common_args(model), "--include-partial-messages",
+                "--tools", "", "--permission-mode", "default",
+                "--settings", json.dumps({**NO_AUTO_MEMORY, **NO_HOOKS,
+                                          **NO_AUTO_COMPACT,
+                                          **NO_CONNECTORS})]
+        return args + _context_args(submission.context, files)
+
+    def _run(self, args, input, cwd, on_event=None):
+        _measured(args)
+        if isinstance(on_event, _Stream):
+            on_event.run_began()
+        try:
+            run = self.runner.start(args, input, cwd)
+        except OSError as error:
+            raise Unavailable(f"Claude Code could not be started: "
+                              f"{error.strerror or error}",
+                              reason="not_started") from error
+        stopped = threading.Event()
+        timer = None
+        if self.timeout is not None:
+            timer = threading.Timer(self.timeout,
+                                    lambda: (stopped.set(), run.stop()))
+            timer.daemon = True
+            timer.start()
+        events, others, ended = [], [], False
+        try:
+            for line in run.output():
+                event = _event(line)
+                if event is None:
+                    others.append(line)
+                    continue
+                events.append(event)
+                if on_event is not None:
+                    on_event(event)
+            code = run.wait()
+            ended = True
+        finally:
+            if timer is not None:
+                timer.cancel()
+            if not ended:
+                run.stop()
+                run.wait()
+        return _Outcome(events, others, code, run.errors(),
+                        self.timeout if stopped.is_set() else None)
+
+
+def _context_args(context, files):
+    """Return the arguments that append the session context to the system
+    prompt: none for no context; a file when files are given; else one
+    argument."""
+    if not context:
+        return []
+    if files is None:
+        return [f"{CONTEXT_FLAG}{context}"]
+    return [CONTEXT_FILE_FLAG, files.write("context", context)]
+
+
+class _RunFiles:
+    """The files one run is given, in folder.
+
+    Each is written whole by write, readable and writable by its owner
+    only, and all are removed as the run ends, however it ends. With no
+    folder, nothing is written, and the adapter passes their text as
+    arguments."""
+
+    SUFFIX = {"servers": "json", "context": "txt"}
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.written = []
+
+    def __enter__(self):
+        return None if self.folder is None else self
+
+    def __exit__(self, *raised):
+        for path in self.written:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+        self.written.clear()
+        return False
+
+    def write(self, kind, text):
+        """Write text to a new file of kind, and return its path.
+
+        Raises Unavailable, so that nothing starts, when the file cannot
+        be written."""
+        path = os.path.join(self.folder,
+                            f"{kind}-{uuid.uuid4().hex}.{self.SUFFIX[kind]}")
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                                 os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except OSError as error:
+            raise Unavailable(f"Claude Code could not be given its {kind}: "
+                              f"{error.strerror or error}",
+                              reason="not_started") from error
+        self.written.append(path)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+                os.fchmod(file.fileno(), 0o600)
+                file.write(text)
+        except OSError as error:
+            raise Unavailable(f"Claude Code could not be given its {kind}: "
+                              f"{error.strerror or error}",
+                              reason="not_started") from error
+        return path
+
+
+def clear_run_files(folder: str) -> int:
+    """Remove from folder the run files a killed process left behind.
+
+    Only files whose names match RUN_FILES are removed, and no folder.
+    Returns how many were removed; a missing folder has none."""
+    removed = 0
+    try:
+        entries = list(os.scandir(folder))
+    except FileNotFoundError:
+        return 0
+    for entry in entries:
+        if RUN_FILES.fullmatch(entry.name) and \
+                not entry.is_dir(follow_symlinks=False):
+            try:
+                os.unlink(entry.path)
+                removed += 1
+            except FileNotFoundError:
+                pass
+    return removed
+
+
+def read_as_command(text: str) -> bool:
+    """Whether Claude Code would read text as a command.
+
+    True when text begins with "/", with nothing before it, and the word
+    right after it is a name: one that neither starts with punctuation nor
+    is a path (code.claude.com/docs/en/errors, "Unknown command"). Runs
+    showed a path, punctuation, and a line feed before the "/" each handed
+    to the Model as written (recordings/message-slash-path.json,
+    message-slash-punctuation.json and message-line-feed-slash.json)."""
+    if not text.startswith("/"):
+        return False
+    word = re.match(r"\S*", text[1:]).group(0)
+    return bool(word) and word[0] not in string.punctuation and \
+        "/" not in word
+
+
+def as_message(text: str) -> str:
+    """Return the text to hand Claude Code for a message.
+
+    Claude Code answers its own commands without the Model, even with
+    --disable-slash-commands. So text it would read as a command gets
+    COMMAND_MARK before it, and any other text is passed as written."""
+    return COMMAND_MARK + text if read_as_command(text) else text
+
+
+def _measured(args):
+    """Raise Unavailable when an argument, in UTF-8 bytes with its
+    terminating null byte, is longer than ARGUMENT_LIMIT."""
+    for number, arg in enumerate(args):
+        size = len(arg.encode("utf-8")) + 1
+        if size <= ARGUMENT_LIMIT:
+            continue
+        if arg.startswith(CONTEXT_FLAG):
+            what = "the session context"
+        else:
+            what = f"the argument {arg.partition('=')[0][:40]!r}" \
+                if arg.startswith("--") else \
+                f"the value of {args[number - 1]!r}"
+        raise Unavailable(
+            f"{what} takes {size:,} bytes as an argument, and Linux takes "
+            f"at most {ARGUMENT_LIMIT:,} bytes in one: nothing was started",
+            reason="too_long")
+
+
+def _event(line):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+class _Stream:
+    """Hands a run's stream events to the callbacks.
+
+    on_text gets each text delta of the main conversation, with
+    BETWEEN_BLOCKS before each text block after the first. on_tools gets
+    the run's tool list, from its system/init event. on_activity gets what
+    the main conversation does: the run's start, each prompt sent to the
+    Model (once per message_delta), each tool call (once per ID), and each
+    result; no text block, thinking or tool result's content is read for
+    it. on_servers gets the MCP servers each system/init event names, each
+    with where it came from, given the names of the run's --mcp-config
+    servers. Given clock, a system/init event that comes more than
+    SLOW_START_S seconds after the start is reported to on_activity, with
+    its servers' states. What on_activity and on_servers raise is dropped.
+    """
+
+    def __init__(self, on_text, on_tools=None, on_activity=None,
+                 on_servers=None, given=frozenset(), clock=None):
+        self.on_text = on_text
+        self.on_tools = on_tools
+        self.on_activity = on_activity
+        self.on_servers = on_servers
+        self.given = given
+        self.clock = clock
+        self.began = None
+        self.streamed = False
+        self.fresh = True
+        self.resumed = True
+        # The tool of each call made, by its ID.
+        self.called = {}
+
+    def started_anew(self):
+        """Report that the conversation was not found, and is begun anew."""
+        self.resumed = False
+        self._tell(Activity("conversation_started"))
+
+    def run_began(self):
+        """Note the time a run of Claude Code starts."""
+        self.began = self.clock() if self.clock is not None else None
+
+    def skipped(self, name, reason=NAMED_LIKE_A_CONNECTOR):
+        """Report a server of the MCP server list left out of the run for
+        its name, with name_problem's reason."""
+        self._tell(Activity("server_skipped", facts={
+            "server": name, "reason": reason}))
+
+    def ended(self, outcome, error):
+        """Report the run's end: its result, exit code and time limit, and
+        the kind of its failure."""
+        if self.on_activity is None:
+            return
+        result = outcome.result() or {}
+        usage = result.get("usage") if isinstance(result.get("usage"),
+                                                  dict) else {}
+        denials = result.get("permission_denials")
+        self._tell(Activity("run_ended", facts={
+            "outcome": "ok" if error is None else type(error).__name__,
+            "subtype": _text_of(result.get("subtype")),
+            "turns": _number(result.get("num_turns")),
+            "terminal_reason": _text_of(result.get("terminal_reason")),
+            "api_error_status": _number(result.get("api_error_status")),
+            "denials": len(denials) if isinstance(denials, list) else None,
+            "exit_code": outcome.code,
+            "timed_out_after": None if outcome.stopped_after is None
+            else int(outcome.stopped_after),
+            "duration_ms": _number(result.get("duration_ms")),
+            **_usage(usage)}))
+
+    def __call__(self, event):
+        if self.on_tools is not None and event.get("type") == "system" and \
+                event.get("subtype") == "init" and \
+                isinstance(event.get("tools"), list):
+            self.on_tools(tuple(tool for tool in event["tools"]
+                                if isinstance(tool, str)))
+        if self.on_servers is not None and event.get("type") == "system" \
+                and event.get("subtype") == "init" and \
+                not event.get("parent_tool_use_id"):
+            self._servers(event.get("mcp_servers"))
+        if self.began is not None and event.get("type") == "system" and \
+                event.get("subtype") == "init" and \
+                not event.get("parent_tool_use_id"):
+            self._slow(event)
+        if self.on_activity is not None and \
+                not event.get("parent_tool_use_id"):
+            self._activity(event)
+        if self.on_text is None or event.get("type") != "stream_event" or \
+                event.get("parent_tool_use_id"):
+            return
+        inner = event.get("event") or {}
+        if inner.get("type") == "content_block_start":
+            self.fresh = True
+            return
+        delta = inner.get("delta") or {}
+        if inner.get("type") != "content_block_delta" or \
+                delta.get("type") != "text_delta" or not delta.get("text"):
+            return
+        if self.fresh and self.streamed:
+            self.on_text(BETWEEN_BLOCKS)
+        self.fresh, self.streamed = False, True
+        self.on_text(delta["text"])
+
+    def _slow(self, init):
+        """Report, once for the run, how long its system/init event took,
+        when that is more than SLOW_START_S, with each server's name and
+        state."""
+        try:
+            took = self.clock() - self.began
+            self.began = None
+            if took <= SLOW_START_S:
+                return
+            self._tell(Activity("slow_to_start", facts={
+                "waited_ms": round(took * 1000),
+                "servers": _named_states(init.get("mcp_servers"))}))
+        except Exception:
+            pass
+
+    def _servers(self, named):
+        """Hand on_servers each server with a name that a system/init event
+        named, in Claude Code's order; none when it named none or gave no
+        list."""
+        try:
+            servers = tuple(
+                {"name": server["name"],
+                 "status": _text_of(server.get("status")),
+                 "source": _text_of(server.get("source")),
+                 "from": _came_from(server["name"],
+                                    _text_of(server.get("source")),
+                                    self.given)}
+                for server in (named if isinstance(named, list) else [])
+                if isinstance(server, dict) and
+                isinstance(server.get("name"), str))
+            self.on_servers(servers)
+        except Exception:
+            # What the App is told never stops a run.
+            pass
+
+    def _activity(self, event):
+        """Report one event of the main conversation to on_activity."""
+        try:
+            kind = event.get("type")
+            if kind == "system" and event.get("subtype") == "init":
+                tools = event.get("tools")
+                self._tell(Activity("run_started", facts={
+                    "model": _text_of(event.get("model")),
+                    "resumed": self.resumed,
+                    "tools": len(tools) if isinstance(tools, list) else None,
+                    "servers": _named_states(event.get("mcp_servers")),
+                    "version": _text_of(event.get("claude_code_version"))}))
+            elif kind == "stream_event":
+                inner = event.get("event") or {}
+                if inner.get("type") == "message_delta":
+                    usage = inner.get("usage") \
+                        if isinstance(inner.get("usage"), dict) else {}
+                    delta = inner.get("delta") \
+                        if isinstance(inner.get("delta"), dict) else {}
+                    self._tell(Activity("model_call", facts={
+                        **_usage(usage),
+                        "stop_reason": _text_of(delta.get("stop_reason"))}))
+            elif kind == "assistant":
+                for block in (event.get("message") or {}).get("content") \
+                        or []:
+                    if not isinstance(block, dict) or \
+                            block.get("type") != "tool_use":
+                        continue
+                    ident = block.get("id")
+                    if not isinstance(ident, str) or ident in self.called:
+                        continue
+                    name = block.get("name")
+                    self.called[ident] = name if isinstance(name, str) \
+                        else None
+                    given = block.get("input")
+                    self._tell(Activity(
+                        "tool_called", tool=self.called[ident], call=ident,
+                        input=given if isinstance(given, dict) else None))
+            elif kind == "user":
+                meta = event.get("tool_result_meta")
+                for block in (event.get("message") or {}).get("content") \
+                        or []:
+                    if not isinstance(block, dict) or \
+                            block.get("type") != "tool_result":
+                        continue
+                    ident = block.get("tool_use_id")
+                    self._tell(Activity(
+                        "tool_returned",
+                        tool=self.called.get(ident)
+                        if isinstance(ident, str) else None,
+                        call=ident if isinstance(ident, str) else None,
+                        error=block.get("is_error") is True,
+                        source=_source(meta, ident)))
+        except Exception:
+            pass
+
+    def _tell(self, activity):
+        if self.on_activity is None:
+            return
+        try:
+            self.on_activity(activity)
+        except Exception:
+            # A log never stops a run.
+            pass
+
+
+def _text_of(value):
+    return value if isinstance(value, str) else None
+
+
+def _named_states(servers):
+    """Each server an init event names, as name:status, joined by commas;
+    None when it names none."""
+    named = [f"{server.get('name')}:{server.get('status')}"
+             for server in (servers if isinstance(servers, list) else [])
+             if isinstance(server, dict)]
+    return ",".join(named) or None
+
+
+def _came_from(name, source, given):
+    """Return where a server a run named came from (see FROM_TOOL_SERVER).
+
+    source is the source Claude Code gave it, and given the names of the
+    run's --mcp-config servers. The name alone decides only when Claude
+    Code gave no source."""
+    if source == CLAUDE_AI:
+        return FROM_ACCOUNT
+    if source not in (DYNAMIC, None) or name not in given:
+        return FROM_OTHER
+    return FROM_TOOL_SERVER if name == TOOL_SERVER else FROM_SERVER_LIST
+
+
+def _number(value):
+    return value if isinstance(value, int) and \
+        not isinstance(value, bool) else None
+
+
+def _usage(usage):
+    """The token counts of a usage, by the log's names."""
+    return {"input_tokens": _number(usage.get("input_tokens")),
+            "output_tokens": _number(usage.get("output_tokens")),
+            "cache_read_tokens": _number(
+                usage.get("cache_read_input_tokens")),
+            "cache_write_tokens": _number(
+                usage.get("cache_creation_input_tokens"))}
+
+
+def _source(meta, ident):
+    """The source of a tool result's permission decision, from the stream's
+    tool_result_meta. The documentation does not list that member, so it
+    is read only when present, and only as a word."""
+    if not isinstance(meta, list):
+        return None
+    for item in meta:
+        if isinstance(item, dict) and item.get("id") == ident:
+            decision = item.get("permission_decision")
+            if isinstance(decision, dict):
+                return _text_of(decision.get("source"))
+    return None
+
+
+@dataclass
+class _Outcome:
+    """One run's record: its events, the output lines that were not events,
+    its exit code, its standard error, and the timeout that stopped it, or
+    None."""
+    events: list[dict]
+    others: list[str]
+    code: int
+    errors: str
+    stopped_after: float | None
+
+    def first(self, kind, subtype=None):
+        for event in self.events:
+            if event.get("type") == kind and \
+                    (subtype is None or event.get("subtype") == subtype):
+                return event
+        return None
+
+    def result(self):
+        results = [event for event in self.events
+                   if event.get("type") == "result"]
+        return results[-1] if results else None
+
+    def main(self, kind):
+        return [event for event in self.events if event.get("type") == kind
+                and not event.get("parent_tool_use_id")]
+
+    def subagent_model(self):
+        """The model of the last subagent the run started, or None.
+
+        It is the model named by the first of that subagent's assistant
+        messages that names one: those whose parent_tool_use_id is the call
+        that started it (code.claude.com/docs/en/headless, "Follow subagent
+        messages"), and whose message, a BetaMessage, names its model."""
+        first = {}
+        for event in self.events:
+            parent = event.get("parent_tool_use_id")
+            if event.get("type") != "assistant" or \
+                    not isinstance(parent, str) or not parent or \
+                    parent in first:
+                continue
+            model = (event.get("message") or {}).get("model")
+            if isinstance(model, str) and model and model != SYNTHETIC:
+                first[parent] = model
+        return list(first.values())[-1] if first else None
+
+    def no_conversation(self):
+        """Whether --resume named no saved conversation."""
+        result = self.result() or {}
+        if result.get("startup_failure_reason") == RESUME_NOT_FOUND:
+            return True
+        if result and not result.get("is_error"):
+            return False
+        said = [self.errors, *self.others, *(result.get("errors") or [])]
+        return any(NO_CONVERSATION in text for text in said
+                   if isinstance(text, str))
+
+    def checked(self, model=None):
+        """Return the run's result, or raise Unavailable or CallFailed.
+
+        Raises ModelUnavailable when the API refused the run's model. It
+        names model, the name the run was given, or the model the run's
+        system/init event names when it was given none or RUNTIME_DEFAULT.
+        """
+        result = self.result()
+        if self.stopped_after is not None:
+            raise CallFailed(f"Claude Code was stopped after "
+                             f"{self.stopped_after:g} seconds",
+                             (result or {}).get("usage"), reason="timed_out",
+                             exit_code=self.code,
+                             timed_out_after=self.stopped_after)
+        if result is None:
+            if self.first("system", "init") is None:
+                raise Unavailable(f"Claude Code ended with exit code "
+                                  f"{self.code} before it started: "
+                                  f"{_last_line(self.errors, *self.others)}",
+                                  reason="ended_before_start",
+                                  exit_code=self.code)
+            raise CallFailed(f"Claude Code ended with exit code {self.code} "
+                             f"and no result", reason="no_result",
+                             exit_code=self.code)
+        refused = [event["error"] for event in self.main("assistant")
+                   if event.get("error") in REFUSED]
+        status = result.get("api_error_status")
+        if result.get("startup_failure_reason"):
+            raise Unavailable(f"Claude Code refused to start: "
+                              f"{result['startup_failure_reason']}",
+                              reason="refused_to_start", exit_code=self.code)
+        if MODEL_REFUSED in refused:
+            init = self.first("system", "init") or {}
+            named = init.get("model") if model in (None, RUNTIME_DEFAULT) \
+                else model
+            raise ModelUnavailable(
+                named if isinstance(named, str) and named else None,
+                exit_code=self.code)
+        if refused or status in REFUSED_STATUSES:
+            raise Unavailable(f"the call was refused: "
+                              f"{refused[-1] if refused else status}",
+                              reason="refused", exit_code=self.code)
+        if self.answered_itself(result):
+            raise Unavailable("Claude Code answered the message itself, and "
+                              "the Model was not called",
+                              reason="answered_itself", exit_code=self.code)
+        if result.get("is_error") or result.get("subtype") != "success" or \
+                self.code != 0:
+            raise CallFailed(_failure(result, self), result.get("usage"),
+                             reason="failed", exit_code=self.code)
+        return result
+
+    def answered_itself(self, result):
+        """Whether Claude Code answered on its own account, without the
+        Model.
+
+        That is a result with no turn that is no error (num_turns, in
+        SDKResultMessage), or an assistant message carrying
+        local_command_outcome. The documentation does not list that member;
+        recordings/message-slash-command.json (Claude Code 2.1.341) shows it
+        beside a synthetic message."""
+        return (result.get("num_turns") == 0 and
+                not result.get("is_error")) or \
+            any("local_command_outcome" in event
+                for event in self.main("assistant"))
+
+    def text(self):
+        """The agent's text: every text block of the main conversation's
+        assistant messages, but those Claude Code makes up itself, whose
+        model is SYNTHETIC."""
+        blocks = [block.get("text") for event in self.main("assistant")
+                  if (event.get("message") or {}).get("model") != SYNTHETIC
+                  for block in (event.get("message") or {}).get("content")
+                  or [] if isinstance(block, dict)
+                  and block.get("type") == "text" and block.get("text")]
+        return BETWEEN_BLOCKS.join(blocks)
+
+    def context(self, result):
+        """Return the conversation's tokens after the reply, and the
+        context window's size.
+
+        The tokens are those of the run's last Model call in the main
+        conversation: its input, cached or not, and its output, as its
+        message_delta reports them, or its assistant message when no delta
+        came. The result's usage is no measure of them, since it adds up
+        every call of the run. The window is the result's
+        modelUsage.<model>.contextWindow, for the model of that last call,
+        or of the run when the call named none."""
+        usage, model = None, None
+        for event in self.main("assistant"):
+            usage = (event.get("message") or {}).get("usage") or usage
+        for event in self.main("stream_event"):
+            inner = event.get("event") or {}
+            if inner.get("type") == "message_start":
+                model = (inner.get("message") or {}).get("model") or model
+            elif inner.get("type") == "message_delta" and inner.get("usage"):
+                usage = inner["usage"]
+        held = None
+        if usage:
+            counts = [usage.get(key) or 0 for key in (
+                "input_tokens", "cache_creation_input_tokens",
+                "cache_read_input_tokens", "output_tokens")]
+            if all(isinstance(count, int) for count in counts):
+                held = sum(counts)
+        models = result.get("modelUsage") or {}
+        init = self.first("system", "init") or {}
+        window = (models.get(model) or models.get(init.get("model")) or
+                  {}).get("contextWindow")
+        return held, window if isinstance(window, int) else None
+
+
+def _failure(result, outcome):
+    said = [f"Claude Code's call failed: {result.get('subtype')}"]
+    for key in ("terminal_reason", "api_error_status"):
+        if result.get(key) is not None:
+            said.append(f"{key} {result[key]}")
+    errors = [event["error"] for event in outcome.main("assistant")
+              if event.get("error")]
+    if errors:
+        said.append(f"error {errors[-1]}")
+    if outcome.code != 0:
+        said.append(f"exit code {outcome.code}")
+    for text in result.get("errors") or []:
+        said.append(str(text)[:200])
+    return ", ".join(said)
+
+
+def _last_line(*texts):
+    lines = [line.strip() for text in texts for line in text.splitlines()
+             if line.strip()]
+    return lines[-1][:200] if lines else "no output"

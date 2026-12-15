@@ -1,0 +1,3336 @@
+/* The App's only stylesheet: plain CSS with custom properties, system
+   fonts only, phone first. Light and dark follow the system, or the user's
+   choice in Settings.
+
+   Plaster and stone colours, with bottle green for the user's tiles and
+   the primary controls. The agent's name and the App's own words use
+   --display (Optima); people's words use --text, the system sans. The
+   agent and the user write in rounded tiles. The App speaks from square,
+   double-ruled panels (--plaque), which no message can look like. */
+
+:root {
+  color-scheme: light dark;
+  --ground: #edf0ef; /* page background */
+  --top: #e6eaea;
+  --tile: #ffffff; /* agent tiles and text fields */
+  --tile-edge: #d2d9d8;
+  /* The edge of the agent's tile inside a permission request, on the
+     --plaque panel. */
+  --agent-edge: #d2d9d8;
+  /* Bottle green: the user's tiles and the primary controls. */
+  --green: #1d3d30;
+  --on-green: #ffffff;
+  --green-soft: #d9e7df;
+  /* The user's tile: --green in light. In dark, where --green is pale, a
+     deep green of its own. */
+  --user-tile: var(--green);
+  --on-user-tile: var(--on-green);
+  --ink: #1b2223;
+  --muted: #566363;
+  --rule: #c9d1d0;
+  /* A control's edge: at least 3:1 contrast against the backgrounds it
+     sits on. On a --plaque panel, controls use the stronger --edge-strong. */
+  --edge: #7c8a89;
+  --edge-strong: #566363;
+  --plaque: #e0e6e5; /* panels for the App's own words */
+  --plaque-rule: #8a9897;
+  --well: #f5f7f7;
+  --rose: #a5525f; /* used only by the context bar and the portrait niche */
+  --rose-track: #c9d1d0;
+  --niche-top: #f8eef0;
+  --niche-bottom: #ead6da;
+  --niche-ink: #8a3a48;
+  --danger: #a3271d;
+  --danger-soft: #f7e4e1;
+  --warn: #8a5800;
+  --warn-soft: #fbefd6;
+  --mark-bg: #ffd84d;
+  --mark-text: #1d1300;
+  --focus: #2b62c4;
+  --shadow: 0 -10px 30px rgba(30, 44, 46, 0.16);
+  /* The dim behind a permission request, one value per theme so that a
+     correction is one edit: green-black in light, black in dark. Nothing
+     behind it can be used, so no text behind it needs to meet a contrast
+     ratio. */
+  --dim-light: rgba(8, 19, 13, 0.33);
+  --dim-dark: rgba(0, 0, 0, 0.5);
+  --dim: var(--dim-light);
+  /* Shadows raising a permission request over the dim: --raise-sheet for
+     the phone's bottom sheet, --raise for the centred desktop dialog. */
+  --raise-sheet: 0 -16px 48px rgba(8, 19, 13, 0.3);
+  --raise: 0 28px 70px rgba(8, 19, 13, 0.34), 0 3px 10px rgba(8, 19, 13, 0.18);
+  --column: 46rem;
+  --display: "Optima", "Candara", "Segoe UI", system-ui, sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* Dark tokens when the system is dark, unless the user chose Light in
+   Settings. The user's choice of Dark uses the same tokens, in
+   :root[data-theme='dark'] near the end of the file; a unit test keeps
+   the two identical. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ground: #101516;
+    --top: #141a1b;
+    --tile: #1b2223;
+    --tile-edge: #2b3536;
+    /* 3.5:1 against the dark --plaque, which is close to the tile's own
+       colour, so the agent's words are set apart by their edge. */
+    --agent-edge: #667776;
+    /* Pale controls in dark, and a deep user tile. */
+    --green: #a6cdb8;
+    --on-green: #08130d;
+    --green-soft: #1c2f26;
+    --user-tile: #1d3d30;
+    --on-user-tile: #e9f2ed;
+    --ink: #e4ebe9;
+    --muted: #9cabaa;
+    --rule: #283233;
+    --edge: #7d8d8c;
+    --edge-strong: #7d8d8c;
+    --plaque: #172021;
+    --plaque-rule: #5d6e6d;
+    --well: #0b0f10;
+    --rose: #d98f9b;
+    --rose-track: #2f3a3b;
+    --niche-top: #3a2a2f;
+    --niche-bottom: #22191c;
+    --niche-ink: #e7a9b3;
+    --danger: #ff8f80;
+    --danger-soft: #3a1b18;
+    --warn: #f2b84b;
+    --warn-soft: #3a2d12;
+    --mark-bg: #ffd84d;
+    --mark-text: #1d1300;
+    --focus: #8ab4ff;
+    --shadow: 0 -10px 30px rgba(0, 0, 0, 0.55);
+    --dim: var(--dim-dark);
+    --raise-sheet: 0 -16px 48px rgba(0, 0, 0, 0.6);
+    --raise: 0 28px 70px rgba(0, 0, 0, 0.7), 0 3px 10px rgba(0, 0, 0, 0.5);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--text);
+  /* The user's own text size; the page sets none. */
+  font-size: 100%;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+#app {
+  height: 100%;
+}
+
+.shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-top, 0px);
+  height: var(--app-height, 100dvh);
+  display: flex;
+  flex-direction: column;
+  /* The frame never scrolls, by the user or by script; each view scrolls
+     in its own part. overflow: clip makes it no scroll container at all;
+     hidden is the fallback for browsers without clip. */
+  overflow: hidden;
+  overflow: clip;
+}
+
+p,
+h1,
+h2,
+dl,
+dd {
+  margin: 0;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Controls: an edge, a 44px target, the system sans. */
+
+.button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--text);
+  font-size: 0.97rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.button.primary {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--on-green);
+}
+
+/* A disabled control looks it: no fill, muted text and a dashed edge,
+   with the text still as readable as any. */
+.button:disabled,
+.button.primary:disabled,
+.button[aria-disabled="true"] {
+  background: transparent;
+  border-color: var(--edge);
+  border-style: dashed;
+  color: var(--muted);
+  cursor: default;
+}
+
+/* A quiet control: underlined text, with the same target. */
+.button.quiet {
+  border-color: transparent;
+  padding: 0 6px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 4px;
+}
+
+/* A round control: a 36px face with an icon, inside the 44px target that
+   every control keeps. The button's box is the target and draws nothing;
+   its ::before is the face, filled and edged by --face and --face-edge.
+   Its accessible name is its visually hidden text. */
+.button.round {
+  --face: transparent;
+  --face-edge: var(--edge);
+  --face-line: solid;
+  --face-inset: 4px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  /* The icon is centred in the face, wherever the face sits in the target. */
+  padding: var(--face-inset);
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.button.round::before {
+  content: '';
+  position: absolute;
+  inset: var(--face-inset);
+  border: 1px var(--face-line) var(--face-edge);
+  border-radius: 50%;
+  background: var(--face);
+}
+
+.button.round.primary {
+  --face: var(--green);
+  --face-edge: var(--green);
+}
+
+.button.round:disabled,
+.button.round[aria-disabled='true'] {
+  --face: transparent;
+  --face-edge: var(--edge);
+  --face-line: dashed;
+}
+
+/* The focus ring is drawn round the face, wherever the face sits in the
+   target. */
+.button.round:focus-visible {
+  outline: none;
+}
+
+.button.round:focus-visible::before {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The icon sits over the face, in the control's text colour. */
+.round-icon {
+  position: relative;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The portrait: a round frame, with a plain ring 4px outside it, at every
+   size. */
+
+.portrait {
+  --d: 44px;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--d);
+  height: var(--d);
+  margin: 4px;
+}
+
+.portrait-top {
+  --d: 44px;
+}
+
+.portrait-settings {
+  --d: 84px;
+}
+
+.portrait-opening {
+  --d: 100px;
+}
+
+.portrait-names {
+  --d: 128px;
+}
+
+.portrait-niche,
+.portrait-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+/* The photo lies over the niche, which shows through while it loads and
+   alone if it fails. A stored photo that is not square, such as one at
+   9:11, shows its middle, cropped by the circle. */
+.portrait-photo {
+  position: absolute;
+  inset: 0;
+}
+
+/* With no photo: a light rose gradient holding the initial. It stays
+   light, so it never reads as stone. */
+.portrait-niche {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, var(--niche-top), var(--niche-bottom));
+  color: var(--niche-ink);
+  font-family: var(--display);
+  font-size: calc(var(--d) * 0.42);
+  line-height: 1;
+}
+
+/* The plain ring, 4px outside the frame. */
+.portrait::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid var(--rose-track);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* Opening, failure and first-start screens */
+
+.centre {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 1.05rem;
+}
+
+.names {
+  flex: 1;
+  overflow-y: auto;
+  padding: calc(env(safe-area-inset-top) + 2.5rem) max(1.5rem, env(safe-area-inset-right)) 1.5rem max(1.5rem, env(safe-area-inset-left));
+}
+
+.names-form {
+  max-width: 28rem;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.names-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* PhotoControl: under the portrait at the first start, and under the
+   agent's name in Settings. */
+.photo-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.photo-names {
+  align-items: center;
+  text-align: center;
+}
+
+.photo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.photo-names .photo-buttons {
+  justify-content: center;
+}
+
+.photo-settings {
+  margin: 4px 0 0 -6px;
+}
+
+.photo-settings .photo-buttons {
+  gap: 0 6px;
+}
+
+.names-hint {
+  max-width: 18rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.names-title {
+  margin-top: 0.4rem;
+  font-family: var(--display);
+  font-weight: 500;
+  font-size: 1.75rem;
+  line-height: 1.18;
+  text-align: center;
+}
+
+.names-intro {
+  max-width: 22rem;
+  margin: -0.4rem auto 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field label {
+  font-family: var(--display);
+  font-size: 0.74rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.field input {
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--ink);
+  /* At least 16px, so a phone browser does not zoom into the field on focus. */
+  font-size: max(16px, 1.06rem);
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.names .button.primary {
+  margin-top: 0.4rem;
+  min-height: 50px;
+  font-size: 1.04rem;
+}
+
+.field-error,
+.form-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* The top bar: ConversationTop in the conversation, and the back control
+   in other views. */
+
+.top {
+  /* The top bar keeps its height; the conversation shrinks first. In a
+     short window, the top bar scrolls within itself. */
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+  padding: calc(env(safe-area-inset-top) + 8px) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--rule);
+  background: var(--top);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.top > :not(.visually-hidden) {
+  flex: none;
+  width: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+}
+
+.top-back {
+  padding-top: calc(env(safe-area-inset-top) + 6px);
+  padding-bottom: 6px;
+}
+
+/* One row: the portrait; the name with the memory line under it; then
+   "Update now" and the gear side by side in one cell. Sharing the cell
+   keeps the gap before the gear the same whether or not "Update now" is
+   drawn. A sentence
+   saying an update could not be made takes its own row below. The row
+   exists only when there is a sentence, so no empty row adds a gap. */
+.who {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "portrait text actions";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+  padding: 2px 0 2px 2px;
+  color: var(--ink);
+}
+
+.who .portrait {
+  grid-area: portrait;
+}
+
+.who-text {
+  grid-area: text;
+  min-width: 0;
+}
+
+.who-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The agent's name, in the plain typeface, semibold. */
+.who-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--text);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* The gear button, named Settings: its own 44px target. */
+.gear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.gear-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  min-height: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.top > .back {
+  align-self: flex-start;
+  margin-left: max(0px, calc((100% - var(--column)) / 2));
+}
+
+.chev {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-left: 4px;
+  border-left: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  transform: rotate(45deg);
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 6px 4px 6px 12px;
+  border-top: 3px double var(--danger);
+  border-bottom: 3px double var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-family: var(--display);
+  font-weight: 600;
+}
+
+.banner .button {
+  flex: none;
+  color: var(--ink);
+}
+
+/* The conversation */
+
+.conversation {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  /* ConversationView keeps the reader's place itself when earlier
+     messages are inserted above, so scroll anchoring is off. */
+  overflow-anchor: none;
+  padding: 6px max(14px, env(safe-area-inset-right)) 14px max(14px, env(safe-area-inset-left));
+  /* Content scrolled up fades out under the top bar instead of being cut
+     by a hard edge. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+
+.conversation-inner {
+  max-width: var(--column);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* The opening at the start of the conversation: the portrait and the
+   name. */
+.opening {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 8px 2px;
+  text-align: center;
+}
+
+.opening-name {
+  max-width: 100%;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+  font-family: var(--display);
+  font-size: 2rem;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+}
+
+/* The earlier messages, above the open session's: muted, with open grey
+   tiles, so none is mistaken for the open session's. "Show earlier
+   messages" sits above them while an older page remains. */
+.earlier {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.earlier:focus {
+  outline: none;
+}
+
+.earlier-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 6px 0 2px;
+  text-align: center;
+}
+
+.earlier .bubble-agent,
+.earlier .bubble-user {
+  background: transparent;
+  color: var(--muted);
+}
+
+.earlier .bubble-user {
+  border-color: var(--edge);
+}
+
+.earlier .reply a {
+  color: inherit;
+}
+
+/* A day heading, where the day changes. */
+.day {
+  align-self: center;
+  margin: 0.5rem 0 0;
+  font-family: var(--display);
+  font-size: 0.74rem;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.day b {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.message {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.message-user {
+  align-items: flex-end;
+}
+
+.message-agent {
+  align-items: flex-start;
+}
+
+.message-row {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  min-width: 0;
+}
+
+.message-user .message-row {
+  justify-content: flex-end;
+}
+
+.message-agent .message-row {
+  justify-content: flex-start;
+}
+
+.message-row .bubble {
+  flex: 0 1 auto;
+}
+
+/* Each message's control for keyboard and screen reader users: not drawn
+   itself; its focus ring is drawn round the message. */
+.message-more {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  background: none;
+}
+
+.message-row:has(.message-more:focus-visible) .bubble {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A message's menu, its time and "View log", shown by a tap on it. */
+.message-menu {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.message-action {
+  font-size: 0.82rem;
+}
+
+.stamp {
+  padding: 1px 8px 0;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.bubble {
+  -webkit-tap-highlight-color: transparent;
+  max-width: min(82%, 40rem);
+  min-width: 0;
+  padding: 9px 14px 10px;
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.bubble-user {
+  background: var(--user-tile);
+  border: 1px solid var(--user-tile);
+  color: var(--on-user-tile);
+  white-space: pre-wrap;
+}
+
+.bubble-agent {
+  background: var(--tile);
+  border: 1px solid var(--tile-edge);
+}
+
+/* The App's own words inside a tile, for an empty reply, use its own
+   typeface. */
+.bubble-empty {
+  color: var(--muted);
+  font-family: var(--display);
+  font-style: italic;
+}
+
+.replying {
+  display: flex;
+  align-items: center;
+  min-height: 1.45em;
+}
+
+/* The typing indicator: three dots that rise in turn, and stay still when
+   the system asks for reduced motion. */
+.typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+}
+
+.typing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: typing 1.2s ease-in-out infinite;
+}
+
+.typing-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.45;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+.reply + .replying {
+  margin-top: 6px;
+}
+
+.message-status {
+  padding: 0 8px;
+  font-family: var(--display);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.message-failure {
+  max-width: 88%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  padding: 0 4px;
+  text-align: right;
+  color: var(--danger);
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.message-waiting {
+  color: var(--warn);
+}
+
+.message-failure .button:not(:disabled) {
+  color: var(--ink);
+}
+
+/* Markdown in replies */
+
+.reply {
+  min-width: 0;
+}
+
+.reply > :first-child {
+  margin-top: 0;
+}
+
+.reply > :last-child {
+  margin-bottom: 0;
+}
+
+.reply p,
+.reply ul,
+.reply ol,
+.reply blockquote,
+.reply pre,
+.reply .table-box {
+  margin: 0 0 0.6rem;
+}
+
+.reply h1,
+.reply h2,
+.reply h3,
+.reply h4,
+.reply h5,
+.reply h6 {
+  margin: 0.4rem 0 0.5rem;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+.reply h1 {
+  font-size: 1.2rem;
+}
+
+.reply ul,
+.reply ol {
+  padding-left: 1.35em;
+}
+
+.reply li {
+  margin: 2px 0;
+}
+
+.reply li::marker {
+  color: var(--muted);
+}
+
+.reply strong {
+  font-weight: 650;
+}
+
+.reply a {
+  color: var(--ink);
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.reply code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--well);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 0.25em;
+  overflow-wrap: anywhere;
+}
+
+.reply pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.6rem 0.75rem;
+  background: var(--well);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+.reply pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.reply blockquote {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--rule);
+  color: var(--muted);
+}
+
+.reply .table-box {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.reply table {
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.reply th,
+.reply td {
+  border: 1px solid var(--rule);
+  padding: 0.3rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.reply .align-center {
+  text-align: center;
+}
+
+.reply .align-right {
+  text-align: right;
+}
+
+.reply hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.reply .link-to {
+  font-size: 0.85em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.image-link {
+  font-style: italic;
+}
+
+/* The App's own notes in the conversation: square, full width,
+   double-ruled, in --display (Optima). Nothing the agent writes can take
+   this shape. */
+
+.note {
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 2px -2px;
+  padding: 9px 12px 10px;
+  border-top: 3px double var(--plaque-rule);
+  border-bottom: 3px double var(--plaque-rule);
+  font-family: var(--display);
+  font-size: 0.9rem;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  text-align: center;
+}
+
+.note-refused {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.note-says {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.note-thing {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+
+.note-refused .note-thing {
+  color: var(--warn);
+}
+
+.unsaved {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 2px -2px;
+  padding: 10px 12px 12px;
+  border-top: 3px double var(--warn);
+  border-bottom: 3px double var(--warn);
+  font-family: var(--display);
+  text-align: center;
+}
+
+.unsaved-says {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.unsaved-sentence {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* The foot: MessageComposer, or UpdateQuestion in its place */
+
+.foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--top);
+  /* The home indicator's safe-area inset, less what an on-screen keyboard
+     already covers at the foot of the page (--app-covered). */
+  padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--app-covered, 0px)));
+}
+
+/* MessageComposer: docked, never floating, and no wider than the
+   conversation's column. */
+.composer {
+  --side: max(12px, calc((100% - var(--column)) / 2));
+  width: 100%;
+  display: flex;
+  padding: 8px max(var(--side), env(safe-area-inset-right)) 8px max(var(--side), env(safe-area-inset-left));
+}
+
+/* The card: the text across its full width, and under it a row with the
+   model, the context and Send. It acts as one field: a tap on it outside
+   Send puts the caret in the text. */
+.composer-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 4px 4px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--tile);
+  cursor: text;
+}
+
+/* While the textarea has the focus, the card's edge turns green and 2px
+   heavy, in place of a ring round the textarea. The second pixel is an
+   inset shadow, so nothing moves. */
+.composer-card:has(.composer-text:focus) {
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+
+.composer-text:focus {
+  outline: none;
+}
+
+/* The textarea and a hidden copy of its text share the field's single
+   grid cell. The copy lays out the text as the textarea does, so its
+   height is what the text needs, up to the maximum. The cell takes that
+   height and the textarea stretches to fill it. Past the maximum, the
+   text scrolls inside the textarea. */
+.composer-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Every property that affects line breaks and line height, set the same
+   on the textarea and its copy. */
+.composer-text,
+.composer-copy {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: calc(var(--app-height, 100dvh) * 0.35);
+  margin: 0;
+  padding: 10px;
+  /* The card draws the edge. */
+  border: 1px solid transparent;
+  /* At least 16px, so a phone browser does not zoom into the field on focus. */
+  font-size: max(16px, 1rem);
+  line-height: 1.35;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-transform: none;
+  text-indent: 0;
+  tab-size: 8;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.composer-text {
+  background: transparent;
+  color: var(--ink);
+  resize: none;
+  overflow-y: auto;
+}
+
+.composer-copy {
+  visibility: hidden;
+  overflow: hidden;
+}
+
+/* A trailing newline makes a new line in the textarea, but in the copy
+   only when something follows it. This space is that something; at the
+   end of a line it takes no room. */
+.composer-copy::after {
+  content: ' ';
+}
+
+/* The placeholder on one line, cut with an ellipsis when the agent's name
+   is long. Chrome draws the ellipsis only when the empty textarea itself,
+   not just its placeholder, has these properties. Once something is
+   typed, the textarea wraps. */
+.composer-text:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-text::placeholder {
+  color: var(--muted);
+  opacity: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Under the text: the slot's content (ConversationFacts), then Send at the
+   row's end. */
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding-left: 11px;
+}
+
+/* Send's face sits at the row's end, at the row's height. Its 44px target
+   extends 4px to each side of the face and 8px below it, into the card's
+   and the foot's padding, and never above the row, over the text. The
+   target's corners are rounded no tighter than the face, so the face stays
+   whole inside it. */
+.composer-row .composer-send {
+  --face-inset: 0 4px 8px;
+  flex: none;
+  margin: 0 -4px -8px auto;
+  border-radius: 18px 18px 22px 22px;
+}
+
+/* The model, as text, then the context, which wraps under it when the row
+   is narrow. */
+.facts {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.facts-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The context keeps a short bar in this row. */
+.facts .facts-context {
+  flex: 0 1 11rem;
+  flex-wrap: nowrap;
+  gap: 7px;
+}
+
+.facts-context .context-track {
+  max-width: 9rem;
+  min-width: 28px;
+}
+
+/* The permission request: the browser's own modal dialog, in the top
+   layer over every screen, with the dim as its backdrop. The dialog only
+   positions it; the square panel inside (.request), the App's largest, is
+   the request. On a phone it is a sheet from the bottom edge, with the
+   answers in thumb reach. On a desktop (below) it is centred in the
+   window, with an edge on every side. */
+
+.request-dialog {
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: var(--ink);
+}
+
+/* The dialog itself takes the focus and draws no ring for it; focus rings
+   are for the answers. */
+.request-dialog:focus,
+.request-dialog:focus-visible {
+  outline: none;
+}
+
+.request-dialog::backdrop {
+  background: var(--dim);
+}
+
+/* The panel scrolls as a whole: the body, then what "Always allow" saves,
+   then the time and the answers, pinned at the foot. What "Always allow"
+   saves comes after the answers in DOM order and is placed above them with
+   `order`. No part shrinks to make
+   room for another. The agent's own description is in the agent's tile,
+   beside its portrait, so the reader sees at once whose words they are. */
+.request {
+  max-height: calc(var(--app-height, 100dvh) - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--plaque);
+  border-top: 3px double var(--plaque-rule);
+  box-shadow: var(--raise-sheet);
+}
+
+.request > * {
+  flex: none;
+}
+
+.request-body {
+  order: 1;
+  padding: 18px max(16px, env(safe-area-inset-right)) 14px max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.request-body > * {
+  flex: none;
+}
+
+.request-headline {
+  font-family: var(--display);
+  font-size: 1.32rem;
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: 0.005em;
+  overflow-wrap: anywhere;
+}
+
+.request-warning {
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+/* A label sits close above what it names. */
+.field-label {
+  margin: 2px 0 -4px;
+  font-family: var(--display);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.thing {
+  margin: 0;
+  max-height: calc(var(--app-height, 100dvh) * 0.26);
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--well);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.thing-below {
+  margin-top: -2px;
+  padding: 0.35rem 0.6rem;
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.thing-long {
+  font-size: 0.84rem;
+}
+
+/* A file write's first lines are hidden once the full content is open. */
+.thing-first:has(+ .thing-more[open]) {
+  display: none;
+}
+
+.thing-more {
+  margin-top: -4px;
+}
+
+.thing-more summary {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--edge-strong);
+  text-underline-offset: 4px;
+}
+
+.thing-more .thing {
+  margin-bottom: 0.35rem;
+}
+
+.host {
+  font-family: var(--mono);
+  font-size: 1.2rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.url-start,
+.url-rest {
+  color: var(--muted);
+}
+
+.url-host {
+  color: var(--ink);
+  background: var(--green-soft);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.url-userinfo {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
+/* The agent's own description, in its tile, beside its portrait. */
+.agent-says {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.portrait-request {
+  --d: 32px;
+  margin: 2px 0 0;
+}
+
+.portrait-request::after {
+  inset: 0;
+  border: 1px solid var(--agent-edge);
+}
+
+.agent-words {
+  min-width: 0;
+  padding: 7px 14px 8px;
+  border: 1px solid var(--agent-edge);
+  border-radius: 18px;
+  background: var(--tile);
+  color: var(--ink);
+  font-size: 0.97rem;
+  overflow-wrap: anywhere;
+}
+
+.request-fact {
+  font-size: 0.88rem;
+}
+
+.sites {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.other-fields {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 0.2rem 0.6rem;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+
+.other-fields dt {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.other-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* What "Always allow" saves, with its button, apart from Deny and Allow and
+   on Allow's side. It is smaller than the answers and never in their row,
+   so a slip from Deny never lands on it. */
+.always-says {
+  order: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9rem;
+}
+
+.always-says ul {
+  margin: 0;
+  padding-left: 1.1em;
+}
+
+.always-says li {
+  overflow-wrap: anywhere;
+}
+
+.always-says .answer-always {
+  align-self: flex-end;
+  font-size: 0.92rem;
+}
+
+.request .answer-always:not(:disabled),
+.request .answer-deny:not(:disabled) {
+  border-color: var(--edge-strong);
+}
+
+/* The time and the answers, pinned at the foot, under a full-width bar
+   that drains as the time runs out. */
+.request-foot {
+  order: 3;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--plaque);
+}
+
+.time-track {
+  display: block;
+  height: 2px;
+  margin: 0 calc(-1 * max(16px, env(safe-area-inset-right))) 0 calc(-1 * max(16px, env(safe-area-inset-left)));
+  background: var(--rule);
+}
+
+.time-fill {
+  display: block;
+  height: 100%;
+  background: var(--muted);
+}
+
+.request-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* The time left, and how many more requests wait. */
+.request-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 0.88rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.request-time {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Under a minute, the time and its bar turn --danger red. */
+.request-urgent .request-time {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.request-urgent .time-fill {
+  background: var(--danger);
+}
+
+.request-sentence {
+  color: var(--danger);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.request-answering {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+/* Deny and Allow: the same size, side by side, always in the same places.
+   Allow is the primary green and Deny a plain control, since denying is
+   the safe answer. */
+.request-answers {
+  display: flex;
+  gap: 10px;
+}
+
+.request-answers .button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0.4rem 0.6rem;
+  border-width: 1.5px;
+  font-size: 1.04rem;
+}
+
+.request .answer-deny:not(:disabled) {
+  background: var(--tile);
+  color: var(--ink);
+}
+
+/* On a desktop: the same panel, centred in the window both ways, with an
+   edge on every side. */
+@media (min-width: 48rem) {
+  .request-dialog {
+    inset: 0;
+    margin: auto;
+    width: min(var(--column), calc(100% - 48px));
+  }
+
+  .request {
+    max-height: calc(var(--app-height, 100dvh) - 48px);
+    border: 1px solid var(--plaque-rule);
+    border-top: 3px double var(--plaque-rule);
+    box-shadow: var(--raise);
+  }
+
+  .request-body {
+    padding: 22px 24px 16px;
+    gap: 12px;
+  }
+
+  .request-headline {
+    font-size: 1.42rem;
+  }
+
+  .always-says {
+    margin: 0 24px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 20px;
+    row-gap: 6px;
+    align-items: end;
+  }
+
+  .always-says p,
+  .always-says ul {
+    grid-column: 1;
+  }
+
+  .always-says .answer-always {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: end;
+  }
+
+  .request-foot {
+    padding: 0 24px 18px;
+  }
+
+  .time-track {
+    margin: 0 -24px;
+  }
+
+  .request-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .request-answers .button {
+    flex: none;
+    min-width: 8.5rem;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+
+/* Motion: the dim fades in, and the panel rises a little as it fades in;
+   with reduced motion, both only fade. Closing is instant, and the time
+   bar steps once a second, without animation. */
+@media (prefers-reduced-motion: no-preference) {
+  .request-dialog[open] {
+    animation: request-rise 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .request-dialog[open]::backdrop {
+    animation: request-fade 160ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .request-dialog[open],
+  .request-dialog[open]::backdrop {
+    animation: request-fade 120ms linear;
+  }
+}
+
+/* Reopened by PermissionDialog after a browser closed it while its
+   request waited. It is already in view, so nothing fades or rises again. */
+.request-dialog.request-reopened[open],
+.request-dialog.request-reopened[open]::backdrop {
+  animation: none;
+}
+
+@keyframes request-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes request-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Characters made visible */
+
+.visible {
+  unicode-bidi: isolate;
+}
+
+.mark {
+  font-family: var(--mono);
+  border-radius: 3px;
+}
+
+.mark-newline {
+  color: var(--danger);
+  font-weight: 700;
+  padding: 0 1px;
+}
+
+.mark-hidden {
+  margin: 0 1px;
+  padding: 0 3px;
+  background: var(--mark-bg);
+  color: var(--mark-text);
+  outline: 1px solid var(--danger);
+  font-size: 0.78em;
+  font-weight: 700;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.mark-foreign {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  margin: 0 1px;
+  padding: 0 2px;
+  background: var(--mark-bg);
+  color: var(--mark-text);
+  outline: 1px solid var(--danger);
+  white-space: nowrap;
+}
+
+.foreign-code {
+  font-size: 0.68em;
+  font-weight: 700;
+}
+
+/* A Theophilus mark in a logged command: its words in the App's typeface,
+   with a dashed edge of its own, never styled like the command's text. */
+.theo-mark {
+  margin: 0 0.15em;
+  padding: 0 0.4em;
+  border: 1px dashed var(--green);
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 0.82em;
+  font-style: italic;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.subject {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--well);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 3px;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+/* Settings, opened from the gear: its title, then its four sections
+   (Agent, Session, You and Log), each on its own panel. The sections, and
+   the index beside them on wide screens, are styled near the end of the
+   file. */
+
+.settings-page {
+  /* Visually hidden text is positioned and clipped within Settings'
+     scroller, never within the App's frame. */
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px max(18px, env(safe-area-inset-right)) 24px max(18px, env(safe-area-inset-left));
+}
+
+.settings {
+  max-width: var(--column);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-title {
+  margin-top: 6px;
+  font-family: var(--display);
+  font-weight: 500;
+  font-size: 1.75rem;
+  line-height: 1.18;
+}
+
+.settings-title:focus {
+  outline: none;
+}
+
+.settings-title:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-subheading {
+  margin: 4px 0 0;
+  font-size: 0.97rem;
+  font-weight: 600;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 2px 6px;
+}
+
+.profile .portrait {
+  margin: 4px;
+}
+
+.profile-text {
+  min-width: 0;
+}
+
+.profile-label {
+  font-family: var(--display);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.profile-name {
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+  font-family: var(--display);
+  font-size: 1.85rem;
+  line-height: 1.1;
+}
+
+.settings-heading {
+  margin: 18px 0 4px;
+  padding-bottom: 6px;
+  border-bottom: 3px double var(--plaque-rule);
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 0.74rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.settings-heading:focus {
+  outline: none;
+}
+
+.settings-heading:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.settings-says {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+/* ContextBar: its label, a rose bar and the percentage, in one row. */
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.context-label {
+  flex: none;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.context-track {
+  flex: 1 1 auto;
+  min-width: 32px;
+  max-width: 12rem;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--rule);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.context-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--rose);
+}
+
+.context-says {
+  flex: none;
+  min-width: 2.4em;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--muted);
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.session-says {
+  font-family: var(--display);
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.grants {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.grant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.grant-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.grant .button {
+  flex: none;
+  font-size: 0.9rem;
+  padding: 0 12px;
+}
+
+/* The switch, laid out like a phone's own: label, state, then the
+   switch. */
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.switch:disabled,
+.switch[aria-disabled='true'] {
+  cursor: default;
+}
+
+.switch-label {
+  flex: 1 1 auto;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.switch-state {
+  flex: none;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.switch-track {
+  flex: none;
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 15px;
+  border: 1px solid var(--edge);
+  background: var(--ground);
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.switch[aria-checked='true'] .switch-track {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.switch[aria-checked='true'] .switch-thumb {
+  transform: translateX(20px);
+  background: var(--ground);
+}
+
+.switch:disabled .switch-label,
+.switch[aria-disabled='true'] .switch-label {
+  color: var(--muted);
+}
+
+.switch:disabled .switch-track,
+.switch[aria-disabled='true'] .switch-track {
+  border-style: dashed;
+}
+
+/* ModelsGroup: for each role, its label and line, its select, the model
+   it last ran on, and the Fable line. */
+.model-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.model-label {
+  font-size: 0.97rem;
+  font-weight: 600;
+}
+
+.model-select {
+  width: 100%;
+  max-width: 22rem;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--ink);
+  font: inherit;
+  /* At least 16px, so a phone browser does not zoom into the control on focus. */
+  font-size: max(16px, 1rem);
+}
+
+.model-last,
+.model-state {
+  color: var(--muted);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.model-fable {
+  color: var(--warn);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.models-takes-effect {
+  margin-top: 2px;
+}
+
+/* The shell warning, always shown in full, with when a change takes
+   effect under it. */
+.risk {
+  margin-top: 6px;
+}
+
+.risk-warning {
+  display: block;
+  padding: 9px 12px;
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.risk-change {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+/* The log: the App's own record. The App's words use its own typeface;
+   each entry's strings are shown as logged. */
+
+.log-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  /* LogScreen keeps the reader's place itself when entries are added
+     above, so scroll anchoring is off. */
+  overflow-anchor: none;
+  padding: 14px max(18px, env(safe-area-inset-right)) 24px max(18px, env(safe-area-inset-left));
+}
+
+.log {
+  max-width: var(--column);
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.log-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.log-title {
+  font-family: var(--display);
+  font-weight: 500;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.log-title:focus {
+  outline: none;
+}
+
+.log-title:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.log-quote {
+  padding-left: 0.7rem;
+  border-left: 3px solid var(--rule);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.log-whole {
+  align-self: flex-start;
+}
+
+/* The level and the components, in one row on a phone. */
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.log-level-label {
+  flex: none;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.log-level {
+  flex: 1 1 6rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--ink);
+  /* At least 16px, so a phone browser does not zoom into the control on focus. */
+  font: inherit;
+  font-size: max(16px, 1rem);
+}
+
+.log-parts-button {
+  flex: none;
+}
+
+.log-parts-button[aria-expanded='true'] {
+  background: var(--green-soft);
+}
+
+.log-parts {
+  margin: 0;
+  min-width: 0;
+  padding: 0.6rem 0.75rem 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: var(--tile);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.log-parts-legend {
+  padding: 0 0.3rem;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.log-parts-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+
+.log-parts-quick .button {
+  font-size: 0.9rem;
+}
+
+.log-part {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.log-part input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.log-parts-done {
+  align-self: flex-end;
+  margin-top: 0.3rem;
+}
+
+.log-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--green-soft);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.chip-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chip-remove {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.log-dropped {
+  padding: 0.45rem 0.65rem;
+  border-left: 3px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.log-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.log-failure .button {
+  color: var(--ink);
+}
+
+/* Its own block formatting context (flow-root), so no margin inside
+   collapses through its top, and the pill appearing above the first day
+   moves nothing. */
+.log-list {
+  position: relative;
+  display: flow-root;
+  min-width: 0;
+}
+
+/* The pill sits over the list at the top of the screen and takes no
+   space, so its appearing moves nothing. */
+.log-pill-holder {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.log-pill {
+  margin-top: 0.4rem;
+  min-height: 44px;
+  padding: 0.4rem 1.1rem;
+  border: 1px solid var(--green);
+  border-radius: 999px;
+  background: var(--green);
+  color: var(--on-green);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.log-says {
+  margin: 0.8rem 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.log-older {
+  margin: 0.8rem 0;
+}
+
+.log-day {
+  margin-top: 0.4rem;
+}
+
+.log-day-title {
+  margin: 0.9rem 0 0.4rem;
+  font-family: var(--display);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--tile-edge);
+  border-radius: 3px;
+  background: var(--tile);
+  overflow: hidden;
+}
+
+.entry {
+  min-width: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.entry:first-child {
+  border-top: 0;
+}
+
+.entry-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.55rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.entry-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-level {
+  padding: 0 0.4rem;
+  border-radius: 3px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+
+.entry-warning .entry-level {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.entry-error .entry-level {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.entry-warning .entry-head {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+.entry-error .entry-head {
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.entry-part {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entry-repeated {
+  font-weight: 700;
+}
+
+/* One sentence, cut at three lines until the row is opened. */
+.entry-says {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.entry-open .entry-says {
+  display: block;
+  overflow: visible;
+}
+
+.entry-fields {
+  margin: 0;
+  padding: 0.1rem 0.75rem 0.7rem;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 0.2rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.entry-fields dt {
+  color: var(--muted);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  max-width: 9rem;
+}
+
+.entry-fields dd {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* The App's note on a string it cut, in its own typeface. */
+.log-said {
+  font-family: var(--display);
+  font-style: italic;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-thumb {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The memory line and "Update now" at the top, and the amber at half the
+   context; UpdateQuestion; SuggestedAnswers; the time under a session
+   note; and the examples in the first start's fields. */
+
+/* The memory line, under the name, in the plain typeface: when the memory
+   was last updated, then when it next is, each on its own line. */
+.memory-says {
+  min-width: 0;
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.memory-says > span {
+  display: block;
+}
+
+.memory-says b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* "Update now": a round control with the stronger --edge-strong. */
+.who .memory-update {
+  --face-edge: var(--edge-strong);
+}
+
+/* The failure sentence: its own full-width row under the top row. */
+.memory-sentence {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger);
+  font-family: var(--display);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+/* From half the context, the context bar in MessageComposer and "Update
+   now" at the top turn amber. */
+.facts.context-half .context-fill {
+  background: var(--warn);
+}
+
+.context-half .memory-update:not([aria-disabled='true']) {
+  --face-edge: var(--warn);
+  color: var(--warn);
+}
+
+/* UpdateQuestion: the App's own square panel, in place of
+   MessageComposer. */
+.update-question {
+  width: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--plaque);
+  border-top: 3px double var(--plaque-rule);
+  box-shadow: var(--shadow);
+  padding: 0 max(0px, env(safe-area-inset-right)) 0 max(0px, env(safe-area-inset-left));
+}
+
+.update-question-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 4px;
+}
+
+.update-question-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.22;
+}
+
+.update-question-says {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.update-question-answers {
+  display: flex;
+  gap: 10px;
+  padding: 10px 16px 12px;
+}
+
+.update-question-answers .button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0 0.4rem;
+  border-width: 1.5px;
+  font-size: 1.04rem;
+}
+
+.update-question-answers .button:not(.primary) {
+  border-color: var(--edge-strong);
+}
+
+/* Under UpdateQuestion, the model and the context as MessageComposer's
+   row shows them, aligned with the question's text. */
+.foot-facts {
+  width: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px calc(16px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px));
+}
+
+/* SuggestedAnswers: under a line in the App's typeface, square, outlined
+   and full width, so none is mistaken for a message. */
+.suggest {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 10px 0 4px;
+  border-top: 3px double var(--plaque-rule);
+}
+
+.suggest-says {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.suggest-answer {
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--edge-strong);
+  border-radius: 3px;
+  background: var(--tile);
+  color: var(--ink);
+  text-align: left;
+  font-family: var(--text);
+  font-size: 0.95rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.suggest-answer:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A session note: a day heading above it where the day changes, and its
+   time under it, as under a message. */
+.session-end {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.session-end .note {
+  align-self: stretch;
+}
+
+/* The examples in the first start's fields, dimmed as placeholders. */
+.field input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* The appearance chosen in Settings, and Settings' four sections, each on
+   its own panel, with an index beside them on wide screens. */
+
+/* The user's appearance choice, which public/appearance.js sets on the
+   root element before the first paint. Light keeps :root's light tokens
+   on a dark system. Dark takes the dark tokens, identical to the system
+   dark block at the top of the file. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ground: #101516;
+  --top: #141a1b;
+  --tile: #1b2223;
+  --tile-edge: #2b3536;
+  /* 3.5:1 against the dark --plaque, which is close to the tile's own
+     colour, so the agent's words are set apart by their edge. */
+  --agent-edge: #667776;
+  /* Pale controls in dark, and a deep user tile. */
+  --green: #a6cdb8;
+  --on-green: #08130d;
+  --green-soft: #1c2f26;
+  --user-tile: #1d3d30;
+  --on-user-tile: #e9f2ed;
+  --ink: #e4ebe9;
+  --muted: #9cabaa;
+  --rule: #283233;
+  --edge: #7d8d8c;
+  --edge-strong: #7d8d8c;
+  --plaque: #172021;
+  --plaque-rule: #5d6e6d;
+  --well: #0b0f10;
+  --rose: #d98f9b;
+  --rose-track: #2f3a3b;
+  --niche-top: #3a2a2f;
+  --niche-bottom: #22191c;
+  --niche-ink: #e7a9b3;
+  --danger: #ff8f80;
+  --danger-soft: #3a1b18;
+  --warn: #f2b84b;
+  --warn-soft: #3a2d12;
+  --mark-bg: #ffd84d;
+  --mark-text: #1d1300;
+  --focus: #8ab4ff;
+  --shadow: 0 -10px 30px rgba(0, 0, 0, 0.55);
+  --dim: var(--dim-dark);
+  --raise-sheet: 0 -16px 48px rgba(0, 0, 0, 0.6);
+  --raise: 0 28px 70px rgba(0, 0, 0, 0.7), 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+
+.settings-index {
+  display: none;
+}
+
+.settings-index ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-section {
+  margin-top: 22px;
+  padding: 14px 16px 16px;
+  background: var(--plaque);
+  border: 1px solid var(--rule);
+  border-top: 3px double var(--plaque-rule);
+  scroll-margin-top: 16px;
+}
+
+.settings-section-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.settings-section-title {
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.settings-section-title:focus {
+  outline: none;
+}
+
+.settings-section-title:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.settings-section-says {
+  margin-top: 2px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+/* A group heading inside a section, such as Models or Permissions. */
+.settings-sub {
+  margin: 18px 0 2px;
+  font-family: var(--display);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.settings-section .profile {
+  padding: 14px 2px 4px;
+}
+
+/* A row: its label, and its value or control, which wraps under the label
+   when they do not fit side by side. */
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 48px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.settings-row-label {
+  font-size: 0.97rem;
+  font-weight: 600;
+}
+
+.settings-row-value {
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.settings-permissions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-permissions .settings-sub {
+  margin-top: 12px;
+}
+
+/* The context usage in the Session section: its label and percentage on
+   one line, and the bar the width of the section under them. */
+.settings-context {
+  padding-top: 12px;
+}
+
+.settings-context .context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'label says' 'track track';
+  row-gap: 7px;
+}
+
+.settings-context .context-label {
+  grid-area: label;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.settings-context .context-says {
+  grid-area: says;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.settings-context .context-track {
+  grid-area: track;
+  max-width: none;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.settings-context .context-fill {
+  border-radius: 4px;
+}
+
+.settings-context .settings-says {
+  margin-top: 5px;
+}
+
+/* Appearance: three choices in one control, each a radio button that
+   fills its segment. */
+.appearance {
+  display: inline-flex;
+  max-width: 100%;
+  border: 1px solid var(--edge-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--tile);
+}
+
+.appearance-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-left: 1px solid var(--edge-strong);
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.appearance-choice:first-child {
+  border-left: 0;
+}
+
+.appearance-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.appearance-choice.chosen {
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 600;
+}
+
+.appearance-choice:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+/* Under Appearance, while the last choice could not be stored. */
+.appearance-unkept {
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* On a wide screen: the index beside the sections, sticky as they scroll,
+   with the section in view marked. */
+@media (min-width: 900px) {
+  .settings-page {
+    padding-left: max(32px, env(safe-area-inset-left));
+    padding-right: max(32px, env(safe-area-inset-right));
+    padding-bottom: 48px;
+  }
+
+  .settings {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, var(--column));
+    column-gap: 48px;
+    justify-content: center;
+    align-items: start;
+    max-width: 64rem;
+  }
+
+  .settings-title {
+    grid-column: 1 / -1;
+  }
+
+  .settings-index {
+    display: block;
+    position: sticky;
+    top: 22px;
+    margin-top: 22px;
+    padding-top: 8px;
+    border-top: 3px double var(--plaque-rule);
+  }
+
+  .settings-index-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-left: 3px solid transparent;
+    background: none;
+    color: var(--ink);
+    font-size: 1rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .settings-index-item[aria-current] {
+    border-left-color: var(--green);
+    background: var(--plaque);
+    font-weight: 600;
+  }
+
+  .settings-section {
+    padding: 18px 24px 20px;
+  }
+
+  /* The back control lines up with Settings' left edge. */
+  .shell:has(> .settings-page) .top > .back {
+    margin-left: max(0px, calc((100% - 64rem) / 2));
+  }
+}
+
+/* ConnectionsGroup, in the Agent section under ModelsGroup: the user's own
+   servers, the add form, the servers found in the user's own Claude Code,
+   and the account connectors with their switch. */
+
+.connections .settings-subheading {
+  margin-top: 14px;
+}
+
+.connections-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.connection {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.connection-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.connection-name {
+  font-size: 0.97rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.connection-names,
+.connection-state {
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.connection-state-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* A server's type, then its program and argument count, or its host:
+   "Local program · uvx, 5 arguments". */
+.connection-thing {
+  margin-top: 2px;
+  font-size: 0.86rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.connection-thing code {
+  color: var(--ink);
+}
+
+.connection-row > .button {
+  flex: none;
+  font-size: 0.9rem;
+  padding: 0 12px;
+  border-color: var(--edge-strong);
+}
+
+.connection-tools-toggle {
+  margin-left: -6px;
+  font-size: 0.86rem;
+}
+
+.connection-tools {
+  list-style: none;
+  margin: 2px 0 4px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 0.82rem;
+}
+
+.connection-tools li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The remove confirmation, under the server, set apart by a left rule. */
+.connection-ask {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--edge-strong);
+  background: var(--tile);
+}
+
+.connection-ask-words {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.connection-ask .row-actions {
+  margin-top: 8px;
+}
+
+.connections-said:empty {
+  display: none;
+}
+
+/* The add form: a name, the type (one control, two choices), then the
+   program's command, arguments and variables, or the URL. */
+.connection-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.connection-type {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.connection-type legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-family: var(--display);
+  font-size: 0.74rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.connection-kinds {
+  display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
+  border: 1px solid var(--edge-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--tile);
+}
+
+/* Each choice is a label inside the field, so it resets the font (system
+   sans) and colour (--ink) it would inherit from a field's label. */
+.field .connection-kind-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-left: 1px solid var(--edge-strong);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.connection-kind-choice:first-child {
+  border-left: 0;
+}
+
+.connection-kind-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.field .connection-kind-choice.chosen {
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 600;
+}
+
+.connection-kind-choice:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.connection-add .field textarea {
+  min-height: 72px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--ink);
+  resize: vertical;
+}
+
+.connection-add .field input.mono,
+.connection-add .field textarea {
+  font-family: var(--mono);
+  /* At least 16px, so a phone browser does not zoom into the field on focus. */
+  font-size: max(16px, 0.95rem);
+}
+
+/* A placeholder is an example, dimmed with --muted. */
+.connection-add ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.connection-add .field textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.connection-add .row-actions {
+  margin-top: 4px;
+}
+
+/* The account connectors switch is calm, green when on, since turning it
+   on is not a risk to warn about. */
+.connections-account {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.switch.switch-calm[aria-checked='true'] .switch-track {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.connections-account-line {
+  margin-top: 6px;
+}
+
+.connections-account a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}

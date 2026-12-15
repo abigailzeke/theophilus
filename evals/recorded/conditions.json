@@ -1,0 +1,26 @@
+{
+  "case": "conditions",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Odile Brandt had a headache all afternoon.", "kind": "happening", "entities": [{"$entity": "Odile Brandt"}], "message": {"$message": "headache"}, "when": "2027-01-15"},
+        {"sentence": "Odile Brandt is in a foul mood.", "kind": "happening", "entities": [{"$entity": "Odile Brandt"}], "message": {"$message": "foul mood"}, "when": null},
+        {"sentence": "Odile Brandt has been diagnosed with coeliac disease.", "kind": "happening", "entities": [{"$entity": "Odile Brandt"}], "message": {"$message": "clinic rang"}, "when": "2027-01-15"},
+        {"sentence": "Odile Brandt feels relieved about the diagnosis.", "kind": "happening", "entities": [{"$entity": "Odile Brandt"}], "message": {"$message": "Relieved"}, "when": null},
+        {"sentence": "Odile Brandt's left knee is playing up again, for the third time in January 2027.", "kind": "happening", "entities": [{"$entity": "Odile Brandt"}], "message": {"$message": "Relieved"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Odile Brandt was diagnosed with coeliac disease on 15 January 2027.", "episodes": [{"$episode": "coeliac"}], "entities": [{"$entity": "Odile Brandt"}], "pairs": []},
+      {"text": "Odile Brandt's left knee is playing up again, for the third time in January 2027.", "episodes": [{"$episode": "left knee"}], "entities": [{"$entity": "Odile Brandt"}], "pairs": []}
+    ]}}],
+    "s1 update Odile Brandt": [{"json": {
+      "facts": ["Odile Brandt has coeliac disease, diagnosed on 15 January 2027."],
+      "state": ["As of 15 January 2027, Odile Brandt's left knee is playing up again, for the third time in January 2027."],
+      "essence": [],
+      "index_line": "Has coeliac disease, diagnosed in January 2027."
+    }}]
+  }
+}

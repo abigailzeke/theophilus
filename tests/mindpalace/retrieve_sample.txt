@@ -1,0 +1,276 @@
+Retrievals from the three invented sessions of
+session_fixtures.py, consolidated, with Tuesday's summary
+written by its rollup and no other day's: each call to retrieve, then each
+row it returns, with its ID, its kind, its time and its text, whole. A row
+with no time says none. The last three calls are one list read three rows
+at a time: each page that leaves rows unread ends with a more row, and the
+next call gives its ID as before. test_retrieve_sample.py makes the calls
+again and compares.
+
+===== retrieve(entity='Jonah Price'): 6 rows =====
+
+--- entity:2 | entity | no time
+[2] Jonah Price, the user — Jonah Price, who moved to Fenwick in February 2026.
+
+## Facts
+
+- Jonah Price moved to Fenwick in February 2026.
+
+## State
+
+- As of 10 December 2026, Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+## Essence
+
+Nothing recorded.
+
+--- relationship:1 | relationship | no time
+Quill [1] and Jonah Price [2]
+
+--- relationship:2 | relationship | no time
+Jonah Price [2] and Fenwick [3] — Jonah Price and Fenwick, the town he moved to in February 2026.
+
+--- relationship:3 | relationship | no time
+Jonah Price [2] and Marta Kovač [4] — Neighbours: Jonah Price, and Marta Kovač at number 12.
+
+--- event:5 | event | 2026-12-10T20:40:00+01:00
+Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+--- event:4 | event | no time
+(February 2026) Jonah Price moved to Fenwick in February 2026, not in March 2026 as recorded before.
+
+===== retrieve(entity='Marta'): 5 rows =====
+
+--- entity:4 | entity | no time
+[4] Marta Kovač (also: Marta) — Jonah Price's neighbour at number 12, who runs the bakery on Mill Lane.
+
+## Facts
+
+- Marta Kovač is Jonah Price's neighbour, at number 12.
+- Marta Kovač runs the bakery on Mill Lane.
+
+## State
+
+- As of 10 December 2026, Marta Kovač goes to the pottery course at the community hall.
+
+## Essence
+
+Nothing recorded.
+
+--- relationship:3 | relationship | no time
+Jonah Price [2] and Marta Kovač [4] — Neighbours: Jonah Price, and Marta Kovač at number 12.
+
+--- event:6 | event | 2026-12-10T20:40:00+01:00
+Marta Kovač talked Jonah Price into the pottery course, which she goes to too.
+
+--- event:3 | event | 2026-12-08T19:45:00+01:00
+Marta Kovač runs the bakery on Mill Lane.
+
+--- event:2 | event | no time
+(Tuesday 8 December 2026) Jonah Price met his neighbour Marta Kovač, who lives at number 12, on 8 December 2026, and she brought a loaf round.
+
+===== retrieve(words='stomach ache'): 2 rows =====
+
+--- episode:10 | episode | 2026-12-10T20:30:00+01:00
+Jonah Price's stomach ache has gone.
+
+--- episode:6 | episode | 2026-12-08T19:40:00+01:00
+Jonah Price has had a stomach ache since the afternoon.
+
+===== retrieve(words='pottery'): 8 rows =====
+
+--- entity:2 | entity | no time
+[2] Jonah Price, the user — Jonah Price, who moved to Fenwick in February 2026.
+
+## Facts
+
+- Jonah Price moved to Fenwick in February 2026.
+
+## State
+
+- As of 10 December 2026, Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+## Essence
+
+Nothing recorded.
+
+--- entity:4 | entity | no time
+[4] Marta Kovač (also: Marta) — Jonah Price's neighbour at number 12, who runs the bakery on Mill Lane.
+
+## Facts
+
+- Marta Kovač is Jonah Price's neighbour, at number 12.
+- Marta Kovač runs the bakery on Mill Lane.
+
+## State
+
+- As of 10 December 2026, Marta Kovač goes to the pottery course at the community hall.
+
+## Essence
+
+Nothing recorded.
+
+--- relationship:3 | relationship | no time
+Jonah Price [2] and Marta Kovač [4] — Neighbours: Jonah Price, and Marta Kovač at number 12.
+
+## Facts
+
+- Jonah Price and Marta Kovač are neighbours, and met on 8 December 2026.
+
+## State
+
+Nothing recorded.
+
+## Essence
+
+Nothing recorded.
+
+## What each does for the other
+
+- Marta Kovač brought a loaf round to Jonah Price when they met on 8 December 2026.
+- Marta Kovač talked Jonah Price into the pottery course at the community hall, which she goes to too.
+
+--- event:5 | event | 2026-12-10T20:40:00+01:00
+Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+--- event:6 | event | 2026-12-10T20:40:00+01:00
+Marta Kovač talked Jonah Price into the pottery course, which she goes to too.
+
+--- episode:14 | episode | 2026-12-10T20:40:00+01:00
+Marta Kovač goes to the pottery course too.
+
+--- episode:13 | episode | 2026-12-10T20:40:00+01:00
+Marta Kovač talked Jonah Price into the pottery course.
+
+--- episode:12 | episode | 2026-12-10T20:40:00+01:00
+Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+===== retrieve(date='2026-12-08'): 4 rows =====
+
+--- day:20261208 | day | no time
+Tuesday 8 December 2026
+
+Jonah Price met his neighbour Marta Kovač, who lives at number 12, runs the bakery on Mill Lane and brought a loaf round. In the evening Jonah Price had had a stomach ache since the afternoon.
+
+--- event:2 | event | no time
+(Tuesday 8 December 2026) Jonah Price met his neighbour Marta Kovač, who lives at number 12, on 8 December 2026, and she brought a loaf round.
+
+--- event:3 | event | 2026-12-08T19:45:00+01:00
+Marta Kovač runs the bakery on Mill Lane.
+
+--- episode:6 | episode | 2026-12-08T19:40:00+01:00
+Jonah Price has had a stomach ache since the afternoon.
+
+===== retrieve(date='2026-12'): 1 row =====
+
+--- week:20261207 | week | no time
+The week from Monday 7 December 2026 to Sunday 13 December 2026: no summary yet; 4 events and 6 episodes that belong to no event are recorded.
+
+===== retrieve(date='2026'): 2 rows =====
+
+--- month:202602 | month | no time
+February 2026, the weeks from Monday 2 February 2026 to Sunday 1 March 2026: no summary yet; 1 event is recorded.
+
+--- month:202612 | month | no time
+December 2026, the weeks from Monday 7 December 2026 to Sunday 3 January 2027: no summary yet; 4 events and 6 episodes that belong to no event are recorded.
+
+===== retrieve(date='2026-02'): 1 row =====
+
+--- event:4 | event | no time
+(February 2026) Jonah Price moved to Fenwick in February 2026, not in March 2026 as recorded before.
+
+===== retrieve(of='week:20261207'): 3 rows =====
+
+--- day:20261207 | day | no time
+Monday 7 December 2026: no summary yet; 4 episodes that belong to no event are recorded.
+
+--- day:20261208 | day | no time
+Tuesday 8 December 2026
+
+Jonah Price met his neighbour Marta Kovač, who lives at number 12, runs the bakery on Mill Lane and brought a loaf round. In the evening Jonah Price had had a stomach ache since the afternoon.
+
+--- day:20261210 | day | no time
+Thursday 10 December 2026: no summary yet; 2 events and 1 episode that belongs to no event are recorded.
+
+===== retrieve(of='relationship:3'): 3 rows =====
+
+--- relationship:3 | relationship | no time
+Jonah Price [2] and Marta Kovač [4] — Neighbours: Jonah Price, and Marta Kovač at number 12.
+
+## Facts
+
+- Jonah Price and Marta Kovač are neighbours, and met on 8 December 2026.
+
+## State
+
+Nothing recorded.
+
+## Essence
+
+Nothing recorded.
+
+## What each does for the other
+
+- Marta Kovač brought a loaf round to Jonah Price when they met on 8 December 2026.
+- Marta Kovač talked Jonah Price into the pottery course at the community hall, which she goes to too.
+
+--- event:6 | event | 2026-12-10T20:40:00+01:00
+Marta Kovač talked Jonah Price into the pottery course, which she goes to too.
+
+--- event:2 | event | no time
+(Tuesday 8 December 2026) Jonah Price met his neighbour Marta Kovač, who lives at number 12, on 8 December 2026, and she brought a loaf round.
+
+===== retrieve(of='event:6'): 2 rows =====
+
+--- episode:13 | episode | 2026-12-10T20:40:00+01:00
+Marta Kovač talked Jonah Price into the pottery course.
+
+--- episode:14 | episode | 2026-12-10T20:40:00+01:00
+Marta Kovač goes to the pottery course too.
+
+===== retrieve(of='episode:13'): 1 row =====
+
+--- message:17 | message | 2026-12-10T20:40:00+01:00
+Jonah Price: Also, I'm starting a pottery course at the community hall on 9 January. Marta talked me into it, she goes too.
+
+===== retrieve(entity='Jonah Price', limit=3): 3 rows =====
+
+--- entity:2 | entity | no time
+[2] Jonah Price, the user — Jonah Price, who moved to Fenwick in February 2026.
+
+## Facts
+
+- Jonah Price moved to Fenwick in February 2026.
+
+## State
+
+- As of 10 December 2026, Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+## Essence
+
+Nothing recorded.
+
+--- relationship:1 | relationship | no time
+Quill [1] and Jonah Price [2]
+
+--- more:002825436265939065554462163953315304430758 | more | no time
+There are more rows: call again with the same arguments and this row's ID as before to get them.
+
+===== retrieve(entity='Jonah Price', before='more:002825436265939065554462163953315304430758', limit=3): 3 rows =====
+
+--- relationship:2 | relationship | no time
+Jonah Price [2] and Fenwick [3] — Jonah Price and Fenwick, the town he moved to in February 2026.
+
+--- relationship:3 | relationship | no time
+Jonah Price [2] and Marta Kovač [4] — Neighbours: Jonah Price, and Marta Kovač at number 12.
+
+--- more:002825436265939065554462163953432504666029 | more | no time
+There are more rows: call again with the same arguments and this row's ID as before to get them.
+
+===== retrieve(entity='Jonah Price', before='more:002825436265939065554462163953432504666029', limit=3): 2 rows =====
+
+--- event:5 | event | 2026-12-10T20:40:00+01:00
+Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+--- event:4 | event | no time
+(February 2026) Jonah Price moved to Fenwick in February 2026, not in March 2026 as recorded before.

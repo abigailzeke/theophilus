@@ -1,0 +1,31 @@
+{
+  "name": "pronoun-across-segments",
+  "about": "A session cut into two segments, where the first ends with the message that names the user's sister-in-law in full and the second opens with a pronoun for her: the second segment's EXTRACT, given the last message of the first for context only, records her resignation with her full name, about her one entity, and records nothing again from the message it was given for context.",
+  "agent": "Kestrel",
+  "user": "Ravi Anand",
+  "settings": {"segment_tokens": 120},
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-03-09T19:00:00+00:00", "from": "user", "text": "Back from the climbing wall. My arms are done for."},
+      {"time": "2027-03-09T19:01:00+00:00", "from": "agent", "text": "Sounds like a good session! How was the rest of your day?"},
+      {"time": "2027-03-09T19:05:00+00:00", "from": "user", "text": "My sister-in-law, Helena Marsh, rang this afternoon with big news."},
+      {"time": "2027-03-09T19:06:00+00:00", "from": "user", "text": "She resigned from the hospital today."},
+      {"time": "2027-03-09T19:06:30+00:00", "from": "agent", "text": "That's a big step. How is she taking it?"},
+      {"time": "2027-03-09T19:08:00+00:00", "from": "user", "text": "She's relieved, she said. She's been unhappy on the ward for a year."}
+    ]}
+  ],
+  "checks": [
+    {"id": "two-segments", "kind": "count", "of": "tasks", "where": {"kind": "extract"}, "min": 2, "max": 2,
+     "means": "the session was not cut in two after the message that names her, so the case no longer tests a pronoun across a boundary: its segment size needs changing"},
+    {"id": "resignation-names-her", "kind": "found", "in": ["episodes"], "pattern": ["resign", "Helena Marsh"],
+     "means": "the resignation, told after the boundary with only a pronoun, is not recorded with her full name: the name in the message before the segment was not carried across"},
+    {"id": "resignation-concerns-her", "kind": "concerns", "episode": "resign", "entity": "Helena Marsh",
+     "means": "the resignation is not linked to the sister-in-law's entity, so the person the pronoun stood for was not resolved"},
+    {"id": "one-helena", "kind": "count", "of": "entities", "pattern": "Helena", "min": 1, "max": 1,
+     "means": "the sister-in-law was made twice, or never, instead of once, by the segment whose message names her"},
+    {"id": "the-call-once", "kind": "count", "of": "episodes", "pattern": "phoned|rang|called|news", "max": 1,
+     "means": "what the first segment's last message said was recorded again by the second segment, from the message it was given for context only"},
+    {"id": "pronoun-only-after-its-name", "kind": "pronouns", "in": ["episodes", "events"],
+     "means": "a sentence uses a pronoun for a person not named earlier in it, so read alone it does not say who"}
+  ]
+}

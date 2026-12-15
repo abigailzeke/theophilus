@@ -1,0 +1,46 @@
+{
+  "case": "week-summarised-twice",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Lena Ortiz swam twenty lengths at the Eastgate pool before work.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "twenty lengths"}, "when": null}
+    ]}}],
+    "s1 decide 1": [{"json": {"events": []}}],
+    "s2 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Lena Ortiz swam twenty lengths at the Eastgate pool.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "Another twenty lengths"}, "when": null}
+    ]}}],
+    "s2 decide 1": [{"json": {"events": []}}],
+    "s3 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Lena Ortiz bought new goggles.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "goggles"}, "when": "2027-03-19"}
+    ]}}],
+    "s3 decide 1": [{"json": {"events": []}}],
+    "rollup day:20270315": [{"json": {"summary": "In the morning Lena Ortiz swam twenty lengths at the Eastgate pool before work."}}],
+    "rollup day:20270317": [{"json": {"summary": "In the morning Lena Ortiz swam twenty lengths at the Eastgate pool."}}],
+    "rollup day:20270319": [{"json": {"summary": "Lena Ortiz bought new goggles."}}],
+    "pattern week:20270315": [{"json": {"patterns": [
+      {"entity": {"$entity": "Lena Ortiz"}, "text": "Lena Ortiz swam twenty lengths at the Eastgate pool, as told of two days of the week: Monday 15 and Wednesday 17 March 2027.", "episodes": [{"$episode": "Eastgate pool before work"}, {"$episode": "swam twenty lengths at the Eastgate pool."}]}
+    ]}}],
+    "week:20270315 update Lena Ortiz": [{"json": {
+      "facts": [],
+      "state": ["In the week from 15 to 21 March 2027, Lena Ortiz swam twenty lengths at the Eastgate pool, as told of two days: 15 and 17 March 2027."],
+      "essence": [],
+      "index_line": "Lena Ortiz."
+    }}],
+    "rollup week:20270315": [{"json": {"summary": "Lena Ortiz swam twenty lengths at the Eastgate pool, as told of two days of the week, 15 and 17 March 2027. On 19 March 2027 Lena Ortiz bought new goggles."}}],
+    "s4 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Lena Ortiz swam at the Eastgate pool.", "kind": "happening", "entities": [{"$entity": "Lena Ortiz"}], "message": {"$message": "on Saturday as well"}, "when": "2027-03-20"}
+    ]}}],
+    "s4 decide 1": [{"json": {"events": []}}],
+    "rollup day:20270320": [{"json": {"summary": "Lena Ortiz swam at the Eastgate pool."}}],
+    "pattern week:20270315 #2": [{"json": {"patterns": [
+      {"entity": {"$entity": "Lena Ortiz"}, "text": "Lena Ortiz swam at the Eastgate pool, as told of three days of the week: Monday 15, Wednesday 17 and Saturday 20 March 2027.", "episodes": [{"$episode": "Eastgate pool before work"}, {"$episode": "swam twenty lengths at the Eastgate pool."}, {"$episode": "swam at the Eastgate pool."}]}
+    ]}}],
+    "week:20270315 update Lena Ortiz #2": [{"json": {
+      "facts": [],
+      "state": ["In the week from 15 to 21 March 2027, Lena Ortiz swam at the Eastgate pool, as told of three days: 15, 17 and 20 March 2027."],
+      "essence": [],
+      "index_line": "Lena Ortiz."
+    }}],
+    "rollup week:20270315 #2": [{"json": {"summary": "Lena Ortiz swam at the Eastgate pool, as told of three days of the week, 15, 17 and 20 March 2027, twenty lengths on the first two. On 19 March 2027 Lena Ortiz bought new goggles."}}]
+  }
+}

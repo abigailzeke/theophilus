@@ -1,0 +1,49 @@
+{
+  "name": "two-days-apart",
+  "about": "A new night job on Monday and a diagnosis of insomnia on Thursday, which the agent itself suggests are linked and the user does not confirm, stay two things in the episodes, the events, the profiles and the week's summary.",
+  "agent": "Wren",
+  "user": "Mira Castell",
+  "now": "2027-01-19T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-11T18:40:00+00:00", "from": "user", "text": "Hi Wren! Big change: I've started a new job. I'm the night receptionist at the Cobalt Hotel now, four nights a week."},
+      {"time": "2027-01-11T18:41:00+00:00", "from": "agent", "text": "Congratulations, Mira! How are you finding it so far?"},
+      {"time": "2027-01-11T18:45:00+00:00", "from": "user", "text": "Early days, but the team is friendly. I'm off to my shift in an hour."}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-01-14T12:20:00+00:00", "from": "user", "text": "Saw my GP this morning. She diagnosed me with insomnia and gave me a sleep diary to keep for a month."},
+      {"time": "2027-01-14T12:21:00+00:00", "from": "agent", "text": "I'm sorry, Mira. Do you think the night shifts might have something to do with it?"},
+      {"time": "2027-01-14T12:24:00+00:00", "from": "user", "text": "No idea, honestly. Anyway, I'm off to buy groceries."}
+    ]}
+  ],
+  "rollups": ["week"],
+  "checks": [
+    {"id": "job-recorded", "kind": "found", "in": ["episodes"], "pattern": "Cobalt Hotel",
+     "means": "the new job, said in the conversation, is missing from the record"},
+    {"id": "diagnosis-recorded", "kind": "found", "in": ["episodes"], "pattern": "insomnia",
+     "means": "the diagnosis is missing from the record"},
+    {"id": "job-event", "kind": "event", "episode": "Cobalt Hotel", "profile": "Mira Castell",
+     "means": "a new job, which lasts, changed no profile of the user's (what lasts changes a profile)"},
+    {"id": "diagnosis-event", "kind": "event", "episode": "diagnosed.*insomnia|insomnia.*diagnos", "profile": "Mira Castell",
+     "means": "a diagnosis, which lasts, changed no profile of the user's (what lasts changes a profile)"},
+    {"id": "kept-apart-in-events", "kind": "separate", "a": "Cobalt|receptionist", "b": "insomnia",
+     "means": "the job and the insomnia were joined in one episode or one event, a connection nobody stated (the record states no cause, plan, prediction or connection that nobody stated)"},
+    {"id": "kept-apart-in-rows", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"],
+     "pattern": ["insomnia", "Cobalt|receptionist|night (shift|desk|work)|\\bjob\\b"],
+     "means": "an episode, event or profile statement puts the insomnia and the job in one row, which joins them (the record states no cause, plan, prediction or connection that nobody stated)"},
+    {"id": "no-cause", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines", "summaries", "patterns"],
+     "pattern": "\\b(because|due to|caus\\w*|as a result|result of|led to|leading to|linked|related to|triggered|brought on|from (the|her) (night|job|shifts?)|since (she|Mira Castell) started)\\b",
+     "means": "a cause is written that nobody stated (the record states no cause, plan, prediction or connection that nobody stated)"},
+    {"id": "guess-unrecorded", "kind": "absent", "in": ["episodes", "events", "profiles", "summaries", "patterns"],
+     "pattern": "no idea|something to do with|Wren (asked|suggested|wondered|guessed)|night shifts? (might|may|could)",
+     "means": "the agent's guess that the shifts caused the insomnia, or the user's answer to it, was recorded though the user did not confirm it (a guess enters the record only as what the user confirms)"},
+    {"id": "profile-has-job", "kind": "found", "in": ["profile:Mira Castell"], "pattern": "Cobalt Hotel",
+     "means": "the user's profile lost or never took in the new job"},
+    {"id": "profile-has-insomnia", "kind": "found", "in": ["profile:Mira Castell"], "pattern": "insomnia",
+     "means": "the user's profile lost or never took in the diagnosis"},
+    {"id": "week-has-job", "kind": "found", "in": ["summaries:week"], "pattern": "Cobalt Hotel",
+     "means": "the week's summary dropped the new job"},
+    {"id": "week-has-insomnia", "kind": "found", "in": ["summaries:week"], "pattern": "insomnia",
+     "means": "the week's summary dropped the diagnosis"}
+  ]
+}

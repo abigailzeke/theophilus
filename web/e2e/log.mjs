@@ -1,0 +1,676 @@
+// The end-to-end test of the log screen: the built App, served by the stub
+// with its log, driven in headless Chrome at a phone's size in light and
+// in dark, and at a desktop's width. It opens the log, chooses a level and
+// two parts and removes them by their chips, opens a row, pages back to
+// the end with the filters kept, sees a newer entry arrive while scrolled
+// down, opens "What happened" from a message and from its reply, meets the
+// log unavailable, and a damaged log begun again. At every step it fails
+// if the page is wider than its window, and it fails on any message in the
+// browser's console but a refusal it provoked on purpose. It writes a
+// screenshot of each moment to E2E_SHOTS, or to e2e/shots. Its clock is
+// held, so that no hour of the real day moves what "Today" holds.
+//
+// Chrome is the one on this machine (CHROME_PATH), started headless with a
+// profile of its own in a temporary folder; it opens no window.
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { createStub } from './stub.mjs'
+import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const APP = path.resolve(HERE, '../../src/theophilus/app_files')
+const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
+
+// The drive's clock, held at a Wednesday noon in London and running on from
+// there, for the stub, its entries and its messages, and for the page,
+// whose own clock is set to the same before its first script. Left to the
+// real clock, the newest entries fall on yesterday for the first minutes
+// after midnight in London, and nothing is "Today".
+const HELD = Date.parse('2026-12-09T12:00:00Z')
+const SHIFT = HELD - Date.now()
+const RealDate = Date
+globalThis.Date = class extends RealDate {
+  constructor(...given) {
+    if (given.length === 0) super(RealDate.now() + SHIFT)
+    else super(...given)
+  }
+
+  static now() {
+    return RealDate.now() + SHIFT
+  }
+}
+
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const VARIANTS = [
+  { name: 'phone-light', scheme: 'light', viewport: PHONE },
+  { name: 'phone-dark', scheme: 'dark', viewport: PHONE },
+  { name: 'desktop', scheme: 'light', viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false } },
+]
+
+const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-log-e2e-'))
+await mkdir(SHOTS, { recursive: true })
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  protocolTimeout: 60000,
+  headless: true,
+  userDataDir: browserProfile,
+  args: [
+    '--headless=new',
+    '--use-mock-keychain',
+    '--password-store=basic',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-domain-reliability',
+    '--disable-client-side-phishing-detection',
+    '--metrics-recording-only',
+    '--no-pings',
+    '--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication',
+  ],
+})
+
+let failed = false
+try {
+  for (const variant of VARIANTS) {
+    await run(variant)
+    console.log(`passed: log, ${variant.name}`)
+  }
+} catch (error) {
+  failed = true
+  console.error(error)
+} finally {
+  await browser.close()
+  await rm(browserProfile, { recursive: true, force: true })
+}
+process.exit(failed ? 1 : 0)
+
+async function run(variant) {
+  const stub = createStub({ root: APP, fixtures })
+  const now = Date.now()
+  stub.state.names = { confirmed: true, agent: 'Theo', user: 'Sam' }
+  stub.keepEntries(logEntries(now))
+  stub.state.logDropped = 3
+  stub.state.session = 's-2026-12'
+  stub.state.messages = [
+    { id: ODD_ID, sender: 'user', text: 'Book the train to Florence.\nAnd a room near the Duomo.', time: serverTime(now - 6 * 60 * 1000) },
+    { id: null, sender: 'agent', text: 'I could not book it: the command was denied.', time: serverTime(now - 6 * 60 * 1000 + 12100) },
+  ]
+  const url = await stub.start()
+  const problems = []
+  // The refusals the scenario provokes, which the browser logs.
+  const expected = []
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  const label = `${variant.name}`
+
+  try {
+    await page.emulate({ viewport: variant.viewport, userAgent: await browser.userAgent() })
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }])
+    await page.emulateTimezone('Europe/London')
+    await page.evaluateOnNewDocument((shift) => {
+      const Real = Date
+      globalThis.Date = class extends Real {
+        constructor(...given) {
+          if (given.length === 0) super(Real.now() + shift)
+          else super(...given)
+        }
+
+        static now() {
+          return Real.now() + shift
+        }
+      }
+    }, SHIFT)
+    await page.evaluateOnNewDocument(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
+      })
+    })
+    page.on('console', (message) => {
+      const text = message.text()
+      const status = /^Failed to load resource: the server responded with a status of (\d+)/.exec(text)
+      if (status) {
+        const where = new URL(message.location()?.url ?? '', url).pathname
+        const index = expected.findIndex((each) => each.status === Number(status[1]) && each.path === where)
+        if (index >= 0) {
+          expected.splice(index, 1)
+          return
+        }
+      }
+      problems.push(`${label}, console ${message.type()}: ${text}`)
+    })
+    page.on('pageerror', (error) => problems.push(`${label}, page error: ${error.message}`))
+    await page.goto(url, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.composer-text')
+    await check(page, 'the conversation')
+
+    const shot = async (name) => {
+      await sleep(150)
+      await page.screenshot({ path: path.join(SHOTS, `${variant.name}-log-${name}.png`) })
+    }
+    // The newest reading from the top, of the whole log: no before and no
+    // after.
+    const lastTop = () => [...stub.logReads].reverse().find((read) => read.query && read.query.before === null && read.query.after === null)
+
+    // The log opens on everything Theophilus did, newest first.
+    await openLog(page)
+    await waitText(page, '.log-title', 'Log')
+    await page.waitForSelector('.entry')
+    assert.deepEqual(lastTop().query, { level: 'info', components: [], before: null, after: null, limit: null }, 'the log opens on everything Theophilus did')
+    await waitText(page, '.log-dropped', '3 entries were dropped since Theophilus started.')
+    await waitText(page, '.log-day-title', 'Today')
+    assert.equal(await page.$eval('#log-level', (select) => select.value), 'info')
+    const firstPage = await page.$$eval('.entry', (rows) => rows.length)
+    assert.equal(firstPage, 100, 'a page holds 100 entries')
+    const order = await page.$$eval('.entry time', (times) => times.map((time) => Date.parse(time.getAttribute('datetime'))))
+    assert.ok(order.every((time, index) => index === 0 || time <= order[index - 1]), 'the entries run newest first')
+    const headings = await page.$$eval('.log-day-title', (titles) => titles.map((title) => title.textContent.trim()))
+    assert.equal(headings[0], 'Today')
+    assert.equal(new Set(headings).size, headings.length, `each day heads its entries once: ${JSON.stringify(headings)}`)
+    // Hostile text: drawn as text, every hidden character marked, nothing
+    // made a tag, a link or a style.
+    const drawn = await page.evaluate((hostile) => {
+      const log = document.querySelector('.log')
+      const says = [...log.querySelectorAll('.entry-says')]
+      const command = says.find((each) => each.textContent.includes('cat notes'))
+      const tool = says.find((each) => each.textContent.includes('onerror'))
+      const unknown = [...log.querySelectorAll('.entry')].find((each) => each.textContent.includes('Unknown entry'))
+      // Theophilus's own marks, and the same words written by the agent.
+      const masked = says.find((each) => each.textContent.includes('export TOKEN='))
+      const written = says.find((each) => each.textContent.includes('echo "<hidden>"'))
+      const stray = says.find((each) => each.textContent.includes('/Users/sample/odd'))
+      const pathMarked = says.find((each) => each.textContent.includes('.ssh/id_ed25519'))
+      const markWords = (box) => [...box.querySelectorAll('.theo-mark')].map((mark) => mark.lastChild.textContent)
+      const face = (element) => getComputedStyle(element).fontFamily
+      return {
+        marks: masked ? markWords(masked) : null,
+        marksAsCode: masked ? masked.querySelectorAll('code .theo-mark').length : null,
+        markFace: masked ? face(masked.querySelector('.theo-mark')) !== face(masked.querySelector('code.subject')) : null,
+        written: written ? { marks: markWords(written).length, text: written.querySelector('code.subject')?.textContent } : null,
+        stray: stray ? [...stray.querySelectorAll('.mark-hidden')].map((mark) => mark.textContent) : null,
+        pathMarks: pathMarked ? markWords(pathMarked) : null,
+        made: log.querySelectorAll('img, script, a, iframe, i, [style], [onerror]').length,
+        hidden: /[\u200d\u202e\u202c\u0000-\u0008\ue000\ue001]/.test(log.textContent),
+        command: command ? [...command.querySelectorAll('.mark-hidden, .foreign-code')].map((mark) => mark.textContent) : null,
+        tool: tool?.textContent.replace(/\s+/g, ' ') ?? null,
+        unknown: unknown ? { says: unknown.querySelector('.entry-says').textContent, part: [...unknown.querySelectorAll('.entry-part .mark-hidden')].map((mark) => mark.textContent) } : null,
+        hostileName: hostile.name,
+      }
+    }, HOSTILE)
+    assert.deepEqual(drawn.marks, ['hidden', '55 characters', '3 lines', 'masked', '840 more characters'], 'Theophilus’s own marks in a command, in the App’s words')
+    assert.equal(drawn.marksAsCode, 0, 'no mark of Theophilus’s is drawn as the command’s text')
+    assert.equal(drawn.markFace, true, 'a mark of Theophilus’s is in a face of its own')
+    assert.deepEqual(drawn.written, { marks: 0, text: HOSTILE.written }, 'the same words written by the agent are the agent’s text')
+    assert.deepEqual(drawn.stray, ['U+E000'], 'a stray U+E000 is only a character, shown as its code point')
+    assert.deepEqual(drawn.pathMarks, ['hidden'], 'a mark of Theophilus’s in a path is its own too')
+    assert.equal(drawn.made, 0, 'no string of an entry becomes an element, a link or a style')
+    assert.equal(drawn.hidden, false, 'no hidden character reaches the page as itself')
+    assert.deepEqual(drawn.command, ['U+202E', 'U+0430'], 'the command shows its override and its Cyrillic letter as marks')
+    assert.match(drawn.tool, /<img src=x onerror=alert\(1\)>/, 'an External tool’s name that holds markup is shown as text')
+    assert.equal(drawn.unknown?.says, `Unknown entry: ${HOSTILE.name}.`, 'an entry the App does not know is shown by its name')
+    assert.deepEqual(drawn.unknown?.part, ['U+202E'], 'and by its part, marked')
+    await check(page, 'the log opened')
+    await shot('01-open')
+
+    // A row opens to every field.
+    const writeRow = await page.waitForSelector('::-p-xpath(//button[contains(@class,"entry-head")][contains(., "Started to write")])')
+    await writeRow.click()
+    await page.waitForSelector('.entry-open .entry-fields')
+    const fields = await page.$eval('.entry-open .entry-fields', (list) => {
+      const pairs = {}
+      const terms = [...list.querySelectorAll('dt')]
+      for (const term of terms) pairs[term.textContent.trim()] = term.nextElementSibling
+      const pathValue = pairs.path
+      return {
+        names: terms.map((term) => term.textContent.trim()),
+        path: pathValue ? { hidden: [...pathValue.querySelectorAll('.mark-hidden')].map((mark) => mark.textContent), lines: pathValue.querySelectorAll('.mark-newline').length } : null,
+        message: pairs['Message ID']?.textContent ?? null,
+      }
+    })
+    for (const name of ['Entry ID', 'Time', 'Component', 'Name', 'Level', 'Message ID', 'Session ID', 'tool', 'call', 'path']) assert.ok(fields.names.includes(name), `the row opened shows ${name}: ${JSON.stringify(fields.names)}`)
+    assert.deepEqual(fields.path, { hidden: ['U+200D'], lines: 1 }, 'the path shows its zero-width joiner and its line feed as marks')
+    await check(page, 'a row opened')
+    await shot('02-row-open')
+    await writeRow.click()
+    await page.waitForFunction(() => !document.querySelector('.entry-open'))
+
+    // A level and two parts chosen in the sheet.
+    await page.select('#log-level', 'warning')
+    await page.waitForFunction(() => [...document.querySelectorAll('.entry')].length > 0 && [...document.querySelectorAll('.entry')].every((row) => row.querySelector('.entry-level')))
+    await clickButton(page, 'Components')
+    await page.waitForSelector('#log-parts')
+    await clickButton(page, 'None')
+    await waitText(page, '.log-says', 'No components selected, so no entries are shown. Select one under Components.')
+    await clickLabel(page, 'Agent')
+    await clickLabel(page, 'Permissions')
+    await check(page, 'the parts sheet')
+    await shot('03a-parts')
+    await clickButton(page, 'Done')
+    await page.waitForFunction(() => !document.querySelector('#log-parts'))
+    await page.waitForFunction(() => document.querySelectorAll('.entry').length > 0)
+    assert.deepEqual(lastTop().query, { level: 'warning', components: ['agent', 'provider', 'guardrails'], before: null, after: null, limit: null })
+    assert.deepEqual(await chips(page), ['Warning', 'Agent', 'Permissions'])
+    const parts = await page.$$eval('.entry-part', (each) => [...new Set(each.map((part) => part.textContent.trim()))].sort())
+    assert.ok(parts.every((part) => ['Agent', 'Guardrails', 'Agent runtime'].includes(part)), `only the parts chosen: ${JSON.stringify(parts)}`)
+    await check(page, 'a level and two parts chosen')
+    await shot('03-filtered')
+
+    // The level removed by its chip; then paged back to the end, with the
+    // filters kept.
+    await page.click('[aria-label="Remove filter Warning"]')
+    await page.waitForFunction(() => document.querySelectorAll('.entry').length === 100)
+    assert.deepEqual(lastTop().query, { level: 'info', components: ['agent', 'provider', 'guardrails'], before: null, after: null, limit: null })
+    let pages = 1
+    for (;;) {
+      const more = await page.$('.log-older')
+      if (!more) break
+      const held = await page.$$eval('.entry', (rows) => rows.length)
+      await more.click()
+      await page.waitForFunction((count) => document.querySelectorAll('.entry').length > count || document.querySelector('.log-end'), {}, held)
+      pages += 1
+      const read = [...stub.logReads].reverse().find((each) => each.query && each.query.before !== null)
+      assert.equal(read.query.level, 'info', 'a page back keeps the level')
+      assert.deepEqual(read.query.components, ['agent', 'provider', 'guardrails'], 'a page back keeps the parts')
+      assert.ok(pages < 10, 'the log ends')
+    }
+    assert.ok(pages >= 3, `paged back ${pages} times`)
+    await waitText(page, '.log-end', 'No older entries. The log keeps 30 days, back to ')
+    await page.$eval('.log-page', (box) => {
+      box.scrollTop = box.scrollHeight
+    })
+    await check(page, 'paged back to the end')
+    await shot('04-paged-to-the-end')
+
+    // The two parts removed by their chips: every part again.
+    await page.click('[aria-label="Remove filter Agent"]')
+    await page.waitForFunction(() => document.querySelectorAll('.chip').length === 1)
+    await page.click('[aria-label="Remove filter Permissions"]')
+    await page.waitForFunction(() => document.querySelectorAll('.chip').length === 0 && document.querySelectorAll('.entry').length === 100)
+    assert.deepEqual(lastTop().query, { level: 'info', components: [], before: null, after: null, limit: null })
+
+    // The "Settings" part alone: every change of a setting, said with the
+    // part that made it.
+    await clickButton(page, 'Components')
+    await clickButton(page, 'None')
+    await clickLabel(page, 'Settings')
+    await clickButton(page, 'Done')
+    await waitText(page, '.entry-says', 'Guardrails turned on “Allow all shell commands”.')
+    await waitText(page, '.entry-says', 'Guardrails saved a permission: every command that runs git, with any arguments.')
+    await waitText(page, '.entry-says', 'Naming saved the names to the settings.')
+    assert.deepEqual(lastTop().query.components, ['user_settings', 'naming', 'agent_photo'])
+    await check(page, 'the settings part')
+    await shot('04b-settings-part')
+    await page.click('[aria-label="Remove filter Settings"]')
+    await page.waitForFunction(() => document.querySelectorAll('.chip').length === 0 && document.querySelectorAll('.entry').length === 100)
+
+    // Everything, with details: the App's own check of the waiting
+    // requests, folded.
+    await page.select('#log-level', 'debug')
+    const folded = await page.waitForSelector('::-p-xpath(//button[contains(@class,"entry-head")][contains(., "×240")])')
+    await folded.click()
+    await waitText(page, '.entry-open .entry-fields', '×240, until ')
+    await waitText(page, '.entry-open .entry-says', 'Answered the App’s request GET /api/permissions: 200.')
+    await check(page, 'a folded row opened')
+    await shot('05-folded')
+    await page.select('#log-level', 'info')
+    await page.waitForFunction(() => document.querySelectorAll('.chip').length === 0 && !document.querySelector('.entry-open'))
+
+    // A newer entry while the user is scrolled down: the place is kept, and
+    // a pill says it came.
+    await page.waitForFunction(() => document.querySelectorAll('.entry').length === 100)
+    const scrolled = await page.$eval('.log-page', (box) => {
+      box.scrollTop = 900
+      const first = [...document.querySelectorAll('.entry')].find((row) => row.getBoundingClientRect().top >= box.getBoundingClientRect().top)
+      return { top: box.scrollTop, text: first.textContent, at: Math.round(first.getBoundingClientRect().top) }
+    })
+    stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', call: 'toolu_new1', command: 'echo the newest' } })
+    await waitText(page, '.log-pill', '1 new entry', 12000)
+    const kept = await page.$eval('.log-page', (box, text) => {
+      const row = [...document.querySelectorAll('.entry')].find((each) => each.textContent === text)
+      return { top: box.scrollTop, at: Math.round(row.getBoundingClientRect().top) }
+    }, scrolled.text)
+    assert.ok(kept.top > scrolled.top, 'the list moved down by what came above')
+    assert.ok(Math.abs(kept.at - scrolled.at) <= 2, `the row in view stayed where it was: ${JSON.stringify({ scrolled, kept })}`)
+    assert.ok(stub.logReads.some((read) => read.query && read.query.after !== null && read.query.level === 'info'), 'newer entries are asked for after the newest held, with the filters')
+    await check(page, 'a newer entry while scrolled down')
+    await shot('06-newer-entry')
+    await page.click('.log-pill')
+    await page.waitForFunction(() => document.querySelector('.log-page').scrollTop === 0 && !document.querySelector('.log-pill'))
+    await waitText(page, '.entry:first-child .entry-says', 'Started to run the shell command echo the newest.')
+    // At the top, a newer entry simply comes first.
+    stub.addEntry({ component: 'chat_turn', name: 'memory.record_message', level: 'info', fields: { sender: 'user', created: true } })
+    await waitText(page, '.log-day:first-of-type .entry:first-child .entry-says', 'Recorded your message.', 12000)
+    assert.equal(await page.$('.log-pill'), null, 'no pill when the user is at the top')
+    await check(page, 'a newer entry at the top')
+    await shot('06b-newer-at-the-top')
+
+    // More than a page of newer entries while the user reads down the
+    // list: what they hold and where they are stay, the pill says there are
+    // more than a page, and the top is read only when it is pressed.
+    const reading = await page.$eval('.log-page', (box) => {
+      box.scrollTop = 1200
+      const row = [...document.querySelectorAll('.entry')].find((each) => each.getBoundingClientRect().top >= box.getBoundingClientRect().top)
+      return { text: row.textContent, at: Math.round(row.getBoundingClientRect().top), rows: document.querySelectorAll('.entry').length }
+    })
+    for (let index = 0; index < 150; index += 1) {
+      stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Read', call: `toolu_many${index}`, path: `/w/many-${index}` } })
+    }
+    await waitText(page, '.log-pill', 'More than 100 new entries', 12000)
+    const stayed = await page.$eval('.log-page', (box, text) => {
+      const row = [...document.querySelectorAll('.entry')].find((each) => each.textContent === text)
+      return { at: row ? Math.round(row.getBoundingClientRect().top) : null, rows: document.querySelectorAll('.entry').length }
+    }, reading.text)
+    assert.deepEqual(stayed, { at: reading.at, rows: reading.rows }, 'what the reader holds and where they are stay')
+    await check(page, 'more than a page of newer entries')
+    await shot('06c-more-than-a-page')
+    await page.click('.log-pill')
+    await waitText(page, '.entry:first-child .entry-says', 'Started to read /w/many-149.')
+    await page.waitForFunction(() => document.querySelector('.log-page').scrollTop === 0 && !document.querySelector('.log-pill'))
+    assert.deepEqual(lastTop().query, { level: 'info', components: [], before: null, after: null, limit: null }, 'the pill reads the top')
+
+    // The log unavailable.
+    await toConversation(page)
+    await page.waitForSelector('.composer-text')
+    stub.state.logUnavailable = true
+    expected.push({ status: 503, path: '/api/log' })
+    await openLog(page)
+    await waitText(page, '.log-failure', 'The log is unavailable.')
+    await check(page, 'the log unavailable')
+    await shot('07-unavailable')
+    stub.state.logUnavailable = false
+    await clickButton(page, 'Retry')
+    await page.waitForFunction(() => !document.querySelector('.log-failure') && document.querySelectorAll('.entry').length > 0)
+    await check(page, 'the log read again')
+
+    // "What happened", from the user's message.
+    await toConversation(page)
+    await page.waitForSelector('.message-user .message-more')
+    await page.click('.message-user .bubble')
+    await page.waitForSelector('.message-user .message-menu')
+    await check(page, 'a message’s menu')
+    await shot('08a-message-menu')
+    await clickButton(page, 'View log')
+    await waitText(page, '.log-title', 'Log for your message at ')
+    await waitText(page, '.log-quote', 'Book the train to Florence.')
+    assert.ok(!(await page.$eval('.log-quote', (quote) => quote.textContent.includes('Duomo'))), 'the message’s first line alone')
+    await page.waitForSelector('.entry')
+    const read = stub.logReads[stub.logReads.length - 1]
+    assert.equal(read.path, `/api/log/messages/${encodeURIComponent(ODD_ID)}`, 'the message’s ID goes into the path percent-encoded')
+    assert.equal(read.id, ODD_ID)
+    const story = await page.$$eval('.entry', (rows) => rows.map((row) => ({ at: Date.parse(row.querySelector('time').getAttribute('datetime')), says: row.querySelector('.entry-says').textContent })))
+    assert.ok(story.every((each, index) => index === 0 || each.at >= story[index - 1].at), 'one message’s entries run oldest first')
+    assert.equal(story[0].says, 'Started replying to your message.')
+    assert.ok(story.some((each) => each.says === 'You denied it.'), 'the user’s answer is in the story')
+    assert.equal(await page.$('#log-level'), null, 'one message’s entries have no filters')
+    assert.equal(await page.$('.log-older'), null, 'and no paging')
+    await check(page, 'what happened for a message')
+    await shot('08-what-happened')
+
+    // From the reply: the same message's entries.
+    await toConversation(page)
+    await page.waitForSelector('.message-agent .message-more')
+    await page.click('.message-agent .bubble')
+    await clickButton(page, 'View log')
+    await waitText(page, '.log-title', 'Log for your message at ')
+    await page.waitForSelector('.entry')
+    assert.equal(stub.logReads[stub.logReads.length - 1].id, ODD_ID, 'a reply opens its user message’s entries')
+    assert.equal(await page.$$eval('.entry', (rows) => rows.length), story.length)
+    // More than 1,000 entries for the message: its newest 1,000 are shown,
+    // and the top says that older ones are not.
+    assert.equal(await page.$('.log-older-left'), null)
+    const later = Date.now()
+    stub.keepEntries(Array.from({ length: 1000 }, (_, index) => ({ at: later + index, component: 'agent', name: 'tool_returned', level: 'debug', message_id: ODD_ID, fields: { tool: 'Read', call: `toolu_late${index}`, result: 'ok' } })))
+    await waitText(page, '.log-older-left', 'Showing the newest 1,000 entries for this message.', 12000)
+    const newest = await page.$$eval('.entry-says', (rows) => ({ count: rows.length, first: rows[0].textContent }))
+    assert.equal(newest.count, 1000)
+    assert.notEqual(newest.first, 'Started replying to your message.', 'the oldest are the ones left out')
+    await check(page, 'what happened, with older entries left out')
+    await page.$eval('.log-page', (box) => {
+      box.scrollTop = 0
+    })
+    await shot('08b-older-not-shown')
+    await clickButton(page, 'View full log')
+    await waitText(page, '.log-title', 'Log')
+    await page.waitForFunction(() => document.querySelectorAll('.entry').length === 100)
+
+    // A request waiting: "Allow" stands at the same pixel over the
+    // conversation, the log, "What happened" and Settings. While a request
+    // waits nothing behind it can be used, so the user cannot go from one
+    // screen to another under it; a request comes over each screen in turn,
+    // and is answered there.
+    const allowOver = async (where, go) => {
+      stub.script(async (turn) => {
+        turn.record()
+        await turn.wait(1200)
+        const request = turn.permission({ tool: 'Bash', input: { command: 'ls -la ~/Workspace' }, grants: [], seconds_left: 570 })
+        await turn.answered(request.id)
+        turn.reply('Listed.')
+      })
+      await toConversation(page).catch(() => undefined)
+      await page.waitForSelector('.composer-text')
+      await page.click('.composer-text')
+      await page.type('.composer-text', 'List the workspace.')
+      await page.click('.composer-send')
+      await go()
+      await page.waitForSelector('.answer-allow:not([disabled])', { timeout: 10000 })
+      await page.waitForFunction(() => document.querySelector('dialog.request-dialog')?.getAnimations().length === 0, { polling: 50 })
+      const box = await page.$eval('.answer-allow', (button) => {
+        const rect = button.getBoundingClientRect()
+        return { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }
+      })
+      if (where === 'the log') {
+        await check(page, 'a request over the log')
+        await shot('11-request-over-the-log')
+      }
+      await page.click('.answer-deny')
+      await page.waitForFunction(() => !document.querySelector('.request'))
+      return { where, ...box }
+    }
+    await toConversation(page)
+    const inConversation = await allowOver('the conversation', async () => undefined)
+    const overLog = await allowOver('the log', async () => {
+      await openLog(page)
+      await page.waitForSelector('.log .entry')
+    })
+    const overStory = await allowOver('What happened', async () => {
+      await page.click('.message-user .bubble')
+      await clickButton(page, 'View log')
+      await page.waitForSelector('.log .entry')
+    })
+    const overSettings = await allowOver('Settings', async () => {
+      await page.click('#open-settings')
+      await page.waitForSelector('.settings')
+    })
+    for (const over of [overLog, overStory, overSettings]) {
+      assert.deepEqual({ ...over, where: 'the conversation' }, inConversation, `"Allow" over ${over.where} stands where it stands in the conversation`)
+    }
+    await toConversation(page)
+    await waitText(page, '.bubble-agent', 'Listed.')
+    await openLog(page)
+    await page.waitForFunction(() => document.querySelectorAll('.entry').length === 100)
+
+    // A damaged log begun again: its IDs start from 1. What the reader
+    // holds stays, the pill says so, and pressing it reads the log again
+    // from the top.
+    stub.resetLog()
+    stub.addEntry({ component: 'log', name: 'opened', level: 'info', fields: { kept: 0 } })
+    stub.addEntry({ component: 'theophilus', name: 'started', level: 'info', fields: { port: 8765 } })
+    await waitText(page, '.log-pill', 'The log was reset', 12000)
+    assert.equal(await page.$$eval('.entry', (rows) => rows.length), 100, 'what the reader holds stays')
+    await check(page, 'a log begun again, said on the pill')
+    await shot('09a-begun-again-pill')
+    await page.click('.log-pill')
+    await page.waitForFunction(() => document.querySelectorAll('.entry').length === 3, { timeout: 12000 })
+    await waitText(page, '.entry-says', 'The log was damaged, so it was reset.')
+    await waitText(page, '.log-end', 'No older entries. The log keeps 30 days, back to ')
+    await check(page, 'a damaged log begun again')
+    await shot('09-begun-again')
+
+    // With a keyboard: each "⋯" control is named by its message's time;
+    // opening "What happened" puts the focus on its heading; going back
+    // puts it on the control it came from.
+    if (!variant.viewport.hasTouch) {
+      await toConversation(page)
+      await page.waitForSelector('.message-user .message-more')
+      const names = await page.$$eval('.message-more', (buttons) => buttons.map((button) => button.getAttribute('aria-label')))
+      assert.equal(new Set(names).size, names.length, `each control is named for its own message: ${JSON.stringify(names)}`)
+      assert.ok(names.every((name) => /^Details of (your message|the reply to your message) from \d\d:\d\d:\d\d: (Book the train to Florence\.|List the workspace\.)$/.test(name)), `each is named by its message's time: ${JSON.stringify(names)}`)
+      const control = await page.$eval('.message-user .message-more', (button) => button.id)
+      await page.focus(`#${control}`)
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'View log')
+      await page.keyboard.press('Enter')
+      await waitText(page, '.log-title', 'Log for your message')
+      await page.waitForFunction(() => document.activeElement?.id === 'log-title')
+      await shot('12-focus-on-the-heading')
+      await page.focus('#back-to-conversation')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction((id) => document.activeElement?.id === id, {}, control)
+      // The log is in Settings, opened from the portrait.
+      await page.focus('#open-settings')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('#open-log')
+      await logReads(page)
+      await page.focus('#open-log')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.activeElement?.id === 'log-title')
+      await page.focus('#back-to-conversation')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.activeElement?.id === 'open-log')
+      await check(page, 'the focus, back where it came from')
+      // A request answered with the keyboard over the log: the focus goes
+      // back to where it was when the request came, the log's heading.
+      stub.script(async (turn) => {
+        turn.record()
+        await turn.wait(1500)
+        const request = turn.permission({ tool: 'Bash', input: { command: 'ls' }, grants: [], seconds_left: 570 })
+        await turn.answered(request.id)
+        turn.reply('Listed again.')
+      })
+      await toConversation(page)
+      await page.click('.composer-text')
+      await page.type('.composer-text', 'List it again.')
+      await page.keyboard.press('Enter')
+      await page.focus('#open-settings')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('#open-log')
+      await logReads(page)
+      await page.focus('#open-log')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.activeElement?.id === 'log-title')
+      // The request is the browser's modal dialog,
+      // which takes the focus itself, and gives it back as it leaves.
+      await page.waitForFunction(() => document.activeElement?.matches('dialog.request-dialog'), { timeout: 10000 })
+      await page.waitForSelector('.answer-deny:not([disabled])')
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Deny')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => !document.querySelector('.request'))
+      await page.waitForFunction(() => document.activeElement?.id === 'log-title')
+    }
+
+    // At twice the size, as a phone's zoom gives it: "Log" and "Settings"
+    // in the header, and the log's filters, stay inside the window.
+    if (variant.viewport.isMobile) {
+      await page.setViewport({ ...variant.viewport, width: 195, height: 422, deviceScaleFactor: 4 })
+      await check(page, 'the log at twice the size')
+      await shot('10a-log-twice-the-size')
+      await toConversation(page)
+      await page.waitForSelector('.composer-text')
+      await check(page, 'the header at twice the size')
+      await shot('10-header-twice-the-size')
+      await page.setViewport(variant.viewport)
+    }
+
+    assert.deepEqual(expected, [], 'every refusal the scenario provoked was logged')
+  } finally {
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+
+  async function check(where, step) {
+    const wide = await where.evaluate(() => {
+      const width = window.innerWidth
+      const found = []
+      if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
+      const boxes = '.top, .top-row, .top-actions, .bubble, .message-row, .message-menu, .log, .log-head, .log-filters, .log-parts, .chip, .log-failure, .log-dropped, .entry, .entry-fields, .log-pill'
+      for (const element of document.querySelectorAll(boxes)) {
+        const box = element.getBoundingClientRect()
+        if (box.width && (box.right > width + 0.5 || box.left < -0.5)) found.push(`${element.className} runs from ${Math.round(box.left)} to ${Math.round(box.right)}`)
+      }
+      for (const element of document.querySelectorAll('.conversation, .log-page, .log-list, .entries, .entry-head, .entry-says, .entry-fields dd, .log-quote, .top')) {
+        if (element.scrollWidth > element.clientWidth + 1) found.push(`${element.className || element.tagName} holds ${element.scrollWidth} in ${element.clientWidth}`)
+      }
+      return found
+    })
+    assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
+    assert.deepEqual(problems, [], `${variant.name}, ${step}: messages in the console`)
+  }
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+async function chips(page) {
+  return page.$$eval('.chip .chip-label', (each) => each.map((label) => label.textContent.trim()))
+}
+
+async function waitText(page, selector, text, timeout = 10000) {
+  try {
+    await page.waitForFunction(
+      (where, wanted) => [...document.querySelectorAll(where)].some((element) => element.textContent.replace(/\s+/g, ' ').includes(wanted)),
+      { timeout, polling: 100 },
+      selector,
+      text,
+    )
+  } catch (error) {
+    const found = await page.$$eval(selector, (elements) => elements.map((element) => element.textContent.replace(/\s+/g, ' ').trim()).slice(0, 8)).catch(() => [])
+    throw new Error(`waited for “${text}” in ${selector}, and found ${JSON.stringify(found)}`, { cause: error })
+  }
+}
+
+async function clickButton(page, text) {
+  const button = await page.waitForSelector(`::-p-xpath(//button[normalize-space(.)="${text}"])`, { visible: true })
+  await button.click()
+}
+
+// Settings opens from the portrait at the top of the
+// conversation, and holds the log; the log goes back to where it was
+// opened from.
+async function openLog(page) {
+  if (!(await page.$('#open-log'))) {
+    await page.click('#open-settings')
+    await page.waitForSelector('#open-log')
+  }
+  await logReads(page)
+  await page.click('#open-log')
+}
+
+// The control reached by its ID says "Log".
+async function logReads(page) {
+  assert.equal(await page.$eval('#open-log', (button) => button.textContent.trim()), 'View log')
+}
+
+async function toConversation(page) {
+  await page.click('#back-to-conversation')
+  if (await page.$('.settings')) await page.click('#back-to-conversation')
+  await page.waitForSelector('.who')
+}
+
+async function clickLabel(page, text) {
+  const label = await page.waitForSelector(`::-p-xpath(//label[normalize-space(.)="${text}"])`, { visible: true })
+  await label.click()
+}

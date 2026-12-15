@@ -1,0 +1,450 @@
+// The App kept live by the stream of notices (lib/live.ts, and the store's
+// use of it): what each notice reads again, and only once; what waits
+// while this device holds a stream of its own; the opening's catch up; and
+// the stream opened again, with a wait that grows.
+
+import { describe, expect, it } from 'vitest'
+import type { NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
+import { buildEntries } from '../../src/lib/conversation'
+import { plain } from '../../src/lib/grants'
+import { sentenceOf } from '../../src/lib/log'
+import { GATHER, LIVED, NOTICE_WAITS } from '../../src/lib/live'
+import { STREAM_SILENCE } from '../../src/lib/store'
+import { fake, request, settle } from './fake'
+
+const user = (id: string, text = 'Plan Florence.') => ({ id, sender: 'user' as const, text, time: '2026-12-12T21:00:00.000+08:00' })
+const agent = (text = 'Five days, then.') => ({ id: null, sender: 'agent' as const, text, time: '2026-12-12T21:00:05.000+08:00' })
+
+// A device with a stream of notices the test drives: each opening, each
+// notice, each end; and the reads it makes, each with the number the
+// server holds as it is made.
+function device() {
+  const made = fake()
+  const server = { number: 0 }
+  const streams: Array<{ handlers: NoticeHandlers; end: (outcome?: NoticesOutcome) => void; aborted: boolean }> = []
+  made.api.notices = (handlers, signal) =>
+    new Promise<NoticesOutcome>((resolve) => {
+      const stream = { handlers, end: (outcome: NoticesOutcome = { kind: 'ended' }) => resolve(outcome), aborted: false }
+      signal?.addEventListener('abort', () => {
+        stream.aborted = true
+        resolve({ kind: 'ended' })
+      })
+      streams.push(stream)
+      handlers.heard?.()
+    })
+  // Every read the App makes again on a notice says the number it holds.
+  const numbered = <T,>(read: () => Promise<T>) => async () => {
+    const at = server.number
+    const result = (await read()) as { ok: boolean }
+    return (result.ok ? { ...result, notice: at } : result) as T
+  }
+  made.api.messages = numbered(made.api.messages)
+  made.api.permissions = numbered(made.api.permissions)
+  // The reads of the memory's updates and of the models are numbered as
+  // the server numbers them.
+  made.api.memory = numbered(made.api.memory)
+  made.api.models = numbered(made.api.models)
+  made.api.unsavedSessions = numbered(made.api.unsavedSessions)
+  made.api.names = numbered(made.api.names)
+  const stream = () => streams[streams.length - 1]
+  // The server announces a notice, and the stream carries it.
+  const announce = (kind: string) => {
+    server.number += 1
+    stream().handlers.notice?.(server.number, kind)
+  }
+  const open = () => stream().handlers.open?.(server.number)
+  return { ...made, server, streams, stream, announce, open }
+}
+
+async function opened() {
+  const one = device()
+  await one.store.start()
+  await settle()
+  one.open()
+  one.advance(GATHER)
+  await settle()
+  return one
+}
+
+describe('a notice', () => {
+  it('reads again what its kind touches, once for the notices that come together', async () => {
+    const one = await opened()
+    const before = { ...one.calls }
+    one.world.messages = { session: 's1', messages: [user('m-1')], answering: 'm-1' }
+    one.announce('message')
+    one.announce('reply_begun')
+    await settle()
+    expect(one.calls.messages).toBe(before.messages)
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(before.messages + 1)
+    expect(one.store.state.answering).toBe('m-1')
+    one.announce('permission')
+    one.announce('session')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.permissions).toBe(before.permissions + 1)
+    expect(one.calls.messages).toBe(before.messages + 2)
+    expect(one.calls.unsaved).toBe(before.unsaved + 1)
+  })
+
+  it('is not read for again when a read already holds it', async () => {
+    const one = await opened()
+    const before = one.calls.messages
+    one.announce('message')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(before + 1)
+    // Heard late, after a read that holds it.
+    one.stream().handlers.notice?.(one.server.number, 'reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(before + 1)
+  })
+
+  it('heard while a read is out is read for once more, after it', async () => {
+    const one = await opened()
+    let open: () => void = () => {}
+    one.world.messagesGate = new Promise((resolve) => (open = resolve))
+    const before = one.calls.messages
+    one.announce('message')
+    one.advance(GATHER)
+    await settle()
+    one.announce('message')
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(before + 1)
+    one.world.messagesGate = null
+    open()
+    await settle()
+    expect(one.calls.messages).toBe(before + 2)
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(before + 2)
+  })
+
+  it('of the settings is counted, for Settings to read them again; of the memory reads the unsaved sessions', async () => {
+    const one = await opened()
+    const before = { ...one.calls, settings: one.store.state.settingsNoticed }
+    one.announce('settings')
+    one.announce('memory')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.settingsNoticed).toBe(before.settings + 1)
+    expect(one.calls.unsaved).toBe(before.unsaved + 1)
+    // No session shown is being taken into the memory: the messages wait.
+    expect(one.calls.messages).toBe(before.messages)
+  })
+
+  it('of the names takes the first start on to the conversation, once confirmed elsewhere', async () => {
+    const one = device()
+    let confirmed = false
+    one.api.names = async () => ({ ok: true, data: { confirmed, agent: 'Lark', user: confirmed ? 'Ana' : null, photo: null }, notice: one.server.number })
+    await one.store.start()
+    await settle()
+    one.open()
+    expect(one.store.state.phase).toBe('names')
+    confirmed = true
+    const before = one.calls.messages
+    one.announce('names')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.phase).toBe('ready')
+    expect(one.store.state.names?.user).toBe('Ana')
+    expect(one.calls.messages).toBe(before + 1)
+  })
+})
+
+describe('a notice of the names', () => {
+  it('shows a photo changed on another device, and never puts back an older one over this device’s change', async () => {
+    const one = await opened()
+    let photo: string | null = 'v2'
+    one.api.names = async () => ({ ok: true, data: { confirmed: true, agent: 'Lark', user: 'Ana', photo }, notice: one.server.number })
+    one.announce('names')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.names?.photo).toBe('v2')
+    let open: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    one.api.names = async () => {
+      const said = { ok: true as const, data: { confirmed: true, agent: 'Lark', user: 'Ana', photo }, notice: one.server.number }
+      await gate
+      return said
+    }
+    photo = 'v3'
+    one.announce('names')
+    one.advance(GATHER)
+    await settle()
+    one.store.photoChanged('v4')
+    open()
+    await settle()
+    expect(one.store.state.names?.photo).toBe('v4')
+  })
+})
+
+describe('the stream', () => {
+  it('is not asked for until a read has said a notice’s number', async () => {
+    const one = fake()
+    let asked = 0
+    one.api.notices = async () => {
+      asked += 1
+      return { kind: 'ended' }
+    }
+    await one.store.start()
+    await settle()
+    await one.store.wake()
+    await settle()
+    one.advance(120000)
+    await settle()
+    expect(asked).toBe(0)
+  })
+
+  it('opened reads again only what no read is known to hold', async () => {
+    const one = device()
+    await one.store.start()
+    await settle()
+    const read = { ...one.calls }
+    one.open()
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls).toEqual(read)
+    // Opened again after something changed while it was closed.
+    one.server.number += 3
+    one.stream().end()
+    await settle()
+    one.advance(NOTICE_WAITS[0])
+    await settle()
+    expect(one.streams.length).toBe(2)
+    one.open()
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read.messages + 1)
+    expect(one.calls.permissions).toBe(read.permissions + 1)
+    expect(one.calls.unsaved).toBe(read.unsaved + 1)
+  })
+
+  it('opened on a server started again, whose numbers are lower, reads everything again', async () => {
+    const one = await opened()
+    one.server.number = 1000
+    one.announce('message')
+    one.advance(GATHER)
+    await settle()
+    const read = { ...one.calls }
+    one.server.number = 2
+    one.stream().end()
+    await settle()
+    one.advance(NOTICE_WAITS[0])
+    await settle()
+    one.open()
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read.messages + 1)
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read.messages + 2)
+  })
+
+  it('that ends is opened again after a wait that grows to half a minute, and begins again once one stays open', async () => {
+    const one = await opened()
+    const waited: number[] = []
+    for (let tries = 0; tries < 8; tries += 1) {
+      const count = one.streams.length
+      one.stream().end()
+      await settle()
+      let gap = 0
+      while (one.streams.length === count) {
+        one.advance(500)
+        gap += 500
+        await settle()
+      }
+      waited.push(gap)
+    }
+    expect(waited).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000])
+    one.open()
+    one.advance(LIVED)
+    one.stream().end()
+    await settle()
+    const count = one.streams.length
+    one.advance(NOTICE_WAITS[0])
+    await settle()
+    expect(one.streams.length).toBe(count + 1)
+  })
+
+  it('is opened again at once when the App wakes and it is not alive, and the App reads once', async () => {
+    const one = await opened()
+    // Alive: the App reads again, as it always did, and keeps its stream.
+    const read = one.calls.messages
+    await one.store.wake()
+    await settle()
+    expect(one.streams.length).toBe(1)
+    expect(one.calls.messages).toBe(read + 1)
+    // Silent past STREAM_SILENCE, as a phone's page stopped in the
+    // background: opened again at once, and the reading the wake made
+    // holds what the opening would read.
+    one.advance(STREAM_SILENCE + 1)
+    await one.store.wake()
+    await settle()
+    expect(one.streams[0].aborted).toBe(true)
+    expect(one.streams.length).toBe(2)
+    one.open()
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read + 2)
+  })
+
+  it('silent for too long is stopped as broken, and opened again', async () => {
+    const one = await opened()
+    one.advance(STREAM_SILENCE + 1)
+    one.store.checkStream()
+    await settle()
+    expect(one.streams[0].aborted).toBe(true)
+    one.advance(NOTICE_WAITS[0])
+    await settle()
+    expect(one.streams.length).toBe(2)
+  })
+})
+
+describe('the device that sent the message', () => {
+  it('passes over the notices of its own turn, and reads nothing more than it did', async () => {
+    const one = await opened()
+    const read = { ...one.calls }
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      handlers.started?.()
+      one.announce('message')
+      one.announce('reply_begun')
+      handlers.text?.('Five days')
+      one.announce('permission')
+      one.announce('permission')
+      one.announce('message')
+      return { kind: 'reply', text: 'Five days, then.', contextTokens: 900, contextWindow: 200000 }
+    })
+    one.store.send('Plan Florence.')
+    await settle()
+    // Its reply_ended, heard after its stream ended.
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read.messages)
+    expect(one.calls.permissions).toBe(read.permissions + 1)
+    expect(one.calls.unsaved).toBe(read.unsaved + 1)
+    // A later turn, another device's, is read for.
+    one.announce('message')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read.messages + 1)
+  })
+
+  it('reads what another device did before its turn, heard while its own stream was held', async () => {
+    const one = await opened()
+    const read = one.calls.messages
+    one.world.steps.push(async (_id, _text, handlers) => {
+      // Another device's turn, heard late, then this one's.
+      one.announce('message')
+      one.announce('reply_ended')
+      handlers.notice?.(one.server.number)
+      one.announce('reply_begun')
+      one.announce('message')
+      one.announce('reply_ended')
+      return { kind: 'reply', text: 'Done.', contextTokens: 1, contextWindow: 2 }
+    })
+    one.store.send('Plan.')
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read + 1)
+  })
+
+  it('whose stream broke reads what it held, as any other device', async () => {
+    const one = await opened()
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      one.announce('message')
+      return { kind: 'broken' }
+    })
+    const read = one.calls.messages
+    one.store.send('Plan.')
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    // The refresh after a broken stream reads once, and holds the notice.
+    expect(one.calls.messages).toBe(read + 1)
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls.messages).toBe(read + 2)
+  })
+})
+
+describe('a reply on its way, as another device shows it', () => {
+  it('stands under the message being answered, with no word yet, as the sender shows it', () => {
+    const entries = buildEntries([user('m-1')], [], [], null, 'm-1')
+    expect(entries.map((entry) => entry.type)).toEqual(['user', 'agent'])
+    const reply = entries[1]
+    expect(reply.type === 'agent' && reply.streaming && reply.text === '' && !reply.empty).toBe(true)
+  })
+
+  it('goes once the reply is held, and is never drawn twice beside the reply this device streams', () => {
+    expect(buildEntries([user('m-1'), agent()], [], [], null, 'm-1').map((entry) => entry.type)).toEqual(['user', 'agent'])
+    expect(buildEntries([user('m-1')], [], [], null, null).map((entry) => entry.type)).toEqual(['user'])
+    expect(buildEntries([user('m-1')], [], [], null, 'm-9').map((entry) => entry.type)).toEqual(['user'])
+    const mine = { key: 'm1', id: 'm-1', text: 'Plan Florence.', status: 'streaming' as const, reply: 'Five', failure: null, afterWrapUp: false, waits: 0 }
+    const drawn = buildEntries([user('m-1')], [mine], [], null, 'm-1')
+    expect(drawn.filter((entry) => entry.type === 'agent').length).toBe(1)
+    const broken = { ...mine, status: 'failed' as const, reply: '' }
+    expect(buildEntries([user('m-1')], [broken], [], null, 'm-1').filter((entry) => entry.type === 'agent').length).toBe(1)
+  })
+
+  it('is said by the reading of the messages, and gone at the next', async () => {
+    const one = await opened()
+    one.world.messages = { session: 's1', messages: [user('m-1')], answering: 'm-1' }
+    one.announce('message')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.answering).toBe('m-1')
+    one.world.messages = { session: 's1', messages: [agent(), user('m-1')], answering: null }
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.answering).toBe(null)
+  })
+
+  it('a permission request raised on another device appears here, and leaves once answered there', async () => {
+    const one = await opened()
+    one.world.permissions = [request('r1')]
+    one.announce('permission')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.requests.map((shown) => shown.request.id)).toEqual(['r1'])
+    one.world.permissions = []
+    const read = one.calls.messages
+    one.announce('permission')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.requests).toEqual([])
+    expect(one.calls.messages).toBe(read + 1)
+  })
+})
+
+describe('the log', () => {
+  it('says an announcement of a use case in a sentence of its own', () => {
+    const said = sentenceOf({
+      id: 1,
+      time: '2026-12-12T21:00:00.000+08:00',
+      level: 'debug',
+      component: 'chat_turn',
+      name: 'notices.announce',
+      message_id: null,
+      session: null,
+      task: null,
+      duration_ms: 0,
+      outcome: 'ok',
+      repeated: 1,
+      last_time: null,
+      fields: [['kind', 'message']],
+    })
+    expect(plain(said)).toBe('Notified open Apps of a change.')
+  })
+})

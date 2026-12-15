@@ -1,0 +1,176 @@
+// The conversation as the entries the view draws.
+//
+// buildEntries(server, pending, notes, firstWords, answering) merges the
+// server's messages, the messages being sent (Pending), the notes (Note)
+// and the agent's first words into one list of Entry, oldest first.
+// - Each entry's `about` names the user message whose log its control
+//   opens. A reply belongs to the user message before it in the same
+//   session; the first words belong to none.
+// - A message the server reports as being answered (`answering`), with no
+//   reply drawn on this device, is followed by an empty streaming reply.
+//
+// entryTime(entry) returns an entry's time: the server's, or, until the
+// server holds the message, the time this device first drew it.
+// earlierRuns(messages) returns the earlier messages as runs, one per
+// session, never mixed with these. Nothing here reads the store or calls
+// the server.
+
+import type { EarlierMessage, ServerMessage } from './api'
+import type { About } from './log'
+import { toRaw } from 'vue'
+import type { Failure, FirstWords, Note, Pending } from './store'
+
+export type Entry =
+  | { type: 'user'; key: string; text: string; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
+  | { type: 'agent'; key: string; text: string; streaming: boolean; empty: boolean; about: About | null }
+  | { type: 'note'; key: string; note: Note }
+
+// When this device first drew each message being sent, by ID. It is the
+// message's time until the server holds it, and names its controls. Kept
+// for the life of the page.
+const firstDrawn = new Map<string, string>()
+function drawnAt(id: string): string {
+  let time = firstDrawn.get(id)
+  if (time === undefined) {
+    time = new Date().toISOString()
+    firstDrawn.set(id, time)
+  }
+  return time
+}
+
+// Each message's time, by the entry drawn for it.
+const times = new WeakMap<Entry, string>()
+
+// An entry's time as ISO 8601, or null for a note.
+export function entryTime(entry: Entry): string | null {
+  return times.get(entry) ?? null
+}
+
+// The earlier messages, drawn above the open session's as one run per
+// session, each followed by that session's note. Every entry is settled,
+// has its own time and an `about` of null, so it has no log control, no
+// status and nothing to resend.
+//
+// An entry's key is assigned the first time its message object is drawn,
+// and kept while it is held, so it stays stable as older pages are
+// prepended. Two identical messages get two keys, and no key can collide
+// with one of the open session's.
+export interface EarlierRun {
+  session: string
+  key: string
+  entries: Entry[]
+}
+
+const slots = new WeakMap<object, number>()
+let slotted = 0
+function slotOf(message: EarlierMessage): number {
+  const raw = toRaw(message)
+  let slot = slots.get(raw)
+  if (slot === undefined) {
+    slot = ++slotted
+    slots.set(raw, slot)
+  }
+  return slot
+}
+
+export function earlierRuns(messages: EarlierMessage[]): EarlierRun[] {
+  const runs: EarlierRun[] = []
+  for (const message of messages) {
+    const key = `earlier ${slotOf(message)}`
+    const entry: Entry =
+      message.sender === 'user'
+        ? { type: 'user', key, text: message.text, status: null, failure: null, pending: null, about: null }
+        : { type: 'agent', key, text: message.text, streaming: false, empty: message.text.trim() === '', about: null }
+    times.set(entry, message.time)
+    const last = runs[runs.length - 1]
+    if (last && last.session === message.session) last.entries.push(entry)
+    else runs.push({ session: message.session, key: '', entries: [entry] })
+  }
+  // A run's key comes from its last message, which no other run holds.
+  for (const run of runs) run.key = `plaque ${run.entries[run.entries.length - 1].key}`
+  return runs
+}
+
+export function buildEntries(
+  server: ServerMessage[],
+  pending: Pending[],
+  notes: Note[],
+  firstWords: FirstWords | null = null,
+  answering: string | null = null,
+): Entry[] {
+  const all: Entry[] = []
+  // Each message is added with its time.
+  const entries = {
+    push(entry: Entry, time: string | null = null) {
+      if (time !== null) times.set(entry, time)
+      all.push(entry)
+    },
+  }
+  // Once done, the first words are recorded; when the server's messages
+  // hold them, that copy is drawn instead.
+  if (firstWords && !(firstWords.done && server.length)) {
+    entries.push({ type: 'agent', key: 'first-words', text: firstWords.text, streaming: !firstWords.done, empty: false, about: null }, drawnAt('first-words'))
+  }
+  const byId = new Map(pending.map((each) => [each.id, each]))
+  const placed = new Set<string>()
+  const ids = new Set<string>()
+  for (const message of server) if (message.id) ids.add(message.id)
+  for (const each of pending) ids.add(each.id)
+  const notesAfter = (id: string) => notes.filter((note) => note.after === id)
+
+  // A message's reply while only this device holds it: still streaming,
+  // or empty, which the server never records.
+  const localReply = (each: Pending, key: string, about: About) => {
+    if (each.status === 'streaming') {
+      entries.push({ type: 'agent', key, text: each.reply, streaming: true, empty: false, about }, drawnAt(`${each.id} reply`))
+    } else if (each.status === 'answered') {
+      entries.push({ type: 'agent', key, text: each.reply, streaming: false, empty: each.reply.trim() === '', about }, drawnAt(`${each.id} reply`))
+    }
+  }
+
+  // The latest user message seen so far in the server's list.
+  let lastUser: About | null = null
+  server.forEach((message, index) => {
+    if (message.sender === 'agent') {
+      entries.push({ type: 'agent', key: `s${index}`, text: message.text, streaming: false, empty: message.text.trim() === '', about: lastUser }, message.time)
+      return
+    }
+    const about = message.id ? { id: message.id, time: message.time, text: message.text } : null
+    lastUser = about
+    const mine = message.id ? byId.get(message.id) : undefined
+    const answered = server[index + 1]?.sender === 'agent'
+    entries.push({
+      type: 'user',
+      key: `s${index}`,
+      text: message.text,
+      status: mine && !answered ? mine.status : null,
+      failure: mine && !answered ? mine.failure : null,
+      pending: mine && !answered ? mine : null,
+      about,
+    }, message.time)
+    if (message.id) for (const note of notesAfter(message.id)) entries.push({ type: 'note', key: note.key, note })
+    if (mine) {
+      placed.add(mine.id)
+      if (!answered) localReply(mine, `${mine.key}r`, about ?? { id: mine.id, time: drawnAt(mine.id), text: mine.text })
+    }
+    // The server reports this message as being answered, and this device
+    // draws no reply for it.
+    const drawn = mine && (mine.status === 'sending' || mine.status === 'streaming' || mine.status === 'answered')
+    if (answering !== null && message.id === answering && !answered && !drawn) {
+      entries.push({ type: 'agent', key: 'answering', text: '', streaming: true, empty: false, about }, drawnAt(`${answering} reply`))
+    }
+  })
+
+  for (const each of pending) {
+    if (placed.has(each.id)) continue
+    const about = { id: each.id, time: drawnAt(each.id), text: each.text }
+    entries.push({ type: 'user', key: each.key, text: each.text, status: each.status, failure: each.failure, pending: each, about }, about.time)
+    for (const note of notesAfter(each.id)) entries.push({ type: 'note', key: note.key, note })
+    localReply(each, `${each.key}r`, about)
+  }
+
+  for (const note of notes) {
+    if (note.after === null || !ids.has(note.after)) entries.push({ type: 'note', key: note.key, note })
+  }
+  return all
+}

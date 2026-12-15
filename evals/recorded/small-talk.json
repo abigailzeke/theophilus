@@ -1,0 +1,7 @@
+{
+  "case": "small-talk",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": []}}]
+  }
+}

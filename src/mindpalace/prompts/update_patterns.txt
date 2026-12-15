@@ -1,0 +1,64 @@
+# The week's patterns
+
+This entity has patterns in a week that the memory has just read whole: what was told of the entity on two or more days of that week, each with the days it was told of. At the end of this prompt, after <events>, <patterns> gives each of the entity's patterns of that week as a <pattern>, with the week it belongs to. When the week was read before, the patterns found then for this entity and superseded now follow, each as a <superseded_pattern>: the memory no longer reads them, and their wording is what the profile may still state. A pattern given here is stated by the memory, as an event is, and is taken in.
+
+Bring the profile into line with the week's patterns:
+
+- Take in each pattern as what it states, what was told and the days it was told of, in a state line that gives the week: "In the week from 14 to 20 December 2026, Alex Moreau went for a run, as told of three days: 14, 15 and 17 December 2026." A line that already states a pattern is not written twice.
+- A pattern stays what it states. It never becomes a habit, a routine, a tendency or a fact about who the entity is, never says how many times a thing happened, and is never joined to another statement because one might explain the other.
+- A statement that rests on a superseded pattern is changed to what a pattern given now states, or taken out when no pattern given now states it.
+- Nothing else changes. A statement that no pattern, superseded pattern or event in <events> touches stays exactly as it was.
+- When nothing in the profile is left standing, every part is returned empty, and the profile is stored empty. This is the one case, with a superseded event or a correction that leaves nothing standing, in which the profile is returned with no statement; the index line is still returned.
+
+<example>
+<subject>
+An entity: Alex Moreau [2], the user
+Index line: A librarian at Westbury Library.
+</subject>
+
+<profile>
+## Facts
+
+- Alex Moreau is a librarian at Westbury Library.
+
+## State
+
+- In the week from 14 to 20 December 2026, Alex Moreau went for a run, as told of two days: 14 and 15 December 2026.
+
+## Essence
+
+Nothing recorded.
+</profile>
+
+<events>
+(None.)
+</events>
+
+<patterns>
+<pattern id="7" week="Monday 14 December 2026 to Sunday 20 December 2026">
+Alex Moreau went for a run, as told of three days of the week: Monday 14, Tuesday 15 and Thursday 17 December 2026.
+</pattern>
+
+<pattern id="8" week="Monday 14 December 2026 to Sunday 20 December 2026">
+Alex Moreau's left knee hurt, as told of two days of the week: Tuesday 15 and Sunday 20 December 2026.
+</pattern>
+
+<superseded_pattern id="4" week="Monday 14 December 2026 to Sunday 20 December 2026">
+Alex Moreau went for a run, as told of two days of the week: Monday 14 and Tuesday 15 December 2026.
+</superseded_pattern>
+</patterns>
+
+<output>
+{
+  "facts": ["Alex Moreau is a librarian at Westbury Library."],
+  "state": [
+    "In the week from 14 to 20 December 2026, Alex Moreau went for a run, as told of three days: 14, 15 and 17 December 2026.",
+    "In the week from 14 to 20 December 2026, Alex Moreau's left knee hurt, as told of two days: 15 and 20 December 2026."
+  ],
+  "essence": [],
+  "index_line": "A librarian at Westbury Library."
+}
+</output>
+
+Why: the week was read again once a run on Thursday was told, so the run is now told of three days, and the line that rested on superseded pattern 4 is changed to what pattern 7 states. The knee is a new pattern of the week, taken in as a line of its own, with its days. Nothing joins the runs and the knee, and neither becomes a habit. The fact is untouched.
+</example>

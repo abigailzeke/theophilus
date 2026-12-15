@@ -1,0 +1,34 @@
+{
+ "args": [
+  "-p",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--setting-sources",
+  "project",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--model",
+  "haiku",
+  "--max-turns",
+  "3",
+  "--tools",
+  "",
+  "--no-session-persistence",
+  "--settings",
+  "{\"autoMemoryEnabled\": false, \"disableClaudeAiConnectors\": true}",
+  "--system-prompt",
+  "Answer the request exactly as it asks.",
+  "--json-schema={\"type\": \"object\", \"properties\": {\"colour\": {\"type\": \"string\"}, \"legs\": {\"type\": \"integer\"}}, \"required\": [\"colour\", \"legs\"], \"additionalProperties\": false}"
+ ],
+ "input": "Give the colour of a ripe lemon, in one word, and the number of legs a spider has.",
+ "stdout": [
+  "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/workspace\",\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"tools\":[\"StructuredOutput\"],\"mcp_servers\":[],\"model\":\"claude-haiku-5-5\",\"permissionMode\":\"default\",\"slash_commands\":[],\"claude_code_version\":\"2.1.341\",\"output_style\":\"default\",\"agents\":[],\"skills\":[],\"plugins\":[],\"capabilities\":[],\"uuid\":\"00000000-0000-4000-8000-000000000002\",\"sandbox_enabled\":false,\"original_cwd\":\"/workspace\",\"additional_directories\":[],\"messaging_socket_path\":\"/tmp/cc-socks/1.sock\",\"view_mode\":\"default\",\"written_at\":\"2026-01-01T00:00:00.000Z\"}",
+  "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_recorded01\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_recorded02\",\"name\":\"StructuredOutput\",\"input\":{\"colour\":\"Yellow\",\"legs\":8},\"caller\":{\"type\":\"direct\"}}],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":1122,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":1122},\"output_tokens\":24},\"input_transformations\":[],\"diagnostics\":null,\"context_management\":null},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000003\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"request_id\":\"req_recorded03\",\"wire_tool_inputs\":{\"toolu_recorded02\":{\"colour\":\"Yellow\",\"legs\":8}}}",
+  "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"tool_use_id\":\"toolu_recorded02\",\"type\":\"tool_result\",\"content\":\"Structured output provided successfully\"}]},\"parent_tool_use_id\":null,\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"uuid\":\"00000000-0000-4000-8000-000000000004\",\"timestamp\":\"2026-01-01T00:00:00.000Z\",\"tool_use_result\":\"Structured output provided successfully\",\"tool_result_meta\":[{\"id\":\"toolu_recorded02\",\"permission_decision\":{\"decision\":\"accept\",\"source\":\"config\"}}]}",
+  "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\"},\"uuid\":\"00000000-0000-4000-8000-000000000005\",\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"written_at\":\"2026-01-01T00:00:00.000Z\"}",
+  "{\"duration_api_ms\":0,\"stop_reason\":\"tool_use\",\"session_id\":\"00000000-0000-4000-8000-000000000001\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":1122,\"cache_read_input_tokens\":0,\"output_tokens\":77,\"output_tokens_details\":{\"thinking_tokens\":0},\"server_tool_use\":{\"web_search_requests\":0,\"web_fetch_requests\":0},\"cache_creation\":{\"ephemeral_1h_input_tokens\":1122,\"ephemeral_5m_input_tokens\":0},\"iterations\":[{\"input_tokens\":2,\"output_tokens\":77,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":1122,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":1122},\"type\":\"message\"}]},\"modelUsage\":{\"claude-haiku-5-5\":{\"inputTokens\":2,\"outputTokens\":77,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":1122,\"webSearchRequests\":0,\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"thinkingTokens\":0,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":1122,\"canonicalModel\":\"claude-haiku-5-5\"}},\"permission_denials\":[],\"terminal_reason\":\"completed\",\"subagent_stats\":{\"spawned\":0,\"requested\":{\"background\":0,\"foreground\":0,\"unset\":0},\"started_in_background\":0,\"max_depth\":0,\"spawned_by_subagents\":0,\"completed\":0,\"failed\":0,\"killed\":{\"parent\":0,\"user\":0,\"system\":0},\"refused\":{\"depth_limit\":0,\"concurrency_limit\":0,\"budget\":0},\"by_type\":{}},\"safety_stops\":0,\"is_error\":false,\"num_turns\":2,\"subtype\":\"success\",\"api_error_status\":null,\"result\":\"{\\\"colour\\\":\\\"Yellow\\\",\\\"legs\\\":8}\",\"structured_output\":{\"colour\":\"Yellow\",\"legs\":8},\"ttft_ms\":0,\"type\":\"result\",\"duration_ms\":0,\"uuid\":\"00000000-0000-4000-8000-000000000006\",\"ttft_stream_ms\":0,\"time_to_request_ms\":0,\"first_content_frame_ms\":0,\"queued_turn_count\":0,\"result_index\":0,\"model_usage_since_last_result\":{\"claude-haiku-5-5\":{\"inputTokens\":2,\"outputTokens\":77,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":1122,\"webSearchRequests\":0,\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"thinkingTokens\":0,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":1122,\"canonicalModel\":\"claude-haiku-5-5\"}},\"written_at\":\"2026-01-01T00:00:00.000Z\"}"
+ ],
+ "stderr": "",
+ "code": 0
+}

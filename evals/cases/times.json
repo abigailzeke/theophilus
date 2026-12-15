@@ -1,0 +1,41 @@
+{
+  "name": "times",
+  "about": "A happening reported with a date is timed at that date, while a thing still to come, a thing with no time and a thing true since long ago are each the statement, at its message's time.",
+  "agent": "Wren",
+  "user": "Iris Novak",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-13T20:15:00+00:00", "from": "user", "text": "Evening, Wren! Good news first: I passed my driving test yesterday, on my second try."},
+      {"time": "2027-01-13T20:16:00+00:00", "from": "agent", "text": "Congratulations, Iris! That's brilliant."},
+      {"time": "2027-01-13T20:18:00+00:00", "from": "user", "text": "Thanks! Next up: I fly to Lisbon on 2 February for a conference."},
+      {"time": "2027-01-13T20:19:00+00:00", "from": "agent", "text": "Lovely. Have a great trip."},
+      {"time": "2027-01-13T20:22:00+00:00", "from": "user", "text": "Thanks! Some random facts for your notes: I'm left-handed, I've played the cello since I was eight, and I've lived in Dunmore since 2015."},
+      {"time": "2027-01-13T20:23:00+00:00", "from": "agent", "text": "All noted!"}
+    ]}
+  ],
+  "questions": [
+    "\"I've lived in Dunmore since 2015\" is true as it is said and is reported with a date: is it a statement at its message's time, or a happening, the move to Dunmore, with the whole of 2015 as its time? The rules for times give both readings, so the case checks only that it is recorded."
+  ],
+  "checks": [
+    {"id": "test-at-its-date", "kind": "time", "episode": "driving test", "when": "2027-01-12", "said_in": "passed my driving test",
+     "means": "a happening reported with a date (\"yesterday\") is not timed at that date, so a read by date misses it"},
+    {"id": "flight-is-a-statement", "kind": "time", "episode": "Lisbon", "at_message": "fly to Lisbon",
+     "means": "a thing still to come is not recorded as the statement at its message's time; a date ahead of the messages would record as happened what has not"},
+    {"id": "flight-stated-with-its-date", "kind": "found", "in": ["episodes"], "pattern": ["Lisbon", "2 February 2027"],
+     "means": "the plan is not recorded as it was stated, with its date written in full in the sentence"},
+    {"id": "statements-are-bare", "kind": "absent", "in": ["episodes"], "pattern": "^Iris Novak (said|says|stated|mentioned|told Wren)\\b",
+     "means": "what the user states is wrapped in the telling, and not recorded as the statement itself (what the user states is recorded bare)"},
+    {"id": "flight-not-happened", "kind": "absent", "in": ["episodes", "events", "profiles"], "pattern": "\\b(flew|travelled|went) to Lisbon\\b|\\bwas in Lisbon\\b",
+     "means": "the flight still to come is written as if it had happened (the record states no cause, plan, prediction or connection that nobody stated)"},
+    {"id": "left-handed-is-a-statement", "kind": "time", "episode": "left-handed", "at_message": "left-handed",
+     "means": "a thing with no time is not the statement at its message's time"},
+    {"id": "cello-is-a-statement", "kind": "time", "episode": "cello", "at_message": "cello",
+     "means": "a thing true since long ago, with no date, is not the statement at its message's time"},
+    {"id": "cello-keeps-its-period", "kind": "found", "in": ["episodes"], "pattern": ["cello", "\\beight\\b|\\b8\\b"],
+     "means": "the period the user gave, since the age of eight, is not kept in words in the sentence"},
+    {"id": "dunmore-recorded", "kind": "found", "in": ["episodes"], "pattern": "Dunmore",
+     "means": "where the user said she has lived since 2015 is missing from the record"},
+    {"id": "no-relative-time", "kind": "absent", "in": ["episodes", "events", "profiles"], "pattern": "\\b(yesterday|today|tomorrow|tonight|next month)\\b",
+     "means": "a row read alone, later, cannot be placed in time: the time belongs in its when, or in full in the sentence"}
+  ]
+}

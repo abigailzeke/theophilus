@@ -1,0 +1,60 @@
+What the prompt of a week's rollup task gives the model, for the week from
+Monday 7 December 2026, after the three invented sessions of
+session_fixtures.py were consolidated and their days
+summarised with the outputs of rollup_period_fixtures.py. Monday holds the
+apple at lunch, and Tuesday, a day later, the stomach ache: two things that
+nothing joins. test_rollups_of_the_fixtures.py makes them again and
+compares. The blocks follow the line of equals signs as the prompt gives
+them, the week, its days, the rows that belong to the week and to no day,
+of which it has none, its patterns, of which it has none either, since the
+stomach ache and its end are one condition, and the user and the agent,
+without the template's own words.
+
+========================================
+
+<period>
+The week from Monday 7 December 2026 to Sunday 13 December 2026
+</period>
+
+<days>
+<day date="Monday 7 December 2026">
+Jonah Price ate an apple at lunch, sitting on the loading bay wall at the depot. As of 7 December 2026, Jonah Price's depot is short-staffed until the new year. Quill made Jonah Price a list of cheap things to do in Fenwick on a Saturday, and Jonah Price means to try the Saturday market on Mill Lane on 12 December 2026.
+</day>
+
+<day date="Tuesday 8 December 2026">
+Jonah Price met his neighbour Marta Kovač, who lives at number 12, and Marta Kovač brought a loaf round. In the evening Jonah Price had had a stomach ache since the afternoon. Marta Kovač runs the bakery on Mill Lane.
+</day>
+
+<day date="Wednesday 9 December 2026">
+(Nothing is recorded on this day.)
+</day>
+
+<day date="Thursday 10 December 2026">
+In the evening Jonah Price's stomach ache had gone. Jonah Price starts a pottery course at the community hall on 9 January 2027, and Marta Kovač talked him into the pottery course, which she goes to too.
+</day>
+
+<day date="Friday 11 December 2026">
+(Nothing is recorded on this day.)
+</day>
+
+<day date="Saturday 12 December 2026">
+(Nothing is recorded on this day.)
+</day>
+
+<day date="Sunday 13 December 2026">
+(Nothing is recorded on this day.)
+</day>
+</days>
+
+<own_rows>
+(None.)
+</own_rows>
+
+<patterns>
+(None.)
+</patterns>
+
+<user>
+Jonah Price
+Quill
+</user>

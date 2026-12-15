@@ -1,0 +1,260 @@
+// Settings at its edges, end to end: the built App, served by the stub,
+// driven in headless Chrome. Each check is one a user could meet.
+//
+// 1. Storage refused: a browser that refuses the page its storage, as one
+//    with site data blocked does, applies a choice of Dark at once; leaving
+//    Settings and coming back, Settings says the look that is shown.
+// 2. A second tab: Dark chosen in one tab is followed by the other, and
+//    the other's Settings says Dark.
+// 3. Text raised by half: at 900 and 1024 points wide, where the index
+//    appears, and at 320, nothing goes past the window's side.
+// 4. Back from the Log to Settings, on a laptop: the focus is on "View
+//    log", and "View log" is in view.
+// 5. Moving to a section never moves the App itself: back from the Log to
+//    Settings, on a phone and on a laptop, and from the index's "Log" on a
+//    laptop, the top with its way back stays at the top of the window,
+//    and the App's frame is where it was and cannot be scrolled.
+//
+// Pictures go to E2E_SHOTS, or e2e/shots. Chrome opens no window.
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { waitBehind } from './behind.mjs'
+import { createStub } from './stub.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const APP = path.resolve(HERE, '../../src/theophilus/app_files')
+const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
+
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const LAPTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+
+const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-settings-edges-'))
+await mkdir(SHOTS, { recursive: true })
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  userDataDir: profile,
+  args: ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'],
+})
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const results = []
+async function check(name, body) {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.messages = [{ id: 'first_words', sender: 'agent', text: 'Good evening, Ines.', time: new Date().toISOString() }]
+  stub.state.context = { tokens: 36000, window: 200000 }
+  await stub.start()
+  const context = await browser.createBrowserContext()
+  try {
+    await body(stub, context)
+    results.push([name, null])
+    console.log(`passed: ${name}`)
+  } catch (error) {
+    results.push([name, error])
+    console.error(`FAILED: ${name}\n  ${error.message.split('\n').join('\n  ')}`)
+  } finally {
+    await context.close()
+    await stub.stop?.()
+  }
+}
+
+async function open(context, stub, viewport, { refuseStorage = false, fontSize = null } = {}) {
+  const page = await context.newPage()
+  await page.emulate({ viewport, userAgent: await browser.userAgent() })
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }])
+  if (refuseStorage) {
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('The page has no access to storage.', 'SecurityError')
+        },
+      })
+    })
+  }
+  if (fontSize) {
+    await page.evaluateOnNewDocument((size) => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.documentElement.style.fontSize = size
+      })
+    }, fontSize)
+  }
+  await page.goto(stub.url, { waitUntil: 'networkidle0' })
+  await page.waitForSelector('.composer-text')
+  return page
+}
+
+const checked = (page) => page.$eval('input[name=appearance]:checked', (input) => input.value)
+const theme = (page) => page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+
+try {
+  await check('storage refused: Settings says the look that is shown, after leaving and coming back', async (stub, context) => {
+    const page = await open(context, stub, PHONE, { refuseStorage: true })
+    await page.click('#open-settings')
+    await page.waitForSelector('#appearance-dark')
+    await page.click('label:has(#appearance-dark)')
+    assert.equal(await theme(page), 'dark', 'Dark is applied at once')
+    await page.click('#back-to-conversation')
+    await page.waitForSelector('.composer-text')
+    await page.click('#open-settings')
+    await page.waitForSelector('#appearance-dark')
+    await sleep(100)
+    await page.screenshot({ path: path.join(SHOTS, 'settings-edges-storage-refused-settings-again.png') })
+    assert.deepEqual({ theme: await theme(page), checked: await checked(page) }, { theme: 'dark', checked: 'dark' }, 'Settings, opened again, says the look the page shows')
+  })
+
+  await check('a second tab follows Dark, and its Settings says Dark', async (stub, context) => {
+    const first = await open(context, stub, PHONE)
+    const second = await open(context, stub, PHONE)
+    await second.click('#open-settings')
+    await second.waitForSelector('#appearance-dark')
+    await first.bringToFront()
+    await first.$eval('#open-settings', (button) => button.click())
+    await first.waitForSelector('#appearance-dark')
+    await first.$eval('#appearance-dark', (input) => input.click())
+    assert.equal(await theme(first), 'dark', 'Dark is applied in the first tab')
+    await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
+    assert.equal(await checked(second), 'dark')
+  })
+
+  await check('a second tab in the conversation follows Dark chosen in the first', async (stub, context) => {
+    const first = await open(context, stub, PHONE)
+    const second = await open(context, stub, PHONE)
+    await first.bringToFront()
+    await first.$eval('#open-settings', (button) => button.click())
+    await first.waitForSelector('#appearance-dark')
+    await first.$eval('#appearance-dark', (input) => input.click())
+    await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
+  })
+
+  for (const [width, viewport] of [
+    [900, { ...LAPTOP, width: 900 }],
+    [1024, { ...LAPTOP, width: 1024 }],
+    [320, { ...PHONE, width: 320 }],
+  ]) {
+    await check(`text raised by half at ${width} points: nothing past the window's side`, async (stub, context) => {
+      const page = await open(context, stub, viewport, { fontSize: '150%' })
+      await page.click('#open-settings')
+      await page.waitForSelector('.model-row')
+      await sleep(200)
+      const past = await page.evaluate(() => {
+        const width = document.documentElement.clientWidth
+        return [...document.querySelectorAll('.settings *')]
+          .filter((element) => element.getClientRects().length && element.getBoundingClientRect().right > width + 1)
+          .map((element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')} ${Math.round(element.getBoundingClientRect().right)}`)
+          .slice(0, 8)
+      })
+      await page.screenshot({ path: path.join(SHOTS, `settings-edges-raised-${width}.png`), fullPage: true })
+      assert.deepEqual(past, [], `past the window's side at ${width}`)
+    })
+  }
+
+  await check('back from the Log to Settings on a laptop: the focus on "View log", and "View log" in view', async (stub, context) => {
+    const page = await open(context, stub, LAPTOP)
+    await page.click('#open-settings')
+    await page.waitForSelector('#open-log')
+    await page.click('#settings-index-log')
+    await sleep(150)
+    await page.click('#open-log')
+    await page.waitForSelector('#back-to-conversation')
+    await sleep(200)
+    await page.click('#back-to-conversation')
+    await page.waitForSelector('#open-log')
+    await sleep(200)
+    const seen = await page.evaluate(() => {
+      const button = document.getElementById('open-log').getBoundingClientRect()
+      const scroller = document.querySelector('.settings-page').getBoundingClientRect()
+      return {
+        focus: document.activeElement?.id ?? null,
+        inView: button.top >= scroller.top && button.bottom <= scroller.bottom,
+        marked: document.querySelector('.settings-index [aria-current]')?.id ?? null,
+      }
+    })
+    await page.screenshot({ path: path.join(SHOTS, 'settings-edges-back-from-log.png') })
+    assert.deepEqual(seen, { focus: 'open-log', inView: true, marked: 'settings-index-log' })
+  })
+
+  // The App's frame and its top, as they stand: where the frame has
+  // scrolled to, whether it can be scrolled at all, and where the top and
+  // its way back are in the window.
+  const frame = (page) =>
+    page.evaluate(() => {
+      const shell = document.querySelector('.shell')
+      const at = shell.scrollTop
+      shell.scrollTop = at + 100
+      const scrolls = shell.scrollTop !== at
+      shell.scrollTop = at
+      return {
+        scrolled: at,
+        scrolls,
+        top: Math.round(document.querySelector('header.top').getBoundingClientRect().top),
+        back: Math.round(document.getElementById('back-to-conversation').getBoundingClientRect().top) >= 0,
+      }
+    })
+  const still = { scrolled: 0, scrolls: false, top: 0, back: true }
+  // Windows short enough that Settings' later sections, and what a screen
+  // reader alone is told in them, lie below the window's end, as they do
+  // in a Settings with servers and connectors on any window.
+  const SMALL_PHONE = { width: 320, height: 568, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  const SHORT_LAPTOP = { width: 1280, height: 560, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+
+  for (const [name, viewport] of [['a phone', PHONE], ['a small phone', SMALL_PHONE], ['a laptop', LAPTOP], ['a short laptop window', SHORT_LAPTOP]]) {
+    await check(`back from the Log to Settings on ${name}: the top stays at the top of the window`, async (stub, context) => {
+      // No reply yet in the open session: the context usage has no
+      // numbers, and says so to a screen reader alone.
+      stub.state.context = { tokens: null, window: null }
+      const page = await open(context, stub, viewport)
+      await page.click('#open-settings')
+      await page.waitForSelector('#open-log')
+      await sleep(300)
+      assert.deepEqual(await frame(page), still, 'in Settings, before the Log')
+      await page.$eval('#open-log', (button) => button.click())
+      await page.waitForSelector('#log-title')
+      await sleep(200)
+      await page.$eval('#back-to-conversation', (button) => button.click())
+      await page.waitForSelector('#open-log')
+      await sleep(400)
+      const seen = await frame(page)
+      const place = await page.evaluate(() => {
+        const button = document.getElementById('open-log').getBoundingClientRect()
+        return { focus: document.activeElement?.id ?? null, inWindow: button.top >= 0 && button.bottom <= window.innerHeight }
+      })
+      await page.screenshot({ path: path.join(SHOTS, `settings-edges-back-from-log-frame-${viewport.width}x${viewport.height}.png`) })
+      assert.deepEqual(seen, still, 'back in Settings')
+      assert.deepEqual(place, { focus: 'open-log', inWindow: true })
+    })
+  }
+
+  await check('each section from the index, in a short laptop window: the top stays at the top of the window', async (stub, context) => {
+    stub.state.context = { tokens: null, window: null }
+    const page = await open(context, stub, SHORT_LAPTOP)
+    await page.click('#open-settings')
+    await page.waitForSelector('#open-log')
+    await sleep(300)
+    for (const key of ['log', 'you', 'session', 'agent', 'log']) {
+      await page.$eval(`#settings-index-${key}`, (button) => button.click())
+      await sleep(200)
+      assert.deepEqual(await frame(page), still, `after "${key}"`)
+      const heading = await page.$eval(`#settings-${key}`, (h) => {
+        const box = h.getBoundingClientRect()
+        return box.top >= 0 && box.bottom <= window.innerHeight
+      })
+      assert.equal(heading, true, `the heading of "${key}" is in the window`)
+    }
+  })
+} finally {
+  await browser.close()
+  await rm(profile, { recursive: true, force: true })
+}
+
+const failed = results.filter(([, error]) => error)
+console.log(`${results.length - failed.length} passed, ${failed.length} failed`)
+process.exit(failed.length ? 1 : 0)

@@ -1,0 +1,14 @@
+{
+  "case": "weekend-told-on-monday",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Noor Haddad was in Whitby.", "kind": "happening", "entities": [{"$entity": "Noor Haddad"}], "message": {"$message": "spent the weekend"}, "when": {"from": "2027-03-06", "to": "2027-03-07"}},
+      {"sentence": "Noor Haddad walked the cliff path at Whitby.", "kind": "happening", "entities": [{"$entity": "Noor Haddad"}], "message": {"$message": "spent the weekend"}, "when": {"from": "2027-03-06", "to": "2027-03-07"}},
+      {"sentence": "Noor Haddad slept better in Whitby than she had in weeks.", "kind": "happening", "entities": [{"$entity": "Noor Haddad"}], "message": {"$message": "spent the weekend"}, "when": {"from": "2027-03-06", "to": "2027-03-07"}},
+      {"sentence": "Noor Haddad has the budget review at 10:00 on 8 March 2027.", "kind": "happening", "entities": [{"$entity": "Noor Haddad"}], "message": {"$message": "budget review"}, "when": null}
+    ]}}],
+    "s1 decide 1": [{"json": {"events": []}}],
+    "rollup week:20270301": [{"json": {"summary": "From 6 to 7 March 2027 Noor Haddad was in Whitby, where she walked the cliff path and slept better than she had in weeks."}}]
+  }
+}

@@ -1,0 +1,168 @@
+"""No member of a port goes unlogged: the ports are found by scanning the
+modules of theophilus.ports, so a port added later, or a member added to
+one, fails here until its describer is written in the recording module,
+and the decision about its fields is made, not forgotten. The same for
+User settings. The Log port is the one port not recorded, since its reads
+are never logged (docs/theophilus.md, 8.2). A call across a port is an
+entry of its caller's; a call of User settings is an entry of
+user_settings's own, with caller naming who made it."""
+
+import importlib
+import inspect
+import pkgutil
+import types
+from typing import Protocol, runtime_checkable
+
+import pytest
+
+import theophilus.ports
+from log_support import fake_log  # noqa: F401
+from theophilus.ports.log import Log
+from theophilus.recording import TABLES, Recorded, Recorder, Table
+from theophilus.user_settings import UserSettings
+
+
+def interfaces(modules=None):
+    """Every Protocol defined in a module of theophilus.ports, whether it
+    is runtime-checkable or not, the Log port aside, by its module's name;
+    or in the modules given."""
+    if modules is None:
+        modules = [importlib.import_module(f"theophilus.ports.{module.name}")
+                   for module in pkgutil.iter_modules(
+                       theophilus.ports.__path__)]
+    found = {}
+    for loaded in modules:
+        for _, value in vars(loaded).items():
+            if inspect.isclass(value) and value.__module__ == \
+                    loaded.__name__ and getattr(value, "_is_protocol", False) \
+                    and value is not Log:
+                found[loaded.__name__.rpartition(".")[2]] = value
+    return found
+
+
+def members(interface):
+    """The public members of an interface or a class."""
+    return sorted(name for name, value in vars(interface).items()
+                  if callable(value) and not name.startswith("_"))
+
+
+def unrecorded(given, tables):
+    """Each interface of given with no table, and each member of one with
+    no describer in its table."""
+    problems = []
+    for name, interface in sorted(given.items()):
+        table = next((table for table in tables.values()
+                      if table.interface is interface), None)
+        if table is None:
+            problems.append(f"{name}: no table of describers")
+            continue
+        problems += [f"{name}.{member}: no describer"
+                     for member in members(interface)
+                     if member not in table.members]
+    return problems
+
+
+ALL = {**interfaces(), "user_settings": UserSettings}
+
+
+def test_the_ports_are_found_by_scanning():
+    assert {"memory", "provider", "secret_store"} <= set(interfaces())
+    assert "log" not in interfaces()
+
+
+def test_a_port_declared_without_runtime_checkable_is_found_too():
+    notifier = types.ModuleType("theophilus.ports.notifier")
+
+    class Notifier(Protocol):
+        def notify(self, text: str) -> None:
+            ...
+
+    Notifier.__module__ = notifier.__name__
+    notifier.Notifier = Notifier
+    found = interfaces([notifier])
+    assert found == {"notifier": Notifier}
+    assert unrecorded(found, TABLES) == ["notifier: no table of describers"]
+
+
+def test_every_port_and_every_member_has_its_describers():
+    assert unrecorded(ALL, TABLES) == []
+
+
+def test_a_port_or_a_member_added_later_is_found_unrecorded():
+    @runtime_checkable
+    class Notifier(Protocol):
+        def notify(self, text: str) -> None:
+            ...
+
+    class Grown(Protocol):
+        def set_parties(self, parties): ...
+        def forget(self): ...
+
+    tables = dict(TABLES)
+    tables["memory"] = Table(Grown, "memory", (), TABLES["memory"].members)
+    assert unrecorded({"notifier": Notifier}, TABLES) == [
+        "notifier: no table of describers"]
+    assert unrecorded({"memory": Grown}, tables) == [
+        "memory.forget: no describer"]
+
+
+class Spy:
+    """Takes any call of any member, and gives back what it is told to, or
+    raises it."""
+
+    def __init__(self, raising=None):
+        self.raising = raising
+        self.calls = []
+
+    def __getattr__(self, name):
+        def member(*args, **kwargs):
+            self.calls.append(name)
+            if self.raising is not None:
+                raise self.raising
+            return object()
+        return member
+
+
+def component(part, caller):
+    """The component of an entry of part's, called by caller: the
+    caller's, but User settings' own."""
+    return "user_settings" if part == "user_settings" else caller
+
+
+CASES = [(part, member) for part, interface in sorted(ALL.items())
+         for member in members(interface)]
+
+
+@pytest.mark.parametrize("part, member", CASES,
+                         ids=[f"{part}.{member}" for part, member in CASES])
+def test_a_call_through_a_proxy_records_exactly_one_entry(fake_log, part,
+                                                          member):
+    spy = Spy()
+    proxy = Recorded(spy, "chat_turn", Recorder(fake_log), TABLES[part])
+    getattr(proxy, member)("one", 2)
+    assert spy.calls == [member]
+    assert [(entry.component, entry.name, entry.outcome)
+            for entry in fake_log.entries] == \
+        [(component(part, "chat_turn"), f"{part}.{member}", "ok")]
+    if part == "user_settings":
+        assert fake_log.entries[0].fields["caller"] == "chat_turn"
+
+
+class Refused(Exception):
+    pass
+
+
+@pytest.mark.parametrize("part, member", CASES,
+                         ids=[f"{part}.{member}" for part, member in CASES])
+def test_a_call_that_raises_is_recorded_by_its_class_and_raised_again(
+        fake_log, part, member):
+    error = Refused("a SENTINEL of what was asked")
+    proxy = Recorded(Spy(raising=error), "worker", Recorder(fake_log),
+                     TABLES[part])
+    with pytest.raises(Refused) as raised:
+        getattr(proxy, member)()
+    assert raised.value is error
+    [entry] = fake_log.entries
+    assert (entry.component, entry.name, entry.outcome, entry.level) == \
+        (component(part, "worker"), f"{part}.{member}", "Refused", "error")
+    assert "SENTINEL" not in repr(entry)

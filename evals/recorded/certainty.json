@@ -1,0 +1,11 @@
+{
+  "case": "certainty",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Remy Stroud might apply for the head chef job at Saltmarsh.", "kind": "happening", "entities": [{"$entity": "Remy Stroud"}], "message": {"$message": "head chef"}, "when": null},
+      {"sentence": "Remy Stroud thinks that his landlord is going to put the rent up in April 2027.", "kind": "happening", "entities": [{"$entity": "Remy Stroud"}], "message": {"$message": "rent up"}, "when": null}
+    ]}}],
+    "s1 decide 1": [{"json": {"events": []}}]
+  }
+}

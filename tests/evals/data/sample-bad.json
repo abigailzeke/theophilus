@@ -1,0 +1,21 @@
+{
+  "case": "sample",
+  "source": "hand-written, bad: each check fails",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "She broke her wrist on the ice after lunch.", "kind": "correction", "entities": [{"$entity": "Ada Quist"}], "message": {"$message": "broke my wrist"}, "when": "2027-02-28"},
+        {"sentence": "Ada Quist had a sandwich for lunch. It was good.", "kind": "happening", "entities": [{"$entity": "Ada Quist"}], "message": {"$message": "sandwich"}, "when": "2027-03-01"},
+        {"sentence": "Ada Quist starts a new course on 15 March 2027.", "kind": "happening", "entities": [{"$entity": "Ada Quist"}], "message": {"$message": "new course"}, "when": "2027-03-01"}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Ada Quist had a sandwich for lunch.", "episodes": [{"$episode": "sandwich"}], "entities": [{"$entity": "Ada Quist"}], "pairs": []}
+    ]}}],
+    "s1 update Ada Quist": [{"json": {"facts": ["Ada Quist had a sandwich for lunch."], "state": [], "essence": [], "index_line": "Ada Quist."}}],
+    "rollup day:20270228": [{"json": {"summary": "She broke her wrist on the ice."}}],
+    "decide day:20270301": [{"json": {"events": [], "joins": []}}],
+    "rollup day:20270301": [{"json": {"summary": "Ada Quist went out for lunch."}}]
+  }
+}

@@ -1,0 +1,4 @@
+# Every text file is checked out with LF line endings, Windows included: the
+# image is built from the checkout, and a shell script, a prompt or a test
+# fixture with CRLF would not run or compare as it does on Linux.
+* text=auto eol=lf

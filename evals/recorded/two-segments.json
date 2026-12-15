@@ -1,0 +1,43 @@
+{
+  "case": "two-segments",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Pia Lindgren", "aliases": ["Pia"], "index_line": "Cass Whitby's neighbour at number 9, a vet at the animal hospital on Crane Road."}
+      ],
+      "episodes": [
+        {"sentence": "Pia Lindgren is Cass Whitby's new neighbour, at number 9.", "kind": "happening", "entities": ["Pia Lindgren", {"$entity": "Cass Whitby"}], "message": {"$message": "new neighbour"}, "when": null},
+        {"sentence": "Pia Lindgren is a vet at the animal hospital on Crane Road.", "kind": "happening", "entities": ["Pia Lindgren"], "message": {"$message": "new neighbour"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Pia Lindgren is Cass Whitby's new neighbour at number 9, and a vet at the animal hospital on Crane Road.",
+       "episodes": [{"$episode": "number 9"}, {"$episode": "Crane Road"}], "entities": [{"$entity": "Pia Lindgren"}], "pairs": [[{"$entity": "Cass Whitby"}, {"$entity": "Pia Lindgren"}]]}
+    ]}}],
+    "s1 extract 2": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Pia Lindgren brought Cass Whitby a spare key for emergencies.", "kind": "happening", "entities": [{"$entity": "Pia Lindgren"}, {"$entity": "Cass Whitby"}], "message": {"$message": "spare key"}, "when": "2027-02-04"},
+        {"sentence": "It was kind of Pia Lindgren to bring Cass Whitby the spare key.", "kind": "happening", "entities": [{"$entity": "Pia Lindgren"}, {"$entity": "Cass Whitby"}], "message": {"$message": "kind of her"}, "when": null}
+      ]
+    }}],
+    "s1 decide 2": [{"json": {"events": [
+      {"text": "Pia Lindgren brought Cass Whitby a spare key for emergencies on 4 February 2027.",
+       "episodes": [{"$episode": "brought Cass Whitby"}], "entities": [], "pairs": [[{"$entity": "Cass Whitby"}, {"$entity": "Pia Lindgren"}]]}
+    ]}}],
+    "s1 update Pia Lindgren": [{"json": {
+      "facts": ["Pia Lindgren is a vet at the animal hospital on Crane Road."],
+      "state": [],
+      "essence": [],
+      "index_line": "Cass Whitby's neighbour at number 9, a vet."
+    }}],
+    "s1 update Cass Whitby & Pia Lindgren": [{"json": {
+      "facts": ["Pia Lindgren is Cass Whitby's neighbour, at number 9."],
+      "state": [],
+      "essence": [],
+      "for_each_other": ["Pia Lindgren brought Cass Whitby a spare key for emergencies on 4 February 2027."],
+      "index_line": "Neighbours."
+    }}]
+  }
+}

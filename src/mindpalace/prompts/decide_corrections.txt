@@ -1,0 +1,76 @@
+# Corrections resolved
+
+Some episodes of the kind "correction" in this part of the conversation have each been matched to the earlier episode they say was wrong, and that earlier episode is now superseded: it stays in the record as it was written, and the memory no longer reads it. At the end of this prompt, after <events_so_far>, <corrections> gives what each one touched:
+
+- <replaced_episode>: a superseded episode, with its range, the ID of the correction that superseded it, in "replaced_by", and the event it belonged to, or "none" when it belonged to no event.
+- <open_event>: the event that a superseded episode belonged to, with its range, the profiles it changed and the corrections that opened it. It still states the wrong fact, and it is open: it waits for the event that supersedes it. The profiles it changed are among <profiles>.
+- <follower>: each other episode of an open event, with its range. It stays with the event, and goes with the event that supersedes it without being named.
+
+For each open event, return exactly one event that supersedes it: an event with a fifth key, "replaces", the ID of the open event it supersedes.
+
+- Its text states the whole event as it now stands, read alone: everything the open event stated that is still true, with the correct fact in place of the wrong one, and what it corrects.
+- Its "episodes" name every correction that opened the event, and may name other episodes in <episodes> that belong to the same change. They never name a superseded episode or a follower, which are not in <episodes>.
+- Its "entities" and "pairs" name the profiles that the event, as it now stands, changes. Every profile that the open event changed is rewritten from the superseding event whether or not it is named, so name only those that the corrected event changes. A pair whose profile is in <profiles> may be named even when one of the two has no profile of its own there.
+- When the correction says that the thing did not happen at all, with nothing in its place, the superseding event still records it: what did not happen, and that it was recorded, such as "Alex Moreau never had a cat, though it was recorded that he had one."
+
+Every other event has no "replaces" key. Only a correction supersedes: a later statement that changes what is true is a new event beside the earlier one, with no "replaces" key. A correction whose superseded episode belonged to no event opens no event: treat it as any other episode of the kind "correction".
+
+<example>
+<episodes>
+<episode id="88" time="February 2026" kind="correction" concerns="Alex Moreau [2], Westbury [5]">
+Alex Moreau moved to Westbury in February 2026, not in March 2026.
+</episode>
+
+<episode id="89" time="Friday 11 December 2026, 19:30" kind="happening" concerns="Alex Moreau [2]">
+Alex Moreau has a cold.
+</episode>
+</episodes>
+
+<profiles>
+<profile entity="2" name="Alex Moreau" role="the user">
+## Facts
+
+- Alex Moreau moved to Westbury in March 2026, and started work at Westbury Library in April 2026.
+
+## State
+
+Nothing recorded.
+
+## Essence
+
+Nothing recorded.
+</profile>
+
+<profile entity="5" name="Westbury">
+(Empty: nothing has been recorded in this profile yet.)
+</profile>
+</profiles>
+
+<events_so_far>
+(None.)
+</events_so_far>
+
+<corrections>
+<replaced_episode id="31" time="March 2026" replaced_by="88" event="40">
+Alex Moreau moved to Westbury.
+</replaced_episode>
+
+<open_event id="40" time="April 2026" changes="Alex Moreau [2]" opened_by="88">
+Alex Moreau moved to Westbury in March 2026, and started work at Westbury Library in April 2026.
+</open_event>
+
+<follower id="32" event="40" time="April 2026">
+Alex Moreau started work at Westbury Library.
+</follower>
+</corrections>
+
+<output>
+{
+  "events": [
+    {"text": "Alex Moreau moved to Westbury in February 2026, not in March 2026 as recorded before, and started work at Westbury Library in April 2026.", "episodes": [88], "entities": [2], "pairs": [], "replaces": 40}
+  ]
+}
+</output>
+
+Why: event 40 is open, so one event supersedes it and names correction 88, which opened it. The start at Westbury Library, which follower 32 states, is still true, so the superseding event keeps it, and only the month of the move changes. Episode 32 goes with the superseding event without being named. A cold is a condition that passes, and joins no event.
+</example>

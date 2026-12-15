@@ -1,0 +1,235 @@
+"""The self-description: the text of what the agent can do in this version,
+which ships with the package and opens every session's context, ahead of
+the memory's parts, in the Chat turn and in First words alike. It is short,
+in the second person, and says only what the code does: each of its claims
+is held here to the part of the code that makes it true, so that a claim
+the code stops making true fails a test (docs/theophilus.md, 5.3)."""
+
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from functools import partial
+from importlib import resources
+from pathlib import Path
+
+import pytest
+
+from fakes import FakeMemory, FakeProvider, FakeSecretStore
+from test_claude_code import FakeRunner
+from test_composition import placed
+from theophilus import ports
+from theophilus.adapters.inbound.api_server import ROUTES
+from theophilus.adapters.outbound.claude_code import TOOLS
+from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.composition import PERMISSION_TOOL, Theophilus
+from theophilus.ports.memory import (
+    ContextPart,
+    Message,
+    Parties,
+    SessionContext,
+)
+from theophilus.ports.provider import Reply
+from theophilus.ports.secret_store import MemoryKey
+from theophilus.tool_server import SEARCH_TOOL
+from theophilus.use_cases import chat_turn as chat_turn_module
+from theophilus.use_cases import first_words as first_words_module
+from theophilus.use_cases.chat_turn import chat_turn, self_description
+
+AT = datetime(2026, 12, 12, 18, 5, tzinfo=timezone(timedelta(hours=8)))
+LARK_AND_ANA = Parties("Lark", "Ana Lima")
+REPLY = Reply("Good evening, Ana Lima. I am Lark.", 9000, 200000)
+
+DESCRIPTION = self_description()
+HEADING = "# What you can do in this version of Theophilus"
+
+CONTEXT = SessionContext((
+    ContextPart("agent", "stable", "# The profile of Lark\n\nLark is calm."),
+    ContextPart("recent", "changing", "# Recent messages\n\nNone yet.")))
+
+
+# The text itself.
+
+
+def test_it_ships_with_the_package_beside_the_use_cases():
+    shipped = resources.files("theophilus.use_cases") / "self_description.txt"
+    assert shipped.is_file()
+    assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
+
+
+def test_it_is_under_120_words():
+    assert len(DESCRIPTION.split()) < 120
+
+
+def test_it_opens_with_a_heading_of_its_own_as_the_memorys_parts_do():
+    heading, blank, *body = DESCRIPTION.split("\n")
+    assert heading == HEADING
+    assert blank == "" and body and all(line for line in body)
+
+
+def test_it_is_in_the_second_person_and_plain():
+    body = DESCRIPTION.split("\n\n", 1)[1]
+    assert body.startswith("You are the agent")
+    assert re.search(r"\bYou can\b", body)
+    assert not re.search(r"\b(I|we|our|my)\b", body)
+    assert "*" not in body and "`" not in body and "\n" not in body
+
+
+def test_the_chat_turn_and_first_words_read_one_text():
+    assert first_words_module.self_description() == DESCRIPTION
+    assert chat_turn_module.SELF_DESCRIPTION == \
+        first_words_module.SELF_DESCRIPTION
+
+
+# Its place: first, ahead of the memory's parts, in every session.
+
+
+def turn(memory, provider):
+    sessions = iter(f"new-{number}" for number in range(1, 9))
+    return partial(chat_turn, memory=memory, provider=provider,
+                   names=lambda: LARK_AND_ANA,
+                   new_session=lambda: next(sessions), clock=lambda: AT)
+
+
+def test_it_comes_first_in_a_messages_context_ahead_of_the_memorys_parts():
+    provider = FakeProvider([REPLY])
+    turn(FakeMemory(context=CONTEXT), provider)("Good evening.", "m-1")
+    assert provider.submissions[0].context == (
+        f"{DESCRIPTION}\n\n# The profile of Lark\n\nLark is calm.\n\n"
+        "# Recent messages\n\nNone yet.")
+
+
+def test_it_comes_first_in_every_session_built_by_the_real_memory(tmp_path):
+    memory = MindPalaceMemory(
+        tmp_path / "memory", FakeSecretStore(MemoryKey(secrets.token_hex(32))))
+    try:
+        memory.set_parties(LARK_AND_ANA)
+        provider = FakeProvider([REPLY, REPLY])
+        answer = turn(memory, provider)
+        answer("Good evening.", "m-1")
+        memory.begin_consolidation(memory.open_session())
+        answer("Good morning.", "m-2")
+        first, second = provider.submissions
+        assert first.session != second.session
+        for submitted in (first, second):
+            built = memory.build_context(submitted.session)
+            assert submitted.context == "\n\n".join(
+                [DESCRIPTION, *(part.text for part in built.parts)])
+            assert submitted.context.startswith(f"{HEADING}\n\n")
+            # The memory's first part, the agent's profile, follows it.
+            assert submitted.context[len(DESCRIPTION):].startswith("\n\n# ")
+    finally:
+        memory.close()
+
+
+# Each claim, held to the code that makes it true.
+
+
+def test_it_claims_only_the_tools_a_messages_run_is_given():
+    assert "read and write files in the Workspace" in DESCRIPTION
+    assert {"Read", "Write", "Edit"} <= set(TOOLS)
+    assert "run shell commands" in DESCRIPTION
+    assert "Bash" in TOOLS
+    assert "search and fetch web pages" in DESCRIPTION
+    assert {"WebSearch", "WebFetch"} <= set(TOOLS)
+
+
+@pytest.fixture
+def started(tmp_path):
+    made = Theophilus(placed(tmp_path), runner=FakeRunner())
+    made.start()
+    yield made
+    made.stop()
+
+
+def test_it_claims_the_memorys_search_and_the_permissions_as_wired(started):
+    assert "You can search the memory" in DESCRIPTION
+    assert started.provider.inner.search_tool == SEARCH_TOOL
+    assert "some ask the user's permission first" in DESCRIPTION
+    assert started.provider.inner.permission_tool == PERMISSION_TOOL
+    assert started.api.permissions is not None
+
+
+def test_it_claims_the_two_ways_the_memory_is_updated(started):
+    # "Update now" is the App's control, which calls /api/new-session.
+    assert ("It is updated when a day starts or with Update now."
+            in DESCRIPTION)
+    assert "/api/new-session" in ROUTES and started.scheduler is not None
+
+
+def test_it_asks_for_the_memory_to_be_explained_only_when_asked():
+    assert ("What the memory holds is below: speak from it as what you "
+            "remember, and explain the memory only when asked."
+            in DESCRIPTION)
+
+
+def test_it_names_no_control_the_app_does_not_have():
+    assert "New session" not in DESCRIPTION
+    assert "wrapped up" not in DESCRIPTION
+
+
+def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
+        started):
+    assert ("Theophilus gives no way yet to receive files from the App, set "
+            "reminders, send notifications, or write to the user "
+            "unprompted after the first message.") in DESCRIPTION
+    # No upload route, no tool that schedules, and no Notifier port: the
+    # Notice port tells an open App to read again, and sends no
+    # notification.
+    assert not any("upload" in route for route in ROUTES)
+    assert set(started.tools.table) == {SEARCH_TOOL, PERMISSION_TOOL}
+    assert not any(tool in TOOLS for tool in ("CronCreate", "ScheduleWakeup",
+                                              "PushNotification", "Agent"))
+    port_modules = {path.stem for path in
+                    Path(ports.__file__).parent.glob("*.py")}
+    assert port_modules == {"__init__", "log", "memory", "notices",
+                            "provider", "secret_store"}
+
+
+def test_it_says_six_sentences_each_held_by_a_test_here():
+    said = re.split(r"(?<=\.)\s+", DESCRIPTION.split("\n\n", 1)[1])
+    openings = ("You are the agent of Theophilus, version 1",
+                "Every message is kept.", "What the memory holds is below",
+                "It is updated when a day starts",
+                "You can search the memory", "Theophilus gives no way yet")
+    assert len(said) == len(openings)
+    assert all(sentence.startswith(opening)
+               for sentence, opening in zip(said, openings))
+
+
+def test_it_names_the_workspace_as_theophilus_folder_and_never_the_users(
+        tmp_path, started):
+    assert ("the Workspace, a folder Theophilus keeps for the agent's own "
+            "files") in DESCRIPTION
+    assert not re.search(r"\byour\b", DESCRIPTION, re.IGNORECASE)
+    # The Workspace is the folder the deployment gives, made by Theophilus,
+    # and the working directory of a message's run.
+    workspace = placed(tmp_path).workspace
+    assert started.provider.inner.workspace == str(workspace)
+    assert workspace.is_dir()
+
+
+def test_its_last_sentence_is_of_what_theophilus_gives_no_way_to_do():
+    last = re.split(r"(?<=\.)\s+", DESCRIPTION)[-1]
+    assert last.startswith("Theophilus gives no way yet to ")
+    assert "You cannot" not in DESCRIPTION
+
+
+def test_the_one_message_written_unprompted_is_the_first():
+    # The agent writes once before the user
+    # has, its first words, and only while the memory holds no message.
+    memory = FakeMemory()
+    memory.record_message(Message("s-1", AT, "user", "Good evening.", "m-1"))
+    provider = FakeProvider([REPLY])
+    assert first_words_module.first_words(
+        memory=memory, provider=provider, names=lambda: LARK_AND_ANA,
+        new_session=lambda: "s-2", clock=lambda: AT) is None
+    assert provider.submissions == []
+    assert "unprompted after the first message" in DESCRIPTION
+
+
+def test_every_message_is_kept_as_the_chat_turn_records_them():
+    memory = FakeMemory()
+    turn(memory, FakeProvider([REPLY]))("Good evening.", "m-1")
+    assert [(message.sender, message.text) for message in memory.messages] \
+        == [("user", "Good evening."), ("agent", REPLY.text)]
+    assert all(isinstance(message, Message) for message in memory.messages)

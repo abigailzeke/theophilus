@@ -1,0 +1,38 @@
+{
+  "name": "weekend-told-on-monday",
+  "about": "A weekend told the Monday after is recorded as its two days, with no date written into its sentences, and belongs to the week it fell in and to neither of its days: that week's summary is written from it, though no day of the week holds a row.",
+  "agent": "Wren",
+  "user": "Noor Haddad",
+  "now": "2027-03-09T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-03-08T08:40:00+00:00", "from": "user", "text": "Morning, Wren! I spent the weekend in Whitby. I walked the cliff path, and I slept better than I have in weeks."},
+      {"time": "2027-03-08T08:41:00+00:00", "from": "agent", "text": "That sounds restful, Noor. Welcome back."},
+      {"time": "2027-03-08T08:44:00+00:00", "from": "user", "text": "Thanks. Back to it: I've got the budget review at ten."}
+    ]}
+  ],
+  "rollups": ["week"],
+  "questions": [
+    "Is a town visited for one weekend an entity? The baseline says an entity is a person, place or thing that will matter again, which one visit does not settle, so the case names Whitby in the sentences and does not check whether it is an entity."
+  ],
+  "checks": [
+    {"id": "weekend-is-its-two-days", "kind": "time", "episode": "Whitby", "when": {"from": "2027-03-06", "to": "2027-03-07"}, "said_in": "spent the weekend",
+     "means": "the weekend, told on Monday 8 March 2027, is not the range of its two days, Saturday 6 and Sunday 7 March, or does not name the message that told it (a span of days is written as two dates, from and to)"},
+    {"id": "weekend-belongs-to-its-week", "kind": "count", "of": "episodes", "where": {"period": "week:20270301"}, "min": 3,
+     "means": "what ran over the weekend is not a row of the week it fell in, the week of Monday 1 March 2027 (a row belongs to the finest calendar period that contains its range)"},
+    {"id": "no-date-in-the-sentence", "kind": "absent", "in": ["episodes"], "pattern": ["Whitby|cliff path|slept", "\\b[67] March\\b|\\b2027\\b|\\bweekend\\b|\\bSaturday\\b|\\bSunday\\b"],
+     "means": "the weekend is written into the sentence, though its range carries it (no date is written into a sentence to make up for a coarse time)"},
+    {"id": "review-is-a-statement", "kind": "time", "episode": "budget review", "at_message": "budget review",
+     "means": "a thing still to come, at ten that morning, is not the statement at its message's time (no range starts after its message)"},
+    {"id": "review-keeps-its-date", "kind": "found", "in": ["episodes"], "pattern": ["budget review", "8 March 2027"],
+     "means": "the plan is not recorded as it was stated, with its date in the sentence (a date that is itself the thing stated stays)"},
+    {"id": "week-has-the-weekend", "kind": "found", "in": ["summaries:week"], "pattern": ["Whitby", "\\b6\\b.{0,12}\\b7 March 2027\\b"],
+     "means": "the week's summary dropped the weekend, or lost its days: it is written from the rows that belong to the week and to no day"},
+    {"id": "one-week-summarised", "kind": "count", "of": "summaries", "where": {"kind": "week"}, "min": 1, "max": 1,
+     "means": "the week that holds only a row of its own was not summarised, or another week was"},
+    {"id": "no-day-summarised", "kind": "count", "of": "summaries", "where": {"kind": "day"}, "max": 0,
+     "means": "a day was summarised for a row that belongs to the week and to no day"},
+    {"id": "patterns-null", "kind": "count", "of": "patterns", "max": 0,
+     "means": "the week has a pattern, though it holds one weekend, told once"}
+  ]
+}

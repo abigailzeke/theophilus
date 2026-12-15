@@ -1,0 +1,34 @@
+{
+  "_source": "Copied from the API server's docstring.",
+  "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "names_unconfirmed": { "confirmed": false, "agent": "Theo", "user": null },
+  "waiting": {
+    "id": "0c5e4b2a9f1d4e7a8b3c6d9e0f1a2b3c",
+    "tool": "Bash",
+    "input": { "command": "git add . && npm test", "description": "Stage, test" },
+    "grants": [
+      { "tool": "Bash", "family": "git" },
+      { "tool": "Bash", "family": "npm" }
+    ],
+    "withdrawn_at": "2026-12-11T09:09:30+08:00",
+    "seconds_left": 570
+  },
+  "settled_by_user": { "id": "0c5e4b2a9f1d4e7a8b3c6d9e0f1a2b3c", "answer": "allow", "by": "user", "withdrawn": null },
+  "settled_timed_out": { "id": "0c5e4b2a9f1d4e7a8b3c6d9e0f1a2b3c", "answer": null, "by": null, "withdrawn": "timed_out" },
+  "grants": {
+    "grants": [
+      { "id": "7d1f0e2c3b4a59687766554433221100", "tool": "Bash", "family": "git" },
+      { "id": "8e2a1f3d4c5b6a798877665544332211", "tool": "Write", "path": "/Users/sample/Workspace/itinerary.md" }
+    ],
+    "every_shell_command": false
+  },
+  "unsaved": {
+    "sessions": [{ "id": "5b9c2d7e1f3a4b6c8d0e2f4a6b8c0d1e", "wrapped_up_at": "2026-12-10T21:40:03+08:00" }]
+  },
+  "told": {
+    "busy": "A message is being answered: send this one once it has its reply.",
+    "wrapping_up": "The open session is being wrapped up: send this again in a moment, and a message then starts a new session.",
+    "provider_unavailable": "The provider could not take the message, and nothing reached the Model.",
+    "already_sent": "This message was sent before, and is not sent again."
+  }
+}

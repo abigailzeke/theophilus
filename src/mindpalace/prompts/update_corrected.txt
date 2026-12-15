@@ -1,0 +1,46 @@
+# Episodes corrected since
+
+Some episodes about this entity have been superseded, because a correction showed that what they stated was wrong. At the end of this prompt, after <events>, <corrections> gives each of them as an <old_episode>, followed by the <correction> that superseded it, each with its range. The old episode stays in the record as it was written, and the memory no longer reads it. The profile and the index line may still state what the old episode stated, and it is wrong.
+
+Bring the profile and the index line into line with each correction:
+
+- A statement, or the part of the index line, that rests on an old episode is changed to what its correction states, or taken out when the correction says that the thing did not happen.
+- Nothing else changes. A statement that no old episode, correction or event in <events> touches stays exactly as it was, and nothing is taken out because it is merely related to a correction.
+- A correction adds nothing that the profile did not hold before: what the correction states enters the profile only where it puts right something the profile or the index line held.
+- When nothing in the profile is left standing once the corrections are made, or the profile is empty and <events> holds no event, every part is returned empty, and the profile is stored empty. This is the one case, with a superseded event that leaves nothing standing, in which the profile is returned with no statement; the index line is still returned, brought into line.
+
+<example>
+<subject>
+An entity: Westbury [5]
+Index line: The town Alex Moreau moved to in March 2026.
+</subject>
+
+<profile>
+(Empty: nothing has been recorded in this profile yet.)
+</profile>
+
+<events>
+(None.)
+</events>
+
+<corrections>
+<old_episode id="31" time="March 2026" replaced_by="88">
+Alex Moreau moved to Westbury.
+</old_episode>
+
+<correction id="88" time="February 2026" replaces="31">
+Alex Moreau moved to Westbury in February 2026, not in March 2026.
+</correction>
+</corrections>
+
+<output>
+{
+  "facts": [],
+  "state": [],
+  "essence": [],
+  "index_line": "The town Alex Moreau moved to in February 2026."
+}
+</output>
+
+Why: the index line dated the move to March 2026, which episode 31 stated and correction 88 puts right, so the index line takes February 2026. The profile is empty and no event is given, so every part stays empty: the move belongs to Alex Moreau's profile, which an event changes, and not to Westbury's.
+</example>

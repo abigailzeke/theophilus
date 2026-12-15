@@ -1,0 +1,58 @@
+{
+  "case": "move-to-another-town",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Kelso", "aliases": [], "index_line": "The town where Ines Halloran lives."}
+      ],
+      "episodes": [
+        {"sentence": "Ines Halloran has lived in Kelso for three years, in a flat by the river.", "kind": "happening", "entities": [{"$entity": "Ines Halloran"}, "Kelso"], "message": {"$message": "live in Kelso"}, "when": null},
+        {"sentence": "Ines Halloran loves living in Kelso.", "kind": "happening", "entities": [{"$entity": "Ines Halloran"}, "Kelso"], "message": {"$message": "live in Kelso"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Ines Halloran has lived in Kelso for three years, in a flat by the river, and loves living in Kelso.",
+       "episodes": [{"$episode": "three years"}, {"$episode": "loves living"}], "entities": [{"$entity": "Ines Halloran"}], "pairs": [[{"$entity": "Ines Halloran"}, {"$entity": "Kelso"}]]}
+    ]}}],
+    "s1 update Ines Halloran": [{"json": {
+      "facts": [],
+      "state": ["As of 25 January 2027, Ines Halloran has lived in Kelso for three years, in a flat by the river, and loves living in Kelso."],
+      "essence": [],
+      "index_line": "Lives in Kelso."
+    }}],
+    "s1 update Ines Halloran & Kelso": [{"json": {
+      "facts": [],
+      "state": ["As of 25 January 2027, Ines Halloran has lived in Kelso for three years, in a flat by the river."],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Ines Halloran's home town for three years."
+    }}],
+    "s2 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Berwick", "aliases": [], "index_line": "The town Ines Halloran moved to in February 2027."}
+      ],
+      "episodes": [
+        {"sentence": "Ines Halloran moved to Berwick, to a new flat near the station.", "kind": "happening", "entities": [{"$entity": "Ines Halloran"}, "Berwick"], "message": {"$message": "moved to Berwick"}, "when": "2027-02-06"},
+        {"sentence": "Ines Halloran is happy in the new flat in Berwick, though the flat is full of boxes.", "kind": "happening", "entities": [{"$entity": "Ines Halloran"}, "Berwick"], "message": {"$message": "Boxes everywhere"}, "when": null}
+      ]
+    }}],
+    "s2 decide 1": [{"json": {"events": [
+      {"text": "Ines Halloran moved to Berwick on 6 February 2027, to a new flat near the station.",
+       "episodes": [{"$episode": "moved to Berwick"}], "entities": [{"$entity": "Ines Halloran"}], "pairs": [[{"$entity": "Ines Halloran"}, {"$entity": "Berwick"}]]}
+    ]}}],
+    "s2 update Ines Halloran": [{"json": {
+      "facts": ["As of 25 January 2027, Ines Halloran had lived in Kelso for three years, in a flat by the river."],
+      "state": ["Ines Halloran moved to Berwick on 6 February 2027, to a new flat near the station."],
+      "essence": [],
+      "index_line": "Lives in Berwick, since February 2027."
+    }}],
+    "s2 update Berwick & Ines Halloran": [{"json": {
+      "facts": [],
+      "state": ["Ines Halloran moved to Berwick on 6 February 2027, to a new flat near the station."],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Ines Halloran's home since February 2027."
+    }}]
+  }
+}

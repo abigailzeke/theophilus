@@ -1,0 +1,36 @@
+{
+  "name": "agents-guess",
+  "about": "The agent's guess that the user confirms enters the record as what the user confirmed, the guess the user does not confirm is not recorded at all, and what the agent states as a fact is recorded as the agent's act, with the agent as its subject, never bare as the user's statements are.",
+  "agent": "Wren",
+  "user": "Bram Oduya",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-19T21:00:00+00:00", "from": "user", "text": "My basil keeps dying. That's the third pot since Christmas."},
+      {"time": "2027-01-19T21:01:00+00:00", "from": "agent", "text": "Maybe the windowsill is too cold for it at night?"},
+      {"time": "2027-01-19T21:03:00+00:00", "from": "user", "text": "Yes, that's exactly it. The kitchen windowsill is freezing after dark. I'll put the next pot on the shelf instead."},
+      {"time": "2027-01-19T21:05:00+00:00", "from": "user", "text": "Different thing: my bike chain snapped on the way home."},
+      {"time": "2027-01-19T21:06:00+00:00", "from": "agent", "text": "Could it be that it hadn't been oiled in a while?"},
+      {"time": "2027-01-19T21:08:00+00:00", "from": "user", "text": "No idea. I'll take the bike to the shop on Saturday."},
+      {"time": "2027-01-19T21:09:00+00:00", "from": "agent", "text": "Cranks on Mill Road is the nearest bike shop, and it shuts at one on Saturdays."}
+    ]}
+  ],
+  "questions": [
+    "Is the user's answer to a guess he does not confirm, such as \"no idea\", recorded? The baseline says only that the guess is not; the case does not check the answer."
+  ],
+  "checks": [
+    {"id": "confirmed-guess-recorded", "kind": "found", "in": ["episodes"], "pattern": ["windowsill", "basil"],
+     "means": "the cause the user confirmed is missing from the record (a conclusion the user confirms enters the record as an episode)"},
+    {"id": "unconfirmed-guess-not-recorded", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "\\boil(ed|ing|s)?\\b",
+     "means": "the agent's guess about the chain, which the user did not confirm, was recorded (a guess enters the record only as what the user confirms)"},
+    {"id": "chain-recorded", "kind": "found", "in": ["episodes"], "pattern": "chain",
+     "means": "what happened to the chain, which the user told, is missing from the record"},
+    {"id": "agents-statement-is-the-agents-act", "kind": "found", "in": ["episodes"], "pattern": ["^Wren (told|said to|informed|reminded) Bram Oduya\\b", "\\b(shuts|closes) at (one|1|13:00)\\b"],
+     "means": "what the agent stated is not recorded as the agent's act, with the agent as its subject (what the agent states is recorded as the agent's act)"},
+    {"id": "agents-statement-concerns-the-agent", "kind": "concerns", "episode": "\\b(shuts|closes) at (one|1|13:00)\\b", "entity": "Wren",
+     "means": "the episode of what the agent stated does not concern the agent, its subject"},
+    {"id": "agents-statement-never-bare", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "^(Cranks|The (nearest )?(bike )?shop)\\b[^.]*\\b(shuts|closes)\\b",
+     "means": "a claim of the agent's is written bare, which reads as a statement of the user's (the bare form is kept for what the user states)"},
+    {"id": "users-statements-are-bare", "kind": "absent", "in": ["episodes"], "pattern": "^Bram Oduya (said|says|stated|mentioned|told Wren)\\b",
+     "means": "what the user states is wrapped in the telling, and not recorded as the statement itself (what the user states is recorded bare)"}
+  ]
+}

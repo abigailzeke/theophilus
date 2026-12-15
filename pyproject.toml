@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "theophilus"
+dynamic = ["version"]
+description = "The orchestrator of a self-hosted personal AI agent for one user."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["sqlcipher3==0.6.5"]
+
+[project.optional-dependencies]
+# jsonschema checks the memory's task schemas in Mind Palace's tests.
+dev = ["pytest>=8", "jsonschema>=4.18"]
+
+# The version number lives in one place.
+[tool.hatch.version]
+path = "src/theophilus/__init__.py"
+
+# The App's files are built from web/ into the package, and git ignores
+# them: as artifacts they are packed all the same, into the sdist and the
+# wheel, once the App is built.
+[tool.hatch.build]
+artifacts = ["src/theophilus/app_files/"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/theophilus", "src/mindpalace"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

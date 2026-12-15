@@ -1,0 +1,2465 @@
+"""The API server: the HTTP server the App talks to, an inbound adapter.
+
+Each request becomes a call of a use case or of a collaborator the
+composition root passes in, and each answer is JSON or a stream of
+server-sent events. The server reads and changes state only through
+those collaborators. It is the standard library's threading HTTP
+server, one thread per request. It listens on the loopback address by
+default because it has no authentication of its own (docs/theophilus.md,
+7.4). HANDLERS maps each route and method to its handler, and each
+handler's docstring gives its request and response.
+
+  GET    /api/names                         the confirmed names
+  PUT    /api/names                         confirms the two names
+  GET    /api/messages                      the open session's messages
+  POST   /api/messages                      sends a message, streams a reply
+  GET    /api/first-words                   streams the agent's first words
+  POST   /api/new-session                   wraps up the open session
+  GET    /api/permissions                   the waiting permission requests
+  POST   /api/permissions/<id>              answers one
+  GET    /api/grants                        the saved grants
+  DELETE /api/grants/<id>                   removes one
+  PUT    /api/every-shell-command           allows every shell command, or not
+  GET    /api/models                        each role's models
+  PUT    /api/models                        chooses a role's model
+  GET    /api/mcp-servers                   the latest run's MCP servers
+  GET    /api/connections                   the user's own MCP servers
+  POST   /api/connections                   adds one
+  DELETE /api/connections/<name>            removes one
+  POST   /api/found-connections             copies one that is offered
+  PUT    /api/account-connectors            turns the connectors on or off
+  GET    /api/unsaved-sessions              sessions whose memory update failed
+  POST   /api/unsaved-sessions/<id>/retry   retries one
+  GET    /api/memory                        how the memory's update stands
+  GET    /api/log                           the log, a page at a time
+  GET    /api/log/messages/<id>             one message's entries
+  GET    /api/agent-photo                   the agent's photo
+  PUT    /api/agent-photo                   sets it
+  DELETE /api/agent-photo                   removes it
+  GET    /api/notices                       the stream of notices
+  GET    /…                                 the App's own files
+
+Design: docs/theophilus.md 5.1, 5.3, 6.1, 7.4, 7.5 and 8.2;
+docs/mind-palace.md 8.4 and 8.5."""
+
+import json
+import os
+import re
+import socket
+import socketserver
+import stat
+import sys
+import threading
+import time
+import traceback
+from collections.abc import Callable, Iterable
+from datetime import datetime
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+from theophilus.agent_photo import LIMIT as PHOTO_LIMIT
+from theophilus.agent_photo import PhotoRefused
+from theophilus.connections import ConnectionRefused, Connections
+from theophilus.conversation import (
+    CURSOR_SKIP,
+    READ_LIMIT,
+    UnknownCursor,
+    earlier_page,
+    first_page,
+    memory_update,
+    unsaved,
+)
+from theophilus.first_words_runner import FirstWordsRunner, Writing
+from theophilus.guardrails import (
+    AlreadyAnswered,
+    Guardrails,
+    NotOffered,
+    Settled,
+    UnknownGrant,
+    UnknownRequest,
+    Waiting,
+    Withdrawn,
+)
+from theophilus.http_guard import (
+    LOOPBACK,
+    SIZED_REASONS,
+    BodyRefused,
+    allowed_hosts,
+    caller_gone,
+    host_allowed,
+    json_body,
+    sized_body,
+)
+from theophilus.notices import NoticeBoard
+from theophilus.ports.log import (
+    COMPONENTS,
+    LEVELS,
+    Entry,
+    Kept,
+    Log,
+    LogUnavailable,
+)
+from theophilus.ports.memory import (
+    ConversationIdTaken,
+    FailedConsolidation,
+    MemoryUnavailable,
+    Message,
+    NameTaken,
+    Parties,
+)
+from theophilus.ports import notices as noticed
+from theophilus.ports.provider import (
+    ROLES,
+    CallFailed,
+    ModelChoice,
+    ModelUnavailable,
+    Reply,
+    Unavailable,
+)
+from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.use_cases.chat_turn import (
+    AlreadySent,
+    MessageRefused,
+    NoNames,
+)
+from theophilus.use_cases.first_words import NothingSaid
+from theophilus.use_cases.naming import (
+    TAKEN,
+    NameRefused,
+    NamesConfirmed,
+    TakenName,
+    confirmable,
+)
+from theophilus.user_settings import Grant, SettingsUnreadable, is_model_name
+
+# Largest request body accepted, in bytes (1 MiB).
+BODY_LIMIT = 1024 * 1024
+
+# Message for a ?before= cursor that is malformed or names no message.
+TOLD_CURSOR = "This page of earlier messages is not one the server gave."
+
+
+# Seconds: the socket's read and write timeout; the interval between
+# keep-alive comments on a quiet event stream; and serve_forever's poll
+# for shutdown.
+SOCKET_TIMEOUT = 60
+KEEP_ALIVE = 15
+POLL_INTERVAL = 0.1
+
+NAMES = "/api/names"
+MESSAGES = "/api/messages"
+NEW_SESSION = "/api/new-session"
+PERMISSIONS = "/api/permissions"
+PERMISSION = "/api/permissions/<id>"
+GRANTS = "/api/grants"
+GRANT = "/api/grants/<id>"
+EVERY_SHELL_COMMAND = "/api/every-shell-command"
+UNSAVED_SESSIONS = "/api/unsaved-sessions"
+RETRY = "/api/unsaved-sessions/<id>/retry"
+FIRST_WORDS_ROUTE = "/api/first-words"
+MODELS = "/api/models"
+MCP_SERVERS = "/api/mcp-servers"
+CONNECTIONS = "/api/connections"
+CONNECTION = "/api/connections/<name>"
+FOUND_CONNECTIONS = "/api/found-connections"
+ACCOUNT_CONNECTORS = "/api/account-connectors"
+NOTICES = "/api/notices"
+MEMORY = "/api/memory"
+
+# HTTP status for each ConnectionRefused kind; any other kind is 400.
+CONNECTION_STATUS = {"name_taken": 409, "not_offered": 404}
+
+# Header carrying the number of the last notice announced when a read
+# began, or, on a message's stream, when its turn began.
+NOTICE_HEADER = "Theophilus-Notice"
+# Sec-Fetch-Site values accepted on the notice stream: the App's own
+# page, or a URL the user typed. Any other value means another site.
+OWN_SITE = frozenset({"same-origin", "none"})
+# The GET routes whose 200 carries NOTICE_HEADER; and how often, in
+# seconds, a notice stream checks whether its caller has gone.
+NOTICED_READS = frozenset({NAMES, MESSAGES, PERMISSIONS, UNSAVED_SESSIONS,
+                           MEMORY, MODELS, MCP_SERVERS})
+NOTICE_POLL = 1.0
+
+# Seconds: the longest a message waits for first words being written,
+# and how often a first-words watcher checks whether its caller has gone.
+FIRST_WORDS_WAIT = 900
+FIRST_WORDS_POLL = 1.0
+
+# Prefix of every API route. Any other path names a file of the App.
+API = "/api/"
+
+# The agent's photo: its route, and the headers that keep a browser from
+# running it or showing it on another origin. PHOTO_KEPT is the
+# Cache-Control for a request that names the current version (?v=).
+# PHOTO_REFUSED gives each PhotoRefused reason's status and error kind,
+# and TOLD_PHOTO each kind's message.
+AGENT_PHOTO = "/api/agent-photo"
+PHOTO_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'"
+PHOTO_HEADERS = {"X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy": PHOTO_POLICY,
+                 "Cross-Origin-Resource-Policy": "same-origin",
+                 "Referrer-Policy": "no-referrer"}
+PHOTO_KEPT = "private, max-age=31536000, immutable"
+PHOTO_REFUSED = {"too_large": (413, "too_large"),
+                 "not_a_photo": (415, "not_a_photo"),
+                 "unreadable": (400, "photo_unreadable"),
+                 "too_many_pixels": (400, "too_many_pixels")}
+TOLD_PHOTO = {
+    "too_large": "A photo holds at most a megabyte.",
+    "not_a_photo": "A photo is a JPEG, a PNG or a WebP.",
+    "photo_unreadable": "This picture cannot be read whole.",
+    "too_many_pixels": "A photo is at most 4,096 pixels wide and 4,096 "
+                       "high.",
+    "no_photo": "The agent has no photo.",
+}
+
+# Error kind and message for each BodyRefused reason from json_body.
+# PHOTO_BODY_REFUSED does the same for sized_body, with two messages
+# that name the photo.
+BODY_REFUSED = {
+    "unsupported_media_type": ("unsupported_media_type",
+                               "The body is sent as application/json."),
+    "length_required": ("length_required",
+                        "The body is sent with its length."),
+    "length_not_a_number": ("bad_request",
+                            "The body's length is not a number."),
+    "too_large": ("too_large", f"A body holds at most {BODY_LIMIT:,} bytes."),
+    "request_timeout": ("request_timeout",
+                        "The body did not arrive in time."),
+    "body_short": ("bad_request", "The body is shorter than its length."),
+    "not_json": ("not_json", "The body is not JSON."),
+}
+PHOTO_BODY_REFUSED = {
+    **{reason: BODY_REFUSED[reason] for reason in SIZED_REASONS},
+    "length_required": ("length_required",
+                        "The photo is sent with its length."),
+    "too_large": ("too_large", TOLD_PHOTO["too_large"]),
+}
+
+# The log's own routes and their prefix. They are never recorded.
+LOG = "/api/log"
+LOG_MESSAGE = "/api/log/messages/<id>"
+LOG_PATHS = "/api/log/"
+
+# Default and largest page of GET /api/log, and the most entries
+# returned for one message.
+LOG_PAGE = 100
+LOG_LIMIT = 200
+MESSAGE_ENTRIES = 1000
+
+# Query parameters GET /api/log accepts, and the largest entry ID.
+LOG_PARAMETERS = ("level", "component", "before", "after", "limit")
+LARGEST_ID = 2 ** 63 - 1
+
+# Longest message ID, as the App sends it.
+ID_LENGTH = 200
+
+# Routes with an ID in the path, each with the template it is logged as.
+# The ID itself is never logged.
+WITH_ID = ((re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
+           (re.compile(r"/api/grants/([^/]*)"), GRANT),
+           (re.compile(r"/api/unsaved-sessions/([^/]*)/retry"), RETRY),
+           (re.compile(r"/api/connections/([^/]*)"), CONNECTION),
+           (re.compile(r"/api/log/messages/([^/]*)"), LOG_MESSAGE))
+
+# Longest session ID, as the memory takes it. A NUL is never allowed.
+SESSION_ID_LENGTH = 200
+
+# Content-Type for each App file extension. Files with any other
+# extension are not served.
+APP_FILE_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+# The App's page, the methods App files accept, and the folder of
+# assets whose names change with their contents.
+APP_PAGE = "index.html"
+APP_FILE_METHODS = ("GET", "HEAD")
+APP_ASSETS = "assets"
+
+# Content-Security-Policy for the page. The App is built to it: no
+# inline code, and nothing from another origin.
+APP_PAGE_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
+    "manifest-src 'self'; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'")
+
+# Cache-Control: the page and files with stable names are revalidated;
+# files under assets/ are cached for a year.
+REVALIDATE = "no-cache"
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+# Headers sent with every App file.
+APP_FILE_HEADERS = {"X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "no-referrer"}
+
+# Route logged for any App file request. The path itself is never logged.
+APP_FILE = "/<app file>"
+
+# Methods whose Origin is checked.
+WRITES = ("PUT", "POST", "DELETE")
+
+# Guardrails errors from the permission and grant routes, each with its
+# status, error kind and message.
+REFUSALS = (
+    (UnknownRequest, 404, "unknown_request",
+     "No permission request was given that ID."),
+    (AlreadyAnswered, 409, "already_answered",
+     "This permission request was answered already."),
+    (Withdrawn, 410, "withdrawn",
+     "This permission request was withdrawn before it was answered."),
+    (NotOffered, 409, "not_offered",
+     "This permission request offers no Always allow."),
+    (UnknownGrant, 404, "unknown_grant", "No saved grant has that ID."),
+)
+
+# Methods named in a request's log entry; any other is logged as "-".
+METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE",
+                     "OPTIONS"})
+
+# Message for each error kind a sent message's stream can end with.
+TOLD = {
+    "no_names": "Confirm your name and the agent's before the first "
+                "message.",
+    "provider_unavailable": "The provider could not take the message, and "
+                            "nothing reached the Model.",
+    "call_failed": "The provider's call failed, and the message has no "
+                   "reply.",
+    "memory_unavailable": "The memory is unavailable.",
+    "already_sent": "This message was sent before, and is not sent again.",
+    "id_taken": "Another message holds this message's ID.",
+    "failed": "Something went wrong, and the message has no reply.",
+    "busy": "A message is being answered: send this one once it has its "
+            "reply.",
+    "model_unavailable": "The model is not available.",
+}
+
+# Message for each error kind the first words' stream can end with.
+TOLD_FIRST = {
+    "provider_unavailable": "The provider could not be reached, so the "
+                            "agent's first words were not written.",
+    "call_failed": "The provider's call failed, so the agent's first words "
+                   "were not written.",
+    "memory_unavailable": "The memory is unavailable, so the agent's first "
+                          "words were not written.",
+    "nothing_said": "The agent's first words were empty, and nothing was "
+                    "recorded.",
+    "names_changed": "A name changed while the agent's first words were "
+                     "written, so they are written again.",
+    "failed": "Something went wrong, and the agent's first words were not "
+              "written.",
+    "model_unavailable": "The model is not available, so the agent's first "
+                         "words were not written.",
+}
+
+# Message for a PUT /api/models body of the wrong shape.
+TOLD_MODEL_SHAPE = ("The body is a JSON object with exactly role and model: "
+                    "role is conversation, memory or subagents, and model is "
+                    "the name of one of the role's choices, or null for "
+                    "Default.")
+
+# Message for a POST /api/connections body of the wrong shape.
+TOLD_CONNECTION_SHAPE = ("The body is a JSON object with name and command, "
+                         "and args and env if any, or with exactly name and "
+                         "url.")
+
+# Message for a message or "Update now" refused while a wrap-up holds
+# the turn.
+TOLD_WRAPPING = ("The open session is being wrapped up: send this again in "
+                 "a moment, and a message then starts a new session.")
+
+# Message for "Update now" refused while a message is being answered.
+TOLD_UPDATE_BUSY = "A reply is in progress. Use Update now after it finishes."
+
+# Message for PUT /api/names with other names once both are confirmed.
+TOLD_NAMES_CONFIRMED = "The names are confirmed, and cannot be changed."
+
+# Message for a names refusal that did not come from Naming, so that
+# the memory's own wording never reaches the App.
+NAMES_REFUSED = "The memory refused these names: try two others."
+
+# Error kind for each exception type, in order: the first match wins.
+KINDS = (
+    (NoNames, "no_names"),
+    (ModelUnavailable, "model_unavailable"),
+    (Unavailable, "provider_unavailable"),
+    (CallFailed, "call_failed"),
+    (MemoryUnavailable, "memory_unavailable"),
+    (MemoryKeyUnavailable, "memory_unavailable"),
+    (AlreadySent, "already_sent"),
+    (ConversationIdTaken, "id_taken"),
+)
+
+# Most characters of a failure's trace kept in its log entry.
+TRACE_CUT = 4000
+
+# Stands for a body of JSON null, so that None can mean "refused".
+NULL = object()
+
+
+class ApiServer:
+    """The HTTP server, bound to address and port on construction.
+
+    start serves it on a thread of its own, and stop ends it.
+
+    chat: the Chat turn. Called with the text, the conversation ID and
+        on_text; returns the Reply.
+    naming: Naming, which confirms the two names.
+    names: returns the confirmed names, or None.
+    default_agent_name: the agent's label until the names are confirmed.
+    open_session: returns the open session's ID, or None.
+    read_messages: returns at most n of the newest messages. With before,
+        only those older than the message with that conversation ID; raises
+        KeyError if no message has it.
+    new_session: wraps up the open session ("Update now") and returns its
+        ID, or None if none was open. Called with the turn held.
+    permissions: Guardrails, whose requests and grants the routes carry.
+    turn: the lock a message's turn holds.
+    wrapping_up: returns whether another caller holds the turn to wrap a
+        session up, as the Scheduler does at the start of a day.
+    failed_consolidations: returns the sessions whose consolidation
+        failed, oldest first.
+    retry_consolidation: retries a failed session, wakes the task runner
+        and returns True; returns False for a session not in that list.
+    consolidation_state, consolidation_begun, consolidation_requested_by:
+        for a session, its consolidation state, when it began (an aware
+        datetime), and who requested the wrap-up ("user" or "schedule").
+        Each returns None before the wrap-up has begun, and the last two
+        also where the memory cannot tell.
+    day_start_hour: returns the memory's hour at which a day starts.
+    next_day_start: returns the next start of a day after now for an
+        hour, as an aware datetime.
+    first_words: has the agent write the conversation's first message,
+        given on_text. Returns its Reply once recorded, or None if nothing
+        was recorded and nothing failed. Run on its own thread, holding
+        the turn.
+    agent_photo: reads, checks and saves, and removes the agent's photo.
+    model_choices: for each role, a function returning the provider's
+        choices.
+    chosen_models: returns the user's chosen model, by role.
+    choose_model: sets a role's choice, a name or None for "Default".
+    model_defaults: the deployment's model for "Default", by role; a role
+        not named has none.
+    models_used: returns the model each role last ran on, by role.
+    mcp_servers: returns (seen_at, servers, connectors) for the latest
+        message's run, or None before any. seen_at is an aware datetime,
+        servers a tuple of {"name", "status", "source", "from", "tools"},
+        and connectors whether the run had the account's connectors on,
+        or None if unknown.
+    connections: Connections, whose reads and changes the connection
+        routes carry.
+    seconds: a monotonic clock, for the pause after First words fails.
+    log: the Log port. Every request except the log routes' own is
+        recorded in it, and the log routes read it.
+    last_reply: Recorder.last_reply. Given the open session and its
+        messages, newest first, returns (conversation_id, context_tokens,
+        context_window) of its last reply as the log keeps it, or None.
+        Raises LogUnavailable. Called once after a start.
+    notices: the notice board. It numbers the notices, feeds the notice
+        streams, and is closed when the server stops.
+    app_files: the folder of the App's built files, or None, as in a
+        checkout that has not built the App. With None, every path
+        outside /api/ is 404.
+    hosts: the names a request's Host may carry besides the loopback
+        names, each a host or a host:port, compared case-insensitively.
+    socket_timeout: seconds a request's socket may wait.
+    keep_alive: seconds between keep-alive comments on a quiet stream.
+    """
+
+    def __init__(self, *,
+                 chat: Callable[..., Reply],
+                 naming: Callable[[Parties], None],
+                 names: Callable[[], Parties | None],
+                 default_agent_name: str,
+                 open_session: Callable[[], str | None],
+                 read_messages: Callable[[int], tuple[Message, ...]],
+                 new_session: Callable[[], str | None],
+                 permissions: Guardrails,
+                 turn: threading.Lock,
+                 wrapping_up: Callable[[], bool],
+                 failed_consolidations:
+                 Callable[[], tuple[FailedConsolidation, ...]],
+                 retry_consolidation: Callable[[str], bool],
+                 consolidation_state: Callable[[str], str | None],
+                 consolidation_begun: Callable[[str], datetime | None],
+                 consolidation_requested_by: Callable[[str], str | None],
+                 day_start_hour: Callable[[], int],
+                 next_day_start: Callable[[int], datetime],
+                 first_words: Callable[..., Reply | None],
+                 agent_photo: Any,
+                 model_choices: dict[str, Callable[[],
+                                                   tuple[ModelChoice, ...]]],
+                 chosen_models: Callable[[], dict[str, str]],
+                 choose_model: Callable[[str, str | None], None],
+                 model_defaults: dict[str, str | None],
+                 models_used: Callable[[], dict[str, str]],
+                 mcp_servers: Callable[[], tuple[datetime, tuple[
+                     dict[str, Any], ...], bool | None] | None],
+                 connections: Connections,
+                 seconds: Callable[[], float],
+                 log: Log,
+                 last_reply: Callable[[str, list[Message]], tuple[
+                     str, int | None, int | None] | None],
+                 notices: NoticeBoard,
+                 port: int, address: str = LOOPBACK,
+                 app_files: Path | None = None,
+                 hosts: Iterable[str] = (),
+                 socket_timeout: float = SOCKET_TIMEOUT,
+                 keep_alive: float = KEEP_ALIVE) -> None:
+        self.chat = chat
+        self.naming = naming
+        self.names = names
+        self.default_agent_name = default_agent_name
+        self.open_session = open_session
+        self.read_messages = read_messages
+        self.new_session = new_session
+        self.permissions = permissions
+        self.failed_consolidations = failed_consolidations
+        self.retry_consolidation = retry_consolidation
+        self.consolidation_state = consolidation_state
+        self.consolidation_begun = consolidation_begun
+        self.consolidation_requested_by = consolidation_requested_by
+        self.day_start_hour = day_start_hour
+        self.next_day_start = next_day_start
+        self.first_words = first_words
+        self.agent_photo = agent_photo
+        self.model_choices = model_choices
+        self.chosen_models = chosen_models
+        self.choose_model = choose_model
+        self.model_defaults = dict(model_defaults)
+        self.models_used = models_used
+        self.mcp_servers = mcp_servers
+        self.connections = connections
+        self.seconds = seconds
+        self.app_files = None if app_files is None else Path(app_files)
+        self.log = log
+        self.last_reply = last_reply
+        self.last_context = _LastContext()
+        self.socket_timeout = socket_timeout
+        self.keep_alive = keep_alive
+        self.notices = notices
+        # Conversation ID of the message whose turn holds the lock, or None.
+        self.answering: str | None = None
+        self.turn = turn
+        self.first = FirstWordsRunner(
+            self, hold=self.last_context.hold, announce=self.announce,
+            told=_first_words_told,
+            failure=partial(_first_words_failure, self))
+        self.wrapping_up = wrapping_up
+        # Set while this server's "Update now" holds the turn.
+        self.renewing = threading.Event()
+        # Taken by each confirmation of the names, one at a time.
+        self.naming_lock = threading.Lock()
+        self._server = _Server(address, port, self)
+        self._thread: threading.Thread | None = None
+        self.hosts = allowed_hosts(self.address[1], hosts)
+
+    @property
+    def address(self) -> tuple[str, int]:
+        """The address and the port the server listens on."""
+        host, port = self._server.server_address[:2]
+        return host, port
+
+    def start(self) -> None:
+        """Serves requests, on a thread of its own."""
+        self._thread = threading.Thread(
+            target=self._server.serve_forever, args=(POLL_INTERVAL,),
+            name="api-server", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop serving: shut down, close the socket, end every notice stream.
+
+        A request already being answered runs to its end."""
+        if self._thread is not None:
+            self._server.shutdown()
+            self._thread.join()
+        self.notices.close()
+        self._server.server_close()
+
+    def announce(self, kind: str) -> None:
+        """Announces a change of the server's own making."""
+        self.notices.announce(kind)
+
+    def wait_for_turn(self, timeout: float) -> bool:
+        """Acquire the turn, waiting at most timeout seconds.
+
+        Returns whether it was acquired. It is not released here, so from
+        then on every message sent is refused as busy."""
+        return self.turn.acquire(timeout=timeout)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address: str, port: int, api: ApiServer) -> None:
+        self.api = api
+        if ":" in address:
+            self.address_family = socket.AF_INET6
+        super().__init__((address, port), _Handler)
+
+    def server_bind(self) -> None:
+        # Skip HTTPServer's lookup of the host's name, which can block on
+        # the network.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # Replaces the standard library's handler, which prints the
+        # client's address and a full traceback. Logs only the error's class.
+        _record(self.api, "request_failed", "error",
+                {"error": _class(sys.exc_info()[1])})
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "Theophilus"
+    sys_version = ""
+    protocol_version = "HTTP/1.0"
+    server: _Server
+
+    def setup(self) -> None:
+        self.timeout = self.server.api.socket_timeout
+        self._fresh()
+        super().setup()
+
+    def _fresh(self) -> None:
+        """Reset the fields the request's log entry is built from."""
+        self._began = time.monotonic()
+        self._status: int | None = None
+        self._kind: str | None = None
+        self._message_id: str | None = None
+        self._reading: dict[str, str] = {}
+
+    def handle_one_request(self) -> None:
+        """Answer one request, then record it.
+
+        Not recorded: the log routes, and a request with no response sent."""
+        self._fresh()
+        try:
+            super().handle_one_request()
+        finally:
+            self._record()
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._status = int(code)
+        self._sniffing = False
+        super().send_response(code, message)
+
+    def send_header(self, keyword: str, value: str) -> None:
+        if keyword.lower() == "x-content-type-options":
+            self._sniffing = True
+        super().send_header(keyword, value)
+
+    def end_headers(self) -> None:
+        # Every response carries X-Content-Type-Options: nosniff, once.
+        if not getattr(self, "_sniffing", False):
+            self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+    def _record(self) -> None:
+        """Record the answered request as one api_server "request" entry.
+
+        Skipped for the log routes and when no response was sent. The
+        entry holds the method, the route, the status, the outcome ("ok",
+        "refused" for a 4xx, "failed" for a 5xx), the duration and, for a
+        refusal, its kind. An ID route is logged by its template, an App
+        file as APP_FILE, and an unknown path as "-". A sent message adds
+        the kind its stream ended with, "reply" or an error kind. It also
+        adds the message ID, once the body is valid and the ID is one a
+        message can have. A first-words watcher adds "reply", "none" or an
+        error kind.
+
+        Level: debug for a GET or HEAD below 400, info for a write below
+        400, warning for a 4xx, error for a 5xx.
+
+        No entry holds a user's text, a name, the key, the client's
+        address, a Host, an Origin, an unknown path, an ID from a route, or
+        anything the provider's program wrote. An unexpected exception in a
+        route or in the first words is recorded as "failed" by _failed, and
+        one that escapes every handler as "request_failed" by handle_error.
+        """
+        api = self.server.api
+        if self._status is None:
+            return
+        path = urlsplit(getattr(self, "path", "") or "").path
+        if path == LOG or path.startswith(LOG_PATHS):
+            return
+        method = getattr(self, "command", None)
+        method = method if method in METHODS else "-"
+        routed, _ = _routed(path)
+        route = routed if routed in ROUTES else \
+            APP_FILE if api.app_files is not None and \
+            path and not path.startswith(API) else "-"
+        status = self._status
+        level = "debug" if method in ("GET", "HEAD") and status < 400 else \
+            "info" if status < 400 else "warning" if status < 500 else \
+            "error"
+        _record(api, "request", level,
+                {"method": method, "route": route, "status": status,
+                 "kind": self._kind},
+                duration_ms=_milliseconds(self._began),
+                message_id=self._message_id, outcome=_outcome(status))
+
+    def parse_request(self) -> bool:
+        """Parse the request line and headers, then check who sent it.
+
+        Before anything else is done, refuses with 421 a request whose Host
+        is missing or not allowed. Allowed are the loopback names
+        (127.0.0.1, localhost and [::1]) with the server's port, and the
+        configured hosts, such as a published port or a private network's
+        name. This keeps out a page whose own host name was made to point
+        at this machine (DNS rebinding). Refuses with 403 a PUT, POST or
+        DELETE whose Origin is not on the same list."""
+        self._began = time.monotonic()
+        if not super().parse_request():
+            return False
+        hosts = self.server.api.hosts
+        if not host_allowed(self.headers, hosts):
+            self._refuse(421, "host_refused",
+                         "This server does not answer to that host name.")
+            return False
+        origin = self.headers.get("Origin")
+        if self.command in WRITES and origin is not None and \
+                not _origin_on(origin, hosts):
+            self._refuse(403, "origin_refused",
+                         "A request from that origin is refused.")
+            return False
+        return True
+
+    def do_GET(self) -> None:
+        self._route("GET")
+
+    def do_HEAD(self) -> None:
+        self._route("HEAD")
+
+    def do_POST(self) -> None:
+        self._route("POST")
+
+    def do_PUT(self) -> None:
+        self._route("PUT")
+
+    def do_PATCH(self) -> None:
+        self._route("PATCH")
+
+    def do_DELETE(self) -> None:
+        self._route("DELETE")
+
+    def do_OPTIONS(self) -> None:
+        self._route("OPTIONS")
+
+    def _route(self, method: str) -> None:
+        """Dispatch the request through HANDLERS, or refuse it.
+
+        A body is JSON, sent as application/json with its length, of at
+        most BODY_LIMIT bytes. Every refusal, and every stream's "error"
+        event, is {"error": <kind>, "message": <text for the user>}. The
+        message holds no path, no key and no traceback. Statuses:
+
+          400  body not JSON, or not of the expected shape
+          403  Origin refused
+          404  no such route; "unknown_session" for a refused retry
+          405  method not taken by the route
+          408  body did not arrive in time
+          409  a message is being answered; an answer refused
+          410  permission request withdrawn before it was answered
+          411  body without a length
+          413  body too large
+          415  body not sent as application/json
+          421  Host refused
+          500  "settings_unreadable", or anything unexpected ("failed")
+          503  memory unavailable
+
+        A 200 of a route in NOTICED_READS carries NOTICE_HEADER: the number
+        of the last notice announced as the read began, so the read holds
+        every change up to that number. A sent message's stream carries it
+        too, numbered before its turn took the lock, unless the stream began
+        earlier, as while it waits for the first words. Every notice of the
+        turn, its permission requests' among them, is numbered above it, and
+        reply_ended is announced before the stream's last event.
+
+        GET /api/messages carries "answering": the conversation ID of the
+        message whose turn holds the lock, from before its session is chosen
+        until just before the lock is released, and otherwise null. A device
+        that did not send the message uses it to show a reply on its way."""
+        path, ident = _routed(urlsplit(self.path).path)
+        allowed = ROUTES.get(path)
+        api = self.server.api
+        if not path.startswith(API) and api.app_files is not None:
+            return self._app_file(api.app_files, method)
+        if allowed is None:
+            return self._refuse(404, "not_found", "There is no such route.")
+        if method not in allowed:
+            return self._refuse(
+                405, "method_not_allowed",
+                f"This route takes {_listed(allowed)} alone.",
+                {"Allow": ", ".join(allowed)})
+        if method == "GET" and path in NOTICED_READS:
+            # Read the number before the handler reads any state.
+            self._reading = {NOTICE_HEADER: str(api.notices.number())}
+        try:
+            HANDLERS[path, method](self, api, ident)
+        except tuple(refusal[0] for refusal in REFUSALS) as error:
+            _, status, kind, told = next(refusal for refusal in REFUSALS
+                                         if isinstance(error, refusal[0]))
+            self._refuse(status, kind, told)
+        except SettingsUnreadable:
+            self._refuse(500, "settings_unreadable",
+                         "The settings file cannot be read.")
+        except (MemoryUnavailable, MemoryKeyUnavailable):
+            self._refuse(503, "memory_unavailable",
+                         TOLD["memory_unavailable"])
+        except Exception as error:
+            _failed(api, error)
+            self._refuse(500, "failed", "Something went wrong.")
+
+    def _read_log(self, read: Callable[[], None]) -> None:
+        """Answer a log route by calling read, which reads the Log port.
+
+        The log routes are never recorded, refused or not, so neither is a
+        failure of read. LogUnavailable is 503 "log_unavailable", and any
+        other exception 500.
+
+          GET /api/log
+              level      the least level shown: debug, info (default),
+                         warning or error
+              component  repeatable, each one of COMPONENTS; all by
+                         default
+              before     an entry ID: the page older than it
+              after      an entry ID: the entries newer than it
+              limit      1 to LOG_LIMIT; LOG_PAGE by default
+            Returns {"entries": [...], "before": <id> or null,
+            "dropped": <n>, "oldest_time": <ISO 8601> or null}, newest
+            first. "before" is the ID to pass as before for the next older
+            page with the same filters, and null when nothing older that
+            matches is kept.
+
+          GET /api/log/messages/<id>
+            Returns {"id", "entries": [...], "complete"}: the message's
+            newest MESSAGE_ENTRIES entries, oldest first. "complete" is
+            false when older ones were left out.
+
+        Each entry is {"id", "time", "level", "component", "name",
+        "message_id", "session", "task", "duration_ms", "outcome",
+        "repeated", "last_time", "fields"}. Every member is present, null
+        when empty. Times are in the process's time zone, with the offset,
+        to the millisecond.
+
+        A refused parameter is 400 "bad_request", whose message names it.
+        So is a message ID that is not 1 to ID_LENGTH characters once
+        percent-decoded as UTF-8, or that holds a NUL. A method but GET
+        and HEAD is 405, and any other path under /api/log/ is 404. HEAD
+        is answered as GET, without a body."""
+        try:
+            read()
+        except LogUnavailable:
+            self._refuse(503, "log_unavailable", "The log cannot be read now.")
+        except Exception:
+            self._refuse(500, "failed", "Something went wrong.")
+
+    def _log_page(self, api: ApiServer) -> None:
+        """GET /api/log: one page of the log (see _read_log)."""
+        asked = _log_query(urlsplit(self.path).query)
+        if isinstance(asked, str):
+            return self._refuse(400, "bad_request", asked)
+        page = api.log.read(**asked)
+        self._json(200, {
+            "entries": [_entry(kept) for kept in page.entries],
+            "before": page.before, "dropped": api.log.dropped(),
+            "oldest_time": _time(page.oldest)})
+
+    def _log_message(self, api: ApiServer, ident: str) -> None:
+        """GET /api/log/messages/<id>: one message's entries (see
+        _read_log)."""
+        message = _message_of(ident)
+        if message is None:
+            return self._refuse(
+                400, "bad_request",
+                f"A message's ID is 1 to {ID_LENGTH} characters, "
+                f"with no NUL.")
+        kept = api.log.read_message(message, MESSAGE_ENTRIES + 1)
+        self._json(200, {
+            "id": message,
+            "entries": [_entry(each) for each in kept[-MESSAGE_ENTRIES:]],
+            "complete": len(kept) <= MESSAGE_ENTRIES})
+
+    def _answer(self, api: ApiServer, ident: str) -> None:
+        """POST /api/permissions/<id>: answer a waiting permission request.
+
+        Takes {"answer": "allow", "always" or "deny"}, and returns {"id",
+        "answer", "saved": [<grant>, ...]}. Each refusal in REFUSALS saves
+        nothing: 404 for an unknown ID, 409 "already_answered", 410 for a
+        withdrawn request, and 409 "not_offered" for "always" where Always
+        allow is not offered."""
+        body = self._body()
+        if body is None:
+            return
+        if not _shaped(body, {"answer"}) or body["answer"] not in \
+                ("allow", "always", "deny"):
+            return self._refuse(400, "bad_request", "The body is a JSON "
+                                "object with exactly answer, which is "
+                                "allow, always or deny.")
+        answered = api.permissions.answer(ident, body["answer"])
+        if answered.saved:
+            api.announce(noticed.SETTINGS)
+        self._json(200, {"id": answered.id, "answer": answered.answer,
+                         "saved": [_grant(grant)
+                                   for grant in answered.saved]})
+
+    def _remove_grant(self, api: ApiServer, ident: str) -> None:
+        api.permissions.remove_grant(ident)
+        api.announce(noticed.SETTINGS)
+        self._json(200, {"removed": ident})
+
+    def _every_shell_command(self, api: ApiServer) -> None:
+        body = self._body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or set(body) != {"on"} or \
+                not isinstance(body["on"], bool):
+            return self._refuse(400, "bad_request", "The body is a JSON "
+                                "object with exactly on, which is true or "
+                                "false.")
+        api.permissions.set_every_shell_command(body["on"])
+        api.announce(noticed.SETTINGS)
+        self._json(200, {"every_shell_command":
+                         api.permissions.every_shell_command()})
+
+    def _change_connections(self, api: ApiServer, path: str,
+                            ident: str | None) -> None:
+        """Add, copy or remove a server, or turn the connectors on or off.
+
+          POST /api/connections           {"name", "command", "args",
+                                          "env"} for a local program,
+                                          args a list of strings and env
+                                          an object of strings, each
+                                          optional; or {"name", "url"}.
+                                          Appended to the list.
+          POST /api/found-connections     {"name"}: copies an offered
+                                          server's whole entry, its
+                                          environment variables included
+          DELETE /api/connections/<name>  404 "unknown_connection" if no
+                                          server has the name
+          PUT /api/account-connectors     {"on": true or false}, the
+                                          user's choice
+
+        Each write announces "settings" and returns what GET
+        /api/connections returns. It holds from the agent's next message,
+        whose run reads the list and the choice as it starts. A
+        ConnectionRefused answers with its kind, the "field" it is about,
+        if any, and one sentence that holds nothing of the input: 409
+        "name_taken", 404 "not_offered", otherwise 400. A body of another
+        shape is 400 "bad_request"."""
+        connections = api.connections
+        if path == CONNECTION:
+            name = _connection_name(ident or "")
+            if name is None or not connections.remove(name):
+                return self._refuse(404, "unknown_connection",
+                                    "No connection has that name now.")
+        else:
+            body = self._body()
+            if body is None:
+                return
+            try:
+                if path == ACCOUNT_CONNECTORS:
+                    if not isinstance(body, dict) or set(body) != {"on"} or \
+                            not isinstance(body["on"], bool):
+                        return self._refuse(
+                            400, "bad_request", "The body is a JSON object "
+                            "with exactly on, which is true or false.")
+                    connections.set_connectors(body["on"])
+                elif path == FOUND_CONNECTIONS:
+                    if not _shaped(body, {"name"}):
+                        return self._refuse(
+                            400, "bad_request", "The body is a JSON object "
+                            "with exactly name, a string.")
+                    connections.copy(body["name"])
+                elif isinstance(body, dict) and set(body) == {"name", "url"}:
+                    connections.add_url(body["name"], body["url"])
+                elif isinstance(body, dict) and \
+                        {"name", "command"} <= set(body) <= \
+                        {"name", "command", "args", "env"}:
+                    connections.add_program(body["name"], body["command"],
+                                            body.get("args", []),
+                                            body.get("env", {}))
+                else:
+                    return self._refuse(400, "bad_request",
+                                        TOLD_CONNECTION_SHAPE)
+            except ConnectionRefused as refused:
+                self._kind = refused.kind
+                return self._json(
+                    CONNECTION_STATUS.get(refused.kind, 400),
+                    {"error": refused.kind, "message": str(refused),
+                     **({"field": refused.field}
+                        if refused.field is not None else {})})
+        api.announce(noticed.SETTINGS)
+        self._json(200, _connections(api))
+
+    def _choose_model(self, api: ApiServer) -> None:
+        """PUT /api/models: set a role's model.
+
+        Takes {"role": <one of ROLES>, "model": <a choice's name> or null},
+        null meaning "Default". Saves it through User settings and returns
+        what GET /api/models returns. A run already begun keeps its model,
+        and the role's next run reads the new one as it starts. Refusals
+        save nothing: 400 "bad_request" for another shape or role, and 400
+        "unknown_model" for a model not among the role's choices.
+
+        If the provider then refuses the model, a sent message or the first
+        words end with a "model_unavailable" error that names it, and the
+        user's choice is kept."""
+        body = self._body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or set(body) != {"role", "model"} or \
+                body["role"] not in ROLES or \
+                not (body["model"] is None or isinstance(body["model"], str)):
+            return self._refuse(400, "bad_request", TOLD_MODEL_SHAPE)
+        role, model = body["role"], body["model"]
+        if model not in {choice.name for choice in
+                         api.model_choices[role]()}:
+            return self._refuse(400, "unknown_model",
+                                "That model is not one of the choices for "
+                                "this role.")
+        api.choose_model(role, model)
+        api.announce(noticed.SETTINGS)
+        self._json(200, _models(api))
+
+    def _retry(self, api: ApiServer, ident: str) -> None:
+        """POST /api/unsaved-sessions/<id>/retry: retry a failed session.
+
+        Takes {}. Makes every failed task of the session pending again,
+        wakes the task runner and returns {"id": <session id>}. The session
+        leaves the list, and returns to it if its work fails again. Only
+        the user's press retries a session. A session not on the list at
+        that moment is 404 "unknown_session", and nothing changes, so the
+        second of two presses at once is refused unless the work failed
+        again in between."""
+        body = self._body()
+        if body is None:
+            return
+        if body != {}:
+            return self._refuse(400, "bad_request",
+                                "The body is an empty JSON object, {}.")
+        session = _session_id(ident)
+        if session is None or not api.retry_consolidation(session):
+            return self._refuse(404, "unknown_session",
+                                "No failed memory update has that ID now.")
+        api.announce(noticed.MEMORY)
+        self._json(200, {"id": session})
+
+    def _app_file(self, folder: Path, method: str) -> None:
+        """Send the App file a path names, for GET or HEAD; else 405.
+
+        app_file resolves the path; a path it rejects is 404, and a folder
+        is never listed. Content-Type comes from APP_FILE_TYPES, and every
+        file carries APP_FILE_HEADERS. index.html also carries
+        APP_PAGE_POLICY and Cache-Control: no-cache. A file under assets/,
+        whose name changes with its contents, is IMMUTABLE. Any other
+        file, such as the manifest and the icons, is no-cache."""
+        if method not in APP_FILE_METHODS:
+            return self._refuse(
+                405, "method_not_allowed",
+                f"A file of the App takes {' and '.join(APP_FILE_METHODS)} "
+                f"alone.", {"Allow": ", ".join(APP_FILE_METHODS)})
+        found = app_file(folder, self.path)
+        data = None if found is None else _read_file(found)
+        if data is None:
+            return self._refuse(404, "not_found", "There is no such file.")
+        headers = {"Content-Type": APP_FILE_TYPES[found.suffix],
+                   **APP_FILE_HEADERS}
+        if found.suffix == ".html":
+            headers["Cache-Control"] = REVALIDATE
+            headers["Content-Security-Policy"] = APP_PAGE_POLICY
+        elif _under_assets(folder, found):
+            headers["Cache-Control"] = IMMUTABLE
+        else:
+            headers["Cache-Control"] = REVALIDATE
+        try:
+            self.send_response(200)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if method != "HEAD":
+                self.wfile.write(data)
+        except OSError:
+            # The caller has gone.
+            pass
+
+    def _confirm_names(self, api: ApiServer) -> None:
+        """PUT /api/names: confirm the two names through Naming.
+
+        Takes {"agent", "user"}, each a string. The names are permanent:
+        once both are confirmed, other names that Naming would take, after
+        Naming's trimming, are 409 "names_confirmed" and change nothing.
+        The same names again answer as before, and names Naming refuses
+        are refused as usual. One confirmation is taken at a time, so of
+        two at once, as from two devices at the first start, the first
+        wins; the App then reads the names that stand.
+
+        A refusal is 400 "names_refused" or 409 "name_taken". One about a
+        single name carries "field", "agent" or "user"; one about neither,
+        such as two names the memory holds for one entity, has none. The
+        message is always Naming's, never the memory's, which names an
+        entity by its ID. A refusal that did not come from Naming gets
+        NAMES_REFUSED."""
+        body = self._body()
+        if body is None:
+            return
+        if not _shaped(body, {"agent", "user"}):
+            return self._refuse(400, "bad_request", "The body is a JSON "
+                                "object with exactly agent and user, each "
+                                "a string.")
+        with api.naming_lock:
+            try:
+                # Raises NamesConfirmed for valid names other than those
+                # confirmed.
+                confirmable(Parties(agent=body["agent"], user=body["user"]),
+                            api.names)
+                api.naming(Parties(agent=body["agent"], user=body["user"]))
+            except NamesConfirmed:
+                return self._refuse(409, "names_confirmed",
+                                    TOLD_NAMES_CONFIRMED)
+            except NameTaken as taken:
+                # Never the memory's own words, which name an entity by
+                # its ID.
+                told = str(taken) if isinstance(taken, TakenName) \
+                    else TAKEN[None]
+                return self._refuse_name(409, "name_taken", told, taken)
+            except (TypeError, ValueError) as refused:
+                told = str(refused) if isinstance(refused, NameRefused) \
+                    else NAMES_REFUSED
+                return self._refuse_name(400, "names_refused", told, refused)
+        # Start the agent's first words if they are due.
+        api.first.start()
+        self._json(200, _names(api))
+
+    def _refuse_name(self, status: int, kind: str, message: str,
+                     error: Exception) -> None:
+        """Send a refusal of the names, with "field" when it is about one
+        of them alone."""
+        field = getattr(error, "field", None)
+        self._json(status, {"error": kind, "message": message,
+                            **({"field": field}
+                               if field in ("agent", "user") else {})})
+
+    def _messages(self, api: ApiServer) -> None:
+        """GET /api/messages: the open session's messages.
+
+        Returns {"session", "messages", "context_tokens", "context_window",
+        "answering", "earlier", "first_words"}. "earlier" is the first page
+        of earlier messages (see _earlier_page), "answering" is described
+        in _route, and "first_words" in _watch_first_words. With ?before=,
+        returns an earlier page instead.
+
+        context_tokens and context_window are the two numbers of the open
+        session's last reply, or null when it has had none or its reply
+        gave none. They are held with the reply's conversation ID as soon
+        as the Chat turn returns, before the permission events are drained.
+        They are returned while that message is in the open session. So a
+        reply is listed with the previous reply's numbers only between
+        being recorded and the Chat turn returning. They are null after
+        "Update now", which clears them, and once the open session is
+        another.
+
+        After a restart they are read back once from the log, by
+        last_reply, at the first read that finds nothing held. The result,
+        or that there was none, is then held as a reply's numbers are; a
+        reply held or an "Update now" made during the read wins. They are
+        null with no log, and for an entry the log did not keep. They are
+        null for a log that cannot be read too, which is tried again at the
+        next read. The read is answered as usual in each case. The two are
+        held and read as one pair, so a reader never mixes the numbers of
+        two replies."""
+        cursors = [value for name, value in parse_qsl(
+            urlsplit(self.path).query, keep_blank_values=True)
+            if name == "before"]
+        if cursors:
+            return self._earlier_page(api, cursors)
+        session = api.open_session()
+        messages = [] if session is None else [
+            message for message in api.read_messages(READ_LIMIT)
+            if message.session == session]
+        tokens, window = api.last_context.of(
+            {message.conversation_id for message in messages},
+            None if session is None else
+            partial(api.last_reply, session, messages))
+        self._json(200, {
+            "session": session,
+            "messages": [_shown(message) for message in messages],
+            "context_tokens": tokens, "context_window": window,
+            "answering": api.answering,
+            "earlier": first_page(api, messages),
+            # With no message: start the first words if due, and say
+            # whether they are being written.
+            "first_words": not messages and api.first.start()})
+
+    def _earlier_page(self, api: ApiServer, cursors: list[str]) -> None:
+        """GET /api/messages?before=<cursor>: the page before a cursor.
+
+        Returns a page in the shape of "earlier" in GET /api/messages:
+
+          messages  up to EARLIER_PAGE messages before the oldest of the
+                    open session's, or the newest with no session open,
+                    newest first, each {"session", "sender", "text",
+                    "time", "id"}. "id" is the conversation ID of a user's
+                    message, for matching only, and null for the agent's.
+          sessions  for each session on the page, {"consolidation",
+                    "wrapped_up_at", "wrapped_up_by"}, described below
+          before    the cursor of the next older page, or null when no
+                    message is older
+
+        "consolidation" is the memory's state at the time of the read,
+        never the server's own: "pending" while a task is pending or
+        running, "done" once every task is done, "failed", or null before
+        the wrap-up has begun. "wrapped_up_at" is when the consolidation
+        began, in ISO 8601 with its offset, as the memory has it. It is
+        null before the wrap-up and where the memory cannot tell, except
+        that a failed session has the time GET /api/unsaved-sessions lists.
+        "wrapped_up_by" is "user" or "schedule", as the memory keeps it
+        with the session; null before the wrap-up or where the memory kept
+        no one. It is never inferred from the time.
+
+        A cursor is "<count>:<conversation id>": the oldest message shown
+        that has a conversation ID, and how many shown messages are older
+        than it, since a message without one cannot be named. Pages never
+        skip or repeat a message, because whatever is recorded meanwhile
+        is newer than every page. A cursor is not signed: one made by hand
+        may skip messages or begin inside the open session, but reads only
+        this conversation. A malformed cursor (a count outside 0 to
+        CURSOR_SKIP), one whose conversation ID no message holds, or more
+        than one before= is 400 "bad_request". Each page reads one message
+        more than it returns, so "before" is null exactly when none is
+        older. An earlier message is never one of the open session's.
+        "earlier" is null only after a run of more than CURSOR_SKIP
+        messages without a conversation ID, which no conversation of
+        version 1 holds."""
+        parsed = _cursor(cursors[0]) if len(cursors) == 1 else None
+        if parsed is None:
+            return self._refuse(400, "bad_request", TOLD_CURSOR)
+        try:
+            page = earlier_page(api, *parsed)
+        except UnknownCursor:
+            return self._refuse(400, "bad_request", TOLD_CURSOR)
+        self._json(200, page)
+
+    def _new_session(self, api: ApiServer) -> None:
+        """POST /api/new-session: wrap up the open session ("Update now").
+
+        Takes {}. Returns {"wrapped_up": <session id>}, or {"wrapped_up":
+        null} if no session is open; a session that holds no message is not
+        open. Responds once the session is closed; consolidation continues
+        in the background.
+
+        Holds the turn lock while wrapping up, so a reply is never recorded
+        in the next session. Responds 409 "busy" while a message or the
+        first words are being answered. Responds 409 "wrapping_up" while
+        another wrap-up holds the lock: another "Update now", or the
+        Scheduler at the start of a day."""
+        body = self._body()
+        if body is None:
+            return
+        if body != {}:
+            return self._refuse(400, "bad_request",
+                                "The body is an empty JSON object, {}.")
+        if not api.turn.acquire(blocking=False):
+            if _wrapping(api):
+                return self._refuse(409, "wrapping_up", TOLD_WRAPPING)
+            return self._refuse(409, "busy", TOLD_UPDATE_BUSY)
+        api.renewing.set()
+        try:
+            session = api.new_session()
+            api.last_context.clear()
+        finally:
+            api.renewing.clear()
+            api.turn.release()
+        self._json(200, {"wrapped_up": session})
+
+    def _send_message(self, api: ApiServer) -> None:
+        """POST /api/messages: send a message, and stream its reply.
+
+        Takes {"id", "text"}, each a string. Responds with server-sent
+        events: "text" for each piece as it comes, then one "reply",
+        {"text", "context_tokens", "context_window"}, or one "error",
+        {"error", "message"}. In between:
+
+          permission          a permission request starts to wait; the
+                              request as GET /api/permissions lists it
+          permission_settled  {"id", "answer", "by", "withdrawn"}: "by" is
+                              "user" or "grant", and "withdrawn" is
+                              "connection_closed", "turn_ended", "stopping"
+                              or "timed_out", or null
+
+        A request that a grant saved by another answer covers is settled
+        "allow", by "grant". Turning every-shell-command on or off settles
+        nothing: it applies from the next message's run. The events come
+        from Guardrails' thread, and every one queued is written before the
+        reply. A stream that has gone withdraws nothing, since another
+        device may answer. A quiet stream carries a comment every
+        keep_alive seconds, so that a proxy does not close it.
+
+        One message is answered at a time: another is refused at once with
+        409 "busy", or "wrapping_up" while a wrap-up holds the turn. A
+        message sent while the first words are being written waits for
+        them (see _watch_first_words). The caller's going away stops
+        nothing: the turn runs to its end and its reply is recorded. A
+        message refused for its form after its stream has begun ends with
+        an "error" of kind "message_refused"."""
+        body = self._body()
+        if body is None:
+            return
+        if not _shaped(body, {"id", "text"}):
+            return self._refuse(400, "bad_request", "The body is a JSON "
+                                "object with exactly id and text, each a "
+                                "string.")
+        if _message_id(body["id"]):
+            self._message_id = _unmarked(body["id"])
+        events = _Events(self, api.keep_alive)
+        if not api.turn.acquire(blocking=False):
+            writing = api.first.writing()
+            if writing is None:
+                if _wrapping(api):
+                    return self._refuse(409, "wrapping_up", TOLD_WRAPPING)
+                return self._refuse(409, "busy", TOLD["busy"])
+            # The first words are being written: open the stream, wait for
+            # them, then answer in the session they began.
+            events.begin()
+            if not _waited(api, writing):
+                events.end()
+                self._kind = "busy"
+                events.send("error", {"error": "busy",
+                                      "message": TOLD["busy"]})
+                return
+        self._answer_message(api, body, events)
+
+    def _answer_message(self, api: ApiServer, body: dict[str, str],
+                        events: "_Events") -> None:
+        """Answer a message through the Chat turn; the caller holds the turn.
+
+        Releases the turn once answered. Meanwhile GET /api/messages names
+        the message in "answering", and each permission event of the turn
+        is announced as it comes. Once the Chat turn returns, reply_ended
+        is announced before the stream's last event."""
+        if not events.started:
+            events.headers[NOTICE_HEADER] = str(api.notices.number())
+        api.answering = body["id"]
+        unwatch = api.permissions.watch(_announcing(api, events.permission))
+        try:
+            if not events.begun:
+                events.begin()
+            try:
+                reply = api.chat(body["text"], body["id"],
+                                 on_text=events.text)
+                # Hold the numbers before the permission events are drained,
+                # so the reply, already recorded, is never listed with the
+                # previous reply's numbers.
+                api.last_context.hold(body["id"], reply.context_tokens,
+                                      reply.context_window)
+            finally:
+                # Write the queued permission events before the reply; each
+                # write may wait as long as any write of this stream.
+                unwatch(drain=api.socket_timeout)
+                events.end()
+                api.answering = None
+                api.announce(noticed.REPLY_ENDED)
+        except Exception as error:
+            if isinstance(error, MessageRefused):
+                # Raised before any port is called. Once the stream has
+                # begun, it is sent as an event.
+                if not events.started:
+                    return self._refuse(400, "message_refused", str(error))
+                self._kind = "message_refused"
+                return events.send("error", {"error": "message_refused",
+                                             "message": str(error)})
+            kind = next((kind for type_, kind in KINDS
+                         if isinstance(error, type_)), "failed")
+            if kind == "failed":
+                _failed(api, error)
+            self._kind = kind
+            events.send("error", {"error": kind,
+                                  "message": _told(TOLD, kind, error)})
+        else:
+            self._kind = "reply"
+            events.send("reply", {"text": reply.text,
+                                  "context_tokens": reply.context_tokens,
+                                  "context_window": reply.context_window})
+        finally:
+            api.turn.release()
+
+    def _watch_first_words(self, api: ApiServer) -> None:
+        """GET /api/first-words: stream the first words being written.
+
+        Responds with server-sent events, to any number of watchers at once:
+
+          text   what was written before the watcher came, as one piece,
+                 then each piece as it comes
+          reply  {"text", "context_tokens", "context_window"}, once the
+                 words are recorded
+          error  {"error", "message"}, when nothing was recorded and the
+                 pieces are void. Kinds: "provider_unavailable",
+                 "call_failed", "memory_unavailable", "nothing_said" for
+                 an empty reply, "names_changed", "model_unavailable" and
+                 "failed".
+          none   {}, when no first words are being written as the watcher
+                 comes, or the run recorded nothing and nothing failed
+
+        The caller's going away stops nothing, and a quiet stream carries
+        keep-alive comments, as a reply's does.
+
+        First words are due when both names are confirmed and the memory
+        holds no message. While they are due, the server starts them when
+        the names are confirmed and when GET /api/messages finds no
+        message. They run on a thread of their own, holding the turn, one
+        run at a time, and never within FIRST_WORDS_PAUSE seconds of a
+        failed run.
+        Only the memory tells whether they were said; the server holds only
+        the run in flight and the time of the last failure. They are
+        recorded as the agent's message with the conversation ID
+        "first_words", and their context numbers are held under that ID.
+
+        "names_changed" ends a run when a name changed under it. Confirming
+        the names again during a run answers as usual, and the words are
+        then written again at once, with no pause, the turn still held and
+        the names as they stand. The App, reading the messages again,
+        watches the new run.
+
+        A message sent meanwhile waits for each run, its stream open, and
+        is then answered in the session they began. It ends with an "error"
+        of kind "busy" if another message takes the turn in between, or if
+        the first words take more than FIRST_WORDS_WAIT seconds in all.
+        "Update now" during a run is 409 "busy"."""
+        writing = api.first.writing()
+        events = _Events(self, api.keep_alive)
+        ended: tuple[str, dict[str, Any]] = ("none", {})
+        events.begin()
+        try:
+            sent = 0
+            while writing is not None and not events.gone:
+                pieces, end = writing.after(sent, FIRST_WORDS_POLL)
+                if pieces:
+                    sent += len(pieces)
+                    events.text("".join(pieces))
+                if end is not None:
+                    ended = end
+                    break
+        finally:
+            events.end()
+        event, data = ended
+        self._kind = data["error"] if event == "error" else event
+        events.send(event, data)
+
+    def _watch_notices(self, api: ApiServer) -> None:
+        """GET /api/notices: hold the stream of notices open.
+
+        An open App holds this stream of server-sent events. A notice says
+        only that something of a kind changed, never what: the App reads
+        again what that kind touches. The stream begins with "open",
+        {"notice": <the last notice's number>}, also sent in NOTICE_HEADER.
+        Then, as each is announced, one "notice", {"notice": <number>,
+        "kind": <kind>}, in order, each number one more than the last:
+
+          message      a message recorded, the user's or the agent's, the
+                       first words among them
+          reply_begun  a reply begun, to a message or as the first words
+          reply_ended  a reply ended, recorded or not. The turn is
+                       released, so "answering" is null and
+                       "first_words" false.
+          permission   a permission request raised, answered or withdrawn
+          session      a session wrapped up, by "Update now" or at the
+                       start of a day
+          names        the names confirmed, or the agent's photo set or
+                       removed
+          settings     a grant saved by "Always allow" or removed,
+                       every-shell-command turned on or off, or a role's
+                       model chosen
+          memory       a memory task's answer or failure recorded, or a
+                       session retried
+          servers      the MCP servers a message's run named as it
+                       started kept, as GET /api/mcp-servers returns them
+
+        A change is announced where it is made, once it is made, by the use
+        case or by this server, so a read begun once its notice is heard
+        holds it. A process's first board numbers from its creation time,
+        in milliseconds since 1970, so a later process's numbers are higher.
+
+        These are refused before anything is opened, so that no open stream
+        is closed for a refused request. A Host not allowed is 421, and an
+        Origin not allowed is 403, as for a write. A Sec-Fetch-Site that is
+        present and is neither "same-origin" nor "none" is 403 too: a
+        browser sends it for a page of another site, an <img> among them.
+
+        At most notices.STREAMS streams are open at once; one opened past
+        them closes the oldest. A stream more than notices.HELD notices
+        behind is closed. A stream holds no lock that a turn or a wrap-up
+        takes, and writes only on its own request's thread, so announcing
+        never waits on it. It checks every NOTICE_POLL seconds whether its
+        caller has gone. Every stream ends when the server stops, without
+        delaying it. The request is recorded at the end, with kind "gone",
+        "replaced" (past the limit), "behind" or "stopping"."""
+        origin = self.headers.get("Origin")
+        if origin is not None and not _origin_on(origin, api.hosts):
+            return self._refuse(403, "origin_refused",
+                                "A request from that origin is refused.")
+        site = self.headers.get("Sec-Fetch-Site")
+        if site is not None and site.strip().lower() not in OWN_SITE:
+            return self._refuse(403, "origin_refused",
+                                "A request from another site is refused.")
+        listener = api.notices.listen()
+        why = "gone"
+        poll = min(NOTICE_POLL, api.keep_alive)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            # Ask a buffering proxy (nginx's header) to pass each notice on
+            # at once.
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header(NOTICE_HEADER, str(listener.since))
+            self.end_headers()
+            self._event("open", {"notice": listener.since})
+            quiet = time.monotonic()
+            while True:
+                got = listener.next(poll)
+                if isinstance(got, tuple):
+                    self._event("notice", {"notice": got[0], "kind": got[1]})
+                    quiet = time.monotonic()
+                elif isinstance(got, str):
+                    why = got
+                    break
+                elif caller_gone(self.connection):
+                    break
+                elif time.monotonic() - quiet >= api.keep_alive:
+                    self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+                    quiet = time.monotonic()
+        except OSError:
+            # The caller has gone.
+            why = "gone"
+        finally:
+            api.notices.leave(listener)
+        self._kind = why
+
+    def _event(self, event: str, data: dict[str, Any]) -> None:
+        """Writes one server-sent event."""
+        self.wfile.write(
+            f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
+        self.wfile.flush()
+
+    def _body(self) -> Any:
+        """Read the body as JSON.
+
+        Returns NULL for a JSON null, so that it fails every shape check,
+        or None once a refusal has been sent."""
+        try:
+            body = json_body(self.headers, self.rfile, BODY_LIMIT)
+        except BodyRefused as refused:
+            kind, told = BODY_REFUSED[refused.reason]
+            return self._refuse(refused.status, kind, told)
+        return NULL if body is None else body
+
+    def _refuse(self, status: int, kind: str, message: str,
+                headers: dict[str, str] | None = None) -> None:
+        self._kind = kind
+        self._json(status, {"error": kind, "message": message}, headers)
+
+    def _json(self, status: int, data: Any,
+              headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(data).encode("utf-8")
+        if status == 200 and self._reading:
+            headers = {**self._reading, **(headers or {})}
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except OSError:
+            # The caller has gone.
+            pass
+
+    # The agent's photo.
+
+    def _send_photo(self, api: ApiServer) -> None:
+        """GET or HEAD /api/agent-photo: the photo's bytes as kept.
+
+        Content-Type is the type the bytes show, never one from the
+        request. PHOTO_HEADERS keep a browser from running it as a page or
+        a script, and other origins from showing it. Returns 304 when
+        If-None-Match holds its ETag. Cache-Control is PHOTO_KEPT when ?v=
+        is the current version, else REVALIDATE, so a changed photo shows
+        at once and an unchanged one is not fetched again. With no photo
+        kept, or one its check no longer takes, returns 404 "no_photo"."""
+        photo = api.agent_photo.read().photo
+        if photo is None:
+            return self._refuse(404, "no_photo", TOLD_PHOTO["no_photo"])
+        tag = f'"{photo.version}"'
+        asked = [value for name, value in
+                 parse_qsl(urlsplit(self.path).query) if name == "v"]
+        headers = {"Content-Type": photo.type, **PHOTO_HEADERS, "ETag": tag,
+                   "Cache-Control": PHOTO_KEPT if asked == [photo.version]
+                   else REVALIDATE}
+        held = self.headers.get("If-None-Match")
+        fresh = held is not None and _tag_held(held, tag)
+        try:
+            self.send_response(304 if fresh else 200)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            if not fresh:
+                self.send_header("Content-Length", str(len(photo.data)))
+            self.end_headers()
+            if not fresh and self.command != "HEAD":
+                self.wfile.write(photo.data)
+        except OSError:
+            # The caller has gone.
+            pass
+
+    def _set_photo(self, api: ApiServer) -> None:
+        """PUT /api/agent-photo: save the body's bytes as the photo.
+
+        Returns {"photo": <version>}. Reads nothing of the request but its
+        length: no name and no stated type. Before reading, refuses a body
+        with no length with 411, and one of more than PHOTO_LIMIT bytes
+        with 413 "too_large". Then refuses what the photo's check refuses,
+        writing nothing:
+
+          415 "not_a_photo"      not a JPEG, a PNG or a WebP by its first
+                                 bytes, SVG and HTML among them
+          400 "photo_unreadable" cannot be read whole as its type: cut
+                                 short, or with data after its end
+          400 "too_many_pixels"  wider or higher than 4,096 pixels"""
+        try:
+            raw = sized_body(self.headers, self.rfile, PHOTO_LIMIT)
+        except BodyRefused as refused:
+            kind, told = PHOTO_BODY_REFUSED[refused.reason]
+            return self._refuse(refused.status, kind, told)
+        try:
+            photo = api.agent_photo.save(raw)
+        except PhotoRefused as refused:
+            status, kind = PHOTO_REFUSED.get(refused.reason,
+                                             (400, "photo_unreadable"))
+            return self._refuse(status, kind, TOLD_PHOTO[kind])
+        api.announce(noticed.NAMES)
+        self._json(200, {"photo": photo.version})
+
+    def _remove_photo(self, api: ApiServer) -> None:
+        """DELETE /api/agent-photo: remove the photo.
+
+        Returns {"photo": null, "removed": <whether there was one>}."""
+        removed = api.agent_photo.remove()
+        if removed:
+            api.announce(noticed.NAMES)
+        self._json(200, {"photo": None, "removed": removed})
+
+    def log_request(self, code: Any = "-", size: Any = "-") -> None:
+        # Requests are recorded by _record instead.
+        pass
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Silenced: the standard library's lines would write what the
+        # caller sent to standard error.
+        pass
+
+
+# The handler of each route and method, called with the request's
+# handler, the server and the path's ID, or None. The order sets the order
+# of each route's methods in a 405 and its Allow header.
+Route = Callable[[_Handler, ApiServer, Any], None]
+HANDLERS: dict[tuple[str, str], Route] = {
+    (NAMES, "GET"): lambda handler, api, ident:
+        handler._json(200, _names(api)),
+    (NAMES, "PUT"): lambda handler, api, ident:
+        handler._confirm_names(api),
+    (MESSAGES, "GET"): lambda handler, api, ident: handler._messages(api),
+    (MESSAGES, "POST"): lambda handler, api, ident:
+        handler._send_message(api),
+    (NEW_SESSION, "POST"): lambda handler, api, ident:
+        handler._new_session(api),
+    (PERMISSIONS, "GET"): lambda handler, api, ident:
+        handler._json(200, _permissions(api)),
+    (PERMISSION, "POST"): lambda handler, api, ident:
+        handler._answer(api, ident),
+    (GRANTS, "GET"): lambda handler, api, ident:
+        handler._json(200, _grants(api)),
+    (GRANT, "DELETE"): lambda handler, api, ident:
+        handler._remove_grant(api, ident),
+    (EVERY_SHELL_COMMAND, "PUT"): lambda handler, api, ident:
+        handler._every_shell_command(api),
+    (UNSAVED_SESSIONS, "GET"): lambda handler, api, ident:
+        handler._json(200, _unsaved_sessions(api)),
+    (RETRY, "POST"): lambda handler, api, ident: handler._retry(api, ident),
+    (FIRST_WORDS_ROUTE, "GET"): lambda handler, api, ident:
+        handler._watch_first_words(api),
+    (MODELS, "GET"): lambda handler, api, ident:
+        handler._json(200, _models(api)),
+    (MODELS, "PUT"): lambda handler, api, ident: handler._choose_model(api),
+    (NOTICES, "GET"): lambda handler, api, ident:
+        handler._watch_notices(api),
+    (MEMORY, "GET"): lambda handler, api, ident:
+        handler._json(200, _memory(api)),
+    (MCP_SERVERS, "GET"): lambda handler, api, ident:
+        handler._json(200, _mcp_servers(api)),
+    (CONNECTIONS, "GET"): lambda handler, api, ident:
+        handler._json(200, _connections(api)),
+    (CONNECTIONS, "POST"): lambda handler, api, ident:
+        handler._change_connections(api, CONNECTIONS, ident),
+    (CONNECTION, "DELETE"): lambda handler, api, ident:
+        handler._change_connections(api, CONNECTION, ident),
+    (FOUND_CONNECTIONS, "POST"): lambda handler, api, ident:
+        handler._change_connections(api, FOUND_CONNECTIONS, ident),
+    (ACCOUNT_CONNECTORS, "PUT"): lambda handler, api, ident:
+        handler._change_connections(api, ACCOUNT_CONNECTORS, ident),
+    (LOG, "GET"): lambda handler, api, ident:
+        handler._read_log(partial(handler._log_page, api)),
+    (LOG, "HEAD"): lambda handler, api, ident:
+        handler._read_log(partial(handler._log_page, api)),
+    (LOG_MESSAGE, "GET"): lambda handler, api, ident:
+        handler._read_log(partial(handler._log_message, api, ident)),
+    (LOG_MESSAGE, "HEAD"): lambda handler, api, ident:
+        handler._read_log(partial(handler._log_message, api, ident)),
+    # The agent's photo. agent_photo's check of the bytes is the only one.
+    # Its version, 32 hexadecimal digits that change with the bytes, is its
+    # ETag and the "photo" member of GET /api/names and GET
+    # /api/permissions. No JSON answer and no log entry holds the bytes.
+    (AGENT_PHOTO, "GET"): lambda handler, api, ident:
+        handler._send_photo(api),
+    (AGENT_PHOTO, "HEAD"): lambda handler, api, ident:
+        handler._send_photo(api),
+    (AGENT_PHOTO, "PUT"): lambda handler, api, ident:
+        handler._set_photo(api),
+    (AGENT_PHOTO, "DELETE"): lambda handler, api, ident:
+        handler._remove_photo(api),
+}
+
+# The methods each route takes, in order, read from HANDLERS.
+ROUTES = {path: tuple(method for each, method in HANDLERS if each == path)
+          for path, _ in HANDLERS}
+
+
+class _LastContext:
+    """The context numbers of the last reply, held in the process.
+
+    Holds (conversation_id, tokens, window) as one tuple, set and read
+    under a lock, so a reader always has both numbers of one reply. Until
+    a reply is held or clear is called, of may call recall once to read
+    them back from the log. A hold or a clear made while recall runs wins.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: tuple[str, int | None, int | None] | None = None
+        # True once a reply is held, clear is called, or the log has been
+        # read back.
+        self._known = False
+
+    def hold(self, conversation_id: str, tokens: int | None,
+             window: int | None) -> None:
+        with self._lock:
+            self._held = (conversation_id, tokens, window)
+            self._known = True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._held = None
+            self._known = True
+
+    def of(self, conversation_ids: set[str | None],
+           recall: Callable[[], tuple[str, int | None, int | None] | None]
+           | None = None) -> tuple[int | None, int | None]:
+        """Return the held numbers if their message is in conversation_ids.
+
+        Otherwise returns (None, None). conversation_ids are the open
+        session's. If nothing is known yet and recall is given, it is
+        called: it returns the tuple as the log keeps it, or None.
+        LogUnavailable from it leaves recall to be tried at the next read;
+        any other exception counts as None."""
+        with self._lock:
+            held, known = self._held, self._known
+        if not known and recall is not None:
+            held = self._recalled(recall)
+        if held is None or held[0] not in conversation_ids:
+            return None, None
+        return held[1], held[2]
+
+    def _recalled(self, recall: Callable[[], tuple[str, int | None,
+                                                   int | None] | None]
+                  ) -> tuple[str, int | None, int | None] | None:
+        """Call recall and hold its result, unless a hold or clear came first.
+
+        The log is read outside the lock, so it never delays a reply being
+        held."""
+        try:
+            found = recall()
+        except LogUnavailable:
+            with self._lock:
+                return self._held
+        except Exception:
+            found = None
+        with self._lock:
+            if not self._known:
+                self._held, self._known = found, True
+            return self._held
+
+
+class _Events:
+    """The server-sent events of one message's reply.
+
+    The response's headers go out with the first event. Between begin and
+    end, a keep-alive comment is sent whenever keep_alive seconds pass
+    without a write. Once the caller has gone, events are dropped and
+    nothing is raised, so the turn runs to its end. An event that is not
+    serialisable as JSON raises."""
+
+    def __init__(self, handler: _Handler, keep_alive: float) -> None:
+        self.handler = handler
+        self.keep_alive = keep_alive
+        self.started = False
+        self.gone = False
+        self._lock = threading.Lock()
+        self._last = time.monotonic()
+        self._done = threading.Event()
+        self._thread: threading.Thread | None = None
+        # Extra response headers, besides Content-Type and Cache-Control.
+        self.headers: dict[str, str] = {}
+
+    @property
+    def begun(self) -> bool:
+        """Whether begin has been called."""
+        return self._thread is not None
+
+    def begin(self) -> None:
+        self._thread = threading.Thread(target=self._keep_alive,
+                                        name="keep-alive", daemon=True)
+        self._thread.start()
+
+    def end(self) -> None:
+        self._done.set()
+        if self._thread is not None:
+            self._thread.join()
+
+    def text(self, piece: str) -> None:
+        self.send("text", {"text": piece})
+
+    def permission(self, event: Waiting | Settled) -> None:
+        """Send "permission" for a waiting request, or "permission_settled"
+        for one settled or withdrawn."""
+        if isinstance(event, Waiting):
+            self.send("permission", _waiting(event))
+        else:
+            self.send("permission_settled", {"id": event.id,
+                                             "answer": event.answer,
+                                             "by": event.by,
+                                             "withdrawn": event.withdrawn})
+
+    def send(self, event: str, data: dict[str, Any]) -> None:
+        line = f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
+        with self._lock:
+            self._write(line)
+
+    def _keep_alive(self) -> None:
+        while True:
+            with self._lock:
+                due = self._last + self.keep_alive
+            if self._done.wait(max(0.0, due - time.monotonic())):
+                return
+            with self._lock:
+                if time.monotonic() >= self._last + self.keep_alive:
+                    self._write(b": keep-alive\n\n")
+
+    def _write(self, chunk: bytes) -> None:
+        """Write chunk, sending the response's headers first if they are
+        not sent yet. Called with the lock held."""
+        self._last = time.monotonic()
+        if self.gone:
+            return
+        handler = self.handler
+        try:
+            if not self.started:
+                self.started = True
+                handler.send_response(200)
+                handler.send_header("Content-Type",
+                                    "text/event-stream; charset=utf-8")
+                handler.send_header("Cache-Control", "no-store")
+                for name, value in self.headers.items():
+                    handler.send_header(name, value)
+                handler.end_headers()
+            handler.wfile.write(chunk)
+            handler.wfile.flush()
+        except OSError:
+            self.gone = True
+
+
+def _announcing(api: ApiServer, watcher: Callable[[Any], None]
+                ) -> Callable[[Any], None]:
+    """Wrap a permission watcher so each event is announced before it is
+    written to the stream, so every open App hears of it whatever the
+    stream's caller does."""
+    def watching(event: Any) -> None:
+        api.announce(noticed.PERMISSION)
+        watcher(event)
+    return watching
+
+
+def _listed(methods: tuple[str, ...]) -> str:
+    """Returns methods as a 405 names them: "GET, HEAD, PUT and DELETE"."""
+    *rest, last = methods
+    return f"{', '.join(rest)} and {last}" if rest else last
+
+
+def _routed(path: str) -> tuple[str, str | None]:
+    """Return the route a path names and its ID: an ID route's template,
+    or the path itself and None."""
+    for pattern, route in WITH_ID:
+        found = pattern.fullmatch(path)
+        if found:
+            return route, found.group(1)
+    return path, None
+
+
+def app_file(folder: Path, target: str) -> Path | None:
+    """Return the App file in folder that a request's target names, or None.
+
+    "/" is index.html, and any other path the file of that name, with
+    every symbolic link resolved. A query is no part of the path. Returns
+    None when:
+
+      - the path, percent-decoded as UTF-8, holds an empty name, a ".", a
+        "..", a NUL or a backslash;
+      - the resolved file is outside the folder, not a regular file, or
+        missing;
+      - its extension is not in APP_FILE_TYPES."""
+    path = target if target.startswith("/") else urlsplit(target).path
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    if not path.startswith("/"):
+        return None
+    try:
+        path = unquote(path, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if "\x00" in path or "\\" in path:
+        return None
+    names = [APP_PAGE] if path == "/" else path[1:].split("/")
+    if any(name in ("", ".", "..") for name in names):
+        return None
+    try:
+        root = folder.resolve(strict=True)
+        found = root.joinpath(*names).resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if not found.is_relative_to(root) or not found.is_file() or \
+            found.suffix not in APP_FILE_TYPES:
+        return None
+    return found
+
+
+def _read_file(path: Path) -> bytes | None:
+    """Read a regular file whole, without following a link put in its
+    place since it was resolved. Returns None if it cannot be read."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW |
+                             os.O_CLOEXEC)
+    except OSError:
+        return None
+    with os.fdopen(descriptor, "rb") as file:
+        try:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                return None
+            return file.read()
+        except OSError:
+            return None
+
+
+def _under_assets(folder: Path, found: Path) -> bool:
+    """Whether a file resolved inside folder is under its assets/; False if
+    the folder has moved since."""
+    try:
+        parts = found.relative_to(folder.resolve()).parts
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return len(parts) > 1 and parts[0] == APP_ASSETS
+
+
+def _session_id(ident: str) -> str | None:
+    """Percent-decode a route's session ID as UTF-8.
+
+    Returns None when no session can have it: not 1 to SESSION_ID_LENGTH
+    characters, or holding a NUL."""
+    try:
+        session = unquote(ident, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if not 1 <= len(session) <= SESSION_ID_LENGTH or "\x00" in session:
+        return None
+    return session
+
+
+def _memory(api: ApiServer) -> dict[str, Any]:
+    """GET /api/memory: how the latest update of the memory stands.
+
+    The memory is updated when a session is wrapped up, at the start of a
+    day or by "Update now", and an update is done once its consolidation
+    is. Returns:
+
+      latest          the consolidation state of the latest session
+                      wrapped up, "pending", "done" or "failed", in the
+                      memory's own words; null before any
+      updated_at      when the latest session whose consolidation is done
+                      was wrapped up, as a page of earlier messages gives
+                      it (ISO 8601 with offset); null before any is done
+                      or where the memory cannot tell. An update still
+                      working, or failed, is never given here.
+      day_start_hour  the memory's hour at which a day starts, 0 to 23, in
+                      the process's time zone
+      next_update_at  the next start of a day, when the open session is
+                      wrapped up by itself (ISO 8601 with offset)
+
+    The sessions wrapped up are those of the messages outside the open
+    session, read newest first, a thousand at a time. At most UPDATES_READ
+    are examined for the latest done. An open App reads this again on the
+    "session" and "memory" notices."""
+    return memory_update(api)
+
+
+def _models(api: ApiServer) -> dict[str, Any]:
+    """GET /api/models: every role's models, in the order of ROLES.
+
+    The roles are "conversation", the agent's replies and first words;
+    "memory", every model call the memory makes; and "subagents", the
+    agents the provider starts inside a run. Returns {"models": [{"role",
+    "choices", "chosen", "default", "last_used"}, ...]}:
+
+      choices    the provider's own, [{"name", "label"}, ...], "Default"
+                 first with name null. A choice is set by its name, and
+                 the App shows its label.
+      chosen     the user's choice as the Settings file holds it, or null
+                 for "Default"
+      default    the model the deployment gives the role for "Default", or
+                 null when it gives none and the provider's default stands
+      last_used  the model the role's last run ran on, as that run's first
+                 event named it. Held in the process only, so null until
+                 the role has run since the server started."""
+    chosen = api.chosen_models()
+    used = api.models_used()
+    return {"models": [
+        {"role": role,
+         "choices": [{"name": choice.name, "label": choice.label}
+                     for choice in api.model_choices[role]()],
+         "chosen": chosen.get(role),
+         "default": api.model_defaults.get(role),
+         "last_used": used.get(role)}
+        for role in ROLES]}
+
+
+def _mcp_servers(api: ApiServer) -> dict[str, Any]:
+    """GET /api/mcp-servers: the MCP servers the latest run named.
+
+    Returns {"servers": [...], "seen_at", "connectors"}. The servers are in
+    the order the provider named them as the latest message's run started,
+    each {"name", "status", "source", "from", "tools"}:
+
+      status  as the provider gives it; with Claude Code "connected",
+              "pending", "failed", "needs-auth" or "disabled"
+      source  as the provider gives it, or null
+      from    "tool_server" for the Tool server, "server_list" for the
+              user's MCP server list, "account" for the account's
+              connectors, and "other" for any other
+      tools   the tools' names as the server names them, from the run's
+              tool list, or null when the run reported none
+
+    "seen_at" is when they were seen, in ISO 8601 with its offset, and
+    "connectors" whether that run had the account's connectors on, or null
+    if unknown. Before any message's run since the server started, they
+    are [], null and null. They are held in the process only, so a restart
+    loses them."""
+    seen = api.mcp_servers()
+    if seen is None:
+        return {"servers": [], "seen_at": None, "connectors": None}
+    when, servers, connectors = seen
+    return {"servers": [{"name": server.get("name"),
+                         "status": server.get("status"),
+                         "source": server.get("source"),
+                         "from": server.get("from"),
+                         "tools": _tool_names(server.get("tools"))}
+                        for server in servers],
+            "seen_at": when.isoformat(timespec="seconds"),
+            "connectors": connectors}
+
+
+def _tool_names(tools: Any) -> list[str] | None:
+    """Return a server's tool names, or None when the run reported no tool
+    list."""
+    if not isinstance(tools, (list, tuple)):
+        return None
+    return [tool for tool in tools if isinstance(tool, str)]
+
+
+def _connections(api: ApiServer) -> dict[str, Any]:
+    """GET /api/connections: the user's servers, the connectors, and offers.
+
+    Returns {"servers": [...], "connectors": {"on", "chosen",
+    "deployment"}, "found": [...] or null}, read through Connections.
+
+    Each server of the user's MCP server list, in its order, is {"name",
+    "kind", "command", "arguments", "scheme", "host", "env"}. "kind" is
+    "program" for a local program, "url" for a server at a URL, and null
+    for an entry that is neither. A program shows its command's last path
+    component, its argument count and its environment variables' names; a
+    URL shows its scheme and host. Members that do not apply are null or
+    empty. Any of the rest can hold a key, so no read, refusal or log entry
+    holds an argument, a variable's value, a header or a headers helper. Of
+    a URL, it holds only the scheme and the host.
+
+    "connectors" holds whether the account's connectors are on, the user's
+    own choice (null until there is one) and the deployment's. "found"
+    lists the servers of the Claude Code configuration file the deployment
+    names, shaped as above without "env". Only those whose names the list
+    would accept now are offered. It is null when the deployment names no file
+    or the file cannot be read."""
+    connections = api.connections
+    return {"servers": connections.servers(),
+            "connectors": connections.connectors(),
+            "found": connections.found()}
+
+
+def _connection_name(ident: str) -> str | None:
+    """Percent-decode a route's server name as UTF-8, or return None when
+    no server can have it."""
+    try:
+        name = unquote(ident, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    return name if name and "\x00" not in name else None
+
+
+def _told(told: dict[str, str], kind: str, error: BaseException) -> str:
+    """Return what the user is told of an error of kind.
+
+    For "model_unavailable", the sentence names the model when its name has
+    a model's shape."""
+    model = getattr(error, "model", None)
+    if kind == "model_unavailable" and is_model_name(model):
+        return f"The model {model} is not available." if told is TOLD else \
+            f"The model {model} is not available, so the agent's first " \
+            f"words were not written."
+    return told[kind]
+
+
+def _first_words_told(kind: str) -> dict[str, str]:
+    """The first words' "error" event data for kind."""
+    return {"error": kind, "message": TOLD_FIRST[kind]}
+
+
+def _first_words_failure(api: ApiServer,
+                         error: BaseException) -> dict[str, str]:
+    """The first words' "error" event data for an exception of First words.
+
+    An unexpected failure is recorded."""
+    kind = "nothing_said" if isinstance(error, NothingSaid) else \
+        next((kind for type_, kind in KINDS
+              if isinstance(error, type_) and kind in TOLD_FIRST),
+             "failed")
+    if kind == "failed":
+        _failed(api, error)
+    return {"error": kind, "message": _told(TOLD_FIRST, kind, error)}
+
+
+def _waiting(waiting: Waiting) -> dict[str, Any]:
+    """A waiting request as GET /api/permissions lists it and its event
+    carries it."""
+    return {"id": waiting.id, "tool": waiting.tool, "input": waiting.input,
+            "grants": [_grant(grant) for grant in waiting.offered],
+            "withdrawn_at": waiting.withdrawn_at.isoformat(
+                timespec="seconds"),
+            "seconds_left": int(waiting.seconds_left),
+            "run_under_setting": waiting.run_under_setting is True}
+
+
+def _grant(grant: Grant) -> dict[str, str]:
+    """A grant as the Settings file holds it: with its ID when it is
+    saved."""
+    return grant.shape()
+
+
+def _permissions(api: ApiServer) -> dict[str, Any]:
+    """GET /api/permissions: the waiting permission requests, and the photo.
+
+    Returns {"permissions": [...], "photo": <version> or null}. Each request
+    is {"id", "tool", "input", "grants", "withdrawn_at", "seconds_left",
+    "run_under_setting"}. "tool" and "input" are as received. "grants" are
+    the grants on offer, each as the Settings file holds a grant but
+    without an ID, and empty when "Always allow" is not offered.
+    "withdrawn_at" is when the request is withdrawn, and "seconds_left"
+    the seconds until then. "run_under_setting" is true for a shell
+    request of a run started with every-shell-command on, which offers no
+    grant."""
+    return {"permissions": [_waiting(waiting)
+                            for waiting in api.permissions.waiting()],
+            **_photo_member(api)}
+
+
+def _unsaved_sessions(api: ApiServer) -> dict[str, Any]:
+    """GET /api/unsaved-sessions: the sessions whose consolidation failed.
+
+    Returns {"sessions": [{"id", "wrapped_up_at"}, ...]}, oldest first. A
+    session is listed once no task of it is pending or running and at
+    least one has failed. "wrapped_up_at" is when its consolidation began,
+    in ISO 8601 with its offset."""
+    return {"sessions": [unsaved(failed)
+                         for failed in api.failed_consolidations()]}
+
+
+def _grants(api: ApiServer) -> dict[str, Any]:
+    """GET /api/grants: the saved grants, and whether every shell command is
+    allowed.
+
+    Each grant is {"id", "tool"}, with its subject under "family", "path"
+    or "host", by its kind."""
+    return {"grants": [_grant(grant) for grant in api.permissions.grants()],
+            "every_shell_command": api.permissions.every_shell_command()}
+
+
+def _wrapping(api: ApiServer) -> bool:
+    """Whether a wrap-up holds the turn: this server's "Update now", or
+    another caller, such as the Scheduler."""
+    return api.renewing.is_set() or bool(api.wrapping_up())
+
+
+def _waited(api: ApiServer, writing: Writing | None) -> bool:
+    """Wait for the first words, then try to take the turn.
+
+    Also waits for each run begun again because a name changed, at most
+    FIRST_WORDS_WAIT seconds in all. Returns whether the turn is now held:
+    False when the wait ran out, or when another caller took the turn
+    once the words were done."""
+    ends = time.monotonic() + FIRST_WORDS_WAIT
+    while writing is not None:
+        if not writing.wait(max(0.0, ends - time.monotonic())):
+            return False
+        if api.turn.acquire(blocking=False):
+            return True
+        writing = api.first.writing()
+    return False
+
+
+def _names(api: ApiServer) -> dict[str, Any]:
+    """GET /api/names: {"confirmed", "agent", "user", "photo"}.
+
+    Before the names are confirmed, "agent" is the default label and
+    "user" null. "photo" is the photo's version, or null."""
+    names = api.names()
+    if names is None:
+        read = {"confirmed": False, "agent": api.default_agent_name,
+                "user": None}
+    else:
+        read = {"confirmed": True, "agent": names.agent, "user": names.user}
+    return {**read, **_photo_member(api)}
+
+
+def _photo_member(api: ApiServer) -> dict[str, str | None]:
+    """The photo's version as a member of an answer."""
+    return {"photo": _photo_version(api)}
+
+
+def _photo_version(api: ApiServer) -> str | None:
+    """The photo's version, or None if there is none or it cannot be read.
+
+    A photo that cannot be read never fails the answer it is part of."""
+    try:
+        photo = api.agent_photo.read().photo
+    except Exception:
+        return None
+    return None if photo is None else photo.version
+
+
+def _tag_held(held: str, tag: str) -> bool:
+    """Whether an If-None-Match holds tag, weak or strong, or is "*"."""
+    given = [part.strip() for part in held.split(",")]
+    return "*" in given or any(
+        (part[2:] if part.startswith("W/") else part) == tag
+        for part in given)
+
+
+def _shown(message: Message) -> dict[str, Any]:
+    return {"id": message.conversation_id, "sender": message.sender,
+            "text": message.text,
+            "time": message.time.isoformat(timespec="milliseconds")}
+
+
+def _cursor(given: str) -> tuple[str, int] | None:
+    """Parse a cursor into its anchor and count, or return None for a
+    string that is no cursor."""
+    skip, colon, anchor = given.partition(":")
+    if not colon or not skip.isascii() or not skip.isdigit() or \
+            len(skip) > 4 or int(skip) > CURSOR_SKIP or \
+            not 1 <= len(anchor) <= ID_LENGTH or "\x00" in anchor:
+        return None
+    return anchor, int(skip)
+
+
+def _shaped(body: Any, keys: set[str]) -> bool:
+    """Whether body is a JSON object with exactly keys, each a string."""
+    return isinstance(body, dict) and set(body) == keys and \
+        all(isinstance(body[key], str) for key in keys)
+
+
+def _origin_on(origin: str, hosts: frozenset[str]) -> bool:
+    """Whether an Origin is an http or https origin whose host and port,
+    as a Host would give them, are on the list."""
+    parts = urlsplit(origin.strip())
+    return parts.scheme in ("http", "https") and \
+        parts.netloc.lower() in hosts and not parts.path.strip("/")
+
+
+# The log.
+
+
+def _outcome(status: int) -> str:
+    """What a request came to, by its status: "ok", "refused" for a 4xx,
+    and "failed" for a 5xx."""
+    return "ok" if status < 400 else "refused" if status < 500 else "failed"
+
+
+def _record(api: ApiServer, name: str, level: str,
+            fields: dict[str, Any], *, duration_ms: int | None = None,
+            message_id: str | None = None,
+            outcome: str | None = None) -> None:
+    """Record one of the server's own log entries.
+
+    Never raises: the log must never fail the request it reports."""
+    try:
+        api.log.record(Entry(
+            time=datetime.now().astimezone(), component="api_server",
+            name=name, level=level,  # type: ignore[arg-type]
+            message_id=message_id, duration_ms=duration_ms,
+            outcome=outcome,
+            fields={key: value for key, value in fields.items()
+                    if value is not None}))
+    except Exception:
+        pass
+
+
+def _failed(api: ApiServer, error: BaseException) -> None:
+    """Record an unexpected failure: its class, and its frames, each as
+    file:line in function, with no source line, no locals and no message."""
+    frames = "\n".join(
+        f"{os.path.basename(frame.filename)}:{frame.lineno} in {frame.name}"
+        for frame in traceback.extract_tb(error.__traceback__))
+    if len(frames) > TRACE_CUT:
+        frames = frames[-TRACE_CUT:]
+    _record(api, "failed", "error",
+            {"error": _class(error), "trace": frames or None})
+
+
+def _class(error: BaseException | None) -> str:
+    name = type(error).__name__
+    return name if re.fullmatch(r"[A-Za-z0-9_]{1,80}", name) else "error"
+
+
+def _milliseconds(began: float) -> int:
+    return max(0, round((time.monotonic() - began) * 1000))
+
+
+def _message_id(value: Any) -> bool:
+    """Whether value is an ID a message can have: 1 to ID_LENGTH
+    characters, with no NUL and no half of a surrogate pair."""
+    return isinstance(value, str) and 1 <= len(value) <= ID_LENGTH and \
+        "\x00" not in value and \
+        not any("\ud800" <= character <= "\udfff" for character in value)
+
+
+def _message_of(ident: str) -> str | None:
+    """Percent-decode a route's message ID as UTF-8, as the log keeps an ID.
+
+    Returns None when no message can have it. See _unmarked."""
+    try:
+        message = unquote(ident, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    return _unmarked(message) if _message_id(message) else None
+
+
+def _unmarked(value: str) -> str:
+    """Replace U+E000 and U+E001, which the log uses as its own marks,
+    with U+FFFD."""
+    return value.replace("\ue000", "\ufffd").replace("\ue001", "\ufffd")
+
+
+def _log_query(query: str) -> dict[str, Any] | str:
+    """Parse a GET /api/log query into the Log port's read arguments.
+
+    Returns the arguments, or the refusal's message, which names the
+    parameter."""
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, errors="strict")
+    except (UnicodeDecodeError, ValueError):
+        return "The query cannot be read."
+    asked: dict[str, Any] = {"level": "info", "components": frozenset(),
+                             "limit": LOG_PAGE}
+    seen: set[str] = set()
+    components = set()
+    for name, value in pairs:
+        if name not in LOG_PARAMETERS:
+            shown = name if len(name) <= 40 else f"{name[:40]}…"
+            return (f"{shown!r} is no parameter of the log's: the query "
+                    f"takes {', '.join(LOG_PARAMETERS[:-1])} and "
+                    f"{LOG_PARAMETERS[-1]} alone.")
+        if name != "component" and name in seen:
+            return f"{name} is given once."
+        seen.add(name)
+        if name == "level":
+            if value not in LEVELS:
+                return "level is debug, info, warning or error."
+            asked["level"] = value
+        elif name == "component":
+            if value not in COMPONENTS:
+                return (f"component is one of "
+                        f"{', '.join(sorted(COMPONENTS))}.")
+            components.add(value)
+        else:
+            if not re.fullmatch(r"[0-9]{1,19}", value) or \
+                    not 1 <= int(value) <= LARGEST_ID:
+                return f"{name} is a whole number from 1."
+            number = int(value)
+            if name == "limit" and number > LOG_LIMIT:
+                return f"limit is a whole number from 1 to {LOG_LIMIT}."
+            asked[name] = number
+    asked["components"] = frozenset(components)
+    return asked
+
+
+def _time(at: datetime | None) -> str | None:
+    """A time in the process's own time zone, with its offset, to the
+    millisecond."""
+    return None if at is None else \
+        at.astimezone().isoformat(timespec="milliseconds")
+
+
+def _entry(kept: Kept) -> dict[str, Any]:
+    """A log entry, as both of the log's routes give it."""
+    entry = kept.entry
+    return {"id": kept.id, "time": _time(entry.time), "level": entry.level,
+            "component": entry.component, "name": entry.name,
+            "message_id": entry.message_id, "session": entry.session,
+            "task": entry.task, "duration_ms": entry.duration_ms,
+            "outcome": entry.outcome, "repeated": kept.repeated,
+            "last_time": _time(kept.last),
+            "fields": {name: value for name, value in entry.fields.items()
+                       if value is not None}}

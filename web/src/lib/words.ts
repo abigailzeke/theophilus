@@ -1,0 +1,1373 @@
+// The App's own words, and the sentences of the log.
+//
+// W holds the App's labels and sentences, grouped by screen:
+// - a label is one to three words, in sentence case;
+// - a button is a verb, or a verb and its object;
+// - a sentence is short and plain, in the present tense, or in the past
+//   tense for what the log records.
+//
+// Above W, BY_PART (by component, then entry name) and CALLS (by port
+// call) build each log entry's sentence from its Facts. lib/log.ts reaches
+// them through W.log.sentences.
+
+import { grantWords, mcpParts, type Said } from './grants'
+import { capText, marksIn } from './logtext'
+import type { Facts } from './log'
+import { sessionWhen, timeOf } from './when'
+
+// Log sentences. Each Say builds one entry's sentence from its Facts. A
+// string from the entry becomes a subject, drawn with its characters made
+// visible. A number is formatted by the App, with figure().
+
+type Say = (facts: Facts) => Said
+const t = (text: string) => ({ text })
+const s = (subject: string) => ({ subject })
+// A subject that is not a field's value, such as an entry's outcome or
+// name. expand() reads no Theophilus marks in it.
+const RAW = new WeakSet<object>()
+const raw = (subject: string) => {
+  const piece = { subject }
+  RAW.add(piece)
+  return piece
+}
+const figure = (value: number) => value.toLocaleString('en-GB')
+const counted = (value: number, one: string, many: string) => (value === 1 ? `1 ${one}` : `${figure(value)} ${many}`)
+const when = (text: string): Said => {
+  const date = timeOf(text)
+  return [t(date ? sessionWhen(date.toISOString()) : W.log.anUnknownTime)]
+}
+const error = (facts: Facts, field = 'error'): Said => {
+  const given = facts.text(field)
+  return given !== null ? [t(': '), s(given)] : []
+}
+// The shell setting's name, as Settings labels it.
+const SHELL_SETTING = '“Allow all shell commands”'
+// The account connectors switch's name, as Settings labels it.
+const ACCOUNT_SETTING = '“Account connectors”'
+
+// The App's words for a mask Theophilus wrote into a command, from the
+// token between U+E000 and U+E001.
+function markWords(token: string): string {
+  if (token === 'hidden') return W.log.marks.hidden
+  const found = /^(chars|lines|more):([0-9]{1,9})$/.exec(token)
+  if (!found) return W.log.marks.masked
+  const count = Number(found[2])
+  if (found[1] === 'chars') return counted(count, 'character', 'characters')
+  if (found[1] === 'lines') return counted(count, 'line', 'lines')
+  return counted(count, 'more character', 'more characters')
+}
+
+// A field's value as Said: text runs become subjects and Theophilus masks
+// become marks. A mask may appear in any bounded text. The value is cut at
+// TEXT_MOST, and the cut is stated.
+export function markedSaid(value: string): Said {
+  const cut = capText(value)
+  const said: Said = marksIn(cut.text).map((run) => ('token' in run ? { mark: markWords(run.token) } : s(run.text)))
+  if (cut.shown < cut.total) said.push(t(W.log.cut(cut.shown, cut.total)))
+  return said
+}
+
+// A string that is not a field's value, cut the same way, with no marks
+// read.
+export function cutSaid(value: string): Said {
+  const cut = capText(value)
+  return cut.shown < cut.total ? [raw(cut.text), t(W.log.cut(cut.shown, cut.total))] : [raw(value)]
+}
+
+// Expands a sentence: reads the marks in each field's value, and cuts
+// every string at TEXT_MOST.
+function expand(said: Said): Said {
+  return said.flatMap((piece) => ('subject' in piece ? (RAW.has(piece) ? cutSaid(piece.subject) : markedSaid(piece.subject)) : [piece]))
+}
+
+// What the agent did or asked to do, from the tool and its logged fields,
+// as the words after "to", e.g. "run the shell command git status".
+function act(facts: Facts): Said {
+  const tool = facts.text('tool')
+  const command = facts.text('command')
+  const path = facts.text('path')
+  const host = facts.text('host')
+  // A search's file filter: `glob`, else `pattern`. Glob entries log it
+  // under `pattern`, Grep entries under `glob`, and Grep entries from older
+  // versions under `pattern`.
+  const files = facts.text('glob') ?? facts.text('pattern')
+  const matching = files !== null ? [t(' matching '), s(files)] : []
+  const inPath = path !== null ? [t(' in '), s(path)] : []
+  switch (tool) {
+    case 'Bash': {
+      const words: Said = command !== null ? [t('run the shell command '), s(command)] : [t('run a shell command')]
+      if (facts.flag('background') === true) words.push(t(' in the background'))
+      return words
+    }
+    case 'Write':
+      return path !== null ? [t('write '), s(path)] : [t('write a file')]
+    case 'Edit':
+      return path !== null ? [t('edit '), s(path)] : [t('edit a file')]
+    case 'Read':
+      return path !== null ? [t('read '), s(path)] : [t('read a file')]
+    case 'Glob':
+      return [t('find files'), ...matching, ...inPath]
+    case 'Grep':
+      return [t('search files'), ...matching, ...inPath]
+    case 'WebFetch':
+      return host !== null ? [t('fetch a page from '), s(host)] : [t('fetch a page')]
+    case 'WebSearch':
+      return [t('search the web')]
+    case 'ToolSearch':
+      return [t('look up a tool')]
+    case 'mcp__theophilus__search_memory':
+      return [t('search the memory'), ...searchedBy(facts)]
+  }
+  if (tool === null) return [t('use a tool')]
+  const mcp = mcpParts(tool)
+  if (mcp) return [t('use the tool '), s(mcp.tool), t(' of the server '), s(mcp.server)]
+  return [t('use the tool '), s(tool)]
+}
+
+// How the memory was searched, never the search terms.
+function searchedBy(facts: Facts): Said {
+  const key = facts.text('key')
+  if (key === null) return []
+  const said: Record<string, string> = { entity: ' by name', date: ' by date', words: ' by keywords', of: ' from an earlier result' }
+  return Object.hasOwn(said, key) ? [t(said[key])] : [t(' by '), s(key)]
+}
+
+const PERIODS: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month', year: 'a year' }
+const period = (facts: Facts): Said => {
+  const given = facts.text('period')
+  if (given === null) return [t('a period')]
+  return Object.hasOwn(PERIODS, given) ? [t(PERIODS[given])] : [s(given)]
+}
+
+// Why Guardrails decided a request without asking the user.
+const DECIDED_BY: Record<string, string> = {
+  own_tool: ' (Theophilus’s own search tool)',
+  not_callable: ' (a Theophilus tool the agent may not call)',
+  grant: ' (saved permission)',
+  stopped: ' (Theophilus is stopping)',
+  unreadable: ' (unreadable request)',
+  no_turn: ' (no reply in progress)',
+  too_many: ' (too many requests waiting)',
+  timed_out: ' (no answer in time)',
+}
+
+// Why a request was withdrawn, as the words after "because".
+const WITHDRAWN: Record<string, string> = {
+  timed_out: 'nobody answered in time',
+  turn_ended: 'the reply finished before an answer arrived',
+  connection_closed: 'the agent stopped waiting for an answer',
+  stopping: 'Theophilus is stopping',
+}
+
+// The decision the agent reports for a call, when it reports one.
+const DECISIONS: Record<string, string> = {
+  user_temporary: ' (allowed once)',
+  user_reject: ' (denied)',
+  config: ' (allowed by built-in rules)',
+}
+
+// Why an MCP server list entry was left out of a run, said after its name.
+// Keyed by the reason from the server's claude_code_tools.name_problem.
+const SKIPPED_FOR: Record<string, string> = {
+  no_name: ': its name is missing or invalid.',
+  named_like_a_connector: ': a name that begins with “claude.ai” or “claude_ai” is reserved for the account’s connectors.',
+  named_like_the_tool_server: ': the name “theophilus” is reserved for Theophilus’s own tools.',
+  named_with_two_underscores: ': a name with two underscores in a row can give its tools another server’s names.',
+}
+
+const exitOrTime = (facts: Facts): Said => {
+  const exit = facts.count('exit_code')
+  const after = facts.count('timed_out_after')
+  if (exit !== null) return [t(`, exit code ${exit}`)]
+  if (after !== null) return [t(`, after ${counted(after, 'second', 'seconds')}`)]
+  return []
+}
+
+const providerFailed = (lead: string): Say => (facts) => {
+  if (facts.text('reason') === 'model_unavailable') return [t(`${lead}: the model is not available.`)]
+  const exit = facts.count('exit_code')
+  const after = facts.count('timed_out_after')
+  if (exit !== null) return [t(`${lead}: exit code ${exit}.`)]
+  if (after !== null) return [t(`${lead}: timed out after ${counted(after, 'second', 'seconds')}.`)]
+  return [t(`${lead}: `), raw(facts.outcome ?? ''), t('.')]
+}
+
+// A request entry's lead, by outcome: "ok", "refused" or "failed". Any
+// other outcome is appended after the sentence.
+const REQUEST_LEAD: Record<string, string> = { refused: 'Rejected', failed: 'Failed to answer' }
+const requestLead = (f: Facts) => (f.outcome !== null && Object.hasOwn(REQUEST_LEAD, f.outcome) ? REQUEST_LEAD[f.outcome] : 'Answered')
+const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? [t(' Outcome: '), raw(f.outcome), t('.')] : [])
+
+// Entry sentences by component, then by entry name.
+const BY_PART: Record<string, Record<string, Say>> = {
+  theophilus: {
+    starting: (f) => [t('Startup began'), ...(f.text('version') !== null ? [t(', version '), s(f.text('version') ?? '')] : []), t('.')],
+    memory_key_made: () => [t('Created the memory key on first start.')],
+    start_refused: (f) => [t('Theophilus did not start'), ...error(f), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
+    started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
+    stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],
+    stopped: (f) => [t(f.flag('in_time') === false ? 'Theophilus stopped before the reply in progress finished.' : 'Theophilus stopped.')],
+  },
+  api_server: {
+    request: (f) => {
+      const method = f.text('method')
+      const route = f.text('route')
+      const status = f.count('status')
+      const kind = f.text('kind')
+      const asked: Said = []
+      if (method !== null) asked.push(s(method))
+      if (method !== null && route !== null) asked.push(t(' '))
+      if (route !== null) asked.push(s(route))
+      return [
+        ...(asked.length ? [t(`${requestLead(f)} the App’s request `), ...asked] : [t(`${requestLead(f)} a request of the App`)]),
+        ...(status !== null ? [t(`: ${status}`)] : []),
+        ...(kind !== null ? [t(' ('), s(kind), t(')')] : []),
+        t('.'),
+        ...requestEnd(f),
+      ]
+    },
+    failed: (f) => [t('A request failed unexpectedly'), ...error(f), t('.')],
+    request_failed: (f) => [t('Could not handle a request'), ...error(f), t('.')],
+  },
+  tool_server: {
+    request: (f) => {
+      const rpc = f.text('rpc') ?? f.text('method')
+      const tool = f.text('tool')
+      const status = f.count('status')
+      const result = f.text('result')
+      return [
+        t(`${requestLead(f)} the agent’s MCP request`),
+        ...(rpc !== null ? [t(' '), s(rpc)] : []),
+        ...(tool !== null ? [t(' for '), s(tool)] : []),
+        ...(status !== null ? [t(`: ${status}`)] : []),
+        ...(result !== null ? [t(' ('), s(result), t(')')] : []),
+        t('.'),
+        ...requestEnd(f),
+      ]
+    },
+    call_let_go: () => [t('Released a tool call of the agent’s because Theophilus stopped.')],
+    request_failed: (f) => [t('Could not handle a request'), ...error(f), t('.')],
+  },
+  chat_turn: {
+    began: () => [t('Started replying to your message.')],
+    ended: (f) => {
+      if (f.outcome !== null) return [t('Stopped replying to your message: '), raw(f.outcome), t('.')]
+      return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
+    },
+  },
+  first_words: {
+    began: () => [t('Started the agent’s first message.')],
+    ended: (f) => {
+      if (f.outcome !== null) return [t('The agent’s first message failed: '), raw(f.outcome), t('.')]
+      const created = f.flag('created')
+      if (created === true) return [t('Wrote the agent’s first message.')]
+      if (created === false) return [t('Skipped the first message, as the conversation had started.')]
+      return [t('Ended the agent’s first message, outcome unknown.')]
+    },
+    'provider.submit': (f) => {
+      const tokens = f.count('context_tokens')
+      const window = f.count('context_window')
+      return [
+        t('Asked the agent for its first message, without tools'),
+        ...(tokens !== null && window !== null ? [t(`. Context: ${figure(tokens)} of ${figure(window)} tokens`)] : []),
+        t('.'),
+      ]
+    },
+    'memory.record_message': (f) => [t(f.flag('created') === false ? 'Recorded the agent’s first message, already in memory.' : 'Recorded the agent’s first message.')],
+  },
+  naming: {
+    ran: (f) => {
+      if (f.succeeded === null) return [t('Checked the names, outcome unknown.')]
+      if (f.outcome === null) return [t('Saved the names.')]
+      const field = f.text('field')
+      const which: Said = field === 'user' ? [t('your name')] : field === 'agent' ? [t('the agent name')] : field !== null ? [t('the names, field '), s(field)] : [t('the names')]
+      return [t('Rejected '), ...which, t(': '), raw(f.outcome), t('.')]
+    },
+  },
+  wrap_up: {
+    ran: (f) => {
+      if (f.outcome !== null) return [t('Could not close the session: '), raw(f.outcome), t('.')]
+      if (f.succeeded === null) return [t('Closing the session ended, outcome unknown.')]
+      const caller = f.text('caller')
+      if (caller === 'api_server') return [t('Closed the session at your request.')]
+      if (caller === 'scheduler') return [t('Closed the session on schedule.')]
+      return [t('Closed the session.')]
+    },
+  },
+  memory_task: {
+    ran: (f) => {
+      const ran = f.flag('ran')
+      return [t(ran === true ? 'Ran a memory task.' : ran === false ? 'Found no memory task waiting.' : 'Checked for a memory task, outcome unknown.')]
+    },
+  },
+  worker: {
+    woken: (f) => {
+      const by = f.text('by')
+      if (by === 'scheduler') return [t('The Worker was woken by the Scheduler.')]
+      if (by === 'api_server') return [t('The Worker was woken by the API server.')]
+      return by !== null ? [t('The Worker was woken by '), s(by), t('.')] : [t('The Worker was woken.')]
+    },
+    attempt_failed: (f) => {
+      const attempt = f.count('attempt')
+      return [
+        t('A memory task attempt failed'),
+        ...(f.text('failure') !== null ? [t(': '), s(f.text('failure') ?? '')] : []),
+        ...(attempt !== null ? [t(`, attempt ${attempt}`)] : []),
+        ...exitOrTime(f),
+        t('.'),
+      ]
+    },
+    outcome_dropped: () => [t('Dropped a memory task result, as the task was no longer running.')],
+    waiting: (f) => {
+      const seconds = f.count('wait_seconds')
+      const why = f.text('why')
+      return [
+        t(seconds !== null ? `The Worker waits ${counted(seconds, 'second', 'seconds')} before the next memory task` : 'The Worker waits before the next memory task'),
+        ...(why === 'provider_unavailable' ? [t(', as the agent is unavailable')] : why === 'fault' ? [t(', after a fault')] : why !== null ? [t(', as '), s(why)] : []),
+        t('.'),
+      ]
+    },
+    queue_empty: () => [t('The memory task queue is empty.')],
+  },
+  scheduler: {
+    at_start: (f) => {
+      const wrapped = f.flag('wrapped')
+      return [t(wrapped === true ? 'At startup, closed the session left open.' : wrapped === false ? 'At startup, found no session to close.' : 'At startup, checked for a session to close, outcome unknown.')]
+    },
+    at_day_start: (f) => {
+      const wrapped = f.flag('wrapped')
+      return [t(wrapped === true ? 'A new day began, so the open session was closed.' : wrapped === false ? 'A new day began, with no session to close.' : 'A new day began. Whether the open session was closed is unknown.')]
+    },
+    waited_for_turn: (f) => {
+      const waited = f.count('waited_ms')
+      return [t(waited !== null ? `Waited ${figure(waited)} ms for a reply to finish before closing the session.` : 'Waited for a reply to finish before closing the session.')]
+    },
+    rollups_requested: (f) => {
+      const queued = f.count('queued')
+      return [t(queued !== null ? `Requested summaries of the periods that ended: ${figure(queued)} queued.` : 'Requested summaries of the periods that ended.')]
+    },
+    rollup_failed: (f) => [t('Could not request a summary of '), ...period(f), ...error(f), t('.')],
+    failed: (f) => [t('The Scheduler timer failed'), ...error(f), t('.')],
+    stopped: () => [t('The Scheduler stopped while waiting for a reply to finish.')],
+  },
+  guardrails: {
+    decided: (f) => {
+      const answer = f.text('answer')
+      const by = f.text('by')
+      const lead = answer === 'allow' ? 'Allowed the agent to ' : answer === 'deny' ? 'Denied the agent’s request to ' : 'Decided on the agent’s request to '
+      const why: Said = by === null ? [] : Object.hasOwn(DECIDED_BY, by) ? [t(DECIDED_BY[by])] : [t(' (by '), s(by), t(')')]
+      return [t(lead), ...act(f), ...why, t('.')]
+    },
+    waiting: (f) => [
+      t('Asked you whether the agent may '),
+      ...act(f),
+      t(f.flag('run_under_setting') === true ? `, with ${SHELL_SETTING} on.` : '.'),
+    ],
+    settled: (f) => {
+      const by = f.text('by')
+      const answer = f.text('answer')
+      if (by === 'grant') return [t('Allowed by a saved permission.')]
+      if (by === 'user' && answer === 'allow') return [t('You allowed it once.')]
+      if (by === 'user' && answer === 'deny') return [t('You denied it.')]
+      if (by === 'user' && answer === 'always') {
+        const saved = f.count('saved')
+        return [t(saved ? `You always allowed it, and ${counted(saved, 'permission was', 'permissions were')} saved.` : 'You always allowed it.')]
+      }
+      return [t('Settled'), ...(by !== null ? [t(' by '), s(by)] : []), ...(answer !== null ? [t(': '), s(answer)] : []), t('.')]
+    },
+    withdrawn: (f) => {
+      const reason = f.text('reason')
+      if (reason !== null && Object.hasOwn(WITHDRAWN, reason)) return [t(`Denied automatically because ${WITHDRAWN[reason]}.`)]
+      return [t('Denied automatically because it was withdrawn'), ...(reason !== null ? [t(': '), s(reason)] : []), t('.')]
+    },
+    run_tools: (f) => {
+      const tools = f.count('tools')
+      return [t(tools !== null ? `The agent has ${counted(tools, 'tool', 'tools')}.` : 'Read the agent’s tools.')]
+    },
+    setting_read: (f) => {
+      const on = f.flag('every_shell_command')
+      if (on === true) {
+        return [
+          t(
+            `The agent started with ${SHELL_SETTING} on. It runs shell commands without asking, but asks you about any that built-in checks hold back, with Allow and Deny only.`,
+          ),
+        ]
+      }
+      if (on === false) return [t(`The agent started with ${SHELL_SETTING} off.`)]
+      return [t(`The agent started. Whether ${SHELL_SETTING} was on is unknown.`)]
+    },
+    watcher_dropped: () => [t('Dropped a watcher of permission requests.')],
+    watcher_failed: (f) => [t('A watcher of permission requests failed'), ...error(f), t('.')],
+    settings_unreadable: () => [t('Could not read the settings file.')],
+  },
+  provider: {
+    run_started: (f) => [
+      t('Started the agent'),
+      ...(f.text('model') !== null ? [t(' with the model '), s(f.text('model') ?? '')] : []),
+      ...(f.flag('resumed') === true ? [t(', resuming the session’s conversation')] : []),
+      t('.'),
+    ],
+    conversation_started: () => [t('Started a new conversation with the agent for the session’s first message.')],
+    run_ended: (f) => {
+      const turns = f.count('turns')
+      const denials = f.count('denials')
+      const subtype = f.text('subtype')
+      return [
+        t('The agent finished'),
+        ...(turns !== null ? [t(` after ${counted(turns, 'turn', 'turns')}`)] : []),
+        ...(denials ? [t(`, with ${counted(denials, 'denial', 'denials')}`)] : []),
+        ...(subtype !== null && subtype !== 'success' ? [t(': '), s(subtype)] : []),
+        ...exitOrTime(f),
+        t('.'),
+      ]
+    },
+    slow_to_start: (f) => {
+      const waited = f.count('waited_ms')
+      const servers = f.text('servers_seen')
+      return [
+        t(waited !== null ? `The agent took ${(waited / 1000).toFixed(1)} seconds to start, waiting for its MCP servers` : 'The agent was slow to start, waiting for its MCP servers'),
+        ...(servers !== null ? [t('. Their states: '), s(servers)] : []),
+        t('.'),
+      ]
+    },
+    server_skipped: (f) => {
+      const server = f.text('server')
+      const reason = f.text('reason')
+      return [
+        ...(server !== null ? [t('Left out the MCP server '), s(server)] : [t('Left out an MCP server')]),
+        t(reason !== null && Object.hasOwn(SKIPPED_FOR, reason) ? SKIPPED_FOR[reason] : '.'),
+      ]
+    },
+  },
+  agent: {
+    model_call: (f) => {
+      const input = f.count('input_tokens')
+      const output = f.count('output_tokens')
+      return [t(input !== null && output !== null ? `Sent a prompt to the model: ${figure(input)} tokens in, ${figure(output)} out.` : 'Sent a prompt to the model.')]
+    },
+    tool_called: (f) => [t('Started to '), ...act(f), t('.')],
+    tool_returned: (f) => {
+      const decision = f.text('decision')
+      const result = f.text('result')
+      return [
+        t('The call to '),
+        ...act(f),
+        ...(result === 'ok' ? [t(' returned')] : result === 'error' ? [t(' failed')] : result !== null ? [t(' returned: '), s(result)] : [t(' ended')]),
+        ...(decision === null ? [] : Object.hasOwn(DECISIONS, decision) ? [t(DECISIONS[decision])] : [t(' (decided by '), s(decision), t(')')]),
+        t('.'),
+      ]
+    },
+  },
+  log: {
+    opened: (f) => {
+      const kept = f.count('kept')
+      const oldest = f.text('oldest')
+      return [t('Opened the log'), ...(kept !== null ? [t(`: ${counted(kept, 'entry', 'entries')}`)] : []), ...(oldest !== null ? [t(', from '), ...when(oldest)] : []), t('.')]
+    },
+    pruned: (f) => {
+      const deleted = f.count('deleted')
+      return [t(deleted !== null ? `Removed ${counted(deleted, 'entry', 'entries')} older than 30 days.` : 'Removed the entries older than 30 days.')]
+    },
+    dropped: (f) => {
+      const count = f.count('count')
+      const since = f.text('since')
+      return [
+        t(count !== null ? (count === 1 ? 'Dropped 1 entry' : `Dropped ${figure(count)} entries`) : 'Dropped entries'),
+        ...(since !== null ? [t(' since '), ...when(since)] : []),
+        t('.'),
+      ]
+    },
+    refused: (f) => [t('Rejected an entry'), ...(f.text('name') !== null ? [t(', '), s(f.text('name') ?? ''), t(',')] : []), t(' with an unknown field.')],
+    reset: (f) => {
+      const reason = f.text('reason')
+      if (reason === 'damaged') return [t('The log was damaged, so it was reset.')]
+      if (reason === null) return [t('The log was reset.')]
+      return [t('The log was reset: '), s(reason), t('.')]
+    },
+  },
+}
+
+// Entries whose sentence states their own outcome. Any other entry with an
+// outcome other than "ok" has the outcome appended.
+const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request']
+
+interface Call {
+  // What was done, without its full stop.
+  done: Say
+  // The same as a gerund phrase, for a failed call: "Recording your
+  // message".
+  doing: Say
+  // A sentence of its own for a call that failed.
+  failed?: Say
+}
+
+const plainCall = (done: string, doing: string): Call => ({ done: () => [t(done)], doing: () => [t(doing)] })
+
+// The agent's photo as an entry logs it: type, width and height, and size,
+// each stated only when the entry has it.
+const PHOTO_TYPES: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WebP' }
+const photoSaid = (f: Facts): Said => {
+  const type = f.text('image_type')
+  const width = f.count('width')
+  const height = f.count('height')
+  const bytes = f.count('bytes')
+  const said: Said = []
+  if (type !== null) said.push(...(Object.hasOwn(PHOTO_TYPES, type) ? [t(PHOTO_TYPES[type])] : [s(type)]))
+  if (width !== null && height !== null) said.push(t(`${said.length ? ', ' : ''}${figure(width)} × ${figure(height)} pixels`))
+  if (bytes !== null) said.push(t(`${said.length ? ', ' : ''}${counted(bytes, 'byte', 'bytes')}`))
+  return said.length ? [t(': '), ...said] : []
+}
+// Why an image was refused as the agent's photo, by the entry's reason.
+const PHOTO_REFUSED: Record<string, string> = {
+  too_large: 'larger than 1 MB',
+  not_a_photo: 'not a JPEG, PNG or WebP',
+  unreadable: 'not readable whole as the type its first bytes name',
+  too_many_pixels: 'more than 4,096 pixels on a side',
+}
+
+const sender = (facts: Facts, user: string, agent: string, other: string) => {
+  const given = facts.text('sender')
+  return given === 'user' ? user : given === 'agent' ? agent : other
+}
+
+// The caller of a User settings call, from the entry's `caller`. A known
+// component is named; any other is shown as given.
+const CALLERS: Record<string, string> = {
+  chat_turn: 'the Chat turn',
+  first_words: 'First words',
+  api_server: 'the API server',
+  guardrails: 'Guardrails',
+  provider: 'the agent runtime',
+  naming: 'Naming',
+  theophilus: 'Theophilus',
+  scheduler: 'the Scheduler',
+  worker: 'the Worker',
+  memory_task: 'the Memory task',
+  tool_server: 'the Tool server',
+  wrap_up: 'Wrap-up',
+}
+const whom = (caller: string): Said => (Object.hasOwn(CALLERS, caller) ? [t(CALLERS[caller])] : [t('the component '), s(caller)])
+
+// Sets the case of the first letter of `said`.
+function firstLetter(said: Said, capital: boolean): Said {
+  const [first, ...rest] = said
+  if (!first || !('text' in first)) return said
+  const letter = capital ? first.text.charAt(0).toUpperCase() : first.text.charAt(0).toLowerCase()
+  return [t(`${letter}${first.text.slice(1)}`), ...rest]
+}
+
+// The model a User settings call sets, by the role in the entry's `field`.
+const MODEL_OF: Record<string, string> = { conversation: 'the conversation model', memory: 'the memory model', subagents: 'the subagents model' }
+const modelOf = (f: Facts): Said => {
+  const role = f.text('field')
+  if (role === null) return [t('a model')]
+  return Object.hasOwn(MODEL_OF, role) ? [t(MODEL_OF[role])] : [t('the model of '), s(role)]
+}
+
+// Sentences for calls across a port, by call name, whichever component
+// made them.
+const CALLS: Record<string, Call> = {
+  'memory.set_parties': plainCall('Gave both names to the memory', 'Giving both names to the memory'),
+  'memory.build_context': {
+    done: (f) => {
+      const parts = f.count('parts')
+      const characters = f.count('characters')
+      return [t('Built the context from the memory'), ...(parts !== null && characters !== null ? [t(`: ${counted(parts, 'part', 'parts')}, ${counted(characters, 'character', 'characters')}`)] : [])]
+    },
+    doing: () => [t('Building the context from the memory')],
+  },
+  'memory.record_message': {
+    done: (f) => [
+      t(sender(f, 'Recorded your message', 'Recorded the agent’s reply', 'Recorded a message')),
+      ...(f.flag('created') === false ? [t(', already in memory')] : []),
+    ],
+    doing: (f) => [t(sender(f, 'Recording your message', 'Recording the agent’s reply', 'Recording a message'))],
+  },
+  'memory.read_messages': {
+    done: (f) => [t('Read the session’s messages'), ...(f.count('count') !== null ? [t(`: ${figure(f.count('count') ?? 0)}`)] : [])],
+    doing: () => [t('Reading the session’s messages')],
+  },
+  'memory.open_session': {
+    done: (f) => {
+      const open = f.flag('open')
+      return [t(open === true ? 'Checked for an open session: one is open' : open === false ? 'Checked for an open session: none is open' : 'Checked for an open session')]
+    },
+    doing: () => [t('Checking for an open session')],
+  },
+  'memory.search_tool': plainCall('Loaded the memory search tool', 'Loading the memory search tool'),
+  'memory.retrieve': {
+    done: (f) => {
+      const rows = f.count('rows')
+      return [
+        t('Searched the memory'),
+        ...searchedBy(f),
+        ...(rows !== null ? [t(`: ${counted(rows, 'row', 'rows')}`)] : []),
+        ...(f.flag('next_page') === true ? [t(', more on the next page')] : []),
+      ]
+    },
+    doing: (f) => [t('Searching the memory'), ...searchedBy(f)],
+  },
+  'memory.begin_consolidation': plainCall('Started updating memory from the session', 'Starting to update memory from the session'),
+  'memory.request_rollup': {
+    done: (f) => {
+      const queued = f.count('queued')
+      return [t('Requested a summary of '), ...period(f), ...(queued !== null ? [t(`: ${figure(queued)} queued`)] : [])]
+    },
+    doing: (f) => [t('Requesting a summary of '), ...period(f)],
+  },
+  'memory.day_start_hour': {
+    done: (f) => [t(f.count('hour') !== null ? `Read the hour a day starts: ${f.count('hour')}` : 'Read the hour a day starts')],
+    doing: () => [t('Reading the hour a day starts')],
+  },
+  'memory.recover_tasks': {
+    done: (f) => {
+      const recovered = f.count('recovered')
+      return [t(recovered !== null ? `Recovered ${counted(recovered, 'interrupted memory task', 'interrupted memory tasks')}` : 'Recovered the interrupted memory tasks')]
+    },
+    doing: () => [t('Recovering interrupted memory tasks')],
+  },
+  'memory.next_task': {
+    done: (f) => {
+      if (f.count('task') === null && f.task === null) return [t('Found no memory task waiting')]
+      const kind = f.text('task_kind')
+      const attempt = f.count('attempt')
+      return [t('Took a memory task'), ...(kind !== null ? [t(', '), s(kind)] : []), ...(attempt !== null ? [t(`, attempt ${attempt}`)] : [])]
+    },
+    doing: () => [t('Requesting a memory task')],
+  },
+  'memory.complete_task': {
+    done: (f) => [t('Recorded a memory task result'), ...(f.flag('stored') === false ? [t(', storing nothing')] : [])],
+    doing: () => [t('Recording a memory task result')],
+  },
+  'memory.fail_task': plainCall('Marked a memory task as failed', 'Marking a memory task as failed'),
+  'memory.release_task': plainCall('Released a memory task for retry', 'Releasing a memory task'),
+  'memory.failed_consolidations': {
+    done: (f) => [t('Read the sessions whose memory update failed'), ...(f.count('count') !== null ? [t(`: ${figure(f.count('count') ?? 0)}`)] : [])],
+    doing: () => [t('Reading the sessions whose memory update failed')],
+  },
+  'memory.consolidation_state': {
+    done: (f) => {
+      const wrapped = f.flag('wrapped')
+      const state = f.text('result')
+      if (wrapped === false) return [t('Checked the memory update of a session: the session was not closed')]
+      const said = ({ done: ': done', pending: ': in progress', failed: ': failed' } as Record<string, string>)[state ?? '']
+      return [t(`Checked the memory update of a session${said ?? ''}`)]
+    },
+    doing: () => [t('Checking the memory update of a session')],
+  },
+  'memory.consolidation_begun': {
+    done: (f) => [t(f.flag('present') === false ? 'Checked when a session ended: no time found' : 'Read when a session ended')],
+    doing: () => [t('Checking when a session ended')],
+  },
+  'memory.retry_consolidation': {
+    done: (f) => {
+      const retried = f.flag('retried')
+      return [t(retried === true ? 'Retried the memory update of a session' : retried === false ? 'Found no such session to retry' : 'Asked to retry the memory update of a session')]
+    },
+    doing: () => [t('Retrying the memory update of a session')],
+  },
+  'memory.close': plainCall('Closed the memory', 'Closing the memory'),
+  'provider.submit': {
+    done: (f) => {
+      const tokens = f.count('context_tokens')
+      const window = f.count('context_window')
+      return [t('Sent your message to the agent'), ...(tokens !== null && window !== null ? [t(`. Context: ${figure(tokens)} of ${figure(window)} tokens`)] : [])]
+    },
+    doing: () => [t('Sending your message to the agent')],
+    failed: providerFailed('Sending your message to the agent failed'),
+  },
+  'provider.background': {
+    done: () => [t('Sent a memory task’s prompt to the agent')],
+    doing: () => [t('Sending a memory task’s prompt to the agent')],
+    failed: providerFailed('Sending a memory task’s prompt to the agent failed'),
+  },
+  'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
+  'user_settings.read': plainCall('Read the settings', 'Reading the settings'),
+  'user_settings.save_names': plainCall('Saved the names to the settings', 'Saving the names to the settings'),
+  'user_settings.save_mcp_servers': {
+    done: (f) => [t('Saved the MCP server list to the settings'), ...(f.count('servers') !== null ? [t(`: ${counted(f.count('servers') ?? 0, 'server', 'servers')}`)] : [])],
+    doing: () => [t('Saving the MCP server list to the settings')],
+  },
+  'user_settings.save_grants': {
+    done: (f) => [t('Saved the permissions to the settings'), ...(f.count('grants') !== null ? [t(`: ${counted(f.count('grants') ?? 0, 'permission', 'permissions')}`)] : [])],
+    doing: () => [t('Saving the permissions to the settings')],
+  },
+  'user_settings.add_grants': {
+    done: (f) => {
+      const tool = f.text('grant_tool')
+      const subject = f.text('subject')
+      if (tool !== null) {
+        const field = tool === 'Bash' ? 'family' : tool === 'WebFetch' ? 'host' : ['Write', 'Edit', 'Read'].includes(tool) ? 'path' : 'subject'
+        return [t('Saved a permission: '), ...grantWords(subject !== null ? { tool, [field]: subject } : { tool })]
+      }
+      const saved = f.count('saved')
+      return [t(saved !== null ? `Saved ${counted(saved, 'permission', 'permissions')}` : 'Saved permissions')]
+    },
+    doing: () => [t('Saving a permission')],
+  },
+  'user_settings.remove_grant': {
+    done: (f) => {
+      const removed = f.flag('removed')
+      return [t(removed === true ? 'Removed a saved permission' : removed === false ? 'Found no saved permission to remove' : 'Tried to remove a saved permission, outcome unknown')]
+    },
+    doing: () => [t('Removing a saved permission')],
+  },
+  'agent_photo.read': {
+    done: (f) => (f.flag('present') === false ? [t('Found no agent photo')] : [t('Read the agent photo'), ...photoSaid(f)]),
+    doing: () => [t('Reading the agent photo')],
+  },
+  'agent_photo.save': {
+    done: (f) => [t('Saved the agent photo'), ...photoSaid(f)],
+    doing: () => [t('Saving the agent photo')],
+    failed: (f) => {
+      const reason = f.text('reason')
+      if (reason === null || !Object.hasOwn(PHOTO_REFUSED, reason)) return [t('Saving the agent photo failed: '), raw(f.outcome ?? ''), t('.')]
+      const bytes = f.count('bytes')
+      return [t(`Rejected an image${bytes !== null ? ` of ${counted(bytes, 'byte', 'bytes')}` : ''} as the agent photo: ${PHOTO_REFUSED[reason]}.`)]
+    },
+  },
+  'agent_photo.remove': {
+    done: (f) => {
+      const removed = f.flag('removed')
+      return [t(removed === true ? 'Removed the agent photo' : removed === false ? 'Found no agent photo to remove' : 'Removed the agent photo, if there was one')]
+    },
+    doing: () => [t('Removing the agent photo')],
+  },
+  'user_settings.set_every_shell_command': {
+    done: (f) => {
+      const on = f.flag('on')
+      return [t(on === true ? `Turned on ${SHELL_SETTING}` : on === false ? `Turned off ${SHELL_SETTING}` : `Changed ${SHELL_SETTING}`)]
+    },
+    doing: () => [t(`Changing ${SHELL_SETTING}`)],
+  },
+  'provider.models': {
+    done: (f) => [t('Read the model choices'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'choice', 'choices')}`)] : [])],
+    doing: () => [t('Reading the model choices')],
+  },
+  'user_settings.set_model': {
+    done: (f) => [t('Set '), ...modelOf(f), t(' to '), ...(f.text('model') !== null ? [s(f.text('model') ?? '')] : [t('Default')])],
+    doing: (f) => [t('Setting '), ...modelOf(f)],
+  },
+  'notices.announce': plainCall('Notified open Apps of a change', 'Notifying open Apps of a change'),
+  // Reads who requested a session's memory update.
+  'memory.consolidation_requested_by': {
+    done: (f) => {
+      const by = f.text('by')
+      return [t(by === 'user' ? 'Read who updated the memory: you' : by === 'schedule' ? 'Read who updated the memory: automatic' : 'Read who updated the memory: not recorded')]
+    },
+    doing: () => [t('Reading who updated the memory')],
+  },
+  'user_settings.add_mcp_server': {
+    done: (f) => {
+      const created = f.flag('created')
+      const server = f.text('server')
+      if (created === false) return [t('Found another connection with the same name, so nothing was added')]
+      return server !== null ? [t('Added the connection '), s(server)] : [t('Added a connection')]
+    },
+    doing: () => [t('Adding a connection')],
+  },
+  'user_settings.remove_mcp_server': {
+    done: (f) => {
+      const removed = f.flag('removed')
+      const server = f.text('server')
+      if (removed === false) return [t('Found no connection to remove')]
+      return server !== null ? [t('Removed the connection '), s(server)] : [t('Removed a connection')]
+    },
+    doing: () => [t('Removing a connection')],
+  },
+  'user_settings.set_connectors': {
+    done: (f) => {
+      const on = f.flag('on')
+      return [t(on === true ? `Turned on ${ACCOUNT_SETTING}` : on === false ? `Turned off ${ACCOUNT_SETTING}` : `Changed ${ACCOUNT_SETTING}`)]
+    },
+    doing: () => [t(`Changing ${ACCOUNT_SETTING}`)],
+  },
+}
+
+export const W = {
+  opening: 'Loading…',
+  serverSilent: 'The server is not responding.',
+  openHost: 'Theophilus does not accept this address. Open it at an address it is set up for.',
+  openRefused: 'The server refused to open the conversation.',
+  tryAgain: 'Retry',
+
+  names: {
+    title: 'Names',
+    intro: 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.',
+    user: 'Your name',
+    agent: 'Agent name',
+    confirm: 'Continue',
+    confirming: 'Saving…',
+    taken: 'One of these names is already in use in the memory. Choose another.',
+    // Shown beside the field whose name is taken.
+    takenOne: 'This name is already in use in the memory. Choose another.',
+    memory: 'Could not save the names. The memory is unavailable.',
+    unreachable: 'Could not save the names. The server is not responding.',
+    failed: 'Could not save the names.',
+    // Placeholders, which are never values, and the sentences shown beside
+    // a field left empty.
+    agentExample: 'Rowan',
+    userExample: 'Ines',
+    agentMissing: 'Enter a name for your agent.',
+    userMissing: 'Enter your name.',
+  },
+
+  // The agent's photo controls, shared by the first start and Settings.
+  photo: {
+    choose: 'Add photo',
+    change: 'Change photo',
+    remove: 'Remove photo',
+    hint: (agent: string) => (agent ? `Optional. Until you add one, ${agent}’s initial is shown.` : 'Optional. Until you add one, the agent’s initial is shown.'),
+    setting: 'Uploading…',
+    removing: 'Removing…',
+    set: 'Photo updated.',
+    removed: 'Photo removed.',
+    unreadable: 'Could not read this image. Choose another.',
+    refused: 'The server rejected this image. Choose another.',
+    unreachable: 'Could not change the photo. The server is not responding.',
+    failed: 'Could not change the photo.',
+  },
+
+  header: {
+    // Accessible name of the gear button at the top of the conversation.
+    // It does not include the agent's name.
+    openSettings: 'Settings',
+  },
+
+  // Shown by "Update now" when the memory cannot be updated.
+  newSession: {
+    busy: 'A reply is in progress. Update memory after it finishes.',
+    wrapping: 'The memory is already being updated.',
+    memory: 'Could not update memory. The memory is unavailable.',
+    unreachable: 'Could not update memory. The server is not responding.',
+    failed: 'Could not update memory.',
+  },
+
+  context: {
+    label: 'Context usage',
+    // For screen readers only, beside the empty bar. No visible text is
+    // shown without numbers.
+    empty: 'No data yet',
+    unknown: 'No data',
+    share: (percent: number) => `${percent}%`,
+    little: '<1%',
+  },
+
+  conversation: {
+    label: 'Conversation',
+    none: 'No messages yet.',
+    newest: 'Showing the newest 1,000 messages.',
+    you: 'You',
+    sending: 'Sending…',
+    emptyReply: 'The reply was empty.',
+    // Accessible name of the typing indicator, shown in the agent's place
+    // while a reply is on its way.
+    typing: (agent: string) => (agent ? `${agent} is typing` : 'The agent is typing'),
+  },
+
+  composer: {
+    label: 'Message',
+    // "Message <agent>", or "Message" when the agent has no name.
+    placeholder: (agent: string) => (agent ? `Message ${agent}` : 'Message'),
+    send: 'Send',
+  },
+
+  failure: {
+    sendAgain: 'Resend',
+    sendAsNew: 'Send as new message',
+    confirmNames: 'Enter names',
+    no_names: 'Enter both names before you send a message.',
+    provider_unavailable: 'The agent is unavailable, so this message has no reply.',
+    call_failed: 'The agent failed before replying, so this message has no reply.',
+    memory_unavailable: 'The memory is unavailable, so this message was not answered.',
+    already_sent: 'This message was already sent, so it is not sent again.',
+    id_taken: 'Another message already has this message’s ID.',
+    failed: 'Something went wrong. This message has no reply.',
+    busy: 'Another reply is in progress. Send this message after it finishes.',
+    wrapping_up: 'Updating memory. This message is sent again shortly.',
+    too_large: 'This message is too long to send.',
+    host_refused: 'The server does not accept the address the App was opened at.',
+    origin_refused: 'The server rejected a request from this page’s address.',
+    bad_request: 'The server could not read the message.',
+    not_json: 'The message is not valid JSON, so the server rejected it.',
+    request_timeout: 'The message did not reach the server in time.',
+    length_required: 'The message was sent without its length, so the server rejected it.',
+    unsupported_media_type: 'The message was not sent as JSON, so the server rejected it.',
+    not_found: 'The server has no endpoint for messages.',
+    method_not_allowed: 'The server does not allow this request method.',
+    unreadable: 'Could not read the server’s response.',
+    unreachable: 'The server is not responding. Resend the message once you are back online.',
+    broken: 'The connection dropped before the reply arrived. Resend to get the reply, or to send the message again.',
+    refusedBecause: (why: string) => `The server rejected this message: ${why}.`,
+    // A message refused for its model: with the model the server named,
+    // or without a name.
+    modelUnavailable: (model: string) => `The model ${model} is not available. Choose another model in Settings, then resend.`,
+    model_unavailable: 'The model is not available. Choose another model in Settings, then resend.',
+  },
+
+  request: {
+    asks: 'wants to',
+    // Shown beside the time left: how many more requests wait behind this
+    // one.
+    more: (count: number) => `${count} more waiting`,
+    command: 'Command',
+    file: 'File',
+    page: 'URL',
+    host: 'Host',
+    query: 'Query',
+    input: 'Input',
+    // Read by screen readers before the agent's own description. On
+    // screen, the agent's portrait marks it.
+    agentsWords: 'Agent’s description',
+    pagePrompt: 'Agent’s prompt',
+    background: 'Runs in the background.',
+    timeout: (seconds: number) => `Times out after ${seconds} seconds.`,
+    write: 'Content',
+    replace: 'Changes',
+    replaceOld: 'Old text',
+    replaceNew: 'New text',
+    replaceAll: 'Replaces every occurrence.',
+    fromLine: (line: string) => `Starts at line ${line}.`,
+    lines: (count: string) => `Reads up to ${count} lines.`,
+    pages: (pages: string) => `Reads pages ${pages}.`,
+    onlySites: 'Allowed domains',
+    notSites: 'Blocked domains',
+    other: 'Other fields',
+    sandbox: 'This command asks to run outside the sandbox.',
+    // A shell request from a run started with SHELL_SETTING on: it still
+    // needs an answer, and offers no "Always allow". The App cannot tell
+    // its source: Claude Code's built-in checks, or a program the agent
+    // started.
+    underSetting: `${SHELL_SETTING} is on, but this request still needs your answer. Always allow is not available for it.`,
+    userinfo: 'The text before “@” in this URL is not its host.',
+    ip: 'The host is an IP address, not a domain name.',
+    ipHere: 'The host is an IP address of this machine.',
+    differs: 'A browser uses the host above, but the URL writes it as:',
+    noWrittenHost: 'A browser uses the host above, but no host is visible in the URL as written.',
+    unreadable: 'This is not a valid URL, so no host is shown.',
+    encoded: 'The host is an international domain name in its encoded form (Punycode).',
+    marked: (count: number) =>
+      count === 1 ? '1 hidden or non-ASCII character below is marked with its code point.' : `${count} hidden or non-ASCII characters below are marked with their code points.`,
+    below: (lines: number) => `${lines === 1 ? '1 more line' : `${lines} more lines`} below. Scroll to the end to enable Allow and Always allow.`,
+    endAbove: 'The end is above. Scroll back to it to enable Allow and Always allow.',
+    left: (time: string) => `Expires in ${time}`,
+    timeUp: 'Expired',
+    deny: 'Deny',
+    allow: 'Allow',
+    always: 'Always allow',
+    alwaysSaves: 'Always allow also saves permission for:',
+    answering: 'Sending…',
+    not_offered: 'Always allow is not available for this request, so nothing was saved. Allow or deny it.',
+    settings_unreadable: 'Could not apply your answer. The settings file cannot be read.',
+    unreachable: 'Could not send your answer. The server is not responding.',
+    failed: 'Could not apply your answer.',
+    // Shown under the first lines of a file write's content.
+    showAll: (lines: number) => `Show all ${lines} lines`,
+    // Announced once to screen readers, politely, when one minute is left.
+    oneMinute: 'Expires in 1 minute',
+  },
+
+  settled: {
+    youAllowed: 'You allowed it once',
+    youAlways: 'You always allowed it',
+    youDenied: 'You denied it',
+    elsewhereAllowed: 'Allowed once on another device',
+    elsewhereAlways: 'Always allowed on another device',
+    elsewhereDenied: 'Denied on another device',
+    byGrant: 'Allowed by a saved permission',
+    saved: 'Saved',
+    refused: (why: string) => `Denied automatically because ${why}`,
+    timed_out: 'nobody answered in time',
+    turn_ended: 'the reply finished before an answer arrived',
+    connection_closed: 'the agent stopped waiting for an answer',
+    stopping: 'Theophilus is stopping',
+    withdrawnOther: 'it was withdrawn',
+    answeredAlready: 'Already answered on another device',
+    withdrawnBefore: 'Denied automatically because it was withdrawn before your answer arrived',
+    unknown: 'The server no longer has this request',
+    gone: 'Answered on another device or withdrawn',
+  },
+
+  // The earlier messages, above the open session's.
+  earlier: {
+    // The control that loads the previous page.
+    more: 'Show earlier messages',
+    failed: 'Could not load earlier messages.',
+    // The note between sessions, from the session's consolidation state:
+    // done (by whom, when recorded) or still running. Its time is shown
+    // under it, as under a message. A failed update shows the unsaved
+    // session's line instead.
+    keptByYou: 'Memory updated by you',
+    keptAutomatically: 'Memory updated automatically',
+    kept: 'Memory updated',
+    taking: 'Updating memory…',
+    // Accessible name of the earlier messages.
+    label: 'Earlier messages',
+  },
+
+  // A memory update that failed, and its retry.
+  unsaved: {
+    line: (when: string) => `The memory update of ${when} failed.`,
+    retry: 'Retry',
+    retrying: 'Retrying…',
+    retried: (when: string) => `Retrying the memory update of ${when}.`,
+    unknown: 'That memory update is no longer waiting to be retried.',
+    memory: 'Could not retry the memory update. The memory is unavailable.',
+    unreachable: 'Could not retry the memory update. The server is not responding.',
+    failed: 'Could not retry the memory update.',
+  },
+
+  settings: {
+    title: 'Settings',
+    back: 'Back to the conversation',
+    // The back control's visible text. Its accessible name is `back`,
+    // above.
+    backShort: 'Conversation',
+    user: 'Your name',
+    agent: 'Agent name',
+    grants: 'Saved permissions',
+    grantsSay: 'Requests you chose to always allow. Remove one and the agent asks again.',
+    none: 'No saved permissions.',
+    remove: 'Remove',
+    removing: 'Removing…',
+    shell: 'Allow all shell commands',
+    on: 'On',
+    off: 'Off',
+    // The warning beside the shell setting, always visible: the risk, then
+    // what built-in checks still ask. `change` is shown under it.
+    risk: 'The agent runs shell commands without asking. A command can read, change or send any data your account can access, and content the agent reads, such as a web page, can instruct it to run one.',
+    checks: 'Built-in checks still ask before a few destructive commands, but do not catch every case.',
+    change: 'Takes effect from the next reply.',
+    reading: 'Loading…',
+    unknown_grant: 'This permission was already removed.',
+    settings_unreadable: 'Could not read the settings file.',
+    unreachable: 'The server is not responding. Try again.',
+    reread: 'The server did not confirm the change. This shows the current settings.',
+    failed: 'Could not change the settings.',
+    // Headings: the Agent and Log sections, the Permissions group (in You)
+    // and the Models group (in Agent).
+    agentHeading: 'Agent',
+    permissionsHeading: 'Permissions',
+    modelsHeading: 'Models',
+    logHeading: 'Log',
+    // The Models group:
+    // - each role's label and line;
+    // - "Default", alone or with this deployment's default model;
+    // - the model a role last ran on;
+    // - the line under the group, and the line under a row set to Fable;
+    // - the group's states.
+    modelsConversation: 'Conversation',
+    modelsConversationSays: 'The agent’s replies.',
+    modelsMemory: 'Memory updates',
+    modelsMemorySays: 'The model that updates memory. A more capable model writes more accurate memories.',
+    modelsDefault: 'Default',
+    modelsDefaultIs: (model: string) => `Default (${model})`,
+    modelsLastUsed: (model: string) => `Last used: ${model}`,
+    modelsTakesEffect: 'Takes effect from the next reply or memory update.',
+    modelsFable: 'Fable may be billed to usage credits, depending on your plan.',
+    modelsSaving: 'Saving…',
+    modelsSaved: 'Saved.',
+    modelsReadFailed: 'Could not load the models.',
+    modelsReadUnreachable: 'Could not load the models. The server is not responding.',
+    modelsReadUnreadable: 'Could not load the models. The settings file cannot be read.',
+    modelsSaveFailed: 'Could not save the model.',
+    modelsSaveUnreachable: 'Could not save the model. The server is not responding.',
+    modelsSaveUnreadable: 'Could not save the model. The settings file cannot be read.',
+    modelsUnknown: 'This model is not one of the choices.',
+    // Settings has four sections, in order: Agent, Session, You and Log.
+    // Each has a heading and a line describing it. Also here: the name of
+    // the section index shown on wide screens, the line under the context
+    // bar, and Appearance (in You) with its three choices.
+    sectionsIndex: 'Settings sections',
+    agentSays: 'Who the agent is, and the models it runs on.',
+    sessionHeading: 'Session',
+    sessionSays: 'How full this session’s context is.',
+    contextResets: 'Updating memory resets it.',
+    youHeading: 'You',
+    youSays: 'Your name, how the App looks, and what the agent may do without asking.',
+    // The Log section's line, split around the agent's name, and the line
+    // used when the agent has no name.
+    logSays: ['Everything ', ' and Theophilus did, kept for 30 days.'] as const,
+    logSaysNoName: 'Everything the agent and Theophilus did, kept for 30 days.',
+    appearance: 'Appearance',
+    appearanceSystem: 'System',
+    appearanceLight: 'Light',
+    appearanceDark: 'Dark',
+    // Shown under Appearance only while the last choice could not be
+    // stored on this device.
+    appearanceUnkept: 'This device could not keep the choice. It lasts until this page is closed.',
+  },
+
+  // The Connections group, in Settings' Agent section: the user's own
+  // servers, the form that adds one, the servers found in the user's own
+  // Claude Code, and the account's connectors. Each shows its state from
+  // the agent's latest reply. The term "MCP servers" appears only in the
+  // group's line, for readers who know it.
+  connections: {
+    heading: 'Connections',
+    says: 'Programs and services the agent can use as tools, known as MCP servers.',
+    reading: 'Loading…',
+    none: 'No connections added.',
+    // A server's type, and the lead before its environment variables'
+    // names.
+    program: 'Local program',
+    url: 'URL',
+    unknownKind: 'Unknown type',
+    environment: 'Environment variables: ',
+    // Removing a server, which asks for confirmation. `removeAsk` is split
+    // around its name.
+    remove: 'Remove',
+    removing: 'Removing…',
+    removeAsk: ['Remove ', '?'] as const,
+    removeSays: 'The agent can no longer use it from the next message.',
+    cancel: 'Cancel',
+    removed: 'Connection removed.',
+    // The add form.
+    add: 'Add a connection',
+    name: 'Name',
+    namePlaceholder: 'recipes',
+    type: 'Type',
+    command: 'Command',
+    commandPlaceholder: 'uvx',
+    arguments: 'Arguments',
+    argumentsPlaceholder: 'recipes-mcp --dir ~/Recipes',
+    argumentsSays: 'Separated by spaces. Quote an argument that contains a space.',
+    variables: 'Environment variables',
+    variablesSays: 'Optional. One NAME=value per line. Values are stored by Theophilus and never shown again.',
+    address: 'URL',
+    addressPlaceholder: 'https://mcp.example.com/recipes',
+    nextMessage: 'Available to the agent from the next message. Each of its tools asks your permission before its first use.',
+    addButton: 'Add connection',
+    adding: 'Adding…',
+    added: 'Connection added.',
+    // Why a server is refused, by the API server's refusal code.
+    name_missing: 'Enter a name.',
+    name_connector: 'A name that begins with “claude.ai” or “claude_ai” is reserved for your Claude account’s connectors.',
+    name_tool_server: 'The name “theophilus” is reserved for Theophilus’s own tools.',
+    name_form: 'Use 1 to 64 letters, digits, hyphens or underscores, with no spaces.',
+    name_taken: 'Another connection has this name.',
+    command_missing: 'Enter the command that starts the program.',
+    command_form: 'The command must be one line of at most 4,096 characters.',
+    argsQuote: 'Close each quote in the arguments.',
+    args_form: 'Use at most 256 arguments, each of at most 4,096 characters.',
+    env_form: 'Each variable needs a name of letters, digits and underscores that does not start with a digit, used once.',
+    envLine: (line: number) => `Line ${line} is not NAME=value, or repeats a name.`,
+    url_form: 'Enter a URL that begins with https:// or http://.',
+    not_offered: 'This server is no longer offered. The list now shows what is offered.',
+    unknown_connection: 'This connection was already removed.',
+    readFailed: 'Could not load the connections.',
+    readUnreachable: 'Could not load the connections. The server is not responding.',
+    readUnreadable: 'Could not load the connections. The settings file cannot be read.',
+    saveFailed: 'Could not change the connections.',
+    saveUnreachable: 'Could not change the connections. The server is not responding.',
+    saveUnreadable: 'Could not change the connections. The settings file cannot be read.',
+    // Servers found in the user's own Claude Code, which can be copied.
+    foundHeading: 'Found in your Claude Code',
+    foundSays: 'Servers set up in your own Claude Code. Adding one copies its environment variables too. Their values are never shown.',
+    addFound: 'Add',
+    // The account's connectors: the switch, its lines, and the list.
+    account: 'Account connectors',
+    accountSays: 'Lets the agent use your Claude account’s connectors, such as Gmail and Google Calendar.',
+    accountSlow: 'A connector that does not respond delays each reply by up to 30 seconds. Turn this off to stop the delay.',
+    accountChange: 'Takes effect from the next message.',
+    accountOff: 'Off. The agent uses none of your account’s connectors.',
+    accountBefore: 'The connectors are listed after the agent’s next reply.',
+    accountNone: 'No account connectors were available at your last message.',
+    // When the agent's latest run reported them: "at 14:02", or "on Sunday
+    // 13 December at 14:02".
+    seenAt: (when: string) => `As of your last message, ${when}.`,
+    seenToday: (time: string) => `at ${time}`,
+    seenOn: (when: string) => `on ${when}`,
+    // Each one's state, as the agent's latest run found it.
+    connected: 'Connected',
+    pending: 'Still connecting',
+    failed: 'Failed',
+    needsAuth: 'Needs sign-in',
+    disabled: 'Turned off',
+    // Where to sign in to a connector that needs its own sign-in: the text
+    // before the address, the address, and the text after it.
+    signIn: ['Sign in at ', 'claude.ai/customize/connectors', '. The agent cannot do this.'] as const,
+    signInAddress: 'https://claude.ai/customize/connectors',
+    // The toggle that lists a server's tools, labelled with their count;
+    // `noTools` when it has none.
+    tools: (count: number) => (count === 1 ? '1 tool' : `${count.toLocaleString('en-GB')} tools`),
+    noTools: 'No tools',
+    // A server's summary: its type, then its program and argument count, or
+    // its URL's host. For example "Local program · uvx, 5 arguments" or
+    // "URL · example.com".
+    between: ' · ',
+    argumentCount: (count: number) => (count === 1 ? ', 1 argument' : `, ${count.toLocaleString('en-GB')} arguments`),
+    name_underscores: 'A name cannot contain two underscores in a row.',
+    command_spaces: 'Put the program alone in Command, and the rest in Arguments.',
+    // Shown under a user-added server that needs a sign-in.
+    ownSignIn: 'Theophilus cannot sign in to this server. Remove it, or add one that takes a key instead.',
+  },
+
+  log: {
+    open: 'View log',
+    title: 'Log',
+    back: 'Back to the conversation',
+    level: 'Level',
+    levels: {
+      error: 'Error',
+      warning: 'Warning',
+      info: 'Info',
+      debug: 'Debug',
+    },
+    partsButton: 'Components',
+    partsLegend: 'Filter by component',
+    everyPart: 'All',
+    noPart: 'None',
+    done: 'Done',
+    parts: {
+      conversation: 'Conversation',
+      agent: 'Agent',
+      permissions: 'Permissions',
+      memory: 'Memory',
+      scheduler: 'Scheduler',
+      tool_server: 'Tool server',
+      requests: 'App requests',
+      settings: 'Settings',
+      theophilus: 'Theophilus',
+      log: 'Log',
+    },
+    chips: 'Active filters',
+    remove: (label: string) => `Remove filter ${label}`,
+    noneChosen: 'No components selected, so no entries are shown. Select one under Components.',
+    dropped: (count: number) =>
+      count === 1 ? '1 entry was dropped since Theophilus started.' : `${count.toLocaleString('en-GB')} entries were dropped since Theophilus started.`,
+    newer: (count: number) => (count === 1 ? '1 new entry' : `${count.toLocaleString('en-GB')} new entries`),
+    moreThan: (count: number) => `More than ${count.toLocaleString('en-GB')} new entries`,
+    begunAgain: 'The log was reset',
+    older: 'Show older entries',
+    olderBusy: 'Loading…',
+    reading: 'Loading…',
+    end: (when: string) => `No older entries. The log keeps 30 days, back to ${when}.`,
+    endNoTime: 'No older entries. The log keeps 30 days.',
+    empty: 'No entries yet.',
+    emptyFiltered: 'No entries match these filters.',
+    unavailable: 'The log is unavailable.',
+    unreachable: 'Could not load the log. The server is not responding.',
+    failed: 'Could not load the log.',
+    badMessage: 'This message’s ID is not valid, so the log cannot look it up.',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    timeUnknown: 'Unknown time',
+    anUnknownTime: 'an unknown time',
+    levelWord: { warning: 'Warning', error: 'Error' } as Record<string, string>,
+    components: {
+      theophilus: 'Theophilus',
+      api_server: 'API server',
+      scheduler: 'Scheduler',
+      worker: 'Worker',
+      tool_server: 'Tool server',
+      chat_turn: 'Chat turn',
+      first_words: 'First words',
+      naming: 'Naming',
+      wrap_up: 'Wrap-up',
+      memory_task: 'Memory task',
+      guardrails: 'Guardrails',
+      user_settings: 'User settings',
+      agent_photo: 'Agent photo',
+      memory: 'Memory',
+      provider: 'Agent runtime',
+      agent: 'Agent',
+      log: 'Log',
+    } as Record<string, string>,
+    field: {
+      entry: 'Entry ID',
+      time: 'Time',
+      timeGiven: 'Raw time',
+      lastGiven: 'Raw last time',
+      part: 'Component',
+      name: 'Name',
+      level: 'Level',
+      message: 'Message ID',
+      session: 'Session ID',
+      task: 'Memory task',
+      took: 'Duration',
+      outcome: 'Outcome',
+      repeated: 'Repeated',
+    },
+    marks: { hidden: 'hidden', masked: 'masked' },
+    markSays: 'Marked by Theophilus: ',
+    cut: (shown: number, total: number) => ` (showing ${shown.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')} characters)`,
+    took: (milliseconds: number) => `${milliseconds.toLocaleString('en-GB')} ms`,
+    repeated: (count: number, until: string | null) => (until ? `×${count.toLocaleString('en-GB')}, until ${until}` : `×${count.toLocaleString('en-GB')}`),
+    yes: 'true',
+    no: 'false',
+    whatHappened: 'View log',
+    // Accessible names of each message's log control, which include the
+    // message's time.
+    moreAboutMessage: (when: string, words: string) => `Details of your message from ${when}: ${words}`,
+    moreAboutReply: (when: string, words: string) => `Details of the reply to your message from ${when}: ${words}`,
+    forMessage: 'Log for your message',
+    forMessageAt: (time: string) => `Log for your message at ${time}`,
+    forMessageOf: (when: string) => `Log for your message from ${when}`,
+    wholeLog: 'View full log',
+    olderNotShown: 'Showing the newest 1,000 entries for this message.',
+    messageNone: 'No entries for this message.',
+    sentences: {
+      byPart: BY_PART,
+      calls: CALLS,
+      saysOutcome: SAYS_OUTCOME,
+      endedWith: (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')],
+      // A User settings call with its caller: "Guardrails saved a
+      // permission: …", or "Saving a permission for Guardrails failed: …".
+      by: (caller: string, done: Said): Said => [...firstLetter(whom(caller), true), t(' '), ...firstLetter(done, false), t('.')],
+      failedFor: (caller: string, doing: Said, outcome: string): Said => [...doing, t(' for '), ...whom(caller), t(' failed: '), raw(outcome), t('.')],
+      failedWith: (outcome: string): Said => [t(' failed: '), raw(outcome), t('.')],
+      expand,
+      forWhom: (caller: string): Said => [t(' for '), ...whom(caller)],
+      unknownOutcome: [t(', outcome unknown.')] as Said,
+      unknown: (name: string): Said => (name ? [t('Unknown entry: '), raw(name), t('.')] : [t('Unnamed entry.')]),
+    },
+  },
+
+  // The model and context labels in ConversationFacts, inside
+  // MessageComposer. Also the memory line under the agent's name in
+  // ConversationTop: when the memory was last updated, when it next is,
+  // and the "Update now" control.
+  top: {
+    model: 'Model',
+    context: 'Context',
+    updated: 'Memory updated',
+    notYet: 'Memory not updated yet',
+    next: (time: string) => `Next update at ${time}`,
+    first: (time: string) => `First update at ${time}`,
+    updating: 'Updating memory…',
+    failed: 'Memory update failed',
+    updateNow: 'Update now',
+    // Shown in place of the next update once the context is half full.
+    halfFull: 'Update memory to keep replies accurate and token usage low.',
+    // How long ago, by the device's clock: minutes under an hour, hours
+    // under two days, then the day.
+    justNow: 'just now',
+    minutesAgo: (minutes: number) => `${minutes} min ago`,
+    hoursAgo: (hours: number) => `${hours} h ago`,
+    onDay: (day: string) => `on ${day}`,
+  },
+
+  // The confirmation "Update now" shows first: heading, description (split
+  // around the agent's name) and its two buttons.
+  update: {
+    heading: 'Update memory now?',
+    says: (agent: string): [string, string] =>
+      agent ? ['Everything so far goes into ', '’s memory, and context usage resets.'] : ['Everything so far goes into the memory, and context usage resets.', ''],
+    go: 'Update now',
+    cancel: 'Cancel',
+  },
+
+  // Shown under the agent's first message while it is the only message: a
+  // line and suggested answers. Choosing one fills MessageComposer and
+  // sends nothing.
+  suggest: {
+    label: 'Suggested answers',
+    says: 'Answer in your own words, or start from one of these.',
+    answers: [
+      'Brief and direct. Ask me before anything you can’t undo.',
+      'Warm and thorough. Explain what you’re doing as you go.',
+      'Plain, like a colleague. Show me a plan before you start.',
+    ],
+  },
+} as const

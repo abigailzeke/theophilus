@@ -1,0 +1,43 @@
+{
+  "case": "times",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Dunmore", "aliases": [], "index_line": "The town where Iris Novak lives."}
+      ],
+      "episodes": [
+        {"sentence": "Iris Novak passed her driving test, on her second try.", "kind": "happening", "entities": [{"$entity": "Iris Novak"}], "message": {"$message": "driving test"}, "when": "2027-01-12"},
+        {"sentence": "Iris Novak flies to Lisbon on 2 February 2027 for a conference.", "kind": "happening", "entities": [{"$entity": "Iris Novak"}], "message": {"$message": "fly to Lisbon"}, "when": null},
+        {"sentence": "Iris Novak is left-handed.", "kind": "happening", "entities": [{"$entity": "Iris Novak"}], "message": {"$message": "left-handed"}, "when": null},
+        {"sentence": "Iris Novak has played the cello since she was eight.", "kind": "happening", "entities": [{"$entity": "Iris Novak"}], "message": {"$message": "left-handed"}, "when": null},
+        {"sentence": "Iris Novak has lived in Dunmore since 2015.", "kind": "happening", "entities": [{"$entity": "Iris Novak"}, "Dunmore"], "message": {"$message": "left-handed"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Iris Novak passed her driving test on 12 January 2027.", "episodes": [{"$episode": "driving test"}], "entities": [{"$entity": "Iris Novak"}], "pairs": []},
+      {"text": "Iris Novak flies to Lisbon on 2 February 2027 for a conference.", "episodes": [{"$episode": "Lisbon"}], "entities": [{"$entity": "Iris Novak"}], "pairs": []},
+      {"text": "Iris Novak is left-handed.", "episodes": [{"$episode": "left-handed"}], "entities": [{"$entity": "Iris Novak"}], "pairs": []},
+      {"text": "Iris Novak has played the cello since she was eight.", "episodes": [{"$episode": "cello"}], "entities": [{"$entity": "Iris Novak"}], "pairs": []},
+      {"text": "Iris Novak has lived in Dunmore since 2015.", "episodes": [{"$episode": "Dunmore"}], "entities": [{"$entity": "Iris Novak"}], "pairs": [[{"$entity": "Iris Novak"}, {"$entity": "Dunmore"}]]}
+    ]}}],
+    "s1 update Iris Novak": [{"json": {
+      "facts": [
+        "Iris Novak is left-handed.",
+        "Iris Novak has played the cello since she was eight.",
+        "Iris Novak has lived in Dunmore since 2015.",
+        "Iris Novak passed her driving test on 12 January 2027."
+      ],
+      "state": ["As of 13 January 2027, Iris Novak flies to Lisbon on 2 February 2027 for a conference."],
+      "essence": [],
+      "index_line": "Lives in Dunmore and plays the cello."
+    }}],
+    "s1 update Dunmore & Iris Novak": [{"json": {
+      "facts": ["Iris Novak has lived in Dunmore since 2015."],
+      "state": [],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Iris Novak has lived in Dunmore since 2015."
+    }}]
+  }
+}

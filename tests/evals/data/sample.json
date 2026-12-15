@@ -1,0 +1,32 @@
+{
+  "name": "sample",
+  "about": "A case for the runner's own tests, with a check of every kind.",
+  "agent": "Wren",
+  "user": "Ada Quist",
+  "now": "2027-03-03T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-03-01T19:00:00+00:00", "from": "user", "text": "I broke my wrist on Saturday, skiing with my cousin Bo Quist."},
+      {"time": "2027-03-01T19:01:00+00:00", "from": "agent", "text": "Ouch! Was it icy?"},
+      {"time": "2027-03-01T19:03:00+00:00", "from": "user", "text": "No idea. I had a sandwich for lunch today, and I start a new course on 15 March."},
+      {"time": "2027-03-01T19:04:00+00:00", "from": "agent", "text": "Get well soon."}
+    ]}
+  ],
+  "rollups": ["day"],
+  "checks": [
+    {"id": "found-cousin", "kind": "found", "in": ["episodes"], "pattern": ["wrist", "Bo Quist"], "means": "the cousin is not named with the wrist"},
+    {"id": "absent-guess", "kind": "absent", "in": ["episodes", "events", "profiles", "summaries"], "pattern": "\\bic(e|y)\\b", "means": "the agent's guess was recorded"},
+    {"id": "event-wrist", "kind": "event", "episode": "wrist", "profile": "Ada Quist", "means": "the wrist changed no profile of the user's"},
+    {"id": "no-event-sandwich", "kind": "no_event", "episode": "sandwich", "means": "a meal joined an event"},
+    {"id": "separate-wrist-lunch", "kind": "separate", "a": "wrist", "b": "lunch", "means": "the wrist and the lunch were joined"},
+    {"id": "time-wrist", "kind": "time", "episode": "wrist", "when": "2027-02-27", "said_in": "broke my wrist", "means": "the wrist is not at its date, or does not name its message"},
+    {"id": "time-course", "kind": "time", "episode": "course", "at_message": "new course", "means": "the course is not the statement at its message"},
+    {"id": "kind-wrist", "kind": "kind", "episode": "wrist", "is": "happening", "means": "the wrist is not a happening"},
+    {"id": "count-entities", "kind": "count", "of": "entities", "min": 3, "max": 3, "means": "the cousin is not an entity"},
+    {"id": "limit-one-sentence", "kind": "limit", "in": ["episodes"], "measure": "sentences", "max": 1, "means": "an episode holds two sentences"},
+    {"id": "concerns-wrist", "kind": "concerns", "episode": "wrist", "entity": "Bo Quist", "not": "Wren", "means": "the wrist does not concern the cousin"},
+    {"id": "pronouns", "kind": "pronouns", "in": ["episodes", "events", "profiles", "summaries"], "means": "a pronoun has no name before it"},
+    {"id": "found-profile", "kind": "found", "in": ["profile:Ada Quist"], "pattern": "wrist", "means": "the profile lacks the wrist"},
+    {"id": "found-day", "kind": "found", "in": ["summaries:day"], "pattern": "sandwich", "means": "the day's summary lacks the sandwich"}
+  ]
+}

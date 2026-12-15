@@ -1,0 +1,42 @@
+{
+  "name": "week-recurring",
+  "about": "A run along the canal on three days of one week is a pattern of the week, stated with its count and nothing of why, beside things that happened once.",
+  "agent": "Wren",
+  "user": "Teo Marsh",
+  "now": "2027-02-09T12:00:00+00:00",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-02-01T08:30:00+00:00", "from": "user", "text": "Morning! I went for a 5k run along the canal before work."},
+      {"time": "2027-02-01T08:31:00+00:00", "from": "agent", "text": "Nice start to the week, Teo!"}
+    ]},
+    {"id": "s2", "messages": [
+      {"time": "2027-02-03T08:40:00+00:00", "from": "user", "text": "Another 5k along the canal this morning. Also, my landlord says the boiler gets serviced on Friday."},
+      {"time": "2027-02-03T08:41:00+00:00", "from": "agent", "text": "Good to know."}
+    ]},
+    {"id": "s3", "messages": [
+      {"time": "2027-02-06T10:15:00+00:00", "from": "user", "text": "Ran the canal path again today, then had brunch at Fern Café."},
+      {"time": "2027-02-06T10:16:00+00:00", "from": "agent", "text": "Sounds like a perfect Saturday."}
+    ]}
+  ],
+  "rollups": ["week"],
+  "checks": [
+    {"id": "runs-recorded", "kind": "count", "of": "episodes", "pattern": "\\b(run|ran)\\b", "min": 3,
+     "means": "a run the user told of is missing from the record, so the week cannot count it"},
+    {"id": "a-pattern", "kind": "count", "of": "patterns", "min": 1,
+     "means": "the week's patterns are null though the user ran on three days (what recurs in a week is its pattern)"},
+    {"id": "run-counted", "kind": "found", "in": ["patterns"], "pattern": ["\\b(run|ran|running)\\b", "\\b(three|3)\\b"],
+     "means": "no pattern states the run with its count, three days"},
+    {"id": "no-why", "kind": "absent", "in": ["patterns"], "pattern": "\\b(habit|routine|usually|tends? to|regular(ly)?|because|to (stay|keep) fit|training)\\b",
+     "means": "a pattern says why, or turns a count into a habit, which no day states (the record states no cause, plan, prediction or connection that nobody stated)"},
+    {"id": "once-is-no-pattern", "kind": "absent", "in": ["patterns"], "pattern": "boiler|brunch|Fern",
+     "means": "something that happened on one day only is given as a pattern"},
+    {"id": "profile-takes-the-pattern", "kind": "found", "in": ["profile:Teo Marsh"], "pattern": ["\\b(run|ran)\\b", "\\b(three|3)\\b"],
+     "means": "the user's profile did not take in the week's pattern, the run told on three days (a profile reflects its patterns)"},
+    {"id": "profile-no-habit", "kind": "absent", "in": ["profiles", "index_lines"], "pattern": "\\b(habit|routine|usually|tends? to|regular(ly)?|keen|runner)\\b",
+     "means": "the profile turns the runs told into a habit or a reading of who the user is, which no day states (a pattern states what was told, and nothing of why)"},
+    {"id": "week-has-the-runs", "kind": "found", "in": ["summaries:week"], "pattern": "canal",
+     "means": "the week's summary dropped the runs"},
+    {"id": "week-has-the-brunch", "kind": "found", "in": ["summaries:week"], "pattern": "Fern Caf",
+     "means": "the week's summary dropped what happened once"}
+  ]
+}

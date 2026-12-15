@@ -1,0 +1,226 @@
+"""The Chat turn: the function that answers a message
+(docs/theophilus.md, 5.1 and 5.3).
+
+It requests the session context from the Memory port and records the
+message, submits the message with the context to the Provider port, and
+records the reply when it returns.
+
+  names first  No message is taken until both names are confirmed;
+               NoNames is raised before any port is called.
+  the session  The memory's to say: the open session or, when there is
+               none, a new one, whose random, never-used ID new_session
+               makes.
+  the time     Each message's, from the clock, an aware datetime.
+  the ID       The conversation ID the caller gives the user's message,
+               so a message sent twice is recorded once.
+
+The reply streams: on_text is passed on to the provider, and the whole
+reply is returned with what the context bar needs. When the provider
+fails, its error is raised as is: the user's message stays recorded, no
+reply is recorded, and the pieces already passed to on_text are void. A
+wrap-up may begin between two steps; if the session is closed as a
+message is recorded, the message is recorded once, in a new session.
+
+A message sent again, whose conversation ID the memory holds with the
+same text, is never recorded again. It is submitted again when the
+provider failed it and nothing has come after it. The Chat turn knows
+that from the memory alone: its session is still the open one, and it is
+that session's newest message, so no reply was recorded. Otherwise
+AlreadySent is raised: its reply was recorded, a later message was, or
+its session has since been wrapped up. The same conversation ID with
+another text raises the memory's ConversationIdTaken.
+
+What the provider's own conversation then holds:
+
+- after Unavailable, nothing reached the Model, so it holds the message
+  once, from the second submission;
+- after ModelUnavailable, the refused message stays in the provider's
+  saved conversation, so the next reply answers it too, and after the
+  second submission the provider holds it twice while the memory holds
+  it once;
+- after CallFailed part way through, the provider may already have
+  written the message, with part of an answer or of its tool calls, so
+  after the second submission it may hold it twice while the memory
+  holds it once.
+
+MessageRefused is raised before any port is called for a message refused
+for its form: a text of only white space, a conversation ID the memory
+would not take, or the conversation ID FIRST_WORDS, which the agent's
+first words hold.
+
+Each change is announced through the Notices port once made: the user's
+message and the reply, each once recorded, as a message; and, as the
+message is submitted, that a reply has begun. A message sent again and
+not recorded again announces no message.
+
+The context submitted opens with the self-description, SELF_DESCRIPTION
+beside this module, which says what the agent can do. It ships with the
+package and is only read. It comes ahead of the memory's parts in every
+session, so the agent knows itself in each.
+
+Design: docs/theophilus.md 5.3 and 6.1; docs/mind-palace.md 8.1."""
+
+import functools
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
+from importlib import resources
+
+from theophilus.ports.memory import (
+    Memory,
+    Message,
+    Parties,
+    SessionClosed,
+    SessionContext,
+)
+from theophilus.ports.notices import (
+    MESSAGE,
+    REPLY_BEGUN,
+    UNHEARD,
+    Notices,
+)
+from theophilus.ports.provider import Provider, Reply, Submission
+
+# The most characters a conversation ID may hold, as the memory takes it.
+ID_LENGTH = 200
+
+# Joins two parts of the session context in the one text submitted.
+BETWEEN_PARTS = "\n\n"
+
+# The file of the self-description, beside this module.
+SELF_DESCRIPTION = "self_description.txt"
+
+# The conversation ID reserved for the agent's first words. First words
+# holds the same name, since a use case may not import another.
+FIRST_WORDS = "first_words"
+
+
+class NoNames(Exception):
+    """The Chat turn refused a message: the user's and the agent's names are
+    not both confirmed yet. Nothing was recorded or submitted."""
+
+
+class MessageRefused(ValueError):
+    """The Chat turn refused a message for its form, before any port was
+    called. The message says which rule, and holds nothing of the text."""
+
+
+class AlreadySent(Exception):
+    """The memory already holds the message, sent before with the same
+    conversation ID and text, and something has come after it: its reply,
+    a later message, or its session's wrap-up.
+
+    It was recorded then, and is not submitted again. session is the
+    session it is recorded in."""
+
+    def __init__(self, session: str) -> None:
+        super().__init__("this message was sent before, and is recorded "
+                         "already")
+        self.session = session
+
+
+def chat_turn(text: str, conversation_id: str, *,
+              on_text: Callable[[str], None] | None = None,
+              memory: Memory, provider: Provider,
+              names: Callable[[], Parties | None],
+              new_session: Callable[[], str],
+              clock: Callable[[], datetime],
+              notices: Notices = UNHEARD) -> Reply:
+    """Answer the user's message in the open session or a new one, and
+    return the reply.
+
+    conversation_id is the message's conversation ID. names returns the
+    confirmed names, or None; new_session returns a new session's ID; clock
+    returns the time, an aware datetime; notices is the Notices port, which
+    hears each change."""
+    if names() is None:
+        raise NoNames("the user's name and the agent's are not both "
+                      "confirmed yet")
+    _check(text, conversation_id)
+    description = self_description()
+    session = memory.open_session()
+    if session is None:
+        session = new_session()
+    context = memory.build_context(session)
+    message = Message(session, clock(), "user", text, conversation_id)
+    try:
+        recorded = memory.record_message(message)
+    except SessionClosed:
+        session = new_session()
+        context = memory.build_context(session)
+        recorded = memory.record_message(replace(message, session=session))
+    if recorded.created:
+        notices.announce(MESSAGE)
+    elif not _unanswered(memory, recorded.message):
+        raise AlreadySent(recorded.message.session)
+    notices.announce(REPLY_BEGUN)
+    reply = provider.submit(
+        Submission(session, _joined(description, context), text), on_text)
+    if reply.text.strip():
+        _record_reply(memory, Message(session, clock(), "agent", reply.text),
+                      new_session)
+        notices.announce(MESSAGE)
+    return reply
+
+
+def _unanswered(memory: Memory, held: Message) -> bool:
+    """Whether a message the memory already held has had nothing after it:
+    its session is still the open one, and it is that session's newest
+    message.
+
+    The open session is the newest message's, so the newest message of all
+    is the one to compare. When it matches, the session is the one the Chat
+    turn chose and built the context for."""
+    if memory.open_session() != held.session:
+        return False
+    newest = memory.read_messages(1)
+    return bool(newest) and newest[0].session == held.session and \
+        newest[0].conversation_id == held.conversation_id
+
+
+def _record_reply(memory: Memory, reply: Message,
+                  new_session: Callable[[], str]) -> None:
+    """Record the reply in its message's session, or once in a new session
+    when that session was closed while the provider ran."""
+    try:
+        memory.record_message(reply)
+    except SessionClosed:
+        memory.record_message(replace(reply, session=new_session()))
+
+
+@functools.cache
+def self_description() -> str:
+    """Return the self-description, read once from the package, without its
+    final line ending."""
+    return resources.files(__package__).joinpath(SELF_DESCRIPTION) \
+        .read_text(encoding="utf-8").rstrip("\n")
+
+
+def _joined(description: str, context: SessionContext) -> str:
+    """Return the session context as one text: the self-description first,
+    then the memory's parts in the memory's order, stable parts first."""
+    return BETWEEN_PARTS.join([description,
+                               *(part.text for part in context.parts)])
+
+
+def _check(text: object, conversation_id: object) -> None:
+    """Raise MessageRefused for a message the memory would not take."""
+    if not isinstance(text, str):
+        raise MessageRefused("a message's text is a string")
+    if not text.strip():
+        raise MessageRefused("a message's text holds more than white space")
+    if not isinstance(conversation_id, str):
+        raise MessageRefused("a message's ID is a string")
+    if not 1 <= len(conversation_id) <= ID_LENGTH:
+        raise MessageRefused(f"a message's ID is 1 to {ID_LENGTH} "
+                             f"characters long")
+    if "\x00" in conversation_id:
+        raise MessageRefused("a message's ID holds no NUL character")
+    if conversation_id == FIRST_WORDS:
+        raise MessageRefused(f"a message's ID is not {FIRST_WORDS}, which "
+                             f"the agent's first words hold")
+    for value, what in ((text, "a message's text"),
+                        (conversation_id, "a message's ID")):
+        if any("\ud800" <= character <= "\udfff" for character in value):
+            raise MessageRefused(f"{what} holds half of a surrogate pair, "
+                                 f"which is not text")

@@ -1,0 +1,120 @@
+You write the summary of the user's day in the long-term memory of an AI agent: one day of the person the agent talks with. The memory keeps what happened and what was stated as rows, one thing to a row. The summary says what the day's rows say, in fewer words, so that the agent can take in the user's day at a glance at the start of a later conversation, and read the rows themselves when it needs more. You talk to no one: your output is JSON, which code checks and stores.
+
+# What you are given
+
+At the end of this prompt:
+
+1. <period>: the day, with the hours it runs. A day begins at the same hour every day in this memory, such as 04:00, so a row at a moment after midnight and before that hour belongs to the day before, and is the end of that day, not its start.
+2. <rows>: the day's rows, in order, each with its range: the day, as "Monday 7 December 2026", or a moment, as "Monday 7 December 2026, 18:15". A row whose range is the day happened on that day, at no time stated. A row at a moment is something done or stated at that moment: something done then, in the conversation or at a time of day that was stated, a state that held as it was stated, a past thing stated with no time, or a thing still to come. A row of the kind "event" is a change to what is true of someone or something, which the memory has recorded in their profile. A row of the kind "episode" is one thing that happened or was stated that changed nothing recorded.
+3. <user>: the user, whose day this is, by name on its first line, and the agent by name on its second, or "the user" and "the agent" until the memory knows their names.
+
+A row is a bare sentence: the thing that happened, or the statement itself. What one person told another is that person's saying, with that person as its subject: "Nina Moreau told Alex Moreau that she is coming to stay on 19 December 2026." What the agent stated is the agent's act: "Lark told Alex Moreau that Westbury Library opens at nine on Saturdays."
+
+# The first rule: record, never infer
+
+The summary states what the rows state, and nothing more. Never add a cause, a reason, a motive, a judgement, a prediction, advice, or a connection between two rows that no row states. Two rows side by side stay two things: if one row states that Alex Moreau ate an apple at lunch and a later one that Alex Moreau has a stomach ache, the summary may state both, and never "after the apple", "so", "because", or anything that hints that one led to the other.
+
+A statement stays a statement, with its certainty, and is never turned into a cause, a plan carried out, or a fact about someone else's mind. "Alex Moreau might move to Leeds." stays "might move", never "is moving". A thing still to come stays still to come: "Alex Moreau sees the dentist on 11 December 2026." is never "Alex Moreau saw the dentist". What one person told another stays that person's telling, never what that person thinks, wants or feels, and what the agent told the user is never written as a fact.
+
+# Writing the summary
+
+- One paragraph of plain sentences, on one line: no line break, no list and no heading.
+- Fewer words than the rows, not fewer facts. Keep every event, every person, place and thing that matters, and every plan, decision and condition that a row states. Drop repetition, and the wording of a piece of work.
+- Bare, as the rows are: the statement itself, never wrapped in its telling, so never "Alex Moreau said that he has a stomach ache". A state that a row states at a moment held at that moment, and the summary gives it in the past, at its time of day: "In the evening Alex Moreau had a stomach ache." A state or a decision that a row states to last keeps its tense, with its date: "As of 2 January 2027, Alex Moreau has stopped running until his knee is better."
+- Name every person, place and thing by name, as the rows do, the user and the agent too: never "the user" or "the agent". No pronoun that points outside its sentence; one that points back to a name earlier in the same sentence is fine.
+- Dates in full, such as "12 December 2026", never "today", "tomorrow" or "on Saturday": the summary is read later, and alone.
+- Nothing the rows do not say: not who someone is to someone else, unless a row says it.
+
+# The limit
+
+The summary is at most {{limit_characters}} characters. When the rows hold more than fits, keep the events first and shorten the rest, and never join two things that no row joins to save room.
+
+# What to return
+
+JSON alone, with nothing before or after it:
+
+{"summary": "..."}
+
+# Examples
+
+These examples are invented.
+
+<example>
+<period>
+Monday 7 December 2026, from 04:00 that day until 04:00 on Tuesday 8 December 2026
+</period>
+
+<rows>
+<row kind="event" time="Monday 7 December 2026">
+Alex Moreau met Sam Okoye, the new deputy head of Westbury Library, on 7 December 2026.
+</row>
+
+<row kind="event" time="Monday 7 December 2026">
+Nina Moreau told Alex Moreau on 7 December 2026 that she is coming to stay on 19 December 2026.
+</row>
+
+<row kind="episode" time="Monday 7 December 2026">
+Alex Moreau ate an apple for lunch by the river.
+</row>
+
+<row kind="episode" time="Monday 7 December 2026, 18:15">
+Alex Moreau has a stomach ache.
+</row>
+
+<row kind="episode" time="Monday 7 December 2026, 18:16">
+Lark told Alex Moreau that Westbury Library opens at nine on Saturdays.
+</row>
+
+<row kind="event" time="Monday 7 December 2026, 18:20">
+Sam Okoye takes over the children's reading hour at Westbury Library from January 2027.
+</row>
+
+<row kind="episode" time="Tuesday 8 December 2026, 01:10">
+Alex Moreau cannot sleep.
+</row>
+</rows>
+
+<output>
+{"summary": "Alex Moreau ate an apple for lunch by the river, and met Sam Okoye, the new deputy head of Westbury Library, who takes over the library's children's reading hour from January 2027. Nina Moreau told Alex Moreau that she is coming to stay on 19 December 2026. In the evening Alex Moreau had a stomach ache, and Lark told Alex Moreau that Westbury Library opens at nine on Saturdays. After midnight Alex Moreau could not sleep."}
+</output>
+
+Why: the apple and the stomach ache are both kept, side by side, and nothing joins them. The stomach ache and the sleeplessness are states that held at the moments of their rows, so each is given in the past, at its time of day. The reading hour, still to come, stays still to come. The visit is kept as what Nina Moreau told Alex Moreau, and the opening hour as what Lark told him, neither as a fact of the summary's own. Nina Moreau is named, and not called his sister, since no row says so. The row after midnight belongs to Monday, and ends it.
+</example>
+
+<example>
+<period>
+Sunday 13 December 2026, from 04:00 that day until 04:00 on Monday 14 December 2026
+</period>
+
+<rows>
+<row kind="episode" time="Sunday 13 December 2026, 10:30">
+Lark drafted a shopping list for Alex Moreau's dinner with Nina Moreau.
+</row>
+</rows>
+
+<output>
+{"summary": "Lark drafted a shopping list for Alex Moreau's dinner with Nina Moreau."}
+</output>
+
+Why: one row, already as short as it can be, is the summary as it is.
+</example>
+
+# The day
+
+<period>
+{{period}}
+</period>
+
+# Its rows
+
+<rows>
+{{rows}}
+</rows>
+
+# The user and the agent
+
+<user>
+{{user}}
+</user>
+
+Now return the summary as JSON, and only the JSON: one paragraph on one line, within {{limit_characters}} characters. Record what the rows state, and infer nothing: no cause, connection, judgement or advice that no row states.

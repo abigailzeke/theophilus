@@ -1,0 +1,157 @@
+The context a session starts from: the seven parts that build_context gave
+session s-4 at 23:30 on Thursday 10 December 2026, after the three invented
+sessions of session_fixtures.py were consolidated, with the
+default limits. test_context_sample.py builds it again and compares. Each
+part follows a line that names it, which is not part of its text.
+
+===== 1 of 7: the agent's profile, stable =====
+
+# The profile of Quill, the agent, which is you
+
+(Empty: nothing has been recorded in this profile yet.)
+
+===== 2 of 7: the relationship of the agent and the user, stable =====
+
+# The relationship of Quill, the agent, and Jonah Price, the user
+
+(Empty: nothing has been recorded in this profile yet.)
+
+===== 3 of 7: the user's profile, stable =====
+
+# The profile of Jonah Price, the user
+
+## Facts
+
+- Jonah Price moved to Fenwick in February 2026.
+
+## State
+
+- As of 10 December 2026, Jonah Price starts a pottery course at the community hall on 9 January 2027.
+
+## Essence
+
+Nothing recorded.
+
+===== 4 of 7: the entity index, stable =====
+
+# The entity index: every person, place and thing the memory knows, with its ID in square brackets, then the relationships between them, one line each
+
+Entities:
+[1] Quill, the agent
+[2] Jonah Price, the user — Jonah Price, who moved to Fenwick in February 2026.
+[3] Fenwick — The town Jonah Price moved to in February 2026.
+[4] Marta Kovač (also: Marta) — Jonah Price's neighbour at number 12, who runs the bakery on Mill Lane.
+
+Relationships:
+Quill [1] and Jonah Price [2]
+Jonah Price [2] and Fenwick [3] — Jonah Price and Fenwick, the town he moved to in February 2026.
+Jonah Price [2] and Marta Kovač [4] — Neighbours: Jonah Price, and Marta Kovač at number 12.
+
+===== 5 of 7: day summaries, changing =====
+
+# Day summaries of the five days before yesterday, Friday 4 December 2026 to Tuesday 8 December 2026
+
+Friday 4 December 2026: no summary, and nothing is recorded.
+
+Saturday 5 December 2026: no summary, and nothing is recorded.
+
+Sunday 6 December 2026: no summary, and nothing is recorded.
+
+Monday 7 December 2026: no summary yet; 4 episodes that belong to no event are recorded. Retrieve them by the date 2026-12-07.
+
+Tuesday 8 December 2026: no summary yet; 2 events and 1 episode that belongs to no event are recorded. Retrieve them by the date 2026-12-08.
+
+===== 6 of 7: yesterday and today, changing =====
+
+# Yesterday and today: events, and episodes that belong to no event, each with its ID
+
+## Yesterday, Wednesday 9 December 2026
+
+Nothing recorded.
+
+## Today, Thursday 10 December 2026
+
+- Thu 20:30 [episode:10] Jonah Price's stomach ache has gone.
+- Thu 20:40 [event:5] Jonah Price starts a pottery course at the community hall on 9 January 2027.
+- Thu 20:40 [event:6] Marta Kovač talked Jonah Price into the pottery course, which she goes to too.
+
+===== 7 of 7: recent messages, changing =====
+
+# The most recent messages of the conversation, from the sessions before this one, oldest first
+
+<message time="Monday 7 December 2026, 18:02" sender="Jonah Price">
+Evening, Quill! Long day at the depot. Had an apple at lunch, sitting on the loading bay wall.
+</message>
+
+<message time="Monday 7 December 2026, 18:02" sender="Quill">
+Evening, Jonah. That sounds like a peaceful lunch, at least. How was the rest of the day?
+</message>
+
+<message time="Monday 7 December 2026, 18:05" sender="Jonah Price">
+Busy. We're short-staffed till the new year. Oh, and I don't think I told you: I moved to Fenwick last March. Still finding my way around.
+</message>
+
+<message time="Monday 7 December 2026, 18:06" sender="Quill">
+You hadn't! Nine months in, then. Anything you'd like help with?
+</message>
+
+<message time="Monday 7 December 2026, 18:10" sender="Jonah Price">
+Can you put together a list of things to do in Fenwick on a Saturday? Cheap ones.
+</message>
+
+<message time="Monday 7 December 2026, 18:11" sender="Quill">
+Here are a few:
+
+1. The Saturday market on Mill Lane, from nine.
+2. The canal path out to Hobb's Lock, about an hour's walk.
+3. The free exhibitions at the corn exchange.
+4. The library's Saturday talks.
+</message>
+
+<message time="Monday 7 December 2026, 18:15" sender="Jonah Price">
+Brilliant, I'll try the market this Saturday. Thanks!
+</message>
+
+<message time="Tuesday 8 December 2026, 19:40" sender="Jonah Price">
+Not great tonight, I've had a stomach ache since this afternoon.
+</message>
+
+<message time="Tuesday 8 December 2026, 19:41" sender="Quill">
+Sorry to hear that, Jonah. Rest up. Anything else happen today?
+</message>
+
+<message time="Tuesday 8 December 2026, 19:45" sender="Jonah Price">
+Yes actually, I met my neighbour at last, Marta Kovač from number 12. She runs the bakery on Mill Lane. Really kind, she brought a loaf round.
+</message>
+
+<message time="Tuesday 8 December 2026, 19:46" sender="Quill">
+What a lovely welcome.
+</message>
+
+<message time="Thursday 10 December 2026, 08:00" sender="Quill" scheduled="true">
+Good morning, Jonah. The Saturday market on Mill Lane opens at nine.
+</message>
+
+<message time="Thursday 10 December 2026, 20:30" sender="Jonah Price">
+Stomach's fine again, by the way.
+</message>
+
+<message time="Thursday 10 December 2026, 20:30" sender="Quill">
+Good to hear!
+</message>
+
+<message time="Thursday 10 December 2026, 20:32" sender="Jonah Price">
+Correction to something I told you on Monday: I moved to Fenwick in February, not March. I keep getting that wrong.
+</message>
+
+<message time="Thursday 10 December 2026, 20:33" sender="Quill">
+Thanks, I'll remember February.
+</message>
+
+<message time="Thursday 10 December 2026, 20:40" sender="Jonah Price">
+Also, I'm starting a pottery course at the community hall on 9 January. Marta talked me into it, she goes too.
+</message>
+
+<message time="Thursday 10 December 2026, 20:41" sender="Quill">
+That sounds fun! I'll remind you closer to the time.
+</message>

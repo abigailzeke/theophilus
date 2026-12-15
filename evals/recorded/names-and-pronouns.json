@@ -1,0 +1,58 @@
+{
+  "case": "names-and-pronouns",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Hana", "aliases": [], "index_line": "Kit Arden's sister."},
+        {"name": "Luca", "aliases": [], "index_line": "Hana's boyfriend."}
+      ],
+      "episodes": [
+        {"sentence": "Hana phoned Kit Arden.", "kind": "happening", "entities": ["Hana", {"$entity": "Kit Arden"}], "message": {"$message": "rang this morning"}, "when": "2027-01-24"},
+        {"sentence": "Hana, Kit Arden's sister, is moving to Porto on 14 March 2027.", "kind": "happening", "entities": ["Hana", {"$entity": "Kit Arden"}], "message": {"$message": "The 14th"}, "when": null},
+        {"sentence": "Hana asked Kit Arden to help her pack for the move to Porto.", "kind": "happening", "entities": ["Hana", {"$entity": "Kit Arden"}], "message": {"$message": "rang this morning"}, "when": "2027-01-24"},
+        {"sentence": "Kit Arden agreed to help Hana pack for the move to Porto.", "kind": "happening", "entities": [{"$entity": "Kit Arden"}, "Hana"], "message": {"$message": "rang this morning"}, "when": "2027-01-24"},
+        {"sentence": "Luca, Hana's boyfriend, is moving to Porto with Hana.", "kind": "happening", "entities": ["Luca", "Hana"], "message": {"$message": "The 14th"}, "when": null},
+        {"sentence": "Luca has got a job at a design studio in Porto.", "kind": "happening", "entities": ["Luca"], "message": {"$message": "The 14th"}, "when": null},
+        {"sentence": "Kit Arden will miss Hana.", "kind": "happening", "entities": [{"$entity": "Kit Arden"}, "Hana"], "message": {"$message": "miss her"}, "when": null},
+        {"sentence": "Hana's move will be the first time that Kit Arden and Hana have lived in different countries.", "kind": "happening", "entities": [{"$entity": "Kit Arden"}, "Hana"], "message": {"$message": "miss her"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Hana, Kit Arden's sister, is moving to Porto on 14 March 2027.",
+       "episodes": [{"$episode": "on 14 March 2027"}], "entities": [{"$entity": "Hana"}], "pairs": [[{"$entity": "Kit Arden"}, {"$entity": "Hana"}]]},
+      {"text": "Kit Arden agreed on 24 January 2027 to help Hana pack for the move to Porto.",
+       "episodes": [{"$episode": "asked Kit Arden to help"}, {"$episode": "agreed to help"}], "entities": [], "pairs": [[{"$entity": "Kit Arden"}, {"$entity": "Hana"}]]},
+      {"text": "Luca, Hana's boyfriend, has got a job at a design studio in Porto and is moving to Porto with Hana.",
+       "episodes": [{"$episode": "Hana's boyfriend"}, {"$episode": "design studio"}], "entities": [{"$entity": "Luca"}], "pairs": [[{"$entity": "Hana"}, {"$entity": "Luca"}]]}
+    ]}}],
+    "s1 update Hana": [{"json": {
+      "facts": ["Hana is Kit Arden's sister."],
+      "state": ["As of 24 January 2027, Hana is moving to Porto on 14 March 2027."],
+      "essence": [],
+      "index_line": "Kit Arden's sister."
+    }}],
+    "s1 update Luca": [{"json": {
+      "facts": [],
+      "state": ["As of 24 January 2027, Luca has got a job at a design studio in Porto, and is moving to Porto with Hana."],
+      "essence": [],
+      "index_line": "Hana's boyfriend."
+    }}],
+    "s1 update Hana & Kit Arden": [{"json": {
+      "facts": ["Hana is Kit Arden's sister."],
+      "state": ["As of 24 January 2027, Hana is moving to Porto on 14 March 2027."],
+      "essence": [],
+      "for_each_other": ["Kit Arden agreed on 24 January 2027 to help Hana pack for the move to Porto."],
+      "index_line": "Siblings."
+    }}],
+    "s1 update Hana & Luca": [{"json": {
+      "facts": ["Luca is Hana's boyfriend."],
+      "state": ["As of 24 January 2027, Luca is moving to Porto with Hana."],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Luca is Hana's boyfriend."
+    }}],
+    "decide day:20270124": [{"json": {"events": [], "joins": []}}],
+    "rollup day:20270124": [{"json": {"summary": "Hana phoned Kit Arden. Hana, Kit Arden's sister, is moving to Porto on 14 March 2027 with Luca, Hana's boyfriend, who has got a job at a design studio in Porto. Kit Arden agreed to help Hana pack for the move and will miss Hana, and Hana's move will be the first time that Kit Arden and Hana have lived in different countries."}}]
+  }
+}

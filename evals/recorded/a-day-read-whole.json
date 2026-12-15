@@ -1,0 +1,43 @@
+{
+  "case": "a-day-read-whole",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Ines Ferro's left knee hurt on her morning run.", "kind": "happening", "entities": [{"$entity": "Ines Ferro"}], "message": {"$message": "knee hurt on my run"}, "when": null},
+      {"sentence": "Ines Ferro has entered the Riverside half marathon on 9 May 2027.", "kind": "happening", "entities": [{"$entity": "Ines Ferro"}], "message": {"$message": "entered the Riverside half marathon"}, "when": null},
+      {"sentence": "Wren told Ines Ferro that a knee that hurts on a run is best rested for a few days.", "kind": "happening", "entities": [{"$entity": "Wren"}, {"$entity": "Ines Ferro"}], "message": {"$message": "best rested"}, "when": null}
+    ]}}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Ines Ferro has entered the Riverside half marathon on 9 May 2027.", "episodes": [{"$episode": "has entered the Riverside half marathon"}], "entities": [{"$entity": "Ines Ferro"}], "pairs": []}
+    ]}}],
+    "s1 update Ines Ferro": [{"json": {
+      "facts": [],
+      "state": ["As of 16 March 2027, Ines Ferro has entered the Riverside half marathon on 9 May 2027."],
+      "essence": [],
+      "index_line": "Ines Ferro, who has entered the Riverside half marathon."
+    }}],
+    "s2 extract 1": [{"json": {"new_entities": [], "episodes": [
+      {"sentence": "Ines Ferro's left knee hurt on the stairs at work.", "kind": "happening", "entities": [{"$entity": "Ines Ferro"}], "message": {"$message": "stairs at work"}, "when": null},
+      {"sentence": "Ines Ferro paid the entry fee for the Riverside half marathon.", "kind": "happening", "entities": [{"$entity": "Ines Ferro"}], "message": {"$message": "paid the entry fee"}, "when": null}
+    ]}}],
+    "s2 decide 1": [{"json": {"events": []}}],
+    "decide day:20270316": [{"json": {
+      "events": [
+        {"text": "Ines Ferro's left knee hurt on her morning run, and again on the stairs at work.", "episodes": [{"$episode": "knee hurt on her morning run"}, {"$episode": "knee hurt on the stairs at work"}], "entities": [{"$entity": "Ines Ferro"}], "pairs": []}
+      ],
+      "joins": [
+        {"episode": {"$episode": "paid the entry fee"}, "event": {"$event": "has entered the Riverside half marathon"}}
+      ]
+    }}],
+    "day:20270316 update Ines Ferro": [{"json": {
+      "facts": [],
+      "state": [
+        "As of 16 March 2027, Ines Ferro has entered the Riverside half marathon on 9 May 2027.",
+        "On 16 March 2027, Ines Ferro's left knee hurt on her morning run, and again on the stairs at work."
+      ],
+      "essence": [],
+      "index_line": "Ines Ferro, who has entered the Riverside half marathon."
+    }}],
+    "rollup day:20270316": [{"json": {"summary": "As of 16 March 2027, Ines Ferro has entered the Riverside half marathon on 9 May 2027. Wren told Ines Ferro that a knee that hurts on a run is best rested for a few days. Ines Ferro's left knee hurt on her morning run, and again on the stairs at work."}}]
+  }
+}

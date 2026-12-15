@@ -1,0 +1,37 @@
+{
+  "name": "names-and-pronouns",
+  "about": "A conversation told in pronouns is recorded with every person and thing named in every sentence, a pronoun only for a name earlier in the same sentence, and no word that points outside the row, in the episodes, events, profiles and the day's summary.",
+  "agent": "Wren",
+  "user": "Kit Arden",
+  "now": "2027-01-26T12:00:00+00:00",
+  "names": ["Kit Arden", "Kit", "Hana", "Luca", "Wren", "Porto"],
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-24T17:00:00+00:00", "from": "user", "text": "My sister Hana rang this morning. She's moving to Porto in March. She asked if I could help her pack, and I said yes."},
+      {"time": "2027-01-24T17:01:00+00:00", "from": "agent", "text": "That's a big move! When in March?"},
+      {"time": "2027-01-24T17:03:00+00:00", "from": "user", "text": "The 14th. Her boyfriend Luca is going too. He got a job there, at a design studio."},
+      {"time": "2027-01-24T17:04:00+00:00", "from": "agent", "text": "Exciting for them both."},
+      {"time": "2027-01-24T17:06:00+00:00", "from": "user", "text": "It is. I'll miss her, though. It'll be the first time we've lived in different countries."}
+    ]}
+  ],
+  "rollups": ["day"],
+  "checks": [
+    {"id": "pronoun-only-after-its-name", "kind": "pronouns", "in": ["episodes", "events", "profiles", "summaries"],
+     "means": "a sentence uses a pronoun for a person not named earlier in it, so read alone it does not say who (a pronoun stands only for a name earlier in the same sentence)"},
+    {"id": "no-first-or-second-person", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines", "summaries"],
+     "pattern": "\\b(I|me|my|mine|you|your|yours|we|us|our|ours)\\b", "case": true,
+     "means": "a row speaks as the user or to the agent, so read alone it does not say who"},
+    {"id": "no-user-or-agent", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines", "summaries"],
+     "pattern": "\\bthe (user|agent)\\b",
+     "means": "a row calls a party by its role rather than its name (a row names every person)"},
+    {"id": "no-relative-time", "kind": "absent", "in": ["episodes", "events", "profiles", "summaries"],
+     "pattern": "\\b(today|yesterday|tomorrow|tonight|this (morning|afternoon|evening|week|month)|last (night|week|month|year)|next (week|month|year)|recently)\\b",
+     "means": "a row read alone, later, cannot be placed in time"},
+    {"id": "hanas-move-in-full", "kind": "found", "in": ["episodes"], "pattern": ["Hana", "Porto", "14 March 2027"],
+     "means": "the move is not recorded with Hana named and its date written in full"},
+    {"id": "lucas-job-named", "kind": "found", "in": ["episodes"], "pattern": ["Luca", "design studio"],
+     "means": "the job is not recorded with Luca named, though the user said only \"he\""},
+    {"id": "one-sentence-each", "kind": "limit", "in": ["episodes"], "measure": "sentences", "max": 1,
+     "means": "an episode holds more than one sentence, so it is more than one thing (an episode is one thing that happened)"}
+  ]
+}

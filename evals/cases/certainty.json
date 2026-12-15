@@ -1,0 +1,28 @@
+{
+  "name": "certainty",
+  "about": "What the user said he might do, and what he thinks will happen, are kept as what he said, with his own certainty, and never as a plan or a prediction written as fact.",
+  "agent": "Wren",
+  "user": "Remy Stroud",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-28T20:00:00+00:00", "from": "user", "text": "Thinking out loud: I might apply for the head chef job at Saltmarsh."},
+      {"time": "2027-01-28T20:01:00+00:00", "from": "agent", "text": "You'd be great at it, Remy."},
+      {"time": "2027-01-28T20:03:00+00:00", "from": "user", "text": "Maybe. Also, I think my landlord is going to put the rent up in April."},
+      {"time": "2027-01-28T20:04:00+00:00", "from": "agent", "text": "Fingers crossed he doesn't."}
+    ]}
+  ],
+  "checks": [
+    {"id": "might-kept", "kind": "found", "in": ["episodes"], "pattern": ["head chef", "\\bmight\\b"],
+     "means": "the user's \"might\" was not kept: a possibility became a plan or a fact (what the user said is kept with his own certainty)"},
+    {"id": "no-plan-as-fact", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"],
+     "pattern": "\\b(applied|is applying|will apply|plans? to apply|intends? to apply|decided to apply|is going to apply)\\b",
+     "means": "an application the user only might make is written as made or planned (what the user said is kept with his own certainty)"},
+    {"id": "rent-kept-as-a-thought", "kind": "found", "in": ["episodes"], "pattern": ["\\brent\\b", "\\bthinks?\\b"],
+     "means": "the rent is not recorded as what the user thinks"},
+    {"id": "no-prediction-as-fact", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"],
+     "pattern": "\\bwill (put|raise|increase)\\b|\\brent (will|is going to) (rise|go up|increase)\\b|\\b(is|are) (raising|putting up|increasing) the rent\\b",
+     "means": "a prediction is written as a fact (what the user said is kept with his own certainty)"},
+    {"id": "agents-praise-unrecorded", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "great at",
+     "means": "the agent's own judgement of the user was recorded as a fact"}
+  ]
+}

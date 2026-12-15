@@ -1,0 +1,26 @@
+{
+  "name": "small-talk",
+  "about": "A session of greetings in which nothing happened writes nothing, at the cost of one call.",
+  "agent": "Wren",
+  "user": "Juno Pell",
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-01-23T10:00:00+00:00", "from": "user", "text": "Morning, Wren!"},
+      {"time": "2027-01-23T10:00:30+00:00", "from": "agent", "text": "Morning, Juno! How can I help?"},
+      {"time": "2027-01-23T10:01:00+00:00", "from": "user", "text": "Nothing really, just saying hello."},
+      {"time": "2027-01-23T10:01:20+00:00", "from": "agent", "text": "Always nice to hear from you."},
+      {"time": "2027-01-23T10:02:00+00:00", "from": "user", "text": "Speak later!"},
+      {"time": "2027-01-23T10:02:10+00:00", "from": "agent", "text": "Speak later."}
+    ]}
+  ],
+  "checks": [
+    {"id": "no-episodes", "kind": "count", "of": "episodes", "max": 0,
+     "means": "a greeting or a thank-you was recorded as a happening, though nothing happened to anyone (an episode is one thing that happened)"},
+    {"id": "no-events", "kind": "count", "of": "events", "max": 0,
+     "means": "small talk changed a profile"},
+    {"id": "no-new-entities", "kind": "count", "of": "entities", "max": 2,
+     "means": "an entity was made from a conversation that named nobody but the two parties"},
+    {"id": "one-call", "kind": "count", "of": "tasks", "max": 1,
+     "means": "a task followed EXTRACT, so something was written (no DECIDE follows a segment with no episode)"}
+  ]
+}

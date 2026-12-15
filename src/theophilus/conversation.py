@@ -1,0 +1,240 @@
+"""The conversation read back: a read model over the Memory port.
+
+It builds a page of earlier messages, where each session on it stands in
+the memory, and how the memory's latest update stands. Each read is given
+an object with the Memory port's reads, and returns plain data in the
+shape the App reads. The API server's handlers document the wire shapes.
+
+Design: docs/theophilus.md 5.1 and 6.6."""
+
+from collections.abc import Callable, Iterator
+from datetime import datetime
+from typing import Any, Protocol
+
+from theophilus.ports.memory import FailedConsolidation, Message
+
+# How many of the newest messages are read for the open session's: the
+# most the memory returns at once.
+READ_LIMIT = 1000
+
+# Messages per page of earlier messages, and a session's consolidation
+# states, in the memory's words.
+EARLIER_PAGE = 30
+CONSOLIDATION_STATES = ("pending", "done", "failed")
+
+# The most shown messages a cursor may skip after its anchor: few enough
+# that the next page, and the message read to know whether one is older,
+# still fit in one read.
+CURSOR_SKIP = READ_LIMIT - EARLIER_PAGE - 1
+
+# The most wrapped-up sessions GET /api/memory examines, newest first, for
+# the latest whose update is done.
+UPDATES_READ = 50
+
+
+class Reads(Protocol):
+    """What the read model reads: the Memory port's operations of these
+    names, and next_day_start, which returns the next start of a day after
+    now for the hour a day starts."""
+
+    open_session: Callable[[], str | None]
+    read_messages: Callable[..., tuple[Message, ...]]
+    consolidation_state: Callable[[str], str | None]
+    consolidation_begun: Callable[[str], datetime | None]
+    consolidation_requested_by: Callable[[str], str | None]
+    failed_consolidations: Callable[[], tuple[FailedConsolidation, ...]]
+    day_start_hour: Callable[[], int]
+    next_day_start: Callable[[int], datetime]
+
+
+def unsaved(failed: FailedConsolidation) -> dict[str, str]:
+    """Return a session whose consolidation failed, as it is listed."""
+    return {"id": failed.session,
+            "wrapped_up_at": failed.begun.isoformat(timespec="seconds")}
+
+
+class _NoCursor(Exception):
+    """No cursor can name the next page: the shown messages hold no
+    conversation ID, or the messages to skip are more than the memory
+    returns at once."""
+
+
+class UnknownCursor(Exception):
+    """A cursor names a conversation ID that no message holds."""
+
+
+def first_page(reads: Reads,
+               open_messages: list[Message]) -> dict[str, Any] | None:
+    """Return the page of earlier messages for the open session's.
+
+    That is the EARLIER_PAGE messages before the oldest of them, across
+    every earlier session, or the newest EARLIER_PAGE when there are none.
+    Returns None when no cursor could name the next page."""
+    try:
+        if not open_messages:
+            return earlier_page(reads, None, 0)
+        named = [at for at, message in enumerate(open_messages)
+                 if message.conversation_id is not None]
+        if not named:
+            return None
+        anchor = named[-1]
+        return earlier_page(reads, open_messages[anchor].conversation_id,
+                            len(open_messages) - 1 - anchor)
+    except _NoCursor:
+        return None
+
+
+def earlier_page(reads: Reads, anchor: str | None,
+                 skip: int) -> dict[str, Any]:
+    """Return the EARLIER_PAGE messages older than those already shown.
+
+    They are the messages older than the one whose conversation ID is
+    anchor, or the newest with no anchor, after the first skip, which were
+    shown already. One message more is read than returned, to know whether
+    any is older. The next page's cursor names the oldest shown message
+    that holds a conversation ID, with how many shown messages are older
+    than it."""
+    limit = skip + EARLIER_PAGE + 1
+    if limit > READ_LIMIT:
+        raise _NoCursor()
+    try:
+        read = reads.read_messages(limit) if anchor is None else \
+            reads.read_messages(limit, before=anchor)
+    except KeyError as unknown:
+        raise UnknownCursor() from unknown
+    page = read[skip:skip + EARLIER_PAGE]
+    cursor = None
+    if len(read) > skip + EARLIER_PAGE:
+        shown = skip + len(page)
+        named = next((at for at in range(shown - 1, -1, -1)
+                      if read[at].conversation_id is not None), None)
+        if named is not None:
+            anchor, skip = read[named].conversation_id, shown - 1 - named
+        elif anchor is not None:
+            skip = shown
+        else:
+            raise _NoCursor()
+        if skip > CURSOR_SKIP:
+            # The server never returns a cursor it could not read.
+            raise _NoCursor()
+        cursor = _cursor_of(anchor, skip)
+    return {"messages": [_earlier(message) for message in page],
+            "sessions": _sessions(reads, page), "before": cursor}
+
+
+def _cursor_of(anchor: str, skip: int) -> str:
+    """Return a cursor: how many shown messages are older than the anchor,
+    and the anchor's conversation ID."""
+    return f"{skip}:{anchor}"
+
+
+def _sessions(reads: Reads,
+              page: tuple[Message, ...]) -> dict[str, dict[str, Any]]:
+    """Return where each session on a page stands.
+
+    That is its consolidation state, as the memory gives it, or None
+    before its wrap-up has begun. Once the wrap-up has begun, also when it
+    was wrapped up, as the memory gives it; a failed session with no time
+    from the memory gets the time the unsaved sessions list. And who
+    requested it, as the memory keeps it."""
+    states: dict[str, str | None] = {}
+    for message in page:
+        if message.session not in states:
+            state = reads.consolidation_state(message.session)
+            states[message.session] = state \
+                if state in CONSOLIDATION_STATES else None
+    when: dict[str, str] = {}
+    for session, state in states.items():
+        if state is not None:
+            begun = _when(reads.consolidation_begun(session))
+            if begun is not None:
+                when[session] = begun
+    failed = {session for session, state in states.items()
+              if state == "failed" and session not in when}
+    if failed:
+        when.update({each.session: unsaved(each)["wrapped_up_at"]
+                     for each in reads.failed_consolidations()
+                     if each.session in failed})
+    by = {session: _requester(reads.consolidation_requested_by(session))
+          for session, state in states.items() if state is not None}
+    return {session: {"consolidation": state,
+                      "wrapped_up_at": when.get(session),
+                      "wrapped_up_by": by.get(session)}
+            for session, state in states.items()}
+
+
+def _requester(given: Any) -> str | None:
+    """Return who requested a wrap-up: "user" or "schedule"; anything else
+    is no one."""
+    return given if given in ("user", "schedule") else None
+
+
+def _when(begun: Any) -> str | None:
+    """Return when a session was wrapped up: an aware datetime in ISO 8601
+    with its offset, to the second, as unsaved sessions are listed;
+    anything else is no time."""
+    if not isinstance(begun, datetime) or begun.utcoffset() is None:
+        return None
+    return begun.isoformat(timespec="seconds")
+
+
+def memory_update(reads: Reads) -> dict[str, Any]:
+    """Return how the memory's latest update stands (see GET /api/memory).
+
+    It holds the latest update's state; when the memory was last updated,
+    which is when the latest session whose consolidation is done was
+    wrapped up; the hour a day starts; and the next start of a day, when
+    the open session is wrapped up automatically."""
+    latest = None
+    updated_at = None
+    for at, message in enumerate(_wrapped(reads)):
+        standing = _sessions(reads, (message,))[message.session]
+        if at == 0:
+            latest = standing["consolidation"]
+        if standing["consolidation"] == "done":
+            updated_at = standing["wrapped_up_at"]
+            break
+        if at + 1 >= UPDATES_READ:
+            break
+    hour = int(reads.day_start_hour())
+    upcoming = _when(reads.next_day_start(hour))
+    return {"latest": latest, "updated_at": updated_at,
+            "day_start_hour": hour, "next_update_at": upcoming}
+
+
+def _wrapped(reads: Reads) -> Iterator[Message]:
+    """Yield the newest message of each wrapped-up session, newest first.
+
+    They come from the messages outside the open session, read newest
+    first, READ_LIMIT at a time, each read older than the previous read's
+    oldest message that holds a conversation ID."""
+    session = reads.open_session()
+    seen = {session}
+    read = reads.read_messages(READ_LIMIT)
+    while True:
+        for message in read:
+            if message.session not in seen:
+                seen.add(message.session)
+                yield message
+        if len(read) < READ_LIMIT:
+            return
+        named = next((message for message in reversed(read)
+                      if message.conversation_id is not None), None)
+        if named is None:
+            return
+        try:
+            read = reads.read_messages(READ_LIMIT,
+                                       before=named.conversation_id)
+        except KeyError:
+            return
+
+
+def _earlier(message: Message) -> dict[str, Any]:
+    """Return an earlier message: its session, sender, text and time, and,
+    for a user's message, its conversation ID, which the App uses only to
+    match a message."""
+    return {"session": message.session, "sender": message.sender,
+            "text": message.text,
+            "time": message.time.isoformat(timespec="milliseconds"),
+            "id": message.conversation_id if message.sender == "user"
+            else None}

@@ -1,0 +1,33 @@
+{
+  "case": "pronoun-across-segments",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Helena Marsh", "aliases": ["Helena"], "index_line": "Ravi Anand's sister-in-law."}
+      ],
+      "episodes": [
+        {"sentence": "Ravi Anand went to the climbing wall.", "kind": "happening", "entities": [{"$entity": "Ravi Anand"}], "message": {"$message": "climbing wall"}, "when": "2027-03-09"},
+        {"sentence": "Helena Marsh phoned Ravi Anand with big news.", "kind": "happening", "entities": ["Helena Marsh", {"$entity": "Ravi Anand"}], "message": {"$message": "Helena Marsh, rang"}, "when": "2027-03-09"}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": []}}],
+    "s1 extract 2": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Helena Marsh resigned from the hospital.", "kind": "happening", "entities": [{"$entity": "Helena Marsh"}], "message": {"$message": "She resigned"}, "when": "2027-03-09"},
+        {"sentence": "Helena Marsh has been unhappy on her ward at the hospital for a year.", "kind": "happening", "entities": [{"$entity": "Helena Marsh"}], "message": {"$message": "unhappy on the ward"}, "when": null}
+      ]
+    }}],
+    "s1 decide 2": [{"json": {"events": [
+      {"text": "Helena Marsh resigned from the hospital on 9 March 2027.",
+       "episodes": [{"$episode": "resigned from the hospital"}], "entities": [{"$entity": "Helena Marsh"}], "pairs": []}
+    ]}}],
+    "s1 update Helena Marsh": [{"json": {
+      "facts": ["Helena Marsh resigned from the hospital on 9 March 2027."],
+      "state": [],
+      "essence": [],
+      "index_line": "Ravi Anand's sister-in-law, who resigned from the hospital in March 2027."
+    }}]
+  }
+}

@@ -1,0 +1,523 @@
+"""The Memory port's contract: one body of tests, run twice, against the
+fake memory and against the adapter for Mind Palace over a real memory, in
+a temporary directory, with a key made for the test. It exercises every
+operation of the port. It calls no model: an answer to one of the memory's
+tasks is written here.
+
+Where the two are arranged differently, a Subject says how: an entity
+besides the parties is made in the fake by naming it, and in Mind Palace by
+the wrap-up of a session that names it."""
+
+import json
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from fakes import FakeMemory, FakeSecretStore
+from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.ports.memory import (
+    ContextPart,
+    Memory,
+    MemoryUnavailable,
+    Message,
+    NameTaken,
+    Parties,
+    Row,
+    Search,
+    SearchRefused,
+    SessionClosed,
+    SessionContext,
+    Task,
+    TaskNotRunning,
+)
+from theophilus.ports.secret_store import MemoryKey
+
+AT = datetime(2026, 12, 10, 9, 30, tzinfo=timezone(timedelta(hours=8)))
+
+LARK_AND_ANA = Parties("Lark", "Ana Lima")
+
+# The answer to a wrap-up's first task that finds nothing: no episode and
+# no new entity.
+NOTHING_FOUND = json.dumps({"new_entities": [], "episodes": []})
+
+SEARCH_KEYS = {"entity", "date", "words", "of", "before"}
+
+
+@dataclass
+class Subject:
+    """The memory under test, and how to make an entity besides the
+    parties hold a name, once the parties are named."""
+    memory: Memory
+    hold: Callable[[str], None]
+
+
+def faked() -> Subject:
+    memory = FakeMemory()
+    return Subject(memory, memory.entities.append)
+
+
+def mind_palace(directory) -> Subject:
+    key = MemoryKey(secrets.token_hex(32))
+    memory = MindPalaceMemory(directory, FakeSecretStore(key))
+
+    def hold(name):
+        # The wrap-up of a session that names it, whose first task's
+        # answer writes the entity and the one episode that names it.
+        session = f"about {name}"
+        memory.record_message(Message(session, AT, "user",
+                                      f"{name} is coming to stay."))
+        memory.begin_consolidation(session)
+        task = memory.next_task()
+        episode = task.schema["properties"]["episodes"]["items"]
+        [message] = episode["properties"]["message"]["enum"]
+        assert memory.complete_task(task.id, json.dumps({
+            "new_entities": [{"name": name, "aliases": [],
+                              "index_line": f"{name}, a friend of the user"}],
+            "episodes": [{"sentence": f"{name} is coming to stay.",
+                          "kind": "happening", "entities": [name],
+                          "message": message, "when": None}]}))
+
+    return Subject(memory, hold)
+
+
+@pytest.fixture(params=["fake", "mind palace"])
+def subject(request, tmp_path):
+    made = faked() if request.param == "fake" else \
+        mind_palace(tmp_path / "memory")
+    yield made
+    made.memory.close()
+
+
+@pytest.fixture
+def memory(subject):
+    return subject.memory
+
+
+def said(session, text, sender="user", time=AT):
+    return Message(session, time, sender, text)
+
+
+def wrapped_up(memory) -> Task:
+    """The task a wrap-up leaves, taken: the parties named, a session of
+    two messages recorded and wrapped up."""
+    memory.set_parties(LARK_AND_ANA)
+    memory.record_message(said("s-1", "Book the train to Florence."))
+    memory.record_message(said("s-1", "The 08:12 from Pisa is booked.",
+                               "agent"))
+    memory.begin_consolidation("s-1")
+    return memory.next_task()
+
+
+# Messages.
+
+
+def test_a_message_recorded_is_read_back(memory):
+    first = said("s-1", "Good morning.")
+    reply = said("s-1", "Good morning, Ana.", "agent",
+                 AT + timedelta(seconds=5))
+    memory.record_message(first)
+    memory.record_message(reply)
+    assert memory.read_messages() == (reply, first)
+    assert memory.read_messages(limit=1) == (reply,)
+    assert memory.read_messages(limit=1000) == (reply, first)
+
+
+def test_messages_are_read_newest_first_by_the_time_each_was_sent(memory):
+    later = said("s-1", "Book the train.", time=AT + timedelta(minutes=1))
+    # The same instant as AT, at another offset.
+    earlier = said("s-1", "Good morning.",
+                   time=datetime(2026, 12, 10, 1, 30, tzinfo=timezone.utc))
+    again = said("s-1", "Good morning, again.")
+    memory.record_message(later)
+    memory.record_message(earlier)
+    memory.record_message(again)
+    assert memory.read_messages() == (later, again, earlier)
+
+
+def test_a_time_is_kept_to_the_millisecond_at_its_own_offset(memory):
+    sent = AT.replace(microsecond=123456)
+    memory.record_message(said("s-1", "Good morning.", time=sent))
+    [kept] = memory.read_messages()
+    assert kept.time == AT.replace(microsecond=123000)
+    assert kept.time.utcoffset() == timedelta(hours=8)
+
+
+def test_each_message_carries_its_session(memory):
+    memory.record_message(said("s-1", "Good morning."))
+    memory.record_message(said("s-2", "Book the train.",
+                               time=AT + timedelta(days=1)))
+    assert [message.session for message in memory.read_messages()] == \
+        ["s-2", "s-1"]
+
+
+@pytest.mark.parametrize("limit, error", [
+    (0, ValueError), (1001, ValueError), (True, TypeError),
+    ("10", TypeError)])
+def test_a_read_limit_the_memory_refuses(memory, limit, error):
+    with pytest.raises(error):
+        memory.read_messages(limit=limit)
+
+
+@pytest.mark.parametrize("message, error", [
+    (said("", "Good morning."), ValueError),
+    (said("s" * 201, "Good morning."), ValueError),
+    (said("s-\x001", "Good morning."), ValueError),
+    (said(1, "Good morning."), TypeError),
+    (said("s-1", "   \n"), ValueError),
+    (said("s-1", 5), TypeError),
+    (said("s-1", "Good \ud800morning."), ValueError),
+    (said("s-1", "Good morning.", "system"), ValueError),
+    (said("s-1", "Good morning.", time=datetime(2026, 12, 10, 9, 30)),
+     ValueError),
+    (said("s-1", "Good morning.", time="2026-12-10T09:30+08:00"), TypeError),
+    (said("s-1", "Good morning.",
+          time=AT.replace(tzinfo=timezone(timedelta(seconds=30)))),
+     ValueError),
+], ids=lambda value: None if isinstance(value, Message) else value.__name__)
+def test_a_message_the_memory_refuses(memory, message, error):
+    with pytest.raises(error):
+        memory.record_message(message)
+    assert memory.read_messages() == ()
+
+
+# Wrap-up.
+
+
+def test_a_wrapped_up_session_takes_no_more_messages(memory):
+    memory.record_message(said("s-1", "Good morning."))
+    memory.begin_consolidation("s-1")
+    with pytest.raises(SessionClosed):
+        memory.record_message(said("s-1", "One more thing."))
+    memory.record_message(said("s-2", "One more thing."))
+    assert [(message.session, message.text)
+            for message in memory.read_messages()] == \
+        [("s-2", "One more thing."), ("s-1", "Good morning.")]
+
+
+def test_a_session_with_no_message_stays_open_at_its_wrap_up(memory):
+    memory.set_parties(LARK_AND_ANA)
+    memory.begin_consolidation("s-1")
+    assert memory.next_task() is None
+    memory.record_message(said("s-1", "Good morning."))
+    assert memory.read_messages()[0].session == "s-1"
+
+
+# The open session.
+
+
+def test_the_open_session_is_the_newest_messages_until_its_wrap_up(memory):
+    assert memory.open_session() is None
+    memory.record_message(said("s-1", "Good morning."))
+    assert memory.open_session() == "s-1"
+    memory.record_message(said("s-2", "Book the train.",
+                               time=AT + timedelta(minutes=1)))
+    assert memory.open_session() == "s-2"
+    memory.begin_consolidation("s-2")
+    assert memory.open_session() is None
+    # A wrap-up asked for on a session with no message changes nothing.
+    memory.begin_consolidation("s-3")
+    assert memory.open_session() is None
+    memory.record_message(said("s-3", "Hello again.",
+                               time=AT + timedelta(minutes=2)))
+    assert memory.open_session() == "s-3"
+    memory.begin_consolidation("s-4")
+    assert memory.open_session() == "s-3"
+
+
+def test_a_wrap_up_queues_one_task_that_holds_the_sessions_messages(memory):
+    memory.set_parties(LARK_AND_ANA)
+    memory.record_message(said("s-1", "Book the train to Florence."))
+    memory.record_message(said("s-1", "The 08:12 from Pisa is booked.",
+                               "agent"))
+    memory.begin_consolidation("s-1")
+    memory.begin_consolidation("s-1")
+    task = memory.next_task()
+    assert isinstance(task, Task)
+    assert task.attempt == 1
+    assert "Book the train to Florence." in task.prompt
+    assert "The 08:12 from Pisa is booked." in task.prompt
+    assert task.schema["type"] == "object"
+    assert json.loads(json.dumps(task.schema)) == task.schema
+    # One task runs at a time.
+    assert memory.next_task() is None
+    assert memory.complete_task(task.id, NOTHING_FOUND,
+                                {"output_tokens": 12}) is True
+    # Requested twice, it queued one task, and nothing follows an answer
+    # that found nothing.
+    assert memory.next_task() is None
+
+
+def test_a_wrap_up_before_the_parties_are_named_fails_its_task(memory):
+    memory.record_message(said("s-1", "Good morning."))
+    memory.begin_consolidation("s-1")
+    assert memory.next_task() is None
+    memory.set_parties(LARK_AND_ANA)
+    assert memory.next_task() is None
+
+
+@pytest.mark.parametrize("session, error", [
+    ("", ValueError), ("s" * 201, ValueError), (None, TypeError)])
+def test_a_session_the_memory_refuses_to_wrap_up_or_build(memory, session,
+                                                          error):
+    with pytest.raises(error):
+        memory.begin_consolidation(session)
+    with pytest.raises(error):
+        memory.build_context(session)
+
+
+# The task queue.
+
+
+def test_a_released_task_counts_no_attempt_and_a_failed_one_does(memory):
+    task = wrapped_up(memory)
+    memory.release_task(task.id, "the provider is not signed in")
+    again = memory.next_task()
+    assert (again.id, again.attempt, again.prompt, again.schema) == \
+        (task.id, 1, task.prompt, task.schema)
+    # A failed call with the usage the provider gave, and one without.
+    memory.fail_task(again.id, "the call timed out", {"output_tokens": 3})
+    second = memory.next_task()
+    assert (second.id, second.attempt) == (task.id, 2)
+    memory.fail_task(second.id, "the call timed out")
+    # Failed at its second attempt, it waits.
+    assert memory.next_task() is None
+
+
+def test_a_task_left_running_is_recovered(memory):
+    task = wrapped_up(memory)
+    assert memory.recover_tasks() == 1
+    assert memory.recover_tasks() == 0
+    again = memory.next_task()
+    assert (again.id, again.attempt) == (task.id, 1)
+
+
+def test_a_refused_answer_counts_an_attempt(memory):
+    task = wrapped_up(memory)
+    assert memory.complete_task(task.id, "Here are the episodes.",
+                                {"output_tokens": 7}) is False
+    second = memory.next_task()
+    assert (second.id, second.attempt) == (task.id, 2)
+    assert memory.complete_task(second.id, "Still no JSON.") is False
+    assert memory.next_task() is None
+
+
+def test_a_fenced_answer_is_taken(memory):
+    task = wrapped_up(memory)
+    assert memory.complete_task(task.id,
+                                f"```json\n{NOTHING_FOUND}\n```") is True
+
+
+def test_a_task_not_running_is_refused(memory):
+    task = wrapped_up(memory)
+    memory.release_task(task.id, "the provider is not signed in")
+    with pytest.raises(TaskNotRunning):
+        memory.complete_task(task.id, NOTHING_FOUND)
+    with pytest.raises(TaskNotRunning):
+        memory.fail_task(task.id, "the call timed out")
+    with pytest.raises(TaskNotRunning):
+        memory.release_task(task.id, "the provider is not signed in")
+    # A task that does not exist.
+    with pytest.raises(TaskNotRunning):
+        memory.complete_task(task.id + 100, NOTHING_FOUND)
+    with pytest.raises(TaskNotRunning):
+        memory.fail_task(task.id + 100, "the call timed out")
+    with pytest.raises(TaskNotRunning):
+        memory.release_task(task.id + 100, "the provider is not signed in")
+    memory.next_task()
+    assert memory.complete_task(task.id, NOTHING_FOUND) is True
+    with pytest.raises(TaskNotRunning):
+        memory.fail_task(task.id, "the call timed out")
+
+
+@pytest.mark.parametrize("call, error", [
+    (lambda memory, task: memory.complete_task(task, 5), TypeError),
+    (lambda memory, task: memory.complete_task(str(task), "{}"), TypeError),
+    (lambda memory, task: memory.complete_task(task, "{}", "12 tokens"),
+     TypeError),
+    (lambda memory, task: memory.complete_task(
+        task, "{}", {"output_tokens": float("nan")}), ValueError),
+    (lambda memory, task: memory.fail_task(task, None), TypeError),
+    (lambda memory, task: memory.fail_task(task, "timed out", "3 tokens"),
+     TypeError),
+    (lambda memory, task: memory.fail_task(
+        task, "timed out", {"output_tokens": float("inf")}), ValueError),
+    (lambda memory, task: memory.release_task(task, 404), TypeError),
+    # The wrap-up's task is task 1, and True is no task's ID.
+    (lambda memory, task: memory.complete_task(True, NOTHING_FOUND),
+     TypeError),
+    (lambda memory, task: memory.fail_task(True, "timed out"), TypeError),
+    (lambda memory, task: memory.release_task(True, "released"), TypeError),
+], ids=["text", "task", "usage", "nan", "fail", "fail usage", "fail inf",
+        "release", "complete true", "fail true", "release true"])
+def test_a_task_argument_the_memory_refuses(memory, call, error):
+    task = wrapped_up(memory)
+    with pytest.raises(error):
+        call(memory, task.id)
+    # Refused before anything was written: the task is still running.
+    assert memory.complete_task(task.id, NOTHING_FOUND) is True
+
+
+# The parties.
+
+
+def test_the_parties_are_named_renamed_and_may_exchange_names(memory):
+    memory.set_parties(LARK_AND_ANA)
+    memory.set_parties(LARK_AND_ANA)
+    memory.set_parties(Parties("Orrin", "Ana Lima"))
+    memory.set_parties(Parties("Ana Lima", "Orrin"))
+    memory.set_parties(Parties("Lark", "Orrin"))
+
+
+def test_a_name_another_entity_holds_is_refused(subject):
+    memory = subject.memory
+    memory.set_parties(LARK_AND_ANA)
+    subject.hold("Nina Moreau")
+    with pytest.raises(NameTaken):
+        memory.set_parties(Parties("Nina Moreau", "Ana Lima"))
+    with pytest.raises(NameTaken):
+        memory.set_parties(Parties("Lark", "nina  MOREAU"))
+    memory.set_parties(Parties("Orrin", "Ana Lima"))
+
+
+@pytest.mark.parametrize("parties, error", [
+    (Parties("Lark", " lark "), ValueError),
+    (Parties("Lark\nOrrin", "Ana Lima"), ValueError),
+    (Parties("Lark", "Ana Lima"), ValueError),
+    (Parties("   ", "Ana Lima"), ValueError),
+    (Parties("Lark", "​⠀"), ValueError),
+    (Parties("L" * 201, "Ana Lima"), ValueError),
+    (Parties("La\x00rk", "Ana Lima"), ValueError),
+    (Parties("Lark", "Ana \udc00Lima"), ValueError),
+    (Parties(None, "Ana Lima"), TypeError),
+], ids=lambda value: None if isinstance(value, Parties) else value.__name__)
+def test_names_the_memory_refuses(memory, parties, error):
+    with pytest.raises(error):
+        memory.set_parties(parties)
+
+
+# The session context.
+
+
+def test_a_sessions_context_is_kept_from_its_first_call(memory):
+    memory.set_parties(LARK_AND_ANA)
+    memory.record_message(said("s-0", "Good morning."))
+    first = memory.build_context("s-1")
+    assert isinstance(first, SessionContext)
+    assert all(isinstance(part, ContextPart) for part in first.parts)
+    groups = [part.group for part in first.parts]
+    assert groups == sorted(groups, key=("stable", "changing").index)
+    memory.record_message(said("s-0", "Book the train."))
+    memory.set_parties(Parties("Orrin", "Ana Lima"))
+    assert memory.build_context("s-1") == first
+
+
+# The search tool and retrieval.
+
+
+def test_the_search_tool_takes_retrieves_keys_and_before(memory):
+    tool = memory.search_tool()
+    assert tool.description.strip()
+    assert tool.schema["type"] == "object"
+    assert set(tool.schema["properties"]) == SEARCH_KEYS
+    assert tool.schema["additionalProperties"] is False
+    tool.schema["properties"].clear()
+    assert set(memory.search_tool().schema["properties"]) == SEARCH_KEYS
+
+
+@pytest.mark.parametrize("search", [
+    Search(entity="Lark"), Search(entity="Nobody Known"),
+    Search(date="2026-12-10"), Search(date="2026-12"), Search(date="2026"),
+    Search(words="Florence train"), Search(of="day:20261210"),
+    Search(of="week:20261207"), Search(of="month:202612"),
+    Search(of="year:2026")])
+def test_a_search_by_one_key_gives_rows(memory, search):
+    memory.set_parties(LARK_AND_ANA)
+    rows = memory.retrieve(search)
+    assert isinstance(rows, tuple)
+    assert all(isinstance(row, Row) for row in rows)
+
+
+@pytest.mark.parametrize("search", [
+    Search(), Search(entity="Lark", words="Florence"),
+    Search(before="event:1"), Search(words="Florence", before="event:1"),
+    Search(words="Florence", before="more:12"), Search(entity="   "),
+    Search(entity=5), Search(date="2026-13-01"),
+    Search(date="10 December 2026"), Search(words="!?"),
+    Search(words="Florence " * 112), Search(of="Lark"),
+    Search(of="event:999"), Search(of="planet:3"), Search(of="more:3"),
+    Search(of="week:20261210"), Search(of="day:2026121"),
+    Search(entity="Lark", before="event:999")])
+def test_a_search_the_memory_refuses(memory, search):
+    memory.set_parties(LARK_AND_ANA)
+    with pytest.raises(SearchRefused) as refused:
+        memory.retrieve(search)
+    assert str(refused.value).strip()
+
+
+# Rollups, and closing.
+
+
+@pytest.mark.parametrize("kind", ["day", "week", "month", "year"])
+def test_a_rollup_requested_with_nothing_due_queues_nothing(memory, kind):
+    memory.record_message(said("s-1", "Good morning."))
+    assert memory.request_rollup(kind) == 0
+    assert memory.request_rollup(kind) == 0
+
+
+@pytest.mark.parametrize("kind, error", [
+    ("fortnight", ValueError), (7, TypeError)])
+def test_a_rollup_kind_the_memory_refuses(memory, kind, error):
+    with pytest.raises(error):
+        memory.request_rollup(kind)
+
+
+def test_closing_twice_does_nothing(memory):
+    memory.read_messages()
+    memory.close()
+    memory.close()
+
+
+# Every operation but close, with arguments it would otherwise take.
+EVERY_OPERATION = {
+    "set_parties": lambda memory: memory.set_parties(LARK_AND_ANA),
+    "build_context": lambda memory: memory.build_context("s-1"),
+    "record_message": lambda memory: memory.record_message(
+        said("s-2", "Good morning.")),
+    "read_messages": lambda memory: memory.read_messages(),
+    "open_session": lambda memory: memory.open_session(),
+    "search_tool": lambda memory: memory.search_tool(),
+    "retrieve": lambda memory: memory.retrieve(Search(words="Florence")),
+    "begin_consolidation": lambda memory: memory.begin_consolidation("s-1"),
+    "request_rollup": lambda memory: memory.request_rollup("day"),
+    "day_start_hour": lambda memory: memory.day_start_hour(),
+    "recover_tasks": lambda memory: memory.recover_tasks(),
+    "next_task": lambda memory: memory.next_task(),
+    "complete_task": lambda memory: memory.complete_task(1, NOTHING_FOUND),
+    "fail_task": lambda memory: memory.fail_task(1, "the call timed out"),
+    "release_task": lambda memory: memory.release_task(
+        1, "the provider is not signed in"),
+    "failed_consolidations": lambda memory: memory.failed_consolidations(),
+    "consolidation_state": lambda memory: memory.consolidation_state("s-1"),
+    "consolidation_begun": lambda memory: memory.consolidation_begun("s-1"),
+    "consolidation_requested_by": lambda memory:
+        memory.consolidation_requested_by("s-1"),
+    "retry_consolidation": lambda memory: memory.retry_consolidation("s-1"),
+}
+
+
+def test_every_operation_but_close_is_listed():
+    assert set(EVERY_OPERATION) | {"close"} == {
+        name for name, value in vars(Memory).items()
+        if callable(value) and not name.startswith("_")}
+
+
+@pytest.mark.parametrize("operation", EVERY_OPERATION)
+def test_once_closed_every_operation_is_unavailable(memory, operation):
+    memory.record_message(said("s-1", "Good morning."))
+    memory.close()
+    with pytest.raises(MemoryUnavailable):
+        EVERY_OPERATION[operation](memory)
+    memory.close()

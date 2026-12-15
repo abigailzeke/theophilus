@@ -1,0 +1,15 @@
+.dev-home/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+*.egg-info/
+web/node_modules/
+.DS_Store
+
+# The App's files are built from web/ into the package.
+src/theophilus/app_files/
+
+# The Docker deployment's settings, which its install writes.
+deploy/docker/.env

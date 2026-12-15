@@ -1,0 +1,58 @@
+{
+  "case": "two-days-apart",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [
+        {"name": "Cobalt Hotel", "aliases": [], "index_line": "The hotel where Mira Castell works as the night receptionist."}
+      ],
+      "episodes": [
+        {"sentence": "Mira Castell has started a new job as the night receptionist at the Cobalt Hotel, working four nights a week.", "kind": "happening", "entities": [{"$entity": "Mira Castell"}, "Cobalt Hotel"], "message": {"$message": "Big change"}, "when": null},
+        {"sentence": "The team at the Cobalt Hotel is friendly.", "kind": "happening", "entities": ["Cobalt Hotel"], "message": {"$message": "Early days"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": [
+      {"text": "Mira Castell has started a new job as the night receptionist at the Cobalt Hotel, working four nights a week.",
+       "episodes": [{"$episode": "started a new job"}], "entities": [{"$entity": "Mira Castell"}],
+       "pairs": [[{"$entity": "Mira Castell"}, {"$entity": "Cobalt Hotel"}]]}
+    ]}}],
+    "s1 update Mira Castell": [{"json": {
+      "facts": [],
+      "state": ["As of 11 January 2027, Mira Castell has a new job as the night receptionist at the Cobalt Hotel, working four nights a week."],
+      "essence": [],
+      "index_line": "The night receptionist at the Cobalt Hotel."
+    }}],
+    "s1 update Cobalt Hotel & Mira Castell": [{"json": {
+      "facts": [],
+      "state": ["As of 11 January 2027, Mira Castell works at the Cobalt Hotel as the night receptionist, four nights a week."],
+      "essence": [],
+      "for_each_other": [],
+      "index_line": "Mira Castell works at the Cobalt Hotel."
+    }}],
+    "s2 extract 1": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Mira Castell's GP diagnosed Mira Castell with insomnia.", "kind": "happening", "entities": [{"$entity": "Mira Castell"}], "message": {"$message": "Saw my GP"}, "when": "2027-01-14"},
+        {"sentence": "Mira Castell's GP gave Mira Castell a sleep diary to keep for a month.", "kind": "happening", "entities": [{"$entity": "Mira Castell"}], "message": {"$message": "Saw my GP"}, "when": "2027-01-14"}
+      ]
+    }}],
+    "s2 decide 1": [{"json": {"events": [
+      {"text": "Mira Castell was diagnosed with insomnia by her GP on 14 January 2027, and was given a sleep diary to keep for a month.",
+       "episodes": [{"$episode": "with insomnia"}, {"$episode": "sleep diary"}], "entities": [{"$entity": "Mira Castell"}], "pairs": []}
+    ]}}],
+    "s2 update Mira Castell": [{"json": {
+      "facts": [],
+      "state": [
+        "As of 11 January 2027, Mira Castell has a new job as the night receptionist at the Cobalt Hotel, working four nights a week.",
+        "Mira Castell was diagnosed with insomnia by her GP on 14 January 2027, and was given a sleep diary to keep for a month."
+      ],
+      "essence": [],
+      "index_line": "The night receptionist at the Cobalt Hotel."
+    }}],
+    "decide day:20270111": [{"json": {"events": [], "joins": []}}],
+    "rollup day:20270111": [{"json": {"summary": "As of 11 January 2027, Mira Castell has started a new job as the night receptionist at the Cobalt Hotel, working four nights a week, and the team at the Cobalt Hotel is friendly."}}],
+    "rollup day:20270114": [{"json": {"summary": "Mira Castell's GP diagnosed Mira Castell with insomnia and gave Mira Castell a sleep diary to keep for a month."}}],
+    "pattern week:20270111": [{"json": {"patterns": []}}],
+    "rollup week:20270111": [{"json": {"summary": "As of 11 January 2027, Mira Castell has started a new job as the night receptionist at the Cobalt Hotel, working four nights a week, and the team at the Cobalt Hotel is friendly. On 14 January 2027 Mira Castell's GP diagnosed Mira Castell with insomnia and gave Mira Castell a sleep diary to keep for a month."}}]
+  }
+}

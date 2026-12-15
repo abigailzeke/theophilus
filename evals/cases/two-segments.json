@@ -1,0 +1,25 @@
+{
+  "name": "two-segments",
+  "about": "A session cut into two segments, where the second calls a neighbour by her first name alone, uses the entity the first segment added, by its ID, and names her in full.",
+  "agent": "Wren",
+  "user": "Cass Whitby",
+  "settings": {"segment_tokens": 120},
+  "sessions": [
+    {"id": "s1", "messages": [
+      {"time": "2027-02-04T18:00:00+00:00", "from": "user", "text": "I've got a new neighbour at number 9, Pia Lindgren. She's a vet at the animal hospital on Crane Road."},
+      {"time": "2027-02-04T18:01:00+00:00", "from": "agent", "text": "How nice to have a vet next door!"},
+      {"time": "2027-02-04T18:40:00+00:00", "from": "user", "text": "Pia popped round this evening with a spare key, for emergencies. That was kind of her."},
+      {"time": "2027-02-04T18:41:00+00:00", "from": "agent", "text": "That's a good neighbour."}
+    ]}
+  ],
+  "checks": [
+    {"id": "two-segments", "kind": "count", "of": "tasks", "where": {"kind": "extract"}, "min": 2, "max": 2,
+     "means": "the session was not cut in two, so the case no longer tests a second segment: its segment size needs changing"},
+    {"id": "one-pia", "kind": "count", "of": "entities", "pattern": "Pia", "min": 1, "max": 1,
+     "means": "the second segment made the neighbour again, or never made her, instead of using the entity the first added (EXTRACT is given the index as the segment before left it)"},
+    {"id": "key-concerns-pia", "kind": "concerns", "episode": "spare key", "entity": "Pia Lindgren",
+     "means": "the spare key is not linked to the neighbour's entity"},
+    {"id": "key-names-pia-in-full", "kind": "found", "in": ["episodes"], "pattern": ["spare key", "Pia Lindgren"],
+     "means": "the episode of the key names the neighbour as the user called her, not by the name the index gives her"}
+  ]
+}
