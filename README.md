@@ -45,7 +45,7 @@ Theophilus is installed in one of two ways. Choose one.
 
 | | Option 1: Docker | Option 2: From source on macOS |
 |---|---|---|
-| Runs on | macOS or Linux, in a container | A Mac, directly on the system |
+| Runs on | macOS or Linux, in a container. Docker on Windows should work but has not been tested. | A Mac, directly on the system |
 | The agent's access | The container only, with no access to the host's files | The user's own account on the Mac |
 | Requires | Git, and Docker with Compose v2 | macOS 13 or later, Git, Python, Node.js and Claude Code |
 
