@@ -1,4 +1,4 @@
-"""The App's built files and the App's source (docs/theophilus.md, 7.1.1).
+"""The App's built files and the App's source.
 
 A copy of the repository that is updated after its App was built holds built
 files older than the App's source. The install then builds the App again, so

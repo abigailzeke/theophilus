@@ -1,8 +1,8 @@
-"""The install on a Mac, as the user (docs/theophilus.md, 7.1): a first
-install, an update, an install that fails or stops half way, the checks
-that stop it before anything is changed, the questions, the dry run, the
-App's build and the consents. Each runs against a home folder of its own,
-with a Recorder for its System (mac_support.py)."""
+"""The install on a Mac, as the user: a first install, an update, an
+install that fails or stops half way, the checks that stop it before
+anything is changed, the questions, the dry run, the App's build and the
+consents. Each runs against a home folder of its own, with a Recorder for
+its System (mac_support.py)."""
 
 import getpass
 import json

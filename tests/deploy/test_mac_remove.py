@@ -1,8 +1,8 @@
-"""The removal (docs/theophilus.md, 7.1.1): it always removes the program
-and both launch agents; the memory with its key, the settings and the log
-go only on the user's yes, and so does the sign-in; the Workspace is never
-touched. Each runs against a home folder with Theophilus installed by the
-install itself, with a Recorder for its System (mac_support.py)."""
+"""The removal: it always removes the program and both launch agents; the
+memory with its key, the settings and the log go only on the user's yes,
+and so does the sign-in; the Workspace is never touched. Each runs against
+a home folder with Theophilus installed by the install itself, with a
+Recorder for its System (mac_support.py)."""
 
 import os
 import plistlib

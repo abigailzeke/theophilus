@@ -1,9 +1,9 @@
-"""The install and the terminal it is run in (docs/theophilus.md, 7.1). An
-interactive shell makes its own process group the terminal's foreground
-one, and zsh, which runs the last command of -c in its own place, does not
-give it back: the install's next question would then stop the install, as
-"suspended (tty input)". So the login shell is run in a session of its
-own, where it has no terminal to take."""
+"""The install and the terminal it is run in. An interactive shell makes
+its own process group the terminal's foreground one, and zsh, which runs
+the last command of -c in its own place, does not give it back: the
+install's next question would then stop the install, as "suspended (tty
+input)". So the login shell is run in a session of its own, where it has
+no terminal to take."""
 
 import os
 import pty

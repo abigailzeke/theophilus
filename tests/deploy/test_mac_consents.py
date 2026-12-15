@@ -1,8 +1,8 @@
-"""The consents job's script (docs/theophilus.md, 7.1.5), for the folders:
-it lists each folder it is asked for, keeps nothing of what is in it, and
-writes what came of each, whole. It is run here with a home folder of its
-own. Safari is not asked for here: that would send Safari an Apple event,
-and raise macOS's own dialog."""
+"""The consents job's script, for the folders: it lists each folder it is
+asked for, keeps nothing of what is in it, and writes what came of each,
+whole. It is run here with a home folder of its own. Safari is not asked
+for here: that would send Safari an Apple event, and raise macOS's own
+dialog."""
 
 import json
 import os

@@ -1,8 +1,8 @@
-"""The agent's photo on a Mac (docs/theophilus.md, 7.1.1 and 7.1.3): it is
-kept in the Settings' folder, ~/Library/Application Support/Theophilus/
-Settings/agent-photo, which the launch agent names as the Settings'
-directory, so that it goes with the settings on the user's yes to removing
-what Theophilus keeps, and stays, byte for byte, on a no."""
+"""The agent's photo on a Mac: it is kept in the Settings' folder,
+~/Library/Application Support/Theophilus/Settings/agent-photo, which the
+launch agent names as the Settings' directory, so that it goes with the
+settings on the user's yes to removing what Theophilus keeps, and stays,
+byte for byte, on a no."""
 
 import plistlib
 
