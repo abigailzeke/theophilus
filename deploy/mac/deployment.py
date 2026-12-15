@@ -1,5 +1,5 @@
 """Theophilus on a Mac, as the user: its install, its update and its
-removal (docs/theophilus.md, 7.1).
+removal.
 
 install.py and remove.py, beside this module, are the commands a person
 runs in Terminal from a copy of the repository. Everything they do to the
@@ -53,9 +53,7 @@ once made, or the Workspace once there.
 
 The removal stops the launch agents and removes them and the program, and
 removes what Theophilus keeps, and its sign-in, only on the user's yes. It
-never removes a folder that is the Workspace, holds it or is inside it.
-
-Design: theophilus.md 7.1."""
+never removes a folder that is the Workspace, holds it or is inside it."""
 
 import argparse
 import http.client

@@ -1,5 +1,5 @@
 """Asks macOS for the privacy consents the user chose at install, and
-writes what came of each (docs/theophilus.md, 7.1.5).
+writes what came of each.
 
 The install runs it once, from the one-off launch agent
 local.theophilus.consents, with the Python of Theophilus's program, so that

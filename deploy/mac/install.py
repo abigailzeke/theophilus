@@ -1,5 +1,5 @@
 """Installs Theophilus on this Mac, as you, from this copy of the
-repository, and starts it at login (docs/theophilus.md, 7.1):
+repository, and starts it at login:
 
   python3 deploy/mac/install.py
 

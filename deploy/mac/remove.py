@@ -1,4 +1,4 @@
-"""Removes Theophilus from this Mac (docs/theophilus.md, 7.1.1):
+"""Removes Theophilus from this Mac:
 
   python3 deploy/mac/remove.py
 
