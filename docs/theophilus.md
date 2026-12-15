@@ -178,7 +178,7 @@ At start, Theophilus makes the Memory key when neither it nor a memory exists, a
 
 ### Docker
 
-`deploy/docker` runs Theophilus in one container, as [its readme](../deploy/docker/README.md) describes.
+`deploy/docker` runs Theophilus in one container, as [the readme](../README.md#install-with-docker) describes.
 
 - The image holds the App, built from its lockfile, the wheel, Node with npm and npx for MCP servers that run as local programs, and Claude Code at a pinned version from Anthropic's signed apt repository, whose signing key is checked against a fixed fingerprint.
 - The server and Claude Code run as one account, `theo`, so the memory, its key, the settings and the log are within the agent's reach.

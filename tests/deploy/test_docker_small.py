@@ -12,7 +12,7 @@ import pytest
 DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
 COMPOSE = (DOCKER / "compose.yaml").read_text()
 DOCKERFILE = (DOCKER / "Dockerfile").read_text()
-README = (DOCKER / "README.md").read_text()
+README = (DOCKER.parents[1] / "README.md").read_text()
 
 VOLUMES = {"theophilus-data": "/var/lib/theophilus",
            "theophilus-sign-in": "/home/theo/.claude",

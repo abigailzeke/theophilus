@@ -5,7 +5,6 @@
 | [theophilus.md](theophilus.md) | Theophilus: its components, ports, tools, permissions, logging and the two deployments |
 | [mind-palace.md](mind-palace.md) | Mind Palace, the long-term memory: what it stores, the wrap-up, the session context and the search |
 | [evaluation.md](evaluation.md) | The evaluation set of Mind Palace's prompts, and how to run it |
-| [../deploy/docker/README.md](../deploy/docker/README.md) | The Docker deployment: start, settings, stop, update and remove |
 
 ## Repository layout
 

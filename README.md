@@ -17,13 +17,13 @@ Theophilus is a self-hosted personal AI agent for one user. It serves a web App,
    cd theophilus
    ```
 
-2. Build the image and start the container. The first build takes a few minutes. If another program holds port 8642, the start fails with `address already in use`: set `THEOPHILUS_PORT` as [deploy/docker/README.md](deploy/docker/README.md) describes, and run the command again.
+2. Build the image and start the container. The first build takes a few minutes. If another program holds port 8642, the start fails with `address already in use`: set another port, as Settings describes, and run the command again.
 
    ```sh
    docker compose -f deploy/docker/compose.yaml up -d --build
    ```
 
-3. Sign in to Claude Code, once. The command prints a link: open it in a browser, sign in with the Claude account, and paste the code the page shows into the terminal. Until then, a message gets only the line "The provider could not take the message, and nothing reached the Model."
+3. Sign in to Claude Code, once. The command prints a link: open it in a browser, sign in with the Claude account, and paste the code the page shows into the terminal. `claude auth status` in place of `claude auth login` shows whether it is signed in. Until it is, a message gets only the line "The provider could not take the message, and nothing reached the Model."
 
    ```sh
    docker compose -f deploy/docker/compose.yaml exec theophilus claude auth login
@@ -31,11 +31,40 @@ Theophilus is a self-hosted personal AI agent for one user. It serves a web App,
 
 4. Open http://127.0.0.1:8642 and give the two names the App asks for, the user's and the agent's. Neither can be changed later.
 
-`docker compose -f deploy/docker/compose.yaml logs theophilus` shows what Theophilus prints. The port and the time zone are set as [Settings](deploy/docker/README.md#settings) describes.
+`docker compose -f deploy/docker/compose.yaml logs theophilus` shows what Theophilus prints.
+
+### Settings
+
+The port is 8642 unless `THEOPHILUS_PORT` names another, and the memory's days follow `TZ`, UTC unless it names a zone such as `Europe/London`. Either is set in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8650` in `deploy/docker/.env`, which git ignores. The App is then at that port.
 
 ### From a phone
 
-The App opens from a phone over Tailscale, in three steps: [From a phone](deploy/docker/README.md#from-a-phone).
+The App opens from another device over a private network that ends on this computer. With Tailscale, installed and signed in on both devices:
+
+1. On this computer, serve the port inside the tailnet over HTTPS, at the port Theophilus is on. Tailscale asks to turn HTTPS on for the tailnet if it is off.
+
+   ```sh
+   tailscale serve --bg --https=8642 http://127.0.0.1:8642
+   ```
+
+   `tailscale serve status` shows the address, such as `https://computer.example.ts.net:8642`.
+
+2. Give Theophilus that address, without `https://`, in `deploy/docker/.env`, and start the container again. The server refuses a request that names an address it was not given.
+
+   ```sh
+   echo 'THEOPHILUS_HOSTS=computer.example.ts.net:8642' >> deploy/docker/.env
+   docker compose -f deploy/docker/compose.yaml up -d
+   ```
+
+3. On the phone, with Tailscale on, open the address.
+
+`tailscale serve --https=8642 off` stops serving it.
+
+### Limits
+
+- The server and the agent run as one account, `theo`, so the memory's database, its key, the settings and the log are files within the agent's reach.
+- The App has no authentication. The port is published on this computer's loopback address alone, where every program on this computer reaches it.
+- Nothing backs the volumes up, and removing them removes the memory.
 
 ## Install on a Mac
 
