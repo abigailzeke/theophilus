@@ -2,8 +2,7 @@
 that records every message of a conversation, consolidates each finished
 session through model work that its host runs, and serves the result back
 as a session's context and as retrieval. It is logic, prompts and a store
-behind a port, with SQL in adapters alone, as docs/mind-palace.md designs
-it.
+behind a port, with SQL in adapters alone.
 
     from datetime import datetime
     from mindpalace import MindPalace, generate_key
