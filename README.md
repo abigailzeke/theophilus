@@ -119,11 +119,9 @@ python3 deploy/mac/remove.py
 
 It removes the program, the launch agents and `Runs`, and asks before it removes the data or signs Theophilus out of Claude Code. The Workspace is never removed.
 
-## Documents
+## Architecture
 
-- [docs/theophilus.md](docs/theophilus.md): the architecture.
-- [docs/mind-palace.md](docs/mind-palace.md): the memory.
-- [docs/evaluation.md](docs/evaluation.md): the evaluation set of the memory's prompts.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes how Theophilus is built: its parts, the memory, the rules the code keeps, and the tests.
 
 ## License
 
