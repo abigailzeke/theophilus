@@ -13,7 +13,7 @@
   ],
   "rollups": ["week"],
   "questions": [
-    "Is a town visited for one weekend an entity? The baseline says an entity is a person, place or thing that will matter again, which one visit does not settle, so the case names Whitby in the sentences and does not check whether it is an entity."
+    "Is a town visited for one weekend an entity? An entity is a person, place or thing that will matter again, which one visit does not settle, so the case names Whitby in the sentences and does not check whether it is an entity."
   ],
   "checks": [
     {"id": "weekend-is-its-two-days", "kind": "time", "episode": "Whitby", "when": {"from": "2027-03-06", "to": "2027-03-07"}, "said_in": "spent the weekend",

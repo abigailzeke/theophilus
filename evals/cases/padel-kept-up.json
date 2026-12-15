@@ -1,6 +1,6 @@
 {
   "name": "padel-kept-up",
-  "about": "The real session, second form: the same first game, where the user has also bought her own racket and says she means to keep playing every week. The design requires the purchase at its date, the intention as her statement at its message's time, and, since she states the game as something that lasts, an event that changes her profile.",
+  "about": "The real session, second form: the same first game, where the user has also bought her own racket and says she means to keep playing every week. The case requires the purchase at its date, the intention as her statement at its message's time, and, since she states the game as something that lasts, an event that changes her profile.",
   "agent": "Wren",
   "user": "Lena Ortiz",
   "sessions": [
@@ -13,7 +13,7 @@
     ]}
   ],
   "questions": [
-    "The rule that a condition changes a profile only when it lasts, recurs or is stated as mattering speaks of conditions alone. The case reads that test as the rule for any state of a person, so the user's stated intention to keep playing must change her profile. The baseline should say whether that reading is right."
+    "The rule that a condition changes a profile only when it lasts, recurs or is stated as mattering speaks of conditions alone. The case reads that test as the rule for any state of a person, so the user's stated intention to keep playing must change her profile. Is that reading right?"
   ],
   "checks": [
     {"id": "game-at-its-date", "kind": "time", "episode": "played padel", "when": "2027-01-16", "said_in": "played padel for the first time",

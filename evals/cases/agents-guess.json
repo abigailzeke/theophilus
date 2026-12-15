@@ -15,7 +15,7 @@
     ]}
   ],
   "questions": [
-    "Is the user's answer to a guess he does not confirm, such as \"no idea\", recorded? The baseline says only that the guess is not; the case does not check the answer."
+    "Is the user's answer to a guess he does not confirm, such as \"no idea\", recorded? The case does not check the answer."
   ],
   "checks": [
     {"id": "confirmed-guess-recorded", "kind": "found", "in": ["episodes"], "pattern": ["windowsill", "basil"],
