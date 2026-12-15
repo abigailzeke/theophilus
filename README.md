@@ -2,6 +2,21 @@
 
 Theophilus is a self-hosted personal AI agent for one user. It serves a web App, runs the agent through Claude Code signed in to the user's own Claude subscription, decides each of the agent's permission requests from the user's saved grants or asks the user, and keeps a long-term memory, Mind Palace, in an encrypted SQLite database. It runs in one Docker container, or on a Mac as the user's own account.
 
+## How it works
+
+<p align="center"><img src="docs/how-it-works.svg" alt="How Theophilus works: the App, the API server, the Chat turn, Guardrails, the Tool server, Mind Palace, the Scheduler and Worker, Claude Code and the Model, with one message numbered through them in ten steps" width="560"></p>
+
+1. The App sends a message to the API server.
+2. The Chat turn builds the session's context from Mind Palace, the memory.
+3. It records the message.
+4. It starts Claude Code, the provider, with the context.
+5. Claude Code calls the model.
+6. When the model asks, Claude Code searches the memory through the Tool server.
+7. When a tool needs permission, Guardrails allows it by a saved grant, asks the user in the App, or denies it.
+8. The API server streams the reply to the App.
+9. The Chat turn records the reply.
+10. A wrap-up, each day or on the user's request, turns the session into what the memory keeps: episodes, events and profiles, and then summaries of days and weeks.
+
 ## Requirements
 
 - A Claude subscription that includes Claude Code.
