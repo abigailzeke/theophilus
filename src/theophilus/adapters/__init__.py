@@ -1,4 +1,4 @@
-"""The adapters (docs/theophilus.md, 4).
+"""The adapters.
 
   inbound   the API server, the Scheduler and the Worker, through which
             work comes in; each calls the use cases

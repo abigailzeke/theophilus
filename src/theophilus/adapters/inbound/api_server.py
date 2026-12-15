@@ -5,9 +5,9 @@ composition root passes in, and each answer is JSON or a stream of
 server-sent events. The server reads and changes state only through
 those collaborators. It is the standard library's threading HTTP
 server, one thread per request. It listens on the loopback address by
-default because it has no authentication of its own (docs/theophilus.md,
-7.4). HANDLERS maps each route and method to its handler, and each
-handler's docstring gives its request and response.
+default because it has no authentication of its own. HANDLERS maps
+each route and method to its handler, and each handler's docstring
+gives its request and response.
 
   GET    /api/names                         the confirmed names
   PUT    /api/names                         confirms the two names
@@ -37,10 +37,7 @@ handler's docstring gives its request and response.
   PUT    /api/agent-photo                   sets it
   DELETE /api/agent-photo                   removes it
   GET    /api/notices                       the stream of notices
-  GET    /…                                 the App's own files
-
-Design: docs/theophilus.md 5.1, 5.3, 6.1, 7.4, 7.5 and 8.2;
-docs/mind-palace.md 8.4 and 8.5."""
+  GET    /…                                 the App's own files"""
 
 import json
 import os

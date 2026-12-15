@@ -1,10 +1,8 @@
 """The Provider port: the interface that reaches the agent, with a
-provider behind it (docs/theophilus.md, 4 and 5.4). Claude Code is the
-one provider.
+provider behind it. Claude Code is the one provider.
 
 The Chat turn submits a message through it. The Memory task reaches the
-Model through background, the operation Mind Palace's design describes
-(docs/mind-palace.md, 3.1).
+Model through background, one stateless completion with no tools.
 
 Errors: Unavailable when the provider could not make the call;
 CallFailed when the call was made and failed; ModelUnavailable, an
@@ -84,9 +82,7 @@ class Unavailable(Exception):
 
     reason is a word for why, such as "not_started" or "refused";
     exit_code the provider's run's exit code; timed_out_after the seconds
-    after which it was stopped. Each is None when it does not apply.
-
-    Design: mind-palace.md 8.4; theophilus.md 8.2."""
+    after which it was stopped. Each is None when it does not apply."""
 
     def __init__(self, message: str = "", *, reason: str | None = None,
                  exit_code: int | None = None,
@@ -104,9 +100,7 @@ class ModelUnavailable(Unavailable):
     The model does not exist, or the account cannot use it. model is its
     name, or None when the provider named none. The message is one plain
     sentence that names it and says it is not available, and reason is
-    "model_unavailable".
-
-    Design: theophilus.md 5.4."""
+    "model_unavailable"."""
 
     def __init__(self, model: str | None, *,
                  exit_code: int | None = None) -> None:
@@ -121,9 +115,7 @@ class CallFailed(Exception):
     """The call was made and failed.
 
     usage is the failed call's usage as the provider reported it, or None.
-    reason, exit_code and timed_out_after are as for Unavailable.
-
-    Design: mind-palace.md 8.4; theophilus.md 8.2."""
+    reason, exit_code and timed_out_after are as for Unavailable."""
 
     def __init__(self, message: str,
                  usage: dict[str, Any] | None = None, *,
@@ -138,9 +130,7 @@ class CallFailed(Exception):
 
 @runtime_checkable
 class Provider(Protocol):
-    """The Provider port.
-
-    Design: theophilus.md 4, 5.4."""
+    """The Provider port."""
 
     def submit(self, submission: Submission,
                on_text: Callable[[str], None] | None = None) -> Reply:
@@ -172,24 +162,18 @@ class Provider(Protocol):
         The reply's text streams: on_text, if given, is called with each
         piece in order, and the pieces joined are the Reply's text. An
         exception on_text raises stops the agent and is raised again. When
-        submit raises, the pieces already passed to on_text are void.
-
-        Design: theophilus.md 5.2, 5.4, 6.1, 8.1."""
+        submit raises, the pieces already passed to on_text are void."""
         ...
 
     def background(self, prompt: str, schema: dict[str, Any]) -> Answer:
         """Send a memory prompt to the Model as one stateless completion
         with no tools, and return the answer, which the JSON Schema
-        describes.
-
-        Design: theophilus.md 5.4, 6.2.3; mind-palace.md 3.1."""
+        describes."""
         ...
 
     def models(self) -> tuple[ModelChoice, ...]:
         """Return the models that may be chosen for each of ROLES, the same
         for every role: ModelChoice(None, "Default") first, then each model
         the provider accepts, by the name it takes. Nothing is started to
-        list them.
-
-        Design: theophilus.md 5.4."""
+        list them."""
         ...

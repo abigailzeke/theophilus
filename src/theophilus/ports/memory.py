@@ -1,10 +1,10 @@
 """The Memory port: the interface that reaches the memory, with Mind
-Palace behind it (docs/theophilus.md, 4 and 5.3).
+Palace behind it.
 
 Its operations are the ones of Mind Palace's interface that Theophilus
-uses, under the memory's own names (docs/mind-palace.md, 5.2). Opening is
-the adapter's job: at first use it reads the Memory key through the
-Secret store port and opens the memory with it.
+uses, under the memory's own names. Opening is the adapter's job: at
+first use it reads the Memory key through the Secret store port and
+opens the memory with it.
 
 Theophilus names each session, and the memory tells sessions apart by
 that name alone. A session's ID is a string of 1 to 200 characters with
@@ -14,18 +14,18 @@ given to a second session. After a restart, open_session returns the
 session still open, if any.
 
 A message may carry a conversation ID, the ID its sender gave it, so a
-message sent twice is recorded once (docs/mind-palace.md, 8.1). An
-agent's message that no user's message asked for carries a job: the name
-of what made it, which the memory keeps with the message.
+message sent twice is recorded once. An agent's message that no user's
+message asked for carries a job: the name of what made it, which the
+memory keeps with the message.
 
 A session's consolidation has failed when no task of it is pending or
-running and at least one has failed; its successors then wait
-(docs/mind-palace.md, 8.4 and 8.5). The memory lists such sessions, and
-retries one at the user's press; nothing retries it automatically. It
-also returns, for one session, its consolidation state in the memory's
-own words, so the App says what the memory says; when that consolidation
-began, so the App can say when the session ended; and who requested it,
-the user or the schedule, which the memory keeps with the session.
+running and at least one has failed; its successors then wait. The
+memory lists such sessions, and retries one at the user's press; nothing
+retries it automatically. It also returns, for one session, its
+consolidation state in the memory's own words, so the App says what the
+memory says; when that consolidation began, so the App can say when the
+session ended; and who requested it, the user or the schedule, which the
+memory keeps with the session.
 
 The memory refuses some calls, each with an error of its own:
 
@@ -68,9 +68,7 @@ class Message:
     200 characters with no NUL, like a session's ID. job: the name of what
     made an agent's message that no user's message asked for, such as
     "first_words", or None. A job has more than white space, at most 200
-    characters and no NUL, and only the agent's messages carry one.
-
-    Design: mind-palace.md 8.1."""
+    characters and no NUL, and only the agent's messages carry one."""
     session: str
     time: datetime
     sender: Literal["user", "agent"]
@@ -86,9 +84,7 @@ class Recorded:
     message is the message as the memory holds it. created is False when
     the memory already held its conversation ID and wrote nothing. A
     message already held comes back as first recorded, with its own
-    session and time.
-
-    Design: mind-palace.md 5.2, 8.1."""
+    session and time."""
     message: Message
     created: bool
 
@@ -148,9 +144,7 @@ class Task:
     id; kind, the memory's own name for the step it runs, such as
     "extract", "decide", "update" or "rollup_day"; prompt, the whole
     prompt to send; schema, the JSON Schema of the expected answer; and
-    attempt, from 1.
-
-    Design: mind-palace.md 6.1, 8.4."""
+    attempt, from 1."""
     id: int
     kind: str
     prompt: str
@@ -162,49 +156,37 @@ class Task:
 class FailedConsolidation:
     """A session whose consolidation has failed: the session's ID, and when
     its consolidation began, which is when it was wrapped up, an aware
-    datetime at the memory's own UTC offset.
-
-    Design: mind-palace.md 6.1.1, 8.4, 8.5."""
+    datetime at the memory's own UTC offset."""
     session: str
     begun: datetime
 
 
 class SessionClosed(Exception):
     """The memory refused a message to a session whose wrap-up has begun.
-    The session takes no more messages, and nothing is written.
-
-    Design: mind-palace.md 8.1."""
+    The session takes no more messages, and nothing is written."""
 
 
 class ConversationIdTaken(Exception):
     """The memory refused a message whose conversation ID it holds on a
     message with another sender or text. A conversation ID names one
-    message only, and nothing is written.
-
-    Design: mind-palace.md 8.1."""
+    message only, and nothing is written."""
 
 
 class NameTaken(Exception):
     """The memory refused the parties' names: another entity, neither the
     agent nor the user, holds one of them. Nothing is written, and the
-    message gives the reason.
-
-    Design: mind-palace.md 5.2, 8.1."""
+    message gives the reason."""
 
 
 class SearchRefused(Exception):
     """The memory refused a search: its arguments, or the ID of a row that
-    does not exist. The message is worded for the Model.
-
-    Design: mind-palace.md 5.2, 5.4."""
+    does not exist. The message is worded for the Model."""
 
 
 class TaskNotRunning(Exception):
     """The memory refused an answer, a failure or a release for a task that
     is not running: one that is pending, done, failed, or does not exist.
-    Nothing is written.
-
-    Design: mind-palace.md 8.4."""
+    Nothing is written."""
 
 
 class MemoryUnavailable(Exception):
@@ -215,9 +197,7 @@ class MemoryUnavailable(Exception):
     it, with the memory's own error as its cause. The message says which,
     and never holds the key. reason says it in a word, which the log keeps
     instead of the message: "key_malformed", "wrong_key", "other_version",
-    "database_failed" or "closed"; None when not given.
-
-    Design: mind-palace.md 5.2, 8.7; theophilus.md 8.2."""
+    "database_failed" or "closed"; None when not given."""
 
     def __init__(self, message: str = "", *,
                  reason: str | None = None) -> None:
@@ -227,9 +207,7 @@ class MemoryUnavailable(Exception):
 
 @runtime_checkable
 class Memory(Protocol):
-    """The Memory port.
-
-    Design: theophilus.md 4, 5.3; mind-palace.md 5.2."""
+    """The Memory port."""
 
     def set_parties(self, parties: Parties) -> None:
         """Name the agent and the user, once the user confirms the names.
@@ -239,18 +217,14 @@ class Memory(Protocol):
         name. Raises NameTaken for a name another entity holds. Raises
         ValueError for a name that is not one line with something to show,
         or longer than 200 characters, and for two names that differ only
-        in case or white space.
-
-        Design: theophilus.md 5.3; mind-palace.md 5.2, 8.1."""
+        in case or white space."""
         ...
 
     def build_context(self, session: str) -> SessionContext:
         """Return the session context: the parts the session starts from.
 
         The first call for a session builds them, and every later call
-        returns them unchanged.
-
-        Design: theophilus.md 5.3, 6.1; mind-palace.md 5.2, 5.3."""
+        returns them unchanged."""
         ...
 
     def record_message(self, message: Message) -> Recorded:
@@ -265,9 +239,7 @@ class Memory(Protocol):
         wrap-up has begun raises SessionClosed. Raises ValueError for: a
         text of only white space; a time without a UTC offset; a
         conversation ID that is not 1 to 200 characters with no NUL; a job
-        not of a job's form; and a job on a user's message.
-
-        Design: theophilus.md 5.3, 6.1; mind-palace.md 5.2, 8.1."""
+        not of a job's form; and a job on a user's message."""
         ...
 
     def read_messages(self, limit: int = 100,
@@ -281,9 +253,7 @@ class Memory(Protocol):
         ValueError for one not of a conversation ID's form. Messages
         recorded without a conversation ID are returned too. Each carries
         its session, so the App can show the open session's, its
-        conversation ID and its job.
-
-        Design: theophilus.md 5.1; mind-palace.md 5.2."""
+        conversation ID and its job."""
         ...
 
     def open_session(self) -> str | None:
@@ -293,16 +263,12 @@ class Memory(Protocol):
         Returns None when the memory holds no message, or the newest
         message's session has been wrapped up. After a restart, this is how
         Theophilus learns the open session, from the memory alone: None
-        means the next message starts a session with a new ID.
-
-        Design: theophilus.md 5.1, 5.3; mind-palace.md 5.2, 8.1."""
+        means the next message starts a session with a new ID."""
         ...
 
     def search_tool(self) -> SearchTool:
         """Return the search tool's description and the JSON Schema of its
-        arguments, which the memory supplies.
-
-        Design: theophilus.md 5.2; mind-palace.md 3."""
+        arguments, which the memory supplies."""
         ...
 
     def retrieve(self, search: Search) -> tuple[Row, ...]:
@@ -311,9 +277,7 @@ class Memory(Protocol):
 
         Only reads. Raises SearchRefused for refused arguments or an ID no
         row has: among them, a search by no key or by more than one, and,
-        by words, a before that is not the ID of a "more" row.
-
-        Design: theophilus.md 5.2, 6.2.1; mind-palace.md 5.2, 5.4."""
+        by words, a before that is not the ID of a "more" row."""
         ...
 
     def begin_consolidation(
@@ -328,9 +292,7 @@ class Memory(Protocol):
         with no message, it does nothing, and the session stays open. The
         task cannot run until the parties are named: taken before then, it
         fails. Any other requested_by raises ValueError, and nothing is
-        written.
-
-        Design: theophilus.md 5.3, 6.2.3; mind-palace.md 5.2, 6.1.1."""
+        written."""
         ...
 
     def request_rollup(self,
@@ -341,9 +303,7 @@ class Memory(Protocol):
         Each is queued after the finer summaries it waits for. A period is
         due when it has ended, holds something, and has no current summary.
         One request queues at most a set number of tasks, and a repeated
-        request is harmless. The Scheduler requests them.
-
-        Design: theophilus.md 1; mind-palace.md 5.2, 5.5."""
+        request is harmless. The Scheduler requests them."""
         ...
 
     def day_start_hour(self) -> int:
@@ -352,25 +312,19 @@ class Memory(Protocol):
 
         It is the memory's own setting, 4 unless set. A day runs from that
         hour to the same hour the next morning, and the rollups and the
-        session context count days that way. Nothing is written.
-
-        Design: theophilus.md 5.3; mind-palace.md 8.3, 8.6."""
+        session context count days that way. Nothing is written."""
         ...
 
     def recover_tasks(self) -> int:
         """Make every task left running pending again, counting no attempt,
-        and return how many. The task runner calls it as it starts.
-
-        Design: theophilus.md 5.3; mind-palace.md 8.4."""
+        and return how many. The task runner calls it as it starts."""
         ...
 
     def next_task(self) -> Task | None:
         """Mark the next pending task running and return it.
 
         Returns None when none is pending or one is already running. A
-        consolidation's task comes before any other.
-
-        Design: theophilus.md 5.3, 6.2.3; mind-palace.md 5.2, 8.4."""
+        consolidation's task comes before any other."""
         ...
 
     def complete_task(self, task: int, text: str,
@@ -380,9 +334,7 @@ class Memory(Protocol):
 
         A valid answer is stored, the work that follows it is queued, and
         returns True. A refused answer counts an attempt, and returns False.
-        Raises TaskNotRunning for a task that is not running.
-
-        Design: theophilus.md 6.2.3; mind-palace.md 5.2, 8.4, 8.5."""
+        Raises TaskNotRunning for a task that is not running."""
         ...
 
     def fail_task(self, task: int, error: str,
@@ -391,18 +343,14 @@ class Memory(Protocol):
 
         Counts an attempt, with the error, and the call's usage as the
         provider reported it, if any. Raises TaskNotRunning for a task that
-        is not running.
-
-        Design: theophilus.md 5.3; mind-palace.md 5.2, 8.4."""
+        is not running."""
         ...
 
     def release_task(self, task: int, error: str) -> None:
         """Record that the call for a running task was never made.
 
         The task is pending again, and no attempt is counted. Raises
-        TaskNotRunning for a task that is not running.
-
-        Design: theophilus.md 5.3; mind-palace.md 5.2, 8.4."""
+        TaskNotRunning for a task that is not running."""
         ...
 
     def failed_consolidations(self) -> tuple[FailedConsolidation, ...]:
@@ -412,9 +360,7 @@ class Memory(Protocol):
         That is every wrapped-up session whose consolidation has no task
         pending or running and at least one task failed, whether its
         attempts were used up or its prompt could not be built. Nothing is
-        written.
-
-        Design: mind-palace.md 5.2, 6.1.1, 8.4, 8.5."""
+        written."""
         ...
 
     def consolidation_state(
@@ -427,9 +373,7 @@ class Memory(Protocol):
         the session; otherwise "done". Returns None before the session's
         wrap-up has begun, both for a session that holds messages and for
         one the memory has never seen. Nothing is written. Raises ValueError
-        for a session ID that is not 1 to 200 characters with no NUL.
-
-        Design: mind-palace.md 5.2, 6.1.1, 8.4."""
+        for a session ID that is not 1 to 200 characters with no NUL."""
         ...
 
     def consolidation_begun(self, session: str) -> datetime | None:
@@ -443,9 +387,7 @@ class Memory(Protocol):
         seen. Also None for a wrapped-up session whose time the memory's
         reads cannot reach exactly, so a time returned is never a guess.
         Nothing is written. Raises ValueError for a session ID that is not
-        1 to 200 characters with no NUL.
-
-        Design: theophilus.md 5.1, 5.3; mind-palace.md 5.2, 6.1.1."""
+        1 to 200 characters with no NUL."""
         ...
 
     def consolidation_requested_by(
@@ -457,9 +399,7 @@ class Memory(Protocol):
         has never seen, and for one wrapped up with no one kept (as every
         session wrapped up before the memory kept this was), so it is never
         a guess. Nothing is written. Raises ValueError for a session ID that
-        is not 1 to 200 characters with no NUL.
-
-        Design: theophilus.md 5.1, 5.3; mind-palace.md 5.2, 6.1.1."""
+        is not 1 to 200 characters with no NUL."""
         ...
 
     def retry_consolidation(self, session: str) -> bool:
@@ -474,14 +414,11 @@ class Memory(Protocol):
         finds its session itself, not through failed_consolidations, so it
         can return True for a failed session that a list too short to show
         it leaves out. Raises ValueError for a session ID that is not 1 to
-        200 characters with no NUL. Whoever retries wakes the task runner.
-
-        Design: mind-palace.md 5.2, 8.4, 8.5."""
+        200 characters with no NUL. Whoever retries wakes the task
+        runner."""
         ...
 
     def close(self) -> None:
         """Close the memory. It is final: every other operation then raises
-        MemoryUnavailable, and closing twice does nothing.
-
-        Design: mind-palace.md 5.2."""
+        MemoryUnavailable, and closing twice does nothing."""
         ...

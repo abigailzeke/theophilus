@@ -1,5 +1,5 @@
 """The Log port: the interface that keeps Theophilus's log entries and
-reads them back, with the log behind it (docs/theophilus.md, 4 and 8.2).
+reads them back, with the log behind it.
 
 Every part reports what it does as an Entry. An entry holds no text of a
 message, a reply, the memory or a file, no name of the user's or the
@@ -44,7 +44,7 @@ Level = Literal["debug", "info", "warning", "error"]
 # The levels, least first.
 LEVELS: tuple[Level, ...] = ("debug", "info", "warning", "error")
 
-# The parts that report entries, by the design's names.
+# The parts that report entries.
 COMPONENTS = frozenset({
     "theophilus", "api_server", "scheduler", "worker", "tool_server",
     "chat_turn", "first_words", "naming", "wrap_up", "memory_task",
@@ -111,14 +111,12 @@ class Entry:
     """One log entry.
 
     time: when it happened, an aware datetime. component: the part that
-    reports it, one of COMPONENTS. name: in the design's terms, such as
+    reports it, one of COMPONENTS. name: what the entry records, such as
     "memory.record_message". level. message_id, session, task: the ID the
     App gave the message whose turn it belongs to, the session's ID and
     the memory task's ID, each None when it belongs to none. duration_ms:
     how long its call took, or None. outcome: "ok", or the kind of what
-    went wrong. fields: by name.
-
-    Design: theophilus.md 8.2."""
+    went wrong. fields: by name."""
     time: datetime
     component: str
     name: str
@@ -248,9 +246,7 @@ def _identifier(value: object) -> bool:
 
 @runtime_checkable
 class Log(Protocol):
-    """The Log port.
-
-    Design: theophilus.md 4, 8.2."""
+    """The Log port."""
 
     def record(self, entry: Entry) -> None:
         """Take an entry to keep. Never waits and never raises: one the log

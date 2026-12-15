@@ -1,5 +1,5 @@
 """The use cases: the functions that do the work, depending on the ports
-alone (docs/theophilus.md, 4).
+alone.
 
   chat_turn    the Chat turn: answers a message
   first_words  First words: writes the agent's first message

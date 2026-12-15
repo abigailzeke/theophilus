@@ -1,6 +1,5 @@
 """The Scheduler: the timer, an inbound adapter, that calls the Wrap-up
-function and requests the memory's rollups (docs/theophilus.md, 4 and
-5.3).
+function and requests the memory's rollups.
 
   at start     A session left open across the start of a day (its newest
                message is from before the latest start) is wrapped up; one
@@ -42,10 +41,7 @@ session was wrapped up); waited_for_turn (how long a wrap-up waited);
 rollups_requested (how many tasks were queued); rollup_failed (the period
 and the error's class); failed (the timer failed, by the error's class);
 and stopped (stopped while waiting for the turn). The log never ends the
-timer: an entry that cannot be recorded is dropped.
-
-Design: docs/theophilus.md 5.3 and 6.2.3; docs/mind-palace.md 5.2, 5.5,
-8.3 and 8.6."""
+timer: an entry that cannot be recorded is dropped."""
 
 import threading
 from collections.abc import Callable

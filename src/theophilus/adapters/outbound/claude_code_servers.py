@@ -1,7 +1,6 @@
 """Reads the MCP servers of a Claude Code configuration file's user scope,
-which the settings screen offers to copy into the MCP server list
-(docs/theophilus.md, 5.1 and 7.1.4). An outbound adapter: Claude Code's
-own file, read in Claude Code's own shape.
+which the settings screen offers to copy into the MCP server list. An
+outbound adapter: Claude Code's own file, read in Claude Code's own shape.
 
 Claude Code keeps the user scope's servers in its configuration file,
 ~/.claude.json by default, under the top-level key "mcpServers", each by

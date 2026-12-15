@@ -1,6 +1,6 @@
 """First words: the use case in which the agent writes the conversation's
 first message, with no user's message before it, once the user has
-confirmed both names (docs/theophilus.md, 5.1 and 5.3).
+confirmed both names.
 
   when       Both names are confirmed and the memory holds no message at
              all. Only the memory says so: no flag of Theophilus's own
@@ -44,9 +44,7 @@ on_text are void.
 
 Each change is announced through the Notices port once made: that a
 reply has begun, as the instruction is submitted, and the words, once
-recorded, as a message.
-
-Design: docs/theophilus.md 5.1 and 5.3; docs/mind-palace.md 5.2 and 8.1."""
+recorded, as a message."""
 
 import functools
 import re

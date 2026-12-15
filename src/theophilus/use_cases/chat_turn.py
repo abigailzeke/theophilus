@@ -1,5 +1,4 @@
-"""The Chat turn: the function that answers a message
-(docs/theophilus.md, 5.1 and 5.3).
+"""The Chat turn: the function that answers a message.
 
 It requests the session context from the Memory port and records the
 message, submits the message with the context to the Provider port, and
@@ -56,9 +55,7 @@ not recorded again announces no message.
 The context submitted opens with the self-description, SELF_DESCRIPTION
 beside this module, which says what the agent can do. It ships with the
 package and is only read. It comes ahead of the memory's parts in every
-session, so the agent knows itself in each.
-
-Design: docs/theophilus.md 5.3 and 6.1; docs/mind-palace.md 8.1."""
+session, so the agent knows itself in each."""
 
 import functools
 from collections.abc import Callable

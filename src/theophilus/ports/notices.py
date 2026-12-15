@@ -1,5 +1,5 @@
 """The Notices port: the interface through which a use case announces
-that something an open App reads has changed (docs/theophilus.md, 5.1).
+that something an open App reads has changed.
 
 A notice says only that something of a kind changed, never what, and
 carries a growing number. Every open App hears each notice and re-reads,
@@ -24,9 +24,7 @@ notification to a device.
 A change is announced where it is made, after it is made, so a read begun
 after its notice arrives holds the change. announce never raises and
 never waits on an App: an announcement never fails, slows or holds up a
-use case's work.
-
-Design: docs/theophilus.md 5.1."""
+use case's work."""
 
 from typing import Protocol, runtime_checkable
 

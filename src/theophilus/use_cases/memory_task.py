@@ -1,5 +1,4 @@
-"""The Memory task: the function that runs a memory prompt
-(docs/theophilus.md, 5.1 and 5.3).
+"""The Memory task: the function that runs a memory prompt.
 
 It requests a task from the Memory port, submits the task's prompt to
 the Provider port, and records the answer with the call's usage. Returns
@@ -45,10 +44,7 @@ while stopping is recorded as usual.
 What the memory records of a task, an answer or a failure, is announced
 through the Notices port as a change of the memory's, since where a
 session's consolidation stands may have changed. A release, which leaves
-the task pending as before, and anything dropped announce nothing.
-
-Design: docs/theophilus.md 5.3 and 6.2.3; docs/mind-palace.md 8.4 and
-8.5."""
+the task pending as before, and anything dropped announce nothing."""
 
 from collections.abc import Callable
 

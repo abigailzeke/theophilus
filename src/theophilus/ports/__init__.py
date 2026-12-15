@@ -1,5 +1,5 @@
 """The ports: the interfaces through which Theophilus reaches what stands
-behind them, each replaceable (docs/theophilus.md, 4).
+behind them, each replaceable.
 
   memory        the Memory port: Mind Palace
   provider      the Provider port: a provider

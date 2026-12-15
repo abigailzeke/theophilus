@@ -1,5 +1,5 @@
 """Naming: the use case that saves the two confirmed names, the user's and
-the agent's (docs/theophilus.md, 5.3).
+the agent's.
 
 The agent's name is a default label until the user confirms it. When the
 user confirms the two names, Naming gives them to the memory, by
@@ -56,9 +56,7 @@ The saved names are announced through the Notices port, as a change of
 the names.
 
 Once both are confirmed, the names are final: confirmable refuses any
-other names with NamesConfirmed, and the same names again pass.
-
-Design: docs/theophilus.md 5.3; docs/mind-palace.md 5.2, 5.4 and 8.1."""
+other names with NamesConfirmed, and the same names again pass."""
 
 import unicodedata
 from collections.abc import Callable

@@ -1,4 +1,4 @@
-"""The outbound adapters (docs/theophilus.md, 4).
+"""The outbound adapters.
 
 There is one behind each port except the Notices port, whose notice
 board is theophilus.notices, and a reader of a Claude Code configuration

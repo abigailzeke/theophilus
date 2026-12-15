@@ -1,10 +1,9 @@
-"""The Secret store port's adapter for the Memory key's file
-(docs/theophilus.md, 4 and 5.1).
+"""The Secret store port's adapter for the Memory key's file.
 
 The key is kept in a file of its own, on which no account but its owner
 holds any permission. The Memory key is 32 random bytes written as 64
-hexadecimal digits (docs/mind-palace.md, 8.7). The file holds those
-digits, alone or followed by one line feed, which is dropped.
+hexadecimal digits. The file holds those digits, alone or followed by
+one line feed, which is dropped.
 
 KeyFileSecretStore reads the key from the file at its path, afresh at
 each read. It raises KeyFileRefused, a kind of the port's
@@ -21,9 +20,7 @@ one.
 
 No message or repr holds the key or any part of the file, and no frame
 of a refusal's traceback keeps the file's content among its locals. No
-file descriptor is left open when a call on it raises.
-
-Design: docs/theophilus.md 4, 5.1 and 5.3; docs/mind-palace.md 8.7."""
+file descriptor is left open when a call on it raises."""
 
 import contextlib
 import os

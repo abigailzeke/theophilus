@@ -2,9 +2,7 @@
 
 It starts the agent's first words when they are due, on a thread of its
 own, holding the turn, and keeps what they write for whoever watches or
-waits. GET /api/first-words in the API server documents the stream.
-
-Design: docs/theophilus.md 6.5."""
+waits. GET /api/first-words in the API server documents the stream."""
 
 import threading
 from collections.abc import Callable

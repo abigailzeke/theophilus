@@ -1,5 +1,4 @@
-"""User settings: the class that reads and writes the Settings file
-(docs/theophilus.md, 5.1).
+"""User settings: the class that reads and writes the Settings file.
 
 The Settings file is kept in a directory of its own, apart from the
 Workspace. It holds the user's settings, the MCP server list and the
@@ -30,10 +29,10 @@ grants.
   kept as given, so an environment variable's value is written once and
   read back only by the provider's adapter, which hands the list to the
   provider.
-- The grants, which Guardrails reads and saves through it (8.1): a list
-  of JSON objects, each of a fixed shape for its kind, checked when the
-  file is read. A grant holds its ID, its tool, and its subject under the
-  field its kind names:
+- The grants, which Guardrails reads and saves through it: a list of
+  JSON objects, each of a fixed shape for its kind, checked when the file
+  is read. A grant holds its ID, its tool, and its subject under the field
+  its kind names:
 
   {"id", "tool": "Bash", "family"}    a family of commands
   {"id", "tool": "Write", "path"}     the file at one path
@@ -54,9 +53,7 @@ The file is JSON with a version number, readable by its owner only, and
 written whole and atomically: a new file beside it, synced, is moved over
 it. A missing file reads as settings with no names. A file that cannot be
 read as settings raises SettingsUnreadable, which names the file, and is
-never written over.
-
-Design: docs/theophilus.md 2, 5.1, 5.2, 5.3, 5.4 and 8.1."""
+never written over."""
 
 import contextlib
 import json

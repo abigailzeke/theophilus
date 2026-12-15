@@ -1,5 +1,4 @@
-"""The composition root: the one place that wires Theophilus's parts
-(docs/theophilus.md, 4 and 5.1).
+"""The composition root: the one place that wires Theophilus's parts.
 
 It makes an outbound adapter behind each port: Mind Palace behind the
 Memory port, Claude Code twice behind the Provider port, the key file
@@ -10,18 +9,17 @@ Worker, which call it. The App's folder is APP_FILES when it holds an
 index.html, and None otherwise, so that a checkout that has not built the
 App still starts.
 
-Logging (docs/theophilus.md, 8.2). Each adapter, User settings and the
-agent's photo is put at once behind a recording proxy for each caller,
-and no raw adapter is kept where a consumer can reach it. Each use case,
-and the Worker's wake, is behind a recording wrapper. Guardrails'
-immediate decisions are recorded by the wrapper round its request, and
-its waits and settlements by the recorder's watcher. The Chat turn's
-provider, which First words shares, hands what a run does to the
-recorder. The Tool server and Guardrails get a log that stamps each entry
-with the message being answered. The API server gets Guardrails with
-each answer tied to its request's message; anything else the App does
-through it belongs to no message. The root records the start, a start
-refused (by its class), and the stop.
+Logging. Each adapter, User settings and the agent's photo is put at once
+behind a recording proxy for each caller, and no raw adapter is kept
+where a consumer can reach it. Each use case, and the Worker's wake, is
+behind a recording wrapper. Guardrails' immediate decisions are recorded
+by the wrapper round its request, and its waits and settlements by the
+recorder's watcher. The Chat turn's provider, which First words shares,
+hands what a run does to the recorder. The Tool server and Guardrails get
+a log that stamps each entry with the message being answered. The API
+server gets Guardrails with each answer tied to its request's message;
+anything else the App does through it belongs to no message. The root
+records the start, a start refused (by its class), and the stop.
 
 What the parts share:
 
@@ -110,10 +108,10 @@ The start, in order:
 4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed.
 5. The Tool server's port is bound on the loopback address, at a port
    the system picks, and the Chat turn's provider is given its address.
-6. The orchestrator's start (docs/mind-palace.md, 5.2): the memory is
-   given the saved names, if any, by set_parties; the Worker starts and
-   recovers the tasks left running; the Scheduler does what is due at
-   start; the Tool server serves; and the API server serves.
+6. The orchestrator's start: the memory is given the saved names, if
+   any, by set_parties; the Worker starts and recovers the tasks left
+   running; the Scheduler does what is due at start; the Tool server
+   serves; and the API server serves.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
@@ -128,10 +126,7 @@ Standard error keeps what the log cannot:
 - the API server's and the Tool server's listening lines, and "stopped";
 - a start refused, with its message;
 - the log's own failures to open or to write;
-- last, how many log entries could not be kept, when any could not.
-
-Design: docs/theophilus.md 4, 5.1, 5.3, 7 and 8.2; docs/mind-palace.md
-5.2."""
+- last, how many log entries could not be kept, when any could not."""
 
 import errno
 import fcntl
@@ -1039,7 +1034,7 @@ START_REFUSALS = (StartRefused, MemoryUnavailable, MemoryKeyUnavailable,
 
 # The exit code of a refused start: a success, so that a launch agent,
 # which restarts Theophilus only after a failure, does not restart it in
-# a loop (docs/theophilus.md, 7.1.2). The same in every deployment.
+# a loop. The same in every deployment.
 REFUSED = 0
 
 
@@ -1049,12 +1044,11 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     Opens the log, starts Theophilus, and serves until SIGINT or SIGTERM.
     Returns 0 once stopped, and 0 when the start was refused. So whatever
     restarts Theophilus after a failure, a Mac's launch agent among them,
-    does not restart it in a loop for a cause only the user can mend
-    (docs/theophilus.md, 7.1.2). A failure outside
-    START_REFUSALS is raised, and the process exits as Python does for it.
-    The log is closed last, and a start refused once it is open is
-    recorded in it. A refused configuration names where the log is, so it
-    goes to standard error only."""
+    does not restart it in a loop for a cause only the user can mend. A
+    failure outside START_REFUSALS is raised, and the process exits as
+    Python does for it. The log is closed last, and a start refused once
+    it is open is recorded in it. A refused configuration names where the
+    log is, so it goes to standard error only."""
     stopping = threading.Event()
     signalled: list[int] = []
 

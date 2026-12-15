@@ -1,4 +1,4 @@
-"""The Provider port's adapter for Claude Code (docs/theophilus.md, 5.4).
+"""The Provider port's adapter for Claude Code.
 
 Claude Code runs as the provider's own program, installed as the
 provider distributes it and never modified. There are three kinds of
@@ -24,14 +24,11 @@ raises ModelUnavailable.
 
 The program is started through a Runner, an interface of this adapter's
 own. ChildProcessRunner is the Runner on a Mac; in the container, the
-Launcher's client is (docs/theophilus.md, 5.4, 7.1 and 7.2).
+Launcher's client is.
 
 Every flag and event shape is Claude Code's own, from its CLI reference
 and the Agent SDK reference at code.claude.com, as verified with Claude
-Code 2.1.341.
-
-Design: docs/theophilus.md 2, 5.2, 5.4, 6.1 and 8.1; docs/mind-palace.md
-3.1 and 8.4."""
+Code 2.1.341."""
 
 import json
 import os
@@ -115,9 +112,9 @@ BETWEEN_BLOCKS = "\n\n"
 # --setting-sources with an empty value, as one argument: no run loads a
 # settings source of Claude Code's own. So no settings file, hook,
 # instruction file or rule applies from the provider's configuration
-# directory, the working directory, or a folder above or below it
-# (docs/theophilus.md, 5.4). Nor are the account's plugins downloaded or
-# loaded, which user settings enable and the claude.ai sign-in syncs
+# directory, the working directory, or a folder above or below it. Nor
+# are the account's plugins downloaded or loaded, which user settings
+# enable and the claude.ai sign-in syncs
 # (code.claude.com/docs/en/plugins/loading, "Sign-in requirements for
 # terminal sync"). Verified with Claude Code 2.1.337: no hook,
 # instruction file or rule of the Workspace or a folder above it ran or
@@ -244,12 +241,11 @@ COMMAND_MARK = " "
 
 # The built-in tools of a message's run, passed by --tools, which limits a
 # run's built-in tools to those named and leaves MCP tools alone
-# (code.claude.com/docs/en/cli-reference). They are the design's file,
-# shell and web tools (docs/theophilus.md, 5.2), by their names in
-# code.claude.com/docs/en/tools-reference, and ToolSearch, which loads an
-# MCP tool whose description is deferred. There is no Agent, and no tool
-# that schedules, notifies or reaches another session. A memory prompt
-# has none.
+# (code.claude.com/docs/en/cli-reference). They are the file, shell and
+# web tools, by their names in code.claude.com/docs/en/tools-reference,
+# and ToolSearch, which loads an MCP tool whose description is deferred.
+# There is no Agent, and no tool that schedules, notifies or reaches
+# another session. A memory prompt has none.
 TOOLS = (READ, WRITE, EDIT, GLOB, GREP, BASH, WEB_SEARCH, WEB_FETCH,
          TOOL_SEARCH)
 
@@ -267,8 +263,7 @@ TOOLS = (READ, WRITE, EDIT, GLOB, GREP, BASH, WEB_SEARCH, WEB_FETCH,
 # another program did not ask: python3 -c wrote .zshrc, sh -c wrote
 # .bashrc, and python3 -c removed the working directory. Output
 # redirected to any other file outside the working directories ran
-# unasked too. The checks read commands, not what they do
-# (docs/theophilus.md, 8.1).
+# unasked too. The checks read commands, not what they do.
 SHELL_RULE = BASH
 
 # The models a role may be given. "Default" comes first, and leaves the

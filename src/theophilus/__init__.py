@@ -1,5 +1,5 @@
 """Theophilus, the orchestrator of a self-hosted personal AI agent for one
-user, as docs/theophilus.md designs it.
+user.
 
   ports/              the Memory, Provider, Secret store, Log and Notices
                       ports

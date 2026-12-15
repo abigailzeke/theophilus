@@ -1,5 +1,5 @@
 """The Memory port's adapter for Mind Palace, the library that keeps the
-memory in the Memory database (docs/theophilus.md, 5.3).
+memory in the Memory database.
 
 At first use it reads the Memory key through the Secret store port and
 opens Mind Palace with the directory, the key and the store adapter's
@@ -65,9 +65,7 @@ every operation, with Mind Palace's error as its cause: a malformed or
 wrong key, a database of another version or one that fails, or a closed
 memory. What the Secret store port raises when it cannot return the key
 passes through unchanged, as do the TypeErrors and ValueErrors of an
-argument Mind Palace refuses.
-
-Design: docs/theophilus.md 5.3; docs/mind-palace.md 5.2."""
+argument Mind Palace refuses."""
 
 import copy
 import threading

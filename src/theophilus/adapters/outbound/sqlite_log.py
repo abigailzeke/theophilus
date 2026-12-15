@@ -1,6 +1,5 @@
 """The Log port's adapter: the log in a small SQLite database of
-Theophilus's own, through the standard library's sqlite3
-(docs/theophilus.md, 8.2).
+Theophilus's own, through the standard library's sqlite3.
 
 The file and its directory are readable by their owner only, made when
 missing; SQLite gives the -wal and -shm files the file's mode. The file
@@ -56,9 +55,7 @@ and one in flight is lost to a power cut.
 Recording never waits for the writer and never raises. Each read opens a
 connection of its own, and raises LogUnavailable when the log cannot be
 read. Neither the reads nor the writer's own entries are recorded except
-through the writer.
-
-Design: docs/theophilus.md 8.2."""
+through the writer."""
 
 import json
 import os

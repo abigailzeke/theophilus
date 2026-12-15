@@ -1,5 +1,4 @@
-"""Guardrails: decides each permission request Claude Code sends
-(docs/theophilus.md, 8.1).
+"""Guardrails: decides each permission request Claude Code sends.
 
 It decides from the user's grants, which it reads and saves through User
 settings. It decides which of the agent's tool calls run, not what a
@@ -116,9 +115,7 @@ dropped, a watcher failed (by the error's class), settings unreadable,
 each run's tool list (by its count), and the setting each run read.
 
 clock, a monotonic clock in seconds, measures the time limits; now, the
-date and time, gives the time a request is listed as withdrawn at.
-
-Design: docs/theophilus.md 5.1, 5.2, 6.1, 8.1 and 11."""
+date and time, gives the time a request is listed as withdrawn at."""
 
 import ipaddress
 import queue

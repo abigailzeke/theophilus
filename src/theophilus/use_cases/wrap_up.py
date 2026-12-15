@@ -1,5 +1,4 @@
-"""Wrap-up: the function that closes a session (docs/theophilus.md, 5.1
-and 5.3).
+"""Wrap-up: the function that closes a session.
 
 It requests the session's wrap-up from the Memory port, by
 begin_consolidation, and nothing else. The memory closes the session to
@@ -19,9 +18,7 @@ The caller decides:
   turn holds.
 
 Once the session is closed, the change is announced through the Notices
-port, as a session's.
-
-Design: docs/theophilus.md 5.3 and 6.2.3; docs/mind-palace.md 6.1.1."""
+port, as a session's."""
 
 from typing import Literal
 

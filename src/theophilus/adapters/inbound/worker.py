@@ -1,8 +1,7 @@
 """The Worker: the background loop, an inbound adapter, that calls the
-Memory task function (docs/theophilus.md, 4 and 5.3).
+Memory task function.
 
-It is the task runner of Mind Palace's task queue (docs/mind-palace.md,
-8.4), on a thread of its own:
+It is the task runner of Mind Palace's task queue, on a thread of its own:
 
   start        Recovers the tasks left running, by recover_tasks, then
                loops.
@@ -44,14 +43,11 @@ anything the provider's program wrote. The log never ends the loop: an
 entry that cannot be recorded is dropped.
 
 A task fails for good at its second such attempt, as the memory counts
-them, and its successors wait (docs/mind-palace.md, 8.5). A failed rollup
-task is made pending again by a request for rollups on another day, as
-the Scheduler makes at the start of a day. A consolidation whose task has
-failed for good is retried only at the user's press in the App, which
-makes its failed tasks pending again and wakes the Worker.
-
-Design: docs/theophilus.md 5.3 and 6.2.3; docs/mind-palace.md 8.4 and
-8.5."""
+them, and its successors wait. A failed rollup task is made pending again
+by a request for rollups on another day, as the Scheduler makes at the
+start of a day. A consolidation whose task has failed for good is retried
+only at the user's press in the App, which makes its failed tasks pending
+again and wakes the Worker."""
 
 import re
 import threading

@@ -1,5 +1,4 @@
-"""Records Theophilus's log entries where its parts are wired together
-(docs/theophilus.md, 8.2).
+"""Records Theophilus's log entries where its parts are wired together.
 
 It is neither a port nor an adapter, and only the composition root
 imports it, so the functions that do the work record nothing themselves.
@@ -39,9 +38,7 @@ What never reaches an entry: the text of a message, a reply, the memory
 or a file; a name of the user's or the agent's; a key; an exception's
 message. A field is made by a describer that reads only a count, a flag,
 a word, a path, a host or a masked command. An error is kept by its class
-alone.
-
-Design: docs/theophilus.md 8.2."""
+alone."""
 
 import contextvars
 import re

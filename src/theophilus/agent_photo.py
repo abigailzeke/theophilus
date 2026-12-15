@@ -1,6 +1,6 @@
 """The agent's photo: the class that keeps the picture the user gives the
 agent, shown in the App's arch, and the readers that check a picture by
-its own bytes (docs/theophilus.md, 5.1).
+its own bytes.
 
 The photo is one file of Theophilus's own, FILE_NAME in the directory it
 is given, the Settings file's: apart from the Workspace and from the
@@ -45,9 +45,7 @@ photo; the next save removes it.
         after IEND
   WebP  a lossy picture (VP8 ), a lossless one (VP8L), or either inside
         the extended format (VP8X) at the canvas's size, with no
-        animation
-
-Design: docs/theophilus.md 5.1, 7.1.3, 8.2 and 11."""
+        animation"""
 
 import contextlib
 import fnmatch

@@ -1,5 +1,5 @@
 """Connections: what the settings screen's Connections group reads and
-changes, through User settings (docs/theophilus.md, 5.1 and 5.2).
+changes, through User settings.
 
 - The user's own servers, the Settings file's MCP server list. Each is
   shown by its name and its kind, a local program or a URL. A program

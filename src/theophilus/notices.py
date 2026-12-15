@@ -1,6 +1,5 @@
 """The notice board: the class behind the Notices port. It numbers each
-notice and hands it to every open stream of notices, one per open App
-(docs/theophilus.md, 5.1).
+notice and hands it to every open stream of notices, one per open App.
 
   numbers    Each notice's is one more than the last. A process's first
              board starts at its creation time in milliseconds since
@@ -20,9 +19,7 @@ Notices reach a listener under the board's own locks, held only to
 number a notice and to append it. No lock is held while anything is
 written, and announce never waits on a stream. So a slow stream, or one
 nobody reads, never slows or holds up a message's turn, a wrap-up or the
-stop. A notice says that something of a kind changed, never what.
-
-Design: docs/theophilus.md 5.1 and 7.4."""
+stop. A notice says that something of a kind changed, never what."""
 
 import threading
 import time

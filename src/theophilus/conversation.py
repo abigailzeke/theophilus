@@ -3,9 +3,8 @@
 It builds a page of earlier messages, where each session on it stands in
 the memory, and how the memory's latest update stands. Each read is given
 an object with the Memory port's reads, and returns plain data in the
-shape the App reads. The API server's handlers document the wire shapes.
-
-Design: docs/theophilus.md 5.1 and 6.6."""
+shape the App reads. The API server's handlers document the wire
+shapes."""
 
 from collections.abc import Callable, Iterator
 from datetime import datetime

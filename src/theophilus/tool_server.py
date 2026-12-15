@@ -1,6 +1,5 @@
 """The Tool server: the MCP server in the Theophilus process that serves
-the agent Theophilus's own tools, and Claude Code its permission tool
-(docs/theophilus.md, 5.1 and 5.2).
+the agent Theophilus's own tools, and Claude Code its permission tool.
 
 It serves a table of tools, each with its handler:
 
@@ -44,13 +43,13 @@ tool error that says only that. Neither holds a path, a key or a
 traceback.
 
 It has no authentication: the agent's shell can reach it, which is why it
-serves only tools that are safe to call unasked (docs/theophilus.md,
-5.2). A browser cannot reach it. Before anything else is done, a request
-whose Host is missing or not allowed is refused with 421. Allowed are the
-loopback names (127.0.0.1, localhost and [::1]) with the server's port,
-and the given hosts, each a host or a host:port. Then a request that
-carries an Origin, which a browser sends and Claude Code does not, is
-refused with 403. The Host rule is the API server's, from http_guard.
+serves only tools that are safe to call unasked. A browser cannot reach
+it. Before anything else is done, a request whose Host is missing or not
+allowed is refused with 421. Allowed are the loopback names (127.0.0.1,
+localhost and [::1]) with the server's port, and the given hosts, each a
+host or a host:port. Then a request that carries an Origin, which a
+browser sends and Claude Code does not, is refused with 403. The Host
+rule is the API server's, from http_guard.
 
 A body is JSON, sent as application/json with its length, of at most
 BODY_LIMIT bytes. Each request is answered on its own thread, and a
@@ -90,10 +89,7 @@ the server does not offer. A call let go at a stop records call_let_go,
 and a request that fails past every catch records request_failed, by the
 error's class. No entry holds a query, a row, a name, a tool's input, an
 error's message or the client's address. Given no log, it records
-nothing.
-
-Design: docs/theophilus.md 5.2, 6.1, 6.2.1 and 8.1; docs/mind-palace.md 3
-and 5.4."""
+nothing."""
 
 import dataclasses
 import io
