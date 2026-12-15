@@ -1,12 +1,15 @@
 # Theophilus
 
-**A self-hosted personal AI agent that remembers.**
+**A self-hosted personal AI agent that never forgets a moment.**
 
-Theophilus is a personal AI agent for one user, and it runs on the user's own machine. It keeps a long-term memory of every conversation, so each session begins with what the agent already knows about the user, their work and the people in their life. It uses Claude Code with the user's existing Claude subscription, and runs either in Docker or from source on macOS.
+Theophilus is a personal AI agent for one user, and it runs on the user's own machine. The user talks to it in one continuous conversation, and it keeps a long-term memory of everything said, so the agent always knows the user, their work and the people in their life. It runs either in Docker or from source on macOS.
+
+Theophilus currently works with Claude Code, on the user's existing Claude subscription. Support for other model providers through their APIs is planned.
 
 ## Features
 
 - **It remembers, so the user never explains twice.** Mind Palace, the memory component, records every conversation. Each day it consolidates what was said into events, profiles of the people and things discussed, and summaries of days and weeks. The agent starts every session with that context and can search the rest on demand.
+- **One continuous conversation.** There are no separate chats to start, name or find again. The user and the agent share a single ongoing conversation that picks up where it left off, across days and devices.
 - **The memory belongs to the user.** It is stored on the user's machine in an encrypted SQLite database. When the user corrects the agent, the memory replaces the earlier record with the correction.
 - **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time.
 - **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account.
