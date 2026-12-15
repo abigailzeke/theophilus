@@ -1,6 +1,6 @@
 # Theophilus
 
-Theophilus is a self-hosted personal AI agent for a single user, with a long-term memory of its own. It runs on the user's own machine, in Docker or on macOS, and uses Claude Code with the user's Claude subscription as its model provider.
+Theophilus is a self-hosted personal AI agent for a single user, with a long-term memory of its own. It runs on the user's own machine, either in Docker or installed from source on macOS, and uses Claude Code with the user's Claude subscription as its model provider.
 
 ## Features
 
@@ -25,13 +25,21 @@ Theophilus is a self-hosted personal AI agent for a single user, with a long-ter
 9. The Chat turn records the reply.
 10. A wrap-up, run daily or at the user's request, consolidates the session into episodes, events and profiles, followed by summaries of days and weeks.
 
-## Requirements
+## Installation
 
-- A Claude subscription that includes Claude Code.
-- **Docker:** Git, and Docker with Compose v2.
-- **macOS:** macOS 13 or later, Python 3.11 or later, Node.js 20.19 or later, or 22.12 or later, with npm, and Claude Code on the login shell's `PATH`.
+Theophilus is installed in one of two ways. Choose one.
 
-## Quick start with Docker
+| | Option 1: Docker | Option 2: From source on macOS |
+|---|---|---|
+| Runs on | macOS or Linux, in a container | A Mac, directly on the system |
+| The agent's access | The container only, with no access to the host's files | The user's own account on the Mac |
+| Requires | Git, and Docker with Compose v2 | macOS 13 or later, Git, Python, Node.js and Claude Code |
+
+Both options require a Claude subscription that includes Claude Code.
+
+## Option 1: Docker
+
+**Requirements:** Git, and Docker with Compose v2.
 
 1. Clone the repository. All later commands run from its root.
 
@@ -95,25 +103,9 @@ The App can be opened from another device over a private network that terminates
 
 To stop serving the port, run `tailscale serve --https=8642 off`.
 
-### Limitations
+### Data
 
-- The server and the agent run as the same account, `theo`. The memory database, its key, the settings and the log are within the agent's reach.
-- The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
-- The volumes are not backed up. Removing them deletes the memory.
-
-## Install on macOS
-
-On macOS the agent runs as the user's own account and has that account's access to the system. The permissions granted in the App are the only control on it. In Terminal on the Mac, from a clone of the repository:
-
-```sh
-python3 deploy/mac/install.py
-```
-
-The installer asks for the Workspace, the agent's folder (`~/Theophilus` by default); whether to keep the Mac awake while on power; the addresses other devices use to open the App, such as the Mac's Tailscale name; and the macOS privacy consents to request. It then builds the App, signs Theophilus in to Claude Code in the browser, installs the program and starts it through a launch agent, which also starts it at each login. The App is served at http://127.0.0.1:8642. `--help` lists the options, and `--dry-run` lists each step without making changes.
-
-## Data
-
-In Docker, data is kept in three named volumes:
+Data is kept in three named volumes:
 
 | Volume | Contents |
 |---|---|
@@ -121,7 +113,53 @@ In Docker, data is kept in three named volumes:
 | `theophilus-sign-in` | The Claude Code sign-in and the records of its runs. |
 | `theophilus-workspace` | The Workspace, the agent's files. |
 
-On macOS:
+A memory deleted together with its key cannot be recovered.
+
+### Stop, update and uninstall
+
+Stop the container and keep the volumes:
+
+```sh
+docker compose -f deploy/docker/compose.yaml down
+```
+
+To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2. To uninstall, sign out and remove the container, the image and all three volumes:
+
+```sh
+docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
+docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
+```
+
+### Limitations
+
+- The server and the agent run as the same account, `theo`. The memory database, its key, the settings and the log are within the agent's reach.
+- The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
+- The volumes are not backed up. Removing them deletes the memory.
+
+## Option 2: From source on macOS
+
+The agent runs as the user's own account and has that account's access to the Mac. The permissions granted in the App are the only control on it.
+
+**Requirements:** macOS 13 or later; Git; Python 3.11 or later; Node.js 20.19 or later, or 22.12 or later, with npm; and Claude Code on the login shell's `PATH`.
+
+1. Clone the repository.
+
+   ```sh
+   git clone https://github.com/abigailzeke/theophilus.git
+   cd theophilus
+   ```
+
+2. Run the installer, in Terminal on the Mac.
+
+   ```sh
+   python3 deploy/mac/install.py
+   ```
+
+   The installer asks for the Workspace, the agent's folder (`~/Theophilus` by default); whether to keep the Mac awake while on power; the addresses other devices use to open the App, such as the Mac's Tailscale name; and the macOS privacy consents to request. It then builds the App, signs Theophilus in to Claude Code in the browser, installs the program and starts it through a launch agent, which also starts it at each login. `--help` lists the options, and `--dry-run` lists each step without making changes.
+
+3. Open the App at the address the installer prints, port 8642 on the Mac, and enter the user's name and the agent's name. The names cannot be changed later.
+
+### Data
 
 - `~/Library/Application Support/Theophilus`: `Settings`, `Memory`, `Key`, `Log`, `Provider` (the Claude Code sign-in), `Program` and `Runs`.
 - `~/Library/Logs/Theophilus/theophilus.log`: the server's output.
@@ -130,24 +168,7 @@ On macOS:
 
 A memory deleted together with its key cannot be recovered.
 
-## Stop, update and uninstall
-
-### Docker
-
-Stop the container and keep the volumes:
-
-```sh
-docker compose -f deploy/docker/compose.yaml down
-```
-
-To start it again, run the same command with `up -d` in place of `down`. While the container is not stopped, Docker restarts it whenever Docker starts. To update, run `git pull`, then step 2 of the quick start. To uninstall, sign out and remove the container, the image and all three volumes:
-
-```sh
-docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
-docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
-```
-
-### macOS
+### Stop, update and uninstall
 
 Stop Theophilus and the launch agent that keeps the Mac awake. Both start again at the next login.
 
