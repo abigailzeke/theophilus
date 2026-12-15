@@ -20,7 +20,7 @@ interface Kept {
   fields?: Record<string, unknown>
 }
 
-// A log as the server keeps it, read as part 8 of the design reads it.
+// A log as the server keeps it, read as the server reads it.
 function server() {
   const kept: Kept[] = []
   let next = 1

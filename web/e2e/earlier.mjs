@@ -39,8 +39,8 @@ const THEMES = ['light', 'dark']
 const MINUTE = 60 * 1000
 const DAY = 24 * 60
 
-// The design's own use case, the trip to Florence, with its
-// sample user and agent, Ines and Rowan. Times are counted in minutes from
+// A sample use case, the trip to Florence, with its user and agent, Ines
+// and Rowan. Times are counted in minutes from
 // today's midnight, by UTC, the page's own zone.
 const midnight = new Date()
 midnight.setUTCHours(0, 0, 0, 0)
@@ -66,8 +66,8 @@ function session(name, count, from, last = []) {
 }
 
 // The conversation before today, oldest first: the agent's first words,
-// then three sessions on three days, yesterday's ending as the design's
-// second day has it.
+// then three sessions on three days, yesterday's ending with the train fare
+// to Siena.
 const CONVERSATION = [
   { session: 's-0', sender: 'agent', text: FIRST, time: at(-3 * DAY + 20 * 60) },
   ...session('s-1', 35, -3 * DAY + 20 * 60 + 2),

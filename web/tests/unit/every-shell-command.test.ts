@@ -1,10 +1,9 @@
-// The setting that allows every shell command (docs/theophilus.md, 8.1): the
-// line beside it states its risk, what the provider's own checks still ask
-// while it is on and what they do not see, as real runs found them, and that a
-// change does not affect a reply already being written; a shell request of a
-// run started under it offers "Allow" and "Deny" alone, and says why; nothing
-// is ever said to be allowed by the setting; and the log says what each run
-// read as it started.
+// The setting that allows every shell command: the line beside it states its
+// risk, what the provider's own checks still ask while it is on and what they
+// do not see, as real runs found them, and that a change does not affect a
+// reply already being written; a shell request of a run started under it
+// offers "Allow" and "Deny" alone, and says why; nothing is ever said to be
+// allowed by the setting; and the log says what each run read as it started.
 
 import { createApp, h, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'

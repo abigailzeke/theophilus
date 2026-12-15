@@ -15,8 +15,7 @@ const says = (each: LogEntry) => plain(sentenceOf(each))
 
 describe('a sentence says no more than its entry holds', () => {
   // A word field is dropped by the server when its value does not match
-  // the vocabulary's pattern (design, part 4), so its absence is not its
-  // usual value.
+  // the vocabulary's pattern, so its absence is not its usual value.
   it('a tool call whose result was dropped is not said to have returned', () => {
     expect(says(entry('agent', 'tool_returned', { tool: 'Bash', command: 'make' }))).not.toMatch(/ returned/)
   })

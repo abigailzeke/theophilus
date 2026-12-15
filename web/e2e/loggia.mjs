@@ -36,8 +36,8 @@ const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'ut
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const THEMES = ['light', 'dark']
 
-// The design's own use case, the trip to Florence, with its
-// sample user and agent, Ines and Rowan.
+// A sample use case, the trip to Florence, with its user and agent, Ines
+// and Rowan.
 const FIRST = 'Hello Ines, I’m Rowan. I remember what you tell me, since every message is kept. How would you like me to be?'
 const FARE = 'curl -s "https://fares.example.com/v1/fares?from=Firenze+SMN&to=Siena&date=2027-05-15"'
 const MINUTE = 60 * 1000

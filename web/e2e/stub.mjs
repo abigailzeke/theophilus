@@ -14,9 +14,9 @@
 // 421 on every route of the API, a 503 on the routes of the memory, and
 // settings_unreadable on the routes of the grants.
 //
-// The log's two routes are the design's, with "entries"
-// for "events": the entries are kept oldest first, each with its ID, and
-// read newest first by level, part, before and after; one message's are
+// The log's two routes are the server's: the entries are kept oldest
+// first, each with its ID, and read newest first by level, part, before
+// and after; one message's are
 // read oldest first. A switch gives 503 log_unavailable on both. Every
 // reading of them is kept in logReads, with its query.
 //

@@ -1,4 +1,4 @@
-// A sentence for every entry the design lists, each by its part and its name,
+// A sentence for every entry listed here, each by its part and its name,
 // and the fallback for an entry the App does not know, which is shown by its
 // name and never hidden.
 
@@ -27,8 +27,8 @@ function entry(component: string, name: string, fields: Record<string, LogValue>
 const says = (component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null) => plain(sentenceOf(entry(component, name, fields, outcome)))
 const UNKNOWN = 'Unknown entry: '
 
-// Every entry of part 1, as its part and its name: a call across a port
-// under each part that makes it.
+// Every entry, as its part and its name: a call across a port under each
+// part that makes it.
 const LISTED: Array<[string, string]> = [
   ['theophilus', 'starting'],
   ['theophilus', 'memory_key_made'],

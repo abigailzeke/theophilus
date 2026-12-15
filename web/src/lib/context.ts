@@ -1,7 +1,7 @@
 // What the context bar measures: the share of the model's context window
 // that the open session uses, from the two numbers of its last reply. The
 // provider's own compaction is off, so the share grows until the memory is
-// updated (docs/theophilus.md, 5.4).
+// updated.
 
 export interface ContextNumbers {
   tokens: number | null

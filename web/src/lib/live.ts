@@ -1,5 +1,4 @@
-// The notices stream, which keeps every open App current
-// (docs/theophilus.md, 5.1).
+// The notices stream, which keeps every open App current.
 //
 // GET /api/notices reports only that something changed: a kind and an
 // increasing number. createLive holds the stream and decides which reads

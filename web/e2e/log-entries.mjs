@@ -1,10 +1,10 @@
 // The log the stub keeps for the end-to-end test: entries of every part,
-// over three days up to now, as the server gives them (docs/theophilus.md,
-// 8.2). Among them: a damaged log begun again, which is the oldest the log
-// keeps; entries dropped; a folded row; more than two pages of the agent's;
-// a message's whole turn, stamped with a message ID that needs
-// percent-encoding; and hostile text in a command, a path, a host, a tool's
-// name, a part and a name.
+// over three days up to now, as the server gives them. Among them: a
+// damaged log begun again, which is the oldest the log keeps; entries
+// dropped; a folded row; more than two pages of the agent's; a message's
+// whole turn, stamped with a message ID that needs percent-encoding; and
+// hostile text in a command, a path, a host, a tool's name, a part and a
+// name.
 
 // A time as the server writes it: in its own zone, with the offset, to
 // the millisecond. The stub's zone is eight hours ahead of UTC.

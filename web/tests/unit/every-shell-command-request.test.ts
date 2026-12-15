@@ -1,14 +1,13 @@
 // The line on a request of a run started
 // under the setting must not state as fact that the provider's own checks
 // held the command back. Guardrails cannot tell a request Claude Code sent
-// from one a program of the agent's sent to the permission tool
-// (docs/theophilus.md, 8.1, first bullet), and in such a run the agent's
-// `curl` runs unasked, so it can send one with any command it likes. Such a
-// request carries every_shell_command true and is shown with this line, so
-// the App would tell the user that the provider's checks stopped a command
-// the provider never ran. What the field does know is true and is enough:
-// the run was started with the setting on, so it can be allowed once and
-// not always.
+// from one a program of the agent's sent to the permission tool, and in
+// such a run the agent's `curl` runs unasked, so it can send one with any
+// command it likes. Such a request carries every_shell_command true and is
+// shown with this line, so the App would tell the user that the provider's
+// checks stopped a command the provider never ran. What the field does know
+// is true and is enough: the run was started with the setting on, so it can
+// be allowed once and not always.
 
 import { describe, expect, it } from 'vitest'
 import { plain } from '../../src/lib/grants'
