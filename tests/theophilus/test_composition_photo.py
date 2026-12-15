@@ -1,7 +1,6 @@
 """The agent's photo as the composition root wires it: kept beside the
 Settings file, never in the Workspace or the memory, reached by the API
-server alone behind a recording proxy, and never told to the agent
-(docs/theophilus.md, 5.1, 7.1.3 and 8.2).
+server alone behind a recording proxy, and never told to the agent.
 
 The whole path is Theophilus wired on a temporary directory, as
 test_composition.py wires it, with the provider's adapter replaying a

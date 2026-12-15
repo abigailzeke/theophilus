@@ -2,8 +2,7 @@
 wrap-up, "user" or "schedule", kept with the session as begin_consolidation
 was given it, so that the App says "Memory updated by you" or "Memory
 updated automatically" from a fact the memory holds and never from the
-time (docs/theophilus.md, 5.1 and 5.3; docs/mind-palace.md, 5.2
-and 6.1.1). One body of tests, run against the fake memory and against the
+time. One body of tests, run against the fake memory and against the
 adapter for Mind Palace over a real memory in a temporary directory; then
 Wrap-up, which passes it on; then its log entries."""
 

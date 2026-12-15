@@ -2,8 +2,7 @@
 request it answers, by the route's form and never by what was sent, with
 its method, its status and the kind of a refusal. The routes are walked
 from ROUTES, so a route added later is covered with no change here. The
-log's own routes are recorded never, refused or not (docs/theophilus.md,
-8.2)."""
+log's own routes are recorded never, refused or not."""
 
 import time
 

@@ -1,11 +1,10 @@
-"""The Provider port's adapter for Claude Code, for permission requests
-(docs/theophilus.md, 5.2, 5.4 and 8.1): the Tool server's entry carries a
-timeout 60 seconds longer than the run's own, so that Claude Code never
-cuts a request waiting for the user first; the search tool's name comes
-from whoever makes the adapter, as the permission tool's does; and the tool
-list of each message's run is handed out as the run starts. Run against
-recordings of Claude Code 2.1.341, replayed through the fake runner of
-test_claude_code.py."""
+"""The Provider port's adapter for Claude Code, for permission requests:
+the Tool server's entry carries a timeout 60 seconds longer than the run's
+own, so that Claude Code never cuts a request waiting for the user first;
+the search tool's name comes from whoever makes the adapter, as the
+permission tool's does; and the tool list of each message's run is handed
+out as the run starts. Run against recordings of Claude Code 2.1.341,
+replayed through the fake runner of test_claude_code.py."""
 
 import ast
 import json

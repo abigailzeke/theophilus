@@ -3,7 +3,7 @@ against the fake memory and against the adapter for Mind Palace over a real
 memory, as test_memory_contract.py runs the rest of the port's contract. A
 job is recorded with the agent's message and read back with it, takes part
 in recording a message once, and is refused on a user's message and in a
-form the memory does not take (docs/mind-palace.md, 8.1)."""
+form the memory does not take."""
 
 from datetime import timedelta
 

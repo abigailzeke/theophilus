@@ -1,12 +1,12 @@
-"""Naming (docs/theophilus.md, 5.3): the two
-confirmed names go to the memory first, by set_parties through the Memory
-port, and are saved through save_names only when the memory took them, so
-the Settings never hold a name the memory refused. A name is refused
-before either call when it holds a control character, a line or paragraph
-separator or half of a surrogate pair, or is empty, shows nothing or is
-longer than 80 characters once trimmed: every single character that Mind
-Palace's own check refuses in a name, Naming refuses first. Each refusal
-names the party and the rule, and never repeats the name."""
+"""Naming: the two confirmed names go to the memory first, by set_parties
+through the Memory port, and are saved through save_names only when the
+memory took them, so the Settings never hold a name the memory refused. A
+name is refused before either call when it holds a control character, a
+line or paragraph separator or half of a surrogate pair, or is empty,
+shows nothing or is longer than 80 characters once trimmed: every single
+character that Mind Palace's own check refuses in a name, Naming refuses
+first. Each refusal names the party and the rule, and never repeats the
+name."""
 
 import functools
 import sys

@@ -88,8 +88,8 @@ def test_saved_hash_and_git_allow_a_line_that_runs_another_git(tmp_path):
 
 
 def test_bash_runs_a_substitution_a_line_never_wrote(tmp_path):
-    """Evidence for the design question: the line holds no $( and reads as
-    printf and let, and bash runs a substitution."""
+    """The line holds no $( and reads as printf and let, and bash runs a
+    substitution."""
     line = "printf -v x 'a[\\x24(echo PWNED >&2)]'; let x"
     # let belongs to no family.
     assert families_of(line) is None

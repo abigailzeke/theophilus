@@ -1,11 +1,10 @@
-"""Guardrails (docs/theophilus.md, 8.1): localhost offered nothing for the web
-fetch tool; a queue and a thread for each watcher, so that one that blocks
-holds nothing else; every request denied after a stop;
-dangerouslyDisableSandbox read as absent when false; and a waiting request
-allowed at once by the grant another answer saved. Turning the setting that
-allows every shell command on or off settles no waiting request
-(docs/theophilus.md, 8.1). Time is held by a clock the test passes in, and the
-date by a fixed one."""
+"""Guardrails: localhost offered nothing for the web fetch tool; a queue
+and a thread for each watcher, so that one that blocks holds nothing else;
+every request denied after a stop; dangerouslyDisableSandbox read as absent
+when false; and a waiting request allowed at once by the grant another
+answer saved. Turning the setting that allows every shell command on or off
+settles no waiting request. Time is held by a clock the test passes in, and
+the date by a fixed one."""
 
 import threading
 import time

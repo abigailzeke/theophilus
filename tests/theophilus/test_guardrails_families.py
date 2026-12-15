@@ -1,5 +1,4 @@
-"""How Guardrails reads a shell command line for its families
-(docs/theophilus.md, 8.1): plain
+"""How Guardrails reads a shell command line for its families: plain
 commands joined by &&, ||, ;, | or a line feed, each command's program its
 first word as written; anything else, and a program that only runs
 another, belongs to no family. When in doubt, no family."""

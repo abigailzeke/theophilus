@@ -3,8 +3,7 @@
 latest session wrapped up was, whether any was, the hour a day starts and
 the next start of a day, so that the App's line at the top of the
 conversation is right on a device that has read no earlier message. Over
-real HTTP, against the fake memory, and through the composition root
-(docs/theophilus.md, 5.1 and 5.3)."""
+real HTTP, against the fake memory, and through the composition root."""
 
 from datetime import datetime, timedelta, timezone
 

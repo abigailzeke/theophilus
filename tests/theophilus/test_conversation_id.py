@@ -2,7 +2,7 @@
 against the fake memory and against the adapter for Mind Palace over a real
 memory, in a temporary directory, with a key made for the test. A message
 sent twice is recorded once, and record_message gives back what the memory
-holds (docs/mind-palace.md, 8.1)."""
+holds."""
 
 import secrets
 from datetime import datetime, timedelta, timezone

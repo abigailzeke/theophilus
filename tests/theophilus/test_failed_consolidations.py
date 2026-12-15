@@ -4,8 +4,7 @@ and against the adapter for Mind Palace over a real memory in a temporary
 directory, with each task driven to failure through the port's own
 fail_task; then what only the adapter has to get right over a real memory:
 every failed task of a session, two retries at once, a session older than
-a page of the conversation, and the listings' limit (docs/mind-palace.md,
-5.2, 6.1.1, 8.4 and 8.5)."""
+a page of the conversation, and the listings' limit."""
 
 import json
 import secrets

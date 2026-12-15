@@ -6,7 +6,7 @@ dicts, and no Mind Palace adapter, Claude Code adapter, key file adapter
 or User settings is reached by any edge but a proxy's own inner. Every
 function given to the API server, the Scheduler and the Worker is a
 recording wrapper, and the Tool server's permissions is the wrapper of
-Guardrails' request (docs/theophilus.md, 8.2).
+Guardrails' request.
 
 The adapters guarded are read from the composition root: every class it
 takes from theophilus.adapters.outbound that has every member of a port,

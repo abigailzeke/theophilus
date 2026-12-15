@@ -3,7 +3,7 @@ which ships with the package and opens every session's context, ahead of
 the memory's parts, in the Chat turn and in First words alike. It is short,
 in the second person, and says only what the code does: each of its claims
 is held here to the part of the code that makes it true, so that a claim
-the code stops making true fails a test (docs/theophilus.md, 5.3)."""
+the code stops making true fails a test."""
 
 import re
 import secrets

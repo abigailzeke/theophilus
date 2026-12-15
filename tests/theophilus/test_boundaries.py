@@ -1,5 +1,4 @@
-"""The boundaries of the package, read from the source with ast
-(docs/theophilus.md, 4):
+"""The boundaries of the package, read from the source with ast:
 
   use case    imports the standard library
               and the ports alone, so no

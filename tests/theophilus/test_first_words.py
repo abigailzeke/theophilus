@@ -1,8 +1,8 @@
 """First words, against the fakes of the Memory and Provider ports and against
 the real memory: when it runs, the order of its calls, what it submits and what
 it records, its strict template, its failures, two starts at once, the user's
-first message after it, and the consolidation of a session that begins with it
-(docs/theophilus.md, 5.1 and 5.3; docs/mind-palace.md, 6.1.1 and 8.1)."""
+first message after it, and the consolidation of a session that begins with
+it."""
 
 import json
 import re

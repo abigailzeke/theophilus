@@ -3,8 +3,7 @@ reads when a
 session's wrap-up began through the memory's recording proxy, and the
 whole path, from "New session" to the Worker's last task, gives the
 session just wrapped up among the earlier messages with the time its
-wrap-up began, the same while the Worker runs and once it is done
-(docs/theophilus.md, 5.1, 5.3 and 8.2)."""
+wrap-up began, the same while the Worker runs and once it is done."""
 
 from datetime import datetime
 

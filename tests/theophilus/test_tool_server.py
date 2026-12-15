@@ -1,8 +1,7 @@
 """The Tool server over real HTTP, on the loopback address and a port the
 system picks, with the fake memory behind it: the handshake, the tool list,
 a call and what it gives back, each error and each refusal, who may reach
-it, and how it starts and stops (docs/theophilus.md, 5.2, 6.1 steps 10 to
-13, and 6.2.1 steps 18 to 24)."""
+it, and how it starts and stops."""
 
 import http.client
 import json

@@ -3,8 +3,7 @@ composition root on a temporary directory, a real memory with the key its
 first start makes, a made-up conversation over HTTP, "New session", the
 Worker running the consolidation's tasks to done on canned answers, shaped
 as Mind Palace's own tests shape them, and a new session whose context
-holds what the first one said. Then two starts at once on one directory
-(docs/theophilus.md, 5.3 and 6.2.3).
+holds what the first one said. Then two starts at once on one directory.
 
 The Model is faked as a Runner, in place of Claude Code: a message's run
 replays recordings of Claude Code, and a memory prompt's run answers by

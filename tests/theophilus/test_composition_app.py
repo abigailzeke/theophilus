@@ -4,8 +4,7 @@ consolidation has failed and their retry, which wakes the Worker; and the
 whole path of a session whose first task fails twice, is listed, is
 retried at the user's press and is then taken into the memory, with
 nothing faked but the Model. Then the package's own files: the App's
-folder as package data in pyproject.toml, and ignored by git
-(docs/theophilus.md, 5.1 and 5.3; docs/mind-palace.md, 8.4 and 8.5)."""
+folder as package data in pyproject.toml, and ignored by git."""
 
 import tomllib
 from datetime import datetime

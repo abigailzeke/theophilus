@@ -1,7 +1,7 @@
 """The agent's photo over real HTTP: the three routes, the version that the
 names carry, and every refusal, with the real AgentPhoto behind a
 recording proxy and a log that fails the test on any entry the Log port
-refuses (docs/theophilus.md, 5.1, 7.4 and 8.2).
+refuses.
 
 What matters most, and where it is proved here: a request sent by hand
 with any bytes at all is refused or kept by the server's own check alone,

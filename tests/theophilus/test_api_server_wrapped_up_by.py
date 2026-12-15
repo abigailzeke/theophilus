@@ -5,8 +5,7 @@ wrap-up has begun carries "wrapped_up_by", who requested it, "user" or
 memory keeps no one; a session not wrapped up carries null; and a wiring
 without the read gives what it gave before. Through the composition root,
 "New session", which "Update now" calls, is the user's, and the wrap-up
-at the hour a day starts the schedule's (docs/theophilus.md, 5.1 and
-5.3)."""
+at the hour a day starts the schedule's."""
 
 from datetime import datetime, timedelta, timezone
 

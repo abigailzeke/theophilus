@@ -2,7 +2,7 @@
 with a store that hangs, a disk that is full, a file that is damaged and
 one that cannot be opened, thirty days kept by a clock given to it, the
 folding of repeats, and the stop. In each, recording never waits and never
-raises, and the action it reports goes on (docs/theophilus.md, 8.2)."""
+raises, and the action it reports goes on."""
 
 import os
 import sqlite3

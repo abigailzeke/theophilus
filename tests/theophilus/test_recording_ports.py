@@ -3,9 +3,9 @@ modules of theophilus.ports, so a port added later, or a member added to
 one, fails here until its describer is written in the recording module,
 and the decision about its fields is made, not forgotten. The same for
 User settings. The Log port is the one port not recorded, since its reads
-are never logged (docs/theophilus.md, 8.2). A call across a port is an
-entry of its caller's; a call of User settings is an entry of
-user_settings's own, with caller naming who made it."""
+are never logged. A call across a port is an entry of its caller's; a
+call of User settings is an entry of user_settings's own, with caller
+naming who made it."""
 
 import importlib
 import inspect

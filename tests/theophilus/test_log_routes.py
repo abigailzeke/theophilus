@@ -1,9 +1,9 @@
 """The log's two routes, over real HTTP, with the log in its file behind
-them: the page the App builds to (docs/theophilus.md, 8.2). Each parameter
-refused and named; paging back with the filters kept; new entries after an
-ID, with and without a gap; one message's entries, oldest first, and
-complete false past a thousand; an ID percent-encoded; 405, 404 and 503;
-and the reads themselves never logged."""
+them: the page the App builds to. Each parameter refused and named; paging
+back with the filters kept; new entries after an ID, with and without a
+gap; one message's entries, oldest first, and complete false past a
+thousand; an ID percent-encoded; 405, 404 and 503; and the reads
+themselves never logged."""
 
 import json
 import socket

@@ -1,7 +1,7 @@
 """The Memory port's read_messages with before, the page after an earlier
 one, which the API server's pages of earlier messages rest on: one body of
 tests, run against the fake memory and against the adapter for Mind Palace
-over a real memory (docs/mind-palace.md, 5.2)."""
+over a real memory."""
 
 from datetime import datetime, timedelta, timezone
 

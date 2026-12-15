@@ -1,7 +1,6 @@
 """A start that Theophilus refuses exits with 0, so that a launch agent,
 which starts Theophilus again only after it exits with a failure, does not
-start it again in a loop for a cause that only the user can put right
-(docs/theophilus.md, 7.1.2).
+start it again in a loop for a cause that only the user can put right.
 
 Each start is `python -m theophilus` in a process of its own, with a
 provider's program that does not exist, so that no Claude Code is ever

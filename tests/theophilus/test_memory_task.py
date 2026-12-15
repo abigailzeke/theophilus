@@ -1,6 +1,5 @@
-"""The Memory task against the fakes: each path, and the order of the calls
-(docs/theophilus.md, 5.3 and 6.2.3, steps 71 to 80; docs/mind-palace.md,
-8.4)."""
+"""The Memory task against the fakes: each path, and the order of the
+calls."""
 
 import pytest
 

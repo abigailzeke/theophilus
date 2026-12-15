@@ -1,10 +1,9 @@
-"""The composition root, for permission requests (docs/theophilus.md, 4,
-5.2 and 8.1): it starts and stops the Tool server with Theophilus, gives
-the Chat turn's provider its address and its two tools' names, makes
-Guardrails with User settings and binds it to the permission tool, to the
-API server's routes, to the turn's window and to the run's tool list; and
-`python -m theophilus` starts both servers, so that the agent can search
-the memory.
+"""The composition root, for permission requests: it starts and stops the
+Tool server with Theophilus, gives the Chat turn's provider its address
+and its two tools' names, makes Guardrails with User settings and binds
+it to the permission tool, to the API server's routes, to the turn's
+window and to the run's tool list; and `python -m theophilus` starts both
+servers, so that the agent can search the memory.
 
 The whole path is the composition root wired on a temporary directory,
 with a real memory, and a runner that stands in for Claude Code: it

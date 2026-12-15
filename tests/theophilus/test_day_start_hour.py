@@ -1,7 +1,7 @@
 """A read of the Memory port: the hour a day starts, the
-memory's own setting (docs/mind-palace.md, 8.6). It is read against the
-fake and against the adapter for Mind Palace over a real memory, with a
-key made for the test."""
+memory's own setting. It is read against the fake and against the
+adapter for Mind Palace over a real memory, with a key made for the
+test."""
 
 import secrets
 

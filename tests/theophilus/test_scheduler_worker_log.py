@@ -4,7 +4,7 @@ waiting for a turn, a rollup that failed, the timer that failed and a stop
 while it waited; the Worker's tasks run and none pending, each of the three
 failures of an attempt, an outcome dropped, each of its two waits and the
 queue run empty; and the calls they make through the memory's proxies,
-stamped with the task (docs/theophilus.md, 8.2)."""
+stamped with the task."""
 
 import threading
 import time

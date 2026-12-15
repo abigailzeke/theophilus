@@ -1,7 +1,6 @@
 """The API server over real HTTP, on the loopback address and a port the
 system picks, with the Chat turn and Naming bound to the fakes behind it:
-each route, each refusal, and the stream's events in order
-(docs/theophilus.md, 5.1, 5.3 and 6.1, steps 1 to 3 and 31 to 36)."""
+each route, each refusal, and the stream's events in order."""
 
 import http.client
 import json

@@ -5,7 +5,7 @@ permission tool and nothing allowed unasked, reads neither the MCP server
 list nor the setting that allows every shell command, and hands its tool
 list to no one; it is a message's run in every other way, in the
 session's conversation and in the Workspace, with the session context
-appended (docs/theophilus.md, 5.4)."""
+appended."""
 
 import json
 

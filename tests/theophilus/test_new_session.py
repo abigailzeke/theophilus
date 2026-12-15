@@ -3,7 +3,7 @@ and a port the system picks, with Wrap-up and the Chat turn bound to the
 fakes behind it: it wraps up the open session, through Wrap-up, behind the
 same Host and Origin checks as every other route; with a message being
 answered it is refused with 409, as a second message is; and the next
-message starts a new session (docs/theophilus.md, 5.1 and 5.3)."""
+message starts a new session."""
 
 import threading
 from datetime import timedelta

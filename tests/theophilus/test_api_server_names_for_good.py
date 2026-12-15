@@ -3,7 +3,7 @@
 nothing changes in the Settings file or the memory; the same names again
 are answered as before; names Naming refuses are refused as ever; and of
 two confirmations at once, as from two devices at the first start, the
-first wins and the second is refused (docs/theophilus.md, 5.1 and 5.3)."""
+first wins and the second is refused."""
 
 import threading
 import time

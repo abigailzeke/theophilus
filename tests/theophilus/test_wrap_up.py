@@ -1,6 +1,5 @@
 """Wrap-up against the fake memory: it requests the session's wrap-up by
-begin_consolidation, and does nothing else (docs/theophilus.md, 5.3 and
-6.2.3, steps 69 and 70)."""
+begin_consolidation, and does nothing else."""
 
 from datetime import datetime, timedelta, timezone
 

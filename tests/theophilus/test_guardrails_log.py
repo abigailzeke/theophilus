@@ -4,7 +4,7 @@ for why, from the wrapper round its request; a wait, settled by the user's
 each answer and by a grant another answer saved, and never by the setting
 that allows every shell command; each of the four withdrawals; and
 Guardrails' own lines, a watcher dropped, a watcher that failed and
-settings that cannot be read (docs/theophilus.md, 8.1 and 8.2)."""
+settings that cannot be read."""
 
 import threading
 

@@ -1,14 +1,13 @@
-"""Guardrails and the setting that allows every shell command, as the design
-has it since 11 Dec 2026 (docs/theophilus.md, 8.1): the setting is read
-once, when a message's run starts, and the run carries what it read. In a
-run started while it is on, the provider runs a shell command with no
-permission request, and sends one only where its own checks hold the
-command back; Guardrails then puts such a request to the user with "Allow"
-and "Deny" alone, and neither a grant nor the setting answers it. In any
-other run, shell requests are decided by the grants, and the setting
-answers nothing. Turning the setting on or off takes effect at the next
-run, and settles no waiting request. A request Guardrails cannot tie to a
-run is decided as in a run with the setting off.
+"""Guardrails and the setting that allows every shell command: the setting
+is read once, when a message's run starts, and the run carries what it
+read. In a run started while it is on, the provider runs a shell command
+with no permission request, and sends one only where its own checks hold
+the command back; Guardrails then puts such a request to the user with
+"Allow" and "Deny" alone, and neither a grant nor the setting answers it.
+In any other run, shell requests are decided by the grants, and the
+setting answers nothing. Turning the setting on or off takes effect at the
+next run, and settles no waiting request. A request Guardrails cannot tie
+to a run is decided as in a run with the setting off.
 
 Time is held by a clock the test passes in, and the date by a fixed one."""
 
@@ -97,7 +96,7 @@ def waits(asked):
         asked.wait(0) is None
 
 
-# Nothing is allowed that the design does not allow.
+# What Guardrails allows, with the setting on and off.
 
 
 def test_with_the_setting_on_guardrails_allows_no_shell_request_itself(kit):

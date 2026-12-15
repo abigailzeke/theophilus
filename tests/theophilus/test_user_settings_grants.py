@@ -1,9 +1,9 @@
-"""User settings' grants and the setting that allows every shell command
-(docs/theophilus.md, 8.1): a fixed shape for each kind of grant, checked
-when the file is read, a grant of another shape covering nothing; an ID of
-its own for each saved grant, by which it is removed; adding and removing
-under the file's lock, so that two answers at once both survive; and the
-setting, off when absent, so that a file written before it still reads."""
+"""User settings' grants and the setting that allows every shell command:
+a fixed shape for each kind of grant, checked when the file is read, a
+grant of another shape covering nothing; an ID of its own for each saved
+grant, by which it is removed; adding and removing under the file's lock,
+so that two answers at once both survive; and the setting, off when
+absent, so that a file written before it still reads."""
 
 import json
 import threading

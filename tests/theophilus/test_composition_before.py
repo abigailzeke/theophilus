@@ -4,7 +4,7 @@ earlier messages and the state of each session's consolidation through the
 memory's recording proxy, and the whole path, from "New session" to the
 Worker's last task, gives the session just wrapped up among the earlier
 messages, pending while the Worker runs and done once it has, and a page
-before it by its cursor (docs/theophilus.md, 5.1, 5.3 and 8.2)."""
+before it by its cursor."""
 
 from datetime import datetime
 from urllib.parse import quote

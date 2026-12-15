@@ -2,7 +2,7 @@
 with a real memory and its real log, and a runner that stands in for Claude
 Code, whose runs replay the shapes of recorded runs and, as Claude
 Code does, call the Tool server's search tool and permission tool during a
-message's run (docs/theophilus.md, 8.2).
+message's run.
 
 Never content: every path by which the text of a message, a reply, the
 memory or a file, a name, a key or an error's message could reach a log

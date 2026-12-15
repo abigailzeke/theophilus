@@ -1,7 +1,7 @@
 """The boundaries of the log's parts, read from the source with ast as
 test_boundaries.py reads the rest: the Log port imports the standard
 library alone, and the recording module is imported by the composition
-root alone (docs/theophilus.md, 4 and 8.2)."""
+root alone."""
 
 import pytest
 

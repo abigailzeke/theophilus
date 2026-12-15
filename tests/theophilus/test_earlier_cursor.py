@@ -1,7 +1,7 @@
 """The cursor of a page of earlier messages: it is not signed. A cursor
 that is malformed, or names no message, is refused; any other gives a page
 of this conversation's messages, and of nothing else, two made by hand
-among them (docs/theophilus.md, 5.3)."""
+among them."""
 
 from urllib.parse import quote
 

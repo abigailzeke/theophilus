@@ -1,7 +1,7 @@
 """The log of First words: its wrapper records that it began and how it
 ended, and ties every entry of its run, the calls across the ports among
 them, to the conversation ID of the agent's first words; nothing of the
-instruction or of the words reaches an entry (docs/theophilus.md, 8.2)."""
+instruction or of the words reaches an entry."""
 
 from datetime import datetime, timedelta, timezone
 from functools import partial

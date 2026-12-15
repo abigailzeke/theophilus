@@ -1,8 +1,7 @@
-"""The setting that allows every shell command, through the whole path
-(docs/theophilus.md, 5.4 and 8.1): the composition root wired on a
-temporary directory, with a real memory, the Chat turn's provider given
-Guardrails' run_starts as what reads the setting, and a runner that stands
-in for Claude Code.
+"""The setting that allows every shell command, through the whole path:
+the composition root wired on a temporary directory, with a real memory,
+the Chat turn's provider given Guardrails' run_starts as what reads the
+setting, and a runner that stands in for Claude Code.
 
 The runner replays a recording of Claude Code 2.1.341 and, after the run's
 start, runs the shell commands it is given as Claude Code 2.1.341 ran them

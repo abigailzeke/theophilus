@@ -1,7 +1,6 @@
 """The Worker with a fake Memory task: recovery at start, the queue run
 empty, the sleep and the waking, the backing off, a fault survived, the
-lines it logs, and the stop (docs/theophilus.md, 5.3; docs/mind-palace.md,
-8.4)."""
+lines it logs, and the stop."""
 
 import threading
 import time

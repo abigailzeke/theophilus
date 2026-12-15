@@ -1,11 +1,11 @@
 """The Memory port's consolidation_state: the state of one session's
 consolidation, in the memory's own words, which the API server gives with
-the session before so that what the App says of it is what the memory says
-(docs/mind-palace.md, 5.2, 6.1.1 and 8.4). One body of tests, run against
-the fake memory and against the adapter for Mind Palace over a real memory
-in a temporary directory, each task driven through the port's own
-next_task, complete_task and fail_task; then what only Mind Palace's chain
-of tasks can show; then its log entry."""
+the session before so that what the App says of it is what the memory
+says. One body of tests, run against the fake memory and against the
+adapter for Mind Palace over a real memory in a temporary directory, each
+task driven through the port's own next_task, complete_task and fail_task;
+then what only Mind Palace's chain of tasks can show; then its log
+entry."""
 
 import json
 

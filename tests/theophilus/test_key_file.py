@@ -1,6 +1,5 @@
 """The key file adapter, behind the Secret store port, and the making of a
-new Memory key at installation (docs/theophilus.md, 4, 5.1;
-docs/mind-palace.md, 8.7). The key is 32 random bytes written as 64
+new Memory key at installation. The key is 32 random bytes written as 64
 hexadecimal digits, alone or followed by one line feed. The adapter
 refuses, with a kind of the port's own error, a file that is missing, that
 is not a regular file, on which anyone but its owner holds a permission,

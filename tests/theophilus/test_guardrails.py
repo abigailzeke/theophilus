@@ -1,8 +1,8 @@
-"""Guardrails (docs/theophilus.md, 8.1): the order in which a permission
-request is answered, what a grant is and what it covers, what is offered,
-a waiting request and its answers, its withdrawals, and its time. Time is
-held by a clock the test passes in, and the date by a fixed one, so that
-no test waits on the real clock or depends on the day it runs."""
+"""Guardrails: the order in which a permission request is answered, what
+a grant is and what it covers, what is offered, a waiting request and its
+answers, its withdrawals, and its time. Time is held by a clock the test
+passes in, and the date by a fixed one, so that no test waits on the real
+clock or depends on the day it runs."""
 
 import json
 import re

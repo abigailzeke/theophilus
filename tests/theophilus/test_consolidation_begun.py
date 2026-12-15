@@ -1,12 +1,10 @@
 """The Memory port's consolidation_begun: when one session's wrap-up began,
 the time its consolidation began, which the API server gives with each
-session on a page so that the App says when the session ended
-(docs/theophilus.md, 5.1 and 5.3; docs/mind-palace.md, 5.2 and 6.1.1). One
-body of tests, run against the fake memory and against the adapter for
-Mind Palace over a real memory in a temporary directory, each task driven
-through the port's own next_task, complete_task and fail_task; then what
-only Mind Palace's chain of tasks and its listing can show; then its log
-entry."""
+session on a page so that the App says when the session ended. One body of
+tests, run against the fake memory and against the adapter for Mind Palace
+over a real memory in a temporary directory, each task driven through the
+port's own next_task, complete_task and fail_task; then what only Mind
+Palace's chain of tasks and its listing can show; then its log entry."""
 
 import json
 from datetime import datetime, timedelta, timezone

@@ -1,12 +1,11 @@
 """The Provider port's adapter for Claude Code, and the setting that allows
-every shell command (docs/theophilus.md, 5.4 and 8.1): the setting is read
-once, when a message's run starts, through what the adapter is given for
-it, and a run started while it is on is started with the provider's own
-rule that allows its shell tool, the bare Bash among the tools allowed
-unasked, as the run of Claude Code 2.1.341 that proved the mechanism was
-started; any other run is started exactly as before. Run against the
-recordings of Claude Code 2.1.341, replayed through the fake runner of
-test_claude_code.py."""
+every shell command: the setting is read once, when a message's run starts,
+through what the adapter is given for it, and a run started while it is on
+is started with the provider's own rule that allows its shell tool, the
+bare Bash among the tools allowed unasked, as the run of Claude Code
+2.1.341 that proved the mechanism was started; any other run is started
+exactly as before. Run against the recordings of Claude Code 2.1.341,
+replayed through the fake runner of test_claude_code.py."""
 
 import pytest
 

@@ -1,10 +1,9 @@
 """The Scheduler with a clock of the test's and the fake memory: the hour a
 day starts, in the process's own time zone, read from the memory; the
 start with a session left open across it and with one that is not; the
-order of the rollups; the waking; and the turn, which a wrap-up waits for
-(docs/theophilus.md, 5.3 and 6.2.3, steps 69 and 70; docs/mind-palace.md,
-5.5 and 8.6). No test waits for a real hour: the test's way to wait moves
-its clock on."""
+order of the rollups; the waking; and the turn, which a wrap-up waits for.
+No test waits for a real hour: the test's way to wait moves its clock
+on."""
 
 import threading
 import time as clock_time

@@ -1,9 +1,9 @@
 """The masking of a shell command, as a log entry keeps it: every line of it, a
 here-document's body as a count of its lines, a long quotation as a count of
 its characters, and anything that reads as a key, a token or a password as
-<hidden>, cut at 2,000 characters (docs/theophilus.md, 8.2). Each mark is
-Theophilus's own, U+E000, a token and U+E001, which no text of the agent's can
-make. Also what of each tool's call is kept, and a fetched page's host."""
+<hidden>, cut at 2,000 characters. Each mark is Theophilus's own, U+E000, a
+token and U+E001, which no text of the agent's can make. Also what of each
+tool's call is kept, and a fetched page's host."""
 
 import re
 
@@ -39,7 +39,7 @@ HEX = "0123456789abcdef" * 4
 
 
 @pytest.mark.parametrize("command, kept", [
-    # The design's trial, each as it now reads.
+    # A trial of commands, each as the log now keeps it.
     ('git commit -m "fix the scheduler\'s wait when the clock moves '
      'backwards"', 'git commit -m "<55 characters>"'),
     (f"curl -s -H 'Authorization: Bearer {GHP}' "

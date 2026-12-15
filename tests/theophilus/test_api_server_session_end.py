@@ -5,7 +5,7 @@ consolidation began, pending, done and failed alike, in the format GET
 /api/unsaved-sessions lists it; a session whose wrap-up has not begun
 keeps null; and a wiring without the read gives what it gave before. Over
 real HTTP, against the fake memory and against Mind Palace over a real
-memory (docs/theophilus.md, 5.1, 5.3 and 6.6)."""
+memory."""
 
 from datetime import datetime, timedelta, timezone
 

@@ -1,8 +1,7 @@
 """The API server's two routes for a session that could not be taken into
 the memory, over real HTTP: the list, the
 retry at the user's press, each refusal, the Host and Origin checks, and
-two presses at once against a real memory (docs/mind-palace.md, 8.4 and
-8.5)."""
+two presses at once against a real memory."""
 
 import json
 import secrets

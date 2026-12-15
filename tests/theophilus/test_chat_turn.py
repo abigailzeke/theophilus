@@ -1,7 +1,6 @@
 """The Chat turn, against the fakes of the Memory and Provider ports: the
 order of its calls, the session it chooses, names first, the clock, the
-conversation ID, the stream, and each failure (docs/theophilus.md, 5.3 and
-6.1, steps 4 to 9 and 31 to 36)."""
+conversation ID, the stream, and each failure."""
 
 from datetime import datetime, timedelta, timezone
 from functools import partial

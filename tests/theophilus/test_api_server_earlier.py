@@ -6,8 +6,7 @@ page stands in the memory; GET /api/messages?before=<cursor> gives the page
 before a page, until none is older. Over real HTTP, against the fake memory
 and against Mind Palace over a real memory: whole conversations read back to
 their first message, with the pages falling inside sessions and between
-them, and no message given twice or left out (docs/theophilus.md, 5.1 and
-5.3; docs/mind-palace.md, 5.2)."""
+them, and no message given twice or left out."""
 
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote

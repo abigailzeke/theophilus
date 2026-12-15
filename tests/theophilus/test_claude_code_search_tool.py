@@ -3,8 +3,7 @@ tool: with a Tool server, every message's run allows the search tool
 unasked, by --allowedTools and its full name, and nothing else of the
 server; with none, nothing is allowed; a memory prompt allows nothing. Run
 against a recording of Claude Code 2.1.341, replayed through the fake
-runner of test_claude_code.py (docs/theophilus.md, 5.2 and 6.2.1, steps
-18 to 24)."""
+runner of test_claude_code.py."""
 
 import http.client
 import json

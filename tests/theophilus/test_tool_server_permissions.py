@@ -1,11 +1,10 @@
 """The Tool server's table of tools and its permission tool, over real HTTP
 on the loopback address, with Guardrails behind it over User settings in a
-directory of the test's (docs/theophilus.md, 5.2 and 8.1): the tool list;
-a call that waits on the user and returns one text block; a request sent
-straight to it during a turn, and outside one; a call that notices its
-connection close; a stop that denies what waits; room for searches beside
-the calls that wait; and a search argument of the wrong type, which the
-Model is told of."""
+directory of the test's: the tool list; a call that waits on the user and
+returns one text block; a request sent straight to it during a turn, and
+outside one; a call that notices its connection close; a stop that denies
+what waits; room for searches beside the calls that wait; and a search
+argument of the wrong type, which the Model is told of."""
 
 import http.client
 import json

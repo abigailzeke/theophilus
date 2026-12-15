@@ -1,6 +1,6 @@
 """The agent's photo, by its own bytes: the three readers of a header, each
 tried with real small files and with broken ones, and the class that keeps
-the photo beside the Settings file (docs/theophilus.md, 5.1 and 7.1.3).
+the photo beside the Settings file.
 
 The real files in photos/ were made for these tests: the JPEGs, the PNG
 of 9 by 11 and the WebPs by headless Chrome's own encoders, from a canvas,

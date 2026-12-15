@@ -2,8 +2,7 @@
 port's adapter, holding a made-up session consolidated with canned answers
 (tool_server_support.py). A search gives the memory's rows, and a search
 that arrives on the server's thread while a message's run is in flight
-neither fails nor waits for the turn to end (docs/theophilus.md, 5.2 and
-6.2.1, steps 18 to 24; docs/mind-palace.md, 5.2, one lock)."""
+neither fails nor waits for the turn to end."""
 
 import http.client
 import json

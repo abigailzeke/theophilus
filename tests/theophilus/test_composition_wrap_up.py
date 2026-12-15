@@ -1,8 +1,7 @@
 """The composition root's wiring of the wrap-up: the one lock for the turn,
 the Worker's start, its provider of its own, the lock file against two
 starts on one memory, the order of the shutdown, the Worker's call stopped
-at shutdown, and the turn a wrap-up waits for (docs/theophilus.md, 5.3 and
-7)."""
+at shutdown, and the turn a wrap-up waits for."""
 
 import os
 import signal

@@ -1,10 +1,9 @@
-"""User settings (docs/theophilus.md, 5.1, 5.3, 8.1): the Settings file in
-the directory it is given, JSON with a version number, written atomically
-and readable by its owner alone. It holds the two confirmed names, the MCP
-server list and the grants. The agent's name is filled in with a default
-that is never saved. A missing file reads as settings with no names, and a
-file that cannot be read as settings is an error that names it, and is
-never written over."""
+"""User settings: the Settings file in the directory it is given, JSON
+with a version number, written atomically and readable by its owner alone.
+It holds the two confirmed names, the MCP server list and the grants. The
+agent's name is filled in with a default that is never saved. A missing
+file reads as settings with no names, and a file that cannot be read as
+settings is an error that names it, and is never written over."""
 
 import json
 import os

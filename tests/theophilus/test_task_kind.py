@@ -1,6 +1,6 @@
 """The port's Task carries its kind, the memory's own name for the step it
-runs, against the fake and the adapter for Mind Palace over a real memory
-(docs/mind-palace.md, 6.1 and 8.4)."""
+runs, against the fake and the adapter for Mind Palace over a real
+memory."""
 
 import json
 import secrets

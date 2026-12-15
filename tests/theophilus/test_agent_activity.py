@@ -1,8 +1,8 @@
 """What the agent does inside a message's run, read from the provider's
-stream and recorded as log entries: each tool called, with what the log's
-design keeps of its input and nothing more, each result, with
-whether it was an error and the permission decision's source, each prompt
-sent to the Model, and the run's start and end (docs/theophilus.md, 8.2).
+stream and recorded as log entries: each tool called, with what the log
+keeps of its input and nothing more, each result, with whether it was an
+error and the permission decision's source, each prompt sent to the
+Model, and the run's start and end.
 
 The recordings are runs of Claude Code 2.1.341, scrubbed:
 message-bash, message-write-edit, message-web (whose fetched URL carries a

@@ -1,12 +1,11 @@
 """The API server's routes and events for permission requests and grants,
 over real HTTP, with Guardrails over User settings in a directory of the
-test's behind them (docs/theophilus.md, 8.1): the events on the stream of
-the message being answered, the requests waiting, an answer and each of
-its refusals, the saved grants, their removal, and the setting that allows
-every shell command; all behind the Host and Origin checks, and no ID ever
-in the log. The Chat turn is a stand-in that opens Guardrails' window and
-sends one request, as Claude Code's would arrive through the Tool
-server."""
+test's behind them: the events on the stream of the message being
+answered, the requests waiting, an answer and each of its refusals, the
+saved grants, their removal, and the setting that allows every shell
+command; all behind the Host and Origin checks, and no ID ever in the log.
+The Chat turn is a stand-in that opens Guardrails' window and sends one
+request, as Claude Code's would arrive through the Tool server."""
 
 import http.client
 import json

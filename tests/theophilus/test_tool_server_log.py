@@ -1,7 +1,7 @@
 """Every method of the Tool server is recorded, one tool_server · request
 for each request, by its HTTP method, its JSON-RPC method, its status, the
 tool and what came of a call, and its level; and the search's own call of
-the memory, as the composition root wires it (docs/theophilus.md, 8.2)."""
+the memory, as the composition root wires it."""
 
 import socket
 import threading

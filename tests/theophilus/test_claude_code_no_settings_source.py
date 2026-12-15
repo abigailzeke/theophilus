@@ -1,14 +1,13 @@
 """The Provider port's adapter for Claude Code: no run loads a settings
-source of the provider's own, and hooks are off in every run
-(docs/theophilus.md, 5.4). Every run the adapter starts, a message's run,
-its start anew when the conversation is not found, and a memory prompt,
-with the setting that allows every shell command on and off, passes
---setting-sources= as one argument with an empty value, and
-"disableAllHooks": true in the one object it passes to --settings: the
-flags a run of Claude Code 2.1.337 took, with no hook run and no
-instruction file or rule loaded, on a Mac. Everything
-about MCP servers and the account's connectors is as before. Run against
-the recordings of Claude Code 2.1.341, replayed through the fake runner of
+source of the provider's own, and hooks are off in every run. Every run
+the adapter starts, a message's run, its start anew when the conversation
+is not found, and a memory prompt, with the setting that allows every
+shell command on and off, passes --setting-sources= as one argument with
+an empty value, and "disableAllHooks": true in the one object it passes to
+--settings: the flags a run of Claude Code 2.1.337 took, with no hook run
+and no instruction file or rule loaded, on a Mac. Everything about MCP
+servers and the account's connectors is as before. Run against the
+recordings of Claude Code 2.1.341, replayed through the fake runner of
 test_claude_code.py."""
 
 import json
