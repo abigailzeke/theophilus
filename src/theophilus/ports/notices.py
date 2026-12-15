@@ -4,8 +4,7 @@ that something an open App reads has changed.
 A notice says only that something of a kind changed, never what, and
 carries a growing number. Every open App hears each notice and re-reads,
 by the reads it already has, what that kind touches, so the content has
-one source: the reads. It is not the Notifier port, which pushes a
-notification to a device.
+one source: the reads.
 
   message      a message recorded, the user's or the agent's
   reply_begun  a reply begun: the agent's words are asked for

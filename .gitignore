@@ -11,5 +11,5 @@ web/node_modules/
 # The App's files are built from web/ into the package.
 src/theophilus/app_files/
 
-# The Docker deployment's settings, which its install writes.
+# The Docker deployment's settings, which the user writes.
 deploy/docker/.env

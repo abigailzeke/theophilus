@@ -23,8 +23,8 @@ itself all the same raises Unavailable, and a model the API refuses
 raises ModelUnavailable.
 
 The program is started through a Runner, an interface of this adapter's
-own. ChildProcessRunner is the Runner on a Mac; in the container, the
-Launcher's client is.
+own. The composition root always uses ChildProcessRunner, which starts
+the program as a child process, on a Mac and in the container alike.
 
 Every flag and event shape is Claude Code's own, from its CLI reference
 and the Agent SDK reference at code.claude.com, as verified with Claude

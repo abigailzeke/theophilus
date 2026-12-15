@@ -2,9 +2,8 @@
 memory, holding a made-up session consolidated with canned answers, the
 Tool server on this machine's loopback address, and the adapter starting
 Claude Code in the proof container, as its agent account, by the
-container's launcher. Since the composition root does not wire the Tool server
-yet, the test puts the parts together itself. Skipped unless
-THEOPHILUS_PROOF_CONTAINER names the running container, as in
+container's launcher. The test puts the parts together itself. Skipped
+unless THEOPHILUS_PROOF_CONTAINER names the running container, as in
 
     THEOPHILUS_PROOF_CONTAINER=theophilus-proof pytest -s \\
         tests/theophilus/test_tool_server_container.py
