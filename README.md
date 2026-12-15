@@ -1,6 +1,6 @@
 # Theophilus
 
-**A self-hosted personal AI agent that never forgets a moment.**
+**A self-hosted personal AI agent that never forgets.**
 
 Theophilus is a personal AI agent for one user, and it runs on the user's own machine. The user talks to it in one continuous conversation, and it keeps a long-term memory of everything said, so the agent always knows the user, their work and the people in their life. It runs either in Docker or from source on macOS.
 
