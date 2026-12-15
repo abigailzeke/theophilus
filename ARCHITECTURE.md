@@ -1,0 +1,95 @@
+# Architecture
+
+## Bird's-eye view
+
+Theophilus is a self-hosted personal AI agent for one user. One Python process, the package `theophilus`, serves the App, runs the agent through Claude Code, decides its permission requests, and keeps its memory in Mind Palace, the package `mindpalace`, an in-process library over an encrypted SQLite database. Claude Code, the one provider, runs as a child process.
+
+The path of one message:
+
+1. The App sends it to `POST /api/messages` on the API server.
+2. The Chat turn holds the turn lock, so one message is answered at a time, gets the session context by `build_context`, and records the message.
+3. The Claude Code adapter starts Claude Code in the Workspace, in the session's conversation, with the context, a fixed list of built-in tools, the Tool server and the user's MCP servers.
+4. Each permission request goes through the Tool server's permission tool to Guardrails: allowed by a saved grant, put to the user in the App, or denied.
+5. The reply streams to the App as server-sent events, and is recorded.
+6. A wrap-up, at the hour a day starts or on the user's request, closes the session; the Worker then runs the memory's tasks through a second Claude Code provider, with no tools, and the memory checks each answer before writing it.
+
+## Code map
+
+- `src/theophilus/`: the orchestrator, as ports and adapters.
+  - `use_cases/`: `chat_turn`, `first_words`, `naming`, `wrap_up` and `memory_task`, on ports alone.
+  - `ports/`: `Memory`, `Provider`, `SecretStore`, `Log` and `Notices`.
+  - `adapters/inbound/`: `ApiServer`, the HTTP server for the App; `Scheduler`, the timer for wrap-ups and rollups; `Worker`, which runs the memory's tasks.
+  - `adapters/outbound/`: `MindPalaceMemory`, `ClaudeCodeProvider` with `ChildProcessRunner`, `KeyFileSecretStore`, `SqliteLog` and `ClaudeCodeServers`.
+  - `composition.py`: the composition root, which wires every part; `__main__.py` calls it.
+  - `guardrails.py`: `Guardrails`, which decides each permission request.
+  - `tool_server.py`: `ToolServer`, the loopback MCP server for `search_memory` and the permission tool.
+  - `user_settings.py`: `UserSettings`, over `settings.json`: names, grants, MCP servers.
+  - `recording.py`: the log's recording proxies and `Recorder`.
+  - `notices.py` (`NoticeBoard`), `connections.py`, `agent_photo.py`, `conversation.py`, `first_words_runner.py`, `http_guard.py` and `claude_code_tools.py`: smaller parts, each named for what it holds.
+- `src/mindpalace/`: the memory, which calls no model and no network.
+  - `palace.py`: `MindPalace`, the facade: argument checks, one lock, one unit of work per operation.
+  - `interface.py`, `errors.py`, `keys.py`: public types, errors, and `generate_key`.
+  - `logic/`: the rules, with no SQL, such as `extract.py`, `rollups.py`, `context.py`, `retrieval.py` and `tasks.py`.
+  - `prompts/`: one template per model step.
+  - `store/port.py`: `Store` and `Unit`; `store/sqlite/`: `SqliteStore`, over `palace.db`, with SQLCipher and FTS5.
+- `web/`: the App, in Vue and TypeScript, built by Vite into `src/theophilus/app_files/`.
+- `deploy/mac/`: `install.py`, `remove.py`, their shared `deployment.py`, and `consents.py`, which asks macOS for privacy consents.
+- `deploy/docker/`: `Dockerfile`, `compose.yaml` and `Dockerfile.dockerignore`.
+- `evals/`: the evaluation set of the memory's prompts.
+- `tests/`: `theophilus/`, `mindpalace/`, `evals/` and `deploy/`.
+
+## Mind Palace
+
+**What it stores.** Messages, in sessions between wrap-ups; episodes, each one thing that happened or was stated, tied to its message; entities and relationships; events, episodes that changed an entity or a relationship; patterns, what was told of an entity on two or more days of a week; profiles; summaries of days, weeks, months and years; and tasks, one model call each.
+
+**A wrap-up.**
+
+1. `begin_consolidation` closes the session and cuts it into segments, at most 15,000 tokens by default.
+2. For each segment, EXTRACT writes its episodes and new entities, with the end of the segment before as context only; SELECT picks the episode each correction the user stated supersedes; DECIDE joins episodes into events and names the profiles changed.
+3. UPDATE rewrites each changed profile, one task each.
+
+**Days and weeks.** Once a day has ended, DECIDE (day) reads it whole and adds events resting on two or more of its episodes, before the day's summary. Once a week has ended, PATTERN finds its patterns, before the week's summary. Months and years are summarised from finer summaries and their own rows. `request_rollup` queues only periods that have ended, hold something, and have no current summary.
+
+**A session's context.** `build_context` builds seven parts in code: the agent's profile, the relationship of the agent and the user, the user's profile, the entity index, the summaries of the five days before yesterday, the rows of yesterday and today, and the recent messages, each within a limit in tokens. The first four are stable, so a prompt cache can reuse them. The context is stored at a session's first call and given back unchanged.
+
+**A search.** `retrieve` reads by one key: `entity`, `date`, `words` (stemmed full-text search) or `of`, which opens a row given earlier one level finer, down to an episode's message. Rows come coarse before fine, at most 30 a page, never superseded. The agent has it as `search_memory`.
+
+## Rules that hold everywhere
+
+- **Ports and adapters.** Use cases import only the standard library and ports; ports only the standard library and other ports. No adapter imports another. Only `composition.py` imports `theophilus.adapters`, and only `__main__.py` imports `composition.py`. Only the Memory adapter and the composition root import `mindpalace` (`tests/theophilus/test_boundaries.py`).
+- **Mind Palace's layers.** `sqlcipher3` is imported in `store/sqlite/driver.py` alone, `logic/` loads no database driver, and no module imports `theophilus` or reads the environment (`tests/mindpalace/test_dependencies.py`).
+- **No account.** Nothing under `src/` names an operating-system account: no `pwd`, `grp` or `getpass`, no user or group ID, no `USER`, no home folder, no `sudo` (`tests/deploy/test_docker_tree.py`).
+- **Permissions.** Claude Code runs with `--permission-prompt-tool`, so each request reaches Guardrails: allowed by a saved grant, put to the user during a message's turn, or denied. The exception is the user's switch for every shell command, under which Claude Code's own rule allows its shell tool. No run loads a Claude Code settings source or runs a hook.
+- **The Tool server** has no authentication and the agent's shell can reach it, so it serves only the read-only search and the permission tool.
+- **Encryption.** `palace.db` is encrypted with SQLCipher. Its key is in the file `THEOPHILUS_MEMORY_KEY_FILE` names; a key file open to the group or others is refused. Mind Palace uses the key once, at opening, and keeps it nowhere. An existing memory is never given a new key.
+- **The model proposes, code decides.** Code checks each answer's structure, that every ID it names was in its prompt, and bounds on times and lengths. A refused answer writes nothing, and the retry's prompt carries the reasons. Wording is measured by the evaluation set, never in code.
+- **The record.** The schema holds it: messages are never changed; messages, entities, relationships, episodes, events, patterns and tasks are never deleted; a superseded episode or event stays; one task runs at a time.
+- **Stored text stays text:** every tag a template uses is broken in it, and a line that would read as a heading is escaped.
+- **The log holds no content:** no message, reply, memory or file text, no name, no key. Only `composition.py` imports `recording.py`.
+
+## Deployments
+
+**A Mac.** `deploy/mac/install.py` installs Theophilus as the user's own account, under `~/Library/Application Support/Theophilus`, with the key in `Key/memory.key`, and starts it at login through the launch agent `local.theophilus`. The agent can do whatever that account can; the App's permissions are the only control. `deploy/mac/remove.py` removes it.
+
+**Docker.** `deploy/docker/compose.yaml` runs one container, where the server and Claude Code share one account, `theo`, so the memory, its key, the settings and the log are within the agent's reach. The port is published on the loopback address alone, and three named volumes hold the data, the sign-in and the Workspace.
+
+The steps are in [README.md](README.md).
+
+## Tests and evaluation
+
+The Python sets run with `src` on `PYTHONPATH`, or the package installed with its `dev` extra:
+
+- `pytest tests/theophilus`: the orchestrator, with fakes and recordings of Claude Code. `*_container.py` tests run only when `THEOPHILUS_PROOF_CONTAINER` names a running container.
+- `pytest tests/mindpalace`: the memory, each test on a database of its own.
+- `pytest tests/evals`: the evaluation set's own tests, on recordings.
+- `pytest tests/deploy`: the Mac install and removal in a temporary home folder, and the Docker files read as text. Tests that install the wheel need `THEOPHILUS_WHEELHOUSE`, a folder of wheels for an offline pip.
+
+The first three are roots of their own, by their `pytest.ini`. In `web/`, `npm test` runs the unit tests, and `npm run e2e` drives the built App in headless Chrome.
+
+The evaluation set in `evals/` measures whether a model follows the memory's prompts: invented conversations in `evals/cases/` run through the memory, with checks in code, not a model, on what it then holds. From the repository's root, this replays the hand-written outputs in `evals/recorded/`, calling no model:
+
+```sh
+python -m evals --replay evals/recorded
+```
+
+`--list` lists the cases, and `--live MODULE:NAME` calls a model through a provider the caller names. It exits 0 when every check passed, 1 when one failed, 2 when the run was refused, and 3 when the provider could not make a call.
