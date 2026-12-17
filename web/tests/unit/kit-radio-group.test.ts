@@ -38,7 +38,7 @@ describe('the kit’s segments', () => {
       radios: ['System true checked', 'Light false unchecked', 'Dark false unchecked'],
     })
     expect(radios.every((radio) => radio.querySelector('svg') === null)).toBe(true)
-    expect(classes(group)).toEqual(expect.arrayContaining(['inline-flex', 'rounded-[calc(var(--spacing-target)/2+1px)]', 'border', 'border-input', 'bg-card']))
+    expect(classes(group)).toEqual(expect.arrayContaining(['inline-flex', 'rounded-segments', 'border', 'border-input', 'bg-card']))
     expect(classes(radios[0])).toEqual(expect.arrayContaining(['min-h-target', 'min-w-target', 'text-control']))
   })
 
@@ -74,9 +74,10 @@ describe('the kit’s segments', () => {
   })
 
   it('take a caller’s class in place of their own of the same kind', async () => {
-    const { group, radios } = await segments({ class: 'self-stretch' }, 'px-6')
-    expect(classes(group)).toContain('self-stretch')
+    const { group, radios } = await segments({ class: 'self-stretch rounded-md' }, 'px-6')
+    expect(classes(group)).toEqual(expect.arrayContaining(['self-stretch', 'rounded-md']))
     expect(classes(group)).not.toContain('self-start')
+    expect(classes(group)).not.toContain('rounded-segments')
     expect(classes(radios[0])).toContain('px-6')
     expect(classes(radios[0])).not.toContain('px-4')
   })

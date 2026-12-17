@@ -12,7 +12,7 @@ export const cn = createCn({
       spacing: ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
       container: ['column', 'column-form', 'dialog', 'panel'],
       aspect: ['portrait'],
-      radius: ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'],
+      radius: ['control', 'segments', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'],
       shadow: ['control', 'composer', 'card', 'menu', 'dialog'],
       ease: ['standard', 'enter', 'exit'],
     },

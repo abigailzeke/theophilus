@@ -226,6 +226,9 @@
   --radius-2xl: 24px;
   --radius-full: 9999px;
   --radius-control: var(--radius-full);
+  /* The segments' pill: the corner of one row of segments, half a target
+     and the pill's edge, kept whatever its rows. */
+  --radius-segments: calc(var(--spacing-target) / 2 + 1px);
   --radius-field: var(--radius-md);
   --radius-tile: var(--radius-xl);
   /* The tile's corner toward its speaker. */
