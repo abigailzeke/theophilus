@@ -145,7 +145,7 @@ try {
       // at the start of the line, as a tap in the text does.
       const spots = [
         ['the empty part of the row, between the context and Send', (context.right + send.left) / 2, row.top + row.height / 2, 'end'],
-        ['the model\'s name, in the row', facts.left + 8, row.top + row.height / 2, 'end'],
+        ['the context\'s ring and its words, in the row', context.left + 8, context.top + context.height / 2, 'end'],
         ['the card\'s padding, left of the text', card.left + 2, text.top + text.height / 2, 'start'],
         ['the card\'s padding, under the row', card.left + 40, card.bottom - 2, 'end'],
       ]
@@ -206,8 +206,9 @@ try {
   }
 
   // 2. The focus on the card, in each theme: its edge stands at 3 to 1
-  // against what is beside it, the card inside and the foot outside, and is
-  // heavier than at rest; the box draws no ring of its own. The change
+  // against what is beside it, the card inside and the foot outside, and
+  // turns the secondary text's colour, as direction A draws it; the box
+  // draws no ring of its own. The change
   // between the resting and the focused colour (WCAG 2.4.13, AAA) is not
   // what the App holds to, and is not measured. Then with forced colours.
   for (const theme of ['light', 'dark']) {
@@ -237,13 +238,13 @@ try {
       }, a, b)
       const inside = await ratio(focused.edge, focused.inside)
       const outside = await ratio(focused.edge, focused.outside)
-      const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--green').trim())
+      const token = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-muted-foreground').trim())
       const hex = /^#(..)(..)(..)$/.exec(token)
-      const green = hex ? `rgb(${parseInt(hex[1], 16)}, ${parseInt(hex[2], 16)}, ${parseInt(hex[3], 16)})` : token
-      const heavier = parseFloat(focused.width) === 1 && /inset/.test(focused.shadow) && /\b1px\b/.test(focused.shadow) && resting.shadow === 'none'
-      record(`${theme}: the card's focused edge stands at 3 to 1 against the card and the foot, is two points heavy, and the box draws no ring`,
-        inside >= 3 && outside >= 3 && heavier && focused.outline.startsWith('none') && focused.edge === green && focused.shadow.startsWith(green),
-        `${inside.toFixed(2)} to 1 inside, ${outside.toFixed(2)} outside; resting ${resting.edge} ${resting.width}, focused ${focused.edge} ${focused.width} plus ${focused.shadow} (the green is ${green}); the box's outline ${focused.outline}`)
+      const secondary = hex ? `rgb(${parseInt(hex[1], 16)}, ${parseInt(hex[2], 16)}, ${parseInt(hex[3], 16)})` : token
+      const turned = focused.edge !== resting.edge && focused.width === resting.width
+      record(`${theme}: the card's focused edge stands at 3 to 1 against the card and the foot, turns the secondary text's colour, and the box draws no ring`,
+        inside >= 3 && outside >= 3 && turned && focused.outline.startsWith('none') && focused.edge === secondary,
+        `${inside.toFixed(2)} to 1 inside, ${outside.toFixed(2)} outside; resting ${resting.edge} ${resting.width}, focused ${focused.edge} ${focused.width} (the secondary text's colour is ${secondary}); the box's outline ${focused.outline}`)
     } finally {
       await close()
     }

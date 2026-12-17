@@ -350,7 +350,8 @@ try {
   // 5. The box's height is what its text needs, whatever the text: the
   // height a second box of the same width needs for the same text, laid
   // out from nothing, between the least height and the greatest. And the
-  // copy is never read and never reached by the keyboard.
+  // copy is never read and never reached by the keyboard, which reaches the
+  // box, the model's button and Send.
   for (const [size, viewport, raised] of [['a phone', PHONE, false], ['320 points wide, with the text raised by half', NARROW, true], ['a desktop', DESKTOP, false]]) {
     const { page, close } = await fresh(viewport)
     try {
@@ -406,7 +407,7 @@ try {
       walk(tree)
       const order = await page.evaluate(() => [...document.querySelectorAll('[data-slot=composer] *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
       record(`at ${size}, the copy of the box's text is neither read nor reached by the keyboard`,
-        said.length === 0 && order.join(',') === 'textarea,button', JSON.stringify({ readAs: said, keyboard: order }))
+        said.length === 0 && order.join(',') === 'textarea,button,button', JSON.stringify({ readAs: said, keyboard: order }))
     } catch (error) {
       record(`at ${size}, the box's height for each text, the walk`, false, error.message.split('\n')[0])
     } finally {
