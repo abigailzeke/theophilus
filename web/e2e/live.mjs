@@ -405,12 +405,6 @@ try {
     return 'the Mac opened its stream again by itself and shows the phone’s message'
   })
 
-  await step('nothing went wrong in either page', async () => {
-    const loud = quiet()
-    if (loud.length) throw new Error(loud.join(' | '))
-    return 'no page error and no console error'
-  })
-
   // The account's usage, which each run may change: read again when a
   // reply ends, by the App that sent the message, at its own turn's end,
   // and by the other, on the notice; once on each, and no more.
@@ -429,6 +423,12 @@ try {
     const [onA, onB] = reads()
     if (onA !== 1 || onB !== 1) throw new Error(`GET /api/usage was read ${onA} times on the Mac and ${onB} on the phone after the reply`)
     return 'read once on the Mac and once on the phone'
+  })
+
+  await step('nothing went wrong in either page', async () => {
+    const loud = quiet()
+    if (loud.length) throw new Error(loud.join(' | '))
+    return 'no page error and no console error'
   })
 } finally {
   await browser.close()
