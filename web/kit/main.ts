@@ -5,4 +5,9 @@ import './kit.css'
 
 const pages = import.meta.glob<Component>('./pages/*.vue', { eager: true, import: 'default' })
 
-createApp({ render: () => Object.keys(pages).sort().map((name) => h(pages[name])) }).mount('#kit')
+// Each page in a section of its own, by its name: kit-page-controls.
+const named = (file: string) => file.replace(/^\.\/pages\/(.*)\.vue$/, '$1')
+
+createApp({
+  render: () => Object.keys(pages).sort().map((file) => h('section', { id: `kit-page-${named(file)}` }, [h(pages[file])])),
+}).mount('#kit')

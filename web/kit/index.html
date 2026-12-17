@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="h-auto overflow-visible">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,8 +8,10 @@
     <!-- No icon, so that the browser asks for none. -->
     <link rel="icon" href="data:," />
   </head>
-  <body class="bg-background text-foreground">
-    <div id="kit" class="h-full overflow-y-auto"></div>
+  <!-- The page scrolls as a document, so that nothing on it is clipped
+       sideways where a measure of the window's sides would miss it. -->
+  <body class="h-auto overflow-visible bg-background text-foreground">
+    <div id="kit"></div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

@@ -32,9 +32,10 @@ import { Switch } from '@/components/ui/switch'
 const CHOICES = ['One', 'Two', 'Three']
 
 const switchedOff = ref(false)
+const switchedHeld = ref(false)
 const switchedOn = ref(true)
 const segment = ref('One')
-const fieldSegment = ref('One')
+const fieldSegment = ref('A longer choice')
 const typed = ref('')
 const filled = ref('Words')
 const selected = ref('One')
@@ -104,6 +105,48 @@ const fieldTyped = ref('')
           <p class="text-xs text-muted-foreground">round outline, held</p>
         </div>
       </div>
+      <div class="flex flex-wrap items-start gap-4">
+        <div data-testid="kit-button-default-aria-held" class="flex flex-col items-start gap-2 p-2">
+          <Button aria-disabled="true">Continue</Button>
+          <p class="text-xs text-muted-foreground">default, held by aria-disabled</p>
+        </div>
+        <div data-testid="kit-button-outline-aria-held" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" aria-disabled="true">Retry</Button>
+          <p class="text-xs text-muted-foreground">outline, held by aria-disabled</p>
+        </div>
+        <div data-testid="kit-button-ghost-aria-held" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="ghost" aria-disabled="true">Back</Button>
+          <p class="text-xs text-muted-foreground">ghost, held by aria-disabled</p>
+        </div>
+        <div data-testid="kit-button-round-aria-held" class="flex flex-col items-start gap-2 p-2">
+          <Button size="round" title="Send" aria-disabled="true">
+            <ArrowUpIcon :stroke-width="1.75" />
+            <span class="sr-only">Send</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round, held by aria-disabled</p>
+        </div>
+        <div data-testid="kit-button-round-outline-aria-held" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" size="round" title="Settings" aria-disabled="true">
+            <SettingsIcon :stroke-width="1.75" />
+            <span class="sr-only">Settings</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round outline, held by aria-disabled</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-start gap-4">
+        <div data-testid="kit-button-tall" class="flex flex-col items-start gap-2 p-2">
+          <Button size="tall">Allow</Button>
+          <p class="text-xs text-muted-foreground">tall</p>
+        </div>
+        <div data-testid="kit-button-tall-outline" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" size="tall">Deny</Button>
+          <p class="text-xs text-muted-foreground">tall outline</p>
+        </div>
+        <div data-testid="kit-button-tall-held" class="flex flex-col items-start gap-2 p-2">
+          <Button size="tall" disabled>Allow</Button>
+          <p class="text-xs text-muted-foreground">tall, held</p>
+        </div>
+      </div>
     </section>
 
     <section class="flex flex-col gap-3">
@@ -150,12 +193,21 @@ const fieldTyped = ref('')
           <p class="text-xs text-muted-foreground">with an error</p>
         </div>
         <div data-testid="kit-field-held" class="flex flex-col gap-2 p-2">
-          <Field data-disabled="true">
+          <Field>
             <FieldLabel for="kit-field-held-input">Name</FieldLabel>
             <FieldDescription>A line that says what the field is for.</FieldDescription>
             <Input id="kit-field-held-input" default-value="Words" disabled />
           </Field>
           <p class="text-xs text-muted-foreground">held</p>
+        </div>
+        <div data-testid="kit-field-horizontal" class="flex flex-col gap-2 p-2">
+          <Field orientation="horizontal">
+            <FieldLabel for="kit-field-horizontal-select">Choice</FieldLabel>
+            <NativeSelect id="kit-field-horizontal-select" model-value="One" size="sm">
+              <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <p class="text-xs text-muted-foreground">horizontal, a label beside a small select</p>
         </div>
         <div data-testid="kit-field-group" class="flex flex-col gap-2 p-2">
           <FieldGroup>
@@ -175,9 +227,9 @@ const fieldTyped = ref('')
         </div>
         <div data-testid="kit-field-set-label" class="flex flex-col gap-2 p-2">
           <FieldSet>
-            <FieldLegend variant="label">Kind</FieldLegend>
-            <RadioGroup v-model="fieldSegment">
-              <RadioGroupItem v-for="choice in CHOICES.slice(0, 2)" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
+            <FieldLegend id="kit-field-set-label-legend" variant="label">Kind</FieldLegend>
+            <RadioGroup v-model="fieldSegment" aria-labelledby="kit-field-set-label-legend">
+              <RadioGroupItem v-for="choice in ['A longer choice', 'Short']" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
             </RadioGroup>
           </FieldSet>
           <p class="text-xs text-muted-foreground">a set, its legend as a label</p>
@@ -274,6 +326,13 @@ const fieldTyped = ref('')
             <template #state>Off</template>
           </Switch>
           <p class="text-xs text-muted-foreground">off, held</p>
+        </div>
+        <div data-testid="kit-switch-aria-held" class="flex flex-col gap-2 p-2">
+          <Switch v-model="switchedHeld" aria-disabled="true">
+            A setting
+            <template #state>{{ switchedHeld ? 'On' : 'Off' }}</template>
+          </Switch>
+          <p class="text-xs text-muted-foreground">off, held by aria-disabled</p>
         </div>
         <div data-testid="kit-switch-held-on" class="flex flex-col gap-2 p-2">
           <Switch :model-value="true" disabled>
