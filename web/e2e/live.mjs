@@ -21,7 +21,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen, measure, quiet, refuse } from './drive.mjs'
+import { listen, measure, openRefusals, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -91,8 +91,7 @@ async function device(name, viewport) {
     const where = new URL(request.url())
     if (where.pathname.startsWith('/api/')) requests.push(`${request.method()} ${where.pathname}${where.search}`)
   })
-  // A warning, and a load the server refuses or drops, are expected.
-  await listen(page)
+  await listen(page, { label: name })
   await measure(page)
   await page.evaluateOnNewDocument(() => {
     const every = window.setInterval
@@ -299,22 +298,29 @@ try {
     if (await a.page.$('#back-to-conversation')) await a.page.click('#back-to-conversation')
   })
 
+  // While the phone is offline, its stream of notices stays open, and the
+  // reads they ask for are refused, as may be its tick's and those it
+  // makes again as it comes back online, which can begin before Chrome lets
+  // them through. Which are refused is a matter of timing.
+  const away = openRefusals(b.page, 'net::ERR_INTERNET_DISCONNECTED', '/api/')
   await step('a page taken offline and brought back catches up, and then follows again', async () => {
-    // The phone's reading of the conversation while it is offline fails, once.
-    refuse('net::ERR_INTERNET_DISCONNECTED', '/api/messages')
     await b.page.setOfflineMode(true)
     await sleep(300)
     await send(a.page, 'While the phone was away.')
     await answered(a.page, 'While the phone was away.')
     await b.page.setOfflineMode(false)
     await answered(b.page, 'While the phone was away.', 4000)
+    away.close()
     await sleep(1500)
     await send(a.page, 'Once the phone is back.')
     await answered(a.page, 'Once the phone is back.')
     await answered(b.page, 'Once the phone is back.', 4000)
     await notReloaded(b)
     return 'caught up as it came back online, and followed the next message'
-  }, () => b.page.setOfflineMode(false))
+  }, async () => {
+    await b.page.setOfflineMode(false)
+    away.close()
+  })
 
   // Hidden behind another tab, as a phone's browser hides a page it has
   // put in the background, and stopped there, as it then stops it.
