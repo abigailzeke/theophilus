@@ -1,18 +1,23 @@
-// The kit's Collapsible, with Direction A's chevron on what opens (answer
-// 13): the trigger's words, then a chevron down while closed, turned up
-// while open.
+// The kit's Collapsible with Direction A's chevron (answer 13): the trigger
+// carries the group its chevron turns by; drawn whole, it holds its words
+// then a CollapsibleChevron; given a child, it hands the child that group
+// alone, and the child places its own chevron.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../src/components/ui/collapsible'
+import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '../../src/components/ui/collapsible'
 
-function drawn(trigger: Record<string, unknown> = {}, child = false) {
+const TURNS = 'group-data-[state=open]/collapsible-trigger:rotate-180'
+
+function drawn(trigger: { class?: string; asChild?: boolean } = {}, child = false) {
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({
     render: () =>
       h(Collapsible, null, () => [
-        h(CollapsibleTrigger, trigger, () => (child ? h('button', { type: 'button', 'data-own': '' }, '2 tools') : '2 tools')),
+        h(CollapsibleTrigger, trigger, () =>
+          child ? h('button', { type: 'button', 'data-own': '', class: 'flex w-full' }, ['A row', h(CollapsibleChevron, { class: 'ml-auto' })]) : '2 tools',
+        ),
         h(CollapsibleContent, null, () => h('ul', [h('li', 'list_events')])),
       ]),
   })
@@ -21,50 +26,63 @@ function drawn(trigger: Record<string, unknown> = {}, child = false) {
 }
 
 const trigger = (root: Element) => root.querySelector('[data-slot=collapsible-trigger]') as HTMLElement
+const settle = () => new Promise((resolve) => setTimeout(resolve))
 
 describe('the collapsible', () => {
-  it('ends its trigger in a’s chevron, down while closed and up while open, and opens on a press', async () => {
+  it('holds its words then a chevron, carries the group the chevron turns by, and opens on a press', async () => {
     const { root, app } = drawn()
     const button = trigger(root)
     const chevron = button.lastElementChild as SVGElement
     const closed = {
       tag: button.localName,
+      classes: button.className.split(/\s+/),
       expanded: button.getAttribute('aria-expanded'),
       state: button.getAttribute('data-state'),
       words: button.textContent,
-      chevron: [chevron.localName, chevron.getAttribute('aria-hidden'), chevron.getAttribute('class')],
+      chevron: [chevron.getAttribute('data-slot'), chevron.getAttribute('aria-hidden'), chevron.getAttribute('class')?.split(/\s+/)],
       content: [root.querySelector('[data-slot=collapsible-content]')?.hasAttribute('hidden'), root.querySelector('[data-slot=collapsible-content]')?.textContent],
     }
     button.click()
     // Reka's Presence shows the content once the ticks after the root
     // opens have run.
-    await new Promise((resolve) => setTimeout(resolve))
+    await settle()
     const content = root.querySelector('[data-slot=collapsible-content]')
     const open = { expanded: button.getAttribute('aria-expanded'), state: button.getAttribute('data-state'), controls: button.getAttribute('aria-controls') === content?.id, content: [content?.hasAttribute('hidden'), content?.textContent] }
     app.unmount()
     expect(closed).toMatchObject({ tag: 'button', expanded: 'false', state: 'closed', words: '2 tools', content: [true, ''] })
-    expect(closed.chevron[0]).toBe('svg')
-    expect(closed.chevron[1]).toBe('true')
-    expect(closed.chevron[2]).toContain('size-icon-sm')
-    expect(closed.chevron[2]).toContain('group-data-[state=open]/collapsible-trigger:rotate-180')
-    expect(closed.chevron[2]).toContain('motion-reduce:transition-none')
+    expect(closed.classes).toEqual(expect.arrayContaining(['group/collapsible-trigger', 'inline-flex', 'items-center', 'gap-2']))
+    expect(closed.chevron).toEqual(['collapsible-chevron', 'true', expect.arrayContaining(['size-icon-sm', TURNS, 'motion-reduce:transition-none'])])
     expect(open).toEqual({ expanded: 'true', state: 'open', controls: true, content: [false, 'list_events'] })
   })
 
-  it('leaves the chevron to a child that is the trigger itself', () => {
+  it('hands a child given as the trigger only the group, and draws no chevron of its own beside it', async () => {
     const { root, app } = drawn({ asChild: true }, true)
     const button = trigger(root)
-    const seen = { own: button.hasAttribute('data-own'), svg: root.querySelectorAll('svg').length, expanded: button.getAttribute('aria-expanded') }
+    const seen = {
+      own: button.hasAttribute('data-own'),
+      classes: button.className.split(/\s+/),
+      chevrons: [...root.querySelectorAll('[data-slot=collapsible-chevron]')].map((chevron) => [chevron.parentElement === button, chevron.getAttribute('class')?.split(/\s+/)]),
+    }
+    button.click()
+    await settle()
+    const state = button.getAttribute('data-state')
     app.unmount()
-    expect(seen).toEqual({ own: true, svg: 0, expanded: 'false' })
+    expect(seen.own).toBe(true)
+    expect(seen.classes).toEqual(expect.arrayContaining(['flex', 'w-full', 'group/collapsible-trigger']))
+    expect(seen.classes).not.toContain('inline-flex')
+    expect(seen.classes).not.toContain('gap-2')
+    // The child's own chevron, placed by the child, turns by the group it
+    // was handed.
+    expect(seen.chevrons).toEqual([[true, expect.arrayContaining([TURNS, 'ml-auto'])]])
+    expect(state).toBe('open')
   })
 
   it('lets a caller’s class win over the trigger’s own', () => {
-    const { root, app } = drawn({ class: 'grid gap-2' })
+    const { root, app } = drawn({ class: 'grid gap-1' })
     const classes = trigger(root).className.split(/\s+/)
     app.unmount()
-    expect(classes).toEqual(expect.arrayContaining(['grid', 'gap-2']))
+    expect(classes).toEqual(expect.arrayContaining(['grid', 'gap-1', 'group/collapsible-trigger']))
     expect(classes).not.toContain('inline-flex')
-    expect(classes).not.toContain('gap-1')
+    expect(classes).not.toContain('gap-2')
   })
 })

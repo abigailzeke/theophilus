@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { CollapsibleTriggerProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
-import { ChevronDownIcon } from '@lucide/vue'
 import { reactiveOmit } from '@vueuse/core'
 import { cn } from '@/lib/utils'
 import { CollapsibleTrigger } from 'reka-ui'
+import CollapsibleChevron from './CollapsibleChevron.vue'
 
-// A's trigger ends in its chevron, down while closed and up while open.
-// With as-child the child is the trigger, and draws its own.
+// A's trigger: its words, then the chevron that turns as it opens. A child
+// given as the trigger lays itself out and places its own
+// CollapsibleChevron: it is handed only the group the chevron turns by.
 const props = defineProps<CollapsibleTriggerProps & { class?: HTMLAttributes['class'] }>()
 
 const delegatedProps = reactiveOmit(props, 'class')
@@ -17,13 +18,9 @@ const delegatedProps = reactiveOmit(props, 'class')
   <CollapsibleTrigger
     data-slot="collapsible-trigger"
     v-bind="delegatedProps"
-    :class="cn('inline-flex items-center gap-1 group/collapsible-trigger', props.class)"
+    :class="cn('group/collapsible-trigger', !asChild && 'inline-flex items-center gap-2', props.class)"
   >
     <slot />
-    <ChevronDownIcon
-      v-if="!asChild"
-      aria-hidden="true"
-      class="size-icon-sm shrink-0 transition-transform motion-reduce:transition-none group-data-[state=open]/collapsible-trigger:rotate-180"
-    />
+    <CollapsibleChevron v-if="!asChild" />
   </CollapsibleTrigger>
 </template>

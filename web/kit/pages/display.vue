@@ -13,7 +13,7 @@ import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
 
 const SIZES = ['top', 'message', 'settings', 'opening', 'names', 'request'] as const
@@ -125,6 +125,22 @@ const LONG = 'word '.repeat(801)
             <ul class="flex flex-wrap gap-1.5 text-sm">
               <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
             </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+      <div data-testid="kit-collapsible-child" class="max-w-column">
+        <Collapsible>
+          <CollapsibleTrigger as-child>
+            <button type="button" class="flex min-h-target w-full items-center gap-3 rounded-md px-4 py-3 text-left hover:bg-accent">
+              <span class="flex min-w-0 flex-1 flex-col gap-1">
+                <span class="text-xs text-muted-foreground">A row's first line</span>
+                <span class="text-sm">A row that opens, given as the trigger</span>
+              </span>
+              <CollapsibleChevron class="text-muted-foreground" />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <p class="px-4 pb-3 text-sm">What the row holds.</p>
           </CollapsibleContent>
         </Collapsible>
       </div>
