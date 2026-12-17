@@ -7,8 +7,9 @@
 // model's line, such as Fable's about billing, sits under its name and
 // describes it; the foot says when a choice takes effect, and describes
 // the menu. Choosing emits the model's menu value; the menu shows the
-// choice once `chosen` says so. What its caller gives, a class among it,
-// goes to the pill.
+// choice once `chosen` says so. A class its caller gives goes to the pill,
+// as the kit's parts take theirs.
+import type { HTMLAttributes } from 'vue'
 import { ChevronDownIcon } from '@lucide/vue'
 import { useId } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -21,12 +22,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 import type { MenuChoice } from '../lib/models'
 import { W } from '../lib/words'
 
-defineOptions({ inheritAttrs: false })
-
-const props = defineProps<{ model: string; choices: MenuChoice[]; chosen: string; reference?: HTMLElement | null }>()
+const props = defineProps<{ model: string; choices: MenuChoice[]; chosen: string; reference?: HTMLElement | null; class?: HTMLAttributes['class'] }>()
 const emit = defineEmits<{ choose: [value: string] }>()
 
 const id = useId()
@@ -42,10 +42,9 @@ function choose(value: unknown) {
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
       <Button
-        v-bind="$attrs"
         variant="ghost"
         data-testid="model-menu-trigger"
-        class="h-auto min-h-target max-w-full min-w-0 shrink gap-1 pr-2 pl-3 text-sm text-muted-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+        :class="cn('h-auto min-h-target max-w-full min-w-0 shrink gap-1 pr-2 pl-3 text-sm text-muted-foreground aria-expanded:bg-accent aria-expanded:text-foreground', props.class)"
       >
         <span class="sr-only">{{ W.top.model }}: </span>
         <bdi class="truncate">{{ props.model }}</bdi>
