@@ -110,7 +110,7 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <form data-testid="composer" class="w-full pb-2 font-sans md:pb-5" @submit.prevent="submit">
+  <form data-testid="composer" class="w-full pt-1 pb-2 font-sans md:pointer-fine:pb-5" @submit.prevent="submit">
     <label class="sr-only" for="composer-text">{{ W.composer.label }}</label>
     <div
       ref="card"
@@ -137,11 +137,7 @@ function onKey(event: KeyboardEvent) {
         ></textarea>
         <div data-testid="composer-copy" :class="COPY" aria-hidden="true">{{ text }}</div>
       </div>
-      <!-- The room under the row keeps its buttons more than a fingertip's
-           reach from the card's edge: a browser gives a tap within about ten
-           points of a button to the button, and a tap on the card's padding
-           there is the box's. -->
-      <div data-testid="composer-row" class="flex items-center gap-1 px-1 pb-3">
+      <div data-testid="composer-row" class="flex items-center gap-1 px-1 pb-1">
         <slot :card="card" />
         <Button type="submit" size="round" data-testid="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
           <ArrowUpIcon :stroke-width="1.75" />
