@@ -213,6 +213,7 @@ async function walk(theme, viewport, name) {
     assert.equal(before.context, 'Context')
     assert.equal(before.last, 'Memory not updated yet')
     assert.equal(before.next, 'First update at 04:00')
+    assert.equal(before.line, 'Memory not updated yet First update at 04:00', 'the memory line\'s two parts, a space between them')
     assert.equal(before.update, null, 'nothing to update yet: Update now is not drawn')
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
@@ -548,6 +549,8 @@ function top(tab) {
       context: text('[data-testid=context-ring] [data-testid=meter-ring-label]'),
       last: text('[data-testid=memory-last]'),
       next: text('[data-testid=memory-next]'),
+      // The line whole, as a screen reader and a copy take it.
+      line: document.querySelector('[data-testid=memory-last]')?.parentElement.textContent ?? null,
       update: text('#update-now'),
     }
   })
