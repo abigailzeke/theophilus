@@ -13,7 +13,8 @@ gives its request and response.
   PUT    /api/names                         confirms the two names
   GET    /api/messages                      the open session's messages
   POST   /api/messages                      sends a message, streams a reply
-  GET    /api/first-words                   streams the agent's first words
+  GET    /api/usage                         the account's usage, if reported
+  GET    /api/first-words                  streams the agent's first words
   POST   /api/new-session                   wraps up the open session
   GET    /api/permissions                   the waiting permission requests
   POST   /api/permissions/<id>              answers one
@@ -115,6 +116,7 @@ from theophilus.ports.provider import (
     ModelUnavailable,
     Reply,
     Unavailable,
+    Usage,
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.use_cases.chat_turn import (
@@ -148,6 +150,7 @@ POLL_INTERVAL = 0.1
 
 NAMES = "/api/names"
 MESSAGES = "/api/messages"
+USAGE = "/api/usage"
 NEW_SESSION = "/api/new-session"
 PERMISSIONS = "/api/permissions"
 PERMISSION = "/api/permissions/<id>"
@@ -177,8 +180,8 @@ NOTICE_HEADER = "Theophilus-Notice"
 OWN_SITE = frozenset({"same-origin", "none"})
 # The GET routes whose 200 carries NOTICE_HEADER; and how often, in
 # seconds, a notice stream checks whether its caller has gone.
-NOTICED_READS = frozenset({NAMES, MESSAGES, PERMISSIONS, UNSAVED_SESSIONS,
-                           MEMORY, MODELS, MCP_SERVERS})
+NOTICED_READS = frozenset({NAMES, MESSAGES, USAGE, PERMISSIONS,
+                           UNSAVED_SESSIONS, MEMORY, MODELS, MCP_SERVERS})
 NOTICE_POLL = 1.0
 
 # Seconds: the longest a message waits for first words being written,
@@ -452,6 +455,9 @@ class ApiServer:
     model_defaults: the deployment's model for "Default", by role; a role
         not named has none.
     models_used: returns the model each role last ran on, by role.
+    usage: returns the account's Usage, as a run of the provider last
+        reported it, or None: before any run has, and always with a
+        provider that reports none. With none given, there is none.
     mcp_servers: returns (seen_at, servers, connectors) for the latest
         message's run, or None before any. seen_at is an aware datetime,
         servers a tuple of {"name", "status", "source", "from", "tools"},
@@ -504,6 +510,7 @@ class ApiServer:
                  choose_model: Callable[[str, str | None], None],
                  model_defaults: dict[str, str | None],
                  models_used: Callable[[], dict[str, str]],
+                 usage: Callable[[], Usage | None] = lambda: None,
                  mcp_servers: Callable[[], tuple[datetime, tuple[
                      dict[str, Any], ...], bool | None] | None],
                  connections: Connections,
@@ -539,6 +546,7 @@ class ApiServer:
         self.choose_model = choose_model
         self.model_defaults = dict(model_defaults)
         self.models_used = models_used
+        self.usage = usage
         self.mcp_servers = mcp_servers
         self.connections = connections
         self.seconds = seconds
@@ -1688,6 +1696,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (MESSAGES, "GET"): lambda handler, api, ident: handler._messages(api),
     (MESSAGES, "POST"): lambda handler, api, ident:
         handler._send_message(api),
+    (USAGE, "GET"): lambda handler, api, ident:
+        handler._json(200, _usage(api)),
     (NEW_SESSION, "POST"): lambda handler, api, ident:
         handler._new_session(api),
     (PERMISSIONS, "GET"): lambda handler, api, ident:
@@ -2033,6 +2043,28 @@ def _memory(api: ApiServer) -> dict[str, Any]:
     are examined for the latest done. An open App reads this again on the
     "session" and "memory" notices."""
     return memory_update(api)
+
+
+def _usage(api: ApiServer) -> dict[str, Any]:
+    """GET /api/usage: how much of the account's usage window is spent.
+
+    Returns {"usage": {"window", "used", "resets_at"}}, as a run of the
+    provider last reported it:
+
+      window     the window's length, in seconds
+      used       the share of it spent, from 0 to 1
+      resets_at  when the window starts again (ISO 8601 with offset)
+
+    or {"usage": null} when there is none: until a run has reported one
+    since the server started, so after every restart, and always with a
+    provider that reports none. An open App reads this again on the
+    "reply_ended" and "memory" notices."""
+    usage = api.usage()
+    if usage is None:
+        return {"usage": None}
+    return {"usage": {"window": usage.window, "used": usage.used,
+                      "resets_at": usage.resets_at.astimezone().isoformat(
+                          timespec="seconds")}}
 
 
 def _models(api: ApiServer) -> dict[str, Any]:

@@ -1,0 +1,138 @@
+"""The account's usage, through the API server, over real HTTP: GET
+/api/usage gives the usage a run of the provider last reported, the
+window's length, the share spent and when it resets, or says there is
+none; it is read again by the App on a notice, as the other reads are, so
+it carries Theophilus-Notice; it is held to the checks of every other
+route; and nothing of it is logged."""
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from fakes import FakeLog
+from log_support import requests_logged
+from test_api_server import World
+from theophilus.adapters.inbound.api_server import (
+    NOTICE_HEADER,
+    NOTICED_READS,
+    ROUTES,
+    USAGE,
+)
+from theophilus.notices import NoticeBoard
+from theophilus.ports.provider import Usage
+
+RESETS = datetime(2026, 12, 21, 1, tzinfo=timezone.utc)
+WEEK = Usage(604800, 0.42, RESETS)
+
+
+class Held:
+    """The usage the composition root holds: None until a run has reported
+    one."""
+
+    def __init__(self, usage=None):
+        self.usage = usage
+
+    def __call__(self):
+        return self.usage
+
+
+@pytest.fixture
+def held():
+    return Held()
+
+
+@pytest.fixture
+def world(held):
+    made = World([], usage=held, notices=NoticeBoard(first=0), log=FakeLog())
+    yield made
+    made.server.stop()
+
+
+def test_the_route_is_a_read_the_app_makes_again_on_a_notice():
+    assert ROUTES[USAGE] == ("GET",)
+    assert USAGE == "/api/usage"
+    assert USAGE in NOTICED_READS
+
+
+def test_before_any_run_has_reported_one_it_says_there_is_none(world):
+    status, headers, data = world.request("GET", "/api/usage")
+    assert status == 200
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Cache-Control"] == "no-store"
+    assert data == {"usage": None}
+
+
+def test_a_server_given_no_usage_says_there_is_none():
+    made = World([])
+    try:
+        assert made.request("GET", "/api/usage")[2] == {"usage": None}
+    finally:
+        made.server.stop()
+
+
+def test_it_gives_the_window_the_share_and_when_it_resets(world, held):
+    held.usage = WEEK
+    status, _, data = world.request("GET", "/api/usage")
+    assert status == 200
+    assert set(data["usage"]) == {"window", "used", "resets_at"}
+    assert (data["usage"]["window"], data["usage"]["used"]) == (604800, 0.42)
+    resets = datetime.fromisoformat(data["usage"]["resets_at"])
+    assert resets == RESETS and resets.utcoffset() is not None
+
+
+def test_the_reset_is_given_in_the_process_time_zone(world, held):
+    held.usage = WEEK
+    resets = world.request("GET", "/api/usage")[2]["usage"]["resets_at"]
+    assert resets == RESETS.astimezone().isoformat(timespec="seconds")
+
+
+def test_a_later_reading_replaces_the_first(world, held):
+    held.usage = WEEK
+    world.request("GET", "/api/usage")
+    held.usage = Usage(604800, 0.5, RESETS + timedelta(days=7))
+    data = world.request("GET", "/api/usage")[2]
+    assert data["usage"]["used"] == 0.5
+    assert datetime.fromisoformat(data["usage"]["resets_at"]) == \
+        RESETS + timedelta(days=7)
+
+
+def test_the_read_says_the_last_notice_announced_as_it_began(world, held):
+    held.usage = WEEK
+    world.server.notices.announce("reply_ended")
+    world.server.notices.announce("memory")
+    status, headers, _ = world.request("GET", "/api/usage")
+    assert (status, headers[NOTICE_HEADER]) == (200, "2")
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+def test_it_takes_a_read_alone(world, method):
+    status, headers, data = world.request(method, "/api/usage", {})
+    assert (status, data["error"]) == (405, "method_not_allowed")
+    assert headers["Allow"] == "GET"
+
+
+def test_it_is_held_to_the_host_check(world):
+    status, _, _ = world.request("GET", "/api/usage",
+                                 headers={"Host": "elsewhere.example"})
+    assert status == 421
+
+
+def test_a_read_that_fails_says_so_and_names_nothing(world):
+    def broken():
+        raise RuntimeError("seven_day 0.42")
+    world.server.usage = broken
+    status, _, data = world.request("GET", "/api/usage")
+    assert (status, data["error"]) == (500, "failed")
+    assert "seven_day" not in data["message"]
+
+
+def test_each_read_is_logged_as_a_request_and_nothing_of_the_usage(world,
+                                                                    held):
+    held.usage = WEEK
+    world.request("GET", "/api/usage")
+    assert requests_logged(world.server.log) == ["GET /api/usage 200"]
+    logged = json.dumps([entry.fields for entry in world.server.log.entries],
+                        default=str)
+    assert "0.42" not in logged and "604800" not in logged
+    assert "2026-12-21" not in logged
