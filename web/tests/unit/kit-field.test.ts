@@ -1,8 +1,9 @@
-// The kit's Field and its parts, as Direction A draws a field: a label
-// above, a description in grey, the error in red with its icon and said at
-// once; a held field's label grey and never faded; a group, its separator
-// in the subtle edge; a set, its legend as a label or as a heading; and a
-// caller's class taking the place of the part's own.
+// The kit's Field and its parts, as jsdom sees them: a group of a label
+// for its control, a description and the control, in a column or in one
+// row; an error said at once, with its icon hidden; a group with its
+// separator; a set with its legend as a label or as a heading; and the
+// classes each carries, those that grey a label when its field is held
+// among them. How they look is e2e/kit.mjs's to hold.
 
 import { h } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -31,11 +32,11 @@ async function draw(render: () => ReturnType<typeof h>) {
 }
 
 describe('the kit’s field', () => {
-  it('is the eight parts the boards draw, and no other', () => {
-    expect(Object.keys(field).sort()).toEqual(['Field', 'FieldDescription', 'FieldError', 'FieldGroup', 'FieldLabel', 'FieldLegend', 'FieldSeparator', 'FieldSet'])
+  it('is the eight parts the boards draw, and the variants of a field’s orientation', () => {
+    expect(Object.keys(field).sort()).toEqual(['Field', 'FieldDescription', 'FieldError', 'FieldGroup', 'FieldLabel', 'FieldLegend', 'FieldSeparator', 'FieldSet', 'fieldVariants'])
   })
 
-  it('renders a group of a label for its control, a description, the control and its hint, A’s gap apart', async () => {
+  it('renders a group of a label for its control, a description and the control, in a column with A’s gap', async () => {
     const find = await draw(() =>
       h(Field, null, () => [
         h(FieldLabel, { for: 'name' }, () => 'Name'),
@@ -50,13 +51,14 @@ describe('the kit’s field', () => {
       labelSlot: label.dataset.slot,
       control: label.control?.id,
       says: find('[data-slot=field-description]')?.textContent,
-    }).toEqual({ role: 'group', label: 'Name', labelSlot: 'field-label', control: 'name', says: 'What the agent calls you.' })
+      orientation: find('[data-slot=field]')?.getAttribute('data-orientation'),
+    }).toEqual({ role: 'group', label: 'Name', labelSlot: 'field-label', control: 'name', says: 'What the agent calls you.', orientation: 'vertical' })
     expect(classes(find('[data-slot=field]'))).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-1.5']))
     expect(classes(find('[data-slot=field-description]'))).toEqual(expect.arrayContaining(['text-sm', 'text-muted-foreground']))
     expect(classes(find('[data-slot=field]'))).not.toContain('data-[invalid=true]:text-destructive')
   })
 
-  it('says an error at once, in red with its icon, and nothing when there is none', async () => {
+  it('says an error at once, as an alert with its icon hidden and the red classes, and nothing when there is none', async () => {
     const find = await draw(() => h('div', null, [h(FieldError, null, () => 'Enter a name.'), h('section', null, [h(FieldError, { errors: [] })])]))
     const error = find('[data-slot=field-error]') as HTMLElement
     expect({
@@ -73,13 +75,21 @@ describe('the kit’s field', () => {
     expect([...(find('[data-slot=field-error] ul')?.querySelectorAll('li') ?? [])].map((item) => item.textContent?.trim())).toEqual(['Enter a name.', 'Use letters.'])
   })
 
-  it('held, draws its label grey and never faded', async () => {
-    const find = await draw(() => h(Field, { 'data-disabled': 'true' }, () => [h(FieldLabel, { for: 'name' }, () => 'Name'), h('input', { id: 'name', disabled: true })]))
-    expect(classes(find('label'))).toContain('group-data-[disabled=true]/field:text-muted-foreground')
+  it('sets a label beside its control in one row, when horizontal', async () => {
+    const find = await draw(() => h(Field, { orientation: 'horizontal' }, () => [h(FieldLabel, { for: 'level' }, () => 'Level'), h('select', { id: 'level' })]))
+    expect(find('[data-slot=field]')?.getAttribute('data-orientation')).toBe('horizontal')
+    expect(classes(find('[data-slot=field]'))).toEqual(expect.arrayContaining(['flex-row', 'items-center', 'gap-2']))
+    expect(classes(find('[data-slot=field]'))).not.toContain('flex-col')
+  })
+
+  it('gives its label the classes that grey it when the field is marked held or holds a control held either way, and no opacity class', async () => {
+    const find = await draw(() => h(Field, null, () => [h(FieldLabel, { for: 'name' }, () => 'Name'), h('input', { id: 'name', disabled: true })]))
+    expect(classes(find('label'))).toEqual(expect.arrayContaining(['group-data-disabled/field:text-muted-foreground', 'group-has-disabled/field:text-muted-foreground', 'group-has-aria-disabled/field:text-muted-foreground']))
+    expect(classes(find('[data-slot=field]'))).toContain('group/field')
     expect([find('[data-slot=field]'), find('label')].flatMap(classes).filter((name) => name.includes('opacity'))).toEqual([])
   })
 
-  it('groups fields, a separator between them in the subtle edge', async () => {
+  it('groups fields, a separator between them carrying the subtle edge', async () => {
     const find = await draw(() => h(FieldGroup, null, () => [h(Field, null, () => 'One'), h(FieldSeparator), h(Field, null, () => 'Two')]))
     expect({
       fields: made!.root.querySelectorAll('[data-slot=field-group] > [data-slot=field]').length,

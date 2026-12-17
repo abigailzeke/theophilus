@@ -1,6 +1,6 @@
-// The kit's Label, as Direction A draws a field's label: its face, size
-// and spacing; grey when what it names is held, and never faded; and a
-// caller's class taking the place of the part's own.
+// The kit's Label, as jsdom sees it: a label for its control, with the
+// classes of a field's label, and no held look of its own, since a label's
+// held look is its field's. How it looks is e2e/kit.mjs's to hold.
 
 import { h } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -19,17 +19,16 @@ async function label(props: Record<string, unknown> = {}) {
 }
 
 describe('the kit’s label', () => {
-  it('renders a label for its control, in a field label’s face and size', async () => {
+  it('renders a label for its control, with a field label’s face and size classes', async () => {
     const found = await label()
     expect({ for: found.htmlFor, control: found.control?.id, words: found.textContent, slot: found.dataset.slot }).toEqual({ for: 'named', control: 'named', words: 'Name', slot: 'label' })
     expect(classes(found)).toEqual(expect.arrayContaining(['font-label', 'text-label', 'tracking-label', 'font-medium']))
     expect(classes(found)).not.toContain('leading-none')
   })
 
-  it('goes grey, never faded, when its field or its control is held', async () => {
-    const drawn = classes(await label())
-    expect(drawn).toEqual(expect.arrayContaining(['group-data-[disabled=true]:text-muted-foreground', 'peer-disabled:text-muted-foreground']))
-    expect(drawn.filter((name) => name.includes('opacity'))).toEqual([])
+  it('carries no held look of its own, and no opacity class: a label’s held look is its field’s', async () => {
+    const carried = classes(await label())
+    expect(carried.filter((name) => /disabled|opacity/.test(name))).toEqual([])
   })
 
   it('takes a caller’s class in place of its own of the same kind', async () => {

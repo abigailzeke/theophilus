@@ -1,7 +1,8 @@
-// The kit's NativeSelect, the system's own select in A's field: 48 points
-// tall, or the target's in a row of filters, with its chevron; in error, a
-// doubled red edge; held, dashed with grey words, its wrapper never faded;
-// and a caller's class taking the place of the part's own.
+// The kit's NativeSelect, the system's own select, as jsdom sees it: named,
+// with its options and its chevron; the option chosen; and the classes of
+// A's field, of the small one in a row of filters, of a field in error and
+// of a held one, its wrapper's among them. How it looks, its 16 points
+// among it, is e2e/kit.mjs's to hold.
 
 import type { AcceptableValue } from 'reka-ui'
 import { h, ref } from 'vue'
@@ -28,7 +29,7 @@ async function select(props: Record<string, unknown> = {}) {
 }
 
 describe('the kit’s system select', () => {
-  it('renders the system’s own select, named, with its options and a chevron, in A’s field', async () => {
+  it('renders the system’s own select, named, with its options and a chevron, with the classes of A’s field', async () => {
     const { wrapper, field } = await select()
     expect({
       name: field.getAttribute('aria-label'),
@@ -37,7 +38,7 @@ describe('the kit’s system select', () => {
       icon: wrapper.querySelector('[data-slot=native-select-icon]')?.getAttribute('aria-hidden'),
       size: field.dataset.size,
     }).toEqual({ name: 'Model', value: 'opus', options: ['sonnet', 'opus', 'haiku'], icon: 'true', size: 'default' })
-    expect(classes(field)).toEqual(expect.arrayContaining(['h-field', 'min-h-target', 'rounded-field', 'border-input', 'bg-card', 'appearance-none']))
+    expect(classes(field)).toEqual(expect.arrayContaining(['h-field', 'min-h-target', 'rounded-field', 'border-input', 'bg-card', 'appearance-none', 'text-field']))
     expect(classes(field.options[0])).toEqual(expect.arrayContaining(['bg-card', 'text-card-foreground']))
     expect(classes(wrapper)).toEqual(expect.arrayContaining(['relative', 'w-full']))
   })
@@ -50,19 +51,19 @@ describe('the kit’s system select', () => {
     expect(chosen.value).toBe('haiku')
   })
 
-  it('stands at the target’s height, small, in a row of filters', async () => {
+  it('is marked small, and carries the target’s height, in a row of filters', async () => {
     const { field } = await select({ size: 'sm' })
     expect(field.dataset.size).toBe('sm')
     expect(classes(field)).toContain('data-[size=sm]:h-target')
   })
 
-  it('in error, says so and doubles its red edge', async () => {
+  it('in error, says so, and carries the classes of the doubled red edge', async () => {
     const { field } = await select({ 'aria-invalid': 'true' })
     expect(field.getAttribute('aria-invalid')).toBe('true')
     expect(classes(field)).toEqual(expect.arrayContaining(['aria-invalid:border-destructive', 'aria-invalid:ring-1', 'aria-invalid:ring-destructive']))
   })
 
-  it('held, is disabled and drawn dashed with grey words, and neither it nor its wrapper is faded', async () => {
+  it('held, is disabled, and carries the held classes, with no opacity class on it or its wrapper', async () => {
     const { wrapper, field } = await select({ disabled: true })
     expect(field.disabled).toBe(true)
     expect(classes(field)).toEqual(expect.arrayContaining(['disabled:border-dashed', 'disabled:bg-transparent', 'disabled:text-muted-foreground']))

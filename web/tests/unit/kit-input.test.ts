@@ -1,7 +1,6 @@
-// The kit's Input, as Direction A draws a field: 48 points tall and never
-// under the target, on the surface with the control's edge; in error, a
-// doubled red edge; held, dashed with grey words and never faded; and a
-// caller's class taking the place of the part's own.
+// The kit's Input, as jsdom sees it: a named text field that takes words,
+// with the classes of A's field, of a field in error and of a held one.
+// How it looks, its 16 points among it, is e2e/kit.mjs's to hold.
 
 import { h, ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -21,10 +20,10 @@ async function input(props: Record<string, unknown> = {}) {
 }
 
 describe('the kit’s input', () => {
-  it('renders a named text field, as tall as A’s field, on the surface with the control’s edge', async () => {
+  it('renders a named text field, with the classes of A’s field: its height, its edge, the surface and the field’s text', async () => {
     const { field } = await input({ placeholder: 'recipes' })
     expect({ name: field.getAttribute('aria-label'), placeholder: field.placeholder, slot: field.dataset.slot }).toEqual({ name: 'Name', placeholder: 'recipes', slot: 'input' })
-    expect(classes(field)).toEqual(expect.arrayContaining(['h-field', 'min-h-target', 'rounded-field', 'border', 'border-input', 'bg-card', 'px-4', 'placeholder:text-muted-foreground']))
+    expect(classes(field)).toEqual(expect.arrayContaining(['h-field', 'min-h-target', 'rounded-field', 'border', 'border-input', 'bg-card', 'px-4', 'text-field', 'placeholder:text-muted-foreground']))
     expect(classes(field)).not.toContain('bg-input/30')
   })
 
@@ -36,27 +35,27 @@ describe('the kit’s input', () => {
     expect(value.value).toBe('recipes')
   })
 
-  it('in error, says so and doubles its red edge', async () => {
+  it('in error, says so, and carries the classes of the doubled red edge', async () => {
     const { field } = await input({ 'aria-invalid': 'true' })
     expect(field.getAttribute('aria-invalid')).toBe('true')
     expect(classes(field)).toEqual(expect.arrayContaining(['aria-invalid:border-destructive', 'aria-invalid:ring-1', 'aria-invalid:ring-destructive']))
   })
 
-  it('held, is disabled and drawn dashed with grey words, never faded', async () => {
+  it('held, is disabled, and carries the held classes and no opacity class', async () => {
     const { field } = await input({ disabled: true })
     expect(field.disabled).toBe(true)
     expect(classes(field)).toEqual(expect.arrayContaining(['disabled:border-dashed', 'disabled:bg-transparent', 'disabled:text-muted-foreground']))
     expect(classes(field).filter((name) => name.includes('opacity'))).toEqual([])
   })
 
-  it('shows the theme’s focus ring, with no ring or outline of its own', async () => {
+  it('carries no focus ring or outline class of its own, so that the theme’s ring is the one shown', async () => {
     const { field } = await input()
     expect(classes(field).filter((name) => name.startsWith('focus-visible:') || name.startsWith('outline'))).toEqual([])
   })
 
-  it('takes a caller’s class in place of its own of the same kind', async () => {
-    const { field } = await input({ class: 'font-mono h-target' })
-    expect(classes(field)).toEqual(expect.arrayContaining(['font-mono', 'h-target']))
+  it('takes a caller’s class in place of its own of the same kind, and keeps the field’s text beside a caller’s colour', async () => {
+    const { field } = await input({ class: 'font-mono h-target text-destructive' })
+    expect(classes(field)).toEqual(expect.arrayContaining(['font-mono', 'h-target', 'text-destructive', 'text-field']))
     expect(classes(field)).not.toContain('h-field')
   })
 })

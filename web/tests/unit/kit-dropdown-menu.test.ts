@@ -1,6 +1,7 @@
-// The kit's DropdownMenu, the proof's, with one change of K1's: it lies at
-// A's layer for menus. Opened, its content carries z-menu and not z-50,
-// and a caller's class takes the place of the part's own.
+// The kit's DropdownMenu, the proof's, with one change of K1's, as jsdom
+// sees it: opened, a menu of its choices whose content carries A's layer
+// for menus, z-menu, and not z-50; and a caller's class taking the place
+// of the part's own. That it is drawn on top is e2e/kit.mjs's to hold.
 
 import { h } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -33,7 +34,7 @@ async function opened(contentClass?: string) {
 }
 
 describe('the kit’s menu', () => {
-  it('opens a menu of its choices, the chosen one checked, at A’s layer for menus', async () => {
+  it('opens a menu of its choices, the chosen one checked, carrying A’s layer for menus', async () => {
     const menu = await opened()
     expect({
       role: menu.getAttribute('role'),

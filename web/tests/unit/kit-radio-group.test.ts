@@ -1,7 +1,7 @@
-// The kit's RadioGroup, as Direction A draws it, as segments: radios that
-// carry their words, the chosen one filled through the theme's
-// data-checked; held, dashed with grey words and never faded; and a
-// caller's class taking the place of the part's own.
+// The kit's RadioGroup, A's segments, as jsdom sees it: radios that carry
+// their words; the chosen one, by the state the theme's data-checked reads;
+// what a press and a hold do; and the classes each state carries. How they
+// look is e2e/kit.mjs's to hold.
 
 import type { AcceptableValue } from 'reka-ui'
 import { h, ref } from 'vue'
@@ -49,19 +49,28 @@ describe('the kit’s segments', () => {
     expect({ chosen: chosen.value, radios: said(radios) }).toEqual({ chosen: 'Dark', radios: ['System false unchecked', 'Light false unchecked', 'Dark true checked'] })
   })
 
-  it('draw the chosen one filled with the green, through the theme’s data-checked', async () => {
-    const { radios } = await segments()
-    expect(classes(radios[0])).toEqual(expect.arrayContaining(['data-checked:bg-primary', 'data-checked:text-primary-foreground', 'data-checked:border-primary-edge']))
+  it('say which one is chosen by data-state, the state the theme’s data-checked reads, and each carries that variant’s fill', async () => {
+    const { radios } = await segments({ modelValue: 'Light' })
+    expect(radios.map((radio) => radio.dataset.state)).toEqual(['unchecked', 'checked', 'unchecked'])
+    for (const radio of radios) expect(classes(radio)).toEqual(expect.arrayContaining(['data-checked:bg-primary', 'data-checked:text-primary-foreground', 'data-checked:border-primary-edge']))
   })
 
-  it('held, take no press, and are drawn dashed with grey words, never faded', async () => {
+  it('held, take no press, say so, and carry the held classes: the pill dashed, grey words, the chosen one filled with no edge of its own, and no opacity class', async () => {
     const { chosen, group, radios } = await segments({ disabled: true, modelValue: 'Light' })
     radios[0].click()
     await settle()
     expect({ chosen: chosen.value, disabled: radios.map((radio) => radio.disabled), marked: group.hasAttribute('data-disabled') }).toEqual({ chosen: 'Light', disabled: [true, true, true], marked: true })
     expect(classes(group)).toContain('data-disabled:border-dashed')
-    expect(classes(radios[1])).toEqual(expect.arrayContaining(['data-disabled:text-muted-foreground', 'data-disabled:bg-transparent', 'data-disabled:data-checked:border-input']))
+    expect(classes(radios[1])).toEqual(expect.arrayContaining(['data-disabled:text-muted-foreground', 'data-disabled:bg-transparent', 'data-disabled:data-checked:bg-muted', 'data-disabled:data-checked:border-transparent']))
+    expect(radios.flatMap(classes).filter((name) => name.endsWith('border-dashed'))).toEqual([])
     expect([group, ...radios].flatMap(classes).filter((name) => name.includes('opacity'))).toEqual([])
+  })
+
+  it('wrap onto a second row of their pill, and a segment’s words inside it, by their classes', async () => {
+    const { group, radios } = await segments()
+    expect(classes(group)).toEqual(expect.arrayContaining(['flex-wrap', 'max-w-full']))
+    expect(classes(radios[0])).toEqual(expect.arrayContaining(['max-w-full', 'wrap-break-word']))
+    expect(classes(radios[0])).not.toContain('whitespace-nowrap')
   })
 
   it('take a caller’s class in place of their own of the same kind', async () => {
