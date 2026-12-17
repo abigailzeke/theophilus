@@ -4,7 +4,7 @@ import { cva } from 'class-variance-authority'
 export { default as Button } from './Button.vue'
 
 export const buttonVariants = cva(
-  'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-control border border-input bg-clip-padding text-control font-medium aria-invalid:ring-3 active:not-aria-[haspopup]:not-aria-disabled:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all motion-reduce:transition-none select-none disabled:pointer-events-none disabled:border-dashed disabled:border-input disabled:bg-transparent disabled:text-muted-foreground aria-disabled:border-dashed aria-disabled:border-input aria-disabled:bg-transparent aria-disabled:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-control border border-input bg-clip-padding text-control font-medium aria-invalid:ring-3 active:not-aria-[haspopup]:not-aria-disabled:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all motion-reduce:transition-none select-none disabled:pointer-events-none disabled:bg-transparent disabled:text-muted-foreground aria-disabled:bg-transparent aria-disabled:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -13,7 +13,11 @@ export const buttonVariants = cva(
         ghost: 'border-transparent hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground',
       },
       size: {
-        'default': 'min-h-target min-w-target gap-2 px-5',
+        // A pill of 44 points at the least, its edge dashed when held.
+        'default': 'min-h-target min-w-target gap-2 px-5 disabled:border-dashed disabled:border-input aria-disabled:border-dashed aria-disabled:border-input',
+        // The same pill at a field's height, as a sheet's answers and the
+        // first start's Continue are drawn.
+        'tall': 'min-h-field min-w-target gap-2 px-5 disabled:border-dashed disabled:border-input aria-disabled:border-dashed aria-disabled:border-input',
         // A face of 36 inside the target of 44 that every control keeps: the
         // button's box is the target, and its ::before draws the face.
         'round': 'relative size-target border-0 p-0 before:absolute before:inset-1 before:rounded-full before:border before:transition-colors motion-reduce:before:transition-none focus-visible:outline-none focus-visible:before:outline-3 focus-visible:before:outline-offset-2 focus-visible:before:outline-ring [&_svg]:relative [&_svg:not([class*=size-])]:size-5',
@@ -23,7 +27,7 @@ export const buttonVariants = cva(
       {
         variant: 'default',
         size: 'round',
-        class: 'bg-transparent hover:bg-transparent active:bg-transparent before:border-primary-edge before:bg-primary hover:before:bg-primary-hover active:before:bg-primary-pressed disabled:text-muted-foreground disabled:before:border-transparent disabled:before:bg-muted aria-disabled:before:border-transparent aria-disabled:before:bg-muted',
+        class: 'bg-transparent hover:bg-transparent active:bg-transparent before:border-primary-edge before:bg-primary hover:before:bg-primary-hover active:before:bg-primary-pressed disabled:before:border-transparent disabled:before:bg-muted aria-disabled:before:border-transparent aria-disabled:before:bg-muted',
       },
       {
         variant: 'outline',
