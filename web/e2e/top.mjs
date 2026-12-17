@@ -308,7 +308,7 @@ async function walk(theme, viewport, name) {
       const box = row?.getBoundingClientRect()
       const question = document.querySelector('#update-question').getBoundingClientRect()
       return {
-        model: row?.querySelector('[data-testid=dropdown-menu-trigger] bdi')?.textContent ?? null,
+        model: row?.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
         says: row?.querySelector('[data-testid=context-ring] [data-testid=meter-ring-says]')?.textContent ?? null,
         amber: row?.querySelector('[data-testid=context-ring][data-warn]') != null,
         under: Boolean(box && box.top >= question.bottom - 1),

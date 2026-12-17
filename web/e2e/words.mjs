@@ -574,7 +574,7 @@ async function icons() {
         const canvas = document.createElement('canvas')
         canvas.width = image.width
         canvas.height = image.height
-        const g = canvas.getContext('2d')
+        const g = canvas.getContext('2d', { willReadFrequently: true })
         g.drawImage(image, 0, 0)
         return { corner: [...g.getImageData(0, 0, 1, 1).data], middle: [...g.getImageData(90, 100, 1, 1).data] }
       }, `/${name}`)

@@ -21,7 +21,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen, measure, quiet } from './drive.mjs'
+import { listen, measure, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -293,6 +293,8 @@ try {
   })
 
   await step('a page taken offline and brought back catches up, and then follows again', async () => {
+    // The phone's reading of the conversation while it is offline fails, once.
+    refuse('net::ERR_INTERNET_DISCONNECTED', '/api/messages')
     await b.page.setOfflineMode(true)
     await sleep(300)
     await send(a.page, 'While the phone was away.')

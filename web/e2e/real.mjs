@@ -14,7 +14,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -98,11 +98,10 @@ try {
   })
 
   await step('a refused name is said beside its field', async () => {
-    refuse(400, '/api/names')
     await page.click('[data-testid=names-form] button[type=submit]')
     await waitText(page, '#name-user-error', 'name')
     const said = await page.$eval('#name-user-error', (element) => element.textContent.trim())
-    // Chrome logs the 400 the step provokes, which is declared; anything else is a fault.
+    // The App refuses the name itself, so nothing is sent and nothing is heard.
     if (quiet().length) throw new Error(quiet().join(' | '))
     return `beside "Your name": "${said}"`
   })

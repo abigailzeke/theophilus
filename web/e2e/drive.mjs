@@ -53,7 +53,8 @@ export async function listen(page, { label = '' } = {}) {
   const hear = (line) => heard.push(label ? `${label}, ${line}` : line)
   await page.evaluateOnNewDocument(reportViolations, VIOLATION)
   page.on('console', (message) => {
-    if (!takeRefusal(message)) hear(`console ${message.type()}: ${message.text()}`)
+    const at = message.location()?.url
+    if (!takeRefusal(message)) hear(`console ${message.type()}: ${message.text()}${at ? ` (at ${new URL(at).pathname})` : ''}`)
   })
   page.on('pageerror', (error) => hear(`page error: ${error.message}`))
 }
