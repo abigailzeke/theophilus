@@ -548,10 +548,13 @@ function spinnerLook(state, meant) {
   if (meant.words) {
     const range = document.createRange()
     range.selectNodeContents(svg.nextSibling)
-    const words = range.getBoundingClientRect()
-    const line = state.getBoundingClientRect()
+    const words = range.getClientRects()[0]
+    // The line of its words: their line height about their middle, never
+    // the paragraph round them, which may have room of its own.
+    const height = parseFloat(getComputedStyle(state).lineHeight)
+    const line = { top: words.top + words.height / 2 - height / 2, bottom: words.top + words.height / 2 + height / 2 }
     if (Math.abs(words.left - box.right - parseFloat(meant.theme.gap)) > 0.5) problems.push(`its words ${words.left - box.right} from it`)
-    if (box.top < line.top - 0.5 || box.bottom > line.bottom + 0.5) problems.push(`out of its line: ${box.top}–${box.bottom} in ${line.top}–${line.bottom}`)
+    if (box.top < line.top - 0.5 || box.bottom > line.bottom + 0.5) problems.push(`out of its words' line: ${box.top}–${box.bottom} in ${line.top}–${line.bottom}`)
   }
   return problems
 }
