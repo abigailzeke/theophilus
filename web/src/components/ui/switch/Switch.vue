@@ -10,8 +10,9 @@ import {
 } from 'reka-ui'
 
 // A's switch is a whole row, and the row is the target: its words on the
-// left, from the default slot, then its state in a word, from the state
-// slot, and the track on the right.
+// left, from the default slot, which name it; then its state in a word,
+// from the state slot, drawn for the eye alone, since the switch says its
+// state itself; and the track on the right.
 const props = defineProps<SwitchRootProps & {
   class?: HTMLAttributes['class']
 }>()
@@ -36,7 +37,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <span data-slot="switch-label" class="min-w-0 flex-1 text-base font-medium group-data-disabled/switch:text-muted-foreground">
       <slot v-bind="slotProps" />
     </span>
-    <span v-if="$slots.state" data-slot="switch-state" class="text-sm text-muted-foreground">
+    <span v-if="$slots.state" data-slot="switch-state" aria-hidden="true" class="text-sm text-muted-foreground">
       <slot name="state" v-bind="slotProps" />
     </span>
     <span
