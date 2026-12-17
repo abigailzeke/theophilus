@@ -14,7 +14,7 @@ gives its request and response.
   GET    /api/messages                      the open session's messages
   POST   /api/messages                      sends a message, streams a reply
   GET    /api/usage                         the account's usage, if reported
-  GET    /api/first-words                  streams the agent's first words
+  GET    /api/first-words                   streams the agent's first words
   POST   /api/new-session                   wraps up the open session
   GET    /api/permissions                   the waiting permission requests
   POST   /api/permissions/<id>              answers one
@@ -51,7 +51,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -2053,18 +2053,16 @@ def _usage(api: ApiServer) -> dict[str, Any]:
 
       window     the window's length, in seconds
       used       the share of it spent, from 0 to 1
-      resets_at  when the window starts again (ISO 8601 with offset)
+      resets_at  when the window starts again, in UTC (ISO 8601 with its
+                 offset, +00:00), whatever the process's own zone
 
-    or {"usage": null} when there is none: until a run has reported one
-    since the server started, so after every restart, and always with a
-    provider that reports none. An open App reads this again on the
-    "reply_ended" and "memory" notices."""
+    or {"usage": null} when usage gives none."""
     usage = api.usage()
     if usage is None:
         return {"usage": None}
     return {"usage": {"window": usage.window, "used": usage.used,
-                      "resets_at": usage.resets_at.astimezone().isoformat(
-                          timespec="seconds")}}
+                      "resets_at": usage.resets_at.astimezone(
+                          timezone.utc).isoformat(timespec="seconds")}}
 
 
 def _models(api: ApiServer) -> dict[str, Any]:

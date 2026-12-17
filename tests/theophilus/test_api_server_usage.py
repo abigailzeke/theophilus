@@ -1,11 +1,12 @@
 """The account's usage, through the API server, over real HTTP: GET
 /api/usage gives the usage a run of the provider last reported, the
-window's length, the share spent and when it resets, or says there is
-none; it is read again by the App on a notice, as the other reads are, so
-it carries Theophilus-Notice; it is held to the checks of every other
-route; and nothing of it is logged."""
+window's length, the share spent and when it resets, in UTC whatever the
+process's own zone, or says there is none; it is read again by the App on
+a notice, as the other reads are, so it carries Theophilus-Notice; it is
+held to the checks of every other route; and nothing of it is logged."""
 
 import json
+import time as clock_time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -40,6 +41,18 @@ class Held:
 @pytest.fixture
 def held():
     return Held()
+
+
+@pytest.fixture(params=["Asia/Singapore", "America/Los_Angeles"],
+                ids=["east of utc", "west of utc"])
+def zone(request, monkeypatch):
+    """The process's own zone set east, then west, of UTC, for the test
+    alone."""
+    monkeypatch.setenv("TZ", request.param)
+    clock_time.tzset()
+    yield
+    monkeypatch.undo()
+    clock_time.tzset()
 
 
 @pytest.fixture
@@ -81,10 +94,14 @@ def test_it_gives_the_window_the_share_and_when_it_resets(world, held):
     assert resets == RESETS and resets.utcoffset() is not None
 
 
-def test_the_reset_is_given_in_the_process_time_zone(world, held):
-    held.usage = WEEK
+@pytest.mark.parametrize("given", [
+    RESETS, RESETS.astimezone(timezone(timedelta(hours=8)))],
+    ids=["held in utc", "held east of utc"])
+def test_the_reset_is_given_in_utc_whatever_the_process_zone(zone, world,
+                                                             held, given):
+    held.usage = Usage(604800, 0.42, given)
     resets = world.request("GET", "/api/usage")[2]["usage"]["resets_at"]
-    assert resets == RESETS.astimezone().isoformat(timespec="seconds")
+    assert resets == "2026-12-21T01:00:00+00:00"
 
 
 def test_a_later_reading_replaces_the_first(world, held):
