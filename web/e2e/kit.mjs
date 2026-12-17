@@ -52,7 +52,7 @@ const MODES = [
 const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 
 // The pages, by the names of their files, each with its own steps, or none.
-const names = (await readdir(PAGES)).filter((file) => file.endsWith('.vue')).map((file) => file.slice(0, -'.vue'.length)).sort()
+const names = (await readdir(PAGES)).filter((file) => /\.vue$/.test(file)).map((file) => file.replace(/\.vue$/, '')).sort()
 const pages = []
 for (const name of names) pages.push({ name, steps: await stepsOf(name) })
 
