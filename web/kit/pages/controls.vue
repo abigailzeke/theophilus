@@ -1,0 +1,306 @@
+<script setup lang="ts">
+// The kit's controls, each under a heading of its name, each state in an
+// element named kit-<part>-<state>. Its words are placeholders. A focused
+// control and the open menu are reached by e2e/kit.mjs, which drives it.
+import { ArrowUpIcon, ChevronDownIcon, SettingsIcon } from '@lucide/vue'
+import { ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Switch } from '@/components/ui/switch'
+
+const CHOICES = ['One', 'Two', 'Three']
+
+const switchedOff = ref(false)
+const switchedOn = ref(true)
+const segment = ref('One')
+const fieldSegment = ref('One')
+const typed = ref('')
+const filled = ref('Words')
+const selected = ref('One')
+const errorSelected = ref('Two')
+const smallSelected = ref('One')
+const chosen = ref('One')
+const fieldTyped = ref('')
+</script>
+
+<template>
+  <div class="mx-auto flex max-w-column flex-col gap-10 px-4 py-8">
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">button</h2>
+      <div class="flex flex-wrap items-start gap-4">
+        <div data-testid="kit-button-default" class="flex flex-col items-start gap-2 p-2">
+          <Button>Continue</Button>
+          <p class="text-xs text-muted-foreground">default</p>
+        </div>
+        <div data-testid="kit-button-outline" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline">Retry</Button>
+          <p class="text-xs text-muted-foreground">outline</p>
+        </div>
+        <div data-testid="kit-button-ghost" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="ghost">Back</Button>
+          <p class="text-xs text-muted-foreground">ghost</p>
+        </div>
+        <div data-testid="kit-button-round" class="flex flex-col items-start gap-2 p-2">
+          <Button size="round" title="Send">
+            <ArrowUpIcon :stroke-width="1.75" />
+            <span class="sr-only">Send</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round</p>
+        </div>
+        <div data-testid="kit-button-round-outline" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" size="round" title="Settings">
+            <SettingsIcon :stroke-width="1.75" />
+            <span class="sr-only">Settings</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round outline</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-start gap-4">
+        <div data-testid="kit-button-default-held" class="flex flex-col items-start gap-2 p-2">
+          <Button disabled>Continue</Button>
+          <p class="text-xs text-muted-foreground">default, held</p>
+        </div>
+        <div data-testid="kit-button-outline-held" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" disabled>Retry</Button>
+          <p class="text-xs text-muted-foreground">outline, held</p>
+        </div>
+        <div data-testid="kit-button-ghost-held" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="ghost" disabled>Back</Button>
+          <p class="text-xs text-muted-foreground">ghost, held</p>
+        </div>
+        <div data-testid="kit-button-round-held" class="flex flex-col items-start gap-2 p-2">
+          <Button size="round" title="Send" disabled>
+            <ArrowUpIcon :stroke-width="1.75" />
+            <span class="sr-only">Send</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round, held</p>
+        </div>
+        <div data-testid="kit-button-round-outline-held" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" size="round" title="Settings" disabled>
+            <SettingsIcon :stroke-width="1.75" />
+            <span class="sr-only">Settings</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round outline, held</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">dropdown-menu</h2>
+      <div data-testid="kit-dropdown-menu-rest" class="flex flex-col items-start gap-2 p-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" class="gap-1 pr-2 pl-3 text-muted-foreground">
+              <bdi>{{ chosen }}</bdi>
+              <ChevronDownIcon :stroke-width="1.75" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent data-testid="kit-dropdown-menu-opened" class="w-70">
+            <DropdownMenuRadioGroup v-model="chosen">
+              <DropdownMenuLabel>Choices</DropdownMenuLabel>
+              <DropdownMenuRadioItem v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <p class="px-3 pt-1 pb-1 text-xs text-muted-foreground">A line under the choices.</p>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <p class="text-xs text-muted-foreground">rest</p>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">field</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-field-rest" class="flex flex-col gap-2 p-2">
+          <Field>
+            <FieldLabel for="kit-field-rest-input">Name</FieldLabel>
+            <FieldDescription>A line that says what the field is for.</FieldDescription>
+            <Input id="kit-field-rest-input" v-model="fieldTyped" placeholder="Placeholder" />
+            <FieldDescription class="text-xs">A hint under the field.</FieldDescription>
+          </Field>
+          <p class="text-xs text-muted-foreground">rest</p>
+        </div>
+        <div data-testid="kit-field-error" class="flex flex-col gap-2 p-2">
+          <Field>
+            <FieldLabel for="kit-field-error-input">Name</FieldLabel>
+            <Input id="kit-field-error-input" aria-invalid="true" aria-describedby="kit-field-error-says" />
+            <FieldError id="kit-field-error-says">Enter a name.</FieldError>
+          </Field>
+          <p class="text-xs text-muted-foreground">with an error</p>
+        </div>
+        <div data-testid="kit-field-held" class="flex flex-col gap-2 p-2">
+          <Field data-disabled="true">
+            <FieldLabel for="kit-field-held-input">Name</FieldLabel>
+            <FieldDescription>A line that says what the field is for.</FieldDescription>
+            <Input id="kit-field-held-input" default-value="Words" disabled />
+          </Field>
+          <p class="text-xs text-muted-foreground">held</p>
+        </div>
+        <div data-testid="kit-field-group" class="flex flex-col gap-2 p-2">
+          <FieldGroup>
+            <Field>
+              <FieldLabel for="kit-field-group-first">First</FieldLabel>
+              <Input id="kit-field-group-first" placeholder="Placeholder" />
+            </Field>
+            <FieldSeparator />
+            <Field>
+              <FieldLabel for="kit-field-group-second">Second</FieldLabel>
+              <NativeSelect id="kit-field-group-second" model-value="One">
+                <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          </FieldGroup>
+          <p class="text-xs text-muted-foreground">a group, with a separator</p>
+        </div>
+        <div data-testid="kit-field-set-label" class="flex flex-col gap-2 p-2">
+          <FieldSet>
+            <FieldLegend variant="label">Kind</FieldLegend>
+            <RadioGroup v-model="fieldSegment">
+              <RadioGroupItem v-for="choice in CHOICES.slice(0, 2)" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
+            </RadioGroup>
+          </FieldSet>
+          <p class="text-xs text-muted-foreground">a set, its legend as a label</p>
+        </div>
+        <div data-testid="kit-field-set-legend" class="flex flex-col gap-2 p-2">
+          <FieldSet>
+            <FieldLegend>Several</FieldLegend>
+            <Field>
+              <FieldLabel for="kit-field-set-first">First</FieldLabel>
+              <Input id="kit-field-set-first" placeholder="Placeholder" />
+            </Field>
+            <Field>
+              <FieldLabel for="kit-field-set-second">Second</FieldLabel>
+              <Input id="kit-field-set-second" placeholder="Placeholder" />
+            </Field>
+          </FieldSet>
+          <p class="text-xs text-muted-foreground">a set, its legend as a heading</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">input</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-input-rest" class="flex flex-col gap-2 p-2">
+          <Input v-model="typed" aria-label="Sample" placeholder="Placeholder" />
+          <p class="text-xs text-muted-foreground">rest</p>
+        </div>
+        <div data-testid="kit-input-filled" class="flex flex-col gap-2 p-2">
+          <Input v-model="filled" aria-label="Sample" />
+          <p class="text-xs text-muted-foreground">filled</p>
+        </div>
+        <div data-testid="kit-input-error" class="flex flex-col gap-2 p-2">
+          <Input aria-label="Sample" aria-invalid="true" default-value="Words" />
+          <p class="text-xs text-muted-foreground">with an error</p>
+        </div>
+        <div data-testid="kit-input-held" class="flex flex-col gap-2 p-2">
+          <Input aria-label="Sample" default-value="Words" disabled />
+          <p class="text-xs text-muted-foreground">held</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">native-select</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-native-select-rest" class="flex flex-col gap-2 p-2">
+          <NativeSelect v-model="selected" aria-label="Sample">
+            <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+          </NativeSelect>
+          <p class="text-xs text-muted-foreground">rest</p>
+        </div>
+        <div data-testid="kit-native-select-error" class="flex flex-col gap-2 p-2">
+          <NativeSelect v-model="errorSelected" aria-label="Sample" aria-invalid="true">
+            <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+          </NativeSelect>
+          <p class="text-xs text-muted-foreground">with an error</p>
+        </div>
+        <div data-testid="kit-native-select-held" class="flex flex-col gap-2 p-2">
+          <NativeSelect model-value="One" aria-label="Sample" disabled>
+            <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+          </NativeSelect>
+          <p class="text-xs text-muted-foreground">held</p>
+        </div>
+        <div data-testid="kit-native-select-small" class="flex flex-col gap-2 p-2">
+          <NativeSelect v-model="smallSelected" size="sm" aria-label="Sample">
+            <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+          </NativeSelect>
+          <p class="text-xs text-muted-foreground">small, in a row of filters</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">switch</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-switch-off" class="flex flex-col gap-2 p-2">
+          <Switch v-model="switchedOff">
+            A setting
+            <template #state>{{ switchedOff ? 'On' : 'Off' }}</template>
+          </Switch>
+          <p class="text-xs text-muted-foreground">off</p>
+        </div>
+        <div data-testid="kit-switch-on" class="flex flex-col gap-2 p-2">
+          <Switch v-model="switchedOn">
+            A setting
+            <template #state>{{ switchedOn ? 'On' : 'Off' }}</template>
+          </Switch>
+          <p class="text-xs text-muted-foreground">on</p>
+        </div>
+        <div data-testid="kit-switch-held" class="flex flex-col gap-2 p-2">
+          <Switch :model-value="false" disabled>
+            A setting
+            <template #state>Off</template>
+          </Switch>
+          <p class="text-xs text-muted-foreground">off, held</p>
+        </div>
+        <div data-testid="kit-switch-held-on" class="flex flex-col gap-2 p-2">
+          <Switch :model-value="true" disabled>
+            A setting
+            <template #state>On</template>
+          </Switch>
+          <p class="text-xs text-muted-foreground">on, held</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">radio-group</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-radio-group-rest" class="flex flex-col gap-2 p-2">
+          <RadioGroup v-model="segment" aria-label="Sample">
+            <RadioGroupItem v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
+          </RadioGroup>
+          <p class="text-xs text-muted-foreground">one chosen</p>
+        </div>
+        <div data-testid="kit-radio-group-held" class="flex flex-col gap-2 p-2">
+          <RadioGroup model-value="Two" aria-label="Sample" disabled>
+            <RadioGroupItem v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
+          </RadioGroup>
+          <p class="text-xs text-muted-foreground">held</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
