@@ -8,7 +8,7 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { captureOf, compareFolders, compareOf, el, page, removeFolders, rule, text } from './look-helpers'
+import { captureOf, compareFolders, compareOf, el, lookOf, page, removeFolders, rule, text } from './look-helpers'
 
 afterAll(removeFolders)
 
@@ -150,14 +150,14 @@ describe('the compare pairs children in two passes', () => {
 describe('the compare fails loudly', () => {
   it('fails on a folder that does not exist', async () => {
     const real = await captureOf()
-    await expect(compareFolders(real, path.join(real, 'missing'))).rejects.toThrow()
+    await expect(compareFolders(real, path.join(real, 'missing'))).rejects.toThrow(/no look\.json/)
   })
 
-  it('fails on a record that will not decompress', async () => {
+  it('fails on a record that will not decompress, naming it', async () => {
     const before = await captureOf(one(page()))
     const after = await captureOf(one(page()))
-    await writeFile(path.join(after, 'list.phone.light.json.br'), 'not brotli')
-    await expect(compareFolders(before, after)).rejects.toThrow()
+    await writeFile(path.join(after, `${STATE}.json.br`), 'not brotli')
+    await expect(compareFolders(before, after)).rejects.toThrow(`${STATE}.json.br cannot be read`)
   })
 
   it('refuses a folder with nothing captured', async () => {
@@ -165,12 +165,11 @@ describe('the compare fails loudly', () => {
     await expect(compareFolders(empty, empty)).rejects.toThrow()
   })
 
-  // look.json and rules.json.br are written before the first state, and
-  // nothing marks a capture finished, so two captures that died at their
-  // first state, or at the same later one, compare as equal.
+  // A capture names the states it set out to record, and is marked
+  // finished only once the last is recorded.
   it('does not pass two captures that stopped before their first state', async () => {
-    const before = await captureOf({ rules: [rule('.a', [['color', 'red']])] })
-    const after = await captureOf({ rules: [rule('.a', [['color', 'red']])] })
+    const stopped = { rules: [rule('.a', [['color', 'red']])], look: lookOf([STATE], { finished: false }) }
+    const [before, after] = [await captureOf(stopped), await captureOf(stopped)]
     const outcome = await compareFolders(before, after).then(
       (result) => result.code,
       () => 'refused',
@@ -182,5 +181,27 @@ describe('the compare fails loudly', () => {
     const before = await captureOf({ ...one(page()), rules: null })
     const after = await captureOf(one(page()))
     await expect(compareFolders(before, after)).rejects.toThrow(/rules/)
+  })
+})
+
+describe('the compare refuses a capture that is not whole', () => {
+  it('refuses a capture with every record but not marked finished, by its folder', async () => {
+    const whole = await captureOf(one(page()))
+    const unfinished = await captureOf({ ...one(page()), look: lookOf([STATE], { finished: false }) })
+    await expect(compareFolders(whole, unfinished)).rejects.toThrow(`${unfinished}: look.json does not mark it finished`)
+  })
+
+  it('refuses a capture whose records are not its states, saying which', async () => {
+    const whole = await captureOf(one(page()))
+    const short = await captureOf({ ...one(page()), look: lookOf([STATE, 'list.desktop.light']) })
+    const over = await captureOf({ states: { [STATE]: page(), 'list.desktop.light': page() }, look: lookOf([STATE]) })
+    await expect(compareFolders(whole, short)).rejects.toThrow(`${short}: no record of list.desktop.light`)
+    await expect(compareFolders(over, whole)).rejects.toThrow(`${over}: a record of list.desktop.light, not among its states`)
+  })
+
+  it('compares two finished captures with different states, a state in one only being a difference', async () => {
+    const result = await compareOf(one(page()), { states: { [STATE]: page(), 'list.desktop.light': page() } })
+    expect(result.code).toBe(1)
+    expect(result.lines).toEqual(expect.arrayContaining(['list.desktop.light: 1 difference', `${STATE}: 0 differences`]))
   })
 })

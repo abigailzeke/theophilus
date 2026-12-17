@@ -1,8 +1,9 @@
-// The look tool's compare: every difference between two captures. A state
-// captured in one and not the other; in a state's DOM, an element or a
-// text come or gone, or an attribute, a text or a control's state changed;
-// an element's computed style, property by property; its box; and in the
-// rule list, a rule moved, come, gone, or a declaration changed.
+// The look tool's compare: every difference between two finished captures
+// of the same App, one slice apart. A state captured in one and not the
+// other; in a state's DOM, an element or a text come or gone, or an
+// attribute, a text or a control's state changed; an element's computed
+// style, property by property; its box; and in the rule list, a rule
+// moved, come, gone, or a declaration changed.
 //
 // The two documents are walked together from the root, and the children of
 // each pair of elements are paired in two passes: first those alike all
@@ -14,31 +15,29 @@
 // the capture after. A path is a CSS selector, and an attribute is told as
 // [name].
 
-import { readdir, readFile } from 'node:fs/promises'
-import path from 'node:path'
-import zlib from 'node:zlib'
 import { expects, readDeclarations } from './look-declare.mjs'
+import { openCapture } from './look-folder.mjs'
 import { cssEscape, fits } from './look-selector.mjs'
-
-const RECORD = '.json.br'
 
 // Prints the differences, and returns 1 when any is not declared or a
 // declared line expects none, else 0.
 export async function compare(before, after, declareFile) {
   const declarations = declareFile ? await readDeclarations(declareFile) : []
-  await sameChrome(before, after)
-  const states = union(await statesIn(before), await statesIn(after)).sort()
+  const [was, is] = await Promise.all([openCapture(before), openCapture(after)])
+  if (was.chrome !== is.chrome) console.log(`note: the two captures were drawn by different versions of Chrome, ${was.chrome} and ${is.chrome}`)
+  const states = union(was.states, is.states).sort()
   const differences = []
-  for (const state of states) differences.push(...stateDifferences(state, await readRecord(before, state), await readRecord(after, state)))
-  differences.push(...ruleDifferences(await readRecord(before, 'rules'), await readRecord(after, 'rules')))
+  for (const state of states) differences.push(...(await stateDifferences(state, was, is)))
+  differences.push(...ruleDifferences(await was.rules(), await is.rules()))
   for (const difference of differences) difference.declared = declarations.find((declaration) => expects(declaration, difference)) ?? null
   const stale = declarations.filter((declaration) => !differences.some((difference) => expects(declaration, difference)))
   report([...states, 'rules'], differences, stale)
   return differences.some((difference) => !difference.declared) || stale.length ? 1 : 0
 }
 
-function stateDifferences(state, before, after) {
-  if (before && after) return recordDifferences(state, before, after)
+async function stateDifferences(state, was, is) {
+  const [before, after] = [was.states.includes(state), is.states.includes(state)]
+  if (before && after) return recordDifferences(state, await was.record(state), await is.record(state))
   return [{ state, kind: 'state', property: '#state', before: before ? 'captured' : 'absent', after: after ? 'captured' : 'absent' }]
 }
 
@@ -265,23 +264,4 @@ function line(difference) {
   if (kind === 'box') return `box    ${element}  ${before} → ${after}`
   if (kind === 'rule' && property === null) return `rule   ${element}  ${before ?? '(none)'} → ${after ?? '(none)'}`
   return `${kind.padEnd(5)}  ${element}  ${property}: ${shown(before)} → ${shown(after)}`
-}
-
-async function statesIn(folder) {
-  const names = (await readdir(folder)).filter((name) => name.endsWith(RECORD)).map((name) => name.slice(0, -RECORD.length))
-  return names.filter((name) => name !== 'rules')
-}
-
-async function readRecord(folder, name) {
-  try {
-    return JSON.parse(zlib.brotliDecompressSync(await readFile(path.join(folder, `${name}${RECORD}`))))
-  } catch (error) {
-    if (error.code === 'ENOENT') return null
-    throw error
-  }
-}
-
-async function sameChrome(before, after) {
-  const versions = await Promise.all([before, after].map(async (folder) => JSON.parse(await readFile(path.join(folder, 'look.json'), 'utf8')).chrome))
-  if (versions[0] !== versions[1]) console.log(`note: the two captures were drawn by different versions of Chrome, ${versions[0]} and ${versions[1]}`)
 }

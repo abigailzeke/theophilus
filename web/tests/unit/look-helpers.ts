@@ -1,6 +1,7 @@
 // @ts-nocheck: the look tool is plain JavaScript run by Node, with no types.
 // Records built by hand for the look tool's compare, in the shape
-// look-record.mjs's snapshot() gives, and two captures of them compared.
+// look-record.mjs's snapshot() gives; captures of them, finished unless a
+// test says otherwise; and two captures of them compared.
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,14 +28,20 @@ export function rule(selector, declarations, around = []) {
   return { around, selector, declarations }
 }
 
+// look.json as a capture writes it, marked finished unless `finished` is
+// false.
+export function lookOf(states, { finished = true } = {}) {
+  return { chrome: 'test', only: null, states, ...(finished && { finished: true }) }
+}
+
 const folders = []
 
-// A capture folder holding look.json, each state's record, and the rule
-// list unless `rules` is null.
-export async function captureOf({ states = {}, rules = [], look = true } = {}) {
+// A capture folder holding look.json, unless `look` is false; each state's
+// record; and the rule list, unless `rules` is null.
+export async function captureOf({ states = {}, rules = [], look = lookOf(Object.keys(states)) } = {}) {
   const folder = await mkdtemp(path.join(tmpdir(), 'look-'))
   folders.push(folder)
-  if (look) await writeFile(path.join(folder, 'look.json'), '{"chrome":"test"}\n')
+  if (look) await writeFile(path.join(folder, 'look.json'), `${JSON.stringify(look)}\n`)
   const write = (name, record) => writeFile(path.join(folder, `${name}.json.br`), zlib.brotliCompressSync(JSON.stringify(record)))
   for (const [name, record] of Object.entries(states)) await write(name, record)
   if (rules) await write('rules', rules)
