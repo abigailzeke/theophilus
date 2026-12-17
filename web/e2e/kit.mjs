@@ -16,7 +16,8 @@
 // their end; and that nothing was written to the console or broke the
 // policy while it was driven. A page with no module fails, and a module
 // that throws fails its own page and mode alone. A module may export
-// fixtures, laid over the drives' own for the stub, the policy excepted.
+// fixtures, laid over the drives' own for the stub, the policy excepted,
+// and among them files, which the stub serves at their paths.
 // Last, the frame holds that no line was heard outside a page and every
 // refusal declared was logged.
 //
@@ -59,9 +60,13 @@ const names = (await readdir(PAGES)).filter((file) => /\.vue$/.test(file)).map((
 const pages = []
 for (const name of names) pages.push({ name, ...(await moduleOf(name)) })
 
-// The stub's fixtures: the drives' own, with each page's laid over them,
-// in the order of the pages, and always the App's own policy.
-const served = Object.assign({}, fixtures, ...pages.map((page) => page.fixtures), { csp: fixtures.csp })
+// The stub's fixtures: the drives' own, with each page's laid over them in
+// the order of the pages, the files every page serves together, and always
+// the App's own policy.
+const served = Object.assign({}, fixtures, ...pages.map((page) => page.fixtures), {
+  files: Object.assign({}, fixtures.files, ...pages.map((page) => page.fixtures.files)),
+  csp: fixtures.csp,
+})
 
 await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-kit')

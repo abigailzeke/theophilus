@@ -48,6 +48,11 @@
 // The account's usage: GET /api/usage answers state.usage, which a test
 // sets as the server gives it, {window, used, resets_at}; none by default,
 // as before any run.
+//
+// A file a test serves itself: fixtures.files maps a path, its query
+// aside, to the file's type and where it is on disk, {type, path}, and a
+// GET of that path answers it, before any route of the API. The App's own
+// fixtures give none.
 
 import http from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -651,6 +656,12 @@ export function createStub({ root, fixtures }) {
     res.end(req.method === 'HEAD' ? undefined : data)
   }
 
+  async function served(req, res, { type, path: where }) {
+    const data = await readFile(where)
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'no-store' })
+    res.end(req.method === 'HEAD' ? undefined : data)
+  }
+
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://stub').pathname
     if (req.headers.host !== `127.0.0.1:${port}`) return refuse(res, 421, 'host_refused', 'This server does not answer to that host name.')
@@ -674,7 +685,9 @@ export function createStub({ root, fixtures }) {
     }
     log.push({ method: req.method, path: pathname, body })
     try {
-      if (pathname.startsWith('/api/')) await api(req, res, pathname, body)
+      const given = fixtures.files?.[pathname]
+      if (given && (req.method === 'GET' || req.method === 'HEAD')) await served(req, res, given)
+      else if (pathname.startsWith('/api/')) await api(req, res, pathname, body)
       else await file(req, res, pathname)
     } catch (error) {
       if (!res.headersSent) refuse(res, 500, 'failed', 'Something went wrong.')
