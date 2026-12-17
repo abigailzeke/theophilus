@@ -64,6 +64,7 @@ const SCENES = {
   'request-sandbox': { before: (context) => asked(context, SANDBOX_REQUEST), reach: requestShown },
   'request-long': { before: (context) => asked(context, LONG_REQUEST), reach: requestLong },
   'request-five-grants': { before: (context) => asked(context, FIVE_GRANTS_REQUEST), reach: requestShown },
+  'request-under-setting': { before: (context) => asked(context, UNDER_SETTING_REQUEST), reach: requestShown },
   'request-refused': { before: (context) => asked(context, FARE_REQUEST), reach: answerRefused },
   'request-over-settings': { before: ines, reach: requestOverSettings },
   'request-over-log': { before: withLog, reach: requestOverLog },
@@ -171,6 +172,9 @@ const SANDBOX_REQUEST = {
   grants: [],
   seconds_left: 570,
 }
+// The fare request in a run under the setting for every shell command, as
+// loggia.mjs asks it: Allow and Deny alone.
+const UNDER_SETTING_REQUEST = { ...FARE_REQUEST, id: 'd4f8b2c6a0e3714d9f5b1c7e3a9d6f2b', grants: [], run_under_setting: true }
 // A command taller than its box, whose end hides what it sends.
 const LONG_REQUEST = {
   id: '1b4d8f2a0c6e953b5d7f1a3b9c5e8d0f',
