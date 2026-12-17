@@ -2,8 +2,9 @@
 // each of its modes. Its looks are read from computed style against the
 // theme's own colours: a held control of every kind dashed or muted with
 // grey words and no opacity under 1 anywhere on it; a field in error edged
-// twice in red; the words of every input and select at 16 points or more;
-// a switch on and a chosen segment drawn otherwise than off and unchosen;
+// twice in red, its sentence in red; the words of every input and select
+// at 16 points or more; a switch on and a chosen segment drawn otherwise
+// than off and unchosen;
 // and the focus ring, of the ring's colour and 3 to 1 against what is
 // behind it. Its parts are worked by the keyboard and by a press: a button
 // of each kind, the switch, the segments, the input, the select and the
@@ -80,6 +81,8 @@ export default async function controls(kit) {
     })
     check(`${each}: edged twice in red`, edge.edge === edge.red && edge.ring, JSON.stringify(edge))
   }
+  const said = await page.$eval(`${state('field-error')} [data-slot=field-error]`, (error) => ({ red: window.kit.token('destructive'), words: getComputedStyle(error).color }))
+  check('field-error: its sentence in red', said.words === said.red, JSON.stringify(said))
 
   // The words of every input and select: 16 points or more.
   const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
