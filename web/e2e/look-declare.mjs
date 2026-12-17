@@ -6,45 +6,81 @@
 //   *.dark          color                  .composer-send
 //   conversation.*  box                    *
 //   *               border-top-left-radius main.names > form.names-form
-//   rules           border-radius          .composer
+//   *               [aria-expanded]        div.md\:flex-row > button[data-slot=trigger]
+//   settings.*      #state                 *
+//   rules           border-radius          @media (min-width: 48rem) › .composer
 //
 // - state: a state's name, or a pattern in which * stands for any run of
 //   characters; `rules` is the build's rule list, which * also covers.
-// - property: a CSS property; an attribute; box; #text, #value, #checked
-//   or #focus; #element, for an element come or gone; or * for any.
-// - element: the rest of the line. For a state, a selector of tags, #ids,
-//   .classes and :nth-child(n), joined by spaces or >, and ended by
-//   ::before, ::after or ::placeholder for those, as the compare prints an
-//   element; for the rule list, a rule's selector as the compare prints
-//   it; or * for any element, rule or state.
+// - property: a CSS property; an attribute, in brackets, as [width]; box;
+//   #text, #value, #checked or #focus; #element, for an element come or
+//   gone; #state, for a state captured in one capture and not the other,
+//   with * for its element; or * for any of these but #state.
+// - element: the rest of the line, or * for any element, rule or state.
+//   - On a line whose state is `rules`: a rule's selector, which names the
+//     rule in any at-rules or none, or its path as the compare prints it,
+//     the at-rules round it and its selector joined by ›.
+//   - On any other line: a CSS selector, as the compare prints an
+//     element's path. Its steps are joined by spaces or >. A step begins
+//     with a tag, in the case it was recorded in, or *, or neither, and
+//     goes on with any of #id, .class, [name], [name="value"] (quotes
+//     optional for a plain word) and :nth-child(n); the last step may end
+//     in a pseudo-element, such as ::before. Ids, classes, names and
+//     values take CSS escapes, as in .w-1\/2. It names an element that it
+//     selects as it was before or as it is after. Where the state pattern
+//     also covers `rules`, it names a rule with this selector too, in any
+//     at-rules.
+//
+// `* * *` expects every difference, a state come or gone and the rule list
+// among them. A line that expects no difference fails the compare. A
+// selector the format cannot read is refused, by its file and line, before
+// anything is compared.
 //
 // Blank lines, and lines that begin with #, are passed over.
 
 import { readFile } from 'node:fs/promises'
+import { Refusal } from './look-refusal.mjs'
+import { parseSelector, selects } from './look-selector.mjs'
+
+const RULES = 'rules'
+const ANY = '*'
 
 export async function readDeclarations(file) {
-  const lines = (await readFile(file, 'utf8')).split('\n')
+  const lines = (await readText(file)).split('\n')
   return lines.flatMap((line, index) => {
     const text = line.trim()
     if (!text || text.startsWith('#')) return []
-    const [, state, property, element] = /^(\S+)\s+(\S+)\s+(.+)$/.exec(text) ?? []
-    if (!element) throw new Error(`${file}, line ${index + 1}: write <state> <property> <element>`)
-    return [{ line: index + 1, text, state: pattern(state), property, element, selector: parseSelector(element) }]
+    try {
+      return [declaration(text, index + 1)]
+    } catch (error) {
+      throw new Refusal(`${file}, line ${index + 1}: ${error.message}`)
+    }
   })
 }
 
-// Whether a declaration expects a difference the compare found.
-export function expects(declaration, difference) {
-  if (!declaration.state.test(difference.state)) return false
-  if (declaration.property !== '*' && declaration.property !== difference.property) return false
-  if (declaration.element === '*') return true
-  if (difference.kind === 'rule') return namesRule(declaration.element, difference.rule)
-  return Boolean(difference.chain && declaration.selector && selects(declaration.selector, difference.chain, difference.pseudo))
+async function readText(file) {
+  try {
+    return await readFile(file, 'utf8')
+  } catch (error) {
+    throw new Refusal(`${file} cannot be read: ${error.message}`)
+  }
 }
 
-// A rule is named by its selector.
-function namesRule(selector, rule) {
-  return selector === rule.selector
+function declaration(text, line) {
+  const [, state, property, element] = /^(\S+)\s+(\S+)\s+(.+)$/.exec(text) ?? []
+  if (!element) throw new Error('write <state> <property> <element>')
+  const everything = state === ANY && property === ANY && element === ANY
+  return { line, text, everything, state: pattern(state), property, element: subject(element, state) }
+}
+
+// What a line's element names: anything, for *; on a `rules` line, a rule,
+// by its selector and the at-rules it gives; on any other line, the
+// elements its selector selects, and a rule with that selector anywhere.
+function subject(text, state) {
+  if (text === ANY) return { any: true }
+  const parts = text.split(' › ')
+  if (state === RULES) return { rule: { around: parts.length > 1 ? parts.slice(0, -1) : null, selector: parts.at(-1) } }
+  return { rule: { around: null, selector: text }, selector: parseSelector(text) }
 }
 
 function pattern(text) {
@@ -52,47 +88,26 @@ function pattern(text) {
   return new RegExp(`^${escaped.join('.*')}$`)
 }
 
-const COMPOUND = /^(\*|[a-z][\w-]*)?((?:#[\w-]+|\.[\w-]+|:nth-child\(\d+\))*)(::(?:before|after|placeholder))?$/i
-
-// The steps of a selector, outermost first, each with the combinator that
-// joins it to the one before; null for one the format does not take.
-function parseSelector(text) {
-  const steps = []
-  let combinator = ' '
-  for (const part of text.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/)) {
-    if (part === '>') {
-      combinator = '>'
-      continue
-    }
-    const found = COMPOUND.exec(part)
-    if (!found) return null
-    const simple = found[2].match(/#[\w-]+|\.[\w-]+|:nth-child\(\d+\)/g) ?? []
-    const nth = simple.find((each) => each.startsWith(':'))
-    steps.push({
-      combinator,
-      tag: found[1] && found[1] !== '*' ? found[1].toLowerCase() : null,
-      id: simple.find((each) => each.startsWith('#'))?.slice(1) ?? null,
-      classes: simple.filter((each) => each.startsWith('.')).map((each) => each.slice(1)),
-      nth: nth ? Number(nth.slice(':nth-child('.length, -1)) : null,
-      pseudo: found[3] ?? null,
-    })
-    combinator = ' '
-  }
-  return steps.length ? steps : null
+// Whether a declaration expects a difference the compare found.
+export function expects(declaration, difference) {
+  if (declaration.everything) return true
+  return declaration.state.test(difference.state) && namesProperty(declaration.property, difference.property) && namesSubject(declaration.element, difference)
 }
 
-// Whether the selector's steps select the element at the end of `chain`,
-// the element's steps from the root, or its pseudo-element `pseudo`.
-function selects(steps, chain, pseudo) {
-  if (steps.at(-1).pseudo !== (pseudo ?? null)) return false
-  const fits = (step, node) =>
-    (!step.tag || step.tag === node.tag) && (!step.id || step.id === node.id) && step.classes.every((name) => node.classes.includes(name)) && (!step.nth || step.nth === node.nth)
-  const from = (step, node) => {
-    if (!fits(steps[step], chain[node])) return false
-    if (step === 0) return true
-    if (steps[step].combinator === '>') return node > 0 && from(step - 1, node - 1)
-    for (let above = node - 1; above >= 0; above -= 1) if (from(step - 1, above)) return true
-    return false
-  }
-  return from(steps.length - 1, chain.length - 1)
+function namesProperty(declared, property) {
+  return declared === property || (declared === ANY && property !== '#state')
+}
+
+function namesSubject(subject, difference) {
+  if (subject.any) return true
+  if (difference.kind === 'rule') return namesRule(subject.rule, difference.rule)
+  if (difference.kind === 'state') return false
+  return Boolean(subject.selector) && difference.chains.some((chain) => chain && selects(subject.selector, chain, difference.pseudo))
+}
+
+// A rule is named by its selector, and by the at-rules round it where the
+// line gives them.
+function namesRule(named, rule) {
+  if (named.selector !== rule.selector) return false
+  return named.around === null || (named.around.length === rule.around.length && named.around.every((each, index) => each === rule.around[index]))
 }

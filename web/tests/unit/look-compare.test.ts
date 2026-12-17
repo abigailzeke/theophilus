@@ -27,9 +27,9 @@ describe('the compare sees what a user would see', () => {
     }
   })
 
-  it('reports an attribute changed', async () => {
+  it('reports an attribute changed, by its name in brackets', async () => {
     const result = await compareOf(one(page(el('button', { 'aria-pressed': 'false' }))), one(page(el('button', { 'aria-pressed': 'true' }))))
-    expect(result.differences).toEqual([expect.stringContaining('aria-pressed: "false" → "true"')])
+    expect(result.differences).toEqual([expect.stringContaining('[aria-pressed]: "false" → "true"')])
   })
 
   it('reports a ::before that appears and one that goes', async () => {
@@ -55,10 +55,10 @@ describe('the compare sees what a user would see', () => {
     expect(result.differences).toEqual([expect.stringContaining('box ')])
   })
 
-  it('reports a state captured on one side only', async () => {
+  it('reports a state captured on one side only, as #state', async () => {
     const result = await compareOf(one(page()), { states: {} })
     expect(result.code).toBe(1)
-    expect(result.differences).toEqual([expect.stringContaining('state  captured → absent')])
+    expect(result.differences).toEqual([expect.stringContaining('state  #state: captured → absent')])
   })
 
   it('reports an element put in among identical siblings, one taken out, and two swapped', async () => {
@@ -137,6 +137,13 @@ describe('the compare pairs children in two passes', () => {
       expect.stringContaining('li.item:nth-child(3)  color: "rgb(0, 0, 0)" → "rgb(255, 0, 0)"'),
       '  box    html > body > ul.items > li.item:nth-child(3)  0, 0, 10, 10 → 0, 30, 10, 10',
     ])
+  })
+
+  it('names a sibling by its place where its classes would select another too', async () => {
+    const before = page(el('p', { class: 'note' }), el('p', { class: 'note wide' }))
+    const after = page(el('p', { class: 'note' }, [text('new')]), el('p', { class: 'note wide' }))
+    const result = await compareOf(one(before), one(after))
+    expect(result.differences).toEqual([expect.stringContaining('html > body > p.note:nth-child(1)  #text')])
   })
 })
 

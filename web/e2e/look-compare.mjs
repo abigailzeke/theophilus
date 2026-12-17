@@ -11,81 +11,88 @@
 // or moved is one difference at its own place, and the rest are still
 // compared with their own. Every difference of a pair is told at the
 // element's path in the capture before; an element come, at its path in
-// the capture after.
+// the capture after. A path is a CSS selector, and an attribute is told as
+// [name].
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { expects, readDeclarations } from './look-declare.mjs'
+import { cssEscape, fits } from './look-selector.mjs'
 
 const RECORD = '.json.br'
 
-// Prints the differences, and returns 1 when any is not declared, else 0.
+// Prints the differences, and returns 1 when any is not declared or a
+// declared line expects none, else 0.
 export async function compare(before, after, declareFile) {
   const declarations = declareFile ? await readDeclarations(declareFile) : []
   await sameChrome(before, after)
-  const states = [...new Set([...(await statesIn(before)), ...(await statesIn(after))])].sort()
+  const states = union(await statesIn(before), await statesIn(after)).sort()
   const differences = []
   for (const state of states) differences.push(...stateDifferences(state, await readRecord(before, state), await readRecord(after, state)))
   differences.push(...ruleDifferences(await readRecord(before, 'rules'), await readRecord(after, 'rules')))
   for (const difference of differences) difference.declared = declarations.find((declaration) => expects(declaration, difference)) ?? null
-  report([...states, 'rules'], differences, declarations)
-  return differences.some((difference) => !difference.declared) ? 1 : 0
+  const stale = declarations.filter((declaration) => !differences.some((difference) => expects(declaration, difference)))
+  report([...states, 'rules'], differences, stale)
+  return differences.some((difference) => !difference.declared) || stale.length ? 1 : 0
 }
 
 function stateDifferences(state, before, after) {
   if (before && after) return recordDifferences(state, before, after)
-  return [{ state, kind: 'state', property: null, before: before ? 'captured' : 'absent', after: after ? 'captured' : 'absent' }]
+  return [{ state, kind: 'state', property: '#state', before: before ? 'captured' : 'absent', after: after ? 'captured' : 'absent' }]
 }
 
+// Each difference holds its chains, the element's steps from the root in
+// the capture before and in the capture after, null where it is not there.
 function recordDifferences(state, before, after) {
   const found = []
   const alike = likenesses(before.document, after.document)
-  const properties = [...new Set([...before.properties, ...after.properties])]
-  const at = (record) => new Map(record.properties.map((name, index) => [name, index]))
-  const [beforeAt, afterAt] = [at(before), at(after)]
-  const add = (kind, chain, pseudo, property, was, is) => found.push({ state, kind, chain, pseudo, element: pathOf(chain, pseudo), property, before: was, after: is })
+  const properties = union(before.properties, after.properties)
+  const [beforeAt, afterAt] = [positions(before.properties), positions(after.properties)]
+  const add = (kind, chains, pseudo, property, was, is) =>
+    found.push({ state, kind, chains, pseudo, element: pathOf(chains[0] ?? chains[1], pseudo), property, before: was, after: is })
 
-  function styles(chain, pseudo, was, is) {
+  function styles(chains, pseudo, was, is) {
     for (const name of properties) {
       const [old, now] = [was[beforeAt.get(name)], is[afterAt.get(name)]]
-      if (old !== now) add('style', chain, pseudo, name, old, now)
+      if (old !== now) add('style', chains, pseudo, name, old, now)
     }
   }
 
-  function pair(was, is, chain) {
+  function pair(was, is, chains) {
     for (const name of union(Object.keys(was.attributes), Object.keys(is.attributes))) {
-      if (was.attributes[name] !== is.attributes[name]) add('dom', chain, null, name, was.attributes[name], is.attributes[name])
+      if (was.attributes[name] !== is.attributes[name]) add('dom', chains, null, `[${name}]`, was.attributes[name], is.attributes[name])
     }
     for (const field of ['value', 'checked', 'focus']) {
-      if (was[field] !== is[field]) add('dom', chain, null, `#${field}`, was[field], is[field])
+      if (was[field] !== is[field]) add('dom', chains, null, `#${field}`, was[field], is[field])
     }
-    styles(chain, null, was.style, is.style)
+    styles(chains, null, was.style, is.style)
     for (const pseudo of union(Object.keys(was.pseudo ?? {}), Object.keys(is.pseudo ?? {}))) {
       const [old, now] = [was.pseudo?.[pseudo], is.pseudo?.[pseudo]]
-      if (old && now) styles(chain, pseudo, old, now)
-      else add('dom', chain, pseudo, '#element', old ? 'present' : 'absent', now ? 'present' : 'absent')
+      if (old && now) styles(chains, pseudo, old, now)
+      else add('dom', chains, pseudo, '#element', old ? 'present' : 'absent', now ? 'present' : 'absent')
     }
-    if (was.box.some((value, index) => value !== is.box[index])) add('box', chain, null, 'box', was.box.join(', '), is.box.join(', '))
-    children(was, is, chain)
+    if (was.box.some((value, index) => value !== is.box[index])) add('box', chains, null, 'box', was.box.join(', '), is.box.join(', '))
+    children(was, is, chains)
   }
 
-  function children(was, is, chain) {
-    const [old, now] = [stepsOf(was.children), stepsOf(is.children)]
+  function children(was, is, chains) {
+    const [beforeChain, afterChain] = chains
+    const [beforeSteps, afterSteps] = [stepsOf(was.children), stepsOf(is.children)]
     for (const [i, j] of pairChildren(was.children, is.children, alike)) {
       const [a, b] = [was.children[i], is.children[j]]
-      if (a && b) {
-        if (a.tag) pair(a, b, [...chain, old[i]])
-        else if (a.text !== b.text) add('dom', chain, null, '#text', a.text, b.text)
-      } else if ((a ?? b).tag) {
-        add('dom', [...chain, a ? old[i] : now[j]], null, '#element', a ? 'present' : 'absent', b ? 'present' : 'absent')
-      } else {
-        add('dom', chain, null, '#text', a?.text, b?.text)
+      if (!(a ?? b).tag) {
+        if (a?.text !== b?.text) add('dom', chains, null, '#text', a?.text, b?.text)
+        continue
       }
+      const childChains = [a ? [...beforeChain, beforeSteps.get(a)] : null, b ? [...afterChain, afterSteps.get(b)] : null]
+      if (a && b) pair(a, b, childChains)
+      else add('dom', childChains, null, '#element', a ? 'present' : 'absent', b ? 'present' : 'absent')
     }
   }
 
-  pair(before.document, after.document, stepsOf([before.document]))
+  const root = (record) => [stepsOf([record.document]).get(record.document)]
+  pair(before.document, after.document, [root(before), root(after)])
   return found
 }
 
@@ -205,36 +212,39 @@ function align(a, b) {
   return pairs
 }
 
-// The step of each element child for its path: its tag, id, classes, and
-// its place among the elements beside it, which the path names only where
-// another beside it has the same tag, id and classes.
+// The step of each element among `nodes` for its path: its tag,
+// attributes, classes and place among the elements beside it, and its
+// label, which names the place only where its tag, id and classes would
+// select another beside it too.
 function stepsOf(nodes) {
   const elements = nodes.filter((node) => node.tag)
-  const label = (node) => `${node.tag}${node.attributes.id ? `#${node.attributes.id}` : ''}${(node.attributes.class ?? '').split(/\s+/).filter(Boolean).map((name) => `.${name}`).join('')}`
-  const labels = elements.map(label)
-  return nodes.map((node) => {
-    if (!node.tag) return null
-    const nth = elements.indexOf(node) + 1
-    const same = labels.filter((each) => each === label(node)).length > 1
-    return {
-      tag: node.tag,
-      id: node.attributes.id ?? null,
-      classes: (node.attributes.class ?? '').split(/\s+/).filter(Boolean),
-      nth,
-      label: same ? `${label(node)}:nth-child(${nth})` : label(node),
-    }
-  })
+  const steps = elements.map((node, index) => ({ tag: node.tag, attributes: node.attributes, classes: classesOf(node), nth: index + 1 }))
+  return new Map(elements.map((node, index) => [node, labelled(steps[index], steps)]))
 }
+
+function labelled(step, siblings) {
+  const id = step.attributes.id
+  const named = { tag: step.tag, classes: step.classes, attributes: id ? [{ name: 'id', value: id }] : [], nth: null }
+  const label = `${step.tag}${id ? `#${cssEscape(id)}` : ''}${step.classes.map((name) => `.${cssEscape(name)}`).join('')}`
+  const shared = siblings.some((other) => other !== step && fits(named, other))
+  return { ...step, label: shared ? `${label}:nth-child(${step.nth})` : label }
+}
+
+const classesOf = (node) => (node.attributes.class ?? '').split(/\s+/).filter(Boolean)
 
 function pathOf(chain, pseudo) {
   return chain.map((step) => step.label).join(' > ') + (pseudo ?? '')
+}
+
+function positions(names) {
+  return new Map(names.map((name, index) => [name, index]))
 }
 
 function union(a, b) {
   return [...new Set([...a, ...b])]
 }
 
-function report(groups, differences, declarations) {
+function report(groups, differences, stale) {
   for (const group of groups) {
     const own = differences.filter((difference) => difference.state === group)
     const declared = own.filter((difference) => difference.declared).length
@@ -243,9 +253,7 @@ function report(groups, differences, declarations) {
   }
   const declared = differences.filter((difference) => difference.declared).length
   console.log(`total: ${count(differences.length)}, ${declared} declared, ${differences.length - declared} not declared`)
-  for (const declaration of declarations) {
-    if (!differences.some((difference) => difference.declared === declaration)) console.log(`declared and not found: line ${declaration.line}: ${declaration.text}`)
-  }
+  for (const declaration of stale) console.log(`declared and not found: line ${declaration.line}: ${declaration.text}`)
 }
 
 const count = (number) => `${number} ${number === 1 ? 'difference' : 'differences'}`
@@ -253,7 +261,7 @@ const shown = (value) => (value === undefined || value === null ? '(none)' : JSO
 
 function line(difference) {
   const { kind, element, property, before, after } = difference
-  if (kind === 'state') return `state  ${before} → ${after}`
+  if (kind === 'state') return `state  ${property}: ${before} → ${after}`
   if (kind === 'box') return `box    ${element}  ${before} → ${after}`
   if (kind === 'rule' && property === null) return `rule   ${element}  ${before ?? '(none)'} → ${after ?? '(none)'}`
   return `${kind.padEnd(5)}  ${element}  ${property}: ${shown(before)} → ${shown(after)}`

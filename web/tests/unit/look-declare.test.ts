@@ -2,10 +2,11 @@
 // @vitest-environment node
 //
 // The look tool's declared differences: a line forgives what it says and
-// no more, and a path the compare prints can be pasted in as it is.
+// no more, a path the compare prints can be pasted in as it is, a line
+// that forgives nothing fails, and one the format cannot read is refused.
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { compareOf, el, page, removeFolders, rule } from './look-helpers'
+import { compareOf, el, page, removeFolders, rule, text } from './look-helpers'
 
 afterAll(removeFolders)
 
@@ -72,16 +73,15 @@ describe('a declared line forgives what it says', () => {
     await expect(compareOf(one(page()), one(page()), '* color\n')).rejects.toThrow(/line 1/)
   })
 
-  it('declares nothing from an empty file, and lists a line that matched nothing', async () => {
+  // A line that matches nothing fails the compare, by ruling 3.
+  it('declares nothing from an empty file, and fails on a line that matched nothing', async () => {
     const [was, is] = changed(() => el('p'), recolour)
     expect((await compareOf(one(page(was)), one(page(is)), '')).code).toBe(1)
     const unmatched = await compareOf(one(page()), one(page()), '* color .gone\n')
-    expect(unmatched.code).toBe(0)
+    expect(unmatched.code).toBe(1)
     expect(unmatched.lines).toContain('declared and not found: line 1: * color .gone')
   })
 
-  // The compare prints a rule in an at-rule as `@media (…) › .c`, and a
-  // line matches only the bare selector.
   it('takes a rule inside an at-rule as the compare prints it', async () => {
     const before = [rule('.c', [['width', '1px']], ['@media (min-width: 48rem)'])]
     const after = [rule('.c', [['width', '2px']], ['@media (min-width: 48rem)'])]
@@ -89,8 +89,6 @@ describe('a declared line forgives what it says', () => {
     expect(result.code).toBe(0)
   })
 
-  // Attributes and CSS properties share the property column, so a line
-  // meant for an SVG's computed width also forgives its width attribute.
   it('does not let a CSS property forgive an attribute of the same name', async () => {
     const [was, is] = changed(
       () => el('svg', { class: 'icon', width: '16' }),
@@ -98,26 +96,30 @@ describe('a declared line forgives what it says', () => {
     )
     const result = await compareOf(one(page(was)), one(page(is)), '* width svg.icon\n')
     expect(result.code).toBe(1)
+    expect((await compareOf(one(page(was)), one(page(is)), '* [width] svg.icon\n')).code).toBe(0)
   })
 
-  // The selector's tag is lower-cased, and SVG keeps its tags' case.
   it('takes the path of an SVG element with a camel-case tag as printed', async () => {
     const make = () => page(el('svg', {}, [el('defs', {}, [el('linearGradient', { id: 'fade' })])]))
     const after = make()
     after.document.children[0].children[0].children[0].children[0].attributes.x2 = '1'
     expect((await pasted(one(make()), one(after))).code).toBe(0)
+    expect((await compareOf(one(make()), one(after), '* [x2] lineargradient\n')).code).toBe(1)
   })
 
-  // A compound in the format is [\w-] names, so the printed path of an
-  // element with a Tailwind class (md:flex-row, w-1/2, px-2.5) matches
-  // nothing: the rebuild on Tailwind could declare no element by its path.
   it('takes the path of an element with Tailwind classes as printed', async () => {
     const [was, is] = changed(() => el('div', { class: 'flex md:flex-row w-1/2 px-2.5' }), recolour)
     expect((await pasted(one(page(was)), one(page(is)))).code).toBe(0)
   })
 
-  // Every path is the element's path before; a person declaring a restyle
-  // writes the class it has after.
+  it('takes the path of an element with any class or id, escaped as CSS.escape would', async () => {
+    const classes = 'md:flex-row w-1/2 px-2.5 [&>svg]:size-4 data-[state=open]:bg-x'
+    const [was, is] = changed(() => el('div', { id: '1st', class: classes }), recolour)
+    const first = await compareOf(one(page(was)), one(page(is)))
+    expect(first.differences[0]).toContain('div#\\31 st.md\\:flex-row.w-1\\/2.px-2\\.5.\\[\\&\\>svg\\]\\:size-4.data-\\[state\\=open\\]\\:bg-x  color')
+    expect((await pasted(one(page(was)), one(page(is)))).code).toBe(0)
+  })
+
   it('matches a changed element by the classes it has after the change', async () => {
     const [was, is] = changed(
       () => el('button', { class: 'quiet' }),
@@ -130,9 +132,65 @@ describe('a declared line forgives what it says', () => {
     expect(result.code).toBe(0)
   })
 
-  // A selector the format does not take, such as one with :hover or an
-  // attribute, is passed over in silence and listed as not found.
+  it('matches a changed element by the classes it had before, and not by others', async () => {
+    const [was, is] = changed(
+      () => el('button', { class: 'quiet' }),
+      (button) => {
+        button.attributes.class = 'ghost'
+        recolour(button)
+      },
+    )
+    expect((await compareOf(one(page(was)), one(page(is)), '* * button.quiet\n')).code).toBe(0)
+    const neither = await compareOf(one(page(was)), one(page(is)), '* * button.loud\n')
+    expect(neither.code).toBe(1)
+    expect(neither.lines).toContain('declared and not found: line 1: * * button.loud')
+  })
+
+  it('names an element by an attribute, with or without a value', async () => {
+    const make = () => page(el('div', { 'data-slot': 'card' }, [el('p', { class: 'line' }, [text('a')])]))
+    const after = make()
+    recolour(after.document.children[0].children[0].children[0])
+    for (const selector of ['[data-slot] > p', 'div[data-slot=card] p', 'div[data-slot="card"] > p.line', "[ data-slot = 'card' ] p"]) {
+      expect((await compareOf(one(make()), one(after), `* color ${selector}\n`)).code).toBe(0)
+    }
+    expect((await compareOf(one(make()), one(after), '* color [data-slot=sheet] > p\n')).code).toBe(1)
+  })
+
+  // A rule's selector alone names it in any at-rules; with them, only there.
+  it('narrows a rule line by the at-rules it gives', async () => {
+    const at = (width) => [rule('.c', [['width', width]]), rule('.c', [['width', width]], ['@media (min-width: 48rem)'])]
+    const narrowed = await compareOf({ rules: at('1px') }, { rules: at('2px') }, 'rules width @media (min-width: 48rem) › .c\n')
+    expect(narrowed.lines.at(-1)).toBe('total: 2 differences, 1 declared, 1 not declared')
+    const bare = await compareOf({ rules: at('1px') }, { rules: at('2px') }, 'rules width .c\n')
+    expect(bare.code).toBe(0)
+  })
+
+  it('forgives a state come or gone only by #state or by * * *', async () => {
+    const [was, is] = [{ states: { [STATE]: page(), 'settings.phone.light': page() } }, one(page())]
+    expect((await compareOf(was, is, 'settings.* #state *\n')).code).toBe(0)
+    expect((await compareOf(was, is, '* * *\n')).code).toBe(0)
+    expect((await compareOf(was, is, 'settings.* * *\n')).code).toBe(1)
+    expect((await compareOf(was, is, '*.light * *\n')).code).toBe(1)
+    expect((await compareOf(was, is, 'settings.* #state body\n')).code).toBe(1)
+  })
+
+  it('counts a line as found when an earlier line already forgave its difference', async () => {
+    const [was, is] = changed(() => el('p'), recolour)
+    const result = await compareOf(one(page(was)), one(page(is)), '* color p\n* * *\n')
+    expect(result.code).toBe(0)
+    expect(result.lines.join('\n')).not.toContain('declared and not found')
+  })
+})
+
+describe('a line the format cannot read is refused', () => {
   it('refuses a selector it cannot read', async () => {
     await expect(compareOf(one(page()), one(page()), '* color button:hover\n')).rejects.toThrow()
+  })
+
+  it('takes a rule line whose selector is not one the format reads', async () => {
+    const before = [rule(':root', [['--x', '1']]), rule('.a:hover, .b', [['color', 'red']])]
+    const after = [rule(':root', [['--x', '2']]), rule('.a:hover, .b', [['color', 'blue']])]
+    const result = await compareOf({ rules: before }, { rules: after }, 'rules --x :root\nrules color .a:hover, .b\n')
+    expect(result.code).toBe(0)
   })
 })
