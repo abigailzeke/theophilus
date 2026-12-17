@@ -1,9 +1,10 @@
 // The kit's Item, as jsdom sees it: a list (ItemGroup) of rows (Item, an
-// li), each with its content and actions, and the classes each carries.
+// li), each with its content and actions or its plain words (ItemText), and
+// the classes each carries.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../src/components/ui/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemText, ItemTitle } from '../../src/components/ui/item'
 
 function drawn(item: { class?: string } = {}, as?: 'ul' | 'ol') {
   const root = document.createElement('div')
@@ -62,6 +63,24 @@ describe('the item', () => {
       ['li', 'item'],
       ['li', 'item'],
     ])
+  })
+
+  it('renders a row of plain words as its text beside its actions, centred when asked, with a’s classes', () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(ItemGroup, null, () => h(Item, { align: 'center' }, () => [h(ItemText, null, () => 'Every command that runs git.'), h(ItemActions, null, () => h('button', 'Remove'))])),
+    })
+    app.mount(root)
+    const part = (slot: string) => root.querySelector(`[data-slot=${slot}]`) as HTMLElement
+    const seen = {
+      item: part('item').className.split(/\s+/),
+      text: [part('item-text').localName, part('item-text').textContent, part('item-text').className.split(/\s+/)],
+    }
+    app.unmount()
+    expect(seen.item).toContain('items-center')
+    expect(seen.item).not.toContain('items-start')
+    expect(seen.text).toEqual(['p', 'Every command that runs git.', expect.arrayContaining(['min-w-0', 'flex-1', 'text-sm', 'wrap-anywhere'])])
   })
 
   it('lets a caller’s class win over the part’s own', () => {
