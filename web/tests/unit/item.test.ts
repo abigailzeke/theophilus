@@ -39,7 +39,10 @@ describe('the item', () => {
       ['li', 'item'],
       ['li', 'item'],
     ])
-    expect(seen.item).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'items-start', 'gap-x-3', 'py-3', 'text-sm']))
+    expect(seen.item).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'items-start', 'gap-x-3', 'py-3']))
+    // The row sets no size of words of its own: words placed straight in it
+    // take its list's.
+    expect(seen.item.filter((name) => name.startsWith('text-'))).toEqual([])
     // No edge, corner or ring of the kit's, and one item, since A draws one.
     expect(seen.item.filter((name) => /^(border|rounded|outline|focus-visible:|px-)/.test(name))).toEqual([])
     expect(seen.sized).toBe(false)

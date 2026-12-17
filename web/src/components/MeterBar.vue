@@ -37,7 +37,7 @@ const meter = computed(() =>
 <template>
   <div data-testid="meter-bar" class="flex flex-wrap items-baseline gap-x-3 gap-y-2">
     <span :id="labelId" data-testid="meter-bar-label" class="min-w-0 flex-1 text-base font-medium">{{ props.label }}</span>
-    <span data-testid="meter-bar-says" class="text-sm text-muted-foreground tabular-nums" :class="{ 'sr-only': props.value === null }" :aria-hidden="props.value === null ? undefined : 'true'">{{ props.says }}</span>
+    <span data-testid="meter-bar-says" class="text-sm leading-6 text-muted-foreground tabular-nums" :class="{ 'sr-only': props.value === null }" :aria-hidden="props.value === null ? undefined : 'true'">{{ props.says }}</span>
     <!-- The fill's width is its share of the bar's hundred units. -->
     <svg viewBox="0 0 100 6" preserveAspectRatio="none" class="h-1.5 w-full" v-bind="meter">
       <rect width="100" height="6" rx="1" class="fill-meter-track" />

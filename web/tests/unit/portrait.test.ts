@@ -48,6 +48,6 @@ describe('the portrait', () => {
   it('lays the photo over the niche, whole, under a hairline drawn over its edge', () => {
     const seen = drawn('opening', 'f'.repeat(32))
     expect(seen.photo).toEqual(expect.arrayContaining(['absolute', 'inset-0', 'size-full', 'object-cover']))
-    expect(seen.frame).toEqual(expect.arrayContaining(['after:absolute', 'after:inset-0', 'after:rounded-portrait', 'after:inset-ring', 'after:inset-ring-foreground/8', 'dark:after:inset-ring-background/8', 'after:pointer-events-none']))
+    expect(seen.frame).toEqual(expect.arrayContaining(['after:absolute', 'after:inset-0', 'after:rounded-portrait', 'after:inset-ring', 'after:inset-ring-[rgb(20_27_24/0.08)]', 'after:pointer-events-none']))
   })
 })

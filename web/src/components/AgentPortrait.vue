@@ -16,8 +16,9 @@ type Size = 'top' | 'message' | 'settings' | 'opening' | 'names' | 'request'
 
 // Each size's width, as A draws the portrait there: Settings and the
 // opening take the opening's, and the request the message's. The initial
-// is 0.42 of the portrait's own width at every size (42cqw), and a dark
-// hairline lies over the photo's edge.
+// is 0.42 of the portrait's own width at every size (42cqw), and a
+// hairline of ink at 8% lies over the photo's edge, in light and in dark
+// alike, as A draws it: no colour token is the ink in dark.
 const WIDTH: Record<Size, string> = {
   top: 'w-portrait-top',
   message: 'w-portrait-message',
@@ -69,7 +70,7 @@ const initial = computed(() => {
   <span
     data-testid="agent-portrait"
     :data-size="size"
-    class="@container relative inline-block shrink-0 aspect-portrait overflow-hidden rounded-portrait after:pointer-events-none after:absolute after:inset-0 after:rounded-portrait after:inset-ring after:inset-ring-foreground/8 dark:after:inset-ring-background/8"
+    class="@container relative inline-block shrink-0 aspect-portrait overflow-hidden rounded-portrait after:pointer-events-none after:absolute after:inset-0 after:rounded-portrait after:inset-ring after:inset-ring-[rgb(20_27_24/0.08)]"
     :class="WIDTH[size]"
     aria-hidden="true"
   >

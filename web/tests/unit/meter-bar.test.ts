@@ -36,11 +36,12 @@ function drawn(props: { value: number | null; says: string; filled?: number }) {
 
 describe('the meter bar', () => {
   it('is a meter at 0 for a value of 0, with its track and no fill', () => {
+    expect(drawn({ value: 0, says: '0%' }).saysClasses).not.toContain('sr-only')
     expect(drawn({ value: 0, says: '0%' })).toEqual({
       label: 'Context usage',
       says: '0%',
       saysHidden: 'true',
-      saysClasses: expect.not.arrayContaining(['sr-only']),
+      saysClasses: expect.arrayContaining(['text-sm', 'leading-6']),
       meter: { named: true, min: '0', max: '100', now: '0', text: '0%' },
       svgHidden: null,
       track: '100',
