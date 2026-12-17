@@ -112,8 +112,11 @@ async function drive(mode) {
     await page.evaluateOnNewDocument(looks)
     const loading = heard.length
     const response = await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    if (mode.chosen) await page.evaluate((chosen) => document.documentElement.setAttribute('data-theme', chosen), mode.chosen)
     await page.waitForFunction((wanted) => wanted.every((name) => document.getElementById(`kit-page-${name}`)), {}, names)
+    if (mode.chosen) {
+      await page.evaluate((chosen) => document.documentElement.setAttribute('data-theme', chosen), mode.chosen)
+      await page.evaluate(() => window.kit.settle())
+    }
     const loaded = tell(loading)
     record(`the kit, ${mode.name}: loads with nothing heard`, loaded.length === 0, loaded.join(' | '))
 
@@ -139,7 +142,14 @@ async function drive(mode) {
       ])
       check('nothing of it runs past the window\'s side', sides.length === 0, sides.join(' | '))
 
-      if (steps) await steps(helpers(page, mode, section, check))
+      if (steps) {
+        try {
+          await steps(helpers(page, mode, section, check))
+          check('its own steps ran to their end', true)
+        } catch (error) {
+          check('its own steps ran to their end', false, String(error?.stack ?? error))
+        }
+      }
       const said = tell(from)
       check('nothing was written to the console or broke the policy', said.length === 0, said.join(' | '))
     }
