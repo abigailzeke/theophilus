@@ -1,0 +1,29 @@
+// Mounts what a render function draws into the document, for the kit's
+// own tests, and takes it out again.
+
+import { createApp, nextTick, type VNode } from 'vue'
+
+export async function mount(render: () => VNode | VNode[]) {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const app = createApp({ render })
+  app.mount(root)
+  await nextTick()
+  return {
+    root,
+    unmount() {
+      app.unmount()
+      root.remove()
+    },
+  }
+}
+
+// The classes of an element, as a list.
+export function classes(element: Element | null) {
+  return [...(element?.classList ?? [])]
+}
+
+// Lets a task pass, for what a part does after an event.
+export function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 0)).then(() => nextTick())
+}
