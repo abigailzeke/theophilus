@@ -114,5 +114,5 @@ function inPage(violation) {
     return { problems, smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, target, controls }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls }) })
 }
