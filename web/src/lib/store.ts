@@ -8,7 +8,9 @@
 // - the earlier pages (`earlier`) and the agent's first words;
 // - the waiting permission requests (`requests`) and the notes (`notes`);
 // - the unsaved sessions, the context's numbers, the memory update times
-//   and the conversation's model, with the models it may be given.
+//   and the conversation's model, with the models it may be given;
+// - the account's usage, as the server last reported it (`usage`), and
+//   the one to draw (drawnUsage()).
 //
 // The server is reached through `deps.api`, and time through `deps.now`,
 // `deps.wait` and `deps.later`, so tests can run the store on a fake
@@ -220,6 +222,37 @@ export function sameMessage(a: EarlierMessage, b: EarlierMessage): boolean {
   return a.session === b.session && a.time === b.time && a.sender === b.sender && a.text === b.text
 }
 
+// How much of the account's usage window is spent, from GET /api/usage:
+// `window`, the window's length in seconds, which the App names in its own
+// words; `used`, the share spent, from 0 to 1; and `resetsAt`, when the
+// window starts again.
+export interface Usage {
+  window: number
+  used: number
+  resetsAt: string
+}
+
+// Shapes the answer of GET /api/usage. Returns null when the server has no
+// usage, or when its answer is malformed.
+export function usageOf(given: unknown): Usage | null {
+  const body = given !== null && typeof given === 'object' ? (given as Record<string, unknown>) : {}
+  const usage = body.usage !== null && typeof body.usage === 'object' ? (body.usage as Record<string, unknown>) : null
+  if (usage === null) return null
+  const { window: seconds, used, resets_at: resetsAt } = usage
+  if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds <= 0) return null
+  if (typeof used !== 'number' || !(used >= 0 && used <= 1)) return null
+  if (typeof resetsAt !== 'string' || !timeOf(resetsAt)) return null
+  return { window: seconds, used, resetsAt }
+}
+
+// The usage to draw at `now`, by this device's clock: none when the server
+// has none, and none once the window has started again, since the reading
+// then tells nothing of the new one.
+export function usageToDraw(usage: Usage | null, now: Date): Usage | null {
+  const resets = usage === null ? null : timeOf(usage.resetsAt)
+  return resets !== null && now.getTime() < resets.getTime() ? usage : null
+}
+
 export function newMessageId(): string {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
@@ -400,6 +433,9 @@ export function createStore(deps: Deps) {
     memory: null as MemoryUpdates | null,
     model: null as string | null,
     models: null as ModelRole | null,
+    // The account's usage, as the server last reported it, or null while
+    // it has none.
+    usage: null as Usage | null,
   })
 
   // The notices stream. `read` starts the read a notice asks for, and
@@ -433,6 +469,9 @@ export function createStore(deps: Deps) {
           return ready
         case 'models':
           if (ready) void readModels()
+          return ready
+        case 'usage':
+          if (ready) void readUsage()
           return ready
         case 'plaques':
           // Earlier sessions' states are read again only while one is
@@ -554,7 +593,7 @@ export function createStore(deps: Deps) {
   async function refresh(): Promise<void> {
     checkStream()
     photoRefreshes.count += 1
-    await Promise.all([readMessages(), readPermissions(), readUnsaved(), readMemory(), readModels()])
+    await Promise.all([readMessages(), readPermissions(), readUnsaved(), readMemory(), readModels(), readUsage()])
   }
 
   // The agent's photo is requested by the version in `state.names.photo`.
@@ -821,6 +860,24 @@ export function createStore(deps: Deps) {
     if (!result.ok) return notices.ended('updates', from, 'failed')
     state.memory = memoryOf(result.data)
     notices.ended('updates', from, 'shown', result.notice)
+  }
+
+  // Reads the account's usage. Only the newest read applies its result, and
+  // a failed read keeps the last reading.
+  let usageReadings = 0
+  async function readUsage(): Promise<void> {
+    const from = notices.began('usage')
+    const mine = ++usageReadings
+    const result = await api.usage()
+    if (mine !== usageReadings) return notices.ended('usage', from, 'passed')
+    if (!result.ok) return notices.ended('usage', from, 'failed')
+    state.usage = usageOf(result.data)
+    notices.ended('usage', from, 'shown', result.notice)
+  }
+
+  // The usage to draw now, by this device's clock (usageToDraw).
+  function drawnUsage(now: Date): Usage | null {
+    return usageToDraw(state.usage, now)
   }
 
   // Reads the conversation's model from the models list, as Settings does.
@@ -1246,6 +1303,8 @@ export function createStore(deps: Deps) {
     readUnsaved,
     readMemory,
     readModels,
+    readUsage,
+    drawnUsage,
     chooseModel,
     photoChanged,
     photoRefreshes,

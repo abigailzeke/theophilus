@@ -10,9 +10,9 @@
 // these; nothing throws.
 //
 // The types here are the server's wire shapes. Most bodies are passed on
-// as they come. The models, the memory update times, the connections, the
-// latest run's servers and the log are typed as unknown and shaped by
-// their own modules.
+// as they come. The models, the memory update times, the account's usage,
+// the connections, the latest run's servers and the log are typed as
+// unknown and shaped by their own modules.
 
 import { readEventStream } from './events'
 
@@ -228,6 +228,9 @@ export interface Api {
   // When the memory was last updated, the hour a day starts, and the next
   // start of a day. Untrusted JSON, shaped by lib/top.ts.
   memory(): Promise<Result<unknown>>
+  // How much of the account's usage window is spent, as the provider last
+  // reported it, or none. Untrusted JSON, shaped by lib/store.ts.
+  usage(): Promise<Result<unknown>>
   // The connections: the user's own servers, the account's connectors and
   // the servers found in Claude Code. Untrusted JSON, shaped by
   // lib/connections.ts. Each change returns the connections as they now
@@ -307,6 +310,7 @@ export function createApi(fetcher: Fetch): Api {
     models: () => call('GET', '/api/models'),
     setModel: (role, model) => call('PUT', '/api/models', { role, model }),
     memory: () => call('GET', '/api/memory'),
+    usage: () => call('GET', '/api/usage'),
     connections: () => call('GET', '/api/connections'),
     addConnection: (server) => call('POST', '/api/connections', server),
     removeConnection: (name) => call('DELETE', pathOf`/api/connections/${name}`),

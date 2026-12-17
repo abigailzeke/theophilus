@@ -95,6 +95,11 @@ export function fake() {
     memory: { latest: null, updated_at: null, day_start_hour: 4, next_update_at: null } as unknown,
     memoryRead: null as Result<unknown> | null,
     newSession: null as Result<{ wrapped_up: string | null }> | null,
+    // The account's usage, as GET /api/usage gives it, none by default, or
+    // the answer to give in its place; and how many times it was read.
+    usage: { usage: null } as unknown,
+    usageAnswer: null as Result<unknown> | null,
+    usageRead: 0,
   }
   const api: Api = {
     names: async () => ({ ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: world.photo } }),
@@ -140,6 +145,10 @@ export function fake() {
     memory: async () => {
       calls.memory += 1
       return world.memoryRead ?? { ok: true, data: structuredClone(world.memory) }
+    },
+    usage: async () => {
+      world.usageRead += 1
+      return world.usageAnswer ?? { ok: true, data: structuredClone(world.usage) }
     },
     permissions: async () => {
       calls.permissions += 1

@@ -29,17 +29,19 @@
 import type { Api } from './api'
 
 // The reads a notice may need. The store makes them.
-export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings' | 'plaques' | 'updates' | 'models'
+export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings' | 'plaques' | 'updates' | 'models' | 'usage'
 
+// The account's usage changes with each run of the provider: a reply's,
+// whose end reply_ended tells, and a memory task's, whose end memory tells.
 export const READS_FOR: Record<string, readonly Read[]> = {
   message: ['messages'],
   reply_begun: ['messages'],
-  reply_ended: ['messages'],
+  reply_ended: ['messages', 'usage'],
   permission: ['permissions'],
   session: ['messages', 'unsaved', 'updates'],
   names: ['names'],
   settings: ['settings', 'models'],
-  memory: ['unsaved', 'plaques', 'updates'],
+  memory: ['unsaved', 'plaques', 'updates', 'usage'],
   // The MCP servers reported by the agent's latest run. Settings, while
   // open, reads its Connections again.
   servers: ['settings'],
@@ -53,7 +55,7 @@ function readsFor(kind: string): readonly Read[] {
 
 // CAUGHT_UP: the reads made again when the stream opens, unless known to
 // cover its number. OPENED: the opening, as a notice kind of the App's own.
-const CAUGHT_UP: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'updates', 'models']
+const CAUGHT_UP: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'updates', 'models', 'usage']
 const OPENED = '#open'
 
 // OWN: the kinds of a turn that its own stream already showed. HELD: the
@@ -88,7 +90,7 @@ export interface LiveDeps {
 }
 
 export function createLive(deps: LiveDeps) {
-  const reads: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models']
+  const reads: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage']
   const none = () => Object.fromEntries(reads.map((read) => [read, -Infinity])) as Record<Read, number>
   // holds: the notice number each read is known to cover. needs: the
   // number each read is needed for.
