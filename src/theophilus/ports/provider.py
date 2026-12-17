@@ -17,10 +17,14 @@ agent's replies and first words (submit); "memory" covers every model
 call the memory makes (background); "subagents" covers the agents the
 provider starts inside a conversation run. The provider lists the models
 that may be chosen, each with a name to pass and a label to show,
-"Default" first, whose name is None: the provider's own."""
+"Default" first, whose name is None: the provider's own.
+
+A provider may also report the account's Usage, through a callback its
+adapter takes, outside the port. One that reports none does nothing."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 # The roles a model is chosen for, in the order they are shown.
@@ -75,6 +79,19 @@ class Answer:
     usage as the provider reported it, or None."""
     text: str
     usage: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class Usage:
+    """How much of the account's usage window is spent, as a run reported
+    it.
+
+    window is the window's length, in seconds; used the share of it spent,
+    from 0 to 1; resets_at when the window starts again, an aware
+    datetime."""
+    window: int
+    used: float
+    resets_at: datetime
 
 
 class Unavailable(Exception):
