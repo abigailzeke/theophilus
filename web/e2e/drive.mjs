@@ -313,6 +313,24 @@ function measures() {
     return problems
   }
 
+  // Whether an element draws A's hairline over its edge, as the portrait
+  // does: on its ::after, an inset shadow a point wide at the least, of the
+  // theme's ink at a share above 0.
+  function hairline(element) {
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--stone-ink)'
+    document.body.append(probe)
+    const ink = parse(getComputedStyle(probe).color)
+    probe.remove()
+    const shadow = getComputedStyle(element, '::after').boxShadow
+    if (!ink || shadow === 'none') return false
+    return shadow.split(/,(?![^(]*\))/).some((one) => {
+      const colour = parse(one.match(/rgba?\([^)]*\)/)?.[0] ?? '')
+      const spread = parseFloat(one.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g)?.[3] ?? '0')
+      return /\binset\b/.test(one) && spread >= 1 && colour !== null && colour.a > 0 && colour.r === ink.r && colour.g === ink.g && colour.b === ink.b
+    })
+  }
+
   // The screen as it stands: the page's width, the contrast of its text
   // and of its placeholders, the size of its controls, and what runs past
   // its side.
@@ -327,5 +345,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, audit }) })
 }
