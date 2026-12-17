@@ -742,9 +742,9 @@ async function looks(tab, what, where = '') {
         want('the question\'s edge', `${card.borderTopStyle} ${card.borderTopWidth} ${card.borderTopColor}`, `solid 1px ${colour('border')}`)
         want('the question\'s corner', card.borderTopLeftRadius, value('border-top-left-radius', '--radius-composer'))
         if (!card.boxShadow.includes(elevation('sm'))) problems.push(`the question's elevation: ${card.boxShadow}, where the box's is ${elevation('sm')}`)
-        const tile = getComputedStyle(document.querySelector('#update-question [data-testid=app-seal]').parentElement)
+        const tile = getComputedStyle(document.querySelector('#update-question [data-testid=app-seal]'))
         want('the seal\'s tile', `${tile.width} ${tile.borderTopColor} ${tile.borderTopLeftRadius}`, `40px ${colour('app-edge')} ${value('border-top-left-radius', '--radius-md')}`)
-        want('the seal', getComputedStyle(document.querySelector('#update-question [data-testid=app-seal]')).color, colour('app-mark'))
+        want('the seal', getComputedStyle(document.querySelector('#update-question [data-testid=app-seal] svg')).color, colour('app-mark'))
       }
       probe.remove()
       return problems

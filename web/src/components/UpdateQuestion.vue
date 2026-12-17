@@ -27,7 +27,7 @@ onMounted(() => document.getElementById('update-cancel')?.focus({ preventScroll:
     @keydown.esc.prevent="emit('cancel')"
   >
     <div class="flex items-start gap-3">
-      <span class="grid size-10 shrink-0 place-items-center rounded-md border border-app-edge"><AppSeal /></span>
+      <AppSeal tile />
       <div class="min-w-0">
         <h2 id="update-question-title" class="font-heading text-lg font-semibold">{{ W.update.heading }}</h2>
         <p id="update-question-says" class="mt-0.5 text-sm text-muted-foreground wrap-anywhere">
