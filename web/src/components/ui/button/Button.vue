@@ -15,6 +15,14 @@ interface Props extends PrimitiveProps {
 const props = withDefaults(defineProps<Props>(), {
   as: 'button',
 })
+
+// A button held by aria-disabled keeps its focus, and takes no press: the
+// click a press or a key makes goes no further.
+function refuse(event: MouseEvent) {
+  if ((event.currentTarget as Element).getAttribute('aria-disabled') !== 'true') return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+}
 </script>
 
 <template>
@@ -25,6 +33,7 @@ const props = withDefaults(defineProps<Props>(), {
     :as="as"
     :as-child="asChild"
     :class="cn(buttonVariants({ variant, size }), props.class)"
+    @click.capture="refuse"
   >
     <slot />
   </Primitive>

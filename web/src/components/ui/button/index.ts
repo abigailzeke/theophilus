@@ -4,7 +4,7 @@ import { cva } from 'class-variance-authority'
 export { default as Button } from './Button.vue'
 
 export const buttonVariants = cva(
-  'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-control border border-input bg-clip-padding text-control font-medium aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all motion-reduce:transition-none select-none disabled:pointer-events-none disabled:border-dashed disabled:border-input disabled:bg-transparent disabled:text-muted-foreground aria-disabled:border-dashed aria-disabled:border-input aria-disabled:bg-transparent aria-disabled:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-control border border-input bg-clip-padding text-control font-medium aria-invalid:ring-3 active:not-aria-[haspopup]:not-aria-disabled:translate-y-px [&_svg:not([class*=size-])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all motion-reduce:transition-none select-none disabled:pointer-events-none disabled:border-dashed disabled:border-input disabled:bg-transparent disabled:text-muted-foreground aria-disabled:border-dashed aria-disabled:border-input aria-disabled:bg-transparent aria-disabled:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -23,7 +23,7 @@ export const buttonVariants = cva(
       {
         variant: 'default',
         size: 'round',
-        class: 'bg-transparent hover:bg-transparent active:bg-transparent before:border-primary-edge before:bg-primary hover:before:bg-primary-hover active:before:bg-primary-pressed disabled:text-muted-foreground disabled:before:border-transparent disabled:before:bg-muted',
+        class: 'bg-transparent hover:bg-transparent active:bg-transparent before:border-primary-edge before:bg-primary hover:before:bg-primary-hover active:before:bg-primary-pressed disabled:text-muted-foreground disabled:before:border-transparent disabled:before:bg-muted aria-disabled:before:border-transparent aria-disabled:before:bg-muted',
       },
       {
         variant: 'outline',
