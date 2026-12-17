@@ -52,8 +52,8 @@ What the parts share:
   process only, which the API server reads.
 - The usage: the account's usage of its window, as a run of either
   provider reports it, to one holder, so that the latest of the two is
-  the one the API server serves. Held in the process only, and never
-  logged.
+  the one the API server serves, until its window starts again by the
+  clock. Held in the process only, and never logged.
 - Servers seen: the MCP servers each message's run names as it starts,
   with the time, each server's tools and whether the run had the
   account's connectors on. Held in the process only, and announced as
@@ -469,8 +469,8 @@ class Theophilus:
         self.models_used = _ModelsUsed()
         chosen = _models_of(settings_of["provider"])
         # The account's usage, as the latest run of either provider
-        # reported it.
-        self.usage = _LatestUsage()
+        # reported it, until its window starts again by the clock.
+        self.usage = _LatestUsage(clock)
         # The notice board: every part that changes what the App reads
         # announces to it, and the API server serves it to every open App.
         # servers_seen holds the MCP servers the latest message's run named,
@@ -834,12 +834,14 @@ class _ModelsUsed:
 
 class _LatestUsage:
     """The account's usage, as the latest run to report one reported it,
-    whichever provider ran it.
+    whichever provider ran it, the latest to arrive.
 
     Held in the process only, and never logged: none until a run has
-    reported one, and none after a restart."""
+    reported one, none once its window has started again by clock, and
+    none after a restart."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], datetime]) -> None:
+        self._clock = clock
         self._lock = threading.Lock()
         self._usage: Usage | None = None
 
@@ -849,9 +851,13 @@ class _LatestUsage:
             self._usage = usage
 
     def read(self) -> Usage | None:
-        """Return the latest usage, or None."""
+        """Return the latest usage, or None when there is none or its
+        window has started again."""
         with self._lock:
-            return self._usage
+            usage = self._usage
+        if usage is None or usage.resets_at <= self._clock():
+            return None
+        return usage
 
 
 class _ServersSeen:

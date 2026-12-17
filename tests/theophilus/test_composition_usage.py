@@ -3,8 +3,9 @@ temporary directory, a real memory, and both providers' adapters
 replaying recordings of Claude Code through the fake runner of
 test_claude_code.py, on the held time of clocks.py, which both providers
 hold a reset to. The chat's provider and the memory's report to one
-holder, so GET /api/usage gives the latest reading of either; a run that
-reports none leaves it; it is held in the process alone, so a restart
+holder, so GET /api/usage gives the latest reading of either to arrive;
+a run that reports none leaves it; none is given once its window has
+started again by the clock; it is held in the process alone, so a restart
 starts with none; and nothing of it is logged."""
 
 import json
@@ -17,6 +18,8 @@ from test_claude_code import FakeRunner, recorded
 from test_claude_code_usage import carrying, week_of
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries
+from theophilus.composition import _LatestUsage
+from theophilus.ports.provider import Usage
 
 FIRST = "Remember the made-up word quillmoss. Reply in one sentence."
 SECOND = "What was the made-up word? Answer in one short sentence."
@@ -30,6 +33,18 @@ CHAT_RESETS = int((FRIDAY + timedelta(days=3)).timestamp())
 MEMORY_RESETS = int((FRIDAY + timedelta(days=4)).timestamp())
 CHAT = (604800, 0.37, datetime.fromtimestamp(CHAT_RESETS, timezone.utc))
 MEMORY = (604800, 0.52, datetime.fromtimestamp(MEMORY_RESETS, timezone.utc))
+
+
+class Moving:
+    """A clock that runs from start at the rate of the real one, and that a
+    test moves on at once, by moved."""
+
+    def __init__(self, start):
+        self.running = running_from(start)
+        self.moved = timedelta(0)
+
+    def __call__(self):
+        return self.running() + self.moved
 
 
 def runs(*recordings):
@@ -87,6 +102,34 @@ def test_the_latest_reading_of_either_provider_is_the_one_served(tmp_path,
     # leaves the latest reading.
     assert sent(theophilus, SECOND, "m-2")[0] == "reply"
     assert usage(theophilus) == MEMORY
+
+
+def test_once_its_window_starts_again_by_the_clock_none_is_served(
+        tmp_path, started):
+    clock = Moving(FRIDAY)
+    theophilus = started(placed(tmp_path), held=clock,
+                         runner=runs(chat_run()))
+    confirmed(theophilus)
+    assert sent(theophilus, FIRST, "m-1")[0] == "reply"
+    clock.moved = timedelta(days=3, minutes=-1)
+    assert usage(theophilus) == CHAT
+    clock.moved = timedelta(days=3)
+    assert usage(theophilus) is None
+
+
+def test_the_holder_keeps_the_latest_to_arrive_until_its_reset():
+    now = FRIDAY
+    holder = _LatestUsage(lambda: now)
+    assert holder.read() is None
+    later = Usage(604800, 0.37, FRIDAY + timedelta(days=5))
+    sooner = Usage(604800, 0.52, FRIDAY + timedelta(days=3))
+    holder.hold(later)
+    holder.hold(sooner)
+    assert holder.read() == sooner
+    now = sooner.resets_at - timedelta(microseconds=1)
+    assert holder.read() == sooner
+    now = sooner.resets_at
+    assert holder.read() is None
 
 
 def test_a_restart_starts_with_none(tmp_path, started):
