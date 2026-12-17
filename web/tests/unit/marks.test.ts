@@ -1,7 +1,7 @@
-// The marks, as Direction A draws them: a hidden or foreign character and a
-// line feed as a small monospace pill on the mark's yellow (VisibleText); a
-// mark of Theophilus's as an outlined pill in the App's face (WordsText);
-// and a cut said in that face (LogText).
+// The marks, as jsdom sees them: each mark's handle, its text and the
+// classes it carries, A's: a hidden or foreign character and a line feed
+// (VisibleText), a mark of Theophilus's and a subject (WordsText), and a
+// cut said (LogText).
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -22,7 +22,7 @@ const PILL = ['mx-px', 'px-0.75', 'rounded-xs', 'bg-mark', 'text-mark-foreground
 const classes = (element: Element | null) => element?.className.split(/\s+/) ?? []
 
 describe('the marks', () => {
-  it('draws a hidden character, a foreign one and a line feed as pills on the mark’s yellow, in isolated text', () => {
+  it('renders a hidden character, a foreign one and a line feed as marks carrying a’s classes, in an isolated root', () => {
     const { root, app } = drawn(() => h(VisibleText, { text: 'a‮bаc\nd', ascii: true }))
     const at = (testid: string) => root.querySelector(`[data-testid=${testid}]`)
     const seen = {
@@ -41,7 +41,7 @@ describe('the marks', () => {
     expect(seen.outlined).toBe(false)
   })
 
-  it('draws a mark of Theophilus’s as an outlined pill in the App’s face, its label for screen readers alone, and a subject as code', () => {
+  it('renders a mark of Theophilus’s with its label for screen readers alone, and a subject as code, each carrying a’s classes', () => {
     const { root, app } = drawn(() => h(WordsText, { words: [{ text: 'run ' }, { subject: 'cat notes' }, { mark: 'hidden' }] }))
     const mark = root.querySelector('[data-testid=theo-mark]')
     const seen = {
@@ -60,7 +60,7 @@ describe('the marks', () => {
     expect(seen.subject[1]).not.toContain('subject')
   })
 
-  it('says a cut in the App’s face, in grey, beside the text it cut', () => {
+  it('says a cut beside the text it cut, carrying a’s classes', () => {
     const { root, app } = drawn(() => h(LogText, { text: 'x'.repeat(5000) }))
     const said = root.querySelector('[data-testid=log-said]')
     const seen = { root: root.querySelector('[data-testid=log-text]')?.localName, said: [said?.textContent?.trim().startsWith('(showing'), classes(said)] }

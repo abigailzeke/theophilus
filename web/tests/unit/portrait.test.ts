@@ -1,6 +1,7 @@
-// AgentPortrait, as Direction A draws it: a circle at each size the App
-// uses, its niche in A's green holding the initial at the same share of
-// its width, and the photo over it, with a hairline over the photo's edge.
+// AgentPortrait, as jsdom sees it: its size named in data-size and the
+// width class of each, the initial and the photo it holds, out of the
+// accessibility tree, and the classes A's frame, niche and hairline carry.
+// That they make a circle of the right size is the drives' to hold.
 
 import { createApp } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -26,7 +27,7 @@ function drawn(size: string, photo: string | null = null) {
 }
 
 describe('the portrait', () => {
-  it('is a circle of a’s width for each place the App draws it', () => {
+  it('carries the width class of each size the App gives it', () => {
     const widths = Object.fromEntries(['top', 'message', 'settings', 'opening', 'names', 'request'].map((size) => [size, drawn(size).frame.filter((name) => name.startsWith('w-'))]))
     expect(widths).toEqual({
       top: ['w-portrait-top'],
@@ -39,13 +40,13 @@ describe('the portrait', () => {
     expect(drawn('top').frame).toEqual(expect.arrayContaining(['@container', 'relative', 'inline-block', 'shrink-0', 'aspect-portrait', 'overflow-hidden', 'rounded-portrait']))
   })
 
-  it('holds the initial in a’s face on a’s green, at 0.42 of its width, for the eye alone', () => {
+  it('holds the initial, hidden from screen readers, in a niche carrying a’s classes', () => {
     const seen = drawn('names')
     expect(seen).toMatchObject({ size: 'names', hidden: 'true', initial: 'R' })
     expect(seen.niche).toEqual(expect.arrayContaining(['absolute', 'inset-0', 'grid', 'place-items-center', 'bg-linear-to-b', 'from-niche-top', 'to-niche-bottom', 'font-heading', 'font-medium', 'leading-none', 'text-[42cqw]', 'text-niche-foreground']))
   })
 
-  it('lays the photo over the niche, whole, under a hairline drawn over its edge', () => {
+  it('holds the photo given, with its classes, and the hairline’s classes on the frame', () => {
     const seen = drawn('opening', 'f'.repeat(32))
     expect(seen.photo).toEqual(expect.arrayContaining(['absolute', 'inset-0', 'size-full', 'object-cover']))
     expect(seen.frame).toEqual(expect.arrayContaining(['after:absolute', 'after:inset-0', 'after:rounded-portrait', 'after:inset-ring', 'after:inset-ring-[rgb(20_27_24/0.08)]', 'after:pointer-events-none']))

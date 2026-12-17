@@ -1,5 +1,5 @@
-// The kit's Badge, as Direction A draws it: a state in a word, a pill in
-// small semibold words, green, amber or red, standing in a line of words.
+// The kit's Badge, as jsdom sees it: a span by default, its variant named
+// in data-variant, and the classes each of A's three variants carries.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -17,7 +17,7 @@ function drawn(props: Record<string, unknown>, text = 'Connected') {
 }
 
 describe('the badge', () => {
-  it('draws a pill of small semibold words in a span, green by default', () => {
+  it('renders a span with its words, carrying a’s classes and the default variant’s', () => {
     const seen = drawn({})
     expect(seen.tag).toBe('span')
     expect(seen.text).toBe('Connected')
@@ -26,13 +26,13 @@ describe('the badge', () => {
     expect(seen.classes.filter((name) => /^(border|rounded-4xl|focus-visible:|aria-invalid:|transition)/.test(name))).toEqual([])
   })
 
-  it('draws each state the boards draw in its own soft fill and words', () => {
+  it('names each variant the boards draw and carries its classes alone', () => {
     expect(drawn({ variant: 'warning' }, 'Needs sign-in')).toMatchObject({ variant: 'warning', classes: expect.arrayContaining(['bg-warning-subtle', 'text-warning']) })
     expect(drawn({ variant: 'destructive' }, 'Error')).toMatchObject({ variant: 'destructive', classes: expect.arrayContaining(['bg-destructive-subtle', 'text-destructive']) })
     expect(drawn({ variant: 'warning' }).classes).not.toContain('bg-primary-subtle')
   })
 
-  it('draws as another element when asked', () => {
+  it('renders another element when asked', () => {
     expect(drawn({ as: 'li' }).tag).toBe('li')
   })
 

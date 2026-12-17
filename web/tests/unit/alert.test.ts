@@ -1,6 +1,6 @@
-// The kit's Alert, as Direction A draws it: a band with an icon that
-// carries its tone, the App's words in the text's own colour, and an
-// action at its end; announced only as its caller says.
+// The kit's Alert, as jsdom sees it: the role its caller gives, which the
+// type check requires, and the classes the band, its words and its action
+// carry in each of A's variants.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -47,7 +47,7 @@ describe('the alert', () => {
     expect(props).toEqual({ variant: 'warning' })
   })
 
-  it('draws a band of a’s least target: the icon, the words beside it and the action at its end', () => {
+  it('carries a’s classes on the band, its words and its action, in their columns', () => {
     const seen = drawn({ role: 'alert' }, true)
     expect(seen.classes).toEqual(
       expect.arrayContaining(['grid', 'grid-cols-[auto_minmax(0,1fr)_auto]', 'min-h-target', 'rounded-md', 'border', 'p-2', 'pl-3.5', 'text-sm', 'text-foreground', '*:[svg]:mt-1.5', 'has-data-[slot=alert-action]:*:[svg]:mt-3.5', 'bg-card']),
@@ -60,7 +60,7 @@ describe('the alert', () => {
     expect(seen.action).not.toContain('absolute')
   })
 
-  it('draws the bands the boards draw: soft red with dark words, amber, and quiet', () => {
+  it('carries each variant’s classes, and no colour of words but the text’s', () => {
     const red = drawn({ variant: 'destructive', role: 'alert' }).classes
     expect(red).toEqual(expect.arrayContaining(['bg-destructive-subtle', 'border-transparent', '*:[svg]:text-destructive', 'text-foreground']))
     expect(red).not.toContain('text-destructive')

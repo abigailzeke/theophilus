@@ -1,6 +1,7 @@
-// The kit's Card, as Direction A draws it: a white card with a hairline
-// edge whose groups, each a CardContent, are split by hairlines, a group's
-// title and line in a CardHeader, and its actions in a CardFooter.
+// The kit's Card, as jsdom sees it: the parts it renders, their slots, and
+// the classes each carries, Direction A's, for its groups (CardContent),
+// a group's title and line (CardHeader) and its actions (CardFooter). How
+// they look is the kit page's drive's to hold.
 
 import { createApp, h, type Component } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -19,7 +20,7 @@ const classes = (element: Element) => element.className.split(/\s+/)
 const holding = (component: Component, props: Record<string, unknown>, text: string) => h(component, props, () => text)
 
 describe('the card', () => {
-  it('draws a white card with a hairline edge and a’s corner, its groups split by hairlines', () => {
+  it('renders its groups as its children, each part carrying a’s classes, and no size', () => {
     const { root, app } = drawn(() =>
       h(Card, null, () => [
         h(CardContent, null, () => [h(CardHeader, null, () => [holding(CardTitle, {}, 'Models'), holding(CardDescription, {}, 'What runs.'), holding(CardAction, {}, 'More')]), 'body', holding(CardFooter, {}, 'Add')]),

@@ -58,7 +58,7 @@ describe('the meter bar', () => {
     expect(drawn({ value: 100, says: '100%' })).toMatchObject({ meter: { named: true, min: '0', max: '100', now: '100', text: '100%' }, track: '100', fill: '100' })
   })
 
-  it('draws its fill from filled where given: a share under 1% reads 0 and draws 1', () => {
+  it('takes its fill’s width from filled where given: a share under 1% is a meter at 0 with a fill of 1', () => {
     expect(drawn({ value: 0, filled: 1, says: 'Under 1%' })).toMatchObject({ meter: { now: '0', text: 'Under 1%' }, fill: '1' })
   })
 

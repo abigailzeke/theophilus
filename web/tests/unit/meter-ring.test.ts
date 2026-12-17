@@ -30,7 +30,7 @@ function drawn(props: Record<string, unknown>) {
 }
 
 describe('the meter ring', () => {
-  it('reads 0, a share between and a full one as a meter, filled to its share', () => {
+  it('is a meter at 0, between and full, its fill’s dasharray its share', () => {
     expect(drawn({ value: 0, says: '0%' })).toMatchObject({ meter: { named: true, min: '0', max: '100', now: '0', text: '0%' }, fill: null, heard: false })
     expect(drawn({ value: 50, says: '50%', warn: true })).toMatchObject({ warn: true, meter: { now: '50', text: '50%' }, fill: '50 100' })
     expect(drawn({ value: 100, says: '100%' })).toMatchObject({ warn: false, meter: { now: '100' }, fill: '100 100' })

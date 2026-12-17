@@ -1,5 +1,5 @@
-// The kit's Item, as Direction A draws it: a list of rows split by
-// hairlines, each what it is, then its actions at its end.
+// The kit's Item, as jsdom sees it: a list (ItemGroup) of rows (Item, an
+// li), each with its content and actions, and the classes each carries.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -32,7 +32,7 @@ function drawn(item: { class?: string } = {}, as?: 'ul' | 'ol') {
 }
 
 describe('the item', () => {
-  it('draws a list of rows split by hairlines, each what it is, then its actions at its end', () => {
+  it('renders a list of li rows, each holding its content and its actions, with a’s classes', () => {
     const seen = drawn()
     expect(seen.group).toEqual(['ul', 'list', expect.arrayContaining(['flex', 'flex-col', 'divide-y', 'divide-border-subtle', 'first:*:first:pt-0'])])
     expect(seen.items).toEqual([
@@ -55,7 +55,7 @@ describe('the item', () => {
     expect(seen.actions).toEqual(['Remove', expect.arrayContaining(['flex', 'gap-2'])])
   })
 
-  it('draws its group as an ol when asked, its items still its rows', () => {
+  it('renders its group as an ol when asked, its items still li rows', () => {
     const seen = drawn({}, 'ol')
     expect(seen.group).toEqual(['ol', 'list', expect.anything()])
     expect(seen.items).toEqual([
@@ -64,7 +64,7 @@ describe('the item', () => {
     ])
   })
 
-  it('lets a caller’s class win over the part’s own, as a row of one line sits level', () => {
+  it('lets a caller’s class win over the part’s own', () => {
     const seen = drawn({ class: 'items-center py-2' })
     expect(seen.item).toEqual(expect.arrayContaining(['items-center', 'py-2']))
     expect(seen.item).not.toContain('items-start')
