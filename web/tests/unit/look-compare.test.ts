@@ -8,12 +8,12 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { captureOf, compareFolders, compareOf, el, lookOf, page, removeFolders, rule, text } from './look-helpers'
+import { captureOf, compareFolders, compareOf, el, look, lookOf, page, removeFolders, rule, text } from './look-helpers'
 
 afterAll(removeFolders)
 
-const list = (...items) => page(el('ul', { class: 'items' }, items.map((item) => el('li', { class: 'item' }, [text(item)]))))
 const STATE = 'list.phone.light'
+const list = (...items) => page(el('ul', { class: 'items' }, items.map((item) => el('li', { class: 'item' }, [text(item)]))))
 const one = (record) => ({ states: { [STATE]: record } })
 
 describe('the compare sees what a user would see', () => {
@@ -203,5 +203,22 @@ describe('the compare refuses a capture that is not whole', () => {
     const result = await compareOf(one(page()), { states: { [STATE]: page(), 'list.desktop.light': page() } })
     expect(result.code).toBe(1)
     expect(result.lines).toEqual(expect.arrayContaining(['list.desktop.light: 1 difference', `${STATE}: 0 differences`]))
+  })
+
+  it('ends 2 on the command line, naming the folder and what is wrong', async () => {
+    const whole = await captureOf(one(page()))
+    const unfinished = await captureOf({ ...one(page()), look: lookOf([STATE], { finished: false }) })
+    const result = look('compare', whole, unfinished)
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain(`${unfinished}: look.json does not mark it finished`)
+    expect(look('compare', whole, whole).code).toBe(0)
+  })
+
+  it('ends 2 on a command line it does not take', () => {
+    for (const args of [[], ['compare', 'a'], ['compare', 'a', 'b', '--only', 'x'], ['words', 'a', 'b', '--declare', 'x'], ['look', 'a', 'b']]) {
+      const result = look(...args)
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('usage: look.mjs capture')
+    }
   })
 })

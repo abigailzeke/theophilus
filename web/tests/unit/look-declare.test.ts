@@ -6,7 +6,7 @@
 // that forgives nothing fails, and one the format cannot read is refused.
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { compareOf, el, page, removeFolders, rule, text } from './look-helpers'
+import { captureOf, compareOf, declareFileOf, el, look, page, removeFolders, rule, text } from './look-helpers'
 
 afterAll(removeFolders)
 
@@ -185,6 +185,15 @@ describe('a declared line forgives what it says', () => {
 describe('a line the format cannot read is refused', () => {
   it('refuses a selector it cannot read', async () => {
     await expect(compareOf(one(page()), one(page()), '* color button:hover\n')).rejects.toThrow()
+  })
+
+  it('names the file and the line, and ends 2 on the command line', async () => {
+    const capture = await captureOf(one(page()))
+    const file = await declareFileOf('# expected\n* color p\n* color a + b\n')
+    const result = look('compare', capture, capture, '--declare', file)
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain(`${file}, line 3: cannot read "a + b"`)
+    expect(result.stdout).toBe('')
   })
 
   it('takes a rule line whose selector is not one the format reads', async () => {
