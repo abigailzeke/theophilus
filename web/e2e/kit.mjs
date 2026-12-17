@@ -344,6 +344,18 @@ function looks() {
     return found
   }
 
+  // Whether a box shadow draws anything: a shadow of some colour with an
+  // offset, a blur or a spread. Tailwind's shadow-none is transparent
+  // shadows of nothing, and draws nothing.
+  function shadowed(shadow) {
+    if (shadow === 'none') return false
+    return shadow.split(/,(?![^(]*\))/).some((one) => {
+      const colour = one.match(/rgba?\([^)]*\)/)?.[0] ?? 'rgb(0, 0, 0)'
+      const lengths = one.replace(colour, '').match(/-?[\d.]+px/g) ?? []
+      return parse(colour).a > 0 && lengths.some((length) => parseFloat(length) !== 0)
+    })
+  }
+
   // Waits for what a press or a key set going to come about, a task later,
   // and for every transition it began to end.
   async function settle() {
@@ -352,5 +364,5 @@ function looks() {
     await Promise.all(ending.map((animation) => animation.finished))
   }
 
-  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, settle }) })
+  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, shadowed, settle }) })
 }

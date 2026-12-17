@@ -1,18 +1,20 @@
 // The kit's controls page, kit/pages/controls.vue, driven by e2e/kit.mjs in
 // each of its modes. Its looks are read from computed style against the
-// theme's own colours: a held control of every kind dashed or muted with
-// grey words and no opacity under 1 anywhere on it; a field in error edged
-// twice in red, its sentence in red; the words of every input and select
-// at 16 points or more; a switch on and a chosen segment drawn otherwise
-// than off and unchosen;
-// and the focus ring, of the ring's colour and 3 to 1 against what is
-// behind it. Its parts are worked by the keyboard and by a press: a button
-// of each kind, the switch, the segments, the input, the select and the
-// menu, which opens on top of the page. A control held by disabled takes
-// no press, no input and no focus, and the keyboard passes over it; one
-// held by aria-disabled takes no press and no key, and keeps its focus.
-// Every radio group is named. On a phone, at twice the text size, no
-// segment leaves its pill or the window.
+// theme's own colours: a held control of every kind dashed or muted, its
+// face unshadowed, with grey words and no opacity under 1 anywhere on it;
+// a field in error edged twice in red, its sentence in red; the words of
+// every input and select at 16 points or more; a switch on and a chosen
+// segment drawn otherwise than off and unchosen; and the focus ring, of
+// the ring's colour and 3 to 1 against what it is drawn on. Its parts are
+// worked by the keyboard and by a press: a button of each kind, the
+// switch, the segments, the input, the select and the menu, which opens
+// on top of the page. A control held by disabled takes no press, no input
+// and no focus, and the keyboard passes over it; one held by aria-disabled
+// takes no press and no key, and keeps its focus. Every switch is named by
+// its words alone, as Chrome's accessibility tree names it, and every
+// radio group has a name. On a phone, at twice the text size, no segment
+// leaves its pill or the window, and no chosen segment's fill crosses the
+// pill's curved edge.
 
 // The buttons that take a press, by state.
 const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
@@ -42,6 +44,9 @@ const ARIA_HELD = [
   { state: 'button-round-outline-aria-held', control: 'button', look: 'dashed face' },
   { state: 'switch-aria-held', control: '[role=switch]', look: 'track' },
 ]
+
+// The open menu, which sits outside the page's section, in a portal.
+const OPENED = '[data-testid=kit-dropdown-menu-opened]'
 
 // The fields in error.
 const ERRORS = [['input-error', 'input'], ['native-select-error', 'select'], ['field-error', 'input']]
@@ -87,6 +92,15 @@ export default async function controls(kit) {
   // The words of every input and select: 16 points or more.
   const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
   check('the words of every input and select are 16 points or more', small.length === 0, small.join(' | '))
+
+  // Every switch is named by its words alone, as Chrome's accessibility
+  // tree names it: its state word, drawn for the eye, is no part of it.
+  const cdp = await page.createCDPSession()
+  const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
+  const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'switch' })
+  const spoken = nodes.map((node) => node.name?.value ?? '')
+  const words = await page.$$eval(`${section} [role=switch] [data-slot=switch-label]`, (labels) => labels.map((label) => label.textContent.trim()))
+  check('every switch is named by its words alone, its state said once, by its role', spoken.length === words.length && spoken.length > 0 && spoken.every((name, at) => name === words[at]), `named ${JSON.stringify(spoken)}, words ${JSON.stringify(words)}`)
 
   // Every radio group has a name.
   const unnamed = await page.$eval(section, (root) => [...root.querySelectorAll('[role=radiogroup]')].filter((group) => {
@@ -241,7 +255,7 @@ export default async function controls(kit) {
     return !item.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
   }).map((item) => item.textContent.trim()))
   check('the open menu is drawn on top of the page', covered.length === 0, `covered: ${covered.join(', ')}`)
-  await shootAround([state('dropdown-menu-rest'), state('dropdown-menu-opened')], 'kit-dropdown-menu-opened')
+  await shootAround([state('dropdown-menu-rest'), OPENED], 'kit-dropdown-menu-opened')
   await press('[role=menu] [role=menuitemradio]::-p-text(Two)')
   await page.waitForSelector('[role=menu]', { hidden: true })
   const pressedItem = await page.$eval(trigger, (button) => button.textContent.trim())
@@ -258,14 +272,14 @@ export default async function controls(kit) {
   await press(trigger)
   await page.waitForSelector('[role=menu]', { visible: true })
   await settle()
-  await shootAround([state('dropdown-menu-rest'), state('dropdown-menu-opened')], 'kit-dropdown-menu-chosen')
+  await shootAround([state('dropdown-menu-rest'), OPENED], 'kit-dropdown-menu-chosen')
   await page.keyboard.press('Escape')
   await page.waitForSelector('[role=menu]', { hidden: true })
 
   // On a phone, at twice the text size: no segment leaves its pill or the
-  // window, its words wrapping inside it.
+  // window, and no chosen segment's fill crosses the pill's curved edge at
+  // its corners.
   if (big) {
-    const cdp = await page.createCDPSession()
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } })
     await settle()
     const spilled = await page.$eval(section, (root) => {
@@ -284,12 +298,15 @@ export default async function controls(kit) {
       return { found, root: getComputedStyle(document.documentElement).fontSize }
     })
     check('at twice the text size, no segment leaves its pill or the window', spilled.root === '32px' && spilled.found.length === 0, JSON.stringify(spilled))
+    const crossing = []
+    for (const group of await page.$$(`${section} [role=radiogroup]`)) crossing.push(...(await group.evaluate(chosenOutsideCurve)))
+    check('at twice the text size, no chosen segment\'s fill crosses its pill\'s edge at the corners', crossing.length === 0, crossing.join(' | '))
     await shoot(state('radio-group-rest'), 'kit-radio-group-rest-large')
     await shoot(state('field-set-label'), 'kit-field-set-label-large')
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 16, fixed: 13 } })
     await settle()
-    await cdp.detach()
   }
+  await cdp.detach()
 }
 
 // Runs in the page: counts each press that reaches the page from a button,
@@ -319,6 +336,7 @@ function heldLook(control, look) {
     if (!clear(style.backgroundColor)) problems.push(`its fill ${style.backgroundColor}`)
   }
   if (look === 'muted face' && (face.backgroundColor !== fill || !clear(face.borderTopColor))) problems.push(`its face ${face.backgroundColor}, edged ${face.borderTopColor}`)
+  if (look.endsWith('face') && kit.shadowed(face.boxShadow)) problems.push(`its face shadowed ${face.boxShadow}`)
   if (look === 'dashed face' && (face.borderTopStyle !== 'dashed' || face.borderTopColor !== edge || !clear(face.backgroundColor))) {
     problems.push(`its face ${face.backgroundColor}, edged ${face.borderTopStyle} ${face.borderTopColor}`)
   }
@@ -354,6 +372,47 @@ function heldSegments(state) {
     if (meant ? style.backgroundColor !== meant : !clear(style.backgroundColor)) problems.push(`${words} filled ${style.backgroundColor}`)
   }
   return problems
+}
+
+// Runs in the page, on a radio group: each chosen segment whose fill
+// crosses the pill's curved edge, read from their boxes and their corners'
+// radii. A point on the segment's corner arc must lie inside the pill's
+// inner corner: the pill's box less its edge, with its radius less its
+// edge.
+function chosenOutsideCurve(group) {
+  const pill = group.getBoundingClientRect()
+  const style = getComputedStyle(group)
+  const edge = parseFloat(style.borderTopWidth)
+  const inner = { left: pill.left + edge, top: pill.top + edge, right: pill.right - edge, bottom: pill.bottom - edge }
+  const curve = Math.max(0, Math.min(parseFloat(style.borderTopLeftRadius), pill.height / 2, pill.width / 2) - edge)
+  const inside = (x, y) => {
+    const cx = Math.min(Math.max(x, inner.left + curve), inner.right - curve)
+    const cy = Math.min(Math.max(y, inner.top + curve), inner.bottom - curve)
+    return Math.hypot(x - cx, y - cy) <= curve + 0.5 && x >= inner.left - 0.5 && x <= inner.right + 0.5 && y >= inner.top - 0.5 && y <= inner.bottom + 0.5
+  }
+  const found = []
+  for (const radio of group.querySelectorAll('[role=radio][aria-checked=true]')) {
+    const box = radio.getBoundingClientRect()
+    const radius = Math.min(parseFloat(getComputedStyle(radio).borderTopLeftRadius), box.height / 2, box.width / 2)
+    const corners = [
+      [box.left + radius, box.top + radius, Math.PI, 1.5 * Math.PI],
+      [box.right - radius, box.top + radius, 1.5 * Math.PI, 2 * Math.PI],
+      [box.right - radius, box.bottom - radius, 0, 0.5 * Math.PI],
+      [box.left + radius, box.bottom - radius, 0.5 * Math.PI, Math.PI],
+    ]
+    for (const [cx, cy, from, to] of corners) {
+      for (let step = 0; step <= 8; step += 1) {
+        const angle = from + ((to - from) * step) / 8
+        const x = cx + radius * Math.cos(angle)
+        const y = cy + radius * Math.sin(angle)
+        if (!inside(x, y)) {
+          found.push(`${group.closest('[data-testid]')?.dataset.testid}: "${radio.textContent.trim()}" at ${Math.round(x)}, ${Math.round(y)}`)
+          break
+        }
+      }
+    }
+  }
+  return found
 }
 
 // What a control says of itself: whether it has the focus, its value and
