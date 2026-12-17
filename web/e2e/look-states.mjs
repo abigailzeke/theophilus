@@ -31,7 +31,7 @@ const SCENES = {
   'photo-unreadable': { reach: photoUnreadable },
   'first-words-writing': { before: firstWordsWriting, reach: firstWordsShown },
   'first-words': { before: firstWordsWritten, reach: suggestionsShown },
-  'first-words-failed': { before: firstWordsFailing, reach: emptyConversation },
+  'first-words-failed': { before: firstWordsFailing, reach: firstWordsGone },
 
   // The conversation.
   conversation: { before: ines, reach: conversation },
@@ -64,7 +64,7 @@ const SCENES = {
   'settings-unreadable': { before: settingsUnreadable, reach: settingsUnreadableShown },
   models: { before: ines, reach: (context) => settingsAt(context, '#settings-models') },
   connections: { before: withConnections, reach: (context) => settingsAt(context, '#settings-connections') },
-  'connections-refused': { before: withConnections, reach: connectionRefused },
+  'connections-invalid': { before: withConnections, reach: connectionInvalid },
 
   // The log.
   log: { before: withLog, reach: log },
@@ -183,9 +183,15 @@ function firstWordsWritten({ stub }) {
   stub.state.context = { tokens: 2000, window: 200000 }
 }
 
+// The first words fail as the App watches them: a piece, a wait until the
+// App is watching, and then the error.
 function firstWordsFailing({ stub }) {
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.firstWords(async (words) => words.error('provider_unavailable', 'The provider could not be reached, so the agent’s first words were not written.'))
+  stub.firstWords(async (words) => {
+    words.piece('Hello Ines, I’m Rowan. ')
+    await waitUntil(() => stub.state.writing?.watchers.size > 0, 'the App to watch the agent’s first words')
+    words.error('provider_unavailable', 'The provider could not be reached, so the agent’s first words were not written.')
+  })
 }
 
 function replyWritten(context) {
@@ -323,8 +329,9 @@ async function suggestionsShown({ page }) {
   await page.waitForSelector('.suggest-answer')
 }
 
-async function emptyConversation({ page }) {
-  await page.waitForSelector('.conversation-none')
+async function firstWordsGone({ page, stub }) {
+  await waitUntil(() => stub.state.firstWordsStarts === 1 && stub.state.writing === null, 'the agent’s first words to fail')
+  await page.waitForFunction(() => document.querySelector('.conversation-none') && !document.querySelector('.bubble-agent'))
 }
 
 async function conversation({ page }) {
@@ -430,7 +437,7 @@ async function settingsUnreadableShown(context) {
   await context.page.waitForSelector('.settings-permissions .form-error')
 }
 
-async function connectionRefused(context) {
+async function connectionInvalid(context) {
   await settingsAt(context, '.connection-add')
   await context.page.click('#connection-add')
   await context.page.waitForSelector('.connection-add .field-error')
