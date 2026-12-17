@@ -242,15 +242,15 @@ describe('the top, drawn', () => {
     const { root, app } = await top()
     const update = root.querySelector('#update-now')
     const seen = {
-      name: text(root, '.who-name'),
-      line: text(root, '.memory-last'),
-      next: text(root, '.memory-next'),
-      ago: text(root, '.memory-last b'),
+      name: text(root, '[data-slot=who-name]'),
+      line: text(root, '[data-slot=memory-last]'),
+      next: text(root, '[data-slot=memory-next]'),
+      ago: text(root, '[data-slot=memory-last] b'),
       update: text(root, '#update-now'),
       title: update?.getAttribute('title'),
       icon: update?.querySelector('svg[aria-hidden="true"]') !== null,
-      round: root.querySelector('.portrait-top') !== null,
-      model: root.querySelector('[data-slot=model-menu-trigger]'),
+      round: root.querySelector('[data-slot=conversation-top] [data-slot=agent-portrait]') !== null,
+      model: root.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger]'),
       context: root.querySelector('[data-slot=context-ring]'),
     }
     app.unmount()
@@ -272,7 +272,7 @@ describe('the top, drawn', () => {
     const { root, app } = await top((made) => {
       made.store.state.memory = { latest: null, updatedAt: null, hour: 4, next: null }
     })
-    const seen = [text(root, '.memory-last'), text(root, '.memory-next')]
+    const seen = [text(root, '[data-slot=memory-last]'), text(root, '[data-slot=memory-next]')]
     app.unmount()
     expect(seen).toEqual(['Memory not updated yet', 'First update at 04:00'])
   })
@@ -282,7 +282,7 @@ describe('the top, drawn', () => {
       made.store.state.server = [{ id: 'first_words', sender: 'agent', text: 'Good evening, Ines.', time: SIX_AGO }]
     })
     const hidden = root.querySelector('#update-now')
-    const line = text(root, '.memory-last')
+    const line = text(root, '[data-slot=memory-last]')
     app.unmount()
     expect(hidden).toBeNull()
     expect(line).not.toBeNull()
@@ -308,12 +308,12 @@ describe('the top, drawn', () => {
     const { root, app, made } = await top((made) => {
       made.store.state.wrapping = true
     })
-    const during = text(root, '.memory-last')
-    const status = text(root, '.who [role=status]')
+    const during = text(root, '[data-slot=memory-last]')
+    const status = text(root, '[data-slot=conversation-top] [role=status]')
     made.store.state.wrapping = false
     made.store.state.newSessionSentence = W.newSession.failed
     await flush()
-    const refused = text(root, '.memory-sentence')
+    const refused = text(root, '#memory-sentence')
     app.unmount()
     expect(during).toBe('Updating memory…')
     expect(status).toBe('Updating memory…')
@@ -324,12 +324,12 @@ describe('the top, drawn', () => {
     const below = await top((made) => {
       made.store.state.context = { tokens: 49400, window: 100000 }
     })
-    const was = [below.root.querySelector('.context-half'), text(below.root, '.memory-next')]
+    const was = [below.root.querySelector('[data-slot=conversation-top][data-state=half]'), text(below.root, '[data-slot=memory-next]')]
     below.app.unmount()
     const { root, app } = await top((made) => {
       made.store.state.context = { tokens: 50000, window: 100000 }
     })
-    const now = [root.querySelector('.context-half') !== null, text(root, '.memory-next')]
+    const now = [root.querySelector('[data-slot=conversation-top][data-state=half]') !== null, text(root, '[data-slot=memory-next]')]
     app.unmount()
     expect(was[0]).toBeNull()
     expect(was[1]).toMatch(/^Next update at/)
@@ -340,9 +340,9 @@ describe('the top, drawn', () => {
 describe('the model and the context, in the row of the box to type in', () => {
   it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage', async () => {
     const { root, app } = await facts()
-    const model = root.querySelector('[data-slot=model-menu-trigger]')
+    const model = root.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger]')
     const seen = {
-      model: text(root, '[data-slot=model-menu-trigger]'),
+      model: text(root, '[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger]'),
       opens: model?.getAttribute('aria-haspopup'),
       context: text(root, '[data-slot=context-ring] [data-slot=meter-ring-label]'),
       percent: text(root, '[data-slot=context-ring] [data-slot=meter-ring-says]'),
@@ -391,7 +391,7 @@ describe('the model and the context, in the row of the box to type in', () => {
       made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: 'sonnet', last_used: null }
     })
     const made = held.fake!
-    const trigger = root.querySelector('[data-slot=model-menu-trigger]') as HTMLButtonElement
+    const trigger = root.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger]') as HTMLButtonElement
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flush()
     const menu = document.querySelector('[role=menu]')
@@ -404,7 +404,7 @@ describe('the model and the context, in the row of the box to type in', () => {
     }
     ;(items[1] as HTMLElement).click()
     await flush()
-    const after = { saved: made.world.setModels.at(-1), model: text(root, '[data-slot=model-menu-trigger]') }
+    const after = { saved: made.world.setModels.at(-1), model: text(root, '[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger]') }
     app.unmount()
     expect(shown).toEqual({
       group: 'Model',

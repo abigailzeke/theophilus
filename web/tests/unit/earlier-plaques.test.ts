@@ -60,8 +60,8 @@ describe('the plaques of an earlier session', () => {
     const app = createApp(ConversationView)
     app.mount(root)
     await flush()
-    const taking = [...root.querySelectorAll('.session-says')].filter((plaque) => plaque.textContent?.includes('Updating memory')).length
-    const unsaved = root.querySelectorAll('.unsaved-says').length
+    const taking = [...root.querySelectorAll('[data-slot=session-says]')].filter((plaque) => plaque.textContent?.includes('Updating memory')).length
+    const unsaved = root.querySelectorAll('[data-slot=unsaved-says]').length
     app.unmount()
     // s-2 alone is being taken in; s-1 is said once, as not saved.
     expect({ taking, unsaved }).toEqual({ taking: 1, unsaved: 1 })

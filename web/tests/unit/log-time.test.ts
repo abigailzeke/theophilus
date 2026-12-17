@@ -78,10 +78,10 @@ describe('a time that is no time, drawn', () => {
     const app = createApp({ render: () => h('ol', [h(LogEntryRow, { entry: { ...entry(1, '2026-12-11T14:13:05'), repeated: 3, last_time: 'later' } })]) })
     app.mount(root)
     await nextTick()
-    const closed = { time: root.querySelector('.entry-time')?.textContent, datetime: root.querySelectorAll('time').length }
-    ;(root.querySelector('.entry-head') as HTMLButtonElement).click()
+    const closed = { time: root.querySelector('[data-slot=entry-time]')?.textContent, datetime: root.querySelectorAll('time').length }
+    ;(root.querySelector('[data-slot=log-entry-row] button') as HTMLButtonElement).click()
     await nextTick()
-    const rows = Object.fromEntries([...root.querySelectorAll('.entry-fields dt')].map((term) => [term.textContent?.trim(), term.nextElementSibling?.textContent]))
+    const rows = Object.fromEntries([...root.querySelectorAll('[data-slot=entry-fields] dt')].map((term) => [term.textContent?.trim(), term.nextElementSibling?.textContent]))
     app.unmount()
     expect(closed).toEqual({ time: 'Unknown time', datetime: 0 })
     expect(rows).toMatchObject({ Time: 'Unknown time', 'Raw time': '2026-12-11T14:13:05', Repeated: '×3, until an unknown time', 'Raw last time': 'later' })

@@ -44,11 +44,11 @@ describe('Settings, after a removal whose answer was lost', () => {
     const app = createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } })
     app.mount(root)
     await flush()
-    expect(root.querySelectorAll('.grant').length).toBe(2)
-    ;(root.querySelector('.grant button') as HTMLButtonElement).click()
+    expect(root.querySelectorAll('[data-slot=grant]').length).toBe(2)
+    ;(root.querySelector('[data-slot=grant] button') as HTMLButtonElement).click()
     await flush()
-    const shown = [...root.querySelectorAll('.grant-words')].map((words) => words.textContent)
-    const said = root.querySelector('.settings-permissions .form-error')?.textContent
+    const shown = [...root.querySelectorAll('[data-slot=grant-words]')].map((words) => words.textContent)
+    const said = root.querySelector('[data-slot=settings-permissions] [role=alert]')?.textContent
     app.unmount()
     expect(shown).toEqual(['Fetching any page from example.com.'])
     expect(said).toBe('The server did not confirm the change. This shows the current settings.')

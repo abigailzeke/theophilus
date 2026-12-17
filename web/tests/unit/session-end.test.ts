@@ -279,9 +279,9 @@ async function drawn(said: EarlierMessage[], sessions: Record<string, GivenSessi
 
 // Each plaque where the memory was updated: its words, and its time under it.
 const plaques = (root: Element) =>
-  [...root.querySelectorAll('.earlier .session-end')].map((end) => {
-    const words = end.querySelector('.session-says')?.textContent?.trim() ?? ''
-    const stamp = end.querySelector('.stamp')?.textContent?.trim()
+  [...root.querySelectorAll('[data-slot=earlier] [data-slot=session-end]')].map((end) => {
+    const words = end.querySelector('[data-slot=session-says]')?.textContent?.trim() ?? ''
+    const stamp = end.querySelector('[data-slot=stamp]')?.textContent?.trim()
     return stamp ? `${words} | ${stamp}` : words
   })
 
@@ -295,21 +295,21 @@ describe('the line where a session ended', () => {
       's-d': { consolidation: 'pending', wrapped_up_at: '2026-12-13T04:00:00' },
     })
     const lines = plaques(root)
-    const plaque = root.querySelector('.earlier .session-says')
-    const stamp = root.querySelector('.earlier .session-end .stamp time')
+    const plaque = root.querySelector('[data-slot=earlier] [data-slot=session-says]')
+    const stamp = root.querySelector('[data-slot=earlier] [data-slot=session-end] [data-slot=stamp] time')
     app.unmount()
     expect(lines).toEqual([kept(AT_FOUR), taking(LATER), kept(null), taking(null)])
     expect(lines[0]).toMatch(/^Memory updated \| \d\d:\d\d$/)
-    expect([...(plaque?.children ?? [])].map((child) => child.className)).toEqual(['note-says'])
+    expect([...(plaque?.children ?? [])].map((child) => child.getAttribute('data-slot'))).toEqual(['note-says'])
     expect(plaque?.querySelector('bdi')).toBeNull()
     expect(stamp?.getAttribute('datetime')).toBe(new Date(AT_FOUR).toISOString())
   })
 
   it('leaves the line of a failed session its own words, its time and its control', async () => {
     const { root, app } = await drawn(run('s-1', 2), { 's-1': { consolidation: 'failed', wrapped_up_at: AT_FOUR } }, [{ id: 's-1', wrapped_up_at: AT_FOUR }])
-    const line = root.querySelector('.earlier .session-unsaved .unsaved-says')?.textContent?.trim()
-    const control = root.querySelector('.earlier .session-unsaved button')?.textContent?.trim()
-    const plaques = root.querySelectorAll('.earlier .session-says').length
+    const line = root.querySelector('[data-slot=earlier] [data-slot=session-unsaved] [data-slot=unsaved-says]')?.textContent?.trim()
+    const control = root.querySelector('[data-slot=earlier] [data-slot=session-unsaved] button')?.textContent?.trim()
+    const plaques = root.querySelectorAll('[data-slot=earlier] [data-slot=session-says]').length
     app.unmount()
     expect(line).toBe(W.unsaved.line(sessionWhen(AT_FOUR)))
     expect(control).toBe(W.unsaved.retry)
@@ -323,7 +323,7 @@ describe('the line where a session ended', () => {
     let open: () => void = () => {}
     made.world.messagesGate = new Promise<void>((resolve) => (open = resolve))
     made.world.messages = { session: 'open', messages: [...TODAY].reverse(), earlier: page(said, { 's-1': { consolidation: 'pending', wrapped_up_at: null } }) }
-    ;(root.querySelector('.earlier .session-unsaved button') as HTMLButtonElement).click()
+    ;(root.querySelector('[data-slot=earlier] [data-slot=session-unsaved] button') as HTMLButtonElement).click()
     await flush()
     const between = plaques(root)
     open()

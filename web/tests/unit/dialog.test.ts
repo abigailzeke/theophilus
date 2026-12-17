@@ -61,15 +61,15 @@ describe('the permission request’s dialog', () => {
   it('is opened as the browser’s modal dialog while a request waits, and closed when none does', async () => {
     const { dialog, current, app } = mount(null)
     await nextTick()
-    expect([calls.shown, dialog.open, dialog.querySelector('.request')]).toEqual([0, false, null])
+    expect([calls.shown, dialog.open, dialog.querySelector('[data-slot=permission-request]')]).toEqual([0, false, null])
     current.value = shown(request('r1'))
     await nextTick()
     expect([calls.shown, dialog.open]).toEqual([1, true])
-    expect(dialog.querySelector('.request-headline')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Agent wants to run a shell command.')
+    expect(dialog.querySelector('#request-headline')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Agent wants to run a shell command.')
     current.value = null
     await nextTick()
     await task()
-    expect([calls.closed, calls.shown, dialog.open, dialog.querySelector('.request')]).toEqual([1, 1, false, null])
+    expect([calls.closed, calls.shown, dialog.open, dialog.querySelector('[data-slot=permission-request]')]).toEqual([1, 1, false, null])
     app.unmount()
   })
 
@@ -88,7 +88,7 @@ describe('the permission request’s dialog', () => {
     await task()
     expect([calls.shown, calls.closed, dialog.open]).toEqual([1, 0, true])
     expect(document.querySelectorAll('dialog').length).toBe(1)
-    expect(dialog.querySelector('.request-headline')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Agent wants to fetch a page.')
+    expect(dialog.querySelector('#request-headline')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Agent wants to fetch a page.')
     app.unmount()
   })
 
@@ -102,8 +102,8 @@ describe('the permission request’s dialog', () => {
     expect(document.activeElement).toBe(dialog)
     // The answer pressed goes with the request it answered, and the next
     // request takes the focus to the dialog again.
-    ;(dialog.querySelector('.answer-deny') as HTMLButtonElement).disabled = false
-    ;(dialog.querySelector('.answer-deny') as HTMLButtonElement).focus()
+    ;(dialog.querySelector('#answer-deny') as HTMLButtonElement).disabled = false
+    ;(dialog.querySelector('#answer-deny') as HTMLButtonElement).focus()
     current.value = shown(FETCH)
     await nextTick()
     expect(document.activeElement).toBe(dialog)
@@ -138,8 +138,8 @@ describe('the permission request’s dialog', () => {
     const name = document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')
     const description = document.getElementById(dialog.getAttribute('aria-describedby') ?? '')
     expect(dialog.getAttribute('role')).toBe('alertdialog')
-    expect(name?.classList.contains('request-headline')).toBe(true)
-    expect(description?.classList.contains('thing-main')).toBe(true)
+    expect(name?.matches('[data-slot=permission-request] h2')).toBe(true)
+    expect(description?.matches('[data-slot=permission-request] pre')).toBe(true)
     expect(description?.textContent).toBe('git add . && npm test')
     app.unmount()
   })

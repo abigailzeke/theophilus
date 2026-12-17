@@ -47,7 +47,7 @@ describe('the switch that allows every shell command, while it saves', () => {
     document.body.append(root)
     createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } }).mount(root)
     await flush()
-    const toggle = root.querySelector('.settings-permissions .switch') as HTMLButtonElement
+    const toggle = root.querySelector('#every-shell-command') as HTMLButtonElement
     expect(toggle.getAttribute('aria-disabled')).toBeNull()
     toggle.focus()
     toggle.click()

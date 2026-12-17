@@ -49,9 +49,9 @@ describe('a reply’s Markdown', () => {
 
   it('adds nothing to a link whose words are its address', () => {
     const box = rendered('See https://example.com/a, <https://example.org/>, [example.net](https://example.net/), [help@example.net](mailto:help@example.net) and [mail](mailto:help@example.net).')
-    expect(box.querySelectorAll('.link-to').length).toBe(1)
-    expect(box.querySelector('.link-to')?.textContent).toBe(' (help@example.net)')
-    expect(rendered('[https://example.com/a](https://example.com/a)').querySelector('.link-to')).toBeNull()
+    expect(box.querySelectorAll('[data-slot=link-to]').length).toBe(1)
+    expect(box.querySelector('[data-slot=link-to]')?.textContent).toBe(' (help@example.net)')
+    expect(rendered('[https://example.com/a](https://example.com/a)').querySelector('[data-slot=link-to]')).toBeNull()
   })
 
   it('shows a mail link whose address holds a bad percent-escape, and the reply around it', () => {
@@ -65,7 +65,7 @@ describe('a reply’s Markdown', () => {
 
   it('shows the address beside a mail link decoded, with its domain as the browser sends it', () => {
     const box = rendered('[write](mailto:J%C3%BCrgen%2Bcards@example.net?subject=hi) or [mail](mailto:help@xn--exmple-cua.net)')
-    expect([...box.querySelectorAll('.link-to')].map((to) => to.textContent)).toEqual([' (Jürgen+cards@example.net)', ' (help@xn--exmple-cua.net)'])
+    expect([...box.querySelectorAll('[data-slot=link-to]')].map((to) => to.textContent)).toEqual([' (Jürgen+cards@example.net)', ' (help@xn--exmple-cua.net)'])
   })
 
   it('shows an image as its link, and loads nothing', () => {
@@ -95,7 +95,7 @@ describe('a reply’s Markdown', () => {
   it('gives no element a style, and puts a table in a box of its own', () => {
     const box = rendered('| a | b |\n|:-:|--:|\n| 1 | 2 |')
     expect(attributes(box)).not.toContain('style')
-    expect(box.querySelector('.table-box > table')).not.toBeNull()
+    expect(box.querySelector('[data-slot=reply-table] > table')).not.toBeNull()
     expect(box.querySelector('th')?.className).toBe('align-center')
   })
 })
