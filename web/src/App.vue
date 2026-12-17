@@ -12,7 +12,10 @@
 //   replaces MessageComposer, with the model and the context under it.
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
+import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { store } from './app'
 import type { Answer } from './lib/api'
 import type { About } from './lib/log'
@@ -103,6 +106,9 @@ function confirmNames() {
 const asking = ref(false)
 const askingShown = computed(() => asking.value && view.value === 'conversation' && !updateHeld(state))
 const composer = ref<InstanceType<typeof MessageComposer> | null>(null)
+// The question's card, which the model's menu under it opens above.
+const question = ref<InstanceType<typeof UpdateQuestion> | null>(null)
+const questionCard = computed(() => (question.value?.$el as HTMLElement | undefined) ?? null)
 function askUpdate() {
   if (updateHeld(state)) return
   asking.value = true
@@ -209,43 +215,52 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div data-testid="app" class="shell">
-    <main v-if="state.phase === 'opening'" data-testid="phase" class="centre">
-      <p role="status">{{ W.opening }}</p>
+  <!-- The frame: fixed to what is seen of the window, so the page itself
+       never scrolls and each view scrolls in its own part. -->
+  <div data-testid="app" class="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] flex-col overflow-clip">
+    <main v-if="state.phase === 'opening'" data-testid="phase" class="flex flex-1 flex-col items-center justify-center p-6">
+      <p role="status" class="text-sm text-muted-foreground">{{ W.opening }}</p>
     </main>
 
-    <main v-else-if="state.phase === 'unreachable'" data-testid="phase" class="centre">
-      <p role="alert">{{ W.serverSilent }}</p>
-      <button data-variant="default" class="button primary" type="button" @click="store.start()">{{ W.tryAgain }}</button>
-    </main>
-
-    <main v-else-if="state.phase === 'refused'" data-testid="phase" class="centre">
-      <p data-testid="open-refused" class="open-refused" role="alert">{{ state.refusedSentence }}</p>
-      <button data-variant="default" class="button primary" type="button" @click="store.start()">{{ W.tryAgain }}</button>
+    <main v-else-if="state.phase === 'unreachable' || state.phase === 'refused'" data-testid="phase" class="flex flex-1 flex-col items-center justify-center p-6">
+      <Alert variant="destructive" role="alert" class="max-w-column-form">
+        <CircleAlertIcon :stroke-width="1.75" />
+        <AlertDescription v-if="state.phase === 'unreachable'">{{ W.serverSilent }}</AlertDescription>
+        <AlertDescription v-else data-testid="open-refused">{{ state.refusedSentence }}</AlertDescription>
+        <AlertAction><Button variant="outline" @click="store.start()">{{ W.tryAgain }}</Button></AlertAction>
+      </Alert>
     </main>
 
     <NamesForm v-else-if="state.phase === 'names'" />
 
     <template v-else>
-      <header data-testid="top" class="top" :class="{ 'top-back': view !== 'conversation' }">
+      <header
+        data-testid="top"
+        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto border-b border-border-subtle bg-background-translucent pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-2 backdrop-blur-lg backdrop-saturate-140 md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
+        :class="
+          view === 'conversation'
+            ? 'pl-[max(--spacing(4),env(safe-area-inset-left))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]'
+            : 'pl-[max(--spacing(2),env(safe-area-inset-left))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]'
+        "
+      >
         <template v-if="view === 'conversation'">
           <ConversationTop @open-settings="openSettings" @update="askUpdate" />
-          <div v-if="state.banner" data-testid="banner" class="banner" role="alert">
-            <p>{{ state.banner }}</p>
-            <button data-variant="outline" class="button" type="button" @click="store.refresh()">{{ W.tryAgain }}</button>
-          </div>
+          <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
+            <CircleAlertIcon :stroke-width="1.75" />
+            <AlertDescription>{{ state.banner }}</AlertDescription>
+            <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
+          </Alert>
         </template>
-        <template v-else>
-          <button
-            id="back-to-conversation"
-            class="back"
-            type="button"
-            :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
-            @click="back"
-          >
-            <span class="chev" aria-hidden="true"></span>{{ backToSettings ? W.settings.title : W.settings.backShort }}
-          </button>
-        </template>
+        <Button
+          v-else
+          id="back-to-conversation"
+          variant="ghost"
+          class="gap-1 self-start pr-4 pl-2 text-base font-semibold"
+          :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
+          @click="back"
+        >
+          <ChevronLeftIcon :stroke-width="1.75" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
+        </Button>
       </header>
 
       <ConversationView v-if="view === 'conversation'" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
@@ -254,15 +269,24 @@ onBeforeUnmount(() => {
         <SettingsPanel ref="settingsPanel" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
 
-      <footer data-testid="foot" class="foot">
-        <UpdateQuestion v-if="askingShown" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
-        <!-- The model and the context stay in view under UpdateQuestion,
-             which replaces MessageComposer, where they are usually shown. -->
-        <div v-if="askingShown" data-testid="foot-facts" class="foot-facts"><ConversationFacts /></div>
+      <!-- The foot keeps the home indicator's room under the box, less what
+           an on-screen keyboard already covers there (--app-covered). -->
+      <footer
+        data-testid="foot"
+        class="flex flex-none flex-col pt-1 pr-[max(--spacing(3),env(safe-area-inset-right))] pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--app-covered,0px)))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
+      >
+        <template v-if="askingShown">
+          <UpdateQuestion ref="question" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
+          <!-- The model and the context stay in view under UpdateQuestion,
+               which replaces MessageComposer, where they are usually shown. -->
+          <div data-testid="foot-facts" class="mx-auto mt-1 flex w-full max-w-column px-1 pb-2 md:pb-5">
+            <ConversationFacts :reference="questionCard" />
+          </div>
+        </template>
         <!-- One MessageComposer, kept mounted in every view so typed text
              survives; it is shown only in the conversation. -->
-        <MessageComposer ref="composer" v-show="view === 'conversation' && !askingShown" :agent="agent">
-          <ConversationFacts />
+        <MessageComposer ref="composer" v-slot="{ card }" v-show="view === 'conversation' && !askingShown" :agent="agent">
+          <ConversationFacts :reference="card" />
         </MessageComposer>
       </footer>
 
