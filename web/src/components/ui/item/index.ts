@@ -12,26 +12,10 @@ export { default as ItemMedia } from './ItemMedia.vue'
 export { default as ItemSeparator } from './ItemSeparator.vue'
 export { default as ItemTitle } from './ItemTitle.vue'
 
+// A's item is a row of a list split by hairlines: what it is, then its
+// actions at its end, level with its top.
 export const itemVariants = cva(
-  '[a]:hover:bg-muted rounded-2xl border text-sm group/item flex w-full flex-wrap items-center transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 [a]:transition-colors',
-  {
-    variants: {
-      variant: {
-        default: 'border-transparent',
-        outline: 'border-border',
-        muted: 'bg-muted/50 border-transparent',
-      },
-      size: {
-        default: 'gap-3.5 px-4 py-3.5',
-        sm: 'gap-3.5 px-3.5 py-3',
-        xs: 'gap-2.5 px-3 py-2.5 in-data-[slot=dropdown-menu-content]:p-0',
-      },
-    },
-    defaultVariants: {
-      variant: 'default',
-      size: 'default',
-    },
-  },
+  'gap-x-3 gap-y-2 py-3 text-sm group/item flex w-full flex-wrap items-start',
 )
 
 export const itemMediaVariants = cva(
@@ -41,7 +25,7 @@ export const itemMediaVariants = cva(
       variant: {
         default: 'bg-transparent',
         icon: '[&_svg:not([class*=size-])]:size-4',
-        image: 'size-10 overflow-hidden rounded-lg group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 group-data-[size=xs]/item:rounded-md [&_img]:size-full [&_img]:object-cover',
+        image: 'size-10 overflow-hidden rounded-lg [&_img]:size-full [&_img]:object-cover',
       },
     },
     defaultVariants: {
@@ -50,5 +34,4 @@ export const itemMediaVariants = cva(
   },
 )
 
-export type ItemVariants = VariantProps<typeof itemVariants>
 export type ItemMediaVariants = VariantProps<typeof itemMediaVariants>
