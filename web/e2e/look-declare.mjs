@@ -38,8 +38,13 @@ export function expects(declaration, difference) {
   if (!declaration.state.test(difference.state)) return false
   if (declaration.property !== '*' && declaration.property !== difference.property) return false
   if (declaration.element === '*') return true
-  if (difference.kind === 'rule') return declaration.element === difference.selector
+  if (difference.kind === 'rule') return namesRule(declaration.element, difference.rule)
   return Boolean(difference.chain && declaration.selector && selects(declaration.selector, difference.chain, difference.pseudo))
+}
+
+// A rule is named by its selector.
+function namesRule(selector, rule) {
+  return selector === rule.selector
 }
 
 function pattern(text) {

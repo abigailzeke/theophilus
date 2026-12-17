@@ -133,38 +133,51 @@ function pairGap(gap, before, after) {
   ).map(([i, j]) => [was[i], is[j]])
 }
 
+// The rule lists' differences, step by step: the rules of each list not in
+// the other whole and in order; of those, a rule in both, which moved; then
+// a rule with the same at-rules and selector in both, whose declarations
+// changed; and the rest, gone or come. A rule that moved and changed is
+// told as changed.
 function ruleDifferences(before, after) {
-  const key = (rule) => JSON.stringify([rule.around, rule.selector, rule.declarations])
-  const place = (rule) => JSON.stringify([rule.around, rule.selector])
-  const went = []
-  const came = []
-  for (const [i, j] of align(before.map(key), after.map(key))) {
-    if (j === undefined) went.push(i)
-    else if (i === undefined) came.push(j)
-  }
-  const found = []
-  const add = (rule, property, was, is) =>
-    found.push({ state: 'rules', kind: 'rule', selector: rule.selector, element: [...rule.around, rule.selector].join(' › '), property, before: was, after: is })
-  const take = (from, fits) => {
-    const index = from.findIndex(fits)
-    return index < 0 ? undefined : from.splice(index, 1)[0]
-  }
-  for (const i of [...went]) {
-    const j = take(came, (each) => key(after[each]) === key(before[i]))
+  const keys = (key) => [before.map(key), after.map(key)]
+  const [wholes, places] = [keys((rule) => JSON.stringify([rule.around, rule.selector, rule.declarations])), keys((rule) => JSON.stringify([rule.around, rule.selector]))]
+  const aligned = align(...wholes)
+  const went = aligned.flatMap(([i, j]) => (j === undefined ? [i] : []))
+  const came = aligned.flatMap(([i, j]) => (i === undefined ? [j] : []))
+  const moved = matchUp(went, came, (i, j) => wholes[0][i] === wholes[1][j])
+  const changed = matchUp(moved.left, moved.right, (i, j) => places[0][i] === places[1][j])
+  return [
+    ...moved.pairs.map(([i, j]) => ruleDifference(before[i], null, `rule ${i + 1}`, `rule ${j + 1}`)),
+    ...changed.pairs.flatMap(([i, j]) => declarationChanges(before[i], after[j])),
+    ...changed.left.map((i) => ruleDifference(before[i], null, `rule ${i + 1} ${body(before[i])}`, undefined)),
+    ...changed.right.map((j) => ruleDifference(after[j], null, undefined, `rule ${j + 1} ${body(after[j])}`)),
+  ]
+}
+
+// Each of `left`, in order, paired with the first of `right` it fits that
+// no earlier one took; and what is left of each.
+function matchUp(left, right, fit) {
+  const taken = new Set()
+  const pairs = []
+  for (const i of left) {
+    const j = right.find((each) => !taken.has(each) && fit(i, each))
     if (j === undefined) continue
-    went.splice(went.indexOf(i), 1)
-    add(before[i], null, `rule ${i + 1}`, `rule ${j + 1}`)
+    taken.add(j)
+    pairs.push([i, j])
   }
-  for (const i of [...went]) {
-    const j = take(came, (each) => place(after[each]) === place(before[i]))
-    if (j === undefined) continue
-    went.splice(went.indexOf(i), 1)
-    const [was, is] = [new Map(before[i].declarations), new Map(after[j].declarations)]
-    for (const name of union([...was.keys()], [...is.keys()])) if (was.get(name) !== is.get(name)) add(before[i], name, was.get(name), is.get(name))
-  }
-  for (const i of went) add(before[i], null, `rule ${i + 1} ${body(before[i])}`, undefined)
-  for (const j of came) add(after[j], null, undefined, `rule ${j + 1} ${body(after[j])}`)
-  return found
+  const paired = new Set(pairs.map(([i]) => i))
+  return { pairs, left: left.filter((i) => !paired.has(i)), right: right.filter((j) => !taken.has(j)) }
+}
+
+function declarationChanges(was, is) {
+  const [old, now] = [new Map(was.declarations), new Map(is.declarations)]
+  return union([...old.keys()], [...now.keys()])
+    .filter((name) => old.get(name) !== now.get(name))
+    .map((name) => ruleDifference(was, name, old.get(name), now.get(name)))
+}
+
+function ruleDifference(rule, property, was, is) {
+  return { state: 'rules', kind: 'rule', rule, element: [...rule.around, rule.selector].join(' › '), property, before: was, after: is }
 }
 
 function body(rule) {

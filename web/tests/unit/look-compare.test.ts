@@ -86,11 +86,12 @@ describe('the compare sees what a user would see', () => {
     }
   })
 
-  it('reports a rule that moved and changed as moved as well as changed', async () => {
+  // Finding 8 was ruled to be left as it is.
+  it('reports a rule that moved and changed as changed', async () => {
     const before = [rule('.a', [['color', 'red']]), rule('.b', [['color', 'blue']]), rule('.c', [['color', 'green']])]
     const after = [before[1], before[2], rule('.a', [['color', 'black']])]
     const result = await compareOf({ rules: before }, { rules: after })
-    expect(result.differences.join('\n')).toMatch(/rule 1 → rule 3/)
+    expect(result.differences).toEqual(['  rule   .a  color: "red" → "black"'])
   })
 })
 
