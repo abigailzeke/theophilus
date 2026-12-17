@@ -1,0 +1,448 @@
+// The kit's display page, kit/pages/display.vue, driven by e2e/kit.mjs in
+// each of its modes. Its looks are read from computed style against the
+// theme's own colours: the card's surface, edge, corner and groups; each
+// badge 20 tall in its tone; each alert with the role the page gives it,
+// on its fill, with its edge, its icon in its tone and its words in the
+// text's own colour; every item group a list whose first row has no top
+// and whose rows are split by hairlines; the portrait at each size a
+// circle of A's width that clips, with a hairline of ink over its edge,
+// drawing the photo the stub serves or the niche with its initial; each
+// meter named by its label, with its values, and its fill drawn to its
+// share, a share under one per cent included; and each mark's pill. The
+// collapsibles are worked by a press, by Enter and by Space, each opening
+// and closing with its chevron turned and its content shown or hidden, and
+// focused by the keyboard each draws the theme's ring; the plain trigger is
+// a control of the target's least size, and a child given as the trigger
+// keeps its own layout.
+
+import { fileURLToPath } from 'node:url'
+
+// The agent's photo, for the page's photo states: a drawn placeholder
+// beside this module, served at the path every portrait asks it by.
+export const fixtures = {
+  files: {
+    '/api/agent-photo': { type: 'image/svg+xml', path: fileURLToPath(new URL('./display-photo.svg', import.meta.url)) },
+  },
+}
+
+// Each portrait's size, and its width as A draws it, in points.
+const PORTRAITS = { top: 40, message: 28, settings: 96, opening: 96, names: 112, request: 28 }
+
+// Each alert: its state, the role the page gives it, and its fill, its
+// edge (none where it is clear) and its icon's colour, by the theme's names.
+const ALERTS = [
+  { state: 'alert-default', role: 'status', fill: 'card', edge: 'border', icon: 'muted-foreground' },
+  { state: 'alert-destructive', role: 'alert', fill: 'destructive-subtle', edge: null, icon: 'destructive' },
+  { state: 'alert-warning', role: 'status', fill: 'warning-subtle', edge: null, icon: 'warning' },
+  { state: 'alert-quiet', role: 'note', fill: 'sunken', edge: 'border-subtle', icon: 'muted-foreground' },
+  { state: 'alert-note', role: 'note', fill: 'destructive-subtle', edge: null, icon: 'destructive' },
+  { state: 'alert-action', role: 'alert', fill: 'destructive-subtle', edge: null, icon: 'destructive' },
+]
+
+// Each badge: its state, and its fill and words, by the theme's names.
+const BADGES = [
+  { state: 'badge-default', fill: 'primary-subtle', words: 'primary-text' },
+  { state: 'badge-warning', fill: 'warning-subtle', words: 'warning' },
+  { state: 'badge-destructive', fill: 'destructive-subtle', words: 'destructive' },
+]
+
+// Each meter: its state, the percentage it reads out, or null for none,
+// what it says, and how much of it is drawn filled, in percent.
+const RINGS = [
+  { state: 'meter-ring-0', value: 0, says: '0%', filled: 0 },
+  { state: 'meter-ring-half', value: 50, says: '50%', filled: 50 },
+  { state: 'meter-ring-near-full', value: 94, says: '94%', filled: 94 },
+  { state: 'meter-ring-full', value: 100, says: '100%', filled: 100 },
+  { state: 'meter-ring-warn', value: 50, says: '50%', filled: 50, warn: true },
+  { state: 'meter-ring-none', value: null, says: 'Nothing yet', filled: 0 },
+]
+const BARS = [
+  { state: 'meter-bar-0', value: 0, says: '0%', filled: 0 },
+  { state: 'meter-bar-half', value: 50, says: '50%', filled: 50 },
+  { state: 'meter-bar-near-full', value: 94, says: '94%', filled: 94 },
+  { state: 'meter-bar-full', value: 100, says: '100%', filled: 100 },
+  { state: 'meter-bar-under-one', value: 0, says: 'Under 1%', filled: 1 },
+  { state: 'meter-bar-none', value: null, says: 'Nothing yet', filled: 0 },
+]
+const RING_LABEL = 'Share'
+const BAR_LABEL = 'A share'
+
+// Each collapsible: its state, and whether it stands open at rest.
+const COLLAPSIBLES = [
+  { state: 'collapsible-closed', open: false },
+  { state: 'collapsible-open', open: true },
+  { state: 'collapsible-child', open: false },
+]
+
+const ITEMS = ['item-actions', 'item-words', 'item-plain']
+
+export default async function display(kit) {
+  const { page, check, state, press, tabTo, settle, shoot, section } = kit
+  await page.evaluate(readings)
+
+  // The card: A's surface, edge and corner, its groups padded as the boards
+  // pad them and split by hairlines.
+  for (const each of ['card-default', 'card-groups']) {
+    const problems = await page.$eval(state(each), cardLook)
+    check(`${each}: on the card's surface with a hairline edge and A's corner, its groups padded and split by hairlines`, problems.length === 0, problems.join(' | '))
+  }
+
+  // The badges: 20 tall, each in its tone.
+  for (const badge of BADGES) {
+    const problems = await page.$eval(state(badge.state), badgeLook, badge)
+    check(`${badge.state}: a pill 20 tall, its words semibold in its tone on its fill`, problems.length === 0, problems.join(' | '))
+  }
+
+  // The alerts: each with the role the page gives it, on its fill.
+  for (const alert of ALERTS) {
+    const problems = await page.$eval(state(alert.state), alertLook, alert)
+    check(`${alert.state}: a band with the role ${alert.role}, on its fill, its icon in its tone and its words in the text's colour`, problems.length === 0, problems.join(' | '))
+  }
+
+  // The collapsibles: at rest; opened and closed by a press, then by Enter
+  // and by Space, with the focus kept; and focused by the keyboard, the
+  // theme's ring.
+  const target = await page.$eval(`${state('collapsible-closed')} [data-slot=collapsible-trigger]`, (trigger) => {
+    const style = getComputedStyle(trigger)
+    return { minWidth: style.minWidth, minHeight: style.minHeight, gap: style.columnGap, target: window.displayProbe('width', 'var(--spacing-target)') }
+  })
+  check('collapsible-closed: its trigger a control of the target\'s least height and width, its chevron 8 from its words',
+    target.minWidth === target.target && target.minHeight === target.target && target.gap === '8px', JSON.stringify(target))
+  const child = await page.$eval(`${state('collapsible-child')} [data-slot=collapsible-trigger]`, (trigger) => ({
+    display: getComputedStyle(trigger).display,
+    chevron: Boolean(trigger.querySelector('[data-slot=collapsible-chevron]')),
+  }))
+  check('collapsible-child: the child given as the trigger keeps its own layout and holds its chevron', child.display === 'flex' && child.chevron, JSON.stringify(child))
+
+  for (const { state: each, open } of COLLAPSIBLES) {
+    const trigger = `${state(each)} [data-slot=collapsible-trigger]`
+    const rest = await openness(page, state(each))
+    check(`${each}: at rest, ${open ? 'open, its chevron turned up and its content shown' : 'closed, its chevron down and its content hidden'}`, drawnAs(rest, open), JSON.stringify(rest))
+
+    await press(trigger)
+    const pressed = await openness(page, state(each))
+    if (!open) await shoot(state(each), `kit-${each}-opened`)
+    await press(trigger)
+    const again = await openness(page, state(each))
+    check(`${each}: a press ${open ? 'closes' : 'opens'} it and a second ${open ? 'opens' : 'closes'} it, its chevron and its content with it`,
+      drawnAs(pressed, !open) && drawnAs(again, open), `pressed ${JSON.stringify(pressed)}, again ${JSON.stringify(again)}`)
+
+    await tabTo(trigger)
+    await settle()
+    const ring = await page.evaluate(() => ({ ...window.kit.focusRing(), ring: window.kit.token('ring') }))
+    check(`${each}: focused by the keyboard, it draws the theme's ring, 3 to 1 against what is behind it`,
+      ring.style !== 'none' && ring.width >= 2 && ring.colour === ring.ring && ring.contrast >= 3, JSON.stringify(ring))
+    await shoot(state(each), `kit-${each}-focused`)
+    await page.keyboard.press('Enter')
+    await settle()
+    const entered = await openness(page, state(each))
+    await page.keyboard.press('Space')
+    await settle()
+    const spaced = await openness(page, state(each))
+    check(`${each}: Enter ${open ? 'closes' : 'opens'} it and Space ${open ? 'opens' : 'closes'} it again, the focus kept on it`,
+      drawnAs(entered, !open) && drawnAs(spaced, open) && entered.focused && spaced.focused, `Enter ${JSON.stringify(entered)}, Space ${JSON.stringify(spaced)}`)
+    await page.evaluate(() => document.activeElement?.blur())
+  }
+
+  // The items: lists whose first row has no top, split by hairlines.
+  for (const each of ITEMS) {
+    const problems = await page.$eval(state(each), itemLook)
+    check(`${each}: a list of rows, the first with no top, the rest split by hairlines, their titles and lines as A sets them`, problems.length === 0, problems.join(' | '))
+  }
+
+  // The portraits: each size with a photo and without.
+  for (const [size, width] of Object.entries(PORTRAITS)) {
+    for (const photo of [false, true]) {
+      const each = `portrait-${size}${photo ? '-photo' : ''}`
+      const problems = await page.$eval(state(each), portraitLook, { width, photo })
+      check(`${each}: a circle ${width} wide that clips, a hairline of ink over its edge, ${photo ? 'the photo the stub serves drawn whole in it' : 'the niche and its initial'}`,
+        problems.length === 0, problems.join(' | '))
+    }
+  }
+
+  // The meters: named by their labels in Chrome's accessibility tree, the
+  // ring's and the bar's values, and the fill drawn to its share.
+  const cdp = await page.createCDPSession()
+  const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
+  const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'meter' })
+  await cdp.detach()
+  const named = nodes.map((node) => node.name?.value ?? '')
+  const meant = [...RINGS.filter((ring) => ring.value !== null).map(() => RING_LABEL), ...BARS.filter((bar) => bar.value !== null).map(() => BAR_LABEL)]
+  check('every meter with a share is a meter named by its label, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
+  for (const ring of RINGS) {
+    const problems = await page.$eval(state(ring.state), ringLook, { ...ring, label: RING_LABEL })
+    check(`${ring.state}: ${ring.value === null ? 'no meter, its words heard alone, and an empty track' : `a meter at ${ring.value} of 100, its ring filled to ${ring.filled} in ${ring.warn ? 'amber' : 'the meter\'s grey'}`}`,
+      problems.length === 0, problems.join(' | '))
+  }
+  for (const bar of BARS) {
+    const problems = await page.$eval(state(bar.state), barLook, { ...bar, label: BAR_LABEL })
+    check(`${bar.state}: ${bar.value === null ? 'no meter, its words heard alone, and an empty track' : `a meter at ${bar.value} of 100, its bar filled to ${bar.filled}`}`,
+      problems.length === 0, problems.join(' | '))
+  }
+
+  // The marks: each pill's fill and face.
+  const marks = await page.$eval(section, marksLook)
+  check('the marks: a hidden, a foreign and a line feed\'s pill on the mark\'s yellow, the agent\'s mark outlined, a subject on the sunken fill, a cut said in grey', marks.length === 0, marks.join(' | '))
+
+  await page.evaluate(() => window.scrollTo(0, 0))
+}
+
+// Runs in the page: what the steps' looks read of the theme and of a meter.
+// window.displayProbe(property, value) is the computed value of `property`
+// set to `value` on an element of the page's own. window.displayMeter(state,
+// meant) is what a meter's state says otherwise than meant: with a share, a
+// meter of 0 to 100 at its value, saying its words, named by its label, its
+// words drawn and kept from screen readers, which hear the meter; with
+// none, no meter, and its words heard and not drawn.
+function readings() {
+  window.displayProbe = (property, value) => {
+    const probe = document.createElement('i')
+    probe.style.setProperty(property, value)
+    probe.style.display = 'block'
+    document.body.append(probe)
+    const found = getComputedStyle(probe).getPropertyValue(property)
+    probe.remove()
+    return found
+  }
+  window.displayMeter = (state, { value, says, label }) => {
+    const problems = []
+    const meter = state.querySelector('[role=meter]')
+    const words = state.querySelector('[data-testid$=-says]')
+    const drawn = !window.e2e.unseen(words)
+    if (words.textContent.trim() !== says) problems.push(`it says "${words.textContent.trim()}"`)
+    if (value === null) {
+      if (meter) problems.push('a meter, where there is no share')
+      if (drawn || words.hasAttribute('aria-hidden')) problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
+      return problems
+    }
+    const values = meter ? ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map((name) => meter.getAttribute(name)) : null
+    if (JSON.stringify(values) !== JSON.stringify(['0', '100', String(value), says])) problems.push(`its values ${JSON.stringify(values)}`)
+    const name = document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
+    if (name !== label) problems.push(`named by "${name}"`)
+    if (!drawn || words.getAttribute('aria-hidden') !== 'true') problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
+    return problems
+  }
+}
+
+// What a collapsible's state shows: whether its trigger says it is open,
+// its content is drawn, its chevron is turned, and the focus is on it.
+function openness(page, where) {
+  return page.$eval(where, (state) => {
+    const trigger = state.querySelector('[data-slot=collapsible-trigger]')
+    const content = state.querySelector('[data-slot=collapsible-content]')
+    const chevron = trigger.querySelector('[data-slot=collapsible-chevron]')
+    return {
+      expanded: trigger.getAttribute('aria-expanded'),
+      shown: Boolean(content && !window.e2e.unseen(content) && content.getBoundingClientRect().height > 0),
+      turned: getComputedStyle(chevron).rotate,
+      focused: document.activeElement === trigger,
+    }
+  })
+}
+
+// Whether a collapsible is drawn open, or closed.
+function drawnAs(seen, open) {
+  return open
+    ? seen.expanded === 'true' && seen.shown && seen.turned === '180deg'
+    : seen.expanded === 'false' && !seen.shown && seen.turned === 'none'
+}
+
+// Runs in the page, on a card's state: what is not drawn as A's card is.
+function cardLook(state) {
+  const kit = window.kit
+  const problems = []
+  const card = state.querySelector('[data-slot=card]')
+  const style = getComputedStyle(card)
+  const subtle = kit.token('border-subtle')
+  if (style.backgroundColor !== kit.token('card')) problems.push(`its surface ${style.backgroundColor}`)
+  if (style.borderTopWidth !== '1px' || style.borderTopStyle !== 'solid' || style.borderTopColor !== subtle) problems.push(`its edge ${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`)
+  if (style.borderTopLeftRadius !== window.displayProbe('border-top-left-radius', 'var(--radius-card)')) problems.push(`its corner ${style.borderTopLeftRadius}`)
+  // A group is padded 20 by 16 on a phone and 24 from md on, and every
+  // group but the last is closed by a hairline.
+  const padding = window.matchMedia('(min-width: 48rem)').matches ? '24px 24px 24px 24px' : '20px 16px 20px 16px'
+  const groups = [...card.querySelectorAll(':scope > [data-slot=card-content]')]
+  groups.forEach((group, at) => {
+    const each = getComputedStyle(group)
+    const padded = `${each.paddingTop} ${each.paddingRight} ${each.paddingBottom} ${each.paddingLeft}`
+    if (padded !== padding) problems.push(`group ${at + 1} padded ${padded}`)
+    const closed = each.borderBottomWidth === '1px' && each.borderBottomStyle === 'solid' && each.borderBottomColor === subtle
+    if (at < groups.length - 1 ? !closed : each.borderBottomWidth !== '0px') problems.push(`group ${at + 1} closed by ${each.borderBottomWidth} ${each.borderBottomStyle} ${each.borderBottomColor}`)
+  })
+  for (const header of card.querySelectorAll('[data-slot=card-header]')) {
+    const title = getComputedStyle(header.querySelector('[data-slot=card-title]'))
+    if (title.fontSize !== '16px' || title.fontWeight !== '600') problems.push(`a title ${title.fontSize} ${title.fontWeight}`)
+    const line = header.querySelector('[data-slot=card-description]')
+    if (line && getComputedStyle(header).rowGap !== '4px') problems.push(`a title and its line ${getComputedStyle(header).rowGap} apart`)
+  }
+  return problems
+}
+
+// Runs in the page, on a badge's state: what is not drawn as A's badge is.
+function badgeLook(state, meant) {
+  const kit = window.kit
+  const problems = []
+  const badge = state.querySelector('[data-slot=badge]')
+  const style = getComputedStyle(badge)
+  const box = badge.getBoundingClientRect()
+  if (Math.abs(box.height - 20) > 0.5) problems.push(`${box.height} tall`)
+  if (parseFloat(style.borderTopLeftRadius) < box.height / 2) problems.push(`its corner ${style.borderTopLeftRadius}`)
+  if (style.backgroundColor !== kit.token(meant.fill)) problems.push(`its fill ${style.backgroundColor}, not ${kit.token(meant.fill)}`)
+  if (style.color !== kit.token(meant.words)) problems.push(`its words ${style.color}, not ${kit.token(meant.words)}`)
+  if (style.fontWeight !== '600') problems.push(`its words of weight ${style.fontWeight}`)
+  return problems
+}
+
+// Runs in the page, on an alert's state: what is not drawn as the band the
+// page gives is.
+function alertLook(state, meant) {
+  const kit = window.kit
+  const problems = []
+  const band = state.querySelector('[data-slot=alert]')
+  const style = getComputedStyle(band)
+  const icon = band.querySelector(':scope > svg')
+  const words = band.querySelector('[data-slot=alert-description]')
+  if (band.getAttribute('role') !== meant.role) problems.push(`its role ${band.getAttribute('role')}`)
+  if (style.backgroundColor !== kit.token(meant.fill)) problems.push(`its fill ${style.backgroundColor}, not ${kit.token(meant.fill)}`)
+  const edge = meant.edge ? style.borderTopColor === kit.token(meant.edge) : kit.parse(style.borderTopColor).a === 0
+  if (!edge || style.borderTopWidth !== '1px') problems.push(`its edge ${style.borderTopWidth} ${style.borderTopColor}`)
+  if (getComputedStyle(icon).color !== kit.token(meant.icon)) problems.push(`its icon ${getComputedStyle(icon).color}, not ${kit.token(meant.icon)}`)
+  if (getComputedStyle(words).color !== kit.token('foreground')) problems.push(`its words ${getComputedStyle(words).color}`)
+  if (style.minHeight !== window.displayProbe('min-height', 'var(--spacing-target)')) problems.push(`its least height ${style.minHeight}`)
+  return problems
+}
+
+// Runs in the page, on an item's state: what is not drawn as A's list of
+// rows is.
+function itemLook(state) {
+  const kit = window.kit
+  const problems = []
+  const group = state.querySelector('[data-slot=item-group]')
+  if (group.getAttribute('role') !== 'list') problems.push(`the group's role ${group.getAttribute('role')}`)
+  // Every row but the last is closed by a hairline, and every row but the
+  // first has a top of 12.
+  const rows = [...group.children]
+  rows.forEach((row, at) => {
+    const style = getComputedStyle(row)
+    if (row.localName !== 'li' || row.dataset.slot !== 'item') problems.push(`row ${at + 1} a ${row.localName}`)
+    if (style.fontSize !== getComputedStyle(group).fontSize) problems.push(`row ${at + 1} words of ${style.fontSize} of its own`)
+    if (style.paddingTop !== (at === 0 ? '0px' : '12px')) problems.push(`row ${at + 1}'s top ${style.paddingTop}`)
+    const closed = style.borderBottomWidth === '1px' && style.borderBottomStyle === 'solid' && style.borderBottomColor === kit.token('border-subtle')
+    if (at < rows.length - 1 ? !closed : style.borderBottomWidth !== '0px') problems.push(`row ${at + 1} closed by ${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`)
+  })
+  for (const title of group.querySelectorAll('[data-slot=item-title]')) {
+    const style = getComputedStyle(title)
+    if (style.fontSize !== '16px' || style.lineHeight !== '20px' || style.fontWeight !== '600') problems.push(`a title ${style.fontSize}/${style.lineHeight} ${style.fontWeight}`)
+  }
+  for (const line of group.querySelectorAll('[data-slot=item-description]')) {
+    const style = getComputedStyle(line)
+    if (style.fontSize !== '14px' || style.color !== kit.token('muted-foreground')) problems.push(`a line ${style.fontSize} in ${style.color}`)
+  }
+  return problems
+}
+
+// Runs in the page, on a portrait's state: what is not drawn as A's
+// portrait of that width is, with the photo or without.
+function portraitLook(state, meant) {
+  const kit = window.kit
+  const problems = []
+  const portrait = state.querySelector('[data-testid=agent-portrait]')
+  const box = portrait.getBoundingClientRect()
+  const style = getComputedStyle(portrait)
+  if (Math.abs(box.width - meant.width) > 0.5 || Math.abs(box.height - meant.width) > 0.5) problems.push(`${box.width} by ${box.height}`)
+  if (style.borderTopLeftRadius !== '50%') problems.push(`its corner ${style.borderTopLeftRadius}`)
+  if (style.overflowX !== 'hidden' || style.overflowY !== 'hidden') problems.push(`its overflow ${style.overflowX} ${style.overflowY}`)
+
+  // The hairline: over the whole circle, an inset shadow of the ink at a
+  // share above 0, a point wide at the least.
+  const after = getComputedStyle(portrait, '::after')
+  const ink = kit.parse(window.displayProbe('color', 'var(--stone-ink)'))
+  const shadows = after.boxShadow === 'none' ? [] : after.boxShadow.split(/,(?![^(]*\))/)
+  const drawn = shadows.some((one) => {
+    const colour = kit.parse(one.match(/rgba?\([^)]*\)/)?.[0] ?? '')
+    const lengths = one.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g)?.map(parseFloat) ?? []
+    return /\binset\b/.test(one) && (lengths[3] ?? 0) >= 1 && colour.a > 0 && colour.r === ink.r && colour.g === ink.g && colour.b === ink.b
+  })
+  if (!drawn || after.position !== 'absolute' || after.inset !== '0px' || after.borderTopLeftRadius !== '50%') {
+    problems.push(`its hairline ${after.boxShadow}, placed ${after.position} at ${after.inset}, its corner ${after.borderTopLeftRadius}`)
+  }
+
+  const photo = portrait.querySelector('[data-testid=portrait-photo]')
+  if (meant.photo) {
+    const drawnAt = photo?.getBoundingClientRect()
+    if (!photo || !photo.complete || !photo.naturalWidth) problems.push(`no photo drawn (${photo ? `${photo.complete}, ${photo.naturalWidth}` : 'none'})`)
+    else if (Math.abs(drawnAt.width - box.width) > 0.5 || Math.abs(drawnAt.height - box.height) > 0.5 || getComputedStyle(photo).objectFit !== 'cover') problems.push(`the photo ${drawnAt.width} by ${drawnAt.height}, ${getComputedStyle(photo).objectFit}`)
+  } else {
+    if (photo) problems.push('a photo, where none is given')
+    const niche = getComputedStyle(portrait.querySelector('[data-testid=portrait-fallback]')).backgroundImage
+    if (!niche.includes(kit.token('niche-top')) || !niche.includes(kit.token('niche-bottom'))) problems.push(`its niche ${niche}`)
+    const initial = portrait.querySelector('[data-testid=portrait-initial]')
+    const letter = getComputedStyle(initial)
+    if (letter.color !== kit.token('niche-foreground')) problems.push(`its initial in ${letter.color}`)
+    if (Math.abs(parseFloat(letter.fontSize) - 0.42 * box.width) > 0.5) problems.push(`its initial ${letter.fontSize} in a circle ${box.width} wide`)
+  }
+  return problems
+}
+
+// Runs in the page, on a ring's state: what is not drawn and said as the
+// ring of that share is.
+function ringLook(state, meant) {
+  const kit = window.kit
+  const problems = window.displayMeter(state, meant)
+  const [track, fill] = state.querySelectorAll('circle')
+  if (getComputedStyle(track).stroke !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).stroke}`)
+  if (!meant.filled && fill) problems.push('a fill, where none is drawn')
+  if (meant.filled) {
+    const colour = kit.token(meant.warn ? 'warning' : 'meter')
+    const style = fill ? getComputedStyle(fill) : null
+    if (!style || parseFloat(style.strokeDasharray) !== meant.filled || style.stroke !== colour) problems.push(`its fill ${style ? `${style.strokeDasharray} in ${style.stroke}` : 'none'}, not ${meant.filled} in ${colour}`)
+  }
+  return problems
+}
+
+// Runs in the page, on a bar's state: what is not drawn and said as the bar
+// of that share is.
+function barLook(state, meant) {
+  const kit = window.kit
+  const problems = window.displayMeter(state, meant)
+  const svg = state.querySelector('svg')
+  const [track] = svg.querySelectorAll('rect')
+  const fill = state.querySelector('[data-testid=meter-bar-fill]')
+  if (getComputedStyle(track).fill !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).fill}`)
+  if (!meant.filled && fill) problems.push('a fill, where none is drawn')
+  if (meant.filled) {
+    const share = fill ? (100 * fill.getBoundingClientRect().width) / track.getBoundingClientRect().width : 0
+    if (!fill || Math.abs(share - meant.filled) > 0.1 || getComputedStyle(fill).fill !== kit.token('meter')) problems.push(`its fill ${share.toFixed(2)}% in ${fill ? getComputedStyle(fill).fill : 'nothing'}, not ${meant.filled}%`)
+  }
+  const says = getComputedStyle(state.querySelector('[data-testid=meter-bar-says]'))
+  if (meant.value !== null && says.lineHeight !== '24px') problems.push(`its words on a line of ${says.lineHeight}`)
+  return problems
+}
+
+// Runs in the page, on the page's section: what is not drawn as A's marks
+// are, each pill's fill, face and corner.
+function marksLook(section) {
+  const kit = window.kit
+  const problems = []
+  const mono = window.displayProbe('font-family', 'var(--font-mono)')
+  const sans = window.displayProbe('font-family', 'var(--font-sans)')
+  const corner = window.displayProbe('border-top-left-radius', 'var(--radius-xs)')
+  const characters = section.querySelector('[data-testid=kit-marks-characters]')
+  for (const kind of ['mark-hidden', 'mark-foreign', 'mark-newline']) {
+    const style = getComputedStyle(characters.querySelector(`[data-testid=${kind}]`))
+    if (style.backgroundColor !== kit.token('mark') || style.color !== kit.token('mark-foreground') || style.fontFamily !== mono || style.fontWeight !== '600' || style.borderTopLeftRadius !== corner) {
+      problems.push(`${kind}: ${style.color} on ${style.backgroundColor}, ${style.fontFamily} ${style.fontWeight}, its corner ${style.borderTopLeftRadius}`)
+    }
+  }
+  const words = section.querySelector('[data-testid=kit-marks-words]')
+  const mark = getComputedStyle(words.querySelector('[data-testid=theo-mark]'))
+  if (mark.borderTopWidth !== '1px' || mark.borderTopColor !== kit.token('input') || kit.parse(mark.backgroundColor).a !== 0 || mark.color !== kit.token('muted-foreground') || mark.fontStyle !== 'italic' || mark.fontFamily !== sans) {
+    problems.push(`theo-mark: edged ${mark.borderTopWidth} ${mark.borderTopColor}, on ${mark.backgroundColor}, ${mark.color} ${mark.fontStyle} ${mark.fontFamily}`)
+  }
+  const subject = getComputedStyle(words.querySelector('[data-testid=subject]'))
+  if (subject.backgroundColor !== kit.token('sunken') || subject.borderTopWidth !== '1px' || subject.borderTopColor !== kit.token('border-subtle') || subject.borderTopLeftRadius !== corner || subject.fontFamily !== mono) {
+    problems.push(`subject: on ${subject.backgroundColor}, edged ${subject.borderTopWidth} ${subject.borderTopColor}, its corner ${subject.borderTopLeftRadius}, ${subject.fontFamily}`)
+  }
+  const cut = getComputedStyle(section.querySelector('[data-testid=kit-marks-cut] [data-testid=log-said]'))
+  if (cut.color !== kit.token('muted-foreground') || cut.fontStyle !== 'italic' || cut.fontFamily !== sans) problems.push(`log-said: ${cut.color} ${cut.fontStyle} ${cut.fontFamily}`)
+  return problems
+}
