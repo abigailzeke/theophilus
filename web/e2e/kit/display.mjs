@@ -1,19 +1,10 @@
 // The kit's display page, kit/pages/display.vue, driven by e2e/kit.mjs in
-// each of its modes. Its looks are read from computed style against the
-// theme's own colours: the card's surface, edge, corner and groups; each
-// badge 20 tall in its tone; each alert with the role the page gives it,
-// on its fill, with its edge, its icon in its tone and its words in the
-// text's own colour; every item group a list whose first row has no top
-// and whose rows are split by hairlines; the portrait at each size a
-// circle of A's width that clips, with a hairline of ink over its edge,
-// drawing the photo the stub serves or the niche with its initial; each
-// meter named by its label, with its values, and its fill drawn to its
-// share, a share under one per cent included; and each mark's pill. The
-// collapsibles are worked by a press, by Enter and by Space, each opening
-// and closing with its chevron turned and its content shown or hidden, and
-// focused by the keyboard each draws the theme's ring; the plain trigger is
-// a control of the target's least size, and a child given as the trigger
-// keeps its own layout.
+// each of its modes. Each look is read from computed style and from the
+// boxes drawn, against the theme: its colours by kit.token, and its other
+// values by the computed value of the token itself, read once per mode, so
+// that a look is held to the theme and not to a number written here, but
+// for the sizes the boards draw that no token names. What a part's words
+// say is held only where a screen reader would hear it otherwise.
 
 import { fileURLToPath } from 'node:url'
 
@@ -67,55 +58,61 @@ const BARS = [
 const RING_LABEL = 'Share'
 const BAR_LABEL = 'A share'
 
-// Each collapsible: its state, and whether it stands open at rest.
+// Each collapsible: its state, whether it stands open at rest, and the
+// colour its chevron takes, by the theme's names: the trigger's words' own,
+// or the grey the page gives a child's.
 const COLLAPSIBLES = [
-  { state: 'collapsible-closed', open: false },
-  { state: 'collapsible-open', open: true },
-  { state: 'collapsible-child', open: false },
+  { state: 'collapsible-closed', open: false, chevron: 'foreground' },
+  { state: 'collapsible-open', open: true, chevron: 'foreground' },
+  { state: 'collapsible-child', open: false, chevron: 'muted-foreground' },
 ]
 
-const ITEMS = ['item-actions', 'item-words', 'item-plain']
+// Each list of items, and whether its rows are of plain words, level with
+// their middle, or a title and its lines, level with their top.
+const ITEMS = [
+  { state: 'item-actions', words: false },
+  { state: 'item-words', words: true },
+  { state: 'item-plain', words: false },
+]
 
 export default async function display(kit) {
   const { page, check, state, press, tabTo, settle, shoot, section } = kit
-  await page.evaluate(readings)
+  const theme = await page.evaluate(themeValues)
 
-  // The card: A's surface, edge and corner, its groups padded as the boards
-  // pad them and split by hairlines.
   for (const each of ['card-default', 'card-groups']) {
-    const problems = await page.$eval(state(each), cardLook)
-    check(`${each}: on the card's surface with a hairline edge and A's corner, its groups padded and split by hairlines`, problems.length === 0, problems.join(' | '))
+    const problems = await page.$eval(state(each), cardLook, theme)
+    check(`${each}: the card's surface, a hairline on all four sides, A's corner, its groups padded and split by hairlines, each title over its grey line`, problems.length === 0, problems.join(' | '))
   }
 
-  // The badges: 20 tall, each in its tone.
   for (const badge of BADGES) {
-    const problems = await page.$eval(state(badge.state), badgeLook, badge)
-    check(`${badge.state}: a pill 20 tall, its words semibold in its tone on its fill`, problems.length === 0, problems.join(' | '))
+    const problems = await page.$eval(state(badge.state), badgeLook, { ...badge, theme })
+    check(`${badge.state}: a pill 20 tall in its tone, its words and its icon at A's small sizes`, problems.length === 0, problems.join(' | '))
   }
 
-  // The alerts: each with the role the page gives it, on its fill.
   for (const alert of ALERTS) {
-    const problems = await page.$eval(state(alert.state), alertLook, alert)
-    check(`${alert.state}: a band with the role ${alert.role}, on its fill, its icon in its tone and its words in the text's colour`, problems.length === 0, problems.join(' | '))
+    const problems = await page.$eval(state(alert.state), alertLook, { ...alert, theme })
+    check(`${alert.state}: a band with the role ${alert.role}, on its fill and edged on all four sides as its tone is, A's corner and padding, its icon of A's small size in its tone, its words in the text's colour`, problems.length === 0, problems.join(' | '))
   }
 
-  // The collapsibles: at rest; opened and closed by a press, then by Enter
-  // and by Space, with the focus kept; and focused by the keyboard, the
-  // theme's ring.
-  const target = await page.$eval(`${state('collapsible-closed')} [data-slot=collapsible-trigger]`, (trigger) => {
+  // The collapsibles: the plain trigger's target, and each opened and
+  // closed by a press, by Enter and by Space, its focus drawn as the
+  // theme's ring, which meets nothing of what it opens.
+  const target = await page.$eval(`${state('collapsible-closed')} [data-slot=collapsible-trigger]`, (trigger, values) => {
     const style = getComputedStyle(trigger)
-    return { minWidth: style.minWidth, minHeight: style.minHeight, gap: style.columnGap, target: window.displayProbe('width', 'var(--spacing-target)') }
-  })
-  check('collapsible-closed: its trigger a control of the target\'s least height and width, its chevron 8 from its words',
-    target.minWidth === target.target && target.minHeight === target.target && target.gap === '8px', JSON.stringify(target))
+    return { minWidth: style.minWidth, minHeight: style.minHeight, target: values.target }
+  }, theme)
+  check('collapsible-closed: its trigger a control of the target\'s least height and width', target.minWidth === target.target && target.minHeight === target.target, JSON.stringify(target))
   const child = await page.$eval(`${state('collapsible-child')} [data-slot=collapsible-trigger]`, (trigger) => ({
     display: getComputedStyle(trigger).display,
     chevron: Boolean(trigger.querySelector('[data-slot=collapsible-chevron]')),
   }))
   check('collapsible-child: the child given as the trigger keeps its own layout and holds its chevron', child.display === 'flex' && child.chevron, JSON.stringify(child))
 
-  for (const { state: each, open } of COLLAPSIBLES) {
+  for (const { state: each, open, chevron } of COLLAPSIBLES) {
     const trigger = `${state(each)} [data-slot=collapsible-trigger]`
+    const drawn = await page.$eval(state(each), chevronLook, { colour: chevron, theme, plain: each !== 'collapsible-child' })
+    check(`${each}: its chevron of A's small size in ${chevron === 'foreground' ? 'its words\' colour' : 'grey'}${each === 'collapsible-child' ? '' : ', its box 8 from its words\' box'}`, drawn.length === 0, drawn.join(' | '))
+
     const rest = await openness(page, state(each))
     check(`${each}: at rest, ${open ? 'open, its chevron turned up and its content shown' : 'closed, its chevron down and its content hidden'}`, drawnAs(rest, open), JSON.stringify(rest))
 
@@ -136,32 +133,36 @@ export default async function display(kit) {
     await page.keyboard.press('Enter')
     await settle()
     const entered = await openness(page, state(each))
+    const clearOpen = await page.$eval(state(each), ringClear)
+    if (!open) await shoot(state(each), `kit-${each}-opened-focused`)
     await page.keyboard.press('Space')
     await settle()
     const spaced = await openness(page, state(each))
+    const clearAgain = await page.$eval(state(each), ringClear)
     check(`${each}: Enter ${open ? 'closes' : 'opens'} it and Space ${open ? 'opens' : 'closes'} it again, the focus kept on it`,
       drawnAs(entered, !open) && drawnAs(spaced, open) && entered.focused && spaced.focused, `Enter ${JSON.stringify(entered)}, Space ${JSON.stringify(spaced)}`)
+    const met = [...(open ? clearAgain : clearOpen)]
+    check(`${each}: open and focused by the keyboard, its ring meets nothing drawn of what it opens`, met.length === 0, met.join(' | '))
     await page.evaluate(() => document.activeElement?.blur())
   }
 
-  // The items: lists whose first row has no top, split by hairlines.
-  for (const each of ITEMS) {
-    const problems = await page.$eval(state(each), itemLook)
-    check(`${each}: a list of rows, the first with no top, the rest split by hairlines, their titles and lines as A sets them`, problems.length === 0, problems.join(' | '))
+  for (const item of ITEMS) {
+    const problems = await page.$eval(state(item.state), itemLook, { ...item, theme })
+    check(`${item.state}: a list of rows, the first with no top, the rest split by hairlines, ${item.words ? 'each row\'s plain words in the text\'s colour, its action at its end level with their middle' : 'each title over its grey line, its actions at its end level with its top'}`,
+      problems.length === 0, problems.join(' | '))
   }
 
-  // The portraits: each size with a photo and without.
   for (const [size, width] of Object.entries(PORTRAITS)) {
     for (const photo of [false, true]) {
       const each = `portrait-${size}${photo ? '-photo' : ''}`
       const problems = await page.$eval(state(each), portraitLook, { width, photo })
-      check(`${each}: a circle ${width} wide that clips, a hairline of ink over its edge, ${photo ? 'the photo the stub serves drawn whole in it' : 'the niche and its initial'}`,
+      check(`${each}: a circle ${width} wide that clips, the hairline of ink over its edge, ${photo ? 'the photo the stub serves drawn whole in it' : 'the niche and its initial'}`,
         problems.length === 0, problems.join(' | '))
     }
   }
 
-  // The meters: named by their labels in Chrome's accessibility tree, the
-  // ring's and the bar's values, and the fill drawn to its share.
+  // The meters: named by their labels in Chrome's accessibility tree, then
+  // each one's values and what it draws.
   const cdp = await page.createCDPSession()
   const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
   const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'meter' })
@@ -170,58 +171,51 @@ export default async function display(kit) {
   const meant = [...RINGS.filter((ring) => ring.value !== null).map(() => RING_LABEL), ...BARS.filter((bar) => bar.value !== null).map(() => BAR_LABEL)]
   check('every meter with a share is a meter named by its label, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
   for (const ring of RINGS) {
-    const problems = await page.$eval(state(ring.state), ringLook, { ...ring, label: RING_LABEL })
-    check(`${ring.state}: ${ring.value === null ? 'no meter, its words heard alone, and an empty track' : `a meter at ${ring.value} of 100, its ring filled to ${ring.filled} in ${ring.warn ? 'amber' : 'the meter\'s grey'}`}`,
+    const said = await page.$eval(state(ring.state), meterSays, { ...ring, label: RING_LABEL })
+    const looked = await page.$eval(state(ring.state), ringLook, ring)
+    const problems = [...said, ...looked]
+    check(`${ring.state}: ${ring.value === null ? 'no meter, its words heard alone' : `a meter at ${ring.value} of 100`}, a ring 14 wide from the top, its stroke 3, filled to ${ring.filled}${ring.warn ? ' in amber' : ''}`,
       problems.length === 0, problems.join(' | '))
   }
   for (const bar of BARS) {
-    const problems = await page.$eval(state(bar.state), barLook, { ...bar, label: BAR_LABEL })
-    check(`${bar.state}: ${bar.value === null ? 'no meter, its words heard alone, and an empty track' : `a meter at ${bar.value} of 100, its bar filled to ${bar.filled}`}`,
+    const said = await page.$eval(state(bar.state), meterSays, { ...bar, label: BAR_LABEL })
+    const looked = await page.$eval(state(bar.state), barLook, bar)
+    const problems = [...said, ...looked]
+    check(`${bar.state}: ${bar.value === null ? 'no meter, its words heard alone' : `a meter at ${bar.value} of 100`}, a bar 6 tall filled to ${bar.filled}`,
       problems.length === 0, problems.join(' | '))
   }
 
-  // The marks: each pill's fill and face.
-  const marks = await page.$eval(section, marksLook)
-  check('the marks: a hidden, a foreign and a line feed\'s pill on the mark\'s yellow, the agent\'s mark outlined, a subject on the sunken fill, a cut said in grey', marks.length === 0, marks.join(' | '))
+  const marks = await page.$eval(section, marksLook, theme)
+  check('the marks: each pill\'s fill, face, corner and size against the words round it, a subject\'s among them', marks.length === 0, marks.join(' | '))
 
   await page.evaluate(() => window.scrollTo(0, 0))
 }
 
-// Runs in the page: what the steps' looks read of the theme and of a meter.
-// window.displayProbe(property, value) is the computed value of `property`
-// set to `value` on an element of the page's own. window.displayMeter(state,
-// meant) is what a meter's state says otherwise than meant: with a share, a
-// meter of 0 to 100 at its value, saying its words, named by its label, its
-// words drawn and kept from screen readers, which hear the meter; with
-// none, no meter, and its words heard and not drawn.
-function readings() {
-  window.displayProbe = (property, value) => {
-    const probe = document.createElement('i')
-    probe.style.setProperty(property, value)
-    probe.style.display = 'block'
-    document.body.append(probe)
-    const found = getComputedStyle(probe).getPropertyValue(property)
-    probe.remove()
-    return found
+// Runs in the page: the theme's values other than its colours, each
+// computed from its token on an element of the page's own, removed after.
+function themeValues() {
+  const probe = document.createElement('i')
+  probe.style.display = 'block'
+  document.body.append(probe)
+  const read = (property, token) => {
+    probe.style.setProperty(property, `var(${token})`)
+    return getComputedStyle(probe).getPropertyValue(property)
   }
-  window.displayMeter = (state, { value, says, label }) => {
-    const problems = []
-    const meter = state.querySelector('[role=meter]')
-    const words = state.querySelector('[data-testid$=-says]')
-    const drawn = !window.e2e.unseen(words)
-    if (words.textContent.trim() !== says) problems.push(`it says "${words.textContent.trim()}"`)
-    if (value === null) {
-      if (meter) problems.push('a meter, where there is no share')
-      if (drawn || words.hasAttribute('aria-hidden')) problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
-      return problems
-    }
-    const values = meter ? ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map((name) => meter.getAttribute(name)) : null
-    if (JSON.stringify(values) !== JSON.stringify(['0', '100', String(value), says])) problems.push(`its values ${JSON.stringify(values)}`)
-    const name = document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
-    if (name !== label) problems.push(`named by "${name}"`)
-    if (!drawn || words.getAttribute('aria-hidden') !== 'true') problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
-    return problems
+  const values = {
+    target: read('width', '--spacing-target'),
+    icon: read('width', '--spacing-icon-sm'),
+    cardCorner: read('border-top-left-radius', '--radius-card'),
+    bandCorner: read('border-top-left-radius', '--radius-md'),
+    markCorner: read('border-top-left-radius', '--radius-xs'),
+    small: read('font-size', '--text-xs'),
+    line: read('font-size', '--text-sm'),
+    lineHeight: read('line-height', '--text-sm--line-height'),
+    base: read('font-size', '--text-base'),
+    mono: read('font-family', '--font-mono'),
+    sans: read('font-family', '--font-sans'),
   }
+  probe.remove()
+  return values
 }
 
 // What a collapsible's state shows: whether its trigger says it is open,
@@ -247,16 +241,68 @@ function drawnAs(seen, open) {
     : seen.expanded === 'false' && !seen.shown && seen.turned === 'none'
 }
 
+// Runs in the page, on a collapsible's state: its chevron's size and
+// colour, and, beside a trigger's own words, the room between their boxes.
+function chevronLook(state, meant) {
+  const kit = window.kit
+  const problems = []
+  const trigger = state.querySelector('[data-slot=collapsible-trigger]')
+  const chevron = trigger.querySelector('[data-slot=collapsible-chevron]')
+  const box = chevron.getBoundingClientRect()
+  const icon = parseFloat(meant.theme.icon)
+  if (Math.abs(box.width - icon) > 0.5 || Math.abs(box.height - icon) > 0.5) problems.push(`its chevron ${box.width} by ${box.height}`)
+  if (getComputedStyle(chevron).color !== kit.token(meant.colour)) problems.push(`its chevron in ${getComputedStyle(chevron).color}`)
+  if (meant.plain) {
+    const words = [...trigger.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+    const range = document.createRange()
+    range.selectNodeContents(words)
+    const between = box.left - range.getBoundingClientRect().right
+    if (Math.abs(between - 8) > 0.5) problems.push(`its chevron ${between.toFixed(2)} from its words`)
+  }
+  return problems
+}
+
+// Runs in the page, on a collapsible's state, open, with its trigger
+// focused: what is drawn of what the trigger opens, its words and every
+// part of it with a fill or an edge, inside the box of the ring.
+function ringClear(state) {
+  const kit = window.kit
+  const trigger = state.querySelector('[data-slot=collapsible-trigger]')
+  const content = state.querySelector('[data-slot=collapsible-content]')
+  if (document.activeElement !== trigger || !content) return ['not open and focused']
+  const ring = kit.focusRing()
+  const out = ring.offset + ring.width
+  const at = trigger.getBoundingClientRect()
+  const box = { left: at.left - out, top: at.top - out, right: at.right + out, bottom: at.bottom + out }
+  const meets = (each) => each.width > 0 && each.height > 0 && each.left < box.right && each.right > box.left && each.top < box.bottom && each.bottom > box.top
+  const found = []
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent.trim()) continue
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    for (const each of range.getClientRects()) if (meets(each)) found.push(`"${node.textContent.trim().slice(0, 20)}" from ${each.top.toFixed(2)}, the ring to ${box.bottom.toFixed(2)}`)
+  }
+  for (const element of [content, ...content.querySelectorAll('*')]) {
+    const style = getComputedStyle(element)
+    const drawn = kit.parse(style.backgroundColor).a > 0 || ['Top', 'Right', 'Bottom', 'Left'].some((side) => parseFloat(style[`border${side}Width`]) > 0)
+    if (drawn && meets(element.getBoundingClientRect())) found.push(`${element.localName} from ${element.getBoundingClientRect().top.toFixed(2)}, the ring to ${box.bottom.toFixed(2)}`)
+  }
+  return found
+}
+
 // Runs in the page, on a card's state: what is not drawn as A's card is.
-function cardLook(state) {
+function cardLook(state, theme) {
   const kit = window.kit
   const problems = []
   const card = state.querySelector('[data-slot=card]')
   const style = getComputedStyle(card)
   const subtle = kit.token('border-subtle')
+  const sides = ['Top', 'Right', 'Bottom', 'Left'].every((side) => style[`border${side}Width`] === '1px' && style[`border${side}Style`] === 'solid' && style[`border${side}Color`] === subtle)
   if (style.backgroundColor !== kit.token('card')) problems.push(`its surface ${style.backgroundColor}`)
-  if (style.borderTopWidth !== '1px' || style.borderTopStyle !== 'solid' || style.borderTopColor !== subtle) problems.push(`its edge ${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`)
-  if (style.borderTopLeftRadius !== window.displayProbe('border-top-left-radius', 'var(--radius-card)')) problems.push(`its corner ${style.borderTopLeftRadius}`)
+  if (!sides) problems.push(`its edge ${style.borderWidth} ${style.borderStyle} ${style.borderColor}`)
+  const corners = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius]
+  if (corners.some((corner) => corner !== theme.cardCorner)) problems.push(`its corners ${corners.join(' ')}`)
   // A group is padded 20 by 16 on a phone and 24 from md on, and every
   // group but the last is closed by a hairline.
   const padding = window.matchMedia('(min-width: 48rem)').matches ? '24px 24px 24px 24px' : '20px 16px 20px 16px'
@@ -270,9 +316,12 @@ function cardLook(state) {
   })
   for (const header of card.querySelectorAll('[data-slot=card-header]')) {
     const title = getComputedStyle(header.querySelector('[data-slot=card-title]'))
-    if (title.fontSize !== '16px' || title.fontWeight !== '600') problems.push(`a title ${title.fontSize} ${title.fontWeight}`)
+    if (title.fontSize !== theme.base || title.fontWeight !== '600' || title.color !== kit.token('card-foreground')) problems.push(`a title ${title.fontSize} ${title.fontWeight} in ${title.color}`)
     const line = header.querySelector('[data-slot=card-description]')
-    if (line && getComputedStyle(header).rowGap !== '4px') problems.push(`a title and its line ${getComputedStyle(header).rowGap} apart`)
+    if (!line) continue
+    const said = getComputedStyle(line)
+    if (said.fontSize !== theme.line || said.color !== kit.token('muted-foreground')) problems.push(`a title's line ${said.fontSize} in ${said.color}`)
+    if (getComputedStyle(header).rowGap !== '4px') problems.push(`a title and its line ${getComputedStyle(header).rowGap} apart`)
   }
   return problems
 }
@@ -284,11 +333,14 @@ function badgeLook(state, meant) {
   const badge = state.querySelector('[data-slot=badge]')
   const style = getComputedStyle(badge)
   const box = badge.getBoundingClientRect()
+  const icon = badge.querySelector('svg').getBoundingClientRect()
+  const side = parseFloat(meant.theme.icon)
   if (Math.abs(box.height - 20) > 0.5) problems.push(`${box.height} tall`)
   if (parseFloat(style.borderTopLeftRadius) < box.height / 2) problems.push(`its corner ${style.borderTopLeftRadius}`)
   if (style.backgroundColor !== kit.token(meant.fill)) problems.push(`its fill ${style.backgroundColor}, not ${kit.token(meant.fill)}`)
   if (style.color !== kit.token(meant.words)) problems.push(`its words ${style.color}, not ${kit.token(meant.words)}`)
-  if (style.fontWeight !== '600') problems.push(`its words of weight ${style.fontWeight}`)
+  if (style.fontSize !== meant.theme.small || style.fontWeight !== '600') problems.push(`its words ${style.fontSize} of weight ${style.fontWeight}`)
+  if (Math.abs(icon.width - side) > 0.5 || Math.abs(icon.height - side) > 0.5) problems.push(`its icon ${icon.width} by ${icon.height}`)
   return problems
 }
 
@@ -297,23 +349,32 @@ function badgeLook(state, meant) {
 function alertLook(state, meant) {
   const kit = window.kit
   const problems = []
+  // Edged on all four sides by one width, style and colour.
+  const edged = (style, width, colour) => ['Top', 'Right', 'Bottom', 'Left'].every((side) => style[`border${side}Width`] === width && style[`border${side}Style`] === 'solid' && colour(style[`border${side}Color`]))
   const band = state.querySelector('[data-slot=alert]')
   const style = getComputedStyle(band)
   const icon = band.querySelector(':scope > svg')
+  const iconBox = icon.getBoundingClientRect()
+  const side = parseFloat(meant.theme.icon)
   const words = band.querySelector('[data-slot=alert-description]')
   if (band.getAttribute('role') !== meant.role) problems.push(`its role ${band.getAttribute('role')}`)
   if (style.backgroundColor !== kit.token(meant.fill)) problems.push(`its fill ${style.backgroundColor}, not ${kit.token(meant.fill)}`)
-  const edge = meant.edge ? style.borderTopColor === kit.token(meant.edge) : kit.parse(style.borderTopColor).a === 0
-  if (!edge || style.borderTopWidth !== '1px') problems.push(`its edge ${style.borderTopWidth} ${style.borderTopColor}`)
+  const edge = meant.edge ? (colour) => colour === kit.token(meant.edge) : (colour) => kit.parse(colour).a === 0
+  if (!edged(style, '1px', edge)) problems.push(`its edge ${style.borderWidth} ${style.borderStyle} ${style.borderColor}`)
+  const corners = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius]
+  if (corners.some((corner) => corner !== meant.theme.bandCorner)) problems.push(`its corners ${corners.join(' ')}`)
+  const padded = `${style.paddingTop} ${style.paddingRight} ${style.paddingBottom} ${style.paddingLeft}`
+  if (padded !== '8px 8px 8px 14px') problems.push(`padded ${padded}`)
+  if (Math.abs(iconBox.width - side) > 0.5 || Math.abs(iconBox.height - side) > 0.5) problems.push(`its icon ${iconBox.width} by ${iconBox.height}`)
   if (getComputedStyle(icon).color !== kit.token(meant.icon)) problems.push(`its icon ${getComputedStyle(icon).color}, not ${kit.token(meant.icon)}`)
   if (getComputedStyle(words).color !== kit.token('foreground')) problems.push(`its words ${getComputedStyle(words).color}`)
-  if (style.minHeight !== window.displayProbe('min-height', 'var(--spacing-target)')) problems.push(`its least height ${style.minHeight}`)
+  if (style.minHeight !== meant.theme.target) problems.push(`its least height ${style.minHeight}`)
   return problems
 }
 
 // Runs in the page, on an item's state: what is not drawn as A's list of
 // rows is.
-function itemLook(state) {
+function itemLook(state, meant) {
   const kit = window.kit
   const problems = []
   const group = state.querySelector('[data-slot=item-group]')
@@ -328,14 +389,32 @@ function itemLook(state) {
     if (style.paddingTop !== (at === 0 ? '0px' : '12px')) problems.push(`row ${at + 1}'s top ${style.paddingTop}`)
     const closed = style.borderBottomWidth === '1px' && style.borderBottomStyle === 'solid' && style.borderBottomColor === kit.token('border-subtle')
     if (at < rows.length - 1 ? !closed : style.borderBottomWidth !== '0px') problems.push(`row ${at + 1} closed by ${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`)
+
+    // Its actions at its end, level with its top, or, beside plain words,
+    // with their middle.
+    const actions = row.querySelector('[data-slot=item-actions]')
+    const what = row.querySelector(meant.words ? '[data-slot=item-text]' : '[data-slot=item-content]')
+    if (actions) {
+      const [box, beside, own] = [actions.getBoundingClientRect(), what.getBoundingClientRect(), row.getBoundingClientRect()]
+      if (Math.abs(box.right - own.right) > 0.5) problems.push(`row ${at + 1}'s actions end at ${box.right}, the row at ${own.right}`)
+      const level = meant.words ? (box.top + box.bottom) / 2 - (beside.top + beside.bottom) / 2 : box.top - beside.top
+      if (Math.abs(level) > 0.5) problems.push(`row ${at + 1}'s actions ${level.toFixed(2)} off level with ${meant.words ? 'its words\' middle' : 'its top'}`)
+    }
+    if (meant.words) {
+      const words = getComputedStyle(what)
+      if (style.alignItems !== 'center') problems.push(`row ${at + 1} aligned ${style.alignItems}`)
+      if (words.fontSize !== meant.theme.line || words.lineHeight !== meant.theme.lineHeight || words.color !== kit.token('foreground') || words.overflowWrap !== 'anywhere') {
+        problems.push(`row ${at + 1}'s words ${words.fontSize}/${words.lineHeight} in ${words.color}, wrapping ${words.overflowWrap}`)
+      }
+    }
   })
   for (const title of group.querySelectorAll('[data-slot=item-title]')) {
     const style = getComputedStyle(title)
-    if (style.fontSize !== '16px' || style.lineHeight !== '20px' || style.fontWeight !== '600') problems.push(`a title ${style.fontSize}/${style.lineHeight} ${style.fontWeight}`)
+    if (style.fontSize !== meant.theme.base || style.lineHeight !== '20px' || style.fontWeight !== '600') problems.push(`a title ${style.fontSize}/${style.lineHeight} ${style.fontWeight}`)
   }
   for (const line of group.querySelectorAll('[data-slot=item-description]')) {
     const style = getComputedStyle(line)
-    if (style.fontSize !== '14px' || style.color !== kit.token('muted-foreground')) problems.push(`a line ${style.fontSize} in ${style.color}`)
+    if (style.fontSize !== meant.theme.line || style.color !== kit.token('muted-foreground')) problems.push(`a line ${style.fontSize} in ${style.color}`)
   }
   return problems
 }
@@ -351,18 +430,8 @@ function portraitLook(state, meant) {
   if (Math.abs(box.width - meant.width) > 0.5 || Math.abs(box.height - meant.width) > 0.5) problems.push(`${box.width} by ${box.height}`)
   if (style.borderTopLeftRadius !== '50%') problems.push(`its corner ${style.borderTopLeftRadius}`)
   if (style.overflowX !== 'hidden' || style.overflowY !== 'hidden') problems.push(`its overflow ${style.overflowX} ${style.overflowY}`)
-
-  // The hairline: over the whole circle, an inset shadow of the ink at a
-  // share above 0, a point wide at the least.
   const after = getComputedStyle(portrait, '::after')
-  const ink = kit.parse(window.displayProbe('color', 'var(--stone-ink)'))
-  const shadows = after.boxShadow === 'none' ? [] : after.boxShadow.split(/,(?![^(]*\))/)
-  const drawn = shadows.some((one) => {
-    const colour = kit.parse(one.match(/rgba?\([^)]*\)/)?.[0] ?? '')
-    const lengths = one.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g)?.map(parseFloat) ?? []
-    return /\binset\b/.test(one) && (lengths[3] ?? 0) >= 1 && colour.a > 0 && colour.r === ink.r && colour.g === ink.g && colour.b === ink.b
-  })
-  if (!drawn || after.position !== 'absolute' || after.inset !== '0px' || after.borderTopLeftRadius !== '50%') {
+  if (!window.e2e.hairline(portrait) || after.position !== 'absolute' || after.inset !== '0px' || after.borderTopLeftRadius !== '50%') {
     problems.push(`its hairline ${after.boxShadow}, placed ${after.position} at ${after.inset}, its corner ${after.borderTopLeftRadius}`)
   }
 
@@ -375,20 +444,47 @@ function portraitLook(state, meant) {
     if (photo) problems.push('a photo, where none is given')
     const niche = getComputedStyle(portrait.querySelector('[data-testid=portrait-fallback]')).backgroundImage
     if (!niche.includes(kit.token('niche-top')) || !niche.includes(kit.token('niche-bottom'))) problems.push(`its niche ${niche}`)
-    const initial = portrait.querySelector('[data-testid=portrait-initial]')
-    const letter = getComputedStyle(initial)
+    const letter = getComputedStyle(portrait.querySelector('[data-testid=portrait-initial]'))
     if (letter.color !== kit.token('niche-foreground')) problems.push(`its initial in ${letter.color}`)
     if (Math.abs(parseFloat(letter.fontSize) - 0.42 * box.width) > 0.5) problems.push(`its initial ${letter.fontSize} in a circle ${box.width} wide`)
   }
   return problems
 }
 
-// Runs in the page, on a ring's state: what is not drawn and said as the
-// ring of that share is.
+// Runs in the page, on a meter's state: what it says otherwise than meant.
+// With a share, a meter of 0 to 100 at its value, saying its words, named
+// by its label, its words drawn and kept from screen readers, which hear
+// the meter; with none, no meter, and its words heard and not drawn.
+function meterSays(state, { value, says, label }) {
+  const problems = []
+  const meter = state.querySelector('[role=meter]')
+  const words = state.querySelector('[data-testid$=-says]')
+  const drawn = !window.e2e.unseen(words)
+  if (words.textContent.trim() !== says) problems.push(`it says "${words.textContent.trim()}"`)
+  if (value === null) {
+    if (meter) problems.push('a meter, where there is no share')
+    if (drawn || words.hasAttribute('aria-hidden')) problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
+    return problems
+  }
+  const values = meter ? ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map((name) => meter.getAttribute(name)) : null
+  if (JSON.stringify(values) !== JSON.stringify(['0', '100', String(value), says])) problems.push(`its values ${JSON.stringify(values)}`)
+  const name = document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
+  if (name !== label) problems.push(`named by "${name}"`)
+  if (!drawn || words.getAttribute('aria-hidden') !== 'true') problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
+  return problems
+}
+
+// Runs in the page, on a ring's state: what is not drawn as the ring of
+// that share is, 14 wide, starting at the top, its stroke 3.
 function ringLook(state, meant) {
   const kit = window.kit
-  const problems = window.displayMeter(state, meant)
+  const problems = []
+  const svg = state.querySelector('svg')
+  const box = svg.getBoundingClientRect()
   const [track, fill] = state.querySelectorAll('circle')
+  if (Math.abs(box.width - 14) > 0.5 || Math.abs(box.height - 14) > 0.5) problems.push(`a ring ${box.width} by ${box.height}`)
+  if (getComputedStyle(svg).rotate !== '-90deg') problems.push(`turned ${getComputedStyle(svg).rotate}, where it starts at the top at -90deg`)
+  for (const circle of [track, fill].filter(Boolean)) if (getComputedStyle(circle).strokeWidth !== '3px') problems.push(`a stroke of ${getComputedStyle(circle).strokeWidth}`)
   if (getComputedStyle(track).stroke !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).stroke}`)
   if (!meant.filled && fill) problems.push('a fill, where none is drawn')
   if (meant.filled) {
@@ -399,14 +495,15 @@ function ringLook(state, meant) {
   return problems
 }
 
-// Runs in the page, on a bar's state: what is not drawn and said as the bar
-// of that share is.
+// Runs in the page, on a bar's state: what is not drawn as the bar of that
+// share is, 6 tall.
 function barLook(state, meant) {
   const kit = window.kit
-  const problems = window.displayMeter(state, meant)
+  const problems = []
   const svg = state.querySelector('svg')
   const [track] = svg.querySelectorAll('rect')
   const fill = state.querySelector('[data-testid=meter-bar-fill]')
+  if (Math.abs(svg.getBoundingClientRect().height - 6) > 0.5) problems.push(`a bar ${svg.getBoundingClientRect().height} tall`)
   if (getComputedStyle(track).fill !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).fill}`)
   if (!meant.filled && fill) problems.push('a fill, where none is drawn')
   if (meant.filled) {
@@ -419,30 +516,33 @@ function barLook(state, meant) {
 }
 
 // Runs in the page, on the page's section: what is not drawn as A's marks
-// are, each pill's fill, face and corner.
-function marksLook(section) {
+// are, each pill's fill, face, corner and size against the words round it.
+function marksLook(section, theme) {
   const kit = window.kit
   const problems = []
-  const mono = window.displayProbe('font-family', 'var(--font-mono)')
-  const sans = window.displayProbe('font-family', 'var(--font-sans)')
-  const corner = window.displayProbe('border-top-left-radius', 'var(--radius-xs)')
+  const edged = (style, width, colour) => ['Top', 'Right', 'Bottom', 'Left'].every((side) => style[`border${side}Width`] === width && style[`border${side}Style`] === 'solid' && colour(style[`border${side}Color`]))
+  const share = (element) => parseFloat(getComputedStyle(element).fontSize) / parseFloat(getComputedStyle(element.parentElement).fontSize)
+  const sized = (element, meant) => Math.abs(share(element) - meant) < 0.005
   const characters = section.querySelector('[data-testid=kit-marks-characters]')
   for (const kind of ['mark-hidden', 'mark-foreign', 'mark-newline']) {
-    const style = getComputedStyle(characters.querySelector(`[data-testid=${kind}]`))
-    if (style.backgroundColor !== kit.token('mark') || style.color !== kit.token('mark-foreground') || style.fontFamily !== mono || style.fontWeight !== '600' || style.borderTopLeftRadius !== corner) {
-      problems.push(`${kind}: ${style.color} on ${style.backgroundColor}, ${style.fontFamily} ${style.fontWeight}, its corner ${style.borderTopLeftRadius}`)
+    const pill = characters.querySelector(`[data-testid=${kind}]`)
+    const style = getComputedStyle(pill)
+    if (style.backgroundColor !== kit.token('mark') || style.color !== kit.token('mark-foreground') || style.fontFamily !== theme.mono || style.fontWeight !== '600' || style.borderTopLeftRadius !== theme.markCorner || !sized(pill, 0.75)) {
+      problems.push(`${kind}: ${style.color} on ${style.backgroundColor}, ${style.fontFamily} ${style.fontWeight}, its corner ${style.borderTopLeftRadius}, at ${share(pill).toFixed(3)} of its words`)
     }
   }
   const words = section.querySelector('[data-testid=kit-marks-words]')
-  const mark = getComputedStyle(words.querySelector('[data-testid=theo-mark]'))
-  if (mark.borderTopWidth !== '1px' || mark.borderTopColor !== kit.token('input') || kit.parse(mark.backgroundColor).a !== 0 || mark.color !== kit.token('muted-foreground') || mark.fontStyle !== 'italic' || mark.fontFamily !== sans) {
-    problems.push(`theo-mark: edged ${mark.borderTopWidth} ${mark.borderTopColor}, on ${mark.backgroundColor}, ${mark.color} ${mark.fontStyle} ${mark.fontFamily}`)
+  const markElement = words.querySelector('[data-testid=theo-mark]')
+  const mark = getComputedStyle(markElement)
+  if (!edged(mark, '1px', (colour) => colour === kit.token('input')) || kit.parse(mark.backgroundColor).a !== 0 || mark.color !== kit.token('muted-foreground') || mark.fontStyle !== 'italic' || mark.fontFamily !== theme.sans || !sized(markElement, 0.8)) {
+    problems.push(`theo-mark: edged ${mark.borderWidth} ${mark.borderColor}, on ${mark.backgroundColor}, ${mark.color} ${mark.fontStyle} ${mark.fontFamily}, at ${share(markElement).toFixed(3)} of its words`)
   }
-  const subject = getComputedStyle(words.querySelector('[data-testid=subject]'))
-  if (subject.backgroundColor !== kit.token('sunken') || subject.borderTopWidth !== '1px' || subject.borderTopColor !== kit.token('border-subtle') || subject.borderTopLeftRadius !== corner || subject.fontFamily !== mono) {
-    problems.push(`subject: on ${subject.backgroundColor}, edged ${subject.borderTopWidth} ${subject.borderTopColor}, its corner ${subject.borderTopLeftRadius}, ${subject.fontFamily}`)
+  const subjectElement = words.querySelector('[data-testid=subject]')
+  const subject = getComputedStyle(subjectElement)
+  if (subject.backgroundColor !== kit.token('sunken') || !edged(subject, '1px', (colour) => colour === kit.token('border-subtle')) || subject.borderTopLeftRadius !== theme.markCorner || subject.fontFamily !== theme.mono || !sized(subjectElement, 0.9)) {
+    problems.push(`subject: on ${subject.backgroundColor}, edged ${subject.borderWidth} ${subject.borderColor}, its corner ${subject.borderTopLeftRadius}, ${subject.fontFamily}, at ${share(subjectElement).toFixed(3)} of its words`)
   }
   const cut = getComputedStyle(section.querySelector('[data-testid=kit-marks-cut] [data-testid=log-said]'))
-  if (cut.color !== kit.token('muted-foreground') || cut.fontStyle !== 'italic' || cut.fontFamily !== sans) problems.push(`log-said: ${cut.color} ${cut.fontStyle} ${cut.fontFamily}`)
+  if (cut.color !== kit.token('muted-foreground') || cut.fontStyle !== 'italic' || cut.fontFamily !== theme.sans) problems.push(`log-said: ${cut.color} ${cut.fontStyle} ${cut.fontFamily}`)
   return problems
 }
