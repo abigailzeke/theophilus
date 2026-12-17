@@ -100,7 +100,7 @@ try {
     try {
       await typeInto(page, 'Tim, are you still rolling in bed?\nCan you check jira for me\nif you can still reach it?')
       await blur(page)
-      const send = await rect(page, '.composer-send')
+      const send = await rect(page, '[data-slot=composer-send]')
       const text = await rect(page, '#composer-text')
 
       // Send's target and the box to type in: they do not overlap, and a
@@ -132,11 +132,11 @@ try {
     try {
       await typeInto(page, 'Three words here')
       await blur(page)
-      const send = await rect(page, '.composer-send')
-      const facts = await rect(page, '.composer .facts')
-      const context = await rect(page, '.composer .context')
-      const card = await rect(page, '.composer-card')
-      const row = await rect(page, '.composer-row')
+      const send = await rect(page, '[data-slot=composer-send]')
+      const facts = await rect(page, '[data-slot=conversation-facts]')
+      const context = await rect(page, '[data-slot=context-ring]')
+      const card = await rect(page, '[data-slot=composer-card]')
+      const row = await rect(page, '[data-slot=composer-row]')
       const text = await rect(page, '#composer-text')
       // The empty part of the row is taken at its middle: within about ten
       // points of Send, the browser's touch adjustment gives a tap to Send,
@@ -187,7 +187,7 @@ try {
       await typeInto(page, 'One two three four five six seven eight')
       await blur(page)
       const text = await rect(page, '#composer-text')
-      const row = await rect(page, '.composer-row')
+      const row = await rect(page, '[data-slot=composer-row]')
       const start = { x: text.left + 12, y: text.top + 21 }
       await page.mouse.click(start.x, start.y)
       await sleep(150)
@@ -214,7 +214,7 @@ try {
     const { page, close } = await open(PHONE, theme)
     try {
       const read = () => page.evaluate(() => {
-        const card = getComputedStyle(document.querySelector('.composer-card'))
+        const card = getComputedStyle(document.querySelector('[data-slot=composer-card]'))
         const box = getComputedStyle(document.querySelector('#composer-text'))
         return { edge: card.borderTopColor, width: card.borderTopWidth, shadow: card.boxShadow, inside: card.backgroundColor, outside: getComputedStyle(document.querySelector('.foot')).backgroundColor, outline: `${box.outlineStyle} ${box.outlineWidth} ${box.outlineColor}` }
       })
@@ -254,7 +254,7 @@ try {
     try {
       const forced = await page.evaluate(() => matchMedia('(forced-colors: active)').matches)
       const read = () => page.evaluate(() => {
-        const card = getComputedStyle(document.querySelector('.composer-card'))
+        const card = getComputedStyle(document.querySelector('[data-slot=composer-card]'))
         const box = getComputedStyle(document.querySelector('#composer-text'))
         return `edge ${card.borderTopColor} ${card.borderTopWidth}; shadow ${card.boxShadow}; outline ${box.outlineStyle} ${box.outlineWidth}; box's edge ${box.borderTopColor}`
       })
@@ -283,12 +283,12 @@ try {
       await typeInto(page, 'One line')
       const found = await page.evaluate(() => {
         const width = innerWidth
-        const send = document.querySelector('.composer-send').getBoundingClientRect()
-        const card = document.querySelector('.composer-card').getBoundingClientRect()
-        const model = document.querySelector('.facts-model')
+        const send = document.querySelector('[data-slot=composer-send]').getBoundingClientRect()
+        const card = document.querySelector('[data-slot=composer-card]').getBoundingClientRect()
+        const model = document.querySelector('[data-slot=model-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
         const past = [...document.querySelectorAll('.top *, .foot *')].filter((element) => {
-          if (element.closest('.visually-hidden')) return false
+          if (element.closest('.visually-hidden, .sr-only')) return false
           const box = element.getBoundingClientRect()
           if (!box.width || !box.height) return false
           let left = box.left

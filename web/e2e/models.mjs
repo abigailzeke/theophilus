@@ -165,12 +165,12 @@ async function run({ name, viewport, theme }) {
   }
   async function back() {
     await page.click('#back-to-conversation')
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
   }
 
   try {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     // The conversation reads the models once as it opens,
     // for the model's name at its top.
     assert.equal(reads(), 1, 'the conversation reads the models once, for its top')
@@ -369,9 +369,9 @@ function sleep(milliseconds) {
 }
 
 async function send(page, text) {
-  await page.click('.composer-text')
-  await page.type('.composer-text', text)
-  await page.click('.composer-send')
+  await page.click('#composer-text')
+  await page.type('#composer-text', text)
+  await page.click('[data-slot=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

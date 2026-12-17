@@ -330,7 +330,7 @@ try {
           paste.emptiedFromEnd < 1 && paste.furthestFromEnd < 1 && held && paste.caret, JSON.stringify(paste))
 
         const replies = await page.$$eval('.message-agent', (each) => each.length)
-        if (touch) await page.tap('.composer-send')
+        if (touch) await page.tap('[data-slot=composer-send]')
         else await page.keyboard.press('Enter')
         await page.waitForFunction((n) => document.querySelectorAll('.message-agent').length > n, { timeout: 10000 }, replies)
         await sleep(500)
@@ -380,7 +380,7 @@ try {
           const width = innerWidth
           const over = []
           if (document.documentElement.scrollWidth > width) over.push(`the document is ${document.documentElement.scrollWidth} wide`)
-          for (const element of document.querySelectorAll('.composer, .composer > *, .composer-text, .composer-send')) {
+          for (const element of document.querySelectorAll('[data-slot=composer], [data-slot=composer] > *, #composer-text, [data-slot=composer-send]')) {
             const rect = element.getBoundingClientRect()
             if (rect.width && (rect.right > width + 0.5 || rect.left < -0.5)) over.push(`${element.className} runs from ${Math.round(rect.left)} to ${Math.round(rect.right)}`)
           }
@@ -404,7 +404,7 @@ try {
         for (const child of node.children ?? []) walk(child)
       }
       walk(tree)
-      const order = await page.evaluate(() => [...document.querySelectorAll('.composer *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
+      const order = await page.evaluate(() => [...document.querySelectorAll('[data-slot=composer] *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
       record(`at ${size}, the copy of the box's text is neither read nor reached by the keyboard`,
         said.length === 0 && order.join(',') === 'textarea,button', JSON.stringify({ readAs: said, keyboard: order }))
     } catch (error) {

@@ -157,7 +157,7 @@ async function run(variant) {
       const width = window.innerWidth
       const found = []
       if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
-      const boxes = '.top, .bubble, .note, .request, .composer, .unsaved, .message-failure, .grant, .switch, .risk, .names-form, .settings'
+      const boxes = '.top, .bubble, .note, .request, [data-slot=composer], .unsaved, .message-failure, .grant, .switch, .risk, .names-form, .settings'
       for (const element of document.querySelectorAll(boxes)) {
         const box = element.getBoundingClientRect()
         if (box.width && (box.right > width + 0.5 || box.left < -0.5)) {
@@ -212,9 +212,9 @@ async function run(variant) {
     })
     await page.type('#name-agent', 'Theo')
     await page.click('.names-form button[type=submit]')
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await waitText(page, '.conversation-none', 'No messages yet.')
-    await waitText(page, '.context-says', 'No data yet')
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', 'No data yet')
     assert.deepEqual(stub.state.names, { confirmed: true, agent: 'Theo', user: 'Sam' })
     await check(page, 'the conversation opened')
 
@@ -246,7 +246,7 @@ async function run(variant) {
     await waitText(page, '.bubble-agent', 'The full itinerary')
     stub.state.keepAlive = 15000
     await page.waitForFunction(() => !document.querySelector('.replying'))
-    await waitText(page, '.context-says', '18%')
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '18%')
     const reply = await page.$eval('.bubble-agent .reply', (box) => ({
       images: box.querySelectorAll('img').length,
       scripts: box.querySelectorAll('script').length,
@@ -266,9 +266,9 @@ async function run(variant) {
 
     // The page loaded again: the context bar is filled from the messages.
     await page.reload({ waitUntil: 'networkidle0' })
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await waitText(page, '.bubble-agent', 'The full itinerary')
-    await waitText(page, '.context-says', '18%')
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '18%')
     await check(page, 'the page loaded again')
 
     await send(page, LONG_WORD)
@@ -336,8 +336,8 @@ async function run(variant) {
     // answers it; this device holds the stream, and says so.
     const device = await browser.createBrowserContext()
     const other = await open(device)
-    await other.waitForSelector('.composer-text')
-    await waitText(other, '.context-says', '22%')
+    await other.waitForSelector('#composer-text')
+    await waitText(other, '[data-slot=context-ring] [data-slot=meter-ring-says]', '22%')
     await front(page)
     stub.script(async (turn) => {
       turn.record()
@@ -588,7 +588,7 @@ async function run(variant) {
     await page.waitForFunction(() => !document.body.textContent.includes('I ran the tests'))
     const userTexts = await page.$$eval('.message-user .bubble', (each) => each.map((bubble) => bubble.textContent.replace(/^You: /, '').trim()))
     assert.ok(userTexts.includes('Good morning.') && !userTexts.includes('Sum the plan up.'), `the conversation is the new session’s: ${JSON.stringify(userTexts)}`)
-    await waitText(page, '.context-says', '1%')
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '1%')
     await check(page, 'the conversation taken from the server')
 
     // "Update now", and then a session that could not be saved.
@@ -606,7 +606,7 @@ async function run(variant) {
     await check(page, 'a session being wrapped up')
     await shot(page, '07a-wrapping-up')
     await waitText(page, '.conversation-none', 'No messages yet.')
-    await waitText(page, '.context-says', 'No data yet')
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', 'No data yet')
     await waitText(page, '.unsaved', 'The memory update of Thursday 10 December at 13:40 failed.')
     await check(page, 'a new session')
     await shot(page, '07-new-session')
@@ -661,7 +661,7 @@ async function run(variant) {
     await check(page, 'Settings changed')
     await shot(page, '09-settings-changed')
     await page.click('#back-to-conversation')
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await check(page, 'back to the conversation')
     assert.deepEqual(expected, [], 'every refusal the scenario provoked was logged')
   } finally {
@@ -685,9 +685,9 @@ async function answerWith(page, selector) {
 }
 
 async function send(page, text) {
-  await page.click('.composer-text')
-  await page.type('.composer-text', text)
-  await page.click('.composer-send')
+  await page.click('#composer-text')
+  await page.type('#composer-text', text)
+  await page.click('[data-slot=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {
