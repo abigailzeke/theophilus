@@ -9,6 +9,10 @@ export async function mount(render: () => VNode | VNode[]) {
   const app = createApp({ render })
   app.mount(root)
   await nextTick()
+  // A millisecond, as a person's press always comes later than that: Vue
+  // lets an event pass the second of two listeners on one element only
+  // when it came after the millisecond in which they were attached.
+  await new Promise((resolve) => setTimeout(resolve, 2))
   return {
     root,
     unmount() {
