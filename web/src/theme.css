@@ -406,6 +406,11 @@
     color: var(--color-foreground);
   }
 
+  /* The element the App is mounted in fills the page. */
+  #app {
+    height: 100%;
+  }
+
   :focus-visible {
     outline: 3px solid var(--color-ring);
     outline-offset: 2px;
