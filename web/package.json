@@ -12,13 +12,21 @@
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
+    "@lucide/vue": "1.93.0",
+    "@vueuse/core": "14.4.0",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
     "markdown-it": "15.0.3",
+    "reka-ui": "2.12.0",
     "vue": "3.5.47"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-vue": "6.1.1",
     "jsdom": "29.1.1",
     "puppeteer-core": "26.1.0",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.5.0",
     "typescript": "6.0.3",
     "vite": "8.4.2",
     "vitest": "5.1.2",

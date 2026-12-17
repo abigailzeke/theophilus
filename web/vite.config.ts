@@ -2,11 +2,16 @@
 // it: index.html, the manifest, the icons, and the hashed files under
 // assets/. That folder is build output, and is never committed.
 
-import { defineConfig } from 'vite'
+import { fileURLToPath, URL } from 'node:url'
+import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vite'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), tailwindcss()],
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
   base: '/',
   build: {
     outDir: '../src/theophilus/app_files',
