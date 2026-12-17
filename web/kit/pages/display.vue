@@ -8,7 +8,7 @@ import LogText from '@/components/LogText'
 import MeterBar from '@/components/MeterBar.vue'
 import MeterRing from '@/components/MeterRing.vue'
 import VisibleText from '@/components/VisibleText'
-import WordsText from '@/components/WordsText'
+import WordsText, { Subject } from '@/components/WordsText'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -165,6 +165,22 @@ const LONG = 'word '.repeat(801)
                   <ItemTitle>A second item</ItemTitle>
                   <ItemDescription>A longer line about the second item, which goes on until it has to wrap onto a second line on a phone.</ItemDescription>
                 </ItemContent>
+                <ItemActions><Button variant="outline">An action</Button></ItemActions>
+              </Item>
+            </ItemGroup>
+          </CardContent>
+        </Card>
+      </div>
+      <div data-testid="kit-item-words" class="max-w-column">
+        <Card>
+          <CardContent>
+            <ItemGroup>
+              <Item class="items-center">
+                <p class="min-w-0 flex-1 text-sm wrap-anywhere">A row of plain words, with <Subject text="a-subject" /> in them.</p>
+                <ItemActions><Button variant="outline">An action</Button></ItemActions>
+              </Item>
+              <Item class="items-center">
+                <p class="min-w-0 flex-1 text-sm wrap-anywhere">Another row of plain words, long enough to wrap onto a second line on a phone.</p>
                 <ItemActions><Button variant="outline">An action</Button></ItemActions>
               </Item>
             </ItemGroup>
