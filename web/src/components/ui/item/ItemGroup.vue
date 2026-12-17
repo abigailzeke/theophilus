@@ -18,7 +18,7 @@ const props = withDefaults(defineProps<{
     :is="as"
     role="list"
     data-slot="item-group"
-    :class="cn('divide-y divide-border-subtle first:*:first:pt-0 group/item-group flex w-full flex-col', props.class)"
+    :class="cn('divide-y divide-border-subtle first:*:first:pt-0 flex w-full flex-col', props.class)"
   >
     <slot />
   </component>
