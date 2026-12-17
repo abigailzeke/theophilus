@@ -177,8 +177,8 @@ async function run(variant) {
       return {
         marks: masked ? markWords(masked) : null,
         marksAsCode: masked ? masked.querySelectorAll('code [data-testid=theo-mark]').length : null,
-        markFace: masked ? face(masked.querySelector('[data-testid=theo-mark]')) !== face(masked.querySelector('code.subject')) : null,
-        written: written ? { marks: markWords(written).length, text: written.querySelector('code.subject')?.textContent } : null,
+        markFace: masked ? face(masked.querySelector('[data-testid=theo-mark]')) !== face(masked.querySelector('[data-testid=subject]')) : null,
+        written: written ? { marks: markWords(written).length, text: written.querySelector('[data-testid=subject]')?.textContent } : null,
         stray: stray ? [...stray.querySelectorAll('[data-testid=mark-hidden]')].map((mark) => mark.textContent) : null,
         pathMarks: pathMarked ? markWords(pathMarked) : null,
         made: log.querySelectorAll('img, script, a, iframe, i, [style], [onerror]').length,
