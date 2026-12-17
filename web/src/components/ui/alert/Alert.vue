@@ -7,6 +7,10 @@ import { alertVariants } from '.'
 const props = defineProps<{
   class?: HTMLAttributes['class']
   variant?: AlertVariants['variant']
+  // How the band is announced, which only its caller knows: alert for news
+  // that interrupts, status for news that waits its turn, and none for
+  // words that stand on their own.
+  role?: 'alert' | 'status'
 }>()
 </script>
 
@@ -14,7 +18,7 @@ const props = defineProps<{
   <div
     data-slot="alert"
     :class="cn(alertVariants({ variant }), props.class)"
-    role="alert"
+    :role="role"
   >
     <slot />
   </div>
