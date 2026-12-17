@@ -66,6 +66,42 @@ describe('the words', () => {
   })
 })
 
+describe('the words as one run', () => {
+  const inline = (element) => styled(element, { display: 'inline' })
+  const said = (...children) => one(page(el('p', {}, children)))
+
+  // Chrome records the space between <b>Rowan</b> and " wants" as part of
+  // the text node: with the space gone, the user reads "Rowanwants".
+  it('tells two words run together when the space between them is lost', async () => {
+    const result = await wordsOf(said(inline(el('b', {}, [text('Rowan')])), text(' wants to run')), said(inline(el('b', {}, [text('Rowan')])), text('wants to run')))
+    expect(result.code).toBe(1)
+    expect(result.differences).toEqual(['  word     "Rowan"  1 → 0', '  word     "wants"  1 → 0', '  word     "Rowanwants"  0 → 1'])
+  })
+
+  it('finds nothing when a sentence is split across elements with the same words', async () => {
+    const result = await wordsOf(one(page(el('p', {}, [text('Expires in 9:30')]))), one(page(el('p', {}, [text('Expires in '), el('span', {}, [text('9:30')])]))))
+    expect(result.differences).toEqual([])
+  })
+
+  it('joins the text of an inline element, or one of display contents, to its neighbours as it stands', async () => {
+    const whole = said(text('Expires'))
+    expect((await wordsOf(whole, said(text('Ex'), inline(el('span', {}, [text('pi')])), text('res')))).code).toBe(0)
+    expect((await wordsOf(whole, said(text('Ex'), styled(el('span', {}, [text('pi')]), { display: 'contents' }), text('res')))).code).toBe(0)
+  })
+
+  it('puts a space at each boundary of an element of any other display', async () => {
+    for (const display of ['block', 'inline-block', 'flex', 'list-item']) {
+      const result = await wordsOf(said(text('Expires')), said(text('Ex'), styled(el('span', {}, [text('pi')]), { display }), text('res')))
+      expect(result.differences, display).toEqual(['  word     "Expires"  1 → 0', '  word     "Ex"  0 → 1', '  word     "pi"  0 → 1', '  word     "res"  0 → 1'])
+    }
+  })
+
+  it('puts a space at a br, and keeps a space that stands alone between inline elements', async () => {
+    const result = await wordsOf(said(text('Rowan wants to run')), said(inline(el('b', {}, [text('Rowan')])), text(' '), inline(el('i', {}, [text('wants')])), text('to'), inline(el('br')), text('run')))
+    expect(result.differences).toEqual(['  word     "wants"  1 → 0', '  word     "to"  1 → 0', '  word     "wantsto"  0 → 1'])
+  })
+})
+
 describe('the name of a control', () => {
   it('is the first of its sources that is not empty, in their order', async () => {
     const sources = [

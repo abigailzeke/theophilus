@@ -18,21 +18,6 @@ const items = (className, words) => page(el('ul', { class: 'items' }, words.map(
 const p = (...children) => el('p', {}, children)
 
 describe('words', () => {
-  // Chrome records the space between <b>Rowan</b> and " wants" as part of
-  // the text node, which words trims: with the space gone, the user reads
-  // "Rowanwants", and words finds nothing.
-  it('tells two words run together when the space between them is lost', async () => {
-    const result = await wordsOf(one(page(p(el('b', {}, [text('Rowan')]), text(' wants to run')))), one(page(p(el('b', {}, [text('Rowan')]), text('wants to run')))))
-    expect(result.code).toBe(1)
-  })
-
-  // A rebuild that sets part of a sentence in an element of its own keeps
-  // every word a user reads, and words tells three differences.
-  it('finds nothing when a sentence is split across elements with the same words', async () => {
-    const result = await wordsOf(one(page(p(text('Expires in 9:30')))), one(page(p(text('Expires in '), el('span', {}, [text('9:30')])))))
-    expect(result.differences).toEqual([])
-  })
-
   // Chrome records a closed select's options, and what a closed details
   // holds, with display block and visibility visible, so words counts as
   // read what no user sees: a rebuilt select that keeps its options out of

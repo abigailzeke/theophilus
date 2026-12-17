@@ -12,36 +12,35 @@
 // 5. placeholder, alt, title, and value, the live value where the record
 //    holds one, in that order.
 //
-// The drawn text of an element is the text of the drawn text nodes inside
-// it, joined by a space.
+// The drawn text of an element is one run, as look-reading.mjs reads it.
+
+import { squeeze } from './look-reading.mjs'
 
 const SOURCES = [
-  (control, page) => idsIn(control.attributes['aria-labelledby']).map((id) => page.textOf(page.byId.get(id))).join(' '),
+  (control, page) => idsIn(control.attributes['aria-labelledby']).map((id) => page.reading.runOf(page.byId.get(id))).join(' '),
   (control) => control.attributes['aria-label'],
-  (control, page) => page.labelsOf(control).map((label) => page.textOf(label, control)).join(' '),
-  (control, page) => (control.tag === 'select' ? '' : page.textOf(control)),
+  (control, page) => page.labelsOf(control).map((label) => page.reading.runOf(label, control)).join(' '),
+  (control, page) => (control.tag === 'select' ? '' : page.reading.runOf(control)),
   (control) => control.attributes.placeholder,
   (control) => control.attributes.alt,
   (control) => control.attributes.title,
   (control) => control.value ?? control.attributes.value,
 ]
 
-// A function that names a control of `document`, whose drawn text nodes
-// are those in `drawn`.
-export function namer(document, drawn) {
-  const page = new Page(document, drawn)
+// A function that names a control of `document`, whose drawn text is read
+// by `reading`.
+export function namer(document, reading) {
+  const page = new Page(document, reading)
   return (control) => SOURCES.map((source) => squeeze(source(control, page) ?? '')).find(Boolean) ?? ''
 }
-
-export const squeeze = (text) => text.replace(/\s+/g, ' ').trim()
 
 const idsIn = (value) => (value ?? '').split(/\s+/).filter(Boolean)
 
 // A record's document, read once: the first element with each id, the
 // labels in the order of the document, and each node's parent.
 class Page {
-  constructor(document, drawn) {
-    this.drawn = drawn
+  constructor(document, reading) {
+    this.reading = reading
     this.byId = new Map()
     this.labels = []
     this.parents = new Map()
@@ -68,18 +67,5 @@ class Page {
     const found = []
     for (let above = this.parents.get(node); above; above = this.parents.get(above)) found.push(above)
     return found
-  }
-
-  // The drawn text inside `element`, but for any inside `leaving`; none
-  // where there is no element.
-  textOf(element, leaving = null) {
-    const texts = []
-    const walk = (node) => {
-      if (node === leaving) return
-      if (node.tag) node.children.forEach(walk)
-      else if (this.drawn.has(node)) texts.push(node.text)
-    }
-    if (element) walk(element)
-    return texts.join(' ')
   }
 }

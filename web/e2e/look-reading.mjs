@@ -1,0 +1,63 @@
+// What a user can read in a record, for the look tool's words: the
+// elements laid out and drawn, and the drawn text of the page, or of any
+// element, as one run.
+//
+// - An element is laid out unless it is head, script, style or template,
+//   or inside one, or its display or an ancestor's is none. It is drawn
+//   where it is laid out and its visibility is visible.
+// - A text node is drawn where the element it is in is drawn.
+// - The drawn text of an element is its drawn text nodes in the order of
+//   the document, joined as they stand, with a space put in at each
+//   boundary of an element laid out whose display is anything but inline
+//   or contents, and at each br; then its white space made one space and
+//   its ends trimmed.
+
+const NOT_LAID_OUT = ['head', 'script', 'style', 'template']
+const FLOWING = ['inline', 'contents']
+
+export class Reading {
+  constructor(record) {
+    const at = new Map(record.properties.map((name, index) => [name, index]))
+    this.styleOf = (element, name) => element.style[at.get(name)]
+    this.laidOut = new Set()
+    this.drawn = new Set()
+    this.read(record.document)
+  }
+
+  read(element) {
+    if (NOT_LAID_OUT.includes(element.tag) || this.styleOf(element, 'display') === 'none') return
+    this.laidOut.add(element)
+    const visible = this.styleOf(element, 'visibility') === 'visible'
+    if (visible) this.drawn.add(element)
+    for (const child of element.children) {
+      if (child.tag) this.read(child)
+      else if (visible) this.drawn.add(child)
+    }
+  }
+
+  // The drawn elements, in the order of the document.
+  drawnElements() {
+    return [...this.drawn].filter((node) => node.tag)
+  }
+
+  // The drawn text of `element`, with what is inside `leaving` left out;
+  // none where there is no element.
+  runOf(element, leaving = null) {
+    const pieces = []
+    const walk = (node) => {
+      if (!node.tag) {
+        if (this.drawn.has(node)) pieces.push(node.text)
+        return
+      }
+      if (!this.laidOut.has(node)) return
+      const boundary = node.tag === 'br' || !FLOWING.includes(this.styleOf(node, 'display'))
+      if (boundary) pieces.push(' ')
+      if (node !== leaving) node.children.forEach(walk)
+      if (boundary) pieces.push(' ')
+    }
+    if (element) walk(element)
+    return squeeze(pieces.join(''))
+  }
+}
+
+export const squeeze = (text) => text.replace(/\s+/g, ' ').trim()

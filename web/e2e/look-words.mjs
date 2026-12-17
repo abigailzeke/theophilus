@@ -4,11 +4,9 @@
 // one capture and not the other, counted, so that a word used twice before
 // and once after is one difference.
 //
-// - A word is the text of a drawn text node, its runs of white space made
-//   one space and its ends trimmed; an empty one is left out. A text node
-//   is drawn unless it is inside head, script, style or template, or
-//   inside an element whose display is none, or the element it is in is
-//   not visible.
+// - The words are the drawn text of the page, as look-reading.mjs reads
+//   it, cut at its spaces, so that the same sentence in other markup is no
+//   difference, and two words run together are one word.
 // - A control is a drawn a with an href, button, input but for
 //   type=hidden, select, textarea or summary, or a drawn element with one
 //   of the ROLES; but not an input or select marked aria-hidden="true" on
@@ -18,10 +16,10 @@
 //   and its name, as look-name.mjs reads it.
 
 import { openCapture } from './look-folder.mjs'
-import { namer, squeeze } from './look-name.mjs'
+import { namer } from './look-name.mjs'
+import { Reading } from './look-reading.mjs'
 import { Refusal } from './look-refusal.mjs'
 
-const NOT_DRAWN = ['head', 'script', 'style', 'template']
 const CONTROLS = ['button', 'select', 'textarea', 'summary']
 const NATIVE_FIELDS = ['input', 'select']
 const ROLES = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'combobox', 'textbox', 'slider']
@@ -73,23 +71,11 @@ function tally(items) {
 // A state's words and controls, in the order of its document, each told as
 // it prints.
 function readable(record) {
-  const drawn = [...drawnNodes(record.document, styleReader(record.properties))]
-  const nameOf = namer(record.document, new Set(drawn))
+  const reading = new Reading(record)
+  const nameOf = namer(record.document, reading)
   return {
-    words: drawn.filter((node) => !node.tag).map((node) => JSON.stringify(squeeze(node.text))),
-    controls: drawn.filter((node) => node.tag && isControl(node)).map((node) => `${kindOf(node)} ${JSON.stringify(nameOf(node))}`),
-  }
-}
-
-// The drawn elements and the drawn text nodes with words in them, under
-// `element` and the element itself, in the order of the document.
-function* drawnNodes(element, styleOf) {
-  if (NOT_DRAWN.includes(element.tag) || styleOf(element, 'display') === 'none') return
-  const visible = styleOf(element, 'visibility') === 'visible'
-  if (visible) yield element
-  for (const child of element.children) {
-    if (child.tag) yield* drawnNodes(child, styleOf)
-    else if (visible && squeeze(child.text)) yield child
+    words: reading.runOf(record.document).split(' ').filter(Boolean).map((word) => JSON.stringify(word)),
+    controls: reading.drawnElements().filter(isControl).map((node) => `${kindOf(node)} ${JSON.stringify(nameOf(node))}`),
   }
 }
 
@@ -108,10 +94,5 @@ function kindOf(node) {
 }
 
 const inputType = (node) => (node.attributes.type ?? 'text').toLowerCase()
-
-function styleReader(properties) {
-  const at = new Map(properties.map((name, index) => [name, index]))
-  return (element, name) => element.style[at.get(name)]
-}
 
 const count = (number) => `${number} ${number === 1 ? 'difference' : 'differences'}`
