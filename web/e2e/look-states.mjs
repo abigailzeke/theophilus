@@ -3,14 +3,15 @@
 // Every state is reached from a stub and a page of its own. A scene's
 // `before` sets the stub, or the page, before the App is opened, and its
 // `reach` drives the App there once it has opened. Each step gets the
-// state's { page, stub, app, held }: `held` is a promise that settles only
-// once the state is recorded, for a turn or the agent's first words to
-// wait on. A new state is one more line in SCENES.
+// state's { page, stub, app, recorded, quiet }: `recorded` is a promise
+// that settles only once the state is recorded, for a turn or the agent's
+// first words to wait on, and quiet() waits until the page has begun no
+// request for a moment. A new state is one more line in SCENES.
 
 import { logEntries, ODD_ID } from './log-entries.mjs'
 
 // Every clock the look tool holds is held here: a Wednesday noon in London.
-export const HELD = Date.parse('2026-12-09T12:00:00Z')
+export const HELD_AT = Date.parse('2026-12-09T12:00:00Z')
 
 export const DEVICES = {
   phone: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
@@ -80,7 +81,7 @@ export const STATES = Object.entries(SCENES).flatMap(([scene, steps]) =>
 // The sample use case of the drives: a trip to Florence, with its user and
 // agent, Ines and Rowan, whose conversation crosses midnight.
 const MINUTE = 60 * 1000
-const at = (minutes) => new Date(HELD + minutes * MINUTE).toISOString()
+const at = (minutes) => new Date(HELD_AT + minutes * MINUTE).toISOString()
 const FIRST = 'Hello Ines, I’m Rowan. I remember what you tell me, since every message is kept. How would you like me to be?'
 const FARE = 'curl -s "https://fares.example.com/v1/fares?from=Firenze+SMN&to=Siena&date=2027-05-15"'
 const CONVERSATION = [
@@ -167,11 +168,11 @@ function withPhoto({ stub, page }) {
   return answer(page, '/api/agent-photo', (request) => request.respond({ status: 200, contentType: 'image/svg+xml', body: PICTURE }))
 }
 
-function firstWordsWriting({ stub, held }) {
+function firstWordsWriting({ stub, recorded }) {
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   stub.firstWords(async (words) => {
     words.piece('Hello Ines, I’m Rowan. ')
-    await held
+    await recorded
   })
 }
 
@@ -192,7 +193,7 @@ function replyWritten(context) {
   context.stub.script(async (turn) => {
     turn.record()
     turn.piece('I’ll look it up now. The 9:10 from Santa Maria ')
-    await context.held
+    await context.recorded
   })
 }
 
@@ -201,7 +202,7 @@ async function replyElsewhere(context) {
   await sendElsewhere(context, async (turn) => {
     turn.record()
     turn.piece('Let me think. ')
-    await context.held
+    await context.recorded
   })
 }
 
@@ -239,12 +240,12 @@ function asked(context, ...requests) {
   context.stub.script(asking(context, requests))
 }
 
-function asking({ held }, requests) {
+function asking({ recorded }, requests) {
   return async (turn) => {
     turn.record()
     turn.piece('I’ll look it up now. ')
     for (const request of requests) turn.permission(structuredClone(request))
-    await held
+    await recorded
   }
 }
 
@@ -254,7 +255,7 @@ function withLog(context) {
     { id: ODD_ID, sender: 'user', text: 'Book the train to Florence.\nAnd a room near the Duomo.', time: at(-6) },
     { id: null, sender: 'agent', text: 'I could not book it: the command was denied.', time: at(-6 + 0.2) },
   ]
-  context.stub.keepEntries(logEntries(HELD))
+  context.stub.keepEntries(logEntries(HELD_AT))
   context.stub.state.logDropped = 3
 }
 
@@ -412,11 +413,11 @@ async function requestOverLog(context) {
   await armed(context.page)
 }
 
-async function settings({ page }) {
+async function settings({ page, quiet }) {
   await page.waitForSelector('.bubble-agent')
   await page.click('#open-settings')
   await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
-  await quiet(page)
+  await quiet()
 }
 
 async function settingsAt(context, selector) {
@@ -481,7 +482,17 @@ async function sendElsewhere({ stub }, script) {
   })
     .then((response) => response.body?.cancel())
     .catch(() => undefined)
-  while (stub.state.turn === null) await new Promise((resolve) => setTimeout(resolve, 20))
+  await waitUntil(() => stub.state.turn !== null, 'the stub to hold the turn of a message sent from another device')
+}
+
+// Waits until found() holds, and gives up after ten seconds with an error
+// that names `what` it waited for.
+async function waitUntil(found, what) {
+  for (let tries = 0; tries < 500; tries += 1) {
+    if (found()) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(`gave up after ten seconds waiting for ${what}`)
 }
 
 // Answers the page's requests for one path with `respond`, and lets every
@@ -513,9 +524,4 @@ async function waitText(page, selector, text) {
     selector,
     text,
   )
-}
-
-// No request begun for a moment, but for the streams a state holds open.
-export function quiet(page) {
-  return page.waitForNetworkIdle({ idleTime: 250, concurrency: 2 })
 }

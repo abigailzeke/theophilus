@@ -1,57 +1,66 @@
 // The look tool's capture: a built App, served by the stub, driven in
-// headless Chrome through every state of look-states.mjs. Into the output
-// folder go, for each state, its record (state.json.br) and a picture of
-// the screen at twice its size (state.png); once, the build's rules
-// (rules.json.br); and the version of Chrome that drew them (look.json).
-// A record is JSON, compressed with Brotli.
+// headless Chrome through every state of look-states.mjs, or those `only`
+// matches. Into the output folder go, first, look.json, which names the
+// Chrome that draws the states, the --only pattern and the states the
+// capture sets out to record, in order; then the build's rules
+// (rules.json.br); then, for each state, its record (state.json.br) and a
+// picture of the screen at twice its size (state.png); and last, look.json
+// again, marked finished. A capture that stops is never marked. A record
+// is JSON, compressed with Brotli.
 //
-// What makes two captures of one build alike: both clocks held at HELD;
-// the drives' fixtures; less motion asked for, and every animation still
-// running finished, or paused at its start if it never ends; the fonts
-// and images loaded; no request begun for a moment before recording; and
-// the stub's origin and the hashes of the built files' names cut from
-// every address recorded.
+// What makes two captures of one build alike: both clocks held at
+// HELD_AT; the drives' fixtures; less motion asked for, and every
+// animation still running finished, or paused at its start if it never
+// ends; the fonts and images loaded; no request begun for a moment before
+// recording; and the stub's origin and the hashes of the built files' names
+// cut from every address recorded.
 
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
+import { holdClock, holdPageClock } from './look-clock.mjs'
 import { addressCutter, cutRecordAddresses, cutRuleAddresses, ruleList, snapshot, unhashedNames } from './look-record.mjs'
-import { HELD, STATES, quiet } from './look-states.mjs'
+import { HELD_AT, STATES } from './look-states.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
-// `only` keeps the states whose names it matches.
-export async function capture({ app, out, only = /./ }) {
+// `only`, a RegExp or nothing, keeps the states whose names it matches.
+export async function capture({ app, out, only }) {
+  const states = STATES.filter((state) => !only || only.test(state.name))
   await emptyFolder(out)
   const unhashed = unhashedNames(await readdir(path.join(app, 'assets')))
-  holdClock(HELD)
-  const chrome = await launchChrome('theophilus-look')
+  const releaseClock = holdClock(HELD_AT)
+  let chrome = null
   try {
-    await writeFile(path.join(out, 'look.json'), `${JSON.stringify({ chrome: await chrome.browser.version() })}\n`)
+    chrome = await launchChrome('theophilus-look')
+    const look = { chrome: await chrome.browser.version(), only: only?.source ?? null, states: states.map((state) => state.name) }
+    await writeLook(out, look)
     await writeRecord(path.join(out, 'rules.json.br'), await rulesOf(chrome.browser, app, unhashed))
-    for (const state of STATES.filter((each) => only.test(each.name))) {
+    for (const state of states) {
       await captureState(chrome.browser, app, unhashed, out, state)
       console.log(`captured ${state.name}`)
     }
+    await writeLook(out, { ...look, finished: true })
   } finally {
-    await chrome.close()
+    releaseClock()
+    await chrome?.close()
   }
 }
 
 async function captureState(browser, app, unhashed, out, state) {
   const stub = createStub({ root: app, fixtures })
-  await stub.start()
-  const context = await browser.createBrowserContext()
-  let release
-  const held = new Promise((resolve) => (release = resolve))
+  const recorded = Promise.withResolvers()
+  let context = null
   try {
+    await stub.start()
+    context = await browser.createBrowserContext()
     const page = await context.newPage()
     await prepare(page, state)
-    const steps = { page, stub, app, held }
+    const steps = { page, stub, app, recorded: recorded.promise, quiet: () => quiet(page) }
     await state.before?.(steps)
     await page.goto(stub.url, { waitUntil: 'load' })
     await state.reach(steps)
@@ -62,23 +71,21 @@ async function captureState(browser, app, unhashed, out, state) {
   } catch (error) {
     throw new Error(`could not capture ${state.name}`, { cause: error })
   } finally {
-    await context.close()
-    release()
-    await stub.stop()
+    await undoEach([() => context?.close(), recorded.resolve, () => stub.stop()])
   }
 }
 
 async function rulesOf(browser, app, unhashed) {
   const stub = createStub({ root: app, fixtures })
-  await stub.start()
-  const context = await browser.createBrowserContext()
+  let context = null
   try {
+    await stub.start()
+    context = await browser.createBrowserContext()
     const page = await context.newPage()
     await page.goto(stub.url, { waitUntil: 'load' })
     return cutRuleAddresses(await page.evaluate(ruleList), addressCutter(stub.url, unhashed))
   } finally {
-    await context.close()
-    await stub.stop()
+    await undoEach([() => context?.close(), () => stub.stop()])
   }
 }
 
@@ -89,7 +96,7 @@ async function prepare(page, state) {
     { name: 'prefers-reduced-motion', value: 'reduce' },
   ])
   await page.emulateTimezone('Europe/London')
-  await page.evaluateOnNewDocument(holdPageClock, HELD)
+  await holdPageClock(page, HELD_AT)
 }
 
 async function settle(page) {
@@ -109,45 +116,32 @@ async function settle(page) {
   })
 }
 
-// The stub's clock stands still at `held`, so the times it gives, and the
-// seconds a request has left, are the same in every capture.
-function holdClock(held) {
-  const Real = Date
-  globalThis.Date = class extends Real {
-    constructor(...given) {
-      if (given.length === 0) super(held)
-      else super(...given)
-    }
-
-    static now() {
-      return held
-    }
-  }
+// No request begun for a moment, but for the streams a state holds open.
+function quiet(page) {
+  return page.waitForNetworkIdle({ idleTime: 250, concurrency: 2 })
 }
 
-// The page's clock, run in the page before its first script: every date
-// it makes is `held`, and performance.now() stands still, so a request's
-// time left does not run down. Date.now() runs on from `held`, since Vue
-// orders a bubbling event after the handlers it reaches by it.
-function holdPageClock(held) {
-  const Real = Date
-  const opened = Real.now()
-  globalThis.Date = class extends Real {
-    constructor(...given) {
-      if (given.length === 0) super(held)
-      else super(...given)
-    }
-
-    static now() {
-      return held + (Real.now() - opened)
+// Runs every step, in order, whatever an earlier one throws, and then
+// throws the first error any threw.
+async function undoEach(steps) {
+  const errors = []
+  for (const step of steps) {
+    try {
+      await step()
+    } catch (error) {
+      errors.push(error)
     }
   }
-  performance.now = () => 1000
+  if (errors.length) throw errors[0]
 }
 
 async function emptyFolder(folder) {
   await mkdir(folder, { recursive: true })
   if ((await readdir(folder)).length) throw new Error(`${folder} is not empty: capture into a new folder`)
+}
+
+function writeLook(out, look) {
+  return writeFile(path.join(out, 'look.json'), `${JSON.stringify(look)}\n`)
 }
 
 function writeRecord(file, record) {
