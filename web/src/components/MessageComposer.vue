@@ -5,17 +5,29 @@
 // button with an arrow, named by its text. On a device with a keyboard and
 // a pointer, Enter sends and Shift+Enter starts a new line; on a phone, the
 // return key starts a new line. The placeholder names the agent on one
-// line, and the stylesheet cuts a long name with an ellipsis. fill() puts
-// a suggested answer in the box and never sends it.
+// line, cut with an ellipsis when the name is long. fill() puts a
+// suggested answer in the box and never sends it.
 //
 // The box is sized by layout, not by script. A hidden copy of its text
 // shares its grid cell and sets the cell's height, and the box fills the
 // cell, so the box never collapses between keys.
+import { ArrowUpIcon } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
+import { Button } from '@/components/ui/button'
 import { store } from '../app'
 import { W } from '../lib/words'
 
 const props = withDefaults(defineProps<{ agent?: string }>(), { agent: '' })
+
+// What decides where the text breaks into lines and how tall it is, the
+// same on the box and on its copy. The text is never under 16 px, or a
+// phone zooms into the box. The box is at most 35% of the App's height.
+const LINES =
+  'col-start-1 row-start-1 min-h-target max-h-[calc(var(--app-height,100dvh)*0.35)] min-w-0 px-4 pt-3 pb-1 text-[length:max(16px,1rem)] leading-6 whitespace-pre-wrap wrap-break-word'
+const BOX = [LINES, 'resize-none overflow-y-auto bg-transparent outline-none placeholder:truncate placeholder:text-muted-foreground placeholder-shown:truncate']
+// A new line at the end of the text makes a line in the box, but in the
+// copy only when something follows it: the space after it is that.
+const COPY = [LINES, "invisible overflow-hidden after:content-['_']"]
 
 const text = ref('')
 const box = ref<HTMLTextAreaElement | null>(null)
@@ -96,15 +108,25 @@ function onKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <form class="composer" @submit.prevent="submit">
-    <label class="visually-hidden" for="composer-text">{{ W.composer.label }}</label>
-    <div class="composer-card" @mousedown="pressCard" @click="tapCard">
-      <div class="composer-field">
+  <form
+    data-slot="composer"
+    class="w-full py-2 pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))] font-sans"
+    @submit.prevent="submit"
+  >
+    <label class="sr-only" for="composer-text">{{ W.composer.label }}</label>
+    <div
+      data-slot="composer-card"
+      class="mx-auto flex w-full max-w-column cursor-text flex-col rounded-2xl border border-input bg-card text-card-foreground shadow-sm transition-colors duration-180 ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
+      @mousedown="pressCard"
+      @click="tapCard"
+    >
+      <div class="grid grid-cols-[minmax(0,1fr)]">
         <textarea
           id="composer-text"
           ref="box"
+          data-slot="composer-text"
           :value="text"
-          class="composer-text"
+          :class="BOX"
           rows="1"
           :placeholder="W.composer.placeholder(props.agent)"
           enterkeyhint="enter"
@@ -114,16 +136,14 @@ function onKey(event: KeyboardEvent) {
           @blur="keepPlace"
           @focus="givePlace"
         ></textarea>
-        <div class="composer-copy" aria-hidden="true">{{ text }}</div>
+        <div data-slot="composer-copy" :class="COPY" aria-hidden="true">{{ text }}</div>
       </div>
-      <div class="composer-row">
+      <div data-slot="composer-row" class="flex items-center gap-1 px-1 pb-1">
         <slot />
-        <button class="button round primary composer-send" type="submit" :title="W.composer.send" :disabled="!canSend">
-          <svg class="round-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-            <path d="M12 18.5 V5.5 M6.5 11 L12 5.5 L17.5 11" />
-          </svg>
-          <span class="visually-hidden">{{ W.composer.send }}</span>
-        </button>
+        <Button type="submit" size="round" data-slot="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
+          <ArrowUpIcon :stroke-width="1.75" />
+          <span class="sr-only">{{ W.composer.send }}</span>
+        </Button>
       </div>
     </div>
   </form>

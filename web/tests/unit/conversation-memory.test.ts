@@ -206,7 +206,7 @@ describe('"Update now", in the App', () => {
     const before = made.calls.newSession
     ;(root.querySelector('#update-now') as HTMLButtonElement).click()
     await flush()
-    const asked = { sheet: root.querySelector('#update-question') !== null, focus: document.activeElement?.id, box: (root.querySelector('.composer') as HTMLElement).style.display }
+    const asked = { sheet: root.querySelector('#update-question') !== null, focus: document.activeElement?.id, box: (root.querySelector('[data-slot=composer]') as HTMLElement).style.display }
     ;(root.querySelector('#update-cancel') as HTMLButtonElement).click()
     await flush()
     const after = { sheet: root.querySelector('#update-question'), focus: document.activeElement?.id, calls: made.calls.newSession - before }

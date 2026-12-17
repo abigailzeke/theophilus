@@ -1,10 +1,10 @@
 // The top of the conversation: the memory's line, counted on the
 // device from the server's read of the memory's updates, which a device
 // that has loaded no earlier message reads all the same; the model the
-// conversation runs on, as Settings labels the conversation's choice; the
-// context from half full; and "Update now", hidden until there is
-// something to update, held while a reply is being written, and asking
-// first, word for word.
+// conversation runs on, as Settings labels the conversation's choice, and
+// its menu in the box to type in; the context from half full; and "Update
+// now", hidden until there is something to update, held while a reply is
+// being written, and asking first, word for word.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -250,8 +250,8 @@ describe('the top, drawn', () => {
       title: update?.getAttribute('title'),
       icon: update?.querySelector('svg[aria-hidden="true"]') !== null,
       round: root.querySelector('.portrait-top') !== null,
-      model: root.querySelector('.facts-model'),
-      context: root.querySelector('.context'),
+      model: root.querySelector('[data-slot=model-menu-trigger]'),
+      context: root.querySelector('[data-slot=context-ring]'),
     }
     app.unmount()
     expect(seen).toEqual({
@@ -338,31 +338,84 @@ describe('the top, drawn', () => {
 })
 
 describe('the model and the context, in the row of the box to type in', () => {
-  it('holds the model, as text, and the context with its label and percentage', async () => {
+  it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage', async () => {
     const { root, app } = await facts()
+    const model = root.querySelector('[data-slot=model-menu-trigger]')
     const seen = {
-      model: text(root, '.facts-model'),
-      control: root.querySelector('.facts button, .facts select, .facts input'),
-      context: text(root, '.facts-context .context-label'),
-      percent: text(root, '.facts-context .context-says'),
+      model: text(root, '[data-slot=model-menu-trigger]'),
+      opens: model?.getAttribute('aria-haspopup'),
+      context: text(root, '[data-slot=context-ring] [data-slot=meter-ring-label]'),
+      percent: text(root, '[data-slot=context-ring] [data-slot=meter-ring-says]'),
+      usage: text(root, '[data-slot=usage-ring] [data-slot=meter-ring-label]'),
+      used: text(root, '[data-slot=usage-ring] [data-slot=meter-ring-says]'),
+      meters: [...root.querySelectorAll('[role=meter]')].map((meter) => [document.getElementById(meter.getAttribute('aria-labelledby') ?? '')?.textContent, meter.getAttribute('aria-valuetext')]),
     }
     app.unmount()
-    expect(seen).toEqual({ model: 'Model: Opus', control: null, context: 'Context', percent: '18%' })
+    expect(seen).toEqual({
+      model: 'Model: Opus',
+      opens: 'menu',
+      context: 'Context',
+      percent: '18%',
+      usage: 'Weekly usage',
+      used: '24%',
+      meters: [
+        ['Context', '18%'],
+        ['Weekly usage', '24%'],
+      ],
+    })
   })
 
-  it('turns the bar amber from half the context', async () => {
+  it('turns the context’s ring amber from half the context', async () => {
     const below = await facts((made) => {
       made.store.state.context = { tokens: 49400, window: 100000 }
     })
-    const was = below.root.querySelector('.context-half')
+    const was = below.root.querySelector('[data-slot=context-ring][data-warn]')
     below.app.unmount()
     const { root, app } = await facts((made) => {
       made.store.state.context = { tokens: 50000, window: 100000 }
     })
-    const now = [root.querySelector('.facts.context-half') !== null, text(root, '.facts-context .context-says')]
+    const now = [root.querySelector('[data-slot=context-ring][data-warn]') !== null, text(root, '[data-slot=context-ring] [data-slot=meter-ring-says]')]
     app.unmount()
     expect(was).toBeNull()
     expect(now).toEqual([true, '50%'])
+  })
+
+  it('lists the models in its menu, the chosen one checked and Fable with its line, and saves the one chosen as Settings does', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'fable', label: 'Fable' },
+      { name: 'opus', label: 'Opus' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: 'sonnet', last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: 'sonnet', last_used: null }
+    })
+    const made = held.fake!
+    const trigger = root.querySelector('[data-slot=model-menu-trigger]') as HTMLButtonElement
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flush()
+    const menu = document.querySelector('[role=menu]')
+    const items = [...document.querySelectorAll('[role=menuitemradio]')]
+    const described = (element: Element | null | undefined) => document.getElementById(element?.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+    const shown = {
+      group: document.getElementById(menu?.querySelector('[role=group]')?.getAttribute('aria-labelledby') ?? '')?.textContent,
+      items: items.map((item) => [item.querySelector('bdi')?.textContent, item.getAttribute('aria-checked'), described(item)]),
+      foot: described(menu),
+    }
+    ;(items[1] as HTMLElement).click()
+    await flush()
+    const after = { saved: made.world.setModels.at(-1), model: text(root, '[data-slot=model-menu-trigger]') }
+    app.unmount()
+    expect(shown).toEqual({
+      group: 'Model',
+      items: [
+        ['Default (sonnet)', 'false', null],
+        ['Fable', 'false', 'May be billed to usage credits, depending on your plan.'],
+        ['Opus', 'true', null],
+      ],
+      foot: 'Takes effect from the next reply.',
+    })
+    expect(after).toEqual({ saved: { role: 'conversation', model: 'fable' }, model: 'Model: Fable' })
   })
 })
 
