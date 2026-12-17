@@ -1,0 +1,415 @@
+// The kit's controls page, kit/pages/controls.vue, driven by e2e/kit.mjs in
+// each of its modes. Its looks are read from computed style against the
+// theme's own colours: a held control of every kind dashed or muted with
+// grey words and no opacity under 1 anywhere on it; a field in error edged
+// twice in red; the words of every input and select at 16 points or more;
+// a switch on and a chosen segment drawn otherwise than off and unchosen;
+// and the focus ring, of the ring's colour and 3 to 1 against what is
+// behind it. Its parts are worked by the keyboard and by a press: a button
+// of each kind, the switch, the segments, the input, the select and the
+// menu, which opens on top of the page. A control held by disabled takes
+// no press, no input and no focus, and the keyboard passes over it; one
+// held by aria-disabled takes no press and no key, and keeps its focus.
+// Every radio group is named. On a phone, at twice the text size, no
+// segment leaves its pill or the window.
+
+// The buttons that take a press, by state.
+const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
+
+// Each held control: its state, what it is in that state, and how it is
+// drawn held, an edge dashed, a face muted or dashed, or a track dashed.
+const HELD = [
+  { state: 'button-default-held', control: 'button', look: 'edge' },
+  { state: 'button-outline-held', control: 'button', look: 'edge' },
+  { state: 'button-ghost-held', control: 'button', look: 'edge' },
+  { state: 'button-tall-held', control: 'button', look: 'edge' },
+  { state: 'button-round-held', control: 'button', look: 'muted face' },
+  { state: 'button-round-outline-held', control: 'button', look: 'dashed face' },
+  { state: 'field-held', control: 'input', look: 'edge' },
+  { state: 'input-held', control: 'input', look: 'edge' },
+  { state: 'native-select-held', control: 'select', look: 'edge' },
+  { state: 'switch-held', control: '[role=switch]', look: 'track' },
+  { state: 'switch-held-on', control: '[role=switch]', look: 'track' },
+]
+
+// Each control held by aria-disabled, which keeps its focus.
+const ARIA_HELD = [
+  { state: 'button-default-aria-held', control: 'button', look: 'edge' },
+  { state: 'button-outline-aria-held', control: 'button', look: 'edge' },
+  { state: 'button-ghost-aria-held', control: 'button', look: 'edge' },
+  { state: 'button-round-aria-held', control: 'button', look: 'muted face' },
+  { state: 'button-round-outline-aria-held', control: 'button', look: 'dashed face' },
+  { state: 'switch-aria-held', control: '[role=switch]', look: 'track' },
+]
+
+// The fields in error.
+const ERRORS = [['input-error', 'input'], ['native-select-error', 'select'], ['field-error', 'input']]
+
+export default async function controls(kit) {
+  const { page, check, state, press, tabTo, settle, shoot, shootAround, section } = kit
+  const big = kit.mode.viewport.hasTouch && !kit.mode.chosen
+  await page.evaluate(countPresses)
+  const presses = async () => page.evaluate(() => window.kitPresses)
+  const resetPresses = () => page.evaluate(() => (window.kitPresses = 0))
+
+  // Focuses a control by the keyboard, holds its ring to the theme's, and
+  // keeps a picture of its state so.
+  async function focusByKeyboard(selector, shot) {
+    await tabTo(selector)
+    await settle()
+    const ring = await page.evaluate(() => ({ ...window.kit.focusRing(), ring: window.kit.token('ring') }))
+    check(`${selector}, focused by the keyboard, draws the theme's ring, 3 to 1 against what is behind it`,
+      ring.style !== 'none' && ring.width >= 2 && ring.colour === ring.ring && ring.contrast >= 3, JSON.stringify(ring))
+    await shoot(state(shot), `kit-${shot}-focused`)
+  }
+
+  // The held look of every held control, either way it is held.
+  for (const held of [...HELD, ...ARIA_HELD]) {
+    const problems = await page.$eval(`${state(held.state)} ${held.control}`, heldLook, held.look)
+    check(`${held.state}: drawn held, ${held.look === 'edge' ? 'its edge dashed' : held.look === 'track' ? 'its track dashed' : `its face ${held.look.split(' ')[0]}`}, its words grey, and nothing faded`, problems.length === 0, problems.join(' | '))
+  }
+  const segments = await page.$eval(state('radio-group-held'), heldSegments)
+  check('radio-group-held: drawn held, the pill dashed, every segment\'s words grey, the chosen one told by its fill alone, and nothing faded', segments.length === 0, segments.join(' | '))
+
+  // A field in error: edged in red, twice.
+  for (const [each, control] of ERRORS) {
+    const edge = await page.$eval(`${state(each)} ${control}`, (field) => {
+      const red = window.kit.token('destructive')
+      const style = getComputedStyle(field)
+      return { red, edge: style.borderTopColor, ring: style.boxShadow.includes(`${red} 0px 0px 0px 1px`) }
+    })
+    check(`${each}: edged twice in red`, edge.edge === edge.red && edge.ring, JSON.stringify(edge))
+  }
+
+  // The words of every input and select: 16 points or more.
+  const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
+  check('the words of every input and select are 16 points or more', small.length === 0, small.join(' | '))
+
+  // Every radio group has a name.
+  const unnamed = await page.$eval(section, (root) => [...root.querySelectorAll('[role=radiogroup]')].filter((group) => {
+    const by = (group.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent?.trim() ?? '').join('')
+    return !(group.getAttribute('aria-label') ?? '').trim() && !by
+  }).map((group) => group.closest('[data-testid]')?.dataset.testid))
+  check('every radio group has a name', unnamed.length === 0, unnamed.join(', '))
+
+  // A control held by disabled: a press reaches nothing, gives it no focus,
+  // and what is typed after does not reach it.
+  for (const held of [...HELD, { state: 'radio-group-held', control: '[role=radio]' }]) {
+    const selector = `${state(held.state)} ${held.control}`
+    const before = await stateOf(page, selector)
+    await page.evaluate(() => document.activeElement?.blur())
+    await resetPresses()
+    await press(selector)
+    await page.keyboard.type('x')
+    const after = await stateOf(page, selector)
+    const pressed = await presses()
+    check(`${held.state}, held by disabled, takes no press, no input and no focus`,
+      !after.focused && after.value === before.value && after.checked === before.checked && pressed === 0,
+      `before ${JSON.stringify(before)}, after ${JSON.stringify(after)}, presses ${pressed}`)
+  }
+
+  // A control held by aria-disabled: a press, Enter and Space reach
+  // nothing, and it keeps its focus.
+  for (const held of ARIA_HELD) {
+    const selector = `${state(held.state)} ${held.control}`
+    const before = await stateOf(page, selector)
+    await resetPresses()
+    await press(selector)
+    await tabTo(selector)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Space')
+    await settle()
+    const after = await stateOf(page, selector)
+    const pressed = await presses()
+    check(`${held.state}, held by aria-disabled, takes no press and no key, and keeps its focus`,
+      after.focused && after.checked === before.checked && pressed === 0, `before ${JSON.stringify(before)}, after ${JSON.stringify(after)}, presses ${pressed}`)
+  }
+
+  // The keyboard's stops, from the page's start to its end: every control
+  // but those held by disabled, and none of those.
+  const states = await page.$$eval(`${section} [data-testid^=kit-]`, (each) => each.map((element) => element.dataset.testid))
+  const stops = await tabStops(page, section)
+  const heldStops = stops.filter((stop) => stop.held)
+  check('the keyboard passes over every control held by disabled', heldStops.length === 0, JSON.stringify(heldStops))
+  const heldByDisabled = new Set([...HELD, { state: 'radio-group-held' }].map((held) => `kit-${held.state}`))
+  const reached = new Set(stops.map((stop) => stop.state))
+  const unreached = states.filter((testid) => !heldByDisabled.has(testid) && !reached.has(testid))
+  check('the keyboard reaches a control in every state not held by disabled', unreached.length === 0, unreached.join(', '))
+
+  // Buttons: each kind pressed, and by Enter and by Space.
+  for (const each of BUTTONS) {
+    const button = `${state(each)} button`
+    await resetPresses()
+    await press(button)
+    await focusByKeyboard(button, each)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Space')
+    const pressed = await presses()
+    check(`the ${each.replace(/-/g, ' ')} takes a press, Enter and Space`, pressed === 3, `pressed ${pressed} times`)
+  }
+
+  // The switch: drawn otherwise when on, and turned on and off.
+  const off = await switchLook(page, state('switch-off'))
+  const on = await switchLook(page, state('switch-on'))
+  check('a switch on is drawn otherwise than one off, its track and its thumb',
+    off.checked === 'false' && on.checked === 'true' && off.track !== on.track && off.thumb !== on.thumb && off.offset < on.offset,
+    `off ${JSON.stringify(off)}, on ${JSON.stringify(on)}`)
+  const heldOff = await switchLook(page, state('switch-held'))
+  const heldOn = await switchLook(page, state('switch-held-on'))
+  check('a held switch on is drawn otherwise than one off', heldOff.offset < heldOn.offset, `off ${JSON.stringify(heldOff)}, on ${JSON.stringify(heldOn)}`)
+  const toggle = `${state('switch-off')} [role=switch]`
+  await press(toggle)
+  const pressedOn = await switchLook(page, state('switch-off'))
+  await press(toggle)
+  const pressedOff = await switchLook(page, state('switch-off'))
+  check('a press turns the switch on, drawn as on, and off again',
+    pressedOn.checked === 'true' && pressedOn.track === on.track && pressedOn.thumb === on.thumb && pressedOff.checked === 'false' && pressedOff.track === off.track,
+    `on ${JSON.stringify(pressedOn)}, off ${JSON.stringify(pressedOff)}`)
+  await focusByKeyboard(toggle, 'switch-off')
+  await page.keyboard.press('Space')
+  const spaceOn = await switchLook(page, state('switch-off'))
+  await page.keyboard.press('Enter')
+  const enterOff = await switchLook(page, state('switch-off'))
+  check('Space turns the switch on and Enter off', spaceOn.checked === 'true' && enterOff.checked === 'false', `${spaceOn.checked}, then ${enterOff.checked}`)
+
+  // The segments: the chosen one drawn otherwise, chosen by a press and by
+  // the arrow keys.
+  const radios = `${state('radio-group-rest')} [role=radio]`
+  const looks = await page.$$eval(radios, (each) => each.map((radio) => {
+    const style = getComputedStyle(radio)
+    return { checked: radio.getAttribute('aria-checked'), look: `${style.backgroundColor} ${style.color} ${style.borderTopColor}` }
+  }))
+  const chosen = looks.filter((each) => each.checked === 'true')
+  check('the chosen segment is drawn otherwise than the others',
+    chosen.length === 1 && looks.filter((each) => each.checked === 'false').every((each) => each.look !== chosen[0].look), JSON.stringify(looks))
+  await press(`${radios}:nth-child(3)`)
+  const pressed = await chosenSegment(page, radios)
+  await focusByKeyboard(radios, 'radio-group-rest')
+  await page.keyboard.press('ArrowLeft')
+  const left = await chosenSegment(page, radios)
+  await page.keyboard.press('ArrowRight')
+  const right = await chosenSegment(page, radios)
+  check('a segment is chosen by a press, and by the arrow keys with the focus on it',
+    pressed.chosen === 'Three' && left.chosen === 'Two' && left.focused === 'Two' && right.chosen === 'Three' && right.focused === 'Three',
+    `pressed ${JSON.stringify(pressed)}, left ${JSON.stringify(left)}, right ${JSON.stringify(right)}`)
+
+  // The input: words typed after a press, and after the keyboard's Tab.
+  const input = `${state('input-rest')} input`
+  await press(input)
+  await page.keyboard.type('Pressed')
+  const afterPress = await page.$eval(input, (field) => ({ value: field.value, focused: document.activeElement === field }))
+  await page.evaluate(() => document.activeElement?.blur())
+  await focusByKeyboard(input, 'input-rest')
+  await page.keyboard.press('End')
+  await page.keyboard.type(' and typed')
+  const afterTab = await page.$eval(input, (field) => field.value)
+  check('the input takes words after a press and after Tab',
+    afterPress.focused && afterPress.value === 'Pressed' && afterTab === 'Pressed and typed', `${JSON.stringify(afterPress)}, then "${afterTab}"`)
+  await focusByKeyboard(`${state('field-rest')} input`, 'field-rest')
+  await focusByKeyboard(`${state('field-error')} input`, 'field-error')
+
+  // The select: an option chosen by the keyboard, and after a press.
+  const select = `${state('native-select-rest')} select`
+  await focusByKeyboard(select, 'native-select-rest')
+  await page.keyboard.type('Th')
+  const typedChoice = await page.$eval(select, (field) => field.value)
+  await page.evaluate(() => document.activeElement?.blur())
+  await press(select)
+  const pressedFocus = await page.$eval(select, (field) => document.activeElement === field)
+  await page.keyboard.type('Tw')
+  await page.keyboard.press('Enter')
+  const pressedChoice = await page.$eval(select, (field) => field.value)
+  check('an option is chosen in the select by the keyboard, and after a press',
+    typedChoice === 'Three' && pressedFocus && pressedChoice === 'Two', `typed "${typedChoice}", focused by the press ${pressedFocus}, then "${pressedChoice}"`)
+
+  // The menu: opened by a press, on top of the page, and a choice pressed;
+  // then by Enter, and a choice made by the keys.
+  const trigger = `${state('dropdown-menu-rest')} button`
+  await page.keyboard.press('Escape')
+  await focusByKeyboard(trigger, 'dropdown-menu-rest')
+  await page.evaluate(() => document.activeElement?.blur())
+  await press(trigger)
+  await page.waitForSelector('[role=menu]', { visible: true })
+  await settle()
+  const opened = await page.evaluate(() => window.e2e.controls(document.querySelector('[role=menu]')).problems)
+  check('every control of the open menu is 44 by 44 points at least', opened.length === 0, opened.join(' | '))
+  const covered = await page.$$eval('[role=menu] [role=menuitemradio]', (items) => items.filter((item) => {
+    const box = item.getBoundingClientRect()
+    return !item.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+  }).map((item) => item.textContent.trim()))
+  check('the open menu is drawn on top of the page', covered.length === 0, `covered: ${covered.join(', ')}`)
+  await shootAround([state('dropdown-menu-rest'), state('dropdown-menu-opened')], 'kit-dropdown-menu-opened')
+  await press('[role=menu] [role=menuitemradio]::-p-text(Two)')
+  await page.waitForSelector('[role=menu]', { hidden: true })
+  const pressedItem = await page.$eval(trigger, (button) => button.textContent.trim())
+  await tabTo(trigger)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('[role=menu]', { visible: true })
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('[role=menu]', { hidden: true })
+  const keyedItem = await page.$eval(trigger, (button) => button.textContent.trim())
+  const focusBack = await page.$eval(trigger, (button) => document.activeElement === button)
+  check('the menu opens by a press and by Enter, and takes a choice by a press and by the keys',
+    pressedItem === 'Two' && keyedItem === 'Three' && focusBack, `pressed "${pressedItem}", keyed "${keyedItem}", focus back on its button ${focusBack}`)
+  await press(trigger)
+  await page.waitForSelector('[role=menu]', { visible: true })
+  await settle()
+  await shootAround([state('dropdown-menu-rest'), state('dropdown-menu-opened')], 'kit-dropdown-menu-chosen')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[role=menu]', { hidden: true })
+
+  // On a phone, at twice the text size: no segment leaves its pill or the
+  // window, its words wrapping inside it.
+  if (big) {
+    const cdp = await page.createCDPSession()
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } })
+    await settle()
+    const spilled = await page.$eval(section, (root) => {
+      const found = []
+      for (const group of root.querySelectorAll('[role=radiogroup]')) {
+        const pill = group.getBoundingClientRect()
+        const where = group.closest('[data-testid]')?.dataset.testid
+        if (pill.left < -0.5 || pill.right > window.innerWidth + 0.5) found.push(`${where}: the pill runs from ${Math.round(pill.left)} to ${Math.round(pill.right)}`)
+        for (const radio of group.querySelectorAll('[role=radio]')) {
+          const box = radio.getBoundingClientRect()
+          const words = radio.textContent.trim()
+          if (box.left < pill.left - 0.5 || box.right > pill.right + 0.5) found.push(`${where}: "${words}" runs from ${Math.round(box.left)} to ${Math.round(box.right)} in a pill to ${Math.round(pill.right)}`)
+          if (radio.scrollWidth > radio.clientWidth + 0.5) found.push(`${where}: "${words}" is wider than its segment`)
+        }
+      }
+      return { found, root: getComputedStyle(document.documentElement).fontSize }
+    })
+    check('at twice the text size, no segment leaves its pill or the window', spilled.root === '32px' && spilled.found.length === 0, JSON.stringify(spilled))
+    await shoot(state('radio-group-rest'), 'kit-radio-group-rest-large')
+    await shoot(state('field-set-label'), 'kit-field-set-label-large')
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 16, fixed: 13 } })
+    await settle()
+    await cdp.detach()
+  }
+}
+
+// Runs in the page: counts each press that reaches the page from a button,
+// as window.kitPresses.
+function countPresses() {
+  window.kitPresses = 0
+  document.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('button')) window.kitPresses += 1
+  })
+}
+
+// Runs in the page, on a held control: what is not drawn as a held control
+// of its kind is drawn.
+function heldLook(control, look) {
+  const kit = window.kit
+  const grey = kit.token('muted-foreground')
+  const edge = kit.token('input')
+  const fill = kit.token('muted')
+  const clear = (colour) => kit.parse(colour).a === 0
+  const problems = kit.faded(control)
+  const style = getComputedStyle(control)
+  const face = getComputedStyle(control, '::before')
+  const words = getComputedStyle(look === 'track' ? control.querySelector('[data-slot=switch-label]') : control).color
+  if (words !== grey) problems.push(`its words in ${words}, not ${grey}`)
+  if (look === 'edge') {
+    if (style.borderTopStyle !== 'dashed' || style.borderTopColor !== edge) problems.push(`its edge ${style.borderTopStyle} ${style.borderTopColor}`)
+    if (!clear(style.backgroundColor)) problems.push(`its fill ${style.backgroundColor}`)
+  }
+  if (look === 'muted face' && (face.backgroundColor !== fill || !clear(face.borderTopColor))) problems.push(`its face ${face.backgroundColor}, edged ${face.borderTopColor}`)
+  if (look === 'dashed face' && (face.borderTopStyle !== 'dashed' || face.borderTopColor !== edge || !clear(face.backgroundColor))) {
+    problems.push(`its face ${face.backgroundColor}, edged ${face.borderTopStyle} ${face.borderTopColor}`)
+  }
+  if (look === 'track') {
+    const track = getComputedStyle(control.querySelector('[data-slot=switch-track]'))
+    const thumb = getComputedStyle(control.querySelector('[data-slot=switch-thumb]')).backgroundColor
+    if (track.borderTopStyle !== 'dashed' || !clear(track.backgroundColor)) problems.push(`its track ${track.backgroundColor}, edged ${track.borderTopStyle}`)
+    if (thumb !== edge) problems.push(`its thumb ${thumb}, not ${edge}`)
+  }
+  return problems
+}
+
+// Runs in the page, on the held segments' state: what is not drawn as held
+// segments are is drawn.
+function heldSegments(state) {
+  const kit = window.kit
+  const grey = kit.token('muted-foreground')
+  const fill = kit.token('muted')
+  const clear = (colour) => kit.parse(colour).a === 0
+  const group = state.querySelector('[role=radiogroup]')
+  const radios = [...group.querySelectorAll('[role=radio]')]
+  const problems = [...kit.faded(group)]
+  if (getComputedStyle(group).borderTopStyle !== 'dashed') problems.push(`the pill edged ${getComputedStyle(group).borderTopStyle}`)
+  const chosen = radios.filter((radio) => radio.getAttribute('aria-checked') === 'true')
+  if (chosen.length !== 1) problems.push(`${chosen.length} chosen`)
+  for (const radio of radios) {
+    const style = getComputedStyle(radio)
+    const words = radio.textContent.trim()
+    problems.push(...kit.faded(radio).map((each) => `${words}: ${each}`))
+    if (style.color !== grey) problems.push(`${words} in ${style.color}`)
+    if (!clear(style.borderTopColor)) problems.push(`${words} edged ${style.borderTopColor}`)
+    const meant = chosen.includes(radio) ? fill : null
+    if (meant ? style.backgroundColor !== meant : !clear(style.backgroundColor)) problems.push(`${words} filled ${style.backgroundColor}`)
+  }
+  return problems
+}
+
+// What a control says of itself: whether it has the focus, its value and
+// whether it is checked.
+function stateOf(page, selector) {
+  return page.$eval(selector, (control) => ({
+    focused: control.contains(document.activeElement),
+    value: 'value' in control ? control.value : null,
+    checked: control.getAttribute('aria-checked'),
+  }))
+}
+
+// Each place the keyboard stops, Tab after Tab from the start of the
+// section to past its end: the state it is in, and whether it is held by
+// disabled.
+async function tabStops(page, section) {
+  await page.$eval(section, (root) => {
+    root.tabIndex = -1
+    root.focus({ preventScroll: true })
+  })
+  const stops = []
+  for (let step = 0; step < 120; step += 1) {
+    await page.keyboard.press('Tab')
+    const stop = await page.$eval(section, (root) => {
+      const at = document.activeElement
+      if (!at || !root.contains(at) || at === root) return null
+      return { state: at.closest('[data-testid^=kit-]')?.dataset.testid ?? null, what: at.tagName.toLowerCase(), held: at.matches(':disabled') }
+    })
+    if (!stop) break
+    stops.push(stop)
+  }
+  await page.$eval(section, (root) => root.removeAttribute('tabindex'))
+  return stops
+}
+
+// How a switch is drawn, once settled: whether it is checked, its track's
+// fill and edge, its thumb's fill, and how far the thumb sits from the
+// track's start.
+async function switchLook(page, where) {
+  await page.evaluate(() => window.kit.settle())
+  return page.$eval(where, (state) => {
+    const control = state.querySelector('[role=switch]')
+    const track = state.querySelector('[data-slot=switch-track]')
+    const thumb = state.querySelector('[data-slot=switch-thumb]')
+    const trackStyle = getComputedStyle(track)
+    return {
+      checked: control.getAttribute('aria-checked'),
+      track: `${trackStyle.backgroundColor} ${trackStyle.borderTopColor}`,
+      thumb: getComputedStyle(thumb).backgroundColor,
+      offset: Math.round(thumb.getBoundingClientRect().left - track.getBoundingClientRect().left),
+    }
+  })
+}
+
+// The chosen segment's words, and the focused one's, once settled.
+async function chosenSegment(page, radios) {
+  await page.evaluate(() => window.kit.settle())
+  return page.$$eval(radios, (each) => ({
+    chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
+    focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
+  }))
+}

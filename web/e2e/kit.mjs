@@ -1,74 +1,60 @@
-// The end-to-end test of the kit's controls, on the kit page's
-// pages/controls.vue: the page as `npm run kit:build` builds it into
-// kit/dist, served by the stub as index.html from that folder, so that it
-// carries the App's content security policy, and driven in headless Chrome
-// at a phone's size, 390 by 844 points at a scale of 2, and at a laptop's,
-// 1280 by 800, in light and in dark. On each it checks that the page comes
-// with the App's policy and in the theme asked for; that every control's
-// target is 44 by 44 points at least, by the shared measure, the open menu
-// included; that each control works by the keyboard and by a press: a
-// button of each variant pressed, the switch on and off, a segment chosen,
-// by the arrow keys too, words typed into the input, an option chosen in
-// the select and a choice made in the menu; that a checked switch and a
-// chosen segment are drawn otherwise than unchecked ones, as their computed
-// styles say; that a held control takes no input and no focus by a press,
-// and is passed over by the keyboard; and, last, that no page wrote to the
-// console or broke its policy. Each check is named, and one that fails says
-// what it found.
+// The end-to-end test of the kit page: every page in kit/pages, as
+// `npm run kit:build` builds them into kit/dist, served by the stub as
+// index.html from that folder, so that the page carries the App's content
+// security policy, and driven in headless Chrome in five modes: a phone,
+// 390 by 844 points at a scale of 2, and a laptop, 1280 by 800, each in
+// the system's light and dark, and a phone with the App's own Dark chosen
+// on a light system.
 //
-// It keeps a picture of each state of each control, at rest, focused by
-// the keyboard and opened, named by the state, the size and the theme, in
-// KIT_SHOTS, or in e2e/shots.
+// The frame holds, for every page in every mode, each check named by the
+// page and the mode: that it comes with the App's policy and on the
+// theme's ground; that every control in it is 44 by 44 points at least;
+// that its words and placeholders keep 4.5 to 1 against what is behind
+// them; that nothing of it runs past the window's side; and that nothing
+// was written to the console or broke the policy while it was driven. It
+// keeps a picture of every state of the page at rest. Then it runs the
+// page's own steps, from the module of its name in e2e/kit/, which drives
+// its parts and holds their looks; a page with no module fails. Last, it
+// holds that no line was heard outside a page and every refusal declared
+// was logged.
+//
+// The pictures, named by the state, the mode's size and its theme, go to
+// KIT_SHOTS, or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
-import { mkdir, readFile } from 'node:fs/promises'
+import { access, mkdir, readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const KIT = path.resolve(HERE, '../kit/dist')
+const PAGES = path.resolve(HERE, '../kit/pages')
+const STEPS = path.join(HERE, 'kit')
 const SHOTS = path.resolve(process.env.KIT_SHOTS ?? path.join(HERE, 'shots'))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const LAPTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
-const VARIANTS = [
-  { name: 'phone', viewport: PHONE, theme: 'light' },
-  { name: 'phone', viewport: PHONE, theme: 'dark' },
-  { name: 'laptop', viewport: LAPTOP, theme: 'light' },
-  { name: 'laptop', viewport: LAPTOP, theme: 'dark' },
+const MODES = [
+  { name: 'phone light', shot: 'phone-light', viewport: PHONE, scheme: 'light' },
+  { name: 'phone dark', shot: 'phone-dark', viewport: PHONE, scheme: 'dark' },
+  { name: 'laptop light', shot: 'laptop-light', viewport: LAPTOP, scheme: 'light' },
+  { name: 'laptop dark', shot: 'laptop-dark', viewport: LAPTOP, scheme: 'dark' },
+  { name: 'phone, Dark chosen on a light system', shot: 'phone-chosen-dark', viewport: PHONE, scheme: 'light', chosen: 'dark' },
 ]
 
 // The theme's ground, --color-background, as Chrome computes it.
 const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 
-// Each state of the page's, by its handle.
-const state = (name) => `[data-testid=kit-${name}]`
-
-// The parts of the page this drive drives: the controls. Other pages of
-// the kit hold other parts.
-const PARTS = ['button', 'dropdown-menu', 'field', 'input', 'native-select', 'switch', 'radio-group']
-const ours = (testid) => PARTS.some((part) => testid.startsWith(`kit-${part}-`))
-
-// The buttons that can be pressed, and the held ones, by state.
-const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline']
-const HELD_BUTTONS = BUTTONS.map((name) => `${name}-held`)
-
-// Every held control on the page, by the state it stands in and what it is.
-const HELD = [
-  ...HELD_BUTTONS.map((name) => `${state(name)} button`),
-  `${state('field-held')} input`,
-  `${state('input-held')} input`,
-  `${state('native-select-held')} select`,
-  `${state('switch-held')} [role=switch]`,
-  `${state('switch-held-on')} [role=switch]`,
-  `${state('radio-group-held')} [role=radio]`,
-]
+// The pages, by the names of their files, each with its own steps, or none.
+const names = (await readdir(PAGES)).filter((file) => file.endsWith('.vue')).map((file) => file.slice(0, -'.vue'.length)).sort()
+const pages = []
+for (const name of names) pages.push({ name, steps: await stepsOf(name) })
 
 await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-kit')
@@ -79,9 +65,17 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail && !ok ? ` (${detail})` : ''}`)
 }
 
+// The lines of `heard` a check has already told, by their places in it.
+const told = new Set()
+function tell(from) {
+  for (let at = from; at < heard.length; at += 1) told.add(at)
+  return heard.slice(from)
+}
+
 try {
-  for (const variant of VARIANTS) await run(variant)
-  const left = quiet()
+  for (const { name, steps } of pages) record(`${name}: has steps of its own, in e2e/kit/${name}.mjs`, Boolean(steps))
+  for (const mode of MODES) await drive(mode)
+  const left = quiet().filter((_line, at) => at >= heard.length || !told.has(at))
   record(QUIET, left.length === 0, left.join(' | '))
 } catch (error) {
   console.error(error)
@@ -93,194 +87,62 @@ const failedCount = results.filter((result) => !result.ok).length
 console.log(`${results.length - failedCount} passed, ${failedCount} failed`)
 process.exit(failedCount ? 1 : 0)
 
-async function run({ name, viewport, theme }) {
-  const where = `${name} ${theme}`
+// A page's steps, the default export of the module of its name, or null.
+async function stepsOf(name) {
+  const file = path.join(STEPS, `${name}.mjs`)
+  try {
+    await access(file)
+  } catch {
+    return null
+  }
+  return (await import(pathToFileURL(file).href)).default
+}
+
+async function drive(mode) {
+  const theme = mode.chosen ?? mode.scheme
   const stub = createStub({ root: KIT, fixtures })
   await stub.start()
   const context = await chrome.browser.createBrowserContext()
   const page = await context.newPage()
   try {
-    await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
-    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
-    await listen(page, { label: where })
+    await page.emulate({ viewport: mode.viewport, userAgent: await chrome.browser.userAgent() })
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.scheme }])
+    await listen(page, { label: mode.name })
     await measure(page)
+    await page.evaluateOnNewDocument(looks)
+    const loading = heard.length
     const response = await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForSelector(state('radio-group-held'))
-    await page.evaluate(countPresses)
+    if (mode.chosen) await page.evaluate((chosen) => document.documentElement.setAttribute('data-theme', chosen), mode.chosen)
+    await page.waitForFunction((wanted) => wanted.every((name) => document.getElementById(`kit-page-${name}`)), {}, names)
+    const loaded = tell(loading)
+    record(`the kit, ${mode.name}: loads with nothing heard`, loaded.length === 0, loaded.join(' | '))
 
-    const press = (selector) => pressOn(page, selector, viewport.hasTouch)
-    const shoot = (selector, shot) => picture(page, selector, `${shot}-${name}-${theme}`)
-    // Focuses a control by the keyboard, holds it to the theme's ring, and
-    // keeps a picture of its state so.
-    const focusByKeyboard = async (selector, shot) => {
-      await tabTo(page, selector)
-      const ring = await page.evaluate(focusRing)
-      record(`${where}: ${selector}, focused by the keyboard, draws the focus ring`, ring.drawn, JSON.stringify(ring))
-      await shoot(state(shot), `kit-${shot}-focused`)
+    for (const { name, steps } of pages) {
+      const section = `#kit-page-${name}`
+      const from = heard.length
+      const check = (what, ok, detail) => record(`${name}, ${mode.name}: ${what}`, ok, detail)
+
+      check('comes with the App\'s content security policy, to the letter', response.headers()['content-security-policy'] === fixtures.csp, response.headers()['content-security-policy'])
+      const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      check('is drawn on the theme\'s ground', ground === GROUND[theme], ground)
+
+      const states = await page.$$eval(`${section} [data-testid^=kit-]`, (each) => each.map((element) => element.dataset.testid))
+      for (const state of states) await picture(page, `[data-testid=${state}]`, `${state}-${mode.shot}`)
+
+      const targets = await page.$eval(section, (root) => window.e2e.controls(root).problems)
+      check('every control is 44 by 44 points at least', targets.length === 0, targets.join(' | '))
+      const contrast = await page.$eval(section, (root) => [...window.e2e.contrast(window.e2e.texts(root, { anywhere: true })).problems, ...window.kit.placeholders(root)])
+      check('its words and placeholders keep 4.5 to 1 against what is behind them', contrast.length === 0, contrast.join(' | '))
+      const sides = await page.$eval(section, (root) => [
+        ...window.e2e.pastTheSide(root.querySelectorAll('*')),
+        ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : []),
+      ])
+      check('nothing of it runs past the window\'s side', sides.length === 0, sides.join(' | '))
+
+      if (steps) await steps(helpers(page, mode, section, check))
+      const said = tell(from)
+      check('nothing was written to the console or broke the policy', said.length === 0, said.join(' | '))
     }
-
-    record(`${where}: the page comes with the App's content security policy, to the letter`,
-      response.headers()['content-security-policy'] === fixtures.csp, response.headers()['content-security-policy'])
-    const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    record(`${where}: the page is drawn on the theme's ground`, ground === GROUND[theme], ground)
-
-    const states = (await page.$$eval('[data-testid^=kit-]', (each) => each.map((element) => element.dataset.testid))).filter(ours)
-    for (const each of states.filter((testid) => testid !== 'kit-dropdown-menu-opened')) await shoot(`[data-testid=${each}]`, each)
-
-    const atRest = await page.evaluate(() => window.e2e.controls().problems)
-    record(`${where}: every control is 44 by 44 points at least`, atRest.length === 0, atRest.join(' | '))
-
-    // A held control: a press reaches nothing, and gives it no focus.
-    for (const selector of HELD) {
-      const before = await stateOf(page, selector)
-      await page.evaluate(() => document.activeElement?.blur())
-      await press(selector)
-      await page.keyboard.type('x')
-      const after = await stateOf(page, selector)
-      const presses = await page.evaluate(() => window.kitPresses)
-      record(`${where}: ${selector}, held, takes no input and no focus by a press`,
-        !after.focused && after.value === before.value && after.checked === before.checked && presses === 0,
-        `before ${JSON.stringify(before)}, after ${JSON.stringify(after)}, presses ${presses}`)
-    }
-
-    // The keyboard's stops, once round the page: every control but the held
-    // ones, and no held one.
-    const stops = await tabStops(page)
-    const heldStops = stops.filter((stop) => stop.held)
-    record(`${where}: the keyboard passes over every held control`, heldStops.length === 0, JSON.stringify(heldStops))
-    const reached = new Set(stops.map((stop) => stop.state))
-    const unreached = states.filter((testid) => !testid.endsWith('-held') && !testid.endsWith('-held-on') && testid !== 'kit-dropdown-menu-opened' && !reached.has(testid))
-    record(`${where}: the keyboard reaches a control in every state that is not held`, unreached.length === 0, unreached.join(', '))
-
-    // Buttons: each variant pressed, and by Enter and by Space.
-    for (const each of BUTTONS) {
-      const button = `${state(each)} button`
-      await page.evaluate(() => (window.kitPresses = 0))
-      await press(button)
-      await focusByKeyboard(button, each)
-      await page.keyboard.press('Enter')
-      await page.keyboard.press('Space')
-      const presses = await page.evaluate(() => window.kitPresses)
-      record(`${where}: the ${each.replace('-', ' ')} takes a press, Enter and Space`, presses === 3, `pressed ${presses} times`)
-    }
-
-    // The switch: drawn otherwise when on, and turned on and off.
-    const off = await switchLook(page, state('switch-off'))
-    const on = await switchLook(page, state('switch-on'))
-    record(`${where}: a switch on is drawn otherwise than one off, its track and its thumb`,
-      off.checked === 'false' && on.checked === 'true' && off.track !== on.track && off.thumb !== on.thumb && off.offset < on.offset,
-      `off ${JSON.stringify(off)}, on ${JSON.stringify(on)}`)
-    const heldOff = await switchLook(page, state('switch-held'))
-    const heldOn = await switchLook(page, state('switch-held-on'))
-    record(`${where}: a held switch on is drawn otherwise than one off`, heldOff.offset < heldOn.offset && heldOff.track !== heldOn.track,
-      `off ${JSON.stringify(heldOff)}, on ${JSON.stringify(heldOn)}`)
-    const toggle = `${state('switch-off')} [role=switch]`
-    await press(toggle)
-    const pressedOn = await switchLook(page, state('switch-off'))
-    await press(toggle)
-    const pressedOff = await switchLook(page, state('switch-off'))
-    record(`${where}: a press turns the switch on, drawn as on, and off again`,
-      pressedOn.checked === 'true' && pressedOn.track === on.track && pressedOn.thumb === on.thumb && pressedOff.checked === 'false' && pressedOff.track === off.track,
-      `on ${JSON.stringify(pressedOn)}, off ${JSON.stringify(pressedOff)}`)
-    await focusByKeyboard(toggle, 'switch-off')
-    await page.keyboard.press('Space')
-    const spaceOn = await switchLook(page, state('switch-off'))
-    await page.keyboard.press('Enter')
-    const enterOff = await switchLook(page, state('switch-off'))
-    record(`${where}: Space turns the switch on and Enter off`, spaceOn.checked === 'true' && enterOff.checked === 'false',
-      `${spaceOn.checked}, then ${enterOff.checked}`)
-
-    // The segments: the chosen one drawn otherwise, chosen by a press and by
-    // the arrow keys.
-    const radios = `${state('radio-group-rest')} [role=radio]`
-    const looks = await page.$$eval(radios, (each) => each.map((radio) => {
-      const style = getComputedStyle(radio)
-      return { checked: radio.getAttribute('aria-checked'), look: `${style.backgroundColor} ${style.color} ${style.borderTopColor}` }
-    }))
-    const chosenLook = looks.find((each) => each.checked === 'true')?.look
-    record(`${where}: the chosen segment is drawn otherwise than the others`,
-      looks.filter((each) => each.checked === 'true').length === 1 && looks.filter((each) => each.checked === 'false').every((each) => each.look !== chosenLook),
-      JSON.stringify(looks))
-    const heldLooks = await page.$$eval(`${state('radio-group-held')} [role=radio]`, (each) => each.map((radio) => {
-      const style = getComputedStyle(radio)
-      return { checked: radio.getAttribute('aria-checked'), look: `${style.borderTopColor} ${style.borderTopStyle}` }
-    }))
-    const heldChosen = heldLooks.find((each) => each.checked === 'true')?.look
-    record(`${where}: the chosen segment of a held choice is drawn otherwise than the others`,
-      heldLooks.filter((each) => each.checked === 'false').every((each) => each.look !== heldChosen), JSON.stringify(heldLooks))
-    await press(`${radios}:nth-child(3)`)
-    const pressed = await chosenSegment(page, radios)
-    await focusByKeyboard(radios, 'radio-group-rest')
-    await page.keyboard.press('ArrowLeft')
-    const left = await chosenSegment(page, radios)
-    await page.keyboard.press('ArrowRight')
-    const right = await chosenSegment(page, radios)
-    record(`${where}: a segment is chosen by a press, and by the arrow keys with the focus on it`,
-      pressed.chosen === 'Three' && left.chosen === 'Two' && left.focused === 'Two' && right.chosen === 'Three' && right.focused === 'Three',
-      `pressed ${JSON.stringify(pressed)}, left ${JSON.stringify(left)}, right ${JSON.stringify(right)}`)
-
-    // The input: words typed after a press, and after the keyboard's Tab.
-    const input = `${state('input-rest')} input`
-    await press(input)
-    await page.keyboard.type('Pressed')
-    const afterPress = await page.$eval(input, (field) => ({ value: field.value, focused: document.activeElement === field }))
-    await page.evaluate(() => document.activeElement?.blur())
-    await focusByKeyboard(input, 'input-rest')
-    await page.keyboard.press('End')
-    await page.keyboard.type(' and typed')
-    const afterTab = await page.$eval(input, (field) => field.value)
-    record(`${where}: the input takes words after a press and after Tab`,
-      afterPress.focused && afterPress.value === 'Pressed' && afterTab === 'Pressed and typed', `${JSON.stringify(afterPress)}, then "${afterTab}"`)
-    await focusByKeyboard(`${state('field-rest')} input`, 'field-rest')
-    await focusByKeyboard(`${state('field-error')} input`, 'field-error')
-
-    // The select: an option chosen by the keyboard, and after a press.
-    const select = `${state('native-select-rest')} select`
-    await focusByKeyboard(select, 'native-select-rest')
-    await page.keyboard.type('Th')
-    const typedChoice = await page.$eval(select, (field) => field.value)
-    await page.evaluate(() => document.activeElement?.blur())
-    await press(select)
-    const pressedFocus = await page.$eval(select, (field) => document.activeElement === field)
-    await page.keyboard.type('Tw')
-    await page.keyboard.press('Enter')
-    const pressedChoice = await page.$eval(select, (field) => field.value)
-    record(`${where}: an option is chosen in the select by the keyboard, and after a press`,
-      typedChoice === 'Three' && pressedFocus && pressedChoice === 'Two', `typed "${typedChoice}", focused by the press ${pressedFocus}, then "${pressedChoice}"`)
-
-    // The menu: opened by a press and a choice pressed, then by Enter and
-    // a choice made by the arrow keys.
-    const trigger = `${state('dropdown-menu-rest')} button`
-    await page.keyboard.press('Escape')
-    await focusByKeyboard(trigger, 'dropdown-menu-rest')
-    await page.evaluate(() => document.activeElement?.blur())
-    await press(trigger)
-    await page.waitForSelector('[role=menu]', { visible: true })
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    const opened = await page.evaluate(() => window.e2e.controls().problems)
-    record(`${where}: every control of the open menu is 44 by 44 points at least`, opened.length === 0, opened.join(' | '))
-    await pictureAround(page, [state('dropdown-menu-rest'), state('dropdown-menu-opened')], `kit-dropdown-menu-opened-${name}-${theme}`)
-    await press('[role=menu] [role=menuitemradio]::-p-text(Two)')
-    await page.waitForSelector('[role=menu]', { hidden: true })
-    const pressedItem = await page.$eval(trigger, (button) => button.textContent.trim())
-    await tabTo(page, trigger)
-    await page.keyboard.press('Enter')
-    await page.waitForSelector('[role=menu]', { visible: true })
-    await page.keyboard.press('End')
-    await page.keyboard.press('Enter')
-    await page.waitForSelector('[role=menu]', { hidden: true })
-    const keyedItem = await page.$eval(trigger, (button) => button.textContent.trim())
-    const focusBack = await page.$eval(trigger, (button) => document.activeElement === button)
-    record(`${where}: the menu opens by a press and by Enter, and takes a choice by a press and by the arrow keys`,
-      pressedItem === 'Two' && keyedItem === 'Three' && focusBack, `pressed "${pressedItem}", keyed "${keyedItem}", focus back on its button ${focusBack}`)
-    await press(trigger)
-    await page.waitForSelector('[role=menu]', { visible: true })
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    await pictureAround(page, [state('dropdown-menu-rest'), state('dropdown-menu-opened')], `kit-dropdown-menu-chosen-${name}-${theme}`)
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('[role=menu]', { hidden: true })
-
-    record(`${where}: nothing was heard on the way`, heard.length === 0, heard.join(' | '))
   } finally {
     await page.close().catch(() => undefined)
     await context.close().catch(() => undefined)
@@ -288,17 +150,29 @@ async function run({ name, viewport, theme }) {
   }
 }
 
-// Runs in the page: counts each press that reaches a button, as
-// window.kitPresses.
-function countPresses() {
-  window.kitPresses = 0
-  document.addEventListener('click', (event) => {
-    if (event.target instanceof Element && event.target.closest('button')) window.kitPresses += 1
-  }, true)
+// What a page's steps are given: the page and its mode, the section its
+// parts stand in, a check named by the page and the mode, and the ways the
+// frame presses, focuses, waits and keeps pictures.
+function helpers(page, mode, section, check) {
+  const touch = mode.viewport.hasTouch
+  return {
+    page,
+    mode,
+    section,
+    check,
+    // A state of the page's parts, by its handle.
+    state: (name) => `[data-testid=kit-${name}]`,
+    press: (selector) => pressOn(page, selector, touch),
+    tabTo: (selector) => tabTo(page, selector),
+    settle: () => page.evaluate(() => window.kit.settle()),
+    shoot: (selector, state) => picture(page, selector, `${state}-${mode.shot}`),
+    shootAround: (selectors, state) => pictureAround(page, selectors, `${state}-${mode.shot}`),
+  }
 }
 
 // A press at the middle of what the selector finds: a tap on a phone, a
-// click otherwise.
+// click otherwise, after which the mouse leaves, so that a picture shows
+// no hover.
 async function pressOn(page, selector, touch) {
   const element = await page.waitForSelector(selector)
   await element.scrollIntoView()
@@ -310,17 +184,7 @@ async function pressOn(page, selector, touch) {
     await page.mouse.click(x, y)
     await page.mouse.move(0, 0)
   }
-  await new Promise((resolve) => setTimeout(resolve, 100))
-}
-
-// What a control says of itself: whether it has the focus, its value and
-// whether it is checked.
-function stateOf(page, selector) {
-  return page.$eval(selector, (control) => ({
-    focused: control.contains(document.activeElement),
-    value: 'value' in control ? control.value : null,
-    checked: control.getAttribute('aria-checked'),
-  }))
+  await page.evaluate(() => window.kit.settle())
 }
 
 // Focuses what the selector finds by the keyboard: one Tab from the start
@@ -339,90 +203,14 @@ async function tabTo(page, selector) {
   if (!there) throw new Error(`one Tab from the start of its state did not reach ${selector}`)
 }
 
-// Each place the keyboard stops, Tab after Tab from the page's start to
-// its end: the state it is in, and whether it is held.
-async function tabStops(page) {
-  await page.$eval('#kit', (root) => {
-    root.tabIndex = -1
-    root.focus({ preventScroll: true })
-  })
-  const stops = []
-  for (let step = 0; step < 100; step += 1) {
-    await page.keyboard.press('Tab')
-    const stop = await page.evaluate(() => {
-      const at = document.activeElement
-      if (!at || at === document.body || at.id === 'kit') return null
-      return {
-        state: at.closest('[data-testid^=kit-]')?.dataset.testid ?? null,
-        what: at.tagName.toLowerCase(),
-        held: at.matches(':disabled, [aria-disabled=true], [data-disabled]'),
-      }
-    })
-    if (!stop) break
-    stops.push(stop)
-  }
-  await page.$eval('#kit', (root) => root.removeAttribute('tabindex'))
-  return stops
-}
-
-// Runs in the page: waits for what a press or a key set going to come
-// about, a task later, and for every transition it began to end.
-async function settle() {
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  const ending = document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-  await Promise.all(ending.map((animation) => animation.finished))
-}
-
-// Runs in the page: whether the focused control draws a ring, on itself
-// or, for a round button, on its face.
-function focusRing() {
-  const at = document.activeElement
-  const drawn = (style) => style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
-  const own = getComputedStyle(at)
-  const face = getComputedStyle(at, '::before')
-  return {
-    drawn: drawn(own) || (face.content !== 'none' && drawn(face)),
-    own: `${own.outlineStyle} ${own.outlineWidth} ${own.outlineColor}`,
-    face: `${face.outlineStyle} ${face.outlineWidth} ${face.outlineColor}`,
-  }
-}
-
-// How a switch is drawn, once settled: whether it is checked, its track's
-// fill and edge, its thumb's fill, and how far the thumb sits from the
-// track's start.
-async function switchLook(page, where) {
-  await page.evaluate(settle)
-  return page.$eval(where, (state) => {
-    const control = state.querySelector('[role=switch]')
-    const track = state.querySelector('[data-slot=switch-track]')
-    const thumb = state.querySelector('[data-slot=switch-thumb]')
-    const trackStyle = getComputedStyle(track)
-    return {
-      checked: control.getAttribute('aria-checked'),
-      track: `${trackStyle.backgroundColor} ${trackStyle.borderTopColor}`,
-      thumb: getComputedStyle(thumb).backgroundColor,
-      offset: Math.round(thumb.getBoundingClientRect().left - track.getBoundingClientRect().left),
-    }
-  })
-}
-
-// The chosen segment's words, and the focused one's, once settled.
-async function chosenSegment(page, radios) {
-  await page.evaluate(settle)
-  return page.$$eval(radios, (each) => ({
-    chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
-    focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
-  }))
-}
-
 // A picture of what the selector finds.
 async function picture(page, selector, file) {
   const element = await page.$(selector)
   await element.screenshot({ path: path.join(SHOTS, `${file}.png`) })
 }
 
-// A picture of the window round what the selectors find, the open menu
-// among them, which sits outside its state.
+// A picture of the window round what the selectors find, a part that sits
+// outside its state, as an open menu does, among them.
 async function pictureAround(page, selectors, file) {
   const boxes = []
   for (const selector of selectors) boxes.push(await (await page.$(selector)).boundingBox())
@@ -431,4 +219,102 @@ async function pictureAround(page, selectors, file) {
   const right = Math.max(...boxes.map((box) => box.x + box.width))
   const bottom = Math.max(...boxes.map((box) => box.y + box.height))
   await page.screenshot({ path: path.join(SHOTS, `${file}.png`), clip: { x: left, y: top, width: right - left, height: bottom - top } })
+}
+
+// Runs in the page before its own scripts: what the kit's checks read of a
+// look, as window.kit.
+function looks() {
+  // A colour as { r, g, b, a }.
+  function parse(colour) {
+    const found = colour.match(/rgba?\(([^)]+)\)/)
+    if (!found) return { r: 0, g: 0, b: 0, a: 0 }
+    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
+  }
+  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
+  function luminance({ r, g, b }) {
+    const linear = (v) => {
+      v /= 255
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+  }
+  function ratio(a, b) {
+    const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+    return (high + 0.05) / (low + 0.05)
+  }
+  // The colour behind an element: its own and its ancestors' grounds, laid
+  // over the page's.
+  function ground(element) {
+    const layers = []
+    for (let at = element; at; at = at.parentElement) {
+      const colour = parse(getComputedStyle(at).backgroundColor)
+      if (colour.a > 0) layers.push(colour)
+      if (colour.a === 1) break
+    }
+    let colour = parse(getComputedStyle(document.body).backgroundColor)
+    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
+    return colour
+  }
+
+  // A colour of the theme's, by its name, as Chrome computes it here.
+  function token(name) {
+    const probe = document.createElement('i')
+    probe.style.color = `var(--color-${name})`
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  }
+
+  // The contrast of the placeholder of each empty field inside `root`.
+  function placeholders(root) {
+    const problems = []
+    for (const field of root.querySelectorAll('textarea, input')) {
+      if (window.e2e.unseen(field) || field.value || !field.placeholder) continue
+      const under = ground(field)
+      const found = ratio(blend(parse(getComputedStyle(field, '::placeholder').color), under), under)
+      if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${field.placeholder}"`)
+    }
+    return problems
+  }
+
+  // How the focused control draws its ring, on itself or, for a round
+  // button, on its face: its style, width and colour, and its contrast
+  // against the ground round the control, where the ring is drawn.
+  function focusRing() {
+    const at = document.activeElement
+    const face = getComputedStyle(at, '::before')
+    const ring = face.content !== 'none' && face.outlineStyle !== 'none' ? face : getComputedStyle(at)
+    return { style: ring.outlineStyle, width: parseFloat(ring.outlineWidth), colour: ring.outlineColor, contrast: ratio(parse(ring.outlineColor), ground(at.parentElement)) }
+  }
+
+  // Every opacity under 1 on a control: on it, its face, what it holds and
+  // what holds it; and its words in a colour that is not whole.
+  function faded(control) {
+    const found = []
+    for (const element of [control, ...control.querySelectorAll('*')]) {
+      const opacity = getComputedStyle(element).opacity
+      if (Number(opacity) < 1) found.push(`opacity ${opacity} on ${element.tagName.toLowerCase()}`)
+    }
+    const face = getComputedStyle(control, '::before').opacity
+    if (Number(face) < 1) found.push(`opacity ${face} on its face`)
+    for (let at = control.parentElement; at; at = at.parentElement) {
+      const opacity = getComputedStyle(at).opacity
+      if (Number(opacity) < 1) found.push(`opacity ${opacity} on what holds it, ${at.tagName.toLowerCase()}`)
+    }
+    const words = getComputedStyle(control).color
+    if (parse(words).a < 1) found.push(`its words in ${words}`)
+    return found
+  }
+
+  // Waits for what a press or a key set going to come about, a task later,
+  // and for every transition it began to end.
+  async function settle() {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const ending = document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+    await Promise.all(ending.map((animation) => animation.finished))
+  }
+
+  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, settle }) })
 }
