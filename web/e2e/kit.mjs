@@ -50,6 +50,11 @@ const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 // Each state of the page's, by its handle.
 const state = (name) => `[data-testid=kit-${name}]`
 
+// The parts of the page this drive drives: the controls. Other pages of
+// the kit hold other parts.
+const PARTS = ['button', 'dropdown-menu', 'field', 'input', 'native-select', 'switch', 'radio-group']
+const ours = (testid) => PARTS.some((part) => testid.startsWith(`kit-${part}-`))
+
 // The buttons that can be pressed, and the held ones, by state.
 const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline']
 const HELD_BUTTONS = BUTTONS.map((name) => `${name}-held`)
@@ -119,7 +124,7 @@ async function run({ name, viewport, theme }) {
     const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
     record(`${where}: the page is drawn on the theme's ground`, ground === GROUND[theme], ground)
 
-    const states = await page.$$eval('[data-testid^=kit-]', (each) => each.map((element) => element.dataset.testid))
+    const states = (await page.$$eval('[data-testid^=kit-]', (each) => each.map((element) => element.dataset.testid))).filter(ours)
     for (const each of states.filter((testid) => testid !== 'kit-dropdown-menu-opened')) await shoot(`[data-testid=${each}]`, each)
 
     const atRest = await page.evaluate(() => window.e2e.controls().problems)
