@@ -207,6 +207,7 @@ function themeValues() {
     cardCorner: read('border-top-left-radius', '--radius-card'),
     bandCorner: read('border-top-left-radius', '--radius-md'),
     markCorner: read('border-top-left-radius', '--radius-xs'),
+    pillCorner: read('border-top-left-radius', '--radius-full'),
     small: read('font-size', '--text-xs'),
     line: read('font-size', '--text-sm'),
     lineHeight: read('line-height', '--text-sm--line-height'),
@@ -534,8 +535,8 @@ function marksLook(section, theme) {
   const words = section.querySelector('[data-testid=kit-marks-words]')
   const markElement = words.querySelector('[data-testid=theo-mark]')
   const mark = getComputedStyle(markElement)
-  if (!edged(mark, '1px', (colour) => colour === kit.token('input')) || kit.parse(mark.backgroundColor).a !== 0 || mark.color !== kit.token('muted-foreground') || mark.fontStyle !== 'italic' || mark.fontFamily !== theme.sans || !sized(markElement, 0.8)) {
-    problems.push(`theo-mark: edged ${mark.borderWidth} ${mark.borderColor}, on ${mark.backgroundColor}, ${mark.color} ${mark.fontStyle} ${mark.fontFamily}, at ${share(markElement).toFixed(3)} of its words`)
+  if (!edged(mark, '1px', (colour) => colour === kit.token('input')) || kit.parse(mark.backgroundColor).a !== 0 || mark.color !== kit.token('muted-foreground') || mark.fontStyle !== 'italic' || mark.fontFamily !== theme.sans || mark.borderTopLeftRadius !== theme.pillCorner || !sized(markElement, 0.8)) {
+    problems.push(`theo-mark: edged ${mark.borderWidth} ${mark.borderColor}, on ${mark.backgroundColor}, ${mark.color} ${mark.fontStyle} ${mark.fontFamily}, its corner ${mark.borderTopLeftRadius}, at ${share(markElement).toFixed(3)} of its words`)
   }
   const subjectElement = words.querySelector('[data-testid=subject]')
   const subject = getComputedStyle(subjectElement)
