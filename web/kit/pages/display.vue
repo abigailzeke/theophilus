@@ -19,15 +19,13 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 const SIZES = ['top', 'message', 'settings', 'opening', 'names', 'request'] as const
 // A photo's version, as the names carry one.
 const PHOTO = 'a'.repeat(32)
+// The meters' shares, in percent, as the ring and the bar take them.
 const SHARES = [
-  { state: '0', share: 0 },
-  { state: 'half', share: 0.5 },
-  { state: 'near-full', share: 0.94 },
-  { state: 'full', share: 1 },
+  { state: '0', value: 0 },
+  { state: 'half', value: 50 },
+  { state: 'near-full', value: 94 },
+  { state: 'full', value: 100 },
 ]
-// A share in percent, as the ring takes it, and in words.
-const hundredths = (share: number) => Math.round(share * 100)
-const percent = (share: number) => `${hundredths(share)}%`
 const TOOLS = ['first_tool', 'second_tool', 'third_tool']
 // A hidden character, a foreign one and a line feed; then a text past the
 // most a log entry shows, which LogText cuts and says so.
@@ -186,8 +184,8 @@ const LONG = 'word '.repeat(801)
     <section class="flex flex-col gap-4">
       <h2 class="text-2xl font-semibold">Meter ring</h2>
       <div class="flex flex-wrap items-center gap-6">
-        <span v-for="{ state, share } in SHARES" :key="state" :data-testid="`kit-meter-ring-${state}`" class="inline-flex">
-          <MeterRing label="Share" :value="hundredths(share)" :says="percent(share)" />
+        <span v-for="{ state, value } in SHARES" :key="state" :data-testid="`kit-meter-ring-${state}`" class="inline-flex">
+          <MeterRing label="Share" :value="value" :says="`${value}%`" />
         </span>
         <span data-testid="kit-meter-ring-warn" class="inline-flex"><MeterRing label="Share" :value="50" says="50%" warn /></span>
         <span data-testid="kit-meter-ring-none" class="inline-flex"><MeterRing label="Share" :value="null" says="Nothing yet" /></span>
@@ -196,11 +194,14 @@ const LONG = 'word '.repeat(801)
 
     <section class="flex flex-col gap-4">
       <h2 class="text-2xl font-semibold">Meter bar</h2>
-      <div v-for="{ state, share } in SHARES" :key="state" :data-testid="`kit-meter-bar-${state}`" class="max-w-column">
-        <MeterBar label="A share" :share="share" :says="percent(share)" />
+      <div v-for="{ state, value } in SHARES" :key="state" :data-testid="`kit-meter-bar-${state}`" class="max-w-column">
+        <MeterBar label="A share" :value="value" :says="`${value}%`" />
+      </div>
+      <div data-testid="kit-meter-bar-under-one" class="max-w-column">
+        <MeterBar label="A share" :value="0" :filled="1" says="Under 1%" />
       </div>
       <div data-testid="kit-meter-bar-none" class="max-w-column">
-        <MeterBar label="A share" :share="null" says="Nothing yet" />
+        <MeterBar label="A share" :value="null" says="Nothing yet" />
       </div>
     </section>
 

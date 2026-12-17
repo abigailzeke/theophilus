@@ -1,15 +1,15 @@
-// MeterBar: a share from 0 to 1 as a labelled bar, a meter named by its
-// label whose values are the share's, as Settings › Session draws the
-// context and the week's usage.
+// MeterBar: a share as a labelled bar, of MeterRing's scale: a meter named
+// by its label, its values in percent, its fill drawn from `filled` where
+// given, and no meter with no value.
 
 import { createApp } from 'vue'
 import { describe, expect, it } from 'vitest'
 import MeterBar from '../../src/components/MeterBar.vue'
 
-function drawn(share: number | null, says: string) {
+function drawn(props: { value: number | null; says: string; filled?: number }) {
   const root = document.createElement('div')
   document.body.append(root)
-  const app = createApp(MeterBar, { label: 'Context usage', share, says })
+  const app = createApp(MeterBar, { label: 'Context usage', ...props })
   app.mount(root)
   const at = (testid: string) => root.querySelector(`[data-testid=${testid}]`)
   const meter = root.querySelector('[role=meter]')
@@ -35,30 +35,34 @@ function drawn(share: number | null, says: string) {
 }
 
 describe('the meter bar', () => {
-  it('reads an empty share as a meter at 0, with its track and no width filled', () => {
-    expect(drawn(0, '0%')).toEqual({
+  it('is a meter at 0 for a value of 0, with its track and no fill', () => {
+    expect(drawn({ value: 0, says: '0%' })).toEqual({
       label: 'Context usage',
       says: '0%',
       saysHidden: 'true',
       saysClasses: expect.not.arrayContaining(['sr-only']),
-      meter: { named: true, min: '0', max: '1', now: '0', text: '0%' },
+      meter: { named: true, min: '0', max: '100', now: '0', text: '0%' },
       svgHidden: null,
       track: '100',
-      fill: '0',
+      fill: null,
     })
   })
 
-  it('reads a share between as itself, filled to its width', () => {
-    expect(drawn(0.5, '50%')).toMatchObject({ meter: { named: true, min: '0', max: '1', now: '0.5', text: '50%' }, fill: '50' })
-    expect(drawn(0.25, '25%')).toMatchObject({ meter: { now: '0.25', text: '25%' }, fill: '25' })
+  it('is a meter at its value between, its fill as wide', () => {
+    expect(drawn({ value: 50, says: '50%' })).toMatchObject({ meter: { named: true, min: '0', max: '100', now: '50', text: '50%' }, fill: '50' })
+    expect(drawn({ value: 94, says: '94%' })).toMatchObject({ meter: { now: '94', text: '94%' }, fill: '94' })
   })
 
-  it('reads a full share as a meter at 1, filled whole', () => {
-    expect(drawn(1, '100%')).toMatchObject({ meter: { named: true, min: '0', max: '1', now: '1', text: '100%' }, track: '100', fill: '100' })
+  it('is a meter at 100 for a full share, its fill the whole track', () => {
+    expect(drawn({ value: 100, says: '100%' })).toMatchObject({ meter: { named: true, min: '0', max: '100', now: '100', text: '100%' }, track: '100', fill: '100' })
   })
 
-  it('with no share is no meter: an empty track, and its words for screen readers alone', () => {
-    expect(drawn(null, 'No data yet')).toEqual({
+  it('draws its fill from filled where given: a share under 1% reads 0 and draws 1', () => {
+    expect(drawn({ value: 0, filled: 1, says: 'Under 1%' })).toMatchObject({ meter: { now: '0', text: 'Under 1%' }, fill: '1' })
+  })
+
+  it('with no value is no meter: an empty track, and its words for screen readers alone', () => {
+    expect(drawn({ value: null, says: 'No data yet' })).toEqual({
       label: 'Context usage',
       says: 'No data yet',
       saysHidden: null,
