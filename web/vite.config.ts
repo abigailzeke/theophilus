@@ -26,6 +26,6 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.ts'],
     setupFiles: ['tests/unit/setup.ts'],
     // The stylesheet, which a unit test reads whole as text.
-    css: { include: [/\/src\/styles\.css/] },
+    css: { include: [/\/src\/(styles|theme)\.css/] },
   },
 })

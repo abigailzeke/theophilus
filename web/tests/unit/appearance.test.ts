@@ -1,51 +1,72 @@
 // The appearance chosen on this device. The module that keeps
 // and applies it; the script that applies it before the first paint, held
 // to the module; the page, which runs that script before anything else is
-// drawn; the theme, whose Dark is the system's dark; and the theme colours
-// of the page and the manifest, held to the theme's ground.
+// drawn; the theme, whose Dark is the system's dark, and the old
+// stylesheet, which draws the screens not yet rebuilt until X1 takes it
+// out; and the theme colours of the page and the manifest, held to the
+// theme's ground.
 
-// @ts-expect-error: the App's tests are typed without Node's own modules.
-import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PAGE from '../../index.html?raw'
 import MANIFEST from '../../public/manifest.webmanifest?raw'
 import SCRIPT from '../../public/appearance.js?raw'
+import STYLES from '../../src/styles.css?raw'
+import THEME_CSS from '../../src/theme.css?raw'
 import { APPEARANCE_KEY, appearanceKept, appliedAppearance, applyAppearance, chooseAppearance, followAppearance, readAppearance, type Appearance } from '../../src/lib/appearance'
 
-// The theme, read from the disk and without its comments: under the tests'
-// settings (vite.config.ts, test.css.include) a stylesheet but styles.css
-// imports as no text. Its address is taken from this file's own, held
-// apart, since Vite rewrites new URL(…, import.meta.url) to a served path.
-const HERE = import.meta.url
-const THEME = (readFileSync(decodeURIComponent(new URL('../../src/theme.css', HERE).pathname), 'utf8') as string).replace(/\/\*[\s\S]*?\*\//g, '')
+const COMMENTS = /\/\*[\s\S]*?\*\//g
+const THEME = THEME_CSS.replace(COMMENTS, '')
 
-// What the first block headed `head` holds, between its braces.
-function body(css: string, head: string): string {
-  const open = css.indexOf(`${head} {`) + head.length + 1
-  if (open === head.length) return ''
-  let depth = 0
-  for (let at = open; at < css.length; at += 1) {
-    if (css[at] === '{') depth += 1
-    if (css[at] === '}' && --depth === 0) return css.slice(open + 1, at)
+// What each block headed `head` holds, between its braces, in order.
+function bodies(css: string, head: string): string[] {
+  const found = []
+  for (let at = css.indexOf(`${head} {`); at !== -1; at = css.indexOf(`${head} {`, at + 1)) {
+    const open = at + head.length + 1
+    let depth = 0
+    for (let end = open; end < css.length; end += 1) {
+      if (css[end] === '{') depth += 1
+      if (css[end] === '}' && --depth === 0) {
+        found.push(css.slice(open + 1, end))
+        break
+      }
+    }
   }
-  return ''
+  return found
 }
 
-// A block's own rules, as property and value, without the blocks inside it.
+const body = (css: string, head: string) => bodies(css, head)[0] ?? ''
+
+// A block's own rules, as property and value, without its comments or the
+// blocks inside it.
 function declarations(block: string): Record<string, string> {
-  let own = block
+  let own = block.replace(COMMENTS, '')
   for (let inner = own.replace(/[^;{}]*\{[^{}]*\}/g, ''); inner !== own; inner = own.replace(/[^;{}]*\{[^{}]*\}/g, '')) own = inner
   const found: Record<string, string> = {}
   for (const [, name, value] of own.matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)) found[name] = value.trim()
   return found
 }
 
-// The tokens: light, as @theme and the theme layer's root give them, and
-// dark, as the dark variant changes them; and the page's own rule.
-const ROOT = body(body(THEME, '@layer theme'), ':root')
-const LIGHT = { ...declarations(body(THEME, '@theme')), ...declarations(ROOT) }
-const DARK = declarations(body(ROOT, '@variant dark'))
+// The theme's tokens: light, as @theme and the theme layer's roots give
+// them, and dark, as the dark variant changes them; and the page's own rule.
+const THEME_ROOTS = bodies(body(THEME, '@layer theme'), ':root')
+const LIGHT: Record<string, string> = Object.assign(declarations(body(THEME, '@theme')), ...THEME_ROOTS.map(declarations))
+const DARK: Record<string, string> = Object.assign({}, ...THEME_ROOTS.map((root) => declarations(body(root, '@variant dark'))))
 const HTML = body(body(THEME, '@layer base'), 'html')
+
+// A token's value, its var() followed to the end, in light or in dark.
+function resolved(name: string, dark = false): string | undefined {
+  const tokens = dark ? { ...LIGHT, ...DARK } : LIGHT
+  let value = tokens[name]
+  for (let named = /^var\((--[\w-]+)\)$/.exec(value ?? ''); named; named = /^var\((--[\w-]+)\)$/.exec(value ?? '')) value = tokens[named[1]]
+  return value
+}
+const GROUND = resolved('--color-background')
+const DARK_GROUND = resolved('--color-background', true)
+
+// The old stylesheet's tokens: the light ones of :root, and the system's
+// dark.
+const STYLES_DARK_BLOCK = /@media \(prefers-color-scheme: dark\) \{\s*([^{]+)\{([^}]*)\}\s*\}/.exec(STYLES)
+const STYLES_DARK = declarations(STYLES_DARK_BLOCK?.[2] ?? '')
 
 // The page's own head, as index.html gives it, without its scripts.
 function pageHead() {
@@ -153,8 +174,8 @@ describe('a choice applied', () => {
     theme: null,
     scheme: 'light dark',
     colours: [
-      [LIGHT['--color-background'], '(prefers-color-scheme: light)'],
-      [DARK['--color-background'], '(prefers-color-scheme: dark)'],
+      [GROUND, '(prefers-color-scheme: light)'],
+      [DARK_GROUND, '(prefers-color-scheme: dark)'],
     ],
   }
 
@@ -169,8 +190,8 @@ describe('a choice applied', () => {
       theme: 'dark',
       scheme: 'dark',
       colours: [
-        [LIGHT['--color-background'], 'not all'],
-        [DARK['--color-background'], 'all'],
+        [GROUND, 'not all'],
+        [DARK_GROUND, 'all'],
       ],
     })
     applyAppearance('light')
@@ -178,8 +199,8 @@ describe('a choice applied', () => {
       theme: 'light',
       scheme: 'light',
       colours: [
-        [LIGHT['--color-background'], 'all'],
-        [DARK['--color-background'], 'not all'],
+        [GROUND, 'all'],
+        [DARK_GROUND, 'not all'],
       ],
     })
   })
@@ -271,15 +292,31 @@ describe('the theme', () => {
   })
 })
 
+describe('the old stylesheet, until X1 takes it out', () => {
+  const dark = /:root\[data-theme='dark'\] \{([^}]*)\}/.exec(STYLES)
+  const light = /:root\[data-theme='light'\] \{([^}]*)\}/.exec(STYLES)
+
+  it('follows the system’s dark unless Light is chosen', () => {
+    expect(STYLES_DARK_BLOCK?.[1].trim()).toBe(":root:not([data-theme='light'])")
+    expect(STYLES.match(/prefers-color-scheme/g)?.length).toBe(1)
+  })
+
+  it('gives Dark the same tokens as the system’s dark, and each choice its color-scheme', () => {
+    expect(Object.keys(STYLES_DARK).length).toBeGreaterThan(20)
+    expect(declarations(dark?.[1] ?? '')).toEqual({ 'color-scheme': 'dark', ...STYLES_DARK })
+    expect(declarations(light?.[1] ?? '')).toEqual({ 'color-scheme': 'light' })
+  })
+})
+
 describe('the colours the browser and the installed App are given', () => {
   it('are the theme’s ground: in each theme, and behind the launch screen', () => {
-    for (const token of [LIGHT['--color-background'], DARK['--color-background']]) expect(token).toMatch(/^#[0-9a-f]{6}$/i)
+    for (const token of [GROUND, DARK_GROUND]) expect(token).toMatch(/^#[0-9a-f]{6}$/i)
     const page = new DOMParser().parseFromString(PAGE, 'text/html')
     expect([...page.querySelectorAll('meta[name="theme-color"]')].map((meta) => [meta.getAttribute('media'), meta.getAttribute('content')])).toEqual([
-      ['(prefers-color-scheme: light)', LIGHT['--color-background']],
-      ['(prefers-color-scheme: dark)', DARK['--color-background']],
+      ['(prefers-color-scheme: light)', GROUND],
+      ['(prefers-color-scheme: dark)', DARK_GROUND],
     ])
     const manifest = JSON.parse(MANIFEST) as Record<string, unknown>
-    expect({ theme: manifest.theme_color, background: manifest.background_color }).toEqual({ theme: LIGHT['--color-background'], background: LIGHT['--color-background'] })
+    expect({ theme: manifest.theme_color, background: manifest.background_color }).toEqual({ theme: GROUND, background: GROUND })
   })
 })
