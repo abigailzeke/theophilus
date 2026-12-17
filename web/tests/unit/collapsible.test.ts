@@ -1,7 +1,8 @@
 // The kit's Collapsible with Direction A's chevron (answer 13): the trigger
 // carries the group its chevron turns by; drawn whole, it holds its words
-// then a CollapsibleChevron; given a child, it hands the child that group
-// alone, and the child places its own chevron.
+// then a CollapsibleChevron, and carries the classes of the target's least
+// height and width; given a child, it hands the child that group alone,
+// and the child places its own chevron.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -50,7 +51,7 @@ describe('the collapsible', () => {
     const open = { expanded: button.getAttribute('aria-expanded'), state: button.getAttribute('data-state'), controls: button.getAttribute('aria-controls') === content?.id, content: [content?.hasAttribute('hidden'), content?.textContent] }
     app.unmount()
     expect(closed).toMatchObject({ tag: 'button', expanded: 'false', state: 'closed', words: '2 tools', content: [true, ''] })
-    expect(closed.classes).toEqual(expect.arrayContaining(['group/collapsible-trigger', 'inline-flex', 'items-center', 'gap-2']))
+    expect(closed.classes).toEqual(expect.arrayContaining(['group/collapsible-trigger', 'inline-flex', 'min-h-target', 'min-w-target', 'items-center', 'gap-2']))
     expect(closed.chevron).toEqual(['collapsible-chevron', 'true', expect.arrayContaining(['size-icon-sm', TURNS, 'motion-reduce:transition-none'])])
     expect(open).toEqual({ expanded: 'true', state: 'open', controls: true, content: [false, 'list_events'] })
   })
