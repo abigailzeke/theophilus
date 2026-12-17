@@ -3,7 +3,9 @@
 // element, as one run.
 //
 // - An element is laid out unless it is head, script, style or template,
-//   or inside one, or its display or an ancestor's is none. It is drawn
+//   or inside one, or its display or an ancestor's is none, or it is
+//   inside a select, whose options show only once it is opened, or inside
+//   a details without open, but for that details' summary. It is drawn
 //   where it is laid out and its visibility is visible.
 // - A text node is drawn where the element it is in is drawn.
 // - The drawn text of an element is its drawn text nodes in the order of
@@ -29,7 +31,7 @@ export class Reading {
     this.laidOut.add(element)
     const visible = this.styleOf(element, 'visibility') === 'visible'
     if (visible) this.drawn.add(element)
-    for (const child of element.children) {
+    for (const child of shownChildren(element)) {
       if (child.tag) this.read(child)
       else if (visible) this.drawn.add(child)
     }
@@ -58,6 +60,13 @@ export class Reading {
     if (element) walk(element)
     return squeeze(pieces.join(''))
   }
+}
+
+function shownChildren(element) {
+  if (element.tag === 'select') return []
+  if (element.tag !== 'details' || Object.hasOwn(element.attributes, 'open')) return element.children
+  const summary = element.children.find((child) => child.tag === 'summary')
+  return summary ? [summary] : []
 }
 
 export const squeeze = (text) => text.replace(/\s+/g, ' ').trim()

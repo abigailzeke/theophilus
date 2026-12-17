@@ -18,24 +18,6 @@ const items = (className, words) => page(el('ul', { class: 'items' }, words.map(
 const p = (...children) => el('p', {}, children)
 
 describe('words', () => {
-  // Chrome records a closed select's options, and what a closed details
-  // holds, with display block and visibility visible, so words counts as
-  // read what no user sees: a rebuilt select that keeps its options out of
-  // the page until opened is told as five words lost.
-  it('leaves out the options of a closed select', async () => {
-    const options = ['Default', 'Fable', 'Opus'].map((name) => el('option', { value: name.toLowerCase() }, [text(name)]))
-    const before = page(el('select', { 'aria-label': 'Model' }, options, { value: 'opus' }))
-    const after = page(el('button', { role: 'combobox', 'aria-label': 'Model' }, [el('span', {}, [text('Opus')])]))
-    const result = await wordsOf(one(before), one(after))
-    expect(result.differences.filter((line) => /word {5}"(Default|Fable)"/.test(line))).toEqual([])
-  })
-
-  it('leaves out what a closed details holds', async () => {
-    const before = page(el('details', {}, [el('summary', {}, [text('Show all')]), el('pre', {}, [text('rm -rf build')])]))
-    const after = page(el('details', {}, [el('summary', {}, [text('Show all')])]))
-    expect((await wordsOf(one(before), one(after))).code).toBe(0)
-  })
-
   // A control is told by its kind and name only, so a switch turned off,
   // or a button disabled, is no difference.
   it('tells a checkbox ticked before and not after', async () => {

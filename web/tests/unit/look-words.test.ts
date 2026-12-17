@@ -102,6 +102,41 @@ describe('the words as one run', () => {
   })
 })
 
+describe('what is closed', () => {
+  // Chrome records a closed select's options, and what a closed details
+  // holds, with display block and visibility visible, though no user sees
+  // them until they are opened.
+  it('leaves out the options of a closed select', async () => {
+    const options = ['Default', 'Fable', 'Opus'].map((name) => el('option', { value: name.toLowerCase() }, [text(name)]))
+    const before = page(el('select', { 'aria-label': 'Model' }, options, { value: 'opus' }))
+    const after = page(el('button', { role: 'combobox', 'aria-label': 'Model' }, [el('span', {}, [text('Opus')])]))
+    const result = await wordsOf(one(before), one(after))
+    expect(result.differences.filter((line) => /word {5}"(Default|Fable)"/.test(line))).toEqual([])
+  })
+
+  it('leaves out what a closed details holds', async () => {
+    const before = page(el('details', {}, [el('summary', {}, [text('Show all')]), el('pre', {}, [text('rm -rf build')])]))
+    const after = page(el('details', {}, [el('summary', {}, [text('Show all')])]))
+    expect((await wordsOf(one(before), one(after))).code).toBe(0)
+  })
+
+  it('reads what an open details holds', async () => {
+    const before = page(el('details', { open: '' }, [el('summary', {}, [text('Show all')]), el('pre', {}, [text('rm -rf build')])]))
+    const after = page(el('details', { open: '' }, [el('summary', {}, [text('Show all')])]))
+    expect((await wordsOf(one(before), one(after))).differences).toEqual(['  word     "rm"  1 → 0', '  word     "-rf"  1 → 0', '  word     "build"  1 → 0'])
+  })
+
+  it('counts no control a closed details holds, but for its summary', async () => {
+    const closed = page(el('details', {}, [el('summary', {}, [text('More')]), el('button', {}, [text('Run')])]))
+    expect(controlsIn(await wordsOf(one(closed), one(page())))).toEqual(['  control  summary "More"  1 → 0'])
+  })
+
+  it('reads no option of a select as a word', async () => {
+    const select = (...names) => page(el('select', { 'aria-label': 'Model' }, names.map((name) => el('option', {}, [text(name)]))))
+    expect((await wordsOf(one(select('Opus', 'Haiku')), one(select('Opus', 'Sonnet')))).code).toBe(0)
+  })
+})
+
 describe('the name of a control', () => {
   it('is the first of its sources that is not empty, in their order', async () => {
     const sources = [
