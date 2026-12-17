@@ -112,7 +112,7 @@ const LONG = 'word '.repeat(801)
           <CollapsibleTrigger class="min-h-target rounded-full px-3 text-control font-medium hover:bg-accent">3 things</CollapsibleTrigger>
           <CollapsibleContent>
             <ul class="flex flex-wrap gap-1.5 text-sm">
-              <li v-for="tool in TOOLS" :key="tool"><code class="subject">{{ tool }}</code></li>
+              <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
             </ul>
           </CollapsibleContent>
         </Collapsible>
@@ -122,7 +122,7 @@ const LONG = 'word '.repeat(801)
           <CollapsibleTrigger class="min-h-target rounded-full px-3 text-control font-medium hover:bg-accent">3 things</CollapsibleTrigger>
           <CollapsibleContent>
             <ul class="flex flex-wrap gap-1.5 text-sm">
-              <li v-for="tool in TOOLS" :key="tool"><code class="subject">{{ tool }}</code></li>
+              <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
             </ul>
           </CollapsibleContent>
         </Collapsible>
