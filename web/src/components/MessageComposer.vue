@@ -4,9 +4,10 @@
 // slot's content (ConversationFacts, from App.vue), which is given the
 // card, then Send: a round button with an arrow, named by its text. On a
 // device with a keyboard and a pointer, Enter sends and Shift+Enter starts
-// a new line; on a phone, the return key starts a new line. The placeholder names the agent on one
-// line, cut with an ellipsis when the name is long. fill() puts a
-// suggested answer in the box and never sends it.
+// a new line; on a phone, the return key starts a new line. The
+// placeholder names the agent on one line, cut with an ellipsis when the
+// name is long. fill() puts a suggested answer in the box and never sends
+// it.
 //
 // The box is sized by layout, not by script. A hidden copy of its text
 // shares its grid cell and sets the cell's height, and the box fills the
