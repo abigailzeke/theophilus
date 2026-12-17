@@ -8,14 +8,16 @@
 // What makes two captures of one build alike: both clocks held at HELD;
 // the drives' fixtures; less motion asked for, and every animation still
 // running finished, or paused at its start if it never ends; the fonts
-// and images loaded; and no request begun for a moment before recording.
+// and images loaded; no request begun for a moment before recording; and
+// the stub's origin and the hashes of the built files' names cut from
+// every address recorded.
 
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
-import { normalise, ruleList, snapshot } from './look-record.mjs'
+import { addressCutter, cutRecordAddresses, cutRuleAddresses, ruleList, snapshot, unhashedNames } from './look-record.mjs'
 import { HELD, STATES, quiet } from './look-states.mjs'
 import { createStub } from './stub.mjs'
 
@@ -25,13 +27,14 @@ const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'ut
 // `only` keeps the states whose names it matches.
 export async function capture({ app, out, only = /./ }) {
   await emptyFolder(out)
+  const unhashed = unhashedNames(await readdir(path.join(app, 'assets')))
   holdClock(HELD)
   const chrome = await launchChrome('theophilus-look')
   try {
     await writeFile(path.join(out, 'look.json'), `${JSON.stringify({ chrome: await chrome.browser.version() })}\n`)
-    await writeRecord(path.join(out, 'rules.json.br'), await rulesOf(chrome.browser, app))
+    await writeRecord(path.join(out, 'rules.json.br'), await rulesOf(chrome.browser, app, unhashed))
     for (const state of STATES.filter((each) => only.test(each.name))) {
-      await captureState(chrome.browser, app, out, state)
+      await captureState(chrome.browser, app, unhashed, out, state)
       console.log(`captured ${state.name}`)
     }
   } finally {
@@ -39,7 +42,7 @@ export async function capture({ app, out, only = /./ }) {
   }
 }
 
-async function captureState(browser, app, out, state) {
+async function captureState(browser, app, unhashed, out, state) {
   const stub = createStub({ root: app, fixtures })
   await stub.start()
   const context = await browser.createBrowserContext()
@@ -53,7 +56,8 @@ async function captureState(browser, app, out, state) {
     await page.goto(stub.url, { waitUntil: 'load' })
     await state.reach(steps)
     await settle(page)
-    await writeRecord(path.join(out, `${state.name}.json.br`), normalise(await page.evaluate(snapshot)))
+    const record = cutRecordAddresses(await page.evaluate(snapshot), addressCutter(stub.url, unhashed))
+    await writeRecord(path.join(out, `${state.name}.json.br`), record)
     await page.screenshot({ path: path.join(out, `${state.name}.png`) })
   } catch (error) {
     throw new Error(`could not capture ${state.name}`, { cause: error })
@@ -64,14 +68,14 @@ async function captureState(browser, app, out, state) {
   }
 }
 
-async function rulesOf(browser, app) {
+async function rulesOf(browser, app, unhashed) {
   const stub = createStub({ root: app, fixtures })
   await stub.start()
   const context = await browser.createBrowserContext()
   try {
     const page = await context.newPage()
     await page.goto(stub.url, { waitUntil: 'load' })
-    return await page.evaluate(ruleList)
+    return cutRuleAddresses(await page.evaluate(ruleList), addressCutter(stub.url, unhashed))
   } finally {
     await context.close()
     await stub.stop()
