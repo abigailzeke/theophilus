@@ -17,7 +17,7 @@ export const buttonVariants = cva(
         'default': 'min-h-target min-w-target gap-2 px-5 disabled:border-dashed disabled:border-input aria-disabled:border-dashed aria-disabled:border-input',
         // The same pill at a field's height, as a sheet's answers and the
         // first start's Continue are drawn.
-        'tall': 'min-h-field min-w-target gap-2 px-5 disabled:border-dashed disabled:border-input aria-disabled:border-dashed aria-disabled:border-input',
+        'tall': 'h-field min-h-target min-w-target gap-2 px-5 disabled:border-dashed disabled:border-input aria-disabled:border-dashed aria-disabled:border-input',
         // A face of 36 inside the target of 44 that every control keeps: the
         // button's box is the target, and its ::before draws the face.
         'round': 'relative size-target border-0 p-0 before:absolute before:inset-1 before:rounded-full before:border before:transition-colors motion-reduce:before:transition-none focus-visible:outline-none focus-visible:before:outline-3 focus-visible:before:outline-offset-2 focus-visible:before:outline-ring [&_svg]:relative [&_svg:not([class*=size-])]:size-5',
