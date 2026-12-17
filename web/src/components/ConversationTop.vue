@@ -74,11 +74,14 @@ function update() {
           ><Spinner v-if="working" class="mr-1 inline align-text-bottom" />{{ line.lead
           }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground">{{ line.ago }}</b></template></span
         >
+        <!-- A space between the two, which a screen reader and a copy keep,
+             and a dot after it on a wide screen, where they share a line. -->
+        <template v-if="line.next">{{ ' ' }}</template>
         <span
           v-if="line.next"
           data-testid="memory-next"
           :data-state="line.asks ? 'half' : undefined"
-          class="block md:inline md:before:mx-1.5 md:before:content-['·']"
+          class="block md:inline md:before:mr-1.5 md:before:ml-0.5 md:before:content-['·']"
           >{{ line.next }}</span
         >
       </p>
