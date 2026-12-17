@@ -12,7 +12,7 @@ const props = defineProps<{
   <Label
     data-slot="field-label"
     :class="cn(
-      'gap-2 group-data-[disabled=true]/field:text-muted-foreground group/field-label peer/field-label flex w-fit',
+      'gap-2 group-data-disabled/field:text-muted-foreground group-has-disabled/field:text-muted-foreground group-has-aria-disabled/field:text-muted-foreground group/field-label peer/field-label flex w-fit',
       props.class,
     )"
   >
