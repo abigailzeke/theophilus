@@ -173,8 +173,17 @@ async function run({ name, viewport, theme }) {
     await page.waitForSelector('#composer-text')
 
     // The gear, named Settings, is the top's one control, and the portrait
-    // keeps a plain border, with no arc.
+    // keeps a hairline over its edge, with no arc: an inset shadow whose
+    // colour shows, with an alpha above 0, and whose spread is at least a
+    // point.
     const top = await page.evaluate(() => {
+      const shows = (colour) => {
+        const inner = colour.slice(colour.indexOf('(') + 1, -1)
+        const [, alpha] = inner.split('/')
+        if (alpha !== undefined) return Number(alpha) > 0
+        return colour.startsWith('rgba(') ? Number(inner.split(',')[3]) > 0 : true
+      }
+      const shadow = getComputedStyle(document.querySelector('[data-testid=top] [data-testid=agent-portrait]'), '::after').boxShadow
       const gear = document.querySelector('#open-settings')
       const rect = gear?.getBoundingClientRect()
       return {
@@ -183,12 +192,12 @@ async function run({ name, viewport, theme }) {
         icon: Boolean(gear?.querySelector('svg[aria-hidden="true"]')),
         size: rect ? [Math.round(rect.width), Math.round(rect.height)] : null,
         arc: Boolean(document.querySelector('[data-testid=top] [data-testid=agent-portrait] svg')),
-        border: getComputedStyle(document.querySelector('[data-testid=top] [data-testid=agent-portrait]'), '::after').borderTopStyle,
+        hairline: [...shadow.matchAll(/(\w+\([^)]*\))\s+-?[\d.]+px\s+-?[\d.]+px\s+[\d.]+px\s+([\d.]+)px\s+inset/g)].some(([, colour, spread]) => shows(colour) && Number(spread) >= 1),
       }
     })
     // With a message of the user's to update the memory
     // from, Update now stands before the gear.
-    assert.deepEqual(top, { buttons: ['update-now', 'open-settings'], name: 'Settings', icon: true, size: [44, 44], arc: false, border: 'solid' })
+    assert.deepEqual(top, { buttons: ['update-now', 'open-settings'], name: 'Settings', icon: true, size: [44, 44], arc: false, hairline: true })
 
     // Send and Update now: a round face of 36 points in a target of 44,
     // named by their words as a screen reader hears them, with the words as
