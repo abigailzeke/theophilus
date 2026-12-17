@@ -110,7 +110,7 @@ const LONG = 'word '.repeat(801)
       <h2 class="text-2xl font-semibold">Collapsible</h2>
       <div data-testid="kit-collapsible-closed" class="max-w-column">
         <Collapsible>
-          <CollapsibleTrigger class="min-h-target rounded-full px-3 text-control font-medium hover:bg-accent">3 things</CollapsibleTrigger>
+          <CollapsibleTrigger>3 things</CollapsibleTrigger>
           <CollapsibleContent>
             <ul class="flex flex-wrap gap-1.5 text-sm">
               <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
@@ -120,7 +120,7 @@ const LONG = 'word '.repeat(801)
       </div>
       <div data-testid="kit-collapsible-open" class="max-w-column">
         <Collapsible default-open>
-          <CollapsibleTrigger class="min-h-target rounded-full px-3 text-control font-medium hover:bg-accent">3 things</CollapsibleTrigger>
+          <CollapsibleTrigger>3 things</CollapsibleTrigger>
           <CollapsibleContent>
             <ul class="flex flex-wrap gap-1.5 text-sm">
               <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
