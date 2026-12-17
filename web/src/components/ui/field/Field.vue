@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
+import type { FieldVariants } from '.'
 import { cn } from '@/lib/utils'
+import { fieldVariants } from '.'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   class?: HTMLAttributes['class']
-}>()
+  orientation?: FieldVariants['orientation']
+}>(), {
+  orientation: 'vertical',
+})
 </script>
 
 <template>
   <div
     role="group"
     data-slot="field"
+    :data-orientation="orientation"
     :class="cn(
-      'gap-1.5 group/field flex w-full flex-col *:w-full [&>.sr-only]:w-auto',
+      fieldVariants({ orientation }),
       props.class,
     )"
   >
