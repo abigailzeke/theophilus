@@ -151,14 +151,16 @@ try {
       const text = await rect(page, '#composer-text')
       // The empty part of the row is taken at its middle: within about ten
       // points of Send, the browser's touch adjustment gives a tap to Send,
-      // as it does round any button. A tap in the card's padding beside the
-      // text is given to the box itself, which places the caret beside it,
-      // at the start of the line, as a tap in the text does.
+      // as it does round any button, the model's pill among them, and so a
+      // tap under the row is taken under the context's ring, where no
+      // control stands within that reach. A tap in the card's padding beside
+      // the text is given to the box itself, which places the caret beside
+      // it, at the start of the line, as a tap in the text does.
       const spots = [
         ['the empty part of the row, between the context and Send', (context.right + send.left) / 2, row.top + row.height / 2, 'end'],
         ['the context\'s ring and its words, in the row', context.left + 8, context.top + context.height / 2, 'end'],
         ['the card\'s padding, left of the text', card.left + 2, text.top + text.height / 2, 'start'],
-        ['the card\'s padding, under the row', card.left + 40, card.bottom - 2, 'end'],
+        ['the card\'s padding, under the row, under the context\'s ring', context.left + context.width / 2, card.bottom - 2, 'end'],
       ]
       for (const [where, x, y, at] of spots) {
         await page.$eval('#composer-text', (box) => box.setSelectionRange(5, 5))
@@ -362,19 +364,28 @@ try {
     }
   }
   // 6. The card's padding under the row, at the phone sizes where the row
-  // is one line: a tap there is the box's, and opens no menu, however near
-  // the model's pill above it.
+  // is one line, under the context's ring, where no control stands within
+  // the browser's reach: a tap there is the box's, and puts the caret at
+  // the end of its text. Within that reach of the model's pill or Send, a
+  // tap is theirs, as round any button.
   for (const width of [402, 430, 440]) {
     const { page, close } = await open({ ...PHONE, width }, 'light')
     try {
       await typeInto(page, 'Three words here')
+      await page.$eval('#composer-text', (box) => box.setSelectionRange(5, 5))
       await blur(page)
       const card = await rect(page, '[data-testid=composer-card]')
-      const [x, y] = [card.left + 40, card.bottom - 2]
+      const context = await rect(page, '[data-testid=context-ring]')
+      const [x, y] = [context.left + context.width / 2, card.bottom - 2]
       await page.touchscreen.tap(x, y)
       await sleep(400)
-      const seen = await page.evaluate(() => ({ menu: Boolean(document.querySelector('[role=menu]')), focus: document.activeElement?.id || document.activeElement?.localName }))
-      record(`at ${width} points, a tap on the card's padding under the row puts the caret in the box and opens no menu`, !seen.menu && seen.focus === 'composer-text', `tap at ${x.toFixed(0)},${y.toFixed(0)}: menu ${seen.menu ? 'open' : 'shut'}, focus on ${seen.focus}`)
+      const seen = await page.evaluate(() => {
+        const box = document.getElementById('composer-text')
+        return { menu: Boolean(document.querySelector('[role=menu]')), focus: document.activeElement?.id || document.activeElement?.localName, caret: [box.selectionStart, box.selectionEnd], end: box.value.length }
+      })
+      record(`at ${width} points, a tap on the card's padding under the row, under the context's ring, puts the caret in the box at the end of its text`,
+        !seen.menu && seen.focus === 'composer-text' && seen.caret[0] === seen.end && seen.caret[1] === seen.end,
+        `tap at ${x.toFixed(0)},${y.toFixed(0)}: menu ${seen.menu ? 'open' : 'shut'}, focus on ${seen.focus}, caret at ${seen.caret.join('-')} of ${seen.end}`)
     } finally {
       await close()
     }
@@ -397,7 +408,7 @@ try {
         await sleep(300)
         const ready = await page.evaluate(sendFace)
         const problems = [...held, ...ready]
-        record(`${theme}, ${usage ? 'with the week\'s usage' : 'with no usage'}: the card's edge, corner and elevation, the room under its row, Send's face held and ready, and the row of the model and the ${usage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
+        record(`${theme}, ${usage ? 'with the week\'s usage' : 'with no usage'}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${usage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
           problems.length === 0, problems.join(' | '))
       } finally {
         await close()
@@ -423,16 +434,17 @@ try {
       record(`${how}: the model's menu opens 8 above the card, its left edge on the card's, inside the window`,
         Math.abs(card.top - menu.bottom - 8) <= 1 && Math.abs(menu.left - card.left) <= 1 && menu.top >= 0,
         `menu ${JSON.stringify(menu)}, card ${JSON.stringify(card)}`)
-      await press(card.left + 4, card.top - menu.height / 2)
-      await page.waitForFunction(() => !document.querySelector('[role=menu]'), { timeout: 3000 }).catch(() => undefined)
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => !document.querySelector('[role=menu]'), { timeout: 3000 })
       await press(trigger.left + trigger.width / 2, trigger.top + trigger.height / 2)
       await page.waitForSelector('[role=menu]')
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const held = await page.evaluate(() => ({ menu: document.querySelector('[role=menu]')?.dataset.state ?? null, trigger: document.querySelector('[data-testid=model-menu-trigger]')?.dataset.state ?? null }))
       const outside = await rect(page, '[data-testid=who-text]')
       await press(outside.left + outside.width / 2, outside.top + outside.height / 2)
       await sleep(400)
       const shut = await page.evaluate(() => ({ menu: Boolean(document.querySelector('[role=menu]')), expanded: document.querySelector('[data-testid=model-menu-trigger]')?.getAttribute('aria-expanded') }))
-      record(`${how}: a press outside the model's menu, one frame after it opens, closes it`, !shut.menu && shut.expanded === 'false', JSON.stringify(shut))
+      record(`${how}: a press outside the model's menu, open one frame before, closes it`, held.menu === 'open' && held.trigger === 'open' && !shut.menu && shut.expanded === 'false', `before the press ${JSON.stringify(held)}, after it ${JSON.stringify(shut)}`)
     } finally {
       await close()
     }
@@ -506,7 +518,11 @@ function boxLook() {
   want('the card\'s fill', card.backgroundColor, colour('card'))
   want('the card\'s corner', card.borderTopLeftRadius, read('border-top-left-radius', '--radius-composer'))
   if (!card.boxShadow.includes(read('box-shadow', '--elevation-sm'))) problems.push(`the card's elevation: ${card.boxShadow}`)
-  want('the room under the row', getComputedStyle(document.querySelector('[data-testid=composer-row]')).paddingBottom, `${spacing(3)}px`)
+  want('the room under the row', getComputedStyle(document.querySelector('[data-testid=composer-row]')).paddingBottom, `${spacing(1)}px`)
+  // The box's words at a text field's size: 16 points at the least, under
+  // which a phone zooms into the box.
+  const words = getComputedStyle(document.getElementById('composer-text')).fontSize
+  want('the box\'s words', parseFloat(words) >= 16 ? words : `${words}, under 16`, read('font-size', '--text-field'))
   const send = getComputedStyle(document.querySelector('[data-testid=composer-send]'), '::before')
   want('Send\'s face, held', `${send.width} ${send.backgroundColor} ${send.borderTopColor}`, `36px ${colour('muted')} rgba(0, 0, 0, 0)`)
   // The row: each ring's words 4 from it, the rings 8 apart, and the
