@@ -72,14 +72,14 @@ function utility(name) {
 }
 
 // Every word of every part's files that is a class of a cleared scale, with
-// the file it is in.
+// the file it is in. An attribute's name, which ends in =, is no class.
 async function clearedClasses() {
   const found = []
   for (const entry of await readdir(PARTS, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !/\.(vue|ts)$/.test(entry.name)) continue
     const file = path.join(entry.parentPath, entry.name)
     for (const word of (await readFile(file, 'utf8')).split(/[\s'"`]+/)) {
-      if (CLEARED.test(utility(word))) found.push({ name: word, file: path.relative(PARTS, file) })
+      if (!word.endsWith('=') && CLEARED.test(utility(word))) found.push({ name: word, file: path.relative(PARTS, file) })
     }
   }
   return found
