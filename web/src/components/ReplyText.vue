@@ -9,5 +9,5 @@ const html = computed(() => renderMarkdown(props.text))
 </script>
 
 <template>
-  <div class="reply" v-html="html"></div>
+  <div data-slot="reply-text" class="reply" v-html="html"></div>
 </template>

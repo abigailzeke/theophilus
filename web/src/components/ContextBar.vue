@@ -17,10 +17,11 @@ const reading = computed(() => contextReading(props.numbers))
 </script>
 
 <template>
-  <div class="context" :data-percent="reading.filled">
-    <span :id="label" class="context-label">{{ props.label ?? W.context.label }}</span>
+  <div data-slot="context-bar" class="context" :data-percent="reading.filled">
+    <span :id="label" data-slot="context-label" class="context-label">{{ props.label ?? W.context.label }}</span>
     <div
       v-if="reading.value !== null"
+      data-slot="context-track"
       class="context-track"
       role="meter"
       :aria-labelledby="label"
@@ -29,10 +30,10 @@ const reading = computed(() => contextReading(props.numbers))
       :aria-valuenow="reading.value"
       :aria-valuetext="reading.says"
     >
-      <div class="context-fill" :style="{ width: `${reading.filled}%` }"></div>
+      <div data-slot="context-indicator" class="context-fill" :style="{ width: `${reading.filled}%` }"></div>
     </div>
-    <div v-else class="context-track context-track-empty" aria-hidden="true"></div>
-    <span v-if="reading.value !== null" class="context-says" aria-hidden="true">{{ reading.says }}</span>
-    <span v-else class="context-says visually-hidden">{{ reading.says }}</span>
+    <div v-else data-slot="context-track" class="context-track context-track-empty" aria-hidden="true"></div>
+    <span v-if="reading.value !== null" data-slot="context-says" class="context-says" aria-hidden="true">{{ reading.says }}</span>
+    <span v-else data-slot="context-says" class="context-says visually-hidden">{{ reading.says }}</span>
   </div>
 </template>

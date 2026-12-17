@@ -11,8 +11,8 @@ const emit = defineEmits<{ answerWith: [words: string] }>()
 </script>
 
 <template>
-  <section class="suggest" :aria-label="W.suggest.label">
-    <p class="suggest-says">{{ W.suggest.says }}</p>
+  <section data-slot="suggested-answers" class="suggest" :aria-label="W.suggest.label">
+    <p data-slot="suggest-says" class="suggest-says">{{ W.suggest.says }}</p>
     <button v-for="answer in W.suggest.answers" :key="answer" class="suggest-answer" type="button" @click="emit('answerWith', answer)">
       {{ answer }}
     </button>

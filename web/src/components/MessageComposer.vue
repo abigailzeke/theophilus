@@ -140,7 +140,7 @@ function onKey(event: KeyboardEvent) {
       </div>
       <div data-slot="composer-row" class="flex items-center gap-1 px-1 pb-1">
         <slot />
-        <Button type="submit" size="round" data-slot="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
+        <Button type="submit" size="round" id="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
           <ArrowUpIcon :stroke-width="1.75" />
           <span class="sr-only">{{ W.composer.send }}</span>
         </Button>

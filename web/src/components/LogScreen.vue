@@ -164,22 +164,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="scroller" class="log-page" @scroll.passive="onScroll">
-    <section class="log" aria-labelledby="log-title">
-      <div class="log-head">
+  <div ref="scroller" data-slot="log-screen" class="log-page" @scroll.passive="onScroll">
+    <section data-slot="log" class="log" aria-labelledby="log-title">
+      <div data-slot="log-head" class="log-head">
         <h1 id="log-title" ref="title" class="log-title" tabindex="-1">{{ heading }}</h1>
         <template v-if="about">
-          <p class="log-quote"><bdi>{{ firstLine }}</bdi></p>
+          <p data-slot="log-quote" class="log-quote"><bdi>{{ firstLine }}</bdi></p>
           <button class="button log-whole" type="button" @click="emit('whole')">{{ W.log.wholeLog }}</button>
-          <p v-if="state.loaded && !state.complete" class="log-dropped log-older-left" role="status">{{ W.log.olderNotShown }}</p>
+          <p v-if="state.loaded && !state.complete" id="log-older-left" class="log-dropped log-older-left" role="status">{{ W.log.olderNotShown }}</p>
         </template>
         <template v-else>
-          <div class="log-filters">
+          <div data-slot="log-filters" class="log-filters">
             <label class="log-level-label" for="log-level">{{ W.log.level }}</label>
             <select id="log-level" class="log-level" :value="state.level" @change="chooseLevel">
               <option v-for="level in LEVEL_ORDER" :key="level" :value="level">{{ W.log.levels[level] }}</option>
             </select>
             <button
+              id="log-parts-button"
               class="button log-parts-button"
               type="button"
               aria-controls="log-parts"
@@ -191,52 +192,52 @@ onBeforeUnmount(() => {
           </div>
           <fieldset v-if="partsOpen" id="log-parts" class="log-parts" @keydown.esc="partsOpen = false">
             <legend class="log-parts-legend">{{ W.log.partsLegend }}</legend>
-            <div class="log-parts-quick">
+            <div data-slot="log-parts-quick" class="log-parts-quick">
               <button class="button" type="button" @click="logStore.setParts(PART_KEYS)">{{ W.log.everyPart }}</button>
               <button class="button" type="button" @click="logStore.setParts([])">{{ W.log.noPart }}</button>
             </div>
-            <label v-for="part in PARTS" :key="part.key" class="log-part">
+            <label v-for="part in PARTS" :key="part.key" data-slot="log-part" class="log-part">
               <input type="checkbox" :checked="state.parts.includes(part.key)" @change="togglePart(part.key, $event)" />
               <span>{{ W.log.parts[part.key] }}</span>
             </label>
-            <button class="button primary log-parts-done" type="button" @click="partsOpen = false">{{ W.log.done }}</button>
+            <button id="log-parts-done" class="button primary log-parts-done" type="button" @click="partsOpen = false">{{ W.log.done }}</button>
           </fieldset>
-          <ul v-if="chips.length" class="log-chips" :aria-label="W.log.chips">
-            <li v-for="chip in chips" :key="chip.key" class="chip">
-              <span class="chip-label">{{ chip.label }}</span>
+          <ul v-if="chips.length" data-slot="log-chips" class="log-chips" :aria-label="W.log.chips">
+            <li v-for="chip in chips" :key="chip.key" data-slot="chip" class="chip">
+              <span data-slot="chip-label" class="chip-label">{{ chip.label }}</span>
               <button class="chip-remove" type="button" :aria-label="W.log.remove(chip.label)" @click="chip.remove()">×</button>
             </li>
           </ul>
         </template>
-        <p v-if="!about && state.dropped > 0" class="log-dropped" role="status">{{ W.log.dropped(state.dropped) }}</p>
-        <div v-if="state.failure" class="log-failure" role="alert">
+        <p v-if="!about && state.dropped > 0" id="log-dropped" class="log-dropped" role="status">{{ W.log.dropped(state.dropped) }}</p>
+        <div v-if="state.failure" id="log-failure" class="log-failure" role="alert">
           <p>{{ state.failure }}</p>
           <button class="button" type="button" @click="tryAgain">{{ W.tryAgain }}</button>
         </div>
       </div>
 
-      <div class="log-list">
+      <div data-slot="log-list" class="log-list">
         <div v-if="pill" class="log-pill-holder">
-          <button class="log-pill" type="button" @click="toTop">{{ pill }}</button>
+          <button id="log-pill" class="log-pill" type="button" @click="toTop">{{ pill }}</button>
         </div>
-        <p v-if="state.reading && !state.loaded" class="log-says" role="status">{{ W.log.reading }}</p>
-        <section v-for="day in days" :key="day.key" class="log-day">
-          <h2 v-if="day.label" class="log-day-title">{{ day.label }}</h2>
-          <ol class="entries">
+        <p v-if="state.reading && !state.loaded" data-slot="log-says" class="log-says" role="status">{{ W.log.reading }}</p>
+        <section v-for="day in days" :key="day.key" data-slot="log-day" class="log-day">
+          <h2 v-if="day.label" data-slot="log-day-title" class="log-day-title">{{ day.label }}</h2>
+          <ol data-slot="log-entries" class="entries">
             <LogEntryRow v-for="entry in day.entries" :key="entry.id" :entry="entry" />
           </ol>
         </section>
         <template v-if="state.loaded">
           <template v-if="about">
-            <p v-if="!state.entries.length" class="log-says">{{ W.log.messageNone }}</p>
+            <p v-if="!state.entries.length" data-slot="log-says" class="log-says">{{ W.log.messageNone }}</p>
           </template>
           <template v-else>
-            <p v-if="!state.parts.length" class="log-says">{{ W.log.noneChosen }}</p>
-            <p v-else-if="!state.entries.length" class="log-says">{{ narrowedView ? W.log.emptyFiltered : W.log.empty }}</p>
-            <button v-else-if="state.before !== null" class="button log-older" type="button" :disabled="state.olderBusy" @click="logStore.older()">
+            <p v-if="!state.parts.length" data-slot="log-says" class="log-says">{{ W.log.noneChosen }}</p>
+            <p v-else-if="!state.entries.length" data-slot="log-says" class="log-says">{{ narrowedView ? W.log.emptyFiltered : W.log.empty }}</p>
+            <button v-else-if="state.before !== null" id="log-older" class="button log-older" type="button" :disabled="state.olderBusy" @click="logStore.older()">
               {{ state.olderBusy ? W.log.olderBusy : W.log.older }}
             </button>
-            <p v-else class="log-says log-end">{{ endSays }}</p>
+            <p v-else data-slot="log-end" class="log-says log-end">{{ endSays }}</p>
           </template>
         </template>
       </div>

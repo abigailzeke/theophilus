@@ -22,7 +22,7 @@ export default defineComponent({
     return () => {
       const children: VNode[] = pieces.value.map((piece) => {
         if ('mark' in piece) return theoMark(piece.mark)
-        if ('text' in piece) return h('span', { class: 'log-said' }, piece.text)
+        if ('text' in piece) return h('span', { 'data-slot': 'log-said', class: 'log-said' }, piece.text)
         return h(VisibleText, { text: piece.subject, ascii: true, oneLine: props.oneLine })
       })
       return h('span', { class: 'log-text' }, children)

@@ -207,44 +207,44 @@ watch(() => request.value.id, changed)
 </script>
 
 <template>
-  <div ref="root" class="request" @scroll.capture.passive="look">
-    <div class="request-body">
+  <div ref="root" data-slot="permission-request" class="request" @scroll.capture.passive="look">
+    <div data-slot="request-body" class="request-body">
       <h2 :id="HEADLINE_ID" class="request-headline">
         <bdi>{{ agent }}</bdi> {{ W.request.asks }} <WordsText :words="described.asks" />.
       </h2>
-      <p v-if="value('dangerouslyDisableSandbox') === true" class="request-warning request-sandbox">{{ W.request.sandbox }}</p>
-      <p v-if="request.run_under_setting === true" class="request-fact request-under-setting">{{ W.request.underSetting }}</p>
-      <p v-if="marks" class="request-warning">{{ W.request.marked(marks) }}</p>
+      <p v-if="value('dangerouslyDisableSandbox') === true" data-slot="request-sandbox" class="request-warning request-sandbox">{{ W.request.sandbox }}</p>
+      <p v-if="request.run_under_setting === true" data-slot="request-under-setting" class="request-fact request-under-setting">{{ W.request.underSetting }}</p>
+      <p v-if="marks" data-slot="request-warning" class="request-warning">{{ W.request.marked(marks) }}</p>
 
       <template v-if="described.kind === 'shell'">
-        <p class="field-label">{{ W.request.command }}</p>
+        <p data-slot="field-label" class="field-label">{{ W.request.command }}</p>
         <pre :id="THING_ID" class="thing thing-main"><VisibleText :text="field('command') ?? json" ascii /></pre>
-        <p v-if="!seen" class="thing-below" role="status">{{ belowSays }}</p>
+        <p v-if="!seen" data-slot="thing-below" class="thing-below" role="status">{{ belowSays }}</p>
         <div v-if="field('description')" class="agent-says">
           <AgentPortrait :name="agent" size="request" />
-          <p class="agent-words"><span class="visually-hidden">{{ W.request.agentsWords }}: </span><VisibleText :text="field('description') ?? ''" /></p>
+          <p data-slot="agent-words" class="agent-words"><span data-slot="agent-words-label" class="visually-hidden">{{ W.request.agentsWords }}: </span><VisibleText :text="field('description') ?? ''" /></p>
         </div>
         <p v-if="value('run_in_background') === true" class="request-fact">{{ W.request.background }}</p>
         <p v-if="timeout !== null" class="request-fact">{{ W.request.timeout(timeout) }}</p>
       </template>
 
       <template v-else-if="described.kind === 'write' || described.kind === 'edit' || described.kind === 'read'">
-        <p class="field-label">{{ W.request.file }}</p>
+        <p data-slot="field-label" class="field-label">{{ W.request.file }}</p>
         <pre :id="THING_ID" class="thing thing-main"><VisibleText :text="field('file_path') ?? json" ascii /></pre>
-        <p v-if="!seen" class="thing-below" role="status">{{ belowSays }}</p>
+        <p v-if="!seen" data-slot="thing-below" class="thing-below" role="status">{{ belowSays }}</p>
         <template v-if="described.kind === 'write' && field('content') !== null">
-          <p class="field-label">{{ W.request.write }}</p>
-          <pre class="thing thing-long thing-first"><VisibleText :text="written.first" /></pre>
-          <details v-if="written.lines > PREVIEW_LINES" class="thing-more">
+          <p data-slot="field-label" class="field-label">{{ W.request.write }}</p>
+          <pre data-slot="thing-first" class="thing thing-long thing-first"><VisibleText :text="written.first" /></pre>
+          <details v-if="written.lines > PREVIEW_LINES" data-slot="thing-more" class="thing-more">
             <summary>{{ W.request.showAll(written.lines) }}</summary>
             <pre class="thing thing-long"><VisibleText :text="field('content') ?? ''" /></pre>
           </details>
         </template>
-        <details v-if="described.kind === 'edit'" class="thing-more">
+        <details v-if="described.kind === 'edit'" data-slot="thing-more" class="thing-more">
           <summary>{{ W.request.replace }}</summary>
-          <p class="field-label">{{ W.request.replaceOld }}</p>
+          <p data-slot="field-label" class="field-label">{{ W.request.replaceOld }}</p>
           <pre class="thing thing-long"><VisibleText :text="field('old_string') ?? ''" /></pre>
-          <p class="field-label">{{ W.request.replaceNew }}</p>
+          <p data-slot="field-label" class="field-label">{{ W.request.replaceNew }}</p>
           <pre class="thing thing-long"><VisibleText :text="field('new_string') ?? ''" /></pre>
           <p v-if="value('replace_all') === true" class="request-fact">{{ W.request.replaceAll }}</p>
         </details>
@@ -257,18 +257,18 @@ watch(() => request.value.id, changed)
 
       <template v-else-if="described.kind === 'fetch'">
         <template v-if="url">
-          <p class="field-label">{{ W.request.host }}</p>
-          <p class="host"><VisibleText :text="url.host" ascii /></p>
-          <p v-if="url.ip" class="request-warning">{{ url.loopback ? W.request.ipHere : W.request.ip }}</p>
+          <p data-slot="field-label" class="field-label">{{ W.request.host }}</p>
+          <p data-slot="host" class="host"><VisibleText :text="url.host" ascii /></p>
+          <p v-if="url.ip" data-slot="request-warning" class="request-warning">{{ url.loopback ? W.request.ipHere : W.request.ip }}</p>
           <template v-if="url.differs">
-            <p class="request-warning">{{ url.written ? W.request.differs : W.request.noWrittenHost }}</p>
-            <p v-if="url.written" class="host host-written"><VisibleText :text="url.written.host" ascii /></p>
+            <p data-slot="request-warning" class="request-warning">{{ url.written ? W.request.differs : W.request.noWrittenHost }}</p>
+            <p v-if="url.written" data-slot="host-written" class="host host-written"><VisibleText :text="url.written.host" ascii /></p>
           </template>
-          <p v-if="url.written?.userinfo" class="request-warning">{{ W.request.userinfo }}</p>
-          <p v-if="encodedHost(url.host)" class="request-warning">{{ W.request.encoded }}</p>
+          <p v-if="url.written?.userinfo" data-slot="request-warning" class="request-warning">{{ W.request.userinfo }}</p>
+          <p v-if="encodedHost(url.host)" data-slot="request-warning" class="request-warning">{{ W.request.encoded }}</p>
         </template>
-        <p v-else-if="field('url') !== null" class="request-warning">{{ W.request.unreadable }}</p>
-        <p class="field-label">{{ W.request.page }}</p>
+        <p v-else-if="field('url') !== null" data-slot="request-warning" class="request-warning">{{ W.request.unreadable }}</p>
+        <p data-slot="field-label" class="field-label">{{ W.request.page }}</p>
         <pre v-if="url?.written" :id="THING_ID" class="thing thing-main"><span class="url-start"><VisibleText :text="url.written.start" ascii /></span><span
             v-if="url.written.userinfo"
             class="url-userinfo"
@@ -276,25 +276,25 @@ watch(() => request.value.id, changed)
             class="url-rest"
           ><VisibleText :text="url.written.port + url.written.rest" ascii /></span></pre>
         <pre v-else :id="THING_ID" class="thing thing-main"><VisibleText :text="field('url') ?? json" ascii /></pre>
-        <p v-if="!seen" class="thing-below" role="status">{{ belowSays }}</p>
+        <p v-if="!seen" data-slot="thing-below" class="thing-below" role="status">{{ belowSays }}</p>
         <div v-if="field('prompt')" class="agent-says">
           <AgentPortrait :name="agent" size="request" />
-          <p class="agent-words"><span class="visually-hidden">{{ W.request.pagePrompt }}: </span><VisibleText :text="field('prompt') ?? ''" /></p>
+          <p data-slot="agent-words" class="agent-words"><span data-slot="agent-words-label" class="visually-hidden">{{ W.request.pagePrompt }}: </span><VisibleText :text="field('prompt') ?? ''" /></p>
         </div>
       </template>
 
       <template v-else-if="described.kind === 'search'">
-        <p class="field-label">{{ W.request.query }}</p>
+        <p data-slot="field-label" class="field-label">{{ W.request.query }}</p>
         <pre :id="THING_ID" class="thing thing-main"><VisibleText :text="field('query') ?? json" /></pre>
-        <p v-if="!seen" class="thing-below" role="status">{{ belowSays }}</p>
+        <p v-if="!seen" data-slot="thing-below" class="thing-below" role="status">{{ belowSays }}</p>
         <template v-if="list('allowed_domains').length">
-          <p class="field-label">{{ W.request.onlySites }}</p>
+          <p data-slot="field-label" class="field-label">{{ W.request.onlySites }}</p>
           <ul class="sites">
             <li v-for="(site, index) in list('allowed_domains')" :key="index"><code class="subject"><VisibleText :text="site" ascii /></code></li>
           </ul>
         </template>
         <template v-if="list('blocked_domains').length">
-          <p class="field-label">{{ W.request.notSites }}</p>
+          <p data-slot="field-label" class="field-label">{{ W.request.notSites }}</p>
           <ul class="sites">
             <li v-for="(site, index) in list('blocked_domains')" :key="index"><code class="subject"><VisibleText :text="site" ascii /></code></li>
           </ul>
@@ -302,14 +302,14 @@ watch(() => request.value.id, changed)
       </template>
 
       <template v-else>
-        <p class="field-label">{{ W.request.input }}</p>
+        <p data-slot="field-label" class="field-label">{{ W.request.input }}</p>
         <pre :id="THING_ID" class="thing thing-long thing-main"><VisibleText :text="json" /></pre>
-        <p v-if="!seen" class="thing-below" role="status">{{ belowSays }}</p>
+        <p v-if="!seen" data-slot="thing-below" class="thing-below" role="status">{{ belowSays }}</p>
       </template>
 
       <template v-if="others.length">
-        <p class="field-label">{{ W.request.other }}</p>
-        <dl class="other-fields">
+        <p data-slot="field-label" class="field-label">{{ W.request.other }}</p>
+        <dl data-slot="other-fields" class="other-fields">
           <template v-for="[name, given] in others" :key="name">
             <dt><VisibleText :text="name" ascii /></dt>
             <dd><VisibleText :text="given" /></dd>
@@ -318,20 +318,20 @@ watch(() => request.value.id, changed)
       </template>
     </div>
 
-    <div ref="foot" class="request-foot" :class="{ 'request-urgent': urgent }">
-      <span class="time-track" aria-hidden="true"><span class="time-fill" :style="{ width: drained }"></span></span>
-      <p v-if="shown.sentence" class="request-sentence" role="alert">{{ shown.sentence }}</p>
+    <div ref="foot" data-slot="request-foot" :data-state="urgent ? 'urgent' : undefined" class="request-foot" :class="{ 'request-urgent': urgent }">
+      <span data-slot="time-track" class="time-track" aria-hidden="true"><span data-slot="time-indicator" class="time-fill" :style="{ width: drained }"></span></span>
+      <p v-if="shown.sentence" id="request-sentence" class="request-sentence" role="alert">{{ shown.sentence }}</p>
       <p v-if="shown.answering" class="request-answering" role="status">{{ W.request.answering }}</p>
-      <div class="request-row">
-        <p class="request-meta">
-          <span class="request-time">{{ timeSays }}</span>
-          <span v-if="more" class="request-more">{{ W.request.more(more) }}</span>
+      <div data-slot="request-row" class="request-row">
+        <p data-slot="request-meta" class="request-meta">
+          <span data-slot="request-time" class="request-time">{{ timeSays }}</span>
+          <span v-if="more" data-slot="request-more" class="request-more">{{ W.request.more(more) }}</span>
         </p>
-        <div class="request-answers">
-          <button class="button answer-deny" type="button" :disabled="!armed || shown.answering" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
+        <div data-slot="request-answers" class="request-answers">
+          <button id="answer-deny" class="button answer-deny" type="button" :disabled="!armed || shown.answering" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
             {{ W.request.deny }}
           </button>
-          <button class="button primary answer-allow" type="button" :disabled="!armed || !seen || shown.answering" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
+          <button id="answer-allow" class="button primary answer-allow" type="button" :disabled="!armed || !seen || shown.answering" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
             {{ W.request.allow }}
           </button>
         </div>
@@ -340,12 +340,12 @@ watch(() => request.value.id, changed)
 
     <!-- After the answers in DOM order, so Tab reaches Deny and Allow
          first; drawn above them, with the body. -->
-    <div v-if="shown.offered" class="always-says">
+    <div v-if="shown.offered" id="always-says" class="always-says">
       <p>{{ W.request.alwaysSaves }}</p>
       <ul>
         <li v-for="(grant, index) in request.grants" :key="index"><WordsText :words="grantWords(grant)" capital />.</li>
       </ul>
-      <button class="button answer-always" type="button" :disabled="!armed || !seen || shown.answering" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
+      <button id="answer-always" class="button answer-always" type="button" :disabled="!armed || !seen || shown.answering" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
         {{ W.request.always }}
       </button>
     </div>

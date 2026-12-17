@@ -75,22 +75,22 @@ const rows = computed<Row[]>(() => {
 </script>
 
 <template>
-  <li class="entry" :class="{ 'entry-warning': level === 'warning', 'entry-error': level === 'error', 'entry-open': open }">
+  <li data-slot="log-entry-row" class="entry" :class="{ 'entry-warning': level === 'warning', 'entry-error': level === 'error', 'entry-open': open }">
     <button class="entry-head" type="button" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">
       <span class="entry-meta">
-        <time v-if="date" class="entry-time" :datetime="date.toISOString()">{{ clockTime(date) }}</time>
-        <span v-else class="entry-time">{{ W.log.timeUnknown }}</span>
-        <span v-if="levelWord" class="entry-level">{{ levelWord }}</span>
-        <span v-else-if="otherLevel" class="entry-level"><LogText :text="level" one-line /></span>
-        <span class="entry-part">
+        <time v-if="date" data-slot="entry-time" class="entry-time" :datetime="date.toISOString()">{{ clockTime(date) }}</time>
+        <span v-else data-slot="entry-time" class="entry-time">{{ W.log.timeUnknown }}</span>
+        <span v-if="levelWord" data-slot="entry-level" class="entry-level">{{ levelWord }}</span>
+        <span v-else-if="otherLevel" data-slot="entry-level" class="entry-level"><LogText :text="level" one-line /></span>
+        <span data-slot="entry-part" class="entry-part">
           <template v-if="part">{{ part }}</template>
           <LogText v-else :text="entry.component" one-line />
         </span>
         <span v-if="entry.repeated > 1" class="entry-repeated">{{ W.log.repeated(entry.repeated, null) }}</span>
       </span>
-      <span class="entry-says"><WordsText :words="sentence" /></span>
+      <span data-slot="entry-says" class="entry-says"><WordsText :words="sentence" /></span>
     </button>
-    <dl v-if="open" class="entry-fields">
+    <dl v-if="open" data-slot="entry-fields" class="entry-fields">
       <template v-for="row in rows" :key="row.key">
         <dt>
           <LogText v-if="row.named" :text="row.label" />

@@ -113,13 +113,13 @@ watch(
 </script>
 
 <template>
-  <section class="settings-group models" aria-labelledby="settings-models">
-    <h3 id="settings-models" class="settings-sub">{{ W.settings.modelsHeading }}</h3>
-    <p v-if="reading && !loaded" class="settings-says" role="status">{{ W.settings.reading }}</p>
+  <section data-slot="models-group" class="settings-group models" aria-labelledby="settings-models">
+    <h3 id="settings-models" data-slot="settings-sub" class="settings-sub">{{ W.settings.modelsHeading }}</h3>
+    <p v-if="reading && !loaded" data-slot="settings-says" class="settings-says" role="status">{{ W.settings.reading }}</p>
     <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
-    <div v-for="role in roles" :key="role.role" class="model-row">
+    <div v-for="role in roles" :key="role.role" data-slot="model-row" class="model-row">
       <label class="model-label" :for="`model-${role.role}`">{{ ROLE_WORDS[role.role]?.label ?? role.role }}</label>
-      <p :id="`model-${role.role}-says`" class="settings-says">{{ ROLE_WORDS[role.role]?.says ?? '' }}</p>
+      <p :id="`model-${role.role}-says`" data-slot="settings-says" class="settings-says">{{ ROLE_WORDS[role.role]?.says ?? '' }}</p>
       <select
         :id="`model-${role.role}`"
         class="model-select"
@@ -133,12 +133,12 @@ watch(
         </option>
         <option v-if="handSet(role)" :value="role.chosen ?? DEFAULT">{{ role.chosen }}</option>
       </select>
-      <p v-if="role.last_used !== null" :id="`model-${role.role}-last`" class="model-last">{{ W.settings.modelsLastUsed(role.last_used) }}</p>
-      <p v-if="onFable(role)" :id="`model-${role.role}-fable`" class="model-fable">{{ W.settings.modelsFable }}</p>
-      <p v-if="saving === role.role" class="model-state" role="status">{{ W.settings.modelsSaving }}</p>
-      <p v-else-if="saved === role.role" class="model-state" role="status">{{ W.settings.modelsSaved }}</p>
+      <p v-if="role.last_used !== null" :id="`model-${role.role}-last`" data-slot="model-last" class="model-last">{{ W.settings.modelsLastUsed(role.last_used) }}</p>
+      <p v-if="onFable(role)" :id="`model-${role.role}-fable`" data-slot="model-fable" class="model-fable">{{ W.settings.modelsFable }}</p>
+      <p v-if="saving === role.role" data-slot="model-state" class="model-state" role="status">{{ W.settings.modelsSaving }}</p>
+      <p v-else-if="saved === role.role" data-slot="model-state" class="model-state" role="status">{{ W.settings.modelsSaved }}</p>
       <p v-if="failed[role.role]" class="form-error" role="alert">{{ failed[role.role] }}</p>
     </div>
-    <p v-if="roles.length" class="settings-says models-takes-effect">{{ W.settings.modelsTakesEffect }}</p>
+    <p v-if="roles.length" data-slot="models-takes-effect" class="settings-says models-takes-effect">{{ W.settings.modelsTakesEffect }}</p>
   </section>
 </template>

@@ -284,35 +284,35 @@ watch(
 </script>
 
 <template>
-  <section class="settings-group connections" aria-labelledby="settings-connections">
-    <h3 id="settings-connections" class="settings-sub" tabindex="-1">{{ C.heading }}</h3>
-    <p class="settings-says">{{ C.says }}</p>
-    <p v-if="reading && !state" class="settings-says" role="status">{{ C.reading }}</p>
+  <section data-slot="connections-group" class="settings-group connections" aria-labelledby="settings-connections">
+    <h3 id="settings-connections" data-slot="settings-sub" class="settings-sub" tabindex="-1">{{ C.heading }}</h3>
+    <p data-slot="settings-says" class="settings-says">{{ C.says }}</p>
+    <p v-if="reading && !state" data-slot="settings-says" class="settings-says" role="status">{{ C.reading }}</p>
     <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
 
     <template v-if="state">
-      <ul v-if="servers.length" class="connections-list">
-        <li v-for="(server, index) in servers" :key="server.name" class="connection">
+      <ul v-if="servers.length" data-slot="connections-list" class="connections-list">
+        <li v-for="(server, index) in servers" :key="server.name" data-slot="connection" class="connection">
           <div class="connection-row">
             <div class="connection-text">
-              <p :id="`connection-${index}-name`" class="connection-name"><VisibleText :text="server.name" ascii /></p>
-              <p class="connection-thing">
+              <p :id="`connection-${index}-name`" data-slot="connection-name" class="connection-name"><VisibleText :text="server.name" ascii /></p>
+              <p data-slot="connection-thing" class="connection-thing">
                 {{ kindWord(server.kind)
                 }}<template v-if="thing(server)"
                   >{{ C.between }}<code class="subject"><VisibleText :text="thing(server)!.code" ascii /></code>{{ thing(server)!.after }}</template
                 >
               </p>
-              <p v-if="server.env.length" class="connection-names">
+              <p v-if="server.env.length" data-slot="connection-names" class="connection-names">
                 {{ C.environment
                 }}<template v-for="(each, at) in server.env" :key="each"
                   >{{ at ? ', ' : '' }}<code class="subject"><VisibleText :text="each" ascii /></code></template
                 >
               </p>
               <template v-if="seenOwn(server)">
-                <p class="connection-state" :class="{ 'connection-state-warn': seenOwn(server)!.status === 'needs-auth' || seenOwn(server)!.status === 'failed' }">
+                <p data-slot="connection-state" class="connection-state" :class="{ 'connection-state-warn': seenOwn(server)!.status === 'needs-auth' || seenOwn(server)!.status === 'failed' }">
                   {{ stateWord(seenOwn(server)!.status) }}
                 </p>
-                <p v-if="seenOwn(server)!.status === 'needs-auth'" class="settings-says connection-own-sign-in">{{ C.ownSignIn }}</p>
+                <p v-if="seenOwn(server)!.status === 'needs-auth'" data-slot="connection-own-sign-in" class="settings-says connection-own-sign-in">{{ C.ownSignIn }}</p>
                 <template v-if="seenOwn(server)!.tools?.length">
                   <button
                     :id="`connection-${index}-tools-toggle`"
@@ -329,7 +329,7 @@ watch(
                     <li v-for="tool in seenOwn(server)!.tools" :key="tool"><code class="subject"><VisibleText :text="tool" ascii /></code></li>
                   </ul>
                 </template>
-                <p v-else-if="seenOwn(server)!.status === 'connected'" class="settings-says">{{ C.noTools }}</p>
+                <p v-else-if="seenOwn(server)!.status === 'connected'" data-slot="settings-says" class="settings-says">{{ C.noTools }}</p>
               </template>
             </div>
             <button
@@ -344,11 +344,11 @@ watch(
               {{ removing === server.name ? C.removing : C.remove }}
             </button>
           </div>
-          <div v-if="asking === server.name" class="connection-ask" role="group" :aria-labelledby="`connection-${index}-ask`">
-            <p :id="`connection-${index}-ask`" class="connection-ask-words">
+          <div v-if="asking === server.name" data-slot="connection-ask" class="connection-ask" role="group" :aria-labelledby="`connection-${index}-ask`">
+            <p :id="`connection-${index}-ask`" data-slot="connection-ask-words" class="connection-ask-words">
               {{ C.removeAsk[0] }}<VisibleText :text="server.name" ascii />{{ C.removeAsk[1] }}
             </p>
-            <p class="settings-says">{{ C.removeSays }}</p>
+            <p data-slot="settings-says" class="settings-says">{{ C.removeSays }}</p>
             <div class="row-actions">
               <button :id="`connection-${index}-confirm`" class="button primary" type="button" :disabled="removing !== null" @click="remove(server)">
                 {{ removing === server.name ? C.removing : C.remove }}
@@ -358,12 +358,12 @@ watch(
           </div>
         </li>
       </ul>
-      <p v-else class="settings-says connections-none">{{ C.none }}</p>
+      <p v-else data-slot="connections-none" class="settings-says connections-none">{{ C.none }}</p>
       <p v-if="changeSentence" class="form-error" role="alert">{{ changeSentence }}</p>
-      <p class="connections-said settings-says" role="status">{{ said ?? '' }}</p>
+      <p data-slot="connections-said" class="connections-said settings-says" role="status">{{ said ?? '' }}</p>
 
-      <form class="connection-add" novalidate aria-labelledby="connection-add-heading" @submit.prevent="add">
-        <h4 id="connection-add-heading" class="settings-subheading">{{ C.add }}</h4>
+      <form data-slot="connection-add-form" class="connection-add" novalidate aria-labelledby="connection-add-heading" @submit.prevent="add">
+        <h4 id="connection-add-heading" data-slot="settings-subheading" class="settings-subheading">{{ C.add }}</h4>
         <div class="field">
           <label :for="inputOf('name')">{{ C.name }}</label>
           <input
@@ -426,7 +426,7 @@ watch(
               :aria-describedby="described('args', 'connection-new-args-says')"
               @input="edited('args')"
             />
-            <p id="connection-new-args-says" class="settings-says">{{ C.argumentsSays }}</p>
+            <p id="connection-new-args-says" data-slot="settings-says" class="settings-says">{{ C.argumentsSays }}</p>
             <p v-if="errors.args" :id="`${inputOf('args')}-error`" class="field-error">{{ errors.args }}</p>
           </div>
           <div class="field">
@@ -443,7 +443,7 @@ watch(
               :aria-describedby="described('env', 'connection-new-env-says')"
               @input="edited('env')"
             ></textarea>
-            <p id="connection-new-env-says" class="settings-says">{{ C.variablesSays }}</p>
+            <p id="connection-new-env-says" data-slot="settings-says" class="settings-says">{{ C.variablesSays }}</p>
             <p v-if="errors.env" :id="`${inputOf('env')}-error`" class="field-error">{{ errors.env }}</p>
           </div>
         </template>
@@ -465,21 +465,21 @@ watch(
           />
           <p v-if="errors.url" :id="`${inputOf('url')}-error`" class="field-error">{{ errors.url }}</p>
         </div>
-        <p class="settings-says">{{ C.nextMessage }}</p>
+        <p data-slot="settings-says" class="settings-says">{{ C.nextMessage }}</p>
         <div class="row-actions">
           <button id="connection-add" class="button primary" type="submit" :disabled="adding">{{ adding ? C.adding : C.addButton }}</button>
         </div>
       </form>
 
-      <section v-if="found.length" class="connections-found" aria-labelledby="connections-found-heading">
-        <h4 id="connections-found-heading" class="settings-subheading">{{ C.foundHeading }}</h4>
-        <p class="settings-says">{{ C.foundSays }}</p>
-        <ul class="connections-list">
-          <li v-for="(server, index) in found" :key="server.name" class="connection">
+      <section v-if="found.length" data-slot="connections-found" class="connections-found" aria-labelledby="connections-found-heading">
+        <h4 id="connections-found-heading" data-slot="settings-subheading" class="settings-subheading">{{ C.foundHeading }}</h4>
+        <p data-slot="settings-says" class="settings-says">{{ C.foundSays }}</p>
+        <ul data-slot="connections-list" class="connections-list">
+          <li v-for="(server, index) in found" :key="server.name" data-slot="connection" class="connection">
             <div class="connection-row">
               <div class="connection-text">
-                <p :id="`connection-found-${index}-name`" class="connection-name"><VisibleText :text="server.name" ascii /></p>
-                <p class="connection-thing">
+                <p :id="`connection-found-${index}-name`" data-slot="connection-name" class="connection-name"><VisibleText :text="server.name" ascii /></p>
+                <p data-slot="connection-thing" class="connection-thing">
                   {{ kindWord(server.kind)
                   }}<template v-if="thing(server)"
                     >{{ C.between }}<code class="subject"><VisibleText :text="thing(server)!.code" ascii /></code>{{ thing(server)!.after }}</template
@@ -501,7 +501,7 @@ watch(
         </ul>
       </section>
 
-      <div class="connections-account">
+      <div data-slot="connections-account" class="connections-account">
         <button
           id="account-connectors"
           class="switch switch-calm"
@@ -513,26 +513,26 @@ watch(
           :aria-busy="switching ? 'true' : undefined"
           @click="toggle"
         >
-          <span class="switch-label">{{ C.account }}</span>
-          <span class="switch-state">{{ on ? W.settings.on : W.settings.off }}</span>
-          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          <span data-slot="switch-label" class="switch-label">{{ C.account }}</span>
+          <span data-slot="switch-state" class="switch-state">{{ on ? W.settings.on : W.settings.off }}</span>
+          <span data-slot="switch-track" class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
         </button>
-        <p id="account-connectors-says" class="settings-says">{{ C.accountSays }}</p>
-        <p id="account-connectors-slow" class="settings-says">{{ C.accountSlow }}</p>
-        <p id="account-connectors-change" class="settings-says">{{ C.accountChange }}</p>
-        <p v-if="!on" class="settings-says connections-account-line">{{ C.accountOff }}</p>
-        <p v-else-if="accountSeen === null" class="settings-says connections-account-line">{{ C.accountBefore }}</p>
+        <p id="account-connectors-says" data-slot="settings-says" class="settings-says">{{ C.accountSays }}</p>
+        <p id="account-connectors-slow" data-slot="settings-says" class="settings-says">{{ C.accountSlow }}</p>
+        <p id="account-connectors-change" data-slot="settings-says" class="settings-says">{{ C.accountChange }}</p>
+        <p v-if="!on" data-slot="connections-account-line" class="settings-says connections-account-line">{{ C.accountOff }}</p>
+        <p v-else-if="accountSeen === null" data-slot="connections-account-line" class="settings-says connections-account-line">{{ C.accountBefore }}</p>
         <template v-else>
-          <p class="settings-says connections-account-line">{{ seenWhen }}</p>
-          <p v-if="!accountSeen.length" class="settings-says">{{ C.accountNone }}</p>
-          <ul v-else class="connections-list connections-account-list">
-            <li v-for="(connector, index) in accountSeen" :key="connector.name" class="connection">
+          <p data-slot="connections-account-line" class="settings-says connections-account-line">{{ seenWhen }}</p>
+          <p v-if="!accountSeen.length" data-slot="settings-says" class="settings-says">{{ C.accountNone }}</p>
+          <ul v-else data-slot="connections-account-list" class="connections-list connections-account-list">
+            <li v-for="(connector, index) in accountSeen" :key="connector.name" data-slot="connection" class="connection">
               <div class="connection-text">
-                <p :id="`connector-${index}-name`" class="connection-name"><VisibleText :text="connector.name" ascii /></p>
-                <p class="connection-state" :class="{ 'connection-state-warn': connector.status === 'needs-auth' || connector.status === 'failed' }">
+                <p :id="`connector-${index}-name`" data-slot="connection-name" class="connection-name"><VisibleText :text="connector.name" ascii /></p>
+                <p data-slot="connection-state" class="connection-state" :class="{ 'connection-state-warn': connector.status === 'needs-auth' || connector.status === 'failed' }">
                   {{ stateWord(connector.status) }}
                 </p>
-                <p v-if="connector.status === 'needs-auth'" class="settings-says">
+                <p v-if="connector.status === 'needs-auth'" data-slot="settings-says" class="settings-says">
                   {{ C.signIn[0] }}<a :href="C.signInAddress" target="_blank" rel="noopener noreferrer">{{ C.signIn[1] }}</a>{{ C.signIn[2] }}
                 </p>
                 <template v-if="connector.tools?.length">
@@ -551,7 +551,7 @@ watch(
                     <li v-for="tool in connector.tools" :key="tool"><code class="subject"><VisibleText :text="tool" ascii /></code></li>
                   </ul>
                 </template>
-                <p v-else-if="connector.status === 'connected'" class="settings-says">{{ C.noTools }}</p>
+                <p v-else-if="connector.status === 'connected'" data-slot="settings-says" class="settings-says">{{ C.noTools }}</p>
               </div>
             </li>
           </ul>

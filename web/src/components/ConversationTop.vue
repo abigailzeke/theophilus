@@ -68,13 +68,13 @@ function update() {
 </script>
 
 <template>
-  <div class="who" :class="{ 'context-half': half }">
+  <div data-slot="conversation-top" :data-state="half ? 'half' : undefined" class="who" :class="{ 'context-half': half }">
     <AgentPortrait :name="agent" size="top" />
-    <div class="who-text">
-      <span class="who-name"><bdi>{{ agent }}</bdi></span>
+    <div data-slot="who-text" class="who-text">
+      <span data-slot="who-name" class="who-name"><bdi>{{ agent }}</bdi></span>
       <p v-if="line" class="memory-says">
-        <span class="memory-last">{{ line.lead }}<template v-if="line.ago">{{ ' ' }}<b>{{ line.ago }}</b></template></span>
-        <span v-if="line.next" class="memory-next" :class="{ 'memory-half': line.asks }">{{ line.next }}</span>
+        <span data-slot="memory-last" class="memory-last">{{ line.lead }}<template v-if="line.ago">{{ ' ' }}<b>{{ line.ago }}</b></template></span>
+        <span v-if="line.next" data-slot="memory-next" :data-state="line.asks ? 'half' : undefined" class="memory-next" :class="{ 'memory-half': line.asks }">{{ line.next }}</span>
       </p>
     </div>
     <div class="who-actions">
@@ -103,6 +103,6 @@ function update() {
       </button>
     </div>
     <p class="visually-hidden" role="status">{{ working ? W.top.updating : '' }}</p>
-    <p v-if="state.newSessionSentence" class="memory-sentence" role="alert">{{ state.newSessionSentence }}</p>
+    <p v-if="state.newSessionSentence" id="memory-sentence" class="memory-sentence" role="alert">{{ state.newSessionSentence }}</p>
   </div>
 </template>
