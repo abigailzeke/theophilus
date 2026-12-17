@@ -530,9 +530,14 @@ function spinnerLook(state, meant) {
   const kit = window.kit
   const problems = []
   const svg = state.querySelector('svg')
-  const box = svg.getBoundingClientRect()
+  // Its box as laid out, before its turn: its own size about the middle of
+  // the box drawn, which a turn does not move.
+  const drawn = svg.getBoundingClientRect()
+  const [width, height] = [parseFloat(getComputedStyle(svg).width), parseFloat(getComputedStyle(svg).height)]
+  const middle = { x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 }
+  const box = { left: middle.x - width / 2, right: middle.x + width / 2, top: middle.y - height / 2, bottom: middle.y + height / 2 }
   const [track, arc] = svg.querySelectorAll('circle')
-  if (Math.abs(box.width - 14) > 0.5 || Math.abs(box.height - 14) > 0.5) problems.push(`a spinner ${box.width} by ${box.height}`)
+  if (Math.abs(width - 14) > 0.5 || Math.abs(height - 14) > 0.5) problems.push(`a spinner ${width} by ${height}`)
   if (svg.getAttribute('aria-hidden') !== 'true' || svg.hasAttribute('role') || svg.hasAttribute('aria-label')) problems.push(`heard by a screen reader: aria-hidden ${svg.getAttribute('aria-hidden')}, role ${svg.getAttribute('role')}`)
   for (const circle of [track, arc]) {
     const style = getComputedStyle(circle)
@@ -542,8 +547,7 @@ function spinnerLook(state, meant) {
   if (getComputedStyle(arc).stroke !== kit.token('meter') || parseFloat(getComputedStyle(arc).strokeDasharray) !== 30) problems.push(`its arc ${getComputedStyle(arc).strokeDasharray} in ${getComputedStyle(arc).stroke}`)
   if (meant.words) {
     const range = document.createRange()
-    range.selectNodeContents(state)
-    range.setStartAfter(svg)
+    range.selectNodeContents(svg.nextSibling)
     const words = range.getBoundingClientRect()
     const line = state.getBoundingClientRect()
     if (Math.abs(words.left - box.right - parseFloat(meant.theme.gap)) > 0.5) problems.push(`its words ${words.left - box.right} from it`)
