@@ -44,6 +44,10 @@
 // /api/connections and GET /api/mcp-servers, each answering what the state
 // holds, none of the user's own servers and no run by default, so that
 // Settings shows its Connections group as on a fresh install.
+//
+// The account's usage: GET /api/usage answers state.usage, which a test
+// sets as the server gives it, {window, used, resets_at}; none by default,
+// as before any run.
 
 import http from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -77,6 +81,7 @@ const ROUTES = [
   [/^\/api\/memory$/, ['GET']],
   [/^\/api\/connections$/, ['GET']],
   [/^\/api\/mcp-servers$/, ['GET']],
+  [/^\/api\/usage$/, ['GET']],
 ]
 
 // The models' roles, and the choices of each, as the server gives them.
@@ -152,6 +157,8 @@ export function createStub({ root, fixtures }) {
     // The connections, and the servers of the latest run.
     connections: { servers: [], connectors: { on: true, chosen: null, deployment: true }, found: null },
     mcpServers: { servers: [], seen_at: null, connectors: null },
+    // The account's usage, or null for none.
+    usage: null,
   }
   const turns = []
   // The scripts of the agent's first words, each run once, in order.
@@ -611,6 +618,8 @@ export function createStub({ root, fixtures }) {
         return json(res, 200, state.connections)
       case `GET ${ROUTES[14][0].source}`:
         return json(res, 200, state.mcpServers)
+      case `GET ${ROUTES[15][0].source}`:
+        return json(res, 200, { usage: state.usage })
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
