@@ -33,6 +33,7 @@ from test_claude_code import (
     recorded,
 )
 from theophilus.adapters.outbound.claude_code import (
+    CLOCK_SKEW_SECONDS,
     SHARE_BOUNDS,
     WEEK,
     WEEK_SECONDS,
@@ -49,7 +50,7 @@ REPORTED = Usage(WEEK_SECONDS, 0.37,
 
 # The bounds of a reset read at READ_AT, in seconds since 1970.
 AFTER = int(READ_AT.timestamp())
-LAST = AFTER + WEEK_SECONDS
+LAST = AFTER + WEEK_SECONDS + CLOCK_SKEW_SECONDS
 
 FIRST_WORDS = Submission("proof-session-3", "", "Write your first words.",
                          tools=False)
@@ -194,19 +195,29 @@ def test_each_bound_is_within(share, reset):
                               datetime.fromtimestamp(reset, timezone.utc))]
 
 
-def test_the_bounds_are_a_share_and_a_week_after_the_reading():
+def test_the_bounds_are_a_share_a_week_and_the_clocks_skew():
     assert SHARE_BOUNDS == (0, 1)
     assert WEEK_SECONDS == 604800
+    assert CLOCK_SKEW_SECONDS == 300
     assert datetime.fromtimestamp(LAST, timezone.utc) == \
-        READ_AT + timedelta(days=7)
+        READ_AT + timedelta(days=7, minutes=5)
+
+
+def test_a_fresh_week_is_read_by_a_clock_a_second_behind_the_accounts():
+    reported = []
+    runner = FakeRunner(recorded("message-usage"))
+    behind = REPORTED.resets_at - timedelta(days=7, seconds=1)
+    assert provider(runner, **read_at(behind, on_usage=reported.append)
+                    ).submit(LATER).text == LATER_REPLY
+    assert reported == [REPORTED]
 
 
 @pytest.mark.parametrize("moment", [
     datetime(2026, 1, 4, 9, tzinfo=timezone.utc),
     datetime(2026, 1, 4, 17, tzinfo=timezone(timedelta(hours=8))),
-    datetime(2025, 12, 28, 8, 59, 59, tzinfo=timezone.utc)],
+    datetime(2025, 12, 28, 8, 54, 59, tzinfo=timezone.utc)],
     ids=["read at its reset", "read at its reset east of utc",
-         "read more than a week before it"])
+         "read more than a week and the clocks' skew before it"])
 def test_a_reset_is_held_to_the_moment_its_event_is_read(moment):
     reported = []
     runner = FakeRunner(recorded("message-usage"))
@@ -291,7 +302,8 @@ MALFORMED = {
     "a reset before 1970": week_of(resetsAt=-1),
     "a reset as the event is read": week_of(resetsAt=AFTER),
     "a reset before the event is read": week_of(resetsAt=AFTER - 1),
-    "a reset more than a week on": week_of(resetsAt=LAST + 1),
+    "a reset more than a week and the clocks' skew on":
+        week_of(resetsAt=LAST + 1),
     "a reset past what a datetime holds": week_of(resetsAt=253402300800),
     "a reset infinite": week_of(resetsAt=float("inf")),
     "a reset not a number": week_of(resetsAt=float("nan")),

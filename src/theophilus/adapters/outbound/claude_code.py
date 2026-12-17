@@ -325,11 +325,14 @@ WEEK_SECONDS = 7 * 24 * 60 * 60
 
 # The bounds of a reading: the share spent, from 0 to 1, each end
 # included; and the reset, one a week's window can have: after the moment
-# the event is read, and at most WEEK_SECONDS after it. A value out of its
-# bounds, or not a number, reports nothing, and the reading before it
-# stands. What Claude Code gives over the limit is unproved: a share above
-# 1 would report nothing.
+# the event is read, and at most WEEK_SECONDS and CLOCK_SKEW_SECONDS after
+# it, since a fresh week's reset is a whole week on by the account's clock,
+# which this machine's may be behind. A value out of its bounds, or not a
+# number, reports nothing, and the reading before it stands. What Claude
+# Code gives over the limit is unproved: a share above 1 would report
+# nothing.
 SHARE_BOUNDS = (0, 1)
+CLOCK_SKEW_SECONDS = 5 * 60
 
 
 @dataclass(frozen=True)
@@ -532,7 +535,8 @@ class ClaudeCodeProvider:
         rate_limit_event reports one when it holds the week's window
         (WEEK) with its share and its reset each a number within its
         bounds: SHARE_BOUNDS, and a reset after the moment now gives and
-        at most WEEK_SECONDS after it. Any other event reports nothing.
+        at most WEEK_SECONDS and CLOCK_SKEW_SECONDS after it. Any other
+        event reports nothing.
     max_turns: limits a run's turns. With None, Claude Code decides.
     timeout: seconds after which a run is stopped, or None for no limit.
         The Tool server's entry then gets a timeout ENTRY_MARGIN seconds
@@ -1048,7 +1052,8 @@ def _usage_of(event, now):
     if not (_real(share) and SHARE_BOUNDS[0] <= share <= SHARE_BOUNDS[1]):
         return None
     read_at = now().timestamp()
-    if not (_real(reset) and read_at < reset <= read_at + WEEK_SECONDS):
+    last = read_at + WEEK_SECONDS + CLOCK_SKEW_SECONDS
+    if not (_real(reset) and read_at < reset <= last):
         return None
     return Usage(WEEK_SECONDS, float(share),
                  datetime.fromtimestamp(reset, timezone.utc))
