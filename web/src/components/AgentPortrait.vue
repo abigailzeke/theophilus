@@ -12,7 +12,7 @@ import { computed, ref } from 'vue'
 import { store } from '../app'
 import { photoPath } from '../lib/photo'
 
-type Size = 'top' | 'settings' | 'opening' | 'names' | 'request'
+type Size = 'top' | 'message' | 'settings' | 'opening' | 'names' | 'request'
 
 // Each size's width, as A draws the portrait there: Settings and the
 // opening take the opening's, and the request the message's. The initial
@@ -20,6 +20,7 @@ type Size = 'top' | 'settings' | 'opening' | 'names' | 'request'
 // hairline lies over the photo's edge.
 const WIDTH: Record<Size, string> = {
   top: 'w-portrait-top',
+  message: 'w-portrait-message',
   settings: 'w-portrait-opening',
   opening: 'w-portrait-opening',
   names: 'w-portrait-names',
@@ -28,9 +29,9 @@ const WIDTH: Record<Size, string> = {
 
 const props = defineProps<{
   name: string
-  // One of five sizes: ConversationTop, Settings, the conversation's
-  // opening, the first start (NamesForm), and beside the agent's
-  // description in a permission request.
+  // One of six sizes: ConversationTop, beside the agent's messages,
+  // Settings, the conversation's opening, the first start (NamesForm), and
+  // beside the agent's description in a permission request.
   size: Size
   // The photo version, or null for no photo. When omitted, the version
   // the names carry.

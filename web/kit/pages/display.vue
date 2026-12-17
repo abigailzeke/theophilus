@@ -16,7 +16,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
 
-const SIZES = ['top', 'settings', 'opening', 'names', 'request'] as const
+const SIZES = ['top', 'message', 'settings', 'opening', 'names', 'request'] as const
 // A photo's version, as the names carry one.
 const PHOTO = 'a'.repeat(32)
 const SHARES = [
