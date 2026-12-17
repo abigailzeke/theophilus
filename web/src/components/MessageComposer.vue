@@ -120,7 +120,7 @@ function onKey(event: KeyboardEvent) {
       @mousedown="pressCard"
       @click="tapCard"
     >
-      <div class="grid grid-cols-[minmax(0,1fr)]">
+      <div class="grid grid-cols-1">
         <textarea
           id="composer-text"
           ref="box"
