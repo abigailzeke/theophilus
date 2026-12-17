@@ -156,6 +156,21 @@ describe('the controls', () => {
     expect(controlsIn(await wordsOf(one(before), one(page())))).toEqual([])
   })
 
+  it('leaves out an input or select a component renders beside itself, marked aria-hidden', async () => {
+    const before = page(
+      el('button', { role: 'checkbox', 'aria-checked': 'true' }, [text('Always allow')]),
+      el('input', { type: 'checkbox', 'aria-hidden': 'true', tabindex: '-1', name: 'always', value: 'on' }),
+      el('button', { role: 'combobox' }, [text('Opus')]),
+      el('select', { 'aria-hidden': 'true', tabindex: '-1', name: 'model' }, [el('option', {}, [text('Opus')])]),
+      el('input', { type: 'checkbox', 'aria-hidden': 'false', 'aria-label': 'Kept' }),
+    )
+    expect(controlsIn(await wordsOf(one(before), one(page())))).toEqual([
+      '  control  checkbox "Always allow"  1 → 0',
+      '  control  combobox "Opus"  1 → 0',
+      '  control  input type=checkbox "Kept"  1 → 0',
+    ])
+  })
+
   it('tells a control gone where its words stay', async () => {
     const result = await wordsOf(one(page(el('button', {}, [text('Send')]))), one(page(el('span', {}, [text('Send')]))))
     expect(result.differences).toEqual(['  control  button "Send"  1 → 0'])

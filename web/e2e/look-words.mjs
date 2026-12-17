@@ -11,14 +11,18 @@
 //   not visible.
 // - A control is a drawn a with an href, button, input but for
 //   type=hidden, select, textarea or summary, or a drawn element with one
-//   of the ROLES. It is told as its role, or else its tag, with an input's
-//   type; and its name, as look-name.mjs reads it.
+//   of the ROLES; but not an input or select marked aria-hidden="true" on
+//   itself, such as the native field a component renders beside its own
+//   control for a form, hidden from sight and from assistive technology.
+//   A control is told as its role, or else its tag, with an input's type;
+//   and its name, as look-name.mjs reads it.
 
 import { openCapture } from './look-folder.mjs'
 import { namer, squeeze } from './look-name.mjs'
 
 const NOT_DRAWN = ['head', 'script', 'style', 'template']
 const CONTROLS = ['button', 'select', 'textarea', 'summary']
+const NATIVE_FIELDS = ['input', 'select']
 const ROLES = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'combobox', 'textbox', 'slider']
 
 // Prints the differences, and returns 1 when there is any, else 0. `only`
@@ -88,6 +92,7 @@ function* drawnNodes(element, styleOf) {
 
 function isControl(node) {
   const { tag, attributes } = node
+  if (NATIVE_FIELDS.includes(tag) && attributes['aria-hidden'] === 'true') return false
   if (ROLES.includes(attributes.role)) return true
   if (tag === 'a') return Object.hasOwn(attributes, 'href')
   if (tag === 'input') return inputType(node) !== 'hidden'
