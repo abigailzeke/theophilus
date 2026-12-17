@@ -5,7 +5,7 @@ import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../src/components/ui/item'
 
-function drawn(item: Record<string, unknown> = {}) {
+function drawn(item: { class?: string } = {}, as?: 'ul' | 'ol') {
   const root = document.createElement('div')
   document.body.append(root)
   const row = (name: string) =>
@@ -13,7 +13,7 @@ function drawn(item: Record<string, unknown> = {}) {
       h(ItemContent, null, () => [h(ItemTitle, null, () => name), h(ItemDescription, null, () => 'Local program · npx, 2 arguments')]),
       h(ItemActions, null, () => h('button', 'Remove')),
     ])
-  const app = createApp({ render: () => h(ItemGroup, null, () => [row('calendar'), row('fares')]) })
+  const app = createApp({ render: () => h(ItemGroup, as ? { as } : null, () => [row('calendar'), row('fares')]) })
   app.mount(root)
   const part = (slot: string) => root.querySelector(`[data-slot=${slot}]`) as HTMLElement
   const classes = (slot: string) => part(slot).className.split(/\s+/)
@@ -52,8 +52,13 @@ describe('the item', () => {
     expect(seen.actions).toEqual(['Remove', expect.arrayContaining(['flex', 'gap-2'])])
   })
 
-  it('draws as another element when asked', () => {
-    expect(drawn({ as: 'div' }).items[0]).toEqual(['div', 'item'])
+  it('draws its group as an ol when asked, its items still its rows', () => {
+    const seen = drawn({}, 'ol')
+    expect(seen.group).toEqual(['ol', 'list', expect.anything()])
+    expect(seen.items).toEqual([
+      ['li', 'item'],
+      ['li', 'item'],
+    ])
   })
 
   it('lets a caller’s class win over the part’s own, as a row of one line sits level', () => {
