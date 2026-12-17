@@ -403,7 +403,7 @@ async function walk(theme, viewport, name) {
     await sleep(200)
     assert.deepEqual(quiet(), [], 'nothing heard, and the refusal the step provoked was logged')
     await oneRow(tab)
-    await sentenceRow(tab)
+    await bandRow(tab, '[data-testid=memory-sentence]')
     await looks(tab, 'band', '[data-testid=memory-sentence]')
     await screen('10-refused', 'an update the server refused, with its sentence')
     stub.state.memoryDown = false
@@ -418,6 +418,7 @@ async function walk(theme, viewport, name) {
     await sleep(200)
     assert.deepEqual(quiet(), [], 'nothing heard, and the read the step refused was logged')
     await oneRow(tab)
+    await bandRow(tab, '[data-testid=banner]')
     await looks(tab, 'band', '[data-testid=banner]')
     await screen('11-banner', 'the banner of a server that does not answer')
     tab.off('request', silence)
@@ -586,14 +587,15 @@ async function oneRow(tab) {
   assert.ok(Math.abs(gaps.before - gaps.gap) < 0.5 && Math.abs(gaps.between) < 0.5, `the row's gaps: ${JSON.stringify(gaps)}`)
 }
 
-// The band of a refused update: under the top's row, after the gear in the
-// order a screen reader reads, as A draws it: on a phone the row's width
-// less 8 at its right, so that it stands 16 from each side of the top; on a
-// wide screen centred in the row, at the column's width at most.
-async function sentenceRow(tab) {
-  const found = await tab.evaluate(() => {
-    const element = document.querySelector('[data-testid=memory-sentence]')
-    const sentence = element.getBoundingClientRect()
+// A band of the App's under the top's row, the refused update's or the
+// silent server's: under the gear, after it in the order a screen reader
+// reads, as A draws it: on a phone the row's width less 8 at its right, so
+// that it stands 16 from each side of the top; on a wide screen centred in
+// the row, at the column's width at most.
+async function bandRow(tab, selector) {
+  const found = await tab.evaluate((where) => {
+    const element = document.querySelector(where)
+    const band = element.getBoundingClientRect()
     const row = document.querySelector('[data-testid=conversation-top]').getBoundingClientRect()
     const gearElement = document.querySelector('#open-settings')
     const gear = gearElement.getBoundingClientRect()
@@ -602,9 +604,9 @@ async function sentenceRow(tab) {
     const column = 46 * parseFloat(getComputedStyle(document.documentElement).fontSize)
     const width = wide ? Math.min(column, row.width) : row.width - 8
     const left = wide ? row.left + (row.width - width) / 2 : row.left
-    return { top: Math.round(sentence.top), gearBottom: Math.round(gear.bottom), left: Math.round(sentence.left), width: Math.round(sentence.width), meantLeft: Math.round(left), meantWidth: Math.round(width), after }
-  })
-  assert.ok(found.top >= found.gearBottom && Math.abs(found.left - found.meantLeft) <= 1 && Math.abs(found.width - found.meantWidth) <= 1 && found.after, `the band on a row of its own, after the gear: ${JSON.stringify(found)}`)
+    return { top: Math.round(band.top), gearBottom: Math.round(gear.bottom), left: Math.round(band.left), width: Math.round(band.width), meantLeft: Math.round(left), meantWidth: Math.round(width), after }
+  }, selector)
+  assert.ok(found.top >= found.gearBottom && Math.abs(found.left - found.meantLeft) <= 1 && Math.abs(found.width - found.meantWidth) <= 1 && found.after, `${selector} on a row of its own, after the gear: ${JSON.stringify(found)}`)
 }
 
 // A portrait in a round frame of size points, the photo and the niche
@@ -724,6 +726,12 @@ async function looks(tab, what, where = '') {
         want(`${where}'s corner`, style.borderTopLeftRadius, value('border-top-left-radius', '--radius-md'))
         want(`${where}'s icon`, getComputedStyle(band.querySelector('svg')).color, colour('destructive'))
         want(`${where}'s words`, getComputedStyle(band.querySelector('[data-slot=alert-description]')).color, colour('foreground'))
+        // Its action, where it has one: Retry, A's plain outline pill.
+        const action = band.querySelector('button')
+        if (action) {
+          const drawn = getComputedStyle(action)
+          want(`${where}'s Retry`, `${action.dataset.variant} ${drawn.backgroundColor} ${drawn.borderTopStyle} ${drawn.borderTopWidth} ${drawn.borderTopColor} ${drawn.color}`, `outline ${colour('card')} solid 1px ${colour('input')} ${colour('foreground')}`)
+        }
       }
       if (what === 'question') {
         const card = getComputedStyle(document.querySelector('#update-question'))
