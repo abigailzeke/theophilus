@@ -14,6 +14,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -71,9 +72,9 @@ async function api(method, route, body) {
   return { status: response.status, body: await response.json() }
 }
 async function send(page, text) {
-  await page.click('.composer-text')
-  await page.type('.composer-text', text)
-  await page.click('.composer-send')
+  await page.click('#composer-text')
+  await page.type('#composer-text', text)
+  await page.click('#composer-send')
 }
 async function clickButton(page, text) {
   const button = await page.waitForSelector(`::-p-xpath(//button[normalize-space(.)="${text}"])`, { visible: true, timeout: 10000 })
@@ -84,11 +85,7 @@ const consoleLines = []
 try {
   const page = await browser.newPage()
   await page.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
-  page.on('console', (message) => consoleLines.push(`${message.type()}: ${message.text()}`))
-  page.on('pageerror', (error) => consoleLines.push(`page error: ${error.message}`))
-  await page.evaluateOnNewDocument(() => {
-    document.addEventListener('securitypolicyviolation', (event) => console.error(`CSP refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`))
-  })
+  await listen(page, consoleLines)
 
   await step('the page loads under the server\'s own headers, with nothing in the console', async () => {
     // The stream of notices is held open, so the network is never idle.
@@ -102,7 +99,7 @@ try {
 
   await step('a refused name is said beside its field', async () => {
     const before = consoleLines.length
-    await page.click('.names-form button[type=submit]')
+    await page.click('[data-slot=names-form] button[type=submit]')
     await waitText(page, '#name-user-error', 'name')
     const said = await page.$eval('#name-user-error', (element) => element.textContent.trim())
     // Chrome logs the 400 the step provokes; anything else is a fault.
@@ -115,11 +112,11 @@ try {
   await step('the two names are confirmed', async () => {
     await page.type('#name-agent', 'Theo')
     await page.type('#name-user', 'Sam')
-    await page.click('.names-form button[type=submit]')
-    await page.waitForSelector('.composer-text')
+    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.waitForSelector('#composer-text')
     // The agent's first words open the conversation; Send is held until
     // they are written.
-    await waitText(page, '.bubble-agent', 'Good evening.')
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Good evening.')
     const names = await api('GET', '/api/names')
     if (!names.body.confirmed || names.body.user !== 'Sam') throw new Error(JSON.stringify(names.body))
     return JSON.stringify(names.body)
@@ -127,68 +124,68 @@ try {
 
   await step('a message is sent, and its reply streams in, in the server\'s own framing', async () => {
     await send(page, 'Make me a plan.')
-    await page.waitForSelector('.replying', { timeout: 10000 })
+    await page.waitForSelector('[data-slot=replying]', { timeout: 10000 })
     // The last agent's bubble: the first is the agent's first words.
-    const partial = await page.$$eval('.bubble-agent', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
-    await waitText(page, '.bubble-agent', 'a few more words to end it.')
-    await page.waitForFunction(() => !document.querySelector('.replying'))
-    await waitText(page, '.context-says', '18%')
+    const partial = await page.$$eval('[data-slot=agent-message] [data-slot=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'a few more words to end it.')
+    await page.waitForFunction(() => !document.querySelector('[data-slot=replying]'))
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '18%')
     return `${partial} characters shown while it streamed`
   })
 
   await step('a request raised through the real Guardrails appears, and "Allow" settles it', async () => {
     await send(page, 'Run the tests, please.')
-    await page.waitForSelector('.request', { timeout: 10000 })
-    await waitText(page, '.request .thing', 'git add . && npm test')
-    await waitText(page, '.always-says', 'Every command that runs git, with any arguments.')
-    await page.waitForSelector('.answer-allow:not([disabled])', { timeout: 5000 })
+    await page.waitForSelector('[data-slot=permission-request]', { timeout: 10000 })
+    await waitText(page, '#request-thing', 'git add . && npm test')
+    await waitText(page, '#always-says', 'Every command that runs git, with any arguments.')
+    await page.waitForSelector('#answer-allow:not([disabled])', { timeout: 5000 })
     await page.screenshot({ path: path.join(SHOTS, 'real-01-request.png') })
-    await page.click('.answer-allow')
-    await waitText(page, '.note', 'You allowed it once: running a shell command.')
-    await waitText(page, '.bubble-agent', 'The tests call was answered: allow.')
+    await page.click('#answer-allow')
+    await waitText(page, '[data-slot=note-line]', 'You allowed it once: running a shell command.')
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The tests call was answered: allow.')
     const grants = await api('GET', '/api/grants')
     if (grants.body.grants.length) throw new Error(`Allow saved ${JSON.stringify(grants.body.grants)}`)
   })
 
   await step('"Always allow" saves a grant, and Settings lists it and removes it', async () => {
     await send(page, 'Check the train fare.')
-    await page.waitForSelector('.request', { timeout: 10000 })
-    await waitText(page, '.request .host', 'fares.example.com')
-    await page.waitForSelector('.answer-always:not([disabled])', { timeout: 5000 })
-    await page.click('.answer-always')
-    await waitText(page, '.note', 'You always allowed it: fetching a page.')
-    await waitText(page, '.note', 'Saved: fetching any page from fares.example.com.')
-    await waitText(page, '.bubble-agent', 'The fare call was answered: allow.')
+    await page.waitForSelector('[data-slot=permission-request]', { timeout: 10000 })
+    await waitText(page, '[data-slot=permission-request] [data-slot=host]', 'fares.example.com')
+    await page.waitForSelector('#answer-always:not([disabled])', { timeout: 5000 })
+    await page.click('#answer-always')
+    await waitText(page, '[data-slot=note-line]', 'You always allowed it: fetching a page.')
+    await waitText(page, '[data-slot=note-line]', 'Saved: fetching any page from fares.example.com.')
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The fare call was answered: allow.')
     const saved = (await api('GET', '/api/grants')).body.grants
     if (!saved.some((grant) => grant.host === 'fares.example.com')) throw new Error(JSON.stringify(saved))
     await page.click('#open-settings')
-    await waitText(page, '.grants', 'Fetching any page from fares.example.com.')
+    await waitText(page, '[data-slot=grants]', 'Fetching any page from fares.example.com.')
     await page.screenshot({ path: path.join(SHOTS, 'real-02-settings.png') })
     const remove = await page.waitForSelector('::-p-xpath(//li[contains(., "fares.example.com")]//button)')
     await remove.click()
-    await page.waitForFunction(() => document.querySelectorAll('.grant').length === 0)
+    await page.waitForFunction(() => document.querySelectorAll('[data-slot=grant]').length === 0)
     const after = (await api('GET', '/api/grants')).body.grants
     if (after.length) throw new Error(`the server still holds ${JSON.stringify(after)}`)
   })
 
   await step('the setting for every shell command turns on and off', async () => {
-    await page.click('.settings-permissions .switch')
-    await page.waitForFunction(() => document.querySelector('.settings-permissions .switch')?.getAttribute('aria-checked') === 'true')
+    await page.click('#every-shell-command')
+    await page.waitForFunction(() => document.querySelector('#every-shell-command')?.getAttribute('aria-checked') === 'true')
     const on = (await api('GET', '/api/grants')).body.every_shell_command
-    await page.click('.settings-permissions .switch')
-    await page.waitForFunction(() => document.querySelector('.settings-permissions .switch')?.getAttribute('aria-checked') === 'false')
+    await page.click('#every-shell-command')
+    await page.waitForFunction(() => document.querySelector('#every-shell-command')?.getAttribute('aria-checked') === 'false')
     const off = (await api('GET', '/api/grants')).body.every_shell_command
     if (on !== true || off !== false) throw new Error(`the server held ${on}, then ${off}`)
-    await waitText(page, '.risk', 'A command can read, change or send any data your account can access')
+    await waitText(page, '#shell-risk', 'A command can read, change or send any data your account can access')
     await page.click('#back-to-conversation')
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
   })
 
   await step('the context bar shows after a reload', async () => {
-    const before = await page.$eval('.context-says', (element) => element.textContent.trim())
+    const before = await page.$eval('[data-slot=context-ring] [data-slot=meter-ring-says]', (element) => element.textContent.trim())
     await page.reload({ waitUntil: 'load' })
-    await page.waitForSelector('.composer-text')
-    await waitText(page, '.context-says', before)
+    await page.waitForSelector('#composer-text')
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', before)
     if (!/^\d+%$/.test(before)) throw new Error(`before the reload it said "${before}"`)
     return `"${before}" before and after; the last reply gave 185,000 of 1,000,000`
   })
@@ -201,13 +198,13 @@ try {
     await page.click('#update-now')
     await page.waitForSelector('#update-go')
     await page.click('#update-go')
-    await waitText(page, '.session-unsaved .unsaved-says', 'failed.')
-    const earlier = await page.$$eval('.earlier .bubble', (each) => each.length)
+    await waitText(page, '[data-slot=session-unsaved] [data-slot=unsaved-says]', 'failed.')
+    const earlier = await page.$$eval('[data-slot=earlier] [data-slot=message-text]', (each) => each.length)
     if (!earlier) throw new Error('no earlier message is shown')
-    if (await page.$('.conversation-none')) throw new Error('the line for an empty session is shown under the earlier messages')
-    const said = await page.$$eval('.unsaved-says', (each) => each.length)
+    if (await page.$('[data-slot=conversation-none]')) throw new Error('the line for an empty session is shown under the earlier messages')
+    const said = await page.$$eval('[data-slot=unsaved-says]', (each) => each.length)
     if (said !== 1) throw new Error(`the session is said to be unsaved ${said} times`)
-    const line = await page.$eval('.session-unsaved .unsaved-says', (element) => element.textContent.trim())
+    const line = await page.$eval('[data-slot=session-unsaved] [data-slot=unsaved-says]', (element) => element.textContent.trim())
     await page.screenshot({ path: path.join(SHOTS, 'real-03-unsaved.png') })
     await clickButton(page, 'Retry')
     // Tried again, its plaque says that the memory is being updated, or
@@ -216,14 +213,14 @@ try {
     if (!when) throw new Error(`the line says "${line}"`)
     const clock = when.replace(/^.* at /, '')
     await page.waitForFunction(
-      (time) => [...document.querySelectorAll('.session-end')].some((end) => /^(Updating memory…|Memory updated by you)$/.test(end.querySelector('.session-says')?.textContent.trim() ?? '') && end.querySelector('.stamp')?.textContent.trim() === time),
+      (time) => [...document.querySelectorAll('[data-slot=session-end]')].some((end) => /^(Updating memory…|Memory updated by you)$/.test(end.querySelector('[data-slot=session-says]')?.textContent.trim() ?? '') && end.querySelector('[data-slot=stamp]')?.textContent.trim() === time),
       { timeout: 10000 },
       clock,
     )
-    await page.waitForFunction(() => !document.querySelector('.unsaved'), { timeout: 10000 })
+    await page.waitForFunction(() => !document.querySelector(':is([data-slot=unsaved], [data-slot=session-unsaved])'), { timeout: 10000 })
     const listed = (await api('GET', '/api/unsaved-sessions')).body.sessions
     if (listed.length) throw new Error(`still listed: ${JSON.stringify(listed)}`)
-    const plaque = await page.$eval('.session-says', (element) => element.textContent.replace(/\s+/g, ' ').trim())
+    const plaque = await page.$eval('[data-slot=session-says]', (element) => element.textContent.replace(/\s+/g, ' ').trim())
     return `${line} Under ${earlier} earlier messages. Tried again: "${plaque}"`
   })
 

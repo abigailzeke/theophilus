@@ -32,6 +32,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
+import { listen, refusals } from './drive.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -111,36 +112,14 @@ async function page(viewport, theme, stub) {
   await opened.emulate({ viewport, userAgent: await browser.userAgent() })
   await opened.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await opened.emulateTimezone(ZONE)
-  await opened.evaluateOnNewDocument(() => {
-    document.addEventListener('securitypolicyviolation', (event) => {
-      console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
-    })
-  })
-  // The refusals a step provokes on purpose, each declared before it by its
-  // status, or the network's error, and its path. The browser logs each,
-  // and that line alone is forgiven, once.
-  const expected = []
-  opened.on('console', (message) => {
-    const text = message.text()
-    const failed = /^Failed to load resource: (?:the server responded with a status of (\d+)|(net::\w+))/.exec(text)
-    if (failed) {
-      const where = new URL(message.location()?.url ?? '', stub.url).pathname
-      const what = failed[1] ? Number(failed[1]) : failed[2]
-      const index = expected.findIndex((each) => each.what === what && each.path === where)
-      if (index >= 0) {
-        expected.splice(index, 1)
-        return
-      }
-    }
-    problems.push(`console ${message.type()}: ${text}`)
-  })
-  opened.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+  // The refusals a step provokes on purpose, each forgiven once.
+  const refused = refusals(stub.url)
+  await listen(opened, problems, { expected: refused.forgiven })
   await opened.goto(stub.url, { waitUntil: 'networkidle0' })
   return {
     page: opened,
     problems,
-    expected,
-    provoke: (what, path) => expected.push({ what, path }),
+    refused,
     close: async () => {
       await opened.close().catch(() => undefined)
       await context.close().catch(() => undefined)
@@ -162,7 +141,7 @@ async function walk(theme, viewport, name) {
     await gate
     words.reply(FIRST, 2000, 200000)
   })
-  const { page: tab, problems, expected, provoke, close } = await page(viewport, theme, stub)
+  const { page: tab, problems, refused, close } = await page(viewport, theme, stub)
   const lowest = { contrast: 99, where: '' }
   async function screen(shot, step) {
     await sleep(200)
@@ -183,14 +162,14 @@ async function walk(theme, viewport, name) {
         const input = document.getElementById(id)
         return { value: input.value, placeholder: input.placeholder, colour: getComputedStyle(input, '::placeholder').color, required: input.required }
       }
-      const muted = getComputedStyle(document.querySelector('.names-intro')).color
+      const muted = getComputedStyle(document.querySelector('#names-intro')).color
       return {
-        intro: document.querySelector('.names-intro')?.textContent,
-        labels: [...document.querySelectorAll('.field label')].map((label) => label.textContent),
+        intro: document.querySelector('#names-intro')?.textContent,
+        labels: [...document.querySelectorAll('[data-slot=names-form] label')].map((label) => label.textContent),
         agent: field('name-agent'),
         user: field('name-user'),
         muted,
-        initial: document.querySelector('.names .portrait-initial')?.textContent,
+        initial: document.querySelector('[data-slot=names-form] [data-slot=portrait-initial]')?.textContent,
       }
     })
     assert.equal(start.intro, 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.')
@@ -199,33 +178,33 @@ async function walk(theme, viewport, name) {
     assert.deepEqual([start.user.value, start.user.placeholder, start.user.required], ['', 'Ines', true])
     assert.equal(start.agent.colour, start.muted, 'the example is drawn dim, in the muted ink')
     assert.equal(start.initial, '')
-    await round(tab, '.names .portrait', 128)
+    await round(tab, '[data-slot=names-form] [data-slot=agent-portrait]', 128)
     await screen('01-first-start', 'the first start')
-    await tab.click('.names-form button[type=submit]')
+    await tab.click('[data-slot=names-form] button[type=submit]')
     await waitText(tab, '#name-agent-error', 'Enter a name for your agent.')
     await waitText(tab, '#name-user-error', 'Enter your name.')
     assert.equal(stub.log.filter((entry) => entry.method === 'PUT' && entry.path === '/api/names').length, 0, 'a placeholder is never sent')
     await screen('01b-first-start-empty', 'Continue with both names empty')
     await tab.type('#name-agent', 'Rowan')
     await tab.type('#name-user', 'Ines')
-    await tab.click('.names-form button[type=submit]')
-    await tab.waitForSelector('.composer-text')
+    await tab.click('[data-slot=names-form] button[type=submit]')
+    await tab.waitForSelector('#composer-text')
     assert.deepEqual(stub.state.names, { confirmed: true, agent: 'Rowan', user: 'Ines' })
 
     // 2. The first message, with no suggestions while it is written, and
     // under it, once written, the answers the App suggests.
-    await waitText(tab, '.bubble-agent', 'Good evening, Ines.')
-    assert.equal(await tab.$('.suggest'), null, 'no suggestion while the first message is being written')
+    await waitText(tab, '[data-slot=agent-message] [data-slot=message-text]', 'Good evening, Ines.')
+    assert.equal(await tab.$('[data-slot=suggested-answers]'), null, 'no suggestion while the first message is being written')
     release()
-    await waitText(tab, '.suggest-says', 'Answer in your own words, or start from one of these.')
-    const answers = await tab.$$eval('.suggest-answer', (each) => each.map((answer) => answer.textContent.trim()))
+    await waitText(tab, '[data-slot=suggest-says]', 'Answer in your own words, or start from one of these.')
+    const answers = await tab.$$eval('[data-slot=suggested-answers] button', (each) => each.map((answer) => answer.textContent.trim()))
     assert.deepEqual(answers, [
       'Brief and direct. Ask me before anything you can’t undo.',
       'Warm and thorough. Explain what you’re doing as you go.',
       'Plain, like a colleague. Show me a plan before you start.',
     ])
-    await round(tab, '.opening .portrait', 100)
-    await round(tab, '.top .portrait', 44)
+    await round(tab, '[data-slot=opening] [data-slot=agent-portrait]', 100)
+    await round(tab, '[data-slot=top] [data-slot=agent-portrait]', 44)
     // The top, before any update and before any message of the user's: the
     // memory's line, and no Update now; the model and the context are in
     // the box to type in.
@@ -239,18 +218,18 @@ async function walk(theme, viewport, name) {
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
     const messagesBefore = stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/messages').length
-    await tab.$eval('.conversation', (box) => (box.scrollTop = box.scrollHeight))
+    await tab.$eval('[data-slot=conversation-view]', (box) => (box.scrollTop = box.scrollHeight))
     await screen('02-first-message', 'the first message, with the suggested answers')
     // A tap fills the box, with the caret at the end, and sends nothing.
-    await tab.click('.suggest-answer:nth-of-type(2)')
+    await tab.click('[data-slot=suggested-answers] button:nth-of-type(2)')
     let box = await composer(tab)
     assert.deepEqual(box, { value: answers[1], caret: [answers[1].length, answers[1].length], focus: 'composer-text' })
     // Enter and Space on one, from the keyboard, do the same.
-    await tab.focus('.suggest-answer:nth-of-type(1)')
+    await tab.focus('[data-slot=suggested-answers] button:nth-of-type(1)')
     await tab.keyboard.press('Enter')
     box = await composer(tab)
     assert.equal(box.value, answers[0])
-    await tab.focus('.suggest-answer:nth-of-type(3)')
+    await tab.focus('[data-slot=suggested-answers] button:nth-of-type(3)')
     await tab.keyboard.press('Space')
     box = await composer(tab)
     assert.equal(box.value, answers[2])
@@ -264,12 +243,12 @@ async function walk(theme, viewport, name) {
       turn.piece('Understood. ')
       turn.reply('Understood. I’ll show you a plan before I start anything.', 18000, 100000)
     })
-    await tab.click('.composer-send')
-    await waitText(tab, '.bubble-agent', 'I’ll show you a plan before I start anything.')
-    await tab.waitForFunction(() => !document.querySelector('.suggest'))
+    await tab.click('#composer-send')
+    await waitText(tab, '[data-slot=agent-message] [data-slot=message-text]', 'I’ll show you a plan before I start anything.')
+    await tab.waitForFunction(() => !document.querySelector('[data-slot=suggested-answers]'))
     await tab.waitForSelector('#update-now')
-    await waitText(tab, '.composer .context-says', '18%')
-    assert.equal(await tab.$('.context-half'), null)
+    await waitText(tab, '[data-slot=context-ring] [data-slot=meter-ring-says]', '18%')
+    assert.equal(await tab.$('[data-slot=conversation-top][data-state=half]'), null)
     await oneRow(tab)
     await screen('03-top', 'the top, with Update now')
 
@@ -283,7 +262,7 @@ async function walk(theme, viewport, name) {
       turn.reply('Here is the plan: the Uffizi at 08:15, then Pisa.', 60000, 100000)
     })
     await send(tab, 'Plan Saturday for me.')
-    await tab.waitForSelector('.replying')
+    await tab.waitForSelector('[data-slot=replying]')
     await tab.waitForFunction(() => document.getElementById('update-now')?.getAttribute('aria-disabled') === 'true')
     await tab.click('#update-now')
     await sleep(150)
@@ -292,17 +271,17 @@ async function walk(theme, viewport, name) {
     await oneRow(tab)
     await screen('03b-held', 'Update now held while a reply is being written')
     open()
-    await waitText(tab, '.bubble-agent', 'Here is the plan')
+    await waitText(tab, '[data-slot=agent-message] [data-slot=message-text]', 'Here is the plan')
 
     // From half of the context: amber, and the line that says to update.
-    await waitText(tab, '.composer .context-says', '60%')
-    await tab.waitForSelector('.context-half')
+    await waitText(tab, '[data-slot=context-ring] [data-slot=meter-ring-says]', '60%')
+    await tab.waitForSelector('[data-slot=conversation-top][data-state=half]')
     const half = await top(tab)
     assert.equal(half.next, HALF)
     const amber = await tab.evaluate(amberMeasure)
-    assert.ok(amber.bar >= 3, `the amber bar against its track is ${amber.bar.toFixed(2)} to 1`)
+    assert.ok(amber.bar >= 3, `the amber ring against its track is ${amber.bar.toFixed(2)} to 1`)
     assert.ok(amber.update >= 4.5, `Update now in amber is ${amber.update.toFixed(2)} to 1`)
-    assert.equal(amber.same, true, 'the bar and Update now are the same amber')
+    assert.equal(amber.same, true, 'the ring and Update now are the same amber')
     await screen('04-half-full', 'the context half full')
 
     // 4. Update now asks first; Cancel leaves everything as it was.
@@ -314,7 +293,7 @@ async function walk(theme, viewport, name) {
       name: document.querySelector('#update-question-says bdi')?.textContent,
       answers: [...document.querySelectorAll('#update-question button')].map((button) => button.textContent.trim()),
       focus: document.activeElement?.id,
-      box: getComputedStyle(document.querySelector('.composer')).display,
+      box: getComputedStyle(document.querySelector('[data-slot=composer]')).display,
     }))
     assert.deepEqual(asked, {
       heading: 'Update memory now?',
@@ -327,13 +306,13 @@ async function walk(theme, viewport, name) {
     // The model and the context stay in view under the question, which
     // stands in place of the box they are shown in.
     const under = await tab.evaluate(() => {
-      const row = document.querySelector('.foot-facts')
+      const row = document.querySelector('[data-slot=foot-facts]')
       const box = row?.getBoundingClientRect()
       const question = document.querySelector('#update-question').getBoundingClientRect()
       return {
-        model: row?.querySelector('.facts-model bdi')?.textContent ?? null,
-        says: row?.querySelector('.context-says')?.textContent ?? null,
-        amber: row?.querySelector('.facts.context-half') != null,
+        model: row?.querySelector('[data-slot=dropdown-menu-trigger] bdi')?.textContent ?? null,
+        says: row?.querySelector('[data-slot=context-ring] [data-slot=meter-ring-says]')?.textContent ?? null,
+        amber: row?.querySelector('[data-slot=context-ring][data-warn]') != null,
         under: Boolean(box && box.top >= question.bottom - 1),
         inView: Boolean(box && box.top >= 0 && box.bottom <= innerHeight),
       }
@@ -342,7 +321,7 @@ async function walk(theme, viewport, name) {
     await screen('05-question', 'the question Update now asks')
     await tab.keyboard.press('Escape')
     await tab.waitForFunction(() => !document.querySelector('#update-question'))
-    assert.equal(await tab.$('.foot-facts'), null, 'the model and the context go back into the box with the question gone')
+    assert.equal(await tab.$('[data-slot=foot-facts]'), null, 'the model and the context go back into the box with the question gone')
     assert.equal(await tab.evaluate(() => document.activeElement?.id), 'update-now')
     assert.equal(stub.log.filter((entry) => entry.path === '/api/new-session').length, 0, 'Cancel starts nothing')
 
@@ -357,14 +336,14 @@ async function walk(theme, viewport, name) {
     await tab.click('#update-now')
     await tab.waitForSelector('#update-go')
     await tab.click('#update-go')
-    await waitText(tab, '.top .memory-last', 'Updating memory…')
+    await waitText(tab, '[data-slot=top] [data-slot=memory-last]', 'Updating memory…')
     // While it works, from half the context too: when the next update is
     // due, never the line that asks for one, and no Update now.
     assert.equal((await top(tab)).next, 'Next update at 04:00')
     await oneRow(tab)
     await screen('06-updating', 'updating memory')
     await tab.waitForFunction(() => !document.querySelector('#update-now'))
-    await waitText(tab, '.session-end .session-says', 'Updating memory…')
+    await waitText(tab, '[data-slot=session-end] [data-slot=session-says]', 'Updating memory…')
     // The memory's own read says it is still working: the top says so,
     // and never that the memory was updated just now.
     await sleep(300)
@@ -378,12 +357,12 @@ async function walk(theme, viewport, name) {
     stub.state.earlierSessions[stub.state.wrappedUp.session].consolidation = 'done'
     stub.state.memory = { ...stub.state.memory, latest: 'done', updated_at: stub.state.wrappedUp.at }
     await tab.reload({ waitUntil: 'networkidle0' })
-    await waitText(tab, '.session-end .session-says', 'Memory updated by you')
-    await waitText(tab, '.top .memory-last', 'Memory updated just now')
+    await waitText(tab, '[data-slot=session-end] [data-slot=session-says]', 'Memory updated by you')
+    await waitText(tab, '[data-slot=top] [data-slot=memory-last]', 'Memory updated just now')
     const done = await plaque(tab)
     assert.equal(done.stamp, pending.stamp)
     assert.equal(done.says, 'Memory updated by you')
-    await tab.$eval('.conversation', (box) => (box.scrollTop = box.scrollHeight))
+    await tab.$eval('[data-slot=conversation-view]', (box) => (box.scrollTop = box.scrollHeight))
     await screen('07-after-update', 'after the memory was updated')
 
     // 6. A memory update that failed, and its retry, word for word;
@@ -391,11 +370,11 @@ async function walk(theme, viewport, name) {
     stub.state.unsaved = [{ id: 'gone', wrapped_up_at: '2026-12-13T04:00:00+08:00' }]
     stub.state.memory = { ...stub.state.memory, latest: 'failed' }
     await tab.reload({ waitUntil: 'networkidle0' })
-    await waitText(tab, '.unsaved-says', 'The memory update of Sunday 13 December at 04:00 failed.')
-    await waitText(tab, '.top .memory-last', 'Memory update failed')
+    await waitText(tab, '[data-slot=unsaved-says]', 'The memory update of Sunday 13 December at 04:00 failed.')
+    await waitText(tab, '[data-slot=top] [data-slot=memory-last]', 'Memory update failed')
     await screen('08-failed', 'a memory update that failed')
-    await clickText(tab, '.unsaved button', 'Retry')
-    await waitText(tab, '.note', 'Retrying the memory update of Sunday 13 December at 04:00.')
+    await clickText(tab, ':is([data-slot=unsaved], [data-slot=session-unsaved]) button', 'Retry')
+    await waitText(tab, '[data-slot=note-line]', 'Retrying the memory update of Sunday 13 December at 04:00.')
     await screen('09-retried', 'a retry')
 
     // 7. An update the server refuses: its sentence on a row of its own,
@@ -407,16 +386,16 @@ async function walk(theme, viewport, name) {
       turn.reply('The Uffizi opens at 08:15.', 30000, 100000)
     })
     await send(tab, 'When does the Uffizi open?')
-    await waitText(tab, '.bubble-agent', 'The Uffizi opens at 08:15.')
+    await waitText(tab, '[data-slot=agent-message] [data-slot=message-text]', 'The Uffizi opens at 08:15.')
     await tab.waitForSelector('#update-now:not([aria-disabled])')
     stub.state.memoryDown = true
     await tab.click('#update-now')
     await tab.waitForSelector('#update-go')
-    provoke(503, '/api/new-session')
+    refused.declare(503, '/api/new-session')
     await tab.click('#update-go')
-    await waitText(tab, '.top .memory-sentence', 'Could not update memory. The memory is unavailable.')
+    await waitText(tab, '[data-slot=top] #memory-sentence', 'Could not update memory. The memory is unavailable.')
     await sleep(200)
-    assert.deepEqual(expected, [], 'the refusal the step provoked was logged')
+    assert.deepEqual(refused.left, [], 'the refusal the step provoked was logged')
     await oneRow(tab)
     await sentenceRow(tab)
     await screen('10-refused', 'an update the server refused, with its sentence')
@@ -426,11 +405,11 @@ async function walk(theme, viewport, name) {
     await tab.setRequestInterception(true)
     const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
     tab.on('request', silence)
-    provoke('net::ERR_FAILED', '/api/messages')
+    refused.declare('net::ERR_FAILED', '/api/messages')
     await tab.evaluate(() => window.dispatchEvent(new Event('online')))
-    await waitText(tab, '.top .banner', 'The server is not responding.')
+    await waitText(tab, '[data-slot=top] #banner', 'The server is not responding.')
     await sleep(200)
-    assert.deepEqual(expected, [], 'the read the step refused was logged')
+    assert.deepEqual(refused.left, [], 'the read the step refused was logged')
     await oneRow(tab)
     await screen('11-banner', 'the banner of a server that does not answer')
     tab.off('request', silence)
@@ -460,23 +439,23 @@ async function narrow(theme) {
   const { page: tab, problems, close } = await page(NARROW, theme, stub)
   try {
     await tab.waitForSelector('#update-now')
-    await waitText(tab, '.top .memory-next', HALF)
+    await waitText(tab, '[data-slot=top] [data-slot=memory-next]', HALF)
     await sleep(200)
     await oneRow(tab)
     const found = await tab.evaluate(audit)
     assert.deepEqual(found.problems, [], `320 points, ${theme}`)
     assert.deepEqual(problems, [], `320 points, ${theme}: messages in the console`)
     const measured = await tab.evaluate(() => {
-      const name = document.querySelector('.who-name')
-      const model = document.querySelector('.facts-model')
-      const half = document.querySelector('.memory-next')
-      const top = document.querySelector('.top').getBoundingClientRect()
-      const conversation = document.querySelector('.conversation').getBoundingClientRect()
-      const first = document.querySelector('.conversation .message').getBoundingClientRect()
+      const name = document.querySelector('[data-slot=who-name]')
+      const model = document.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger] bdi')
+      const half = document.querySelector('[data-slot=memory-next]')
+      const top = document.querySelector('[data-slot=top]').getBoundingClientRect()
+      const conversation = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
+      const first = document.querySelector('[data-slot=conversation-view] :is([data-slot=user-message], [data-slot=agent-message])').getBoundingClientRect()
       const lines = Math.round(half.getBoundingClientRect().height / parseFloat(getComputedStyle(half).lineHeight))
       return {
         cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
-        model: model.querySelector('bdi').textContent.trim(),
+        model: model.textContent.trim(),
         modelWhole: model.scrollWidth <= model.clientWidth,
         topBottom: Math.round(top.bottom),
         conversationTop: Math.round(conversation.top),
@@ -510,9 +489,9 @@ async function noEarlierMessage() {
   await stub.start()
   const { page: tab, problems, close } = await page(PHONE, 'light', stub)
   try {
-    await tab.waitForSelector('.top .memory-last')
-    assert.equal(await tab.$('.earlier'), null, 'no earlier message is loaded')
-    await waitText(tab, '.top .memory-last', 'Memory updated 6 h ago')
+    await tab.waitForSelector('[data-slot=top] [data-slot=memory-last]')
+    assert.equal(await tab.$('[data-slot=earlier]'), null, 'no earlier message is loaded')
+    await waitText(tab, '[data-slot=top] [data-slot=memory-last]', 'Memory updated 6 h ago')
     assert.equal((await top(tab)).next, 'Next update at 04:00')
     assert.deepEqual(problems, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
@@ -528,11 +507,11 @@ function top(tab) {
   return tab.evaluate(() => {
     const text = (where) => document.querySelector(where)?.textContent.replace(/\s+/g, ' ').trim() ?? null
     return {
-      name: text('.who-name'),
-      model: document.querySelector('.composer .facts-model bdi')?.textContent ?? null,
-      context: text('.composer .context-label'),
-      last: text('.memory-last'),
-      next: text('.memory-next'),
+      name: text('[data-slot=who-name]'),
+      model: document.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger] bdi')?.textContent ?? null,
+      context: text('[data-slot=context-ring] [data-slot=meter-ring-label]'),
+      last: text('[data-slot=memory-last]'),
+      next: text('[data-slot=memory-next]'),
       update: text('#update-now'),
     }
   })
@@ -545,15 +524,15 @@ function top(tab) {
 // drawn or not.
 async function oneRow(tab) {
   const { rows, gaps } = await tab.evaluate(() => {
-    const parts = ['.top .portrait', '.who-text', '#update-now', '#open-settings']
+    const parts = ['[data-slot=top] [data-slot=agent-portrait]', '[data-slot=who-text]', '#update-now', '#open-settings']
     const rows = parts.flatMap((where) => {
       const element = document.querySelector(where)
       if (!element) return []
       const box = element.getBoundingClientRect()
       return [{ where, middle: Math.round(box.top + box.height / 2), left: Math.round(box.left), right: Math.round(box.right), width: innerWidth }]
     })
-    const gap = parseFloat(getComputedStyle(document.querySelector('.who')).columnGap)
-    const text = document.querySelector('.who-text').getBoundingClientRect()
+    const gap = parseFloat(getComputedStyle(document.querySelector('[data-slot=conversation-top]')).columnGap)
+    const text = document.querySelector('[data-slot=who-text]').getBoundingClientRect()
     const update = document.querySelector('#update-now')?.getBoundingClientRect()
     const gear = document.querySelector('#open-settings').getBoundingClientRect()
     const before = (update ?? gear).left - text.right
@@ -572,9 +551,9 @@ async function oneRow(tab) {
 // row, and after the gear in the order a screen reader reads.
 async function sentenceRow(tab) {
   const found = await tab.evaluate(() => {
-    const element = document.querySelector('.memory-sentence')
+    const element = document.querySelector('#memory-sentence')
     const sentence = element.getBoundingClientRect()
-    const row = document.querySelector('.who').getBoundingClientRect()
+    const row = document.querySelector('[data-slot=conversation-top]').getBoundingClientRect()
     const gearElement = document.querySelector('#open-settings')
     const gear = gearElement.getBoundingClientRect()
     const after = Boolean(gearElement.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -587,7 +566,7 @@ async function sentenceRow(tab) {
 async function round(tab, where, size) {
   const found = await tab.$eval(where, (portrait) => {
     const box = portrait.getBoundingClientRect()
-    const niche = getComputedStyle(portrait.querySelector('.portrait-niche')).borderRadius
+    const niche = getComputedStyle(portrait.querySelector('[data-slot=portrait-fallback]')).borderRadius
     const ring = getComputedStyle(portrait, '::after')
     return { width: Math.round(box.width), height: Math.round(box.height), niche, ring: ring.borderRadius, ringed: ring.borderTopStyle === 'solid' && parseFloat(ring.borderTopWidth) >= 1 }
   })
@@ -597,17 +576,17 @@ async function round(tab, where, size) {
 // The box to type in: its text, where the caret is, and whether it has the
 // focus.
 function composer(tab) {
-  return tab.$eval('.composer-text', (box) => ({ value: box.value, caret: [box.selectionStart, box.selectionEnd], focus: document.activeElement?.id }))
+  return tab.$eval('#composer-text', (box) => ({ value: box.value, caret: [box.selectionStart, box.selectionEnd], focus: document.activeElement?.id }))
 }
 
 // The line where the memory was updated: its words, and the time under it.
 function plaque(tab) {
-  return tab.$eval('.session-end', (end) => ({ says: end.querySelector('.session-says')?.textContent.trim(), stamp: end.querySelector('.stamp')?.textContent.trim() ?? null }))
+  return tab.$eval('[data-slot=session-end]', (end) => ({ says: end.querySelector('[data-slot=session-says]')?.textContent.trim(), stamp: end.querySelector('[data-slot=stamp]')?.textContent.trim() ?? null }))
 }
 
-// The amber of half the context: the bar in the box against its track,
-// Update now's icon against the top, and whether the bar, the icon and
-// the round face's edge are one colour.
+// The amber of half the context: the context's ring in the box against
+// its track, Update now's icon against the top, and whether the ring, the
+// icon and the round face's edge are one colour.
 function amberMeasure() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
@@ -621,11 +600,11 @@ function amberMeasure() {
     const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
   }
-  const fill = getComputedStyle(document.querySelector('.composer .context-fill')).backgroundColor
-  const track = getComputedStyle(document.querySelector('.composer .context-track')).backgroundColor
+  const fill = getComputedStyle(document.querySelector('[data-slot=context-ring] circle[stroke-dasharray]')).stroke
+  const track = getComputedStyle(document.querySelector('[data-slot=context-ring] circle:not([stroke-dasharray])')).stroke
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
-  const ground = getComputedStyle(document.querySelector('.top')).backgroundColor
+  const ground = getComputedStyle(document.querySelector('[data-slot=top]')).backgroundColor
   return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join() }
 }
 
@@ -666,14 +645,7 @@ function audit() {
     for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
     return found
   }
-  const unseen = (element) => {
-    for (let at = element; at; at = at.parentElement) {
-      const style = getComputedStyle(at)
-      if (style.visibility === 'hidden' || style.display === 'none') return true
-      if (at.classList?.contains('visually-hidden') || at.classList?.contains('message-more')) return true
-    }
-    return false
-  }
+  const { unseen } = window.e2e
   const ratio = (a, b) => {
     const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
@@ -709,13 +681,7 @@ function audit() {
     }
     if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
   }
-  for (const control of document.querySelectorAll('button, input, textarea, summary, select')) {
-    if (unseen(control)) continue
-    const box = control.getBoundingClientRect()
-    if (!box.width) continue
-    const what = (control.getAttribute('aria-label') || control.textContent || control.placeholder || control.value || control.tagName).trim().slice(0, 30)
-    if (box.width < 44 - 0.5 || box.height < 44 - 0.5) problems.push(`a control of ${Math.round(box.width)} by ${Math.round(box.height)}: "${what}"`)
-  }
+  problems.push(...window.e2e.controls().problems)
   for (const element of document.querySelectorAll('body *')) {
     if (unseen(element)) continue
     const box = element.getBoundingClientRect()
@@ -739,13 +705,13 @@ function sleep(milliseconds) {
 }
 
 async function send(tab, text) {
-  await tab.click('.composer-text')
-  await tab.$eval('.composer-text', (box) => {
+  await tab.click('#composer-text')
+  await tab.$eval('#composer-text', (box) => {
     box.value = ''
     box.dispatchEvent(new Event('input'))
   })
-  await tab.type('.composer-text', text)
-  await tab.click('.composer-send')
+  await tab.type('#composer-text', text)
+  await tab.click('#composer-send')
 }
 
 async function clickText(tab, selector, text) {

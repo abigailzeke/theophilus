@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -90,13 +91,7 @@ async function run(variant) {
     await page.emulate({ viewport: variant.viewport, userAgent: await browser.userAgent() })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }])
     await page.emulateTimezone('Europe/London')
-    await page.evaluateOnNewDocument(() => {
-      document.addEventListener('securitypolicyviolation', (event) => {
-        console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
-      })
-    })
-    page.on('console', (message) => problems.push(`${variant.name}, console ${message.type()}: ${message.text()}`))
-    page.on('pageerror', (error) => problems.push(`${variant.name}, page error: ${error.message}`))
+    await listen(page, problems, { label: `${variant.name}` })
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     return { page, context }
   }
@@ -106,11 +101,11 @@ async function run(variant) {
       const width = window.innerWidth
       const found = []
       if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
-      for (const element of document.querySelectorAll('.top, .bubble, .composer, .message-row')) {
+      for (const element of document.querySelectorAll('[data-slot=top], [data-slot=message-text], [data-slot=composer], [data-slot=message-row]')) {
         const box = element.getBoundingClientRect()
         if (box.width && (box.right > width + 0.5 || box.left < -0.5)) found.push(`${element.className} runs from ${Math.round(box.left)} to ${Math.round(box.right)}`)
       }
-      for (const element of document.querySelectorAll('.conversation, .bubble')) {
+      for (const element of document.querySelectorAll('[data-slot=conversation-view], [data-slot=message-text]')) {
         if (element.scrollWidth > element.clientWidth + 1) found.push(`${element.className} holds ${element.scrollWidth} in ${element.clientWidth}`)
       }
       return found
@@ -143,20 +138,20 @@ async function run(variant) {
     await page.waitForSelector('#name-user')
     await page.type('#name-agent', 'Theo')
     await page.type('#name-user', 'Sam')
-    await page.click('.names-form button[type=submit]')
-    await page.waitForSelector('.composer-text')
+    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.waitForSelector('#composer-text')
 
     // Written as any message of the agent's is, with Send held.
-    await waitText(page, '.bubble-agent', 'Good evening, Sam. I am Theo.')
-    assert.ok(await page.$('.replying'), 'the first words are shown as being written')
-    assert.equal(await page.$('.conversation-none'), null, 'the line for an empty session is gone while they are written')
-    assert.equal(await page.$('.bubble-user'), null, 'no message of the user’s comes before them')
-    await page.type('.composer-text', 'Calm and brief, please.')
-    assert.equal(await page.$eval('.composer-send', (button) => button.disabled), true, 'Send is held while they are written')
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Good evening, Sam. I am Theo.')
+    assert.ok(await page.$('[data-slot=replying]'), 'the first words are shown as being written')
+    assert.equal(await page.$('[data-slot=conversation-none]'), null, 'the line for an empty session is gone while they are written')
+    assert.equal(await page.$('[data-slot=user-message] [data-slot=message-text]'), null, 'no message of the user’s comes before them')
+    await page.type('#composer-text', 'Calm and brief, please.')
+    assert.equal(await page.$eval('#composer-send', (button) => button.disabled), true, 'Send is held while they are written')
     // "Update now", at the top, is not offered while they are written: not
     // drawn, since there is nothing of the user's to update the memory
     // from, or else held.
-    await page.waitForSelector('.who')
+    await page.waitForSelector('[data-slot=conversation-top]')
     assert.equal(
       await page.evaluate(() => {
         const control = document.querySelector('#update-now')
@@ -169,31 +164,31 @@ async function run(variant) {
     await shot(page, '01-writing')
 
     release()
-    await waitText(page, '.bubble-agent', 'How would you like me to be?')
-    await page.waitForFunction(() => !document.querySelector('.replying'))
-    await waitText(page, '.context-says', '6%')
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'How would you like me to be?')
+    await page.waitForFunction(() => !document.querySelector('[data-slot=replying]'))
+    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '6%')
     assert.equal(stub.state.firstWordsStarts, 1)
     assert.deepEqual(
       stub.state.messages.map((message) => [message.sender, message.id]),
       [['agent', 'first_words']],
     )
-    assert.equal(await page.$('.message-more'), null, 'the first words belong to no message of the user’s, so have no menu')
+    assert.equal(await page.$('[data-slot=message-more]'), null, 'the first words belong to no message of the user’s, so have no menu')
     await check(page, 'the first words')
     await shot(page, '02-written')
 
     // The user writes, and is answered after them.
-    await page.waitForFunction(() => !document.querySelector('.composer-send').disabled)
-    await page.click('.composer-send')
-    await waitText(page, '.bubble-user', 'Calm and brief, please.')
-    await waitText(page, '.bubble-agent', 'Noted. That is all.')
-    const order = await page.$$eval('.bubble', (bubbles) => bubbles.map((bubble) => (bubble.classList.contains('bubble-user') ? 'user' : 'agent')))
+    await page.waitForFunction(() => !document.querySelector('#composer-send').disabled)
+    await page.click('#composer-send')
+    await waitText(page, '[data-slot=user-message] [data-slot=message-text]', 'Calm and brief, please.')
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Noted. That is all.')
+    const order = await page.$$eval('[data-slot=message-text]', (bubbles) => bubbles.map((bubble) => (bubble.closest('[data-slot=user-message]') ? 'user' : 'agent')))
     assert.deepEqual(order, ['agent', 'user', 'agent'])
     await check(page, 'the user’s first message')
 
     // The page loaded again: the first words come first, and none start.
     await page.reload({ waitUntil: 'networkidle0' })
-    await waitText(page, '.bubble-agent', 'How would you like me to be?')
-    const again = await page.$$eval('.bubble', (bubbles) => bubbles.map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()))
+    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'How would you like me to be?')
+    const again = await page.$$eval('[data-slot=message-text]', (bubbles) => bubbles.map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()))
     assert.match(again[0], /Good evening, Sam\. I am Theo\./)
     assert.equal(again.length, 3)
     assert.equal(stub.state.firstWordsStarts, 1)
@@ -219,18 +214,18 @@ async function run(variant) {
     await second.page.waitForSelector('#name-user')
     await second.page.type('#name-agent', 'Theo')
     await second.page.type('#name-user', 'Ana')
-    await second.page.click('.names-form button[type=submit]')
-    await second.page.waitForSelector('.composer-text')
+    await second.page.click('[data-slot=names-form] button[type=submit]')
+    await second.page.waitForSelector('#composer-text')
     // Written, and then failed.
-    await waitText(second.page, '.bubble-agent', 'Good eve')
+    await waitText(second.page, '[data-slot=agent-message] [data-slot=message-text]', 'Good eve')
     await waitFor(() => failing.state.firstWordsStarts === 1 && failing.state.writing === null)
-    await second.page.waitForFunction(() => !document.querySelector('.bubble-agent'))
-    await waitText(second.page, '.conversation-none', 'No messages yet.')
-    assert.equal(await second.page.$('.bubble-agent'), null, 'nothing of the failed first words is shown')
-    await second.page.type('.composer-text', 'Hello?')
-    await second.page.waitForFunction(() => !document.querySelector('.composer-send').disabled)
-    await second.page.click('.composer-send')
-    await waitText(second.page, '.bubble-agent', 'Noted. That is all.')
+    await second.page.waitForFunction(() => !document.querySelector('[data-slot=agent-message] [data-slot=message-text]'))
+    await waitText(second.page, '[data-slot=conversation-none]', 'No messages yet.')
+    assert.equal(await second.page.$('[data-slot=agent-message] [data-slot=message-text]'), null, 'nothing of the failed first words is shown')
+    await second.page.type('#composer-text', 'Hello?')
+    await second.page.waitForFunction(() => !document.querySelector('#composer-send').disabled)
+    await second.page.click('#composer-send')
+    await waitText(second.page, '[data-slot=agent-message] [data-slot=message-text]', 'Noted. That is all.')
     assert.deepEqual(
       failing.state.messages.map((message) => message.sender),
       ['user', 'agent'],

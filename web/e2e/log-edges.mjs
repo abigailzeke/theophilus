@@ -12,6 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
+import { failedLoad, listen } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries, serverTime } from './log-entries.mjs'
 
@@ -50,21 +51,18 @@ async function fresh(viewport = PHONE, { entries = true, zone } = {}) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   const problems = []
-  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
-  page.on('console', (message) => {
-    if (!/Failed to load resource/.test(message.text())) problems.push(`${message.type()}: ${message.text()}`)
-  })
+  await listen(page, problems, { expected: failedLoad })
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   if (zone) await page.emulateTimezone(zone)
   await page.goto(url, { waitUntil: 'networkidle0' })
-  await page.waitForSelector('.composer-text')
+  await page.waitForSelector('#composer-text')
   return { stub, page, context, url, problems, close: async () => { await context.close(); await stub.stop() } }
 }
 
 async function send(page, text) {
-  await page.click('.composer-text')
-  await page.type('.composer-text', text)
-  await page.click('.composer-send')
+  await page.click('#composer-text')
+  await page.type('#composer-text', text)
+  await page.click('#composer-send')
 }
 // Settings opens from the portrait at the top of the
 // conversation, and holds the log; the log goes back to where it was
@@ -82,8 +80,8 @@ async function openLog(page) {
 
 async function toConversation(page) {
   await page.click('#back-to-conversation')
-  if (await page.$('.settings')) await page.click('#back-to-conversation')
-  await page.waitForSelector('.who')
+  if (await page.$('[data-slot=settings-panel]')) await page.click('#back-to-conversation')
+  await page.waitForSelector('[data-slot=conversation-top]')
 }
 
 async function clickButton(page, text) {
@@ -117,8 +115,8 @@ try {
     const base = await fresh()
     requestTurn(base.stub, 'ls')
     await send(base.page, 'First.')
-    await base.page.waitForSelector('.answer-allow:not([disabled])', { timeout: 10000 })
-    const conversationAllow = await place(base.page, '.answer-allow')
+    await base.page.waitForSelector('#answer-allow:not([disabled])', { timeout: 10000 })
+    const conversationAllow = await place(base.page, '#answer-allow')
     await base.close()
 
     for (const where of ['the log', 'What happened', 'Settings']) {
@@ -129,23 +127,23 @@ try {
       if (where === 'the log') await openLog(page)
       else if (where === 'Settings') await page.click('#open-settings')
       else {
-        await page.waitForSelector('.message-user .message-more')
-        await page.click('.message-user .bubble')
+        await page.waitForSelector('[data-slot=user-message] [data-slot=message-more]')
+        await page.click('[data-slot=user-message] [data-slot=message-text]')
         await clickButton(page, 'View log')
       }
-      await page.waitForSelector('.request', { timeout: 10000 })
-      const atOnce = await page.evaluate(() => ({ allow: !document.querySelector('.answer-allow').disabled, deny: !document.querySelector('.answer-deny').disabled }))
+      await page.waitForSelector('[data-slot=permission-request]', { timeout: 10000 })
+      const atOnce = await page.evaluate(() => ({ allow: !document.querySelector('#answer-allow').disabled, deny: !document.querySelector('#answer-deny').disabled }))
       await sleep(900)
       const armed = await page.evaluate(() => {
-        const sheet = document.querySelector('.request').getBoundingClientRect()
+        const sheet = document.querySelector('[data-slot=permission-request]').getBoundingClientRect()
         return {
-          deny: !document.querySelector('.answer-deny').disabled,
-          allow: !document.querySelector('.answer-allow').disabled,
-          below: document.querySelector('.thing-below')?.textContent ?? null,
+          deny: !document.querySelector('#answer-deny').disabled,
+          allow: !document.querySelector('#answer-allow').disabled,
+          below: document.querySelector('[data-slot=thing-below]')?.textContent ?? null,
           onScreen: sheet.top >= 0 && sheet.bottom <= innerHeight + 1,
         }
       })
-      const allow = await place(page, '.answer-allow')
+      const allow = await place(page, '#answer-allow')
       await page.screenshot({ path: path.join(SHOTS, `log-edges-01-request-over-${where.replace(/\W+/g, '-')}.png`) })
       const ok = !atOnce.allow && !atOnce.deny && armed.deny && !armed.allow && armed.below !== null && armed.onScreen && !problems.length
       record(`a request that comes over ${where} reaches the user there, with its guards`, ok,
@@ -162,15 +160,15 @@ try {
       requestTurn(stub, 'ls')
       await send(page, 'Do it.')
       await openLog(page)
-      await page.waitForSelector('.request', { timeout: 10000 })
+      await page.waitForSelector('[data-slot=permission-request]', { timeout: 10000 })
       await sleep(900)
       // The request is the browser's
       // modal dialog, which takes the focus itself.
-      const focused = await page.evaluate(() => document.activeElement?.matches('dialog.request-dialog'))
+      const focused = await page.evaluate(() => document.activeElement?.matches('dialog#request-dialog'))
       await page.keyboard.press('Tab')
       const first = await page.evaluate(() => document.activeElement?.textContent?.trim())
       await page.keyboard.press('Enter')
-      await page.waitForFunction(() => !document.querySelector('.request'))
+      await page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'))
       await sleep(200)
       const after = await page.evaluate(() => (document.activeElement === document.body ? 'body' : `${document.activeElement?.tagName}.${document.activeElement?.className}`))
       record('over the log with a keyboard, the sheet takes the focus and the first Tab reaches Deny', focused && first === 'Deny', `focus on the sheet: ${focused}; first Tab: "${first}"; after the answer the focus is on ${after}`)
@@ -184,11 +182,11 @@ try {
       await send(page, 'Do it.')
       await openLog(page)
       await clickButton(page, 'Components')
-      await page.waitForSelector('.request', { timeout: 10000 })
+      await page.waitForSelector('[data-slot=permission-request]', { timeout: 10000 })
       await sleep(900)
       const seen = await page.evaluate(() => {
-        const allow = document.querySelector('.answer-allow').getBoundingClientRect()
-        const thing = document.querySelector('.request .thing').getBoundingClientRect()
+        const allow = document.querySelector('#answer-allow').getBoundingClientRect()
+        const thing = document.querySelector('#request-thing').getBoundingClientRect()
         return { allowBottom: Math.round(allow.bottom), thingTop: Math.round(thing.top), height: innerHeight }
       })
       await page.screenshot({ path: path.join(SHOTS, 'log-edges-01-side-parts-open.png') })
@@ -227,17 +225,17 @@ try {
     })
     const t0 = Date.now()
     await openLog(page)
-    await page.waitForSelector('.entry', { timeout: 60000 })
+    await page.waitForSelector('[data-slot=log-entry-row]', { timeout: 60000 })
     const drawn = Date.now() - t0
     await sleep(500)
     const seen = await page.evaluate(() => ({
-      rows: document.querySelectorAll('.entry').length,
-      made: document.querySelectorAll('.log img, .log script, .log a, .log iframe, .log b, .log [style]:not(.context-fill)').length,
+      rows: document.querySelectorAll('[data-slot=log-entry-row]').length,
+      made: document.querySelectorAll('[data-slot=log] img, [data-slot=log] script, [data-slot=log] a, [data-slot=log] iframe, [data-slot=log] b, [data-slot=log] [style]').length,
       wide: document.documentElement.scrollWidth > innerWidth,
-      rowsText: [...document.querySelectorAll('.entry-says')].map((each) => each.textContent.slice(0, 90)),
-      parts: [...document.querySelectorAll('.entry-part')].map((each) => each.textContent),
-      days: [...document.querySelectorAll('.log-day-title')].map((each) => each.textContent),
-      marks: document.querySelectorAll('.log .mark').length,
+      rowsText: [...document.querySelectorAll('[data-slot=entry-says]')].map((each) => each.textContent.slice(0, 90)),
+      parts: [...document.querySelectorAll('[data-slot=entry-part]')].map((each) => each.textContent),
+      days: [...document.querySelectorAll('[data-slot=log-day-title]')].map((each) => each.textContent),
+      marks: document.querySelectorAll('[data-slot=log] :is([data-slot=mark-hidden], [data-slot=mark-newline], [data-slot=mark-foreign])').length,
     }))
     await page.screenshot({ path: path.join(SHOTS, 'log-edges-02-hostile.png') })
     record('hostile entries become no element, no link and no style, and the page does not run sideways', seen.made === 0 && !seen.wide && !problems.length,
@@ -246,10 +244,10 @@ try {
     console.log(`   rows: ${JSON.stringify(seen.rowsText)}`)
     // Open the row with a thousand fields, and the odd one.
     const t1 = Date.now()
-    await page.evaluate(() => [...document.querySelectorAll('.entry-head')].forEach((button) => button.click()))
-    await page.waitForFunction(() => document.querySelectorAll('.entry-fields').length > 3, { timeout: 120000 })
+    await page.evaluate(() => [...document.querySelectorAll('[data-slot=log-entry-row] button')].forEach((button) => button.click()))
+    await page.waitForFunction(() => document.querySelectorAll('[data-slot=entry-fields]').length > 3, { timeout: 120000 })
     const opened = Date.now() - t1
-    const odd = await page.evaluate(() => [...document.querySelectorAll('.entry-fields')].map((list) => list.textContent.replace(/\s+/g, ' ').slice(0, 400)))
+    const odd = await page.evaluate(() => [...document.querySelectorAll('[data-slot=entry-fields]')].map((list) => list.textContent.replace(/\s+/g, ' ').slice(0, 400)))
     record('every row opened at once within two seconds', opened < 2000, `${opened} ms`)
     console.log(`   opened: ${JSON.stringify(odd.slice(0, 3))}`)
     await close()
@@ -260,20 +258,20 @@ try {
   {
     const { stub, page, close } = await fresh()
     await openLog(page)
-    await page.waitForSelector('.entry')
-    await page.$eval('.log-page', (element) => { element.scrollTop = 1500 })
+    await page.waitForSelector('[data-slot=log-entry-row]')
+    await page.$eval('[data-slot=log-screen]', (element) => { element.scrollTop = 1500 })
     await sleep(300)
     const first = await page.evaluate(() => {
-      const scroller = document.querySelector('.log-page')
-      const row = [...document.querySelectorAll('.entry')].find((each) => each.getBoundingClientRect().top > 200)
+      const scroller = document.querySelector('[data-slot=log-screen]')
+      const row = [...document.querySelectorAll('[data-slot=log-entry-row]')].find((each) => each.getBoundingClientRect().top > 200)
       return { top: scroller.scrollTop, text: row?.textContent.slice(0, 60), at: Math.round(row?.getBoundingClientRect().top ?? 0) }
     })
     for (let i = 0; i < 150; i += 1) stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Read', path: `/tmp/f${i}` } })
     await sleep(6500)
     const after = await page.evaluate((text) => {
-      const scroller = document.querySelector('.log-page')
-      const row = [...document.querySelectorAll('.entry')].find((each) => each.textContent.startsWith(text))
-      return { top: scroller.scrollTop, at: row ? Math.round(row.getBoundingClientRect().top) : null, pill: document.querySelector('.log-pill')?.textContent ?? null, rows: document.querySelectorAll('.entry').length }
+      const scroller = document.querySelector('[data-slot=log-screen]')
+      const row = [...document.querySelectorAll('[data-slot=log-entry-row]')].find((each) => each.textContent.startsWith(text))
+      return { top: scroller.scrollTop, at: row ? Math.round(row.getBoundingClientRect().top) : null, pill: document.querySelector('#log-pill')?.textContent ?? null, rows: document.querySelectorAll('[data-slot=log-entry-row]').length }
     }, first.text)
     record('more than a page of newer entries keeps the reader where they were', after.at !== null && Math.abs(after.at - first.at) <= 2,
       `before: ${JSON.stringify(first)}; after: ${JSON.stringify(after)}`)
@@ -288,25 +286,25 @@ try {
     for (let i = 0; i < 5000; i += 1) list.push({ at: now - (5000 - i) * 60000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: `echo ${i}` } })
     stub.keepEntries(list)
     await openLog(page)
-    await page.waitForSelector('.entry')
+    await page.waitForSelector('[data-slot=log-entry-row]')
     const times = []
     for (let pageIndex = 0; pageIndex < 49; pageIndex += 1) {
-      const count = await page.$$eval('.entry', (rows) => rows.length)
+      const count = await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.length)
       const t0 = Date.now()
-      await page.click('.log-older')
-      await page.waitForFunction((before) => document.querySelectorAll('.entry').length > before, { timeout: 60000 }, count)
+      await page.click('#log-older')
+      await page.waitForFunction((before) => document.querySelectorAll('[data-slot=log-entry-row]').length > before, { timeout: 60000 }, count)
       times.push(Date.now() - t0)
     }
     const metrics = await page.metrics()
     const before = metrics.TaskDuration
     stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: 'one more' } })
-    await page.waitForFunction(() => document.querySelector('.entry-says')?.textContent.includes('one more'), { timeout: 20000 })
+    await page.waitForFunction(() => document.querySelector('[data-slot=entry-says]')?.textContent.includes('one more'), { timeout: 20000 })
     const tick = (await page.metrics()).TaskDuration - before
     const t0 = Date.now()
-    await page.$eval('.log-page', (element) => { element.scrollTop = element.scrollHeight / 2 })
+    await page.$eval('[data-slot=log-screen]', (element) => { element.scrollTop = element.scrollHeight / 2 })
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scrolled = Date.now() - t0
-    const seen = { rows: await page.$$eval('.entry', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), lastPage: times[times.length - 1], firstPage: times[0], tick: Number(tick.toFixed(2)), scrolled }
+    const seen = { rows: await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), lastPage: times[times.length - 1], firstPage: times[0], tick: Number(tick.toFixed(2)), scrolled }
     record('5,000 rows paged in: the last page and a newer entry each take under half a second of work', seen.lastPage < 500 && seen.tick < 0.5, JSON.stringify(seen))
     await close()
   }
@@ -317,21 +315,21 @@ try {
     const { stub, page, close } = await fresh(PHONE, { entries: false })
     stub.script(async (turn) => { turn.record(); turn.reply('Done.') })
     await send(page, 'Read them all.')
-    await page.waitForFunction(() => document.querySelector('.bubble-agent')?.textContent.includes('Done.'))
+    await page.waitForFunction(() => document.querySelector('[data-slot=agent-message] [data-slot=message-text]')?.textContent.includes('Done.'))
     const id = stub.state.messages.find((message) => message.sender === 'user').id
     const now = Date.now()
     const list = []
     for (let i = 0; i < 1100; i += 1) list.push({ at: now - 60000 + i * 10, component: 'agent', name: 'tool_called', level: 'debug', message_id: id, fields: { tool: 'Read', path: `/w/file-${i}` } })
     list.push({ at: now - 1000, component: 'chat_turn', name: 'ended', level: 'info', message_id: id, fields: {} })
     stub.keepEntries(list)
-    await page.click('.message-user .bubble')
+    await page.click('[data-slot=user-message] [data-slot=message-text]')
     await clickButton(page, 'View log')
-    await page.waitForSelector('.entry', { timeout: 20000 })
+    await page.waitForSelector('[data-slot=log-entry-row]', { timeout: 20000 })
     const seen = await page.evaluate(() => ({
-      rows: document.querySelectorAll('.entry').length,
-      last: [...document.querySelectorAll('.entry-says')].at(-1)?.textContent,
-      more: document.querySelector('.log-list')?.textContent.includes('And more') ?? false,
-      ended: [...document.querySelectorAll('.entry-says')].some((each) => each.textContent.includes('Replied to your message')),
+      rows: document.querySelectorAll('[data-slot=log-entry-row]').length,
+      last: [...document.querySelectorAll('[data-slot=entry-says]')].at(-1)?.textContent,
+      more: document.querySelector('[data-slot=log-list]')?.textContent.includes('And more') ?? false,
+      ended: [...document.querySelectorAll('[data-slot=entry-says]')].some((each) => each.textContent.includes('Replied to your message')),
     }))
     record('a message with more entries than an answer carries still shows how it ended', seen.ended, JSON.stringify(seen))
     await close()
@@ -343,10 +341,10 @@ try {
     const now = Date.now()
     stub.keepEntries([{ at: now - 60000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: 'just now' } }])
     await openLog(page)
-    await page.waitForSelector('.entry')
-    const seen = await page.evaluate(() => ({ day: document.querySelector('.log-day-title')?.textContent, time: document.querySelector('.entry-time')?.textContent, server: null }))
-    await page.click('.entry-head')
-    const exact = await page.$eval('.entry-fields', (list) => list.textContent.replace(/\s+/g, ' ').slice(0, 120))
+    await page.waitForSelector('[data-slot=log-entry-row]')
+    const seen = await page.evaluate(() => ({ day: document.querySelector('[data-slot=log-day-title]')?.textContent, time: document.querySelector('[data-slot=entry-time]')?.textContent, server: null }))
+    await page.click('[data-slot=log-entry-row] button')
+    const exact = await page.$eval('[data-slot=entry-fields]', (list) => list.textContent.replace(/\s+/g, ' ').slice(0, 120))
     record('an entry of a minute ago is under "Today" in the device\'s own zone', seen.day === 'Today', `${JSON.stringify(seen)}; opened: ${exact}`)
     await close()
   }
@@ -356,7 +354,7 @@ try {
   {
     const { stub, page, context, problems, close } = await fresh()
     await openLog(page)
-    await page.waitForSelector('.entry')
+    await page.waitForSelector('[data-slot=log-entry-row]')
     const other = await context.newPage()
     await other.goto('about:blank')
     await other.bringToFront()
@@ -378,7 +376,7 @@ try {
     await sleep(200)
     await toConversation(page)
     await sleep(4000)
-    const back = await page.evaluate(() => ({ conversation: Boolean(document.querySelector('.composer-text')), log: Boolean(document.querySelector('.log-page')) }))
+    const back = await page.evaluate(() => ({ conversation: Boolean(document.querySelector('#composer-text')), log: Boolean(document.querySelector('[data-slot=log-screen]')) }))
     record('no reading while the page is hidden, and a late answer after leaving changes nothing', hiddenReads === 0 && back.conversation && !back.log && !problems.length,
       `${hiddenReads} readings while hidden for 11 s; after the late answer: ${JSON.stringify(back)}; ${problems.join(' | ')}`)
     await close()
@@ -391,15 +389,15 @@ try {
     for (const text of ['First.', 'Second.']) {
       stub.script(async (turn) => { turn.record(); turn.reply(`Reply to ${text}`) })
       await send(page, text)
-      await page.waitForFunction((wanted) => document.querySelector('.conversation')?.textContent.includes(wanted), {}, `Reply to ${text}`)
+      await page.waitForFunction((wanted) => document.querySelector('[data-slot=conversation-view]')?.textContent.includes(wanted), {}, `Reply to ${text}`)
     }
-    const names = await page.$$eval('.message-more', (buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent))
-    await page.focus('.message-user .message-more')
+    const names = await page.$$eval('[data-slot=message-more]', (buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent))
+    await page.focus('[data-slot=user-message] [data-slot=message-more]')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Tab')
     const onAction = await page.evaluate(() => document.activeElement?.textContent?.trim())
     await page.keyboard.press('Enter')
-    await page.waitForSelector('.log-page .log-title')
+    await page.waitForSelector('[data-slot=log-screen] #log-title')
     await sleep(300)
     const inLog = await page.evaluate(() => (document.activeElement === document.body ? 'body' : `${document.activeElement?.tagName}: ${document.activeElement?.textContent?.trim().slice(0, 40)}`))
     await toConversation(page)
@@ -417,19 +415,19 @@ try {
   {
     const { stub, page, close } = await fresh({ width: 195, height: 422, deviceScaleFactor: 4, isMobile: true, hasTouch: true })
     await openLog(page)
-    await page.waitForSelector('.entry')
-    await page.click('.entry-head')
+    await page.waitForSelector('[data-slot=log-entry-row]')
+    await page.click('[data-slot=log-entry-row] button')
     await clickButton(page, 'Components')
-    await page.$eval('.log-page', (element) => { element.scrollTop = 600 })
+    await page.$eval('[data-slot=log-screen]', (element) => { element.scrollTop = 600 })
     stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: 'newer' } })
-    await page.waitForSelector('.log-pill', { timeout: 12000 }).catch(() => null)
+    await page.waitForSelector('#log-pill', { timeout: 12000 }).catch(() => null)
     const seen = await page.evaluate(() => {
       const width = innerWidth
-      const over = [...document.querySelectorAll('.log-page *')].filter((element) => {
+      const over = [...document.querySelectorAll('[data-slot=log-screen] *')].filter((element) => {
         const box = element.getBoundingClientRect()
         return box.width && box.right > width + 1
       }).map((element) => element.className || element.tagName).slice(0, 6)
-      return { wide: document.documentElement.scrollWidth > width, over, pill: Boolean(document.querySelector('.log-pill')) }
+      return { wide: document.documentElement.scrollWidth > width, over, pill: Boolean(document.querySelector('#log-pill')) }
     })
     await page.screenshot({ path: path.join(SHOTS, 'log-edges-09-195.png') })
     record('at 195 wide nothing in the log runs past the window', !seen.wide && seen.over.length === 0, JSON.stringify(seen))
