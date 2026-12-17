@@ -1,9 +1,11 @@
-// The models as Settings shows them. shapeModels() shapes the untrusted
-// JSON of GET or PUT /api/models into the shown roles, onFable() says
-// whether a row runs on Fable, and refusedModel() reads the model a
-// message refusal names.
+// The models as Settings and the composer's menu show them. shapeModels()
+// shapes the untrusted JSON of GET or PUT /api/models into the shown
+// roles, onFable() says whether a row runs on Fable, menuChoices() gives a
+// role's models as the menu lists them, and refusedModel() reads the model
+// a message refusal names.
 
 import type { ModelChoice, ModelRole } from './api'
+import { W } from './words'
 
 // The roles Settings shows, in order. The API also has a subagents role,
 // which is not shown, since no run in version 1 starts a subagent.
@@ -45,6 +47,35 @@ export function onFable(role: ModelRole): boolean {
   const chosen = role.chosen === null ? role.default : role.chosen
   const label = role.choices.find((choice) => choice.name !== null && choice.name === role.chosen)?.label ?? null
   return [chosen, label, role.last_used].some((each) => each !== null && /fable/i.test(each))
+}
+
+// "Default", with the model it means on this deployment when the server
+// gives it.
+export function defaultLabel(role: ModelRole): string {
+  return role.default !== null ? W.settings.modelsDefaultIs(role.default) : W.settings.modelsDefault
+}
+
+// A model as the composer's menu lists it: its value, its name as Settings
+// shows it, and the line under its name, if it has one.
+export interface MenuChoice {
+  value: string
+  label: string
+  line: string | null
+}
+
+// The menu's value for a model's name, and back: Default has no name, and
+// its value is empty, which no model's name is.
+export const menuValue = (name: string | null): string => name ?? ''
+export const modelName = (value: string): string | null => (value === '' ? null : value)
+
+// A role's models, in the server's order, as the menu lists them. Fable
+// carries the line about billing.
+export function menuChoices(role: ModelRole): MenuChoice[] {
+  return role.choices.map((choice) => ({
+    value: menuValue(choice.name),
+    label: choice.name === null ? defaultLabel(role) : choice.label,
+    line: choice.name !== null && /fable/i.test(choice.name) ? W.composer.fable : null,
+  }))
 }
 
 // The model named in a model_unavailable refusal. The server writes "The

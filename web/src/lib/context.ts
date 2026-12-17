@@ -3,6 +3,8 @@
 // provider's own compaction is off, so the share grows until the memory is
 // updated.
 
+import { W } from './words'
+
 export interface ContextNumbers {
   tokens: number | null
   window: number | null
@@ -29,4 +31,23 @@ export function contextPercent(numbers: ContextNumbers): number | null {
 export function contextHalf(numbers: ContextNumbers | null): boolean {
   const percent = numbers ? contextPercent(numbers) : null
   return percent !== null && percent >= 50
+}
+
+// What a meter of the context shows. `value`: the percentage it reads
+// out, or null when there is no share to show; `filled`: how much of it is
+// filled, in percent, where a share above 0 that rounds below 1% still
+// fills 1%; `says`: its percentage in words, or that there is no data.
+export interface ContextReading {
+  value: number | null
+  filled: number
+  says: string
+}
+
+export function contextReading(numbers: ContextNumbers | null): ContextReading {
+  if (numbers === null) return { value: null, filled: 0, says: W.context.empty }
+  const share = contextShare(numbers)
+  if (share === null) return { value: null, filled: 0, says: W.context.unknown }
+  const percent = Math.round(share * 100)
+  if (share > 0 && percent === 0) return { value: 0, filled: 1, says: W.context.little }
+  return { value: percent, filled: percent, says: W.context.share(percent) }
 }

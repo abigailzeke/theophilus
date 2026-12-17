@@ -7,8 +7,8 @@
 //   (`pending`);
 // - the earlier pages (`earlier`) and the agent's first words;
 // - the waiting permission requests (`requests`) and the notes (`notes`);
-// - the unsaved sessions, the context bar's numbers, the memory update
-//   times and the conversation's model.
+// - the unsaved sessions, the context's numbers, the memory update times
+//   and the conversation's model, with the models it may be given.
 //
 // The server is reached through `deps.api`, and time through `deps.now`,
 // `deps.wait` and `deps.later`, so tests can run the store on a fake
@@ -27,6 +27,7 @@ import {
   type Api,
   type EarlierMessage,
   type Grant,
+  type ModelRole,
   type Names,
   type Outcome,
   type PermissionRequest,
@@ -393,9 +394,12 @@ export function createStore(deps: Deps) {
     settingsNoticed: 0,
     // `memory`: the last and next memory update, or null until the server
     // reports them. `model`: the conversation's model, labelled as in
-    // Settings, or null while unknown.
+    // Settings, or null while unknown. `models`: the conversation's row of
+    // the models, its choices and the one chosen, which the composer's
+    // menu lists, or null while unknown.
     memory: null as MemoryUpdates | null,
     model: null as string | null,
+    models: null as ModelRole | null,
   })
 
   // The notices stream. `read` starts the read a notice asks for, and
@@ -828,8 +832,26 @@ export function createStore(deps: Deps) {
     const result = await api.models()
     if (mine !== modelReadings) return notices.ended('models', from, 'passed')
     if (!result.ok) return notices.ended('models', from, 'failed')
-    state.model = conversationModel(shapeModels(result.data))
+    showModels(result.data)
     notices.ended('models', from, 'shown', result.notice)
+  }
+
+  function showModels(raw: unknown): void {
+    const roles = shapeModels(raw)
+    state.model = conversationModel(roles)
+    state.models = roles.find((role) => role.role === 'conversation') ?? null
+  }
+
+  // Chooses the conversation's model, the setting Settings' Models group
+  // saves: a model's name, or null for Default. A read begun before the
+  // answer is passed over. A failed save reads the models again, since the
+  // server may have applied the change before its answer was lost.
+  async function chooseModel(name: string | null): Promise<void> {
+    const mine = ++modelReadings
+    const result = await api.setModel('conversation', name)
+    if (mine !== modelReadings) return
+    if (result.ok) showModels(result.data)
+    else await readModels()
   }
 
   async function readUnsaved(): Promise<void> {
@@ -1224,6 +1246,7 @@ export function createStore(deps: Deps) {
     readUnsaved,
     readMemory,
     readModels,
+    chooseModel,
     photoChanged,
     photoRefreshes,
     readEarlier,

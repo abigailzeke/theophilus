@@ -158,6 +158,24 @@ describe('the store', () => {
     expect(made.store.state.model).toBe('Opus')
   })
 
+  it('chooses the conversation’s model, and reads the models again when the choice is not saved', async () => {
+    const made = fake()
+    made.world.models = { models: [{ role: 'conversation', choices: [{ name: null, label: 'Default' }, { name: 'opus', label: 'Opus' }, { name: 'haiku', label: 'Haiku' }], chosen: 'opus', default: null, last_used: null }] }
+    await made.store.start()
+    await made.store.chooseModel('haiku')
+    const chosen = [made.store.state.model, made.store.state.models?.chosen]
+    const reads = made.world.modelsRead
+    made.world.modelWrites.push({ ok: false, kind: 'unreachable' })
+    await made.store.chooseModel(null)
+    expect(chosen).toEqual(['Haiku', 'haiku'])
+    expect(made.world.setModels).toEqual([
+      { role: 'conversation', model: 'haiku' },
+      { role: 'conversation', model: null },
+    ])
+    expect(made.world.modelsRead).toBe(reads + 1)
+    expect([made.store.state.model, made.store.state.models?.chosen]).toEqual(['Haiku', 'haiku'])
+  })
+
   it('refuses "Update now" while a reply is being written, as New session is', async () => {
     const made = fake()
     await made.store.start()

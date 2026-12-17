@@ -7,6 +7,7 @@
 // starts, or on "Update now".
 
 import type { ModelRole } from './api'
+import { defaultLabel } from './models'
 import { clockTime, dayLabel, timeOf } from './when'
 import { W } from './words'
 
@@ -105,7 +106,7 @@ export function updating(memory: MemoryUpdates | null, wrapping: boolean): boole
 export function conversationModel(roles: ModelRole[]): string | null {
   const role = roles.find((each) => each.role === 'conversation')
   if (!role) return null
-  if (role.chosen === null) return role.default !== null ? W.settings.modelsDefaultIs(role.default) : W.settings.modelsDefault
+  if (role.chosen === null) return defaultLabel(role)
   return role.choices.find((choice) => choice.name === role.chosen)?.label ?? role.chosen
 }
 

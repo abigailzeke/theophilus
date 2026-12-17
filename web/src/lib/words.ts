@@ -870,6 +870,9 @@ export const W = {
     // "Message <agent>", or "Message" when the agent has no name.
     placeholder: (agent: string) => (agent ? `Message ${agent}` : 'Message'),
     send: 'Send',
+    // The model menu's line under Fable, and its foot.
+    fable: 'May be billed to usage credits, depending on your plan.',
+    takesEffect: 'Takes effect from the next reply.',
   },
 
   failure: {
@@ -1324,13 +1327,14 @@ export const W = {
     },
   },
 
-  // The model and context labels in ConversationFacts, inside
+  // The model, context and usage labels in ConversationFacts, inside
   // MessageComposer. Also the memory line under the agent's name in
   // ConversationTop: when the memory was last updated, when it next is,
   // and the "Update now" control.
   top: {
     model: 'Model',
     context: 'Context',
+    usage: 'Weekly usage',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
     next: (time: string) => `Next update at ${time}`,

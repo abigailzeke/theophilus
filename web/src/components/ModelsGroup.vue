@@ -15,7 +15,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { api } from '../app'
 import type { ModelRole, Result } from '../lib/api'
-import { onFable, shapeModels } from '../lib/models'
+import { defaultLabel, onFable, shapeModels } from '../lib/models'
 import { W } from '../lib/words'
 
 const props = defineProps<{ noticed?: number }>()
@@ -68,7 +68,6 @@ async function read(): Promise<boolean> {
 }
 
 const selected = (role: ModelRole) => role.chosen ?? DEFAULT
-const defaultLabel = (role: ModelRole) => (role.default !== null ? W.settings.modelsDefaultIs(role.default) : W.settings.modelsDefault)
 // A model set by hand in the settings file that is not one of the role's
 // choices. It is shown as it is.
 const handSet = (role: ModelRole) => role.chosen !== null && !role.choices.some((choice) => choice.name === role.chosen)
