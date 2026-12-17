@@ -1,1 +1,24 @@
-export { cn } from 'cn'
+import { createCn } from 'cn/config'
+
+// cn, told the names of Direction A's own in theme.css that its defaults
+// would not take for what they are, so that two classes of one kind merge
+// as Tailwind's own do: a size of A's text is a size and not a colour, and
+// a shadow of A's a shadow and not a shadow's colour.
+export const cn = createCn({
+  extend: {
+    theme: {
+      text: ['control', 'label'],
+      tracking: ['label'],
+      spacing: ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
+      container: ['column', 'column-form', 'dialog', 'panel'],
+      aspect: ['portrait'],
+      radius: ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'],
+      shadow: ['control', 'composer', 'card', 'menu', 'dialog'],
+      ease: ['standard', 'enter', 'exit'],
+    },
+    classGroups: {
+      duration: [{ duration: ['fast', 'base', 'slow'] }],
+      z: [{ z: ['top', 'menu', 'dialog'] }],
+    },
+  },
+})
