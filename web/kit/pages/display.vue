@@ -1,0 +1,215 @@
+<script setup lang="ts">
+// The kit's display parts, each under a heading of its name, and each
+// state of a part in an element named data-testid="kit-<part>-<state>".
+// Its words are placeholders, never the App's.
+import { CheckIcon, CircleAlertIcon, InfoIcon, TriangleAlertIcon } from '@lucide/vue'
+import AgentPortrait from '@/components/AgentPortrait.vue'
+import LogText from '@/components/LogText'
+import MeterBar from '@/components/MeterBar.vue'
+import MeterRing from '@/components/MeterRing.vue'
+import VisibleText from '@/components/VisibleText'
+import WordsText from '@/components/WordsText'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
+
+const SIZES = ['top', 'settings', 'opening', 'names', 'request'] as const
+// A photo's version, as the names carry one.
+const PHOTO = 'a'.repeat(32)
+const SHARES = [
+  { state: '0', share: 0 },
+  { state: 'half', share: 0.5 },
+  { state: 'near-full', share: 0.94 },
+  { state: 'full', share: 1 },
+]
+const percent = (share: number) => `${Math.round(share * 100)}%`
+const TOOLS = ['first_tool', 'second_tool', 'third_tool']
+// A hidden character, a foreign one and a line feed; then a text past the
+// most a log entry shows, which LogText cuts and says so.
+const CHARACTERS = 'A hidden\u202eone, a foreign \u0430 and a line\nfeed.'
+const LONG = 'word '.repeat(801)
+</script>
+
+<template>
+  <div class="flex flex-col gap-12">
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Card</h2>
+      <div data-testid="kit-card-default" class="max-w-column">
+        <Card>
+          <CardContent>
+            <CardHeader>
+              <CardTitle>A group</CardTitle>
+              <CardDescription>A line about the group.</CardDescription>
+            </CardHeader>
+            <p>What the group holds.</p>
+          </CardContent>
+        </Card>
+      </div>
+      <div data-testid="kit-card-groups" class="max-w-column">
+        <Card>
+          <CardContent>
+            <CardHeader>
+              <CardTitle>A first group</CardTitle>
+              <CardDescription>A line about the first group.</CardDescription>
+            </CardHeader>
+            <p>What the first group holds.</p>
+          </CardContent>
+          <CardContent>
+            <CardHeader>
+              <CardTitle>A second group</CardTitle>
+            </CardHeader>
+            <p>What the second group holds.</p>
+            <CardFooter>
+              <Button variant="outline">An action</Button>
+              <Button variant="outline">Another</Button>
+            </CardFooter>
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Badge</h2>
+      <div class="flex flex-wrap items-center gap-3">
+        <span data-testid="kit-badge-default"><Badge><CheckIcon aria-hidden="true" />Well</Badge></span>
+        <span data-testid="kit-badge-warning"><Badge variant="warning"><TriangleAlertIcon aria-hidden="true" />Wanting</Badge></span>
+        <span data-testid="kit-badge-destructive"><Badge variant="destructive"><CircleAlertIcon aria-hidden="true" />Failed</Badge></span>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Alert</h2>
+      <div data-testid="kit-alert-default" class="max-w-column">
+        <Alert><InfoIcon aria-hidden="true" /><AlertDescription>A plain band of news, in the text's own colour.</AlertDescription></Alert>
+      </div>
+      <div data-testid="kit-alert-destructive" class="max-w-column">
+        <Alert variant="destructive" role="alert"><CircleAlertIcon aria-hidden="true" /><AlertDescription>A soft red band, with dark words and a red icon.</AlertDescription></Alert>
+      </div>
+      <div data-testid="kit-alert-warning" class="max-w-column">
+        <Alert variant="warning" role="status"><TriangleAlertIcon aria-hidden="true" /><AlertDescription>An amber band, for news that waits its turn.</AlertDescription></Alert>
+      </div>
+      <div data-testid="kit-alert-quiet" class="max-w-column">
+        <Alert variant="quiet"><InfoIcon aria-hidden="true" /><AlertDescription>A quiet band, for words that stand on their own.</AlertDescription></Alert>
+      </div>
+      <div data-testid="kit-alert-action" class="max-w-column">
+        <Alert variant="destructive" role="alert">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>A band with an action at its end.</AlertDescription>
+          <AlertAction><Button variant="outline">Again</Button></AlertAction>
+        </Alert>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Collapsible</h2>
+      <div data-testid="kit-collapsible-closed" class="max-w-column">
+        <Collapsible>
+          <CollapsibleTrigger class="min-h-target rounded-full px-3 text-control font-medium hover:bg-accent">3 things</CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul class="flex flex-wrap gap-1.5 text-sm">
+              <li v-for="tool in TOOLS" :key="tool"><code class="subject">{{ tool }}</code></li>
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+      <div data-testid="kit-collapsible-open" class="max-w-column">
+        <Collapsible default-open>
+          <CollapsibleTrigger class="min-h-target rounded-full px-3 text-control font-medium hover:bg-accent">3 things</CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul class="flex flex-wrap gap-1.5 text-sm">
+              <li v-for="tool in TOOLS" :key="tool"><code class="subject">{{ tool }}</code></li>
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Item</h2>
+      <div data-testid="kit-item-actions" class="max-w-column">
+        <Card>
+          <CardContent>
+            <ItemGroup>
+              <Item>
+                <ItemContent>
+                  <ItemTitle>A first item</ItemTitle>
+                  <ItemDescription>A line about the first item.</ItemDescription>
+                  <Badge><CheckIcon aria-hidden="true" />Well</Badge>
+                </ItemContent>
+                <ItemActions><Button variant="outline">An action</Button></ItemActions>
+              </Item>
+              <Item>
+                <ItemContent>
+                  <ItemTitle>A second item</ItemTitle>
+                  <ItemDescription>A longer line about the second item, which goes on until it has to wrap onto a second line on a phone.</ItemDescription>
+                </ItemContent>
+                <ItemActions><Button variant="outline">An action</Button></ItemActions>
+              </Item>
+            </ItemGroup>
+          </CardContent>
+        </Card>
+      </div>
+      <div data-testid="kit-item-plain" class="max-w-column">
+        <Card>
+          <CardContent>
+            <ItemGroup>
+              <Item>
+                <ItemContent>
+                  <ItemTitle>An item alone</ItemTitle>
+                  <ItemDescription>A line about it, and nothing to do.</ItemDescription>
+                </ItemContent>
+              </Item>
+            </ItemGroup>
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Portrait</h2>
+      <div class="flex flex-wrap items-end gap-6">
+        <template v-for="size in SIZES" :key="size">
+          <span :data-testid="`kit-portrait-${size}`" class="inline-flex"><AgentPortrait name="Rowan" :size="size" :photo="null" /></span>
+          <span :data-testid="`kit-portrait-${size}-photo`" class="inline-flex"><AgentPortrait name="Rowan" :size="size" :photo="PHOTO" /></span>
+        </template>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Meter ring</h2>
+      <div class="flex flex-wrap items-center gap-6">
+        <span v-for="{ state, share } in SHARES" :key="state" :data-testid="`kit-meter-ring-${state}`" class="inline-flex">
+          <MeterRing label="Share" :value="share * 100" :says="percent(share)" />
+        </span>
+        <span data-testid="kit-meter-ring-warn" class="inline-flex"><MeterRing label="Share" :value="50" says="50%" warn /></span>
+        <span data-testid="kit-meter-ring-none" class="inline-flex"><MeterRing label="Share" :value="null" says="Nothing yet" /></span>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Meter bar</h2>
+      <div v-for="{ state, share } in SHARES" :key="state" :data-testid="`kit-meter-bar-${state}`" class="max-w-column">
+        <MeterBar label="A share" :share="share" :says="percent(share)" />
+      </div>
+      <div data-testid="kit-meter-bar-none" class="max-w-column">
+        <MeterBar label="A share" :share="null" says="Nothing yet" />
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Marks</h2>
+      <p data-testid="kit-marks-characters" class="max-w-column text-sm">
+        <VisibleText :text="CHARACTERS" ascii />
+      </p>
+      <p data-testid="kit-marks-words" class="max-w-column text-sm">
+        <WordsText :words="[{ text: 'Ran ' }, { subject: 'a command' }, { text: ' with ' }, { mark: 'hidden' }, { text: ' in it.' }]" />
+      </p>
+      <p data-testid="kit-marks-cut" class="max-w-column text-sm">
+        <LogText :text="LONG" />
+      </p>
+    </section>
+  </div>
+</template>
