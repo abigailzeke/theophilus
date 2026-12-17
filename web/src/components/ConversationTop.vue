@@ -89,7 +89,7 @@ function update() {
         id="update-now"
         variant="outline"
         size="round"
-        :class="half && !held && 'text-warning before:border-warning'"
+        :class="half && !held && 'text-warning before:border-warning hover:text-warning'"
         :title="W.top.updateNow"
         :aria-disabled="held ? 'true' : undefined"
         aria-controls="update-question"
@@ -103,15 +103,11 @@ function update() {
       </Button>
     </div>
     <p class="sr-only" role="status">{{ working ? W.top.updating : '' }}</p>
-    <Alert
-      v-if="state.newSessionSentence"
-      data-testid="memory-sentence"
-      variant="destructive"
-      role="alert"
-      class="mt-2 mr-2 basis-full md:mx-auto md:max-w-column"
-    >
-      <CircleAlertIcon :stroke-width="1.75" />
-      <AlertDescription>{{ state.newSessionSentence }}</AlertDescription>
-    </Alert>
+    <div v-if="state.newSessionSentence" class="basis-full">
+      <Alert data-testid="memory-sentence" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
+        <CircleAlertIcon :stroke-width="1.75" />
+        <AlertDescription>{{ state.newSessionSentence }}</AlertDescription>
+      </Alert>
+    </div>
   </div>
 </template>
