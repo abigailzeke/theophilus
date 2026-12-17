@@ -24,7 +24,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -67,12 +67,11 @@ async function check(name, body) {
   }
 }
 
-// What every page of the App heard.
-const heard = []
 
 async function open(context, stub, viewport, { refuseStorage = false, fontSize = null } = {}) {
   const page = await context.newPage()
-  await listen(page, heard)
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }])
   if (refuseStorage) {
@@ -255,7 +254,7 @@ try {
       assert.equal(heading, true, `the heading of "${key}" is in the window`)
     }
   })
-  await check('no page wrote to the console or broke the content security policy', async () => assert.deepEqual(heard, []))
+  await check(QUIET, async () => assert.deepEqual(quiet(), []))
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })

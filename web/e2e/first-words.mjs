@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -73,6 +73,8 @@ try {
     await run(variant)
     console.log(`passed: first words, ${variant.name}`)
   }
+  assert.deepEqual(quiet(), [], QUIET)
+  console.log(`passed: ${QUIET}`)
 } catch (error) {
   failed = true
   console.error(error)
@@ -83,7 +85,6 @@ try {
 process.exit(failed ? 1 : 0)
 
 async function run(variant) {
-  const problems = []
 
   async function open(stub) {
     const context = await browser.createBrowserContext()
@@ -91,7 +92,8 @@ async function run(variant) {
     await page.emulate({ viewport: variant.viewport, userAgent: await browser.userAgent() })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }])
     await page.emulateTimezone('Europe/London')
-    await listen(page, problems, { label: `${variant.name}` })
+    await listen(page, { label: variant.name })
+    await measure(page)
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     return { page, context }
   }
@@ -111,7 +113,7 @@ async function run(variant) {
       return found
     })
     assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
-    assert.deepEqual(problems, [], `${variant.name}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${variant.name}, ${step}: messages in the console`)
   }
 
   const shot = async (page, name) => {

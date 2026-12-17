@@ -1,91 +1,135 @@
-// What every drive shares: the handles it finds the App's parts by, how it
-// listens to a page, and the measures it takes inside one.
+// What every drive shares: the handles it finds the App's parts by, what it
+// hears from each page, and the measures it takes inside one.
 //
 // The handles, which a restyle of the App leaves alone:
-// - A part is named by data-slot, in kebab case, for what it is and never
-//   for how it looks. A component's root carries its own name, and a part
-//   inside it a name of its own.
-// - An element that is one of a kind and already has an id keeps it, and is
-//   found by it.
-// - A state is read from what the element already says of itself, such as
-//   aria-*, disabled, open or hidden, and from data-state where nothing else
-//   says it. Never from a class.
-// - A handle never replaces a kit part's own data-slot: shadcn-vue's parts
-//   carry one, and the kit's styles select by it. Where a handle would sit
-//   on an element that is a kit part, or that a board shows becoming one,
-//   it is an id if the element is one of a kind, and otherwise it sits on an
-//   element of the App's own around it, with the part reached through it.
-//   So a control, which a kit control replaces whole, has no data-slot: a
-//   button, a field, a select, a switch, a radio or a checkbox is found by
-//   its id, or through the part around it by its tag or role. A part that
-//   repeats, such as a list's item or a state's word, keeps its data-slot
-//   on the App's own element, which holds the kit's part when one is drawn.
+// - A part of the App's is named by data-testid, in kebab case, for what it
+//   is and never for how it looks. A component's root carries its own name,
+//   and a part inside it a name of its own. Given where a component is used,
+//   a data-testid replaces the one on its root, as Vue lets an attribute
+//   given to a component do: the user's name is the instance's.
+// - data-slot is the kit's, and the App writes none: shadcn-vue's parts
+//   carry their own, and the kit's styles select by it. A data-testid may
+//   sit on any element, a kit part among them, beside the part's own
+//   data-slot. No style, in a stylesheet or a class, selects by data-testid.
+// - An element that is one of a kind and had an id before it had a handle
+//   keeps the id, and is found by it.
+// - A variant is read from the part's own data-variant or data-size, as the
+//   kit's parts carry them. A state is read from what the element already
+//   says of itself, such as aria-*, disabled, open or hidden, and from
+//   data-state where nothing else says it. Never from a class.
+// - What is kept from the eye is measured where it is drawn, by `unseen`.
 
-// The line the page writes for each policy violation, which every drive
-// hears whatever else it expects.
+// The line the page writes for each policy violation, which a drive always
+// hears, whatever refusals it has declared.
 const VIOLATION = 'Content Security Policy refused'
 
-// Listens to a page before it opens anything. Each policy violation, each
-// message in the console and each page error is pushed to `heard`, after
-// `label`. `expected` is asked of each console message but a violation's,
-// and a message it answers true for is not heard: a failed load the drive
-// causes on purpose, say. Also puts the measures below in the page, as
-// window.e2e.
-export async function listen(page, heard, { label = '', expected = () => false } = {}) {
+// The drive's one heard list: each policy violation, each message in the
+// console and each page error of every page it listens to, after the
+// page's label.
+export const heard = []
+
+// The refusals the drive has said it provokes and the browser has not yet
+// logged, each as { what, path }.
+const awaited = []
+
+// What the browser logs for a refusal: what was refused, and where.
+const REFUSALS = [
+  // A load the server refused, by its status, or that never reached it, by
+  // the network's error.
+  {
+    pattern: /^Failed to load resource: (?:the server responded with a status of (\d+)|(net::\w+))/,
+    what: (found) => (found[1] ? Number(found[1]) : found[2]),
+    url: (found, message) => message.location()?.url,
+  },
+  // A response refused as a script for its type.
+  { pattern: /^Refused to execute script from '([^']+)'/, what: () => 'script', url: (found) => found[1] },
+  // A page that refuses to be framed.
+  { pattern: /^Framing '([^']+)' violates/, what: () => 'frame', url: (found) => found[1] },
+]
+
+// Listens to a page before it opens anything: what it logs and throws goes
+// to `heard`, but for the refusals the drive has declared.
+export async function listen(page, { label = '' } = {}) {
   const hear = (line) => heard.push(label ? `${label}, ${line}` : line)
-  await page.evaluateOnNewDocument(inPage, VIOLATION)
+  await page.evaluateOnNewDocument(reportViolations, VIOLATION)
   page.on('console', (message) => {
-    if (message.text().startsWith(VIOLATION) || !expected(message)) hear(`console ${message.type()}: ${message.text()}`)
+    if (!takeRefusal(message)) hear(`console ${message.type()}: ${message.text()}`)
   })
   page.on('pageerror', (error) => hear(`page error: ${error.message}`))
 }
 
-// A failed load, which the browser writes for every answer of 400 or more
-// and every request that never reached the server.
-export const failedLoad = (message) => message.text().startsWith('Failed to load resource')
-
-// The refusals a drive provokes on purpose, each declared before it by what
-// fails, a status or the network's error, and its path. The browser logs a
-// failed load for each, and `forgiven` forgives that line once; `left`
-// holds those declared and not yet logged.
-export function refusals(origin) {
-  const left = []
-  return {
-    left,
-    declare: (what, path) => left.push({ what, path }),
-    forgiven: (message) => {
-      const failed = /^Failed to load resource: (?:the server responded with a status of (\d+)|(net::\w+))/.exec(message.text())
-      if (!failed) return false
-      const where = new URL(message.location()?.url ?? '', origin).pathname
-      const what = failed[1] ? Number(failed[1]) : failed[2]
-      const index = left.findIndex((each) => each.what === what && each.path === where)
-      if (index < 0) return false
-      left.splice(index, 1)
-      return true
-    },
-  }
+// Declares a refusal the drive is about to provoke, by what is refused, a
+// status, the network's error, 'script' or 'frame', and the path refused.
+// The browser logs it once, and that line is not heard.
+export function refuse(what, path) {
+  awaited.push({ what, path })
 }
 
-// Runs in the page before its own scripts.
-function inPage(violation) {
+// The closing check's name, the same in every drive.
+export const QUIET = 'no page wrote to the console or broke its content security policy, and every refusal declared was logged'
+
+// The closing check: every line heard, and every refusal declared that the
+// browser never logged. Empty when the drive's pages kept quiet.
+export function quiet() {
+  return [...heard, ...awaited.map(({ what, path }) => `a refusal declared and never logged: ${what} at ${path}`)]
+}
+
+// Takes the refusal a console message logs out of those awaited, and says
+// whether there was one. A violation of the page's own policy is never one.
+function takeRefusal(message) {
+  const text = message.text()
+  if (text.startsWith(VIOLATION)) return false
+  for (const refusal of REFUSALS) {
+    const found = refusal.pattern.exec(text)
+    if (!found) continue
+    const what = refusal.what(found)
+    const path = new URL(refusal.url(found, message) ?? '/', 'http://drive').pathname
+    const index = awaited.findIndex((each) => each.what === what && each.path === path)
+    if (index < 0) return false
+    awaited.splice(index, 1)
+    return true
+  }
+  return false
+}
+
+// Runs in the page before its own scripts: a line in its console for each
+// violation of its policy.
+function reportViolations(violation) {
   document.addEventListener(
     'securitypolicyviolation',
     (event) => console.error(`${violation} ${event.blockedURI || 'inline'} under ${event.violatedDirective}`),
     true,
   )
+}
 
-  // The smallest a control may be drawn, either way, in points.
+// Puts the measures in a page before it opens anything, as window.e2e.
+export async function measure(page) {
+  await page.evaluateOnNewDocument(measures)
+}
+
+// Runs in the page before its own scripts.
+function measures() {
+  // The smallest a control may be drawn, either way, in points, and the
+  // least contrast its text may have.
   const TARGET = 44
-  const CONTROLS = 'button, input, textarea, summary, select'
+  const CONTRAST = 4.5
+  // Every element a press can land on as a control.
+  const CONTROLS = [
+    'button, input, textarea, summary, select',
+    ...['button', 'switch', 'checkbox', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'tab'].map((role) => `[role=${role}]`),
+  ].join(', ')
   const CHOICES = 'input[type=checkbox], input[type=radio], [role=checkbox], [role=radio]'
 
-  // Whether an element is drawn nowhere: hidden, not displayed, or cut away
-  // whole by a clip, as text kept only for a screen reader is.
+  // Whether an element is drawn nowhere: not displayed, hidden, wholly
+  // transparent, or cut away whole by a clip, as text kept only for a
+  // screen reader is. The old clip property cuts only a box placed
+  // absolutely or fixed.
   function unseen(element) {
+    if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return true
     for (let at = element; at; at = at.parentElement) {
       const style = getComputedStyle(at)
-      if (style.visibility === 'hidden' || style.display === 'none') return true
-      if (style.clipPath === 'inset(50%)' || style.clip === 'rect(0px, 0px, 0px, 0px)') return true
+      if (style.clipPath === 'inset(50%)') return true
+      if (style.clip === 'rect(0px, 0px, 0px, 0px)' && (style.position === 'absolute' || style.position === 'fixed')) return true
     }
     return false
   }
@@ -114,5 +158,134 @@ function inPage(violation) {
     return { problems, smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls }) })
+  // A colour as { r, g, b, a }, or null.
+  function parse(colour) {
+    const found = colour.match(/rgba?\(([^)]+)\)/)
+    if (!found) return null
+    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
+  }
+  function luminance({ r, g, b }) {
+    const linear = (v) => {
+      v /= 255
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+  }
+  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
+  function ratio(a, b) {
+    const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+    return (high + 0.05) / (low + 0.05)
+  }
+  // The colour behind an element: its own and its ancestors' grounds, laid
+  // over the page's.
+  function behind(element) {
+    const layers = []
+    for (let at = element; at; at = at.parentElement) {
+      const ground = parse(getComputedStyle(at).backgroundColor)
+      if (ground && ground.a > 0) layers.push(ground)
+      if (ground && ground.a === 1) break
+    }
+    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
+    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
+    return colour
+  }
+  function opacity(element) {
+    let found = 1
+    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
+    return found
+  }
+  const named = (element) => element.getAttribute('data-testid') || element.tagName.toLowerCase()
+
+  // The elements drawn inside `root` that hold text of their own, in the
+  // window, or anywhere with `anywhere`.
+  function texts(root = document.body, { anywhere = false } = {}) {
+    const found = new Set()
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node.parentElement
+      if (!node.textContent.trim() || !element || found.has(element) || unseen(element)) continue
+      const box = element.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      if (!anywhere && (box.bottom < 0 || box.top > window.innerHeight)) continue
+      found.add(element)
+    }
+    return [...found]
+  }
+
+  // The contrast of each element's text against what is behind it: a line
+  // for each under 4.5 to 1, and the lowest of all, with where it is.
+  function contrast(elements) {
+    const problems = []
+    let lowest = 99
+    let lowestWhere = ''
+    for (const element of elements) {
+      const under = behind(element)
+      const ink = parse(getComputedStyle(element).color)
+      const found = ratio(blend({ ...ink, a: ink.a * opacity(element) }, under), under)
+      const words = element.textContent.trim()
+      if (found < lowest) {
+        lowest = found
+        lowestWhere = `"${words.slice(0, 30)}" (${named(element)})`
+      }
+      if (found < CONTRAST) problems.push(`contrast ${found.toFixed(2)}: "${words.slice(0, 40)}" (${named(element)})`)
+    }
+    return { problems, lowest, lowestWhere }
+  }
+
+  // The contrast of the placeholder of each empty field drawn.
+  function placeholders() {
+    const problems = []
+    let lowest = 99
+    let lowestWhere = ''
+    for (const field of document.querySelectorAll('textarea, input')) {
+      if (unseen(field) || field.value || !field.placeholder) continue
+      const under = behind(field)
+      const found = ratio(blend(parse(getComputedStyle(field, '::placeholder').color), under), under)
+      if (found < lowest) {
+        lowest = found
+        lowestWhere = `the placeholder "${field.placeholder}"`
+      }
+      if (found < CONTRAST) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${field.placeholder}"`)
+    }
+    return { problems, lowest, lowestWhere }
+  }
+
+  // Each of `elements` drawn past the window's side, less what an ancestor
+  // that does not let its content overflow cuts away.
+  function pastTheSide(elements = document.querySelectorAll('body *')) {
+    const problems = []
+    for (const element of elements) {
+      if (unseen(element)) continue
+      const box = element.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      let left = box.left
+      let right = box.right
+      for (let at = element.parentElement; at; at = at.parentElement) {
+        if (getComputedStyle(at).overflowX !== 'visible') {
+          const clip = at.getBoundingClientRect()
+          left = Math.max(left, clip.left)
+          right = Math.min(right, clip.right)
+        }
+      }
+      if (right > left && (left < -0.5 || right > window.innerWidth + 0.5)) problems.push(`past the side: ${named(element)}`)
+    }
+    return problems
+  }
+
+  // The screen as it stands: the page's width, the contrast of its text
+  // and of its placeholders, the size of its controls, and what runs past
+  // its side.
+  function audit() {
+    const problems = []
+    if (document.documentElement.scrollWidth > window.innerWidth) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
+    const text = contrast(texts())
+    const held = placeholders()
+    const pressed = controls()
+    problems.push(...text.problems, ...held.problems, ...pressed.problems, ...pastTheSide())
+    const lowest = held.lowest < text.lowest ? held : text
+    return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
+  }
+
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, audit }) })
 }

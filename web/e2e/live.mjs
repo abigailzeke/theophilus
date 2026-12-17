@@ -21,7 +21,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -87,13 +87,13 @@ async function device(name, viewport) {
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const requests = []
-  const problems = []
   page.on('request', (request) => {
     const where = new URL(request.url())
     if (where.pathname.startsWith('/api/')) requests.push(`${request.method()} ${where.pathname}${where.search}`)
   })
   // A warning, and a load the server refuses or drops, are expected.
-  await listen(page, problems, { expected: (message) => message.type() !== 'error' || /net::ERR_|status of 4/.test(message.text()) })
+  await listen(page)
+  await measure(page)
   await page.evaluateOnNewDocument(() => {
     const every = window.setInterval
     window.setInterval = (call, milliseconds, ...rest) =>
@@ -105,7 +105,7 @@ async function device(name, viewport) {
   await page.evaluate(() => {
     window.__notReloaded = true
   })
-  return { name, page, context, requests, problems }
+  return { name, page, context, requests }
 }
 
 // A page loaded again, by the drive, once a check has failed.
@@ -359,8 +359,8 @@ try {
   })
 
   await step('nothing went wrong in either page', async () => {
-    const problems = [...a.problems, ...b.problems]
-    if (problems.length) throw new Error(problems.join(' | '))
+    const loud = quiet()
+    if (loud.length) throw new Error(loud.join(' | '))
     return 'no page error and no console error'
   })
 } finally {

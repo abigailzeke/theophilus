@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -44,8 +44,6 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-// What every page of the App heard.
-const heard = []
 
 // A conversation with something to update, a model and the context known.
 async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false } = {}) {
@@ -65,7 +63,8 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
-  await listen(page, heard)
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const features = [{ name: 'prefers-color-scheme', value: theme }]
   if (forced) features.push({ name: 'forced-colors', value: 'active' })
@@ -292,21 +291,7 @@ try {
         const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
         const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
-        const past = [...document.querySelectorAll('[data-testid=top] *, [data-testid=foot] *')].filter((element) => {
-          if (window.e2e.unseen(element)) return false
-          const box = element.getBoundingClientRect()
-          if (!box.width || !box.height) return false
-          let left = box.left
-          let right = box.right
-          for (let at = element.parentElement; at; at = at.parentElement) {
-            if (getComputedStyle(at).overflowX !== 'visible') {
-              const clip = at.getBoundingClientRect()
-              left = Math.max(left, clip.left)
-              right = Math.min(right, clip.right)
-            }
-          }
-          return right > left && (left < -0.5 || right > width + 0.5)
-        }).map((element) => `${element.tagName}.${element.className?.baseVal ?? element.className}`)
+        const past = window.e2e.pastTheSide(document.querySelectorAll('[data-testid=top] *, [data-testid=foot] *'))
         return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, pageWidth: document.documentElement.scrollWidth }
       })
       record(`320 points, text raised by half, ${what}: Send in the card and nothing past the window`,
@@ -368,7 +353,7 @@ try {
       await close()
     }
   }
-  record('no page wrote to the console or broke the content security policy', heard.length === 0, heard.join(' | '))
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   record('the drive ran to its end', false, String(error?.stack ?? error))
 } finally {

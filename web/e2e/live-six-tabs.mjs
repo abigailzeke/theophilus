@@ -13,7 +13,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -48,8 +48,6 @@ const browser = await puppeteer.launch({
 })
 
 let failed = 0
-// What every tab heard.
-const heard = []
 function record(name, ok, detail) {
   if (!ok) failed += 1
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
@@ -63,7 +61,8 @@ try {
   for (let n = 0; n < TABS; n += 1) {
     const page = await browser.newPage()
     tabs.push(page)
-    await listen(page, heard, { label: `tab ${n + 1}` })
+    await listen(page, { label: `tab ${n + 1}` })
+    await measure(page)
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {})
   }
   await new Promise((resolve) => setTimeout(resolve, 3000))
@@ -83,7 +82,7 @@ try {
   record(`with ${TABS} tabs of the App open in one browser, a read in one of them is answered`, answered === 200, String(answered))
   const composer = await tabs[TABS - 1].$('#composer-text')
   record(`the ${TABS}th tab opened on the conversation`, composer !== null)
-  record('no tab wrote to the console or broke the content security policy', heard.length === 0, heard.join(' | '))
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   record('the drive ran', false, error.message)
 } finally {

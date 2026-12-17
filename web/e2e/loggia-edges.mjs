@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen, refusals } from './drive.mjs'
+import { heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries } from './log-entries.mjs'
 
@@ -54,8 +54,6 @@ const browser = await puppeteer.launch({
 })
 
 const results = []
-// What every page heard, kept page by page.
-const heardByPage = []
 function record(name, ok, detail) {
   results.push({ name, ok, detail })
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
@@ -70,10 +68,8 @@ async function fresh(viewport, { theme = 'light', names = { confirmed: true, age
   const url = await stub.start()
   const browserContext = await browser.createBrowserContext()
   const page = await browserContext.newPage()
-  const problems = []
-  heardByPage.push(problems)
-  const refused = refusals(url)
-  await listen(page, problems, { expected: refused.forgiven })
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone('UTC')
@@ -83,7 +79,7 @@ async function fresh(viewport, { theme = 'light', names = { confirmed: true, age
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 24, fixed: 20 } })
   }
   await page.goto(url, { waitUntil: 'networkidle0' })
-  return { stub, page, problems, refused, close: async () => { await browserContext.close(); await stub.stop() } }
+  return { stub, page, close: async () => { await browserContext.close(); await stub.stop() } }
 }
 
 async function send(page, text) {
@@ -122,10 +118,10 @@ for (const width of [320, 390, 430]) {
     for (const big of [false, true]) {
       const tag = `${width}, ${theme}${big ? ', text 150%' : ''}`
       const key = `${theme}${big ? ' 150%' : ''}`
-      const { stub, page, problems, refused, close } = await fresh(phone(width), { theme, big })
+      const { stub, page, close } = await fresh(phone(width), { theme, big })
       const look = async (where) => {
         await sleep(200)
-        const found = await page.evaluate(audit)
+        const found = await page.evaluate(() => window.e2e.audit())
         keep(key, found, `${where}, ${width}`)
         for (const problem of found.problems) failures.push(`${tag}, ${where}: ${problem}`)
       }
@@ -142,10 +138,9 @@ for (const width of [320, 390, 430]) {
         await page.waitForSelector('[data-testid=message-menu]')
         await look('a reply with a long word, a table and code, tapped')
         stub.script(async (turn) => { turn.refuse(503, 'memory_unavailable', 'The memory is unavailable.') })
-        refused.declare(503, '/api/messages')
+        refuse(503, '/api/messages')
         await send(page, 'Again.')
         await page.waitForSelector('[data-testid=message-failure]', { timeout: 10000 }).catch(() => undefined)
-        for (const left of refused.left) failures.push(`${tag}: the refusal of ${left.path} was not logged`)
         await look('a message refused')
         // "Update now" asked, at the top.
         await page.click('#update-now')
@@ -196,7 +191,7 @@ for (const width of [320, 390, 430]) {
         await page.waitForFunction(() => document.querySelector('[data-testid=request-foot][data-state=urgent] [data-testid=request-time]')?.textContent === 'Expired', { timeout: 15000 }).catch(() => undefined)
         await look('a request, out of time')
         if (width === 320 && big) await page.screenshot({ path: path.join(SHOTS, `loggia-edges-320-150-request-${theme}.png`) })
-        if (problems.length) failures.push(`${tag}: ${problems.join('; ')}`)
+        if (heard.length) failures.push(`${tag}: ${heard.join('; ')}`)
       } catch (error) {
         failures.push(`${tag}: the walk stopped: ${error.message.split('\n')[0]}`)
       } finally {
@@ -217,7 +212,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   const seen = []
   try {
     await page.waitForSelector('#name-user')
-    seen.push(...(await page.evaluate(audit)).problems.map((p) => `the first start: ${p}`))
+    seen.push(...(await page.evaluate(() => window.e2e.audit())).problems.map((p) => `the first start: ${p}`))
     // The agent's field starts empty: the initial follows
     // the name once it is typed.
     await page.type('#name-agent', agent)
@@ -226,7 +221,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
     await sleep(300)
-    seen.push(...(await page.evaluate(audit)).problems.map((p) => `the conversation: ${p}`))
+    seen.push(...(await page.evaluate(() => window.e2e.audit())).problems.map((p) => `the conversation: ${p}`))
     const top = await page.$eval('[data-testid=top]', (element) => Math.round(element.getBoundingClientRect().height))
     // The top holds the name and the memory's line, in one row.
     if (top > 160) seen.push(`the top is ${top} high`)
@@ -236,7 +231,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-conversation.png`) })
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=profile-name]')
-    seen.push(...(await page.evaluate(audit)).problems.map((p) => `Settings: ${p}`))
+    seen.push(...(await page.evaluate(() => window.e2e.audit())).problems.map((p) => `Settings: ${p}`))
     const profile = await page.$eval('[data-testid=profile-name]', (element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
     if (profile.scroll > profile.client + 1) seen.push(`the name in Settings is ${profile.scroll} wide in ${profile.client}`)
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-settings.png`) })
@@ -250,7 +245,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await send(page, 'List.')
     await page.waitForSelector('[data-testid=permission-request]')
     await sleep(900)
-    seen.push(...(await page.evaluate(audit)).problems.map((p) => `a request: ${p}`))
+    seen.push(...(await page.evaluate(() => window.e2e.audit())).problems.map((p) => `a request: ${p}`))
     await page.click('[data-testid=answer-deny]')
   } catch (error) {
     seen.push(`the walk stopped: ${error.message.split('\n')[0]}`)
@@ -387,7 +382,8 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   }
 }
 
-record('no page wrote to the console or broke the content security policy', heardByPage.flat().length === 0, heardByPage.flat().join(' | '))
+const loud = quiet()
+record('no page wrote to the console or broke the content security policy, and each refusal provoked was logged', loud.length === 0, loud.join(' | '))
 
 await browser.close()
 await rm(profile, { recursive: true, force: true })
@@ -395,97 +391,3 @@ const failed = results.filter((result) => !result.ok)
 console.log(`${results.length - failed.length} passed, ${failed.length} failed`)
 process.exit(failed.length ? 1 : 0)
 
-// The measure of a screen, run in the page, as loggia.mjs
-// takes it: its width; every piece of text against what is behind it, with
-// the placeholder of an empty box; and every control's size, a box whose
-// control is in a label measured by its label, and the control of a
-// message, which is not drawn, left out.
-function audit() {
-  const problems = []
-  const width = window.innerWidth
-  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
-  const parse = (colour) => {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  const lum = ({ r, g, b }) => {
-    const f = (v) => {
-      v /= 255
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-    }
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-  }
-  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
-  const behind = (element) => {
-    const layers = []
-    for (let at = element; at; at = at.parentElement) {
-      const background = parse(getComputedStyle(at).backgroundColor)
-      if (background && background.a > 0) layers.push(background)
-      if (background && background.a === 1) break
-    }
-    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
-    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
-    return colour
-  }
-  const opacity = (element) => {
-    let found = 1
-    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
-    return found
-  }
-  const { unseen } = window.e2e
-  const ratio = (a, b) => {
-    const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
-    return (high + 0.05) / (low + 0.05)
-  }
-  let lowest = 99
-  let lowestWhere = ''
-  const seen = new Set()
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent.trim()) continue
-    const element = node.parentElement
-    if (!element || seen.has(element) || unseen(element)) continue
-    seen.add(element)
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) continue
-    const under = behind(element)
-    const fg = parse(getComputedStyle(element).color)
-    const shown = blend({ ...fg, a: fg.a * opacity(element) }, under)
-    const found = ratio(shown, under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `"${node.textContent.trim().slice(0, 30)}" (${element.className || element.tagName})`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}" (${element.className || element.tagName})`)
-  }
-  for (const box of document.querySelectorAll('textarea, input')) {
-    if (unseen(box) || box.value || !box.placeholder) continue
-    const under = behind(box)
-    const found = ratio(blend(parse(getComputedStyle(box, '::placeholder').color), under), under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `the placeholder "${box.placeholder}"`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
-  }
-  const { problems: small, smallest } = window.e2e.controls()
-  problems.push(...small)
-  for (const element of document.querySelectorAll('body *')) {
-    if (unseen(element)) continue
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height) continue
-    let left = box.left
-    let right = box.right
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      if (getComputedStyle(at).overflowX !== 'visible') {
-        const clip = at.getBoundingClientRect()
-        left = Math.max(left, clip.left)
-        right = Math.min(right, clip.right)
-      }
-    }
-    if (right > left && (left < -0.5 || right > width + 0.5)) problems.push(`past the side: ${element.tagName}.${element.className?.baseVal ?? element.className}`)
-  }
-  return { problems, lowest, lowestWhere, smallest }
-}

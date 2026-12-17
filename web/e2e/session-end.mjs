@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -98,6 +98,8 @@ try {
     const lowest = await run(theme)
     console.log(`passed: the line where a session ended, with its time, ${theme}; lowest contrast of a line ${lowest.toFixed(2)}`)
   }
+  assert.deepEqual(quiet(), [], QUIET)
+  console.log(`passed: ${QUIET}`)
 } catch (error) {
   failed = true
   console.error(error)
@@ -108,7 +110,6 @@ try {
 process.exit(failed ? 1 : 0)
 
 async function run(theme) {
-  const problems = []
   let lowest = 99
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -125,7 +126,8 @@ async function run(theme) {
   await page.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone(ZONE)
-  await listen(page, problems, { label: `${theme}` })
+  await listen(page, { label: theme })
+  await measure(page)
 
   // The App's readings of the messages, held while holding is on, so that
   // the moment between a wrap-up and the next reading can be seen.
@@ -166,9 +168,9 @@ async function run(theme) {
     )
   async function screen(name, step) {
     await sleep(250)
-    const found = await page.evaluate(audit)
+    const found = await page.evaluate(lines)
     assert.deepEqual(found.problems, [], `${theme}, ${step}`)
-    assert.deepEqual(problems, [], `${theme}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${theme}, ${step}: messages in the console`)
     lowest = Math.min(lowest, found.lowest)
     await page.screenshot({ path: path.join(SHOTS, `session-end-${name}-${theme}.png`) })
   }
@@ -269,71 +271,13 @@ async function inView(page, what, selector) {
   assert.ok(placed && placed.top >= placed.viewTop - 0.5 && placed.bottom <= placed.viewBottom + 0.5, `${what}: ${JSON.stringify(placed)}`)
 }
 
-// The measure of a screen, run in the page: its width, nothing past the
-// side of the page, and the contrast of each line where a session ended
-// against what is behind it.
-function audit() {
-  const problems = []
-  const width = window.innerWidth
-  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
-  const parse = (colour) => {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  const lum = ({ r, g, b }) => {
-    const f = (v) => {
-      v /= 255
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-    }
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-  }
-  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
-  const behind = (element) => {
-    const layers = []
-    for (let at = element; at; at = at.parentElement) {
-      const background = parse(getComputedStyle(at).backgroundColor)
-      if (background && background.a > 0) layers.push(background)
-      if (background && background.a === 1) break
-    }
-    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
-    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
-    return colour
-  }
-  const opacity = (element) => {
-    let found = 1
-    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
-    return found
-  }
-  let lowest = 99
-  for (const line of document.querySelectorAll('[data-testid=session-says] [data-testid=note-says], [data-testid=session-says] bdi, [data-testid=unsaved-says]')) {
-    const box = line.getBoundingClientRect()
-    if (!box.width) continue
-    if (box.left < -0.5 || box.right > width + 0.5) problems.push(`past the side: "${line.textContent.trim().slice(0, 40)}"`)
-    const under = behind(line)
-    const fg = parse(getComputedStyle(line).color)
-    const shown = blend({ ...fg, a: fg.a * opacity(line) }, under)
-    const [high, low] = [lum(shown), lum(under)].sort((x, y) => y - x)
-    const ratio = (high + 0.05) / (low + 0.05)
-    lowest = Math.min(lowest, ratio)
-    if (ratio < 4.5) problems.push(`contrast ${ratio.toFixed(2)}: "${line.textContent.trim().slice(0, 40)}"`)
-  }
-  for (const element of document.querySelectorAll('body *')) {
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height) continue
-    let left = box.left
-    let right = box.right
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      if (getComputedStyle(at).overflowX !== 'visible') {
-        const clip = at.getBoundingClientRect()
-        left = Math.max(left, clip.left)
-        right = Math.min(right, clip.right)
-      }
-    }
-    if (right > left && (left < -0.5 || right > width + 0.5)) problems.push(`past the side: ${element.tagName}.${element.className?.baseVal ?? element.className}`)
-  }
-  return { problems, lowest }
+// The lines where a session ended, and where one was not saved, against
+// what is behind them; and the page's width and what runs past its side.
+function lines() {
+  const said = [...document.querySelectorAll('[data-testid=session-says] [data-testid=note-says], [data-testid=session-says] bdi, [data-testid=unsaved-says]')]
+  const text = window.e2e.contrast(said.filter((line) => line.getBoundingClientRect().width))
+  const wide = document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : []
+  return { problems: [...wide, ...text.problems, ...window.e2e.pastTheSide()], lowest: text.lowest }
 }
 
 function sleep(milliseconds) {

@@ -9,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { heard, listen, measure } from './drive.mjs'
 
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
@@ -29,14 +29,14 @@ function record(name, ok, detail) {
 }
 
 // A page of the given body, under a policy that refuses a style attribute,
-// listened to as a drive listens.
+// listened to as a drive listens, with the measures in it.
 async function open(body) {
   const page = await browser.newPage()
-  const heard = []
-  await listen(page, heard)
+  await listen(page)
+  await measure(page)
   const html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="style-src-attr 'none'"><style>${STYLE}</style>${body}`
   await page.goto(`data:text/html,${encodeURIComponent(html)}`)
-  return { page, heard }
+  return page
 }
 
 const STYLE = `
@@ -48,7 +48,7 @@ const STYLE = `
 `
 
 try {
-  const { page, heard } = await open(`
+  const page = await open(`
     <p id="sr-only" class="sr-only">Kept for a screen reader</p>
     <div hidden><p id="not-displayed">Not displayed</p></div>
     <p id="static-clip" class="static-clip">A clip only an absolutely placed box obeys</p>

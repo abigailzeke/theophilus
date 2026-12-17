@@ -100,7 +100,7 @@ describe('the time left, in the request', () => {
     await nextTick()
     const meta = [...(root.querySelector('[data-testid=request-meta]')?.children ?? [])].map((part) => [part.getAttribute('data-testid'), part.textContent])
     const row = root.querySelector('[data-testid=request-row]')
-    const answers = [...(row?.querySelectorAll('[data-testid=request-answers] button') ?? [])].map((button) => [button.textContent?.trim(), button.dataset.variant === 'default'])
+    const answers = [...(row?.querySelectorAll('[data-testid=request-answers] button') ?? [])].map((button) => [button.textContent?.trim(), button.getAttribute('data-variant') === 'default'])
     app.unmount()
     expect(meta).toEqual([
       ['request-time', 'Expires in 9:30'],

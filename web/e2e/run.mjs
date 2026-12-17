@@ -16,7 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
-import { listen, refusals } from './drive.mjs'
+import { heard, listen, measure, quiet, refuse } from './drive.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -80,9 +80,6 @@ process.exit(failed ? 1 : 0)
 async function run(variant) {
   const stub = createStub({ root: APP, fixtures })
   const url = await stub.start()
-  const problems = []
-  // The refusals the scenario provokes, which the browser logs.
-  const refused = refusals(url)
   const pages = []
 
   // A page of its own; another device is a browser context of its own.
@@ -93,7 +90,8 @@ async function run(variant) {
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }])
     await page.emulateTimezone('Europe/London')
     const label = `${variant.name} page ${pages.length}`
-    await listen(page, problems, { label, expected: refused.forgiven })
+    await listen(page, { label })
+    await measure(page)
     await page.goto(url, { waitUntil: 'networkidle0' })
     return page
   }
@@ -128,14 +126,14 @@ async function run(variant) {
       return found
     })
     assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
-    assert.deepEqual(problems, [], `${variant.name}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${variant.name}, ${step}: messages in the console`)
   }
 
   try {
     // A refusal when the App opens: this address is not one Theophilus
     // answers to.
     stub.state.refuseApiHost = true
-    refused.declare(421, '/api/names')
+    refuse(421, '/api/names')
     const page = await open()
     await waitText(page, '[data-testid=open-refused]', 'Theophilus does not accept this address.')
     await check(page, 'a refusal on opening')
@@ -161,7 +159,7 @@ async function run(variant) {
       input.value = ''
     })
     await page.type('#name-agent', 'Ada')
-    refused.declare(409, '/api/names')
+    refuse(409, '/api/names')
     await page.click('[data-testid=names-form] button[type=submit]')
     await waitText(page, '#name-agent-error', 'This name is already in use in the memory. Choose another.')
     await check(page, 'a name taken')
@@ -453,7 +451,7 @@ async function run(variant) {
 
     // Refused before any event, for its form.
     stub.script(async (turn) => turn.refuse(400, 'message_refused', "a message's text holds half of a surrogate pair, which is not text"))
-    refused.declare(400, '/api/messages')
+    refuse(400, '/api/messages')
     await send(page, 'A message the server refuses.')
     await waitText(page, '[data-testid=message-failure]', "The server rejected this message: a message's text holds half of a surrogate pair, which is not text.")
     await check(page, 'a message refused')
@@ -532,7 +530,7 @@ async function run(variant) {
       turn.record()
       turn.reply('Good morning. A new session has begun.', 9000, 1000000)
     })
-    refused.declare(409, '/api/messages')
+    refuse(409, '/api/messages')
     await send(page, 'Good morning.')
     await waitText(page, '[data-testid=message-failure][data-state=waiting]', 'Updating memory. This message is sent again shortly')
     await page.waitForFunction(() => {
@@ -571,7 +569,7 @@ async function run(variant) {
     // The memory unavailable: the line stays, with a sentence, and tries
     // again at the next press.
     stub.state.memoryDown = true
-    refused.declare(503, `/api/unsaved-sessions/${fixtures.unsaved.sessions[0].id}/retry`)
+    refuse(503, `/api/unsaved-sessions/${fixtures.unsaved.sessions[0].id}/retry`)
     await clickButton(page, 'Retry')
     await waitText(page, '[data-testid=unsaved-sentence]', 'Could not retry the memory update. The memory is unavailable.')
     await check(page, 'a retry refused for the memory')
@@ -585,7 +583,7 @@ async function run(variant) {
 
     // Settings when the settings file cannot be read, and then when it can.
     stub.state.settingsUnreadable = true
-    refused.declare(500, '/api/grants')
+    refuse(500, '/api/grants')
     await page.click('#open-settings')
     await waitText(page, '[data-testid=settings-panel] [role=alert]', 'Could not read the settings file.')
     await check(page, 'Settings unreadable')
@@ -621,7 +619,7 @@ async function run(variant) {
     await page.click('#back-to-conversation')
     await page.waitForSelector('#composer-text')
     await check(page, 'back to the conversation')
-    assert.deepEqual(refused.left, [], 'every refusal the scenario provoked was logged')
+    assert.deepEqual(quiet(), [], 'nothing heard, and every refusal the scenario provoked was logged')
   } finally {
     for (const page of pages) await page.close().catch(() => undefined)
     await stub.stop()

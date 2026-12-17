@@ -20,7 +20,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
-import { listen, refusals } from './drive.mjs'
+import { heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -109,9 +109,6 @@ async function run(variant) {
     { id: null, sender: 'agent', text: 'I could not book it: the command was denied.', time: serverTime(now - 6 * 60 * 1000 + 12100) },
   ]
   const url = await stub.start()
-  const problems = []
-  // The refusals the scenario provokes, which the browser logs.
-  const refused = refusals(url)
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   const label = `${variant.name}`
@@ -133,7 +130,8 @@ async function run(variant) {
         }
       }
     }, SHIFT)
-    await listen(page, problems, { label, expected: refused.forgiven })
+    await listen(page, { label })
+    await measure(page)
     await page.goto(url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
     await check(page, 'the conversation')
@@ -366,7 +364,7 @@ async function run(variant) {
     await toConversation(page)
     await page.waitForSelector('#composer-text')
     stub.state.logUnavailable = true
-    refused.declare(503, '/api/log')
+    refuse(503, '/api/log')
     await openLog(page)
     await waitText(page, '[data-testid=log-failure]', 'The log is unavailable.')
     await check(page, 'the log unavailable')
@@ -577,7 +575,7 @@ async function run(variant) {
       await page.setViewport(variant.viewport)
     }
 
-    assert.deepEqual(refused.left, [], 'every refusal the scenario provoked was logged')
+    assert.deepEqual(quiet(), [], 'nothing heard, and every refusal the scenario provoked was logged')
   } finally {
     await context.close().catch(() => undefined)
     await stub.stop()
@@ -599,7 +597,7 @@ async function run(variant) {
       return found
     })
     assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
-    assert.deepEqual(problems, [], `${variant.name}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${variant.name}, ${step}: messages in the console`)
   }
 }
 

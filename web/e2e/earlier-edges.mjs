@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -63,8 +63,6 @@ async function check(name, body) {
   }
 }
 
-// What every page of the App heard.
-const heard = []
 
 async function opened({ width, theme, delayPages = 0 }) {
   const stub = createStub({ root: APP, fixtures })
@@ -76,7 +74,8 @@ async function opened({ width, theme, delayPages = 0 }) {
   await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  await listen(page, heard)
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport: { width, height: 760, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone('UTC')
@@ -215,7 +214,7 @@ try {
       })
     }
   }
-  await check('no page wrote to the console or broke the content security policy', async () => assert.deepEqual(heard, []))
+  await check(QUIET, async () => assert.deepEqual(quiet(), []))
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })

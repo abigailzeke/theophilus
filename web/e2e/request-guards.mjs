@@ -11,7 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -39,8 +39,6 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
 }
 
-// What every page of the App heard.
-const heard = []
 
 async function fresh(viewport = PHONE) {
   const stub = createStub({ root: APP, fixtures })
@@ -48,7 +46,8 @@ async function fresh(viewport = PHONE) {
   const url = await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  await listen(page, heard)
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
@@ -363,7 +362,7 @@ try {
       `when shown: ${JSON.stringify(first)}; at the top: ${JSON.stringify(start)}; after one step to the end: ${JSON.stringify(end)}`)
     await close()
   }
-  record('no page wrote to the console or broke the content security policy', heard.length === 0, heard.join(' | '))
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run itself', ok: false, detail: String(error) })

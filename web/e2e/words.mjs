@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -89,6 +89,9 @@ try {
   await icons()
   passed += 1
   console.log('passed: the icons iOS Safari and a browser ask for at the root, served, opaque where iOS needs it')
+  assert.deepEqual(quiet(), [], QUIET)
+  passed += 1
+  console.log(`passed: ${QUIET}`)
 } catch (error) {
   failed = true
   console.error(error)
@@ -100,7 +103,6 @@ console.log(`${passed} passed, ${failed ? 1 : 0} failed`)
 process.exit(failed ? 1 : 0)
 
 async function run({ name, viewport, theme }) {
-  const problems = []
   const lowest = { contrast: 99, contrastWhere: '', control: '', controlArea: Infinity }
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -121,15 +123,16 @@ async function run({ name, viewport, theme }) {
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
-  await listen(page, problems, { label: `${name} ${theme}` })
+  await listen(page, { label: `${name} ${theme}` })
+  await measure(page)
 
   // Measures the screen as it stands, and keeps a picture of it, or with no
   // name, keeps none.
   async function screen(shot, step) {
     if (shot) await sleep(250)
-    const found = await page.evaluate(audit)
+    const found = await page.evaluate(() => window.e2e.audit())
     assert.deepEqual(found.problems, [], `${name} ${theme}, ${step}`)
-    assert.deepEqual(problems, [], `${name} ${theme}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${name} ${theme}, ${step}: messages in the console`)
     if (found.lowest < lowest.contrast) {
       lowest.contrast = found.lowest
       lowest.contrastWhere = `${step}: ${found.lowestWhere}`
@@ -193,28 +196,31 @@ async function run({ name, viewport, theme }) {
     const rounds = {}
     for (const [where, words] of [['[data-testid=composer-send]', 'Send'], ['#update-now', 'Update now']]) {
       const handle = await page.$(where)
-      const heard = await page.accessibility.snapshot({ root: handle })
+      const spoken = await page.accessibility.snapshot({ root: handle })
       const drawn = await handle.evaluate((button) => {
         const box = button.getBoundingClientRect()
         const face = getComputedStyle(button, '::before')
+        // The face as drawn, inside its insets, or nothing when no face is
+        // drawn at all.
+        const shown = face.content !== 'none' && face.content !== 'normal'
+        const side = [box.width - parseFloat(face.left) - parseFloat(face.right), box.height - parseFloat(face.top) - parseFloat(face.bottom)]
+        const corner = face.borderTopLeftRadius.endsWith('%') ? (parseFloat(face.borderTopLeftRadius) / 100) * side[0] : parseFloat(face.borderTopLeftRadius)
+        const icon = button.querySelector('svg').getBoundingClientRect()
         return {
           title: button.title,
           icon: Boolean(button.querySelector('svg[aria-hidden="true"]')),
           target: [Math.round(box.width), Math.round(box.height)],
-          // The face as drawn, inside its insets, whatever box it measures.
-          face: [Math.round(box.width - parseFloat(face.left) - parseFloat(face.right)), Math.round(box.height - parseFloat(face.top) - parseFloat(face.bottom))],
+          face: shown ? side.map(Math.round) : null,
           // A circle: a corner of half or more of the face's side.
-          round: face.borderTopLeftRadius === '50%' || parseFloat(face.borderTopLeftRadius) >= (box.width - parseFloat(face.left) - parseFloat(face.right)) / 2,
+          round: shown && corner >= side[0] / 2,
           // How far the icon's centre is from the face's, in half points.
-          off: (() => {
-            const icon = button.querySelector('svg').getBoundingClientRect()
-            const x = box.left + (parseFloat(face.left) + box.width - parseFloat(face.right)) / 2
-            const y = box.top + (parseFloat(face.top) + box.height - parseFloat(face.bottom)) / 2
-            return [Math.round((icon.left + icon.width / 2 - x) * 2) / 2, Math.round((icon.top + icon.height / 2 - y) * 2) / 2]
-          })(),
+          off: [
+            Math.round((icon.left + icon.width / 2 - (box.left + parseFloat(face.left) + side[0] / 2)) * 2) / 2,
+            Math.round((icon.top + icon.height / 2 - (box.top + parseFloat(face.top) + side[1] / 2)) * 2) / 2,
+          ],
         }
       })
-      rounds[words] = { role: heard?.role, name: heard?.name, ...drawn }
+      rounds[words] = { role: spoken?.role, name: spoken?.name, ...drawn }
       assert.deepEqual(rounds[words], { role: 'button', name: words, title: words, icon: true, target: [44, 44], face: [36, 36], round: true, off: [0, 0] }, `${words}, round and named`)
     }
 
@@ -493,8 +499,8 @@ async function firstStart() {
   })
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  const problems = []
-  await listen(page, problems)
+  await listen(page)
+  await measure(page)
   try {
     await page.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }])
@@ -524,7 +530,7 @@ async function firstStart() {
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines, I’m Rowan.')
     await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
-    assert.deepEqual(problems, [], 'messages in the console')
+    assert.deepEqual(heard, [], 'messages in the console')
   } finally {
     await page.close().catch(() => undefined)
     await context.close().catch(() => undefined)
@@ -543,6 +549,8 @@ async function icons() {
   await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
+  await listen(page, { label: 'the icons' })
+  await measure(page)
   try {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     const links = await page.$$eval('link[rel~="icon"], link[rel="apple-touch-icon"]', (each) => each.map((link) => `${link.rel} ${link.getAttribute('href')}`))
@@ -616,74 +624,6 @@ function logEntries() {
   ]
 }
 
-// The measure of a screen, run in the page: its width; every piece of text
-// against what is behind it; and every control's size, a box whose control
-// is in a label measured by its label, and the control of a message, which
-// is not drawn, left out.
-function audit() {
-  const problems = []
-  const width = window.innerWidth
-  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
-  const parse = (colour) => {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  const lum = ({ r, g, b }) => {
-    const f = (v) => {
-      v /= 255
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-    }
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-  }
-  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
-  const behind = (element) => {
-    const layers = []
-    for (let at = element; at; at = at.parentElement) {
-      const background = parse(getComputedStyle(at).backgroundColor)
-      if (background && background.a > 0) layers.push(background)
-      if (background && background.a === 1) break
-    }
-    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
-    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
-    return colour
-  }
-  const opacity = (element) => {
-    let found = 1
-    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
-    return found
-  }
-  const { unseen } = window.e2e
-  const ratio = (a, b) => {
-    const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
-    return (high + 0.05) / (low + 0.05)
-  }
-  let lowest = 99
-  let lowestWhere = ''
-  const seen = new Set()
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent.trim()) continue
-    const element = node.parentElement
-    if (!element || seen.has(element) || unseen(element)) continue
-    seen.add(element)
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) continue
-    const under = behind(element)
-    const fg = parse(getComputedStyle(element).color)
-    const shown = blend({ ...fg, a: fg.a * opacity(element) }, under)
-    const found = ratio(shown, under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `"${node.textContent.trim().slice(0, 30)}" (${element.className || element.tagName})`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}" (${element.className || element.tagName})`)
-  }
-  const { problems: small, smallest } = window.e2e.controls()
-  problems.push(...small)
-  return { problems, lowest, lowestWhere, smallest }
-}
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))

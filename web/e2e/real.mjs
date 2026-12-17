@@ -14,7 +14,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -81,11 +81,11 @@ async function clickButton(page, text) {
   await button.click()
 }
 
-const consoleLines = []
 try {
   const page = await browser.newPage()
   await page.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
-  await listen(page, consoleLines)
+  await listen(page)
+  await measure(page)
 
   await step('the page loads under the server\'s own headers, with nothing in the console', async () => {
     // The stream of notices is held open, so the network is never idle.
@@ -93,19 +93,17 @@ try {
     const headers = response.headers()
     await page.waitForSelector('#name-user')
     if (!headers['content-security-policy']?.includes("script-src 'self'")) throw new Error(`no policy: ${JSON.stringify(headers)}`)
-    if (consoleLines.length) throw new Error(consoleLines.join(' | '))
+    if (heard.length) throw new Error(heard.join(' | '))
     return `status ${response.status()}, ${headers['content-security-policy']}`
   })
 
   await step('a refused name is said beside its field', async () => {
-    const before = consoleLines.length
+    refuse(400, '/api/names')
     await page.click('[data-testid=names-form] button[type=submit]')
     await waitText(page, '#name-user-error', 'name')
     const said = await page.$eval('#name-user-error', (element) => element.textContent.trim())
-    // Chrome logs the 400 the step provokes; anything else is a fault.
-    const other = consoleLines.slice(before).filter((line) => !/status of 400/.test(line))
-    consoleLines.splice(before)
-    if (other.length) throw new Error(other.join(' | '))
+    // Chrome logs the 400 the step provokes, which is declared; anything else is a fault.
+    if (quiet().length) throw new Error(quiet().join(' | '))
     return `beside "Your name": "${said}"`
   })
 
@@ -224,8 +222,8 @@ try {
     return `${line} Under ${earlier} earlier messages. Tried again: "${plaque}"`
   })
 
-  await step('nothing in the console through the whole drive, but the one refusal it provoked', async () => {
-    if (consoleLines.length) throw new Error(consoleLines.join(' | '))
+  await step(QUIET, async () => {
+    if (quiet().length) throw new Error(quiet().join(' | '))
   })
 } catch (error) {
   record('the drive itself', false, String(error))

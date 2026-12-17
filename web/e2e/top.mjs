@@ -32,7 +32,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
-import { listen, refusals } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -94,6 +94,8 @@ try {
   passed.push(await walk('light', DESKTOP, 'desktop'))
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
   passed.push(await noEarlierMessage())
+  assert.deepEqual(quiet(), [], QUIET)
+  passed.push(QUIET)
   for (const line of passed) console.log(`passed: ${line}`)
   console.log(`${passed.length} passed, 0 failed`)
 } catch (error) {
@@ -108,18 +110,14 @@ process.exit(failed ? 1 : 0)
 async function page(viewport, theme, stub) {
   const context = await browser.createBrowserContext()
   const opened = await context.newPage()
-  const problems = []
   await opened.emulate({ viewport, userAgent: await browser.userAgent() })
   await opened.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await opened.emulateTimezone(ZONE)
-  // The refusals a step provokes on purpose, each forgiven once.
-  const refused = refusals(stub.url)
-  await listen(opened, problems, { expected: refused.forgiven })
+  await listen(opened)
+  await measure(opened)
   await opened.goto(stub.url, { waitUntil: 'networkidle0' })
   return {
     page: opened,
-    problems,
-    refused,
     close: async () => {
       await opened.close().catch(() => undefined)
       await context.close().catch(() => undefined)
@@ -141,13 +139,13 @@ async function walk(theme, viewport, name) {
     await gate
     words.reply(FIRST, 2000, 200000)
   })
-  const { page: tab, problems, refused, close } = await page(viewport, theme, stub)
+  const { page: tab, close } = await page(viewport, theme, stub)
   const lowest = { contrast: 99, where: '' }
   async function screen(shot, step) {
     await sleep(200)
-    const found = await tab.evaluate(audit)
+    const found = await tab.evaluate(() => window.e2e.audit())
     assert.deepEqual(found.problems, [], `${name}, ${step}`)
-    assert.deepEqual(problems, [], `${name}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${name}, ${step}: messages in the console`)
     if (found.lowest < lowest.contrast) Object.assign(lowest, { contrast: found.lowest, where: `${step}: ${found.lowestWhere}` })
     if (shot) await tab.screenshot({ path: path.join(SHOTS, `top-${shot}-${name}.png`) })
   }
@@ -391,11 +389,11 @@ async function walk(theme, viewport, name) {
     stub.state.memoryDown = true
     await tab.click('#update-now')
     await tab.waitForSelector('#update-go')
-    refused.declare(503, '/api/new-session')
+    refuse(503, '/api/new-session')
     await tab.click('#update-go')
     await waitText(tab, '[data-testid=top] [data-testid=memory-sentence]', 'Could not update memory. The memory is unavailable.')
     await sleep(200)
-    assert.deepEqual(refused.left, [], 'the refusal the step provoked was logged')
+    assert.deepEqual(quiet(), [], 'nothing heard, and the refusal the step provoked was logged')
     await oneRow(tab)
     await sentenceRow(tab)
     await screen('10-refused', 'an update the server refused, with its sentence')
@@ -405,11 +403,11 @@ async function walk(theme, viewport, name) {
     await tab.setRequestInterception(true)
     const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
     tab.on('request', silence)
-    refused.declare('net::ERR_FAILED', '/api/messages')
+    refuse('net::ERR_FAILED', '/api/messages')
     await tab.evaluate(() => window.dispatchEvent(new Event('online')))
     await waitText(tab, '[data-testid=top] [data-testid=banner]', 'The server is not responding.')
     await sleep(200)
-    assert.deepEqual(refused.left, [], 'the read the step refused was logged')
+    assert.deepEqual(quiet(), [], 'nothing heard, and the read the step refused was logged')
     await oneRow(tab)
     await screen('11-banner', 'the banner of a server that does not answer')
     tab.off('request', silence)
@@ -436,15 +434,15 @@ async function narrow(theme) {
   ]
   stub.state.context = { tokens: 61000, window: 100000 }
   await stub.start()
-  const { page: tab, problems, close } = await page(NARROW, theme, stub)
+  const { page: tab, close } = await page(NARROW, theme, stub)
   try {
     await tab.waitForSelector('#update-now')
     await waitText(tab, '[data-testid=top] [data-testid=memory-next]', HALF)
     await sleep(200)
     await oneRow(tab)
-    const found = await tab.evaluate(audit)
+    const found = await tab.evaluate(() => window.e2e.audit())
     assert.deepEqual(found.problems, [], `320 points, ${theme}`)
-    assert.deepEqual(problems, [], `320 points, ${theme}: messages in the console`)
+    assert.deepEqual(heard, [], `320 points, ${theme}: messages in the console`)
     const measured = await tab.evaluate(() => {
       const name = document.querySelector('[data-testid=who-name]')
       const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
@@ -487,13 +485,13 @@ async function noEarlierMessage() {
   stub.state.session = 'open'
   stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
   await stub.start()
-  const { page: tab, problems, close } = await page(PHONE, 'light', stub)
+  const { page: tab, close } = await page(PHONE, 'light', stub)
   try {
     await tab.waitForSelector('[data-testid=top] [data-testid=memory-last]')
     assert.equal(await tab.$('[data-testid=earlier]'), null, 'no earlier message is loaded')
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6 h ago')
     assert.equal((await top(tab)).next, 'Next update at 04:00')
-    assert.deepEqual(problems, [])
+    assert.deepEqual(heard, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
     return 'the memory’s line on a device with no earlier message: Memory updated 6 h ago, Next update at 04:00'
   } finally {
@@ -608,97 +606,6 @@ function amberMeasure() {
   return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join() }
 }
 
-// The measure of a screen, as e2e/loggia.mjs takes it: its width; every
-// piece of text against what is behind it, with the placeholder of an
-// empty box; every control's size; and anything past the window's side.
-function audit() {
-  const problems = []
-  const width = window.innerWidth
-  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
-  const parse = (colour) => {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  const lum = ({ r, g, b }) => {
-    const f = (v) => {
-      v /= 255
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-    }
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-  }
-  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
-  const behind = (element) => {
-    const layers = []
-    for (let at = element; at; at = at.parentElement) {
-      const background = parse(getComputedStyle(at).backgroundColor)
-      if (background && background.a > 0) layers.push(background)
-      if (background && background.a === 1) break
-    }
-    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
-    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
-    return colour
-  }
-  const opacity = (element) => {
-    let found = 1
-    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
-    return found
-  }
-  const { unseen } = window.e2e
-  const ratio = (a, b) => {
-    const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
-    return (high + 0.05) / (low + 0.05)
-  }
-  let lowest = 99
-  let lowestWhere = ''
-  const seen = new Set()
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent.trim()) continue
-    const element = node.parentElement
-    if (!element || seen.has(element) || unseen(element)) continue
-    seen.add(element)
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) continue
-    const under = behind(element)
-    const fg = parse(getComputedStyle(element).color)
-    const shown = blend({ ...fg, a: fg.a * opacity(element) }, under)
-    const found = ratio(shown, under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `"${node.textContent.trim().slice(0, 30)}" (${element.className || element.tagName})`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}" (${element.className || element.tagName})`)
-  }
-  for (const box of document.querySelectorAll('textarea, input')) {
-    if (unseen(box) || box.value || !box.placeholder || box.type === 'file') continue
-    const under = behind(box)
-    const found = ratio(blend(parse(getComputedStyle(box, '::placeholder').color), under), under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `the placeholder "${box.placeholder}"`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
-  }
-  problems.push(...window.e2e.controls().problems)
-  for (const element of document.querySelectorAll('body *')) {
-    if (unseen(element)) continue
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height) continue
-    let left = box.left
-    let right = box.right
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      if (getComputedStyle(at).overflowX !== 'visible') {
-        const clip = at.getBoundingClientRect()
-        left = Math.max(left, clip.left)
-        right = Math.min(right, clip.right)
-      }
-    }
-    if (right > left && (left < -0.5 || right > width + 0.5)) problems.push(`past the side: ${element.tagName}.${element.className?.baseVal ?? element.className}`)
-  }
-  return { problems, lowest, lowestWhere }
-}
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))

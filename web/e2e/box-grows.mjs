@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { failedLoad, listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -86,14 +86,14 @@ async function fresh(viewport) {
   const url = await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  const problems = []
-  await listen(page, problems, { expected: failedLoad })
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
   await sleep(500)
   await watch(page)
-  return { page, problems, touch: viewport.hasTouch, close: async () => { await context.close(); await stub.stop() } }
+  return { page, touch: viewport.hasTouch, close: async () => { await context.close(); await stub.stop() } }
 }
 
 // Every drawn frame: how far the conversation is from its end, where it is
@@ -186,7 +186,7 @@ try {
   for (const [size, viewport] of [['a phone', PHONE], ['a desktop', DESKTOP]]) {
     // 1. Five lines typed a key at a time, and deleted again.
     {
-      const { page, problems, touch, close } = await fresh(viewport)
+      const { page, touch, close } = await fresh(viewport)
       try {
         await page.focus('#composer-text')
         await frames(page)
@@ -206,7 +206,7 @@ try {
         const inside = { hidden: round(worst(below, 'hidden')), scrolled: round(worst(below, 'scrolled')) }
         record(`at ${size}, below its greatest height, the box shows all of its text, with nothing scrolled inside it`,
           inside.hidden <= 1 && inside.scrolled === 0, JSON.stringify(inside))
-        record(`at ${size}, typing and deleting write nothing to the console`, problems.length === 0, problems.join('; '))
+        record(`at ${size}, typing and deleting write nothing to the console`, heard.length === 0, heard.join('; '))
       } catch (error) {
         record(`at ${size}, five lines typed and deleted, the walk`, false, error.message.split('\n')[0])
       } finally {
@@ -286,7 +286,7 @@ try {
     // 4. The greatest height; a further line; ten lines pasted; the box
     // emptied by Send.
     {
-      const { page, problems, touch, close } = await fresh(viewport)
+      const { page, touch, close } = await fresh(viewport)
       try {
         const most = await greatest(page)
         const shell = await page.$eval('[data-testid=app]', (element) => element.getBoundingClientRect().height)
@@ -336,7 +336,7 @@ try {
         const send = { furthestFromEnd: round(worst(sent, 'end')), box: round(sent.at(-1)?.box ?? 0), value: sent.at(-1)?.length, frames: sent.length }
         record(`at ${size}, the box emptied by Send is one line again, and the conversation is at its end on every frame`,
           send.furthestFromEnd < 1 && send.box === 44 && send.value === 0 && send.frames > 10, JSON.stringify(send))
-        record(`at ${size}, the greatest height, a paste and Send write nothing to the console`, problems.length === 0, problems.join('; '))
+        record(`at ${size}, the greatest height, a paste and Send write nothing to the console`, heard.length === 0, heard.join('; '))
       } catch (error) {
         record(`at ${size}, the greatest height, a paste and Send, the walk`, false, error.message.split('\n')[0])
       } finally {
@@ -412,6 +412,7 @@ try {
       await close()
     }
   }
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run itself', ok: false, detail: String(error) })

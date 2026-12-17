@@ -22,7 +22,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { failedLoad, listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -48,11 +48,6 @@ const browser = await puppeteer.launch({
 
 const urls = new WeakMap()
 const results = []
-// What every page of the App heard.
-const heard = []
-// What the drive provokes on purpose, which the browser logs: a load the
-// server refuses, and the photo refused as a script and as a frame.
-const provoked = (message) => failedLoad(message) || /^(Refused to execute script from|Framing) '/.test(message.text())
 function check(name, ok, found) {
   results.push({ name, ok })
   console.log(`${ok ? 'passed' : 'FAILED'}: ${name}${found === undefined ? '' : ` | ${typeof found === 'string' ? found : JSON.stringify(found)}`}`)
@@ -60,7 +55,7 @@ function check(name, ok, found) {
 
 try {
   await main()
-  check('no page of the App wrote to the console or broke the content security policy', heard.length === 0, heard)
+  check(QUIET, quiet().length === 0, quiet())
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run', ok: false })
@@ -193,12 +188,12 @@ async function main() {
       const { page, context } = await device(server, { width, height: 844 }, theme)
       try {
         await firstStart(page)
-        let found = await page.evaluate(audit)
+        let found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: the first start with no photo measures`, !found.problems.length, found)
         await (await page.$('[data-testid=names-figure] input[type=file]')).uploadFile(drawn.dawn.file)
         await waitLoaded(page, '[data-testid=names-form] [data-testid=portrait-photo]')
         await sleep(200)
-        found = await page.evaluate(audit)
+        found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: the first start with a photo measures`, !found.problems.length, found)
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-names-${width}-${theme}.png`) })
         await page.click('[data-testid=names-form] button[type=submit]')
@@ -207,7 +202,7 @@ async function main() {
         await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant], [data-testid=settings-panel] [data-testid=settings-says]')
         await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
         await sleep(200)
-        found = await page.evaluate(audit)
+        found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: Settings with a photo measures`, !found.problems.length, found)
         const sizes = await page.$$eval('[data-testid=photo-control] button', (each) => each.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)] }))
         check(`${width} ${theme}: the photo's controls in Settings`, sizes.every(([, w, h]) => w >= 44 && h >= 44), sizes)
@@ -252,6 +247,8 @@ async function main() {
               return response
             }
           }, version)
+          // The server answers 404 for the photo that is gone, as it should.
+          refuse(404, '/api/agent-photo')
           await gone.page.goto(server.url, { waitUntil: 'load' })
           await gone.page.waitForSelector('[data-testid=top] [data-testid=agent-portrait]')
           await sleep(500)
@@ -284,6 +281,10 @@ async function main() {
       check("the App's page's own policy", true, appPolicy)
       await page.goto(server.url, { waitUntil: 'load' })
       const url = `/api/agent-photo?v=${version}`
+      // The photo refused as a script, for its type, and as a frame, twice.
+      refuse('script', '/api/agent-photo')
+      refuse('frame', '/')
+      refuse('frame', '/')
       const found = await page.evaluate(async (url) => {
         const out = {}
         const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -469,7 +470,8 @@ async function startServer() {
 async function device(server, size, theme, options = {}) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  await listen(page, heard, { expected: provoked })
+  await listen(page)
+  await measure(page)
   urls.set(page, server.url)
   await page.emulate({ viewport: { ...size, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
@@ -537,66 +539,3 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// The measure of a screen, as photo.mjs measures it.
-function audit() {
-  const problems = []
-  const width = window.innerWidth
-  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
-  const parse = (colour) => {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  const lum = ({ r, g, b }) => {
-    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-  }
-  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
-  const behind = (element) => {
-    const layers = []
-    for (let at = element; at; at = at.parentElement) {
-      const background = parse(getComputedStyle(at).backgroundColor)
-      if (background && background.a > 0) layers.push(background)
-      if (background && background.a === 1) break
-    }
-    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
-    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
-    return colour
-  }
-  const opacity = (element) => { let found = 1; for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity); return found }
-  const { unseen } = window.e2e
-  const ratio = (a, b) => { const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05) }
-  let lowest = 99
-  let lowestWhere = ''
-  const seen = new Set()
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent.trim()) continue
-    const element = node.parentElement
-    if (!element || seen.has(element) || unseen(element)) continue
-    seen.add(element)
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) continue
-    const under = behind(element)
-    const fg = parse(getComputedStyle(element).color)
-    const shown = blend({ ...fg, a: fg.a * opacity(element) }, under)
-    const found = ratio(shown, under)
-    if (found < lowest) { lowest = found; lowestWhere = `"${node.textContent.trim().slice(0, 30)}"` }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}"`)
-  }
-  const { problems: small, smallest } = window.e2e.controls()
-  problems.push(...small)
-  for (const element of document.querySelectorAll('body *')) {
-    if (unseen(element)) continue
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height) continue
-    let left = box.left
-    let right = box.right
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      if (getComputedStyle(at).overflowX !== 'visible') { const clip = at.getBoundingClientRect(); left = Math.max(left, clip.left); right = Math.min(right, clip.right) }
-    }
-    if (right > left && (left < -0.5 || right > width + 0.5)) problems.push(`past the side: ${element.tagName}.${element.className?.baseVal ?? element.className}`)
-  }
-  return { problems, lowest: Number(lowest.toFixed(2)), lowestWhere, smallest }
-}

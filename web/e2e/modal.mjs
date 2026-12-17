@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { failedLoad, listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -56,8 +56,8 @@ async function fresh(viewport = PHONE, { scheme = 'light', motion = 'no-preferen
   const url = await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  const problems = []
-  await listen(page, problems, { expected: failedLoad })
+  await listen(page)
+  await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([
     { name: 'prefers-color-scheme', value: scheme },
@@ -65,7 +65,7 @@ async function fresh(viewport = PHONE, { scheme = 'light', motion = 'no-preferen
   ])
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
-  return { stub, page, problems, close: async () => { await context.close(); await stub.stop() } }
+  return { stub, page, close: async () => { await context.close(); await stub.stop() } }
 }
 
 async function send(page, text) {
@@ -113,7 +113,7 @@ try {
   // log; and once it is answered, the screen and the focus are where they
   // were.
   for (const [where, viewport] of [['the conversation', PHONE], ['Settings', PHONE], ['the log', PHONE], ['the conversation', DESKTOP], ['Settings', DESKTOP], ['the log', DESKTOP]]) {
-    const { stub, page, problems, close } = await fresh(viewport)
+    const { stub, page, close } = await fresh(viewport)
     const label = `${where}, ${viewport === PHONE ? 'phone' : 'desktop'}`
     try {
       // Something to scroll behind.
@@ -175,8 +175,8 @@ try {
       await closedDialog(page)
       await sleep(100)
       const back = { screen: await screen(), focus: await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName) }
-      record(`over ${label}, once answered the screen is as it was, the focus back on #${wasFocused}`, back.screen === where && back.focus === wasFocused && !problems.length,
-        `${JSON.stringify(back)} ${problems.join(' | ')}`)
+      record(`over ${label}, once answered the screen is as it was, the focus back on #${wasFocused}`, back.screen === where && back.focus === wasFocused && !heard.length,
+        `${JSON.stringify(back)} ${heard.join(' | ')}`)
     } catch (error) {
       record(`over ${label}, the walk`, false, error.message.split('\n')[0])
     } finally {
@@ -397,23 +397,8 @@ try {
       await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]').getAnimations().length === 0)
       const seen = await page.evaluate(() => {
         const width = innerWidth
-        const over = []
         const small = window.e2e.controls(document.querySelector('dialog[data-testid=request-dialog]')).problems
-        for (const element of document.querySelectorAll('dialog[data-testid=request-dialog] *')) {
-          if (window.e2e.unseen(element)) continue
-          const box = element.getBoundingClientRect()
-          if (!box.width || !box.height) continue
-          let left = box.left
-          let right = box.right
-          for (let at = element.parentElement; at; at = at.parentElement) {
-            if (getComputedStyle(at).overflowX !== 'visible') {
-              const clip = at.getBoundingClientRect()
-              left = Math.max(left, clip.left)
-              right = Math.min(right, clip.right)
-            }
-          }
-          if (right > left && (left < -0.5 || right > width + 0.5)) over.push(`${element.tagName}.${element.className?.baseVal ?? element.className}`)
-        }
+        const over = window.e2e.pastTheSide(document.querySelectorAll('dialog[data-testid=request-dialog] *'))
         const plaque = document.querySelector('[data-testid=permission-request]').getBoundingClientRect()
         const allow = document.querySelector('[data-testid=answer-allow]').getBoundingClientRect()
         return { over, small, plaque: [Math.round(plaque.top), Math.round(plaque.bottom)], allowBottom: Math.round(allow.bottom), height: innerHeight, wide: document.documentElement.scrollWidth > width }
@@ -544,6 +529,7 @@ try {
       await close()
     }
   }
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run itself', ok: false, detail: String(error) })

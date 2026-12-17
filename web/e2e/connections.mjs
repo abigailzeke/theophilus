@@ -30,7 +30,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -106,6 +106,9 @@ try {
       pass(`Connections, ${name} ${theme}; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.contrastWhere}); smallest control ${lowest.control}`)
     }
   }
+  assert.deepEqual(quiet(), [], QUIET)
+  passed += 1
+  console.log(`passed: ${QUIET}`)
 } catch (error) {
   failed = true
   console.error(error)
@@ -164,13 +167,14 @@ async function serve() {
   }
 }
 
-async function opened(server, viewport, theme, problems, label) {
+async function opened(server, viewport, theme, label) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone('UTC')
-  await listen(page, problems, { label: `${label}` })
+  await listen(page, { label })
+  await measure(page)
   const answers = []
   page.on('response', async (response) => {
     if (!response.url().includes('/api/') || response.url().includes('/api/notices')) return
@@ -187,12 +191,12 @@ async function opened(server, viewport, theme, problems, label) {
   return { context, page, answers }
 }
 
-function measurer(page, label, problems, lowest) {
+function measurer(page, label, lowest) {
   return async function screen(shot, step) {
     await sleep(150)
-    const found = await page.evaluate(audit)
+    const found = await page.evaluate(() => window.e2e.audit())
     assert.deepEqual(found.problems, [], `${label}, ${step}`)
-    assert.deepEqual(problems, [], `${label}, ${step}: messages in the console`)
+    assert.deepEqual(heard, [], `${label}, ${step}: messages in the console`)
     if (found.lowest < lowest.contrast) {
       lowest.contrast = found.lowest
       lowest.contrastWhere = `${step}: ${found.lowestWhere}`
@@ -241,11 +245,10 @@ async function typed(page, selector, value) {
 // The whole of the group, driven once at a phone's size, in light.
 async function whole() {
   const server = await serve()
-  const problems = []
   const label = 'phone light'
   const lowest = { contrast: 99, contrastWhere: '', control: '', controlArea: Infinity }
-  const { context, page, answers } = await opened(server, PHONE, 'light', problems, label)
-  const screen = measurer(page, label, problems, lowest)
+  const { context, page, answers } = await opened(server, PHONE, 'light', label)
+  const screen = measurer(page, label, lowest)
   try {
     // At first: no server of the user's own, the two Claude Code offers
     // that it can take, the switch on, and the connectors listed after the
@@ -380,11 +383,10 @@ async function whole() {
 // pictured.
 async function measured(name, viewport, theme) {
   const server = await serve()
-  const problems = []
   const label = `${name} ${theme}`
   const lowest = { contrast: 99, contrastWhere: '', control: '', controlArea: Infinity }
-  const { context, page } = await opened(server, viewport, theme, problems, label)
-  const screen = measurer(page, label, problems, lowest)
+  const { context, page } = await opened(server, viewport, theme, label)
+  const screen = measurer(page, label, lowest)
   try {
     await page.click('#connection-found-0')
     await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'personal-mail')
@@ -411,96 +413,6 @@ async function measured(name, viewport, theme) {
   }
 }
 
-// The measure of a screen, run in the page, as e2e/settings.mjs measures.
-function audit() {
-  const problems = []
-  const width = window.innerWidth
-  if (document.documentElement.scrollWidth > width) problems.push(`the page is ${document.documentElement.scrollWidth} wide`)
-  const parse = (colour) => {
-    const found = colour.match(/rgba?\(([^)]+)\)/)
-    if (!found) return null
-    const parts = found[1].split(/[ ,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  const lum = ({ r, g, b }) => {
-    const f = (v) => {
-      v /= 255
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
-    }
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-  }
-  const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 })
-  const behind = (element) => {
-    const layers = []
-    for (let at = element; at; at = at.parentElement) {
-      const background = parse(getComputedStyle(at).backgroundColor)
-      if (background && background.a > 0) layers.push(background)
-      if (background && background.a === 1) break
-    }
-    let colour = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 }
-    for (let index = layers.length - 1; index >= 0; index -= 1) colour = blend(layers[index], colour)
-    return colour
-  }
-  const opacity = (element) => {
-    let found = 1
-    for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
-    return found
-  }
-  const { unseen } = window.e2e
-  const ratio = (a, b) => {
-    const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
-    return (high + 0.05) / (low + 0.05)
-  }
-  let lowest = 99
-  let lowestWhere = ''
-  const seen = new Set()
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent.trim()) continue
-    const element = node.parentElement
-    if (!element || seen.has(element) || unseen(element)) continue
-    seen.add(element)
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) continue
-    const under = behind(element)
-    const fg = parse(getComputedStyle(element).color)
-    const shown = blend({ ...fg, a: fg.a * opacity(element) }, under)
-    const found = ratio(shown, under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `"${node.textContent.trim().slice(0, 30)}" (${element.className || element.tagName})`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}" (${element.className || element.tagName})`)
-  }
-  for (const box of document.querySelectorAll('textarea, input')) {
-    if (unseen(box) || box.value || !box.placeholder) continue
-    const under = behind(box)
-    const found = ratio(blend(parse(getComputedStyle(box, '::placeholder').color), under), under)
-    if (found < lowest) {
-      lowest = found
-      lowestWhere = `the placeholder "${box.placeholder}"`
-    }
-    if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
-  }
-  const { problems: small, smallest } = window.e2e.controls()
-  problems.push(...small)
-  for (const element of document.querySelectorAll('body *')) {
-    if (unseen(element)) continue
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height) continue
-    let left = box.left
-    let right = box.right
-    for (let at = element.parentElement; at; at = at.parentElement) {
-      if (getComputedStyle(at).overflowX !== 'visible') {
-        const clip = at.getBoundingClientRect()
-        left = Math.max(left, clip.left)
-        right = Math.min(right, clip.right)
-      }
-    }
-    if (right > left && (left < -0.5 || right > width + 0.5)) problems.push(`past the side: ${element.tagName}.${element.className?.baseVal ?? element.className}`)
-  }
-  return { problems, lowest, lowestWhere, smallest }
-}
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))

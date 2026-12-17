@@ -26,7 +26,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen } from './drive.mjs'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -116,8 +116,8 @@ async function edges(theme) {
   const server = await serve()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
-  const heard = []
-  await listen(page, heard)
+  await listen(page)
+  await measure(page)
   const answers = []
   page.on('response', async (response) => {
     if (!response.url().includes('/api/') || response.url().includes('/api/notices')) return
@@ -218,8 +218,8 @@ async function edges(theme) {
       for (const entry of last.entries) assert.ok(!JSON.stringify(entry).includes(TYPED) && !JSON.stringify(entry).includes(MARKER), 'a log entry holds a secret')
     })
 
-    await step(`${theme}: nothing in the console, and no content security policy violation`, async () => {
-      assert.deepEqual(heard, [])
+    await step(`${theme}: ${QUIET}`, async () => {
+      assert.deepEqual(quiet(), [])
     })
   } finally {
     await context.close()
