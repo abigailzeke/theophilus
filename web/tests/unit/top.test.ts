@@ -430,6 +430,32 @@ describe('the model and the context, in the row of the box to type in', () => {
     expect(seen).toEqual({ sentence: null, model: 'Model: Haiku' })
   })
 
+  it('says a save failed though a read of the models began while it was on its way, and that read finds the model held', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    let answer: (given: { ok: false; kind: 'unreachable' }) => void = () => {}
+    const saving = made.api.setModel
+    made.api.setModel = () => new Promise((resolve) => (answer = resolve))
+    const choosing = made.store.chooseModel('haiku')
+    await made.store.readModels()
+    answer({ ok: false, kind: 'unreachable' })
+    await choosing
+    await flush()
+    made.api.setModel = saving
+    const seen = { sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(seen).toEqual({ sentence: 'Could not change the model.', model: 'Model: Opus' })
+  })
+
   it('takes the sentence away once the model is changed another way, as Settings’ Models group changes it', async () => {
     const choices = [
       { name: null, label: 'Default' },

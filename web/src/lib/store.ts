@@ -434,7 +434,7 @@ export function createStore(deps: Deps) {
     model: null as string | null,
     models: null as ModelRole | null,
     // The sentence saying the model chosen in the composer's menu could not
-    // be saved, until the next choice.
+    // be saved, while that is so.
     modelSentence: null as string | null,
     // The account's usage, as the server last reported it, or null while
     // it has none.
@@ -896,24 +896,40 @@ export function createStore(deps: Deps) {
     notices.ended('models', from, 'shown', result.notice)
   }
 
+  // A save of the conversation's model that failed: the model asked for,
+  // and the model chosen when it was asked. Its sentence stands while a
+  // read shows the latter still chosen.
+  let failedChoice: { asked: string | null; held: string | null } | null = null
+
   function showModels(raw: unknown): void {
     const roles = shapeModels(raw)
     state.model = conversationModel(roles)
     state.models = roles.find((role) => role.role === 'conversation') ?? null
+    const chosen = state.models?.chosen ?? null
+    if (failedChoice && (chosen === failedChoice.asked || chosen !== failedChoice.held)) {
+      failedChoice = null
+      state.modelSentence = null
+    }
   }
 
   // Chooses the conversation's model, the setting Settings' Models group
   // saves: a model's name, or null for Default. A read begun before the
-  // answer is passed over. A failed save says so, and reads the models
-  // again, since the server may have applied the change before its answer
-  // was lost.
+  // answer is passed over. A failed save always says so, and reads the
+  // models again, since the server may have applied the change before its
+  // answer was lost; the sentence goes once a read shows the change made,
+  // here or in Settings.
   async function chooseModel(name: string | null): Promise<void> {
+    const held = state.models?.chosen ?? null
     const mine = ++modelReadings
+    failedChoice = null
     state.modelSentence = null
     const result = await api.setModel('conversation', name)
+    if (!result.ok) {
+      failedChoice = { asked: name, held }
+      state.modelSentence = W.composer.modelNotSaved
+    }
     if (mine !== modelReadings) return
     if (result.ok) return showModels(result.data)
-    state.modelSentence = W.composer.modelNotSaved
     await readModels()
   }
 
