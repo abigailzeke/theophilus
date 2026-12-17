@@ -4,16 +4,16 @@
 // - its name, cut with an ellipsis when too long, and the memory line
 //   under it. The line says when the memory was last updated and when it
 //   next is, counted on this device and kept current while the page is
-//   open;
+//   open; on a wide screen the two stand on one line;
 // - "Update now", a round button with a circular arrow, named by its text;
 // - the gear button, named Settings.
-// A sentence saying an update could not be made takes its own row below.
+// A sentence saying an update could not be made is a band below the row.
 // The model and context are shown in MessageComposer, by
 // ConversationFacts.
 //
 // The memory line shows the latest update's state: done (counted from the
-// latest successful update), running, or failed, when the conversation's
-// own line offers Retry.
+// latest successful update), running, with a spinner before its words, or
+// failed, when the conversation's own line offers Retry.
 //
 // "Update now" is drawn only when there is something to update, and not
 // while an update is running. Something to update is a user message in
@@ -21,10 +21,15 @@
 // asks for confirmation first, in UpdateQuestion, which takes
 // MessageComposer's place. It is held, and says so, while a reply is being
 // written on any device. From half the context, "Update now" is amber like
-// the context bar. The memory line then asks for an update in place of
+// the context's ring. The memory line then asks for an update in place of
 // when the next is due, except while an update is running.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { CircleAlertIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
+import { computed } from 'vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { store } from '../app'
+import { useNow } from '../lib/clock'
 import { contextHalf } from '../lib/context'
 import { memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
 import { W } from '../lib/words'
@@ -35,21 +40,13 @@ const emit = defineEmits<{ openSettings: []; update: [] }>()
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 
-// The device's clock, read every 30 seconds, so "6 h ago" and the next
-// update stay current while the page is open.
-const now = ref(new Date())
-let ticking = 0
-onMounted(() => {
-  ticking = window.setInterval(() => {
-    now.value = new Date()
-  }, 30000)
-})
-onBeforeUnmount(() => window.clearInterval(ticking))
+// Read every 30 seconds, so "6 h ago" and the next update stay current.
+const now = useNow(30000)
 
 // An update running, per the server or on this device.
 const working = computed(() => updating(state.memory, state.wrapping))
-// Half the context, as the bar reads it: "Update now" turns amber, and the
-// memory line asks for an update.
+// Half the context, as its ring reads it: "Update now" turns amber, and
+// the memory line asks for an update.
 const half = computed(() => contextHalf(state.context))
 const line = computed<MemoryLine | null>(() => {
   if (state.memory) return memoryLine(state.memory, now.value, { working: working.value, half: half.value })
@@ -68,41 +65,53 @@ function update() {
 </script>
 
 <template>
-  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="who" :class="{ 'context-half': half }">
+  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-3">
     <AgentPortrait :name="agent" size="top" />
-    <div data-testid="who-text" class="who-text">
-      <span data-testid="who-name" class="who-name"><bdi>{{ agent }}</bdi></span>
-      <p v-if="line" class="memory-says">
-        <span data-testid="memory-last" class="memory-last">{{ line.lead }}<template v-if="line.ago">{{ ' ' }}<b>{{ line.ago }}</b></template></span>
-        <span v-if="line.next" data-testid="memory-next" :data-state="line.asks ? 'half' : undefined" class="memory-next" :class="{ 'memory-half': line.asks }">{{ line.next }}</span>
+    <div data-testid="who-text" class="min-w-0 flex-1">
+      <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
+      <p v-if="line" class="text-xs text-muted-foreground wrap-anywhere">
+        <span data-testid="memory-last" class="block md:inline"
+          ><Spinner v-if="working" class="mr-1 align-text-bottom" />{{ line.lead
+          }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground">{{ line.ago }}</b></template></span
+        >
+        <span
+          v-if="line.next"
+          data-testid="memory-next"
+          :data-state="line.asks ? 'half' : undefined"
+          class="block md:inline md:before:mx-1.5 md:before:content-['·']"
+          >{{ line.next }}</span
+        >
       </p>
     </div>
-    <div class="who-actions">
-      <button
+    <div class="flex items-center">
+      <Button
         v-if="something && !working"
         id="update-now"
-        data-variant="outline" class="button round memory-update"
-        type="button"
+        variant="outline"
+        size="round"
+        :class="half && !held && 'text-warning before:border-warning'"
         :title="W.top.updateNow"
         :aria-disabled="held ? 'true' : undefined"
         aria-controls="update-question"
         @click="update"
       >
-        <svg class="round-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-          <path d="M19 12 A7 7 0 1 1 12 5 M9.5 2.5 L12 5 L9.5 7.5" />
-        </svg>
-        <span class="visually-hidden">{{ W.top.updateNow }}</span>
-      </button>
-      <button id="open-settings" class="gear" type="button" :aria-label="W.header.openSettings" @click="emit('openSettings')">
-        <svg class="gear-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-          <path
-            d="M10.03 4.66 L10.23 1.95 L13.77 1.95 L13.97 4.66 A7.6 7.6 0 0 1 15.80 5.42 L17.85 3.64 L20.36 6.15 L18.58 8.20 A7.6 7.6 0 0 1 19.34 10.03 L22.05 10.23 L22.05 13.77 L19.34 13.97 A7.6 7.6 0 0 1 18.58 15.80 L20.36 17.85 L17.85 20.36 L15.80 18.58 A7.6 7.6 0 0 1 13.97 19.34 L13.77 22.05 L10.23 22.05 L10.03 19.34 A7.6 7.6 0 0 1 8.20 18.58 L6.15 20.36 L3.64 17.85 L5.42 15.80 A7.6 7.6 0 0 1 4.66 13.97 L1.95 13.77 L1.95 10.23 L4.66 10.03 A7.6 7.6 0 0 1 5.42 8.20 L3.64 6.15 L6.15 3.64 L8.20 5.42 A7.6 7.6 0 0 1 10.03 4.66 Z"
-          />
-          <circle cx="12" cy="12" r="3.2" />
-        </svg>
-      </button>
+        <RotateCwIcon :stroke-width="1.75" />
+        <span class="sr-only">{{ W.top.updateNow }}</span>
+      </Button>
+      <Button id="open-settings" variant="outline" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
+        <SettingsIcon :stroke-width="1.75" />
+      </Button>
     </div>
-    <p class="visually-hidden" role="status">{{ working ? W.top.updating : '' }}</p>
-    <p v-if="state.newSessionSentence" data-testid="memory-sentence" class="memory-sentence" role="alert">{{ state.newSessionSentence }}</p>
+    <p class="sr-only" role="status">{{ working ? W.top.updating : '' }}</p>
+    <Alert
+      v-if="state.newSessionSentence"
+      data-testid="memory-sentence"
+      variant="destructive"
+      role="alert"
+      class="mt-2 mr-2 basis-full md:mx-auto md:max-w-column"
+    >
+      <CircleAlertIcon :stroke-width="1.75" />
+      <AlertDescription>{{ state.newSessionSentence }}</AlertDescription>
+    </Alert>
   </div>
 </template>
