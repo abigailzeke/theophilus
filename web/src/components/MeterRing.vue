@@ -38,7 +38,7 @@ const meter = computed(() =>
   <span
     data-testid="meter-ring"
     :data-warn="props.warn ? '' : undefined"
-    class="group/meter inline-flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+    class="group/meter inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
   >
     <span class="flex" v-bind="meter">
       <svg viewBox="0 0 14 14" class="size-3.5 -rotate-90 fill-none stroke-3" aria-hidden="true" focusable="false">
