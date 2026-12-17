@@ -12,7 +12,9 @@
 // and its reply, whose requests are counted, and the check of a permission
 // request, which is shown to come to the second App by the notices and not
 // by its reading of the waiting requests. The requests each page makes are
-// counted. Pictures go to LIVE_SHOTS, or to e2e/shots.
+// counted, and a check that counts them begins once both pages have
+// settled, so that no read an earlier step set going is counted in it.
+// Pictures go to LIVE_SHOTS, or to e2e/shots.
 
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp } from 'node:fs/promises'
@@ -32,6 +34,10 @@ const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const MAC = { width: 1100, height: 800, deviceScaleFactor: 1 }
 const REPLY_END = 'a few more words to end it.'
+// How long, in milliseconds, a page loads nothing under /api/ but its
+// stream of notices before it counts as settled: well past the 50 ms the
+// App gathers notices for before it reads.
+const SETTLED = 300
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-live-'))
@@ -80,17 +86,28 @@ async function step(name, run, after) {
 }
 
 // A device: a page in a browser context of its own, its requests counted,
-// its tick every three seconds to be held off while a check needs it, and
-// a mark that a reload would wipe.
+// its loads under /api/ in flight but its stream of notices, and when one
+// last began or ended; its tick every three seconds to be held off while a
+// check needs it, and a mark that a reload would wipe.
 async function device(name, viewport) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const requests = []
+  const loading = new Set()
+  const one = { name, page, context, requests, loading, lastLoad: Date.now() }
   page.on('request', (request) => {
     const where = new URL(request.url())
-    if (where.pathname.startsWith('/api/')) requests.push(`${request.method()} ${where.pathname}${where.search}`)
+    if (!where.pathname.startsWith('/api/')) return
+    requests.push(`${request.method()} ${where.pathname}${where.search}`)
+    if (where.pathname !== '/api/notices') loading.add(request)
+    one.lastLoad = Date.now()
   })
+  const ended = (request) => {
+    if (loading.delete(request)) one.lastLoad = Date.now()
+  }
+  page.on('requestfinished', ended)
+  page.on('requestfailed', ended)
   await listen(page, { label: name })
   await measure(page)
   await page.evaluateOnNewDocument(() => {
@@ -104,7 +121,17 @@ async function device(name, viewport) {
   await page.evaluate(() => {
     window.__notReloaded = true
   })
-  return { name, page, context, requests }
+  return one
+}
+
+// Waits until a device has settled: what an earlier step set going has
+// ended, and so has any read a notice it heard asked for.
+async function settled(one, timeout = 5000) {
+  const until = Date.now() + timeout
+  while (one.loading.size || Date.now() - one.lastLoad < SETTLED) {
+    if (Date.now() > until) throw new Error(`${one.name} was still loading ${[...one.loading].map((request) => new URL(request.url()).pathname).join(', ')}`)
+    await sleep(25)
+  }
 }
 
 // A page loaded again, by the drive, once a check has failed.
@@ -186,6 +213,10 @@ try {
   let sentReads = []
   await step('a message sent on one App appears on the other, which shows its reply on its way and then the whole of it', async () => {
     await holdTick(true)
+    // The Mac still reads its names, and the conversation once its first
+    // words are in, for a few milliseconds after the phone has left its
+    // first start.
+    await Promise.all([settled(a), settled(b)])
     const fromA = a.requests.length
     const fromB = b.requests.length
     await send(a.page, 'Plan five days in Florence, slowly.')
@@ -227,7 +258,8 @@ try {
   })
 
   // The requests the device that sent a message made for the conversation
-  // after it, before the usage was read, in any order.
+  // from the moment it sent it, settled, to the reply's end, in any order,
+  // but for the usage, which is read once.
   const SENT_READS = ['GET /api/permissions', 'GET /api/unsaved-sessions', 'POST /api/messages']
   await step('the device that sent it is as it was: the reply streamed there, the same reads of the conversation as before, and the usage read once', async () => {
     const reads = counted.split(';')[0]
@@ -383,6 +415,9 @@ try {
   // reply ends, by the App that sent the message, at its own turn's end,
   // and by the other, on the notice; once on each, and no more.
   await step('the usage is read again exactly once on each App when a reply ends, the one that sent the message and the other', async () => {
+    // The Mac catches up, the usage among what it reads, when its stream
+    // opens again.
+    await Promise.all([settled(a), settled(b)])
     const [fromA, fromB] = [a.requests.length, b.requests.length]
     await send(a.page, 'How much of the week is spent?')
     await answered(a.page, 'How much of the week is spent?')
