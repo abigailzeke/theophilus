@@ -15,6 +15,7 @@ afterAll(removeFolders)
 const STATE = 'list.phone.light'
 const list = (...items) => page(el('ul', { class: 'items' }, items.map((item) => el('li', { class: 'item' }, [text(item)]))))
 const one = (record) => ({ states: { [STATE]: record } })
+const ruled = (rules) => ({ ...one(page()), rules })
 
 describe('the compare sees what a user would see', () => {
   it('reports a text changed, added and removed', async () => {
@@ -56,9 +57,9 @@ describe('the compare sees what a user would see', () => {
   })
 
   it('reports a state captured on one side only, as #state', async () => {
-    const result = await compareOf(one(page()), { states: {} })
+    const result = await compareOf(one(page()), { states: { 'list.desktop.light': page() } })
     expect(result.code).toBe(1)
-    expect(result.differences).toEqual([expect.stringContaining('state  #state: captured → absent')])
+    expect(result.differences).toEqual(['  state  #state: absent → captured', '  state  #state: captured → absent'])
   })
 
   it('reports an element put in among identical siblings, one taken out, and two swapped', async () => {
@@ -80,7 +81,7 @@ describe('the compare sees what a user would see', () => {
       [rules[0], rules[1], rule('.c', [['width', '2px']], ['@media (min-width: 48rem)'])],
     ]
     for (const after of cases) {
-      const result = await compareOf({ rules }, { rules: after })
+      const result = await compareOf(ruled(rules), ruled(after))
       expect(result.code).toBe(1)
       expect(result.lines).toContain('rules: 1 difference')
     }
@@ -90,7 +91,7 @@ describe('the compare sees what a user would see', () => {
   it('reports a rule that moved and changed as changed', async () => {
     const before = [rule('.a', [['color', 'red']]), rule('.b', [['color', 'blue']]), rule('.c', [['color', 'green']])]
     const after = [before[1], before[2], rule('.a', [['color', 'black']])]
-    const result = await compareOf({ rules: before }, { rules: after })
+    const result = await compareOf(ruled(before), ruled(after))
     expect(result.differences).toEqual(['  rule   .a  color: "red" → "black"'])
   })
 })
@@ -149,7 +150,7 @@ describe('the compare pairs children in two passes', () => {
 
 describe('the compare fails loudly', () => {
   it('fails on a folder that does not exist', async () => {
-    const real = await captureOf()
+    const real = await captureOf(one(page()))
     await expect(compareFolders(real, path.join(real, 'missing'))).rejects.toThrow(/no look\.json/)
   })
 
@@ -203,6 +204,23 @@ describe('the compare refuses a capture that is not whole', () => {
     const result = await compareOf(one(page()), { states: { [STATE]: page(), 'list.desktop.light': page() } })
     expect(result.code).toBe(1)
     expect(result.lines).toEqual(expect.arrayContaining(['list.desktop.light: 1 difference', `${STATE}: 0 differences`]))
+  })
+
+  it('refuses a capture of no states, by its folder', async () => {
+    const whole = await captureOf(one(page()))
+    const nothing = await captureOf({ states: {} })
+    await expect(compareFolders(whole, nothing)).rejects.toThrow(`${nothing}: look.json lists no states`)
+    expect(look('compare', nothing, nothing).code).toBe(2)
+  })
+
+  // A misspelt --only gives a capture of no state.
+  it('does not pass two captures of no states', async () => {
+    const empty = { states: {} }
+    const outcome = await compareOf(empty, empty).then(
+      (result) => result.code,
+      () => 'refused',
+    )
+    expect(outcome).not.toBe(0)
   })
 
   it('ends 2 on the command line, naming the folder and what is wrong', async () => {

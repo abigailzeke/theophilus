@@ -2,8 +2,8 @@
 // names the Chrome that drew it, the --only pattern it was made with, and
 // every state it set out to record, in order, and is marked finished once
 // the last is recorded. A capture is refused, by its folder and what is
-// wrong, unless it is marked finished and holds the rule list and a record
-// of each of its states and of nothing else.
+// wrong, unless it is marked finished, lists at least one state, and holds
+// the rule list and a record of each of its states and of nothing else.
 
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -29,6 +29,7 @@ export async function openCapture(folder) {
 function whatIsWrong(look, records) {
   if (look.finished !== true) return 'look.json does not mark it finished: it stopped early, or was made before captures were marked'
   if (!Array.isArray(look.states)) return 'look.json does not list its states'
+  if (!look.states.length) return 'look.json lists no states: the capture set out to record nothing'
   if (!records.includes(RULES)) return `no rule list, ${RULES}${RECORD}`
   const missing = look.states.filter((state) => !records.includes(state))
   const extra = records.filter((name) => name !== RULES && !look.states.includes(name))

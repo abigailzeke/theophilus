@@ -12,6 +12,7 @@ afterAll(removeFolders)
 
 const STATE = 'conversation.phone.light'
 const one = (record, state = STATE) => ({ states: { [state]: record } })
+const ruled = (rules) => ({ ...one(page()), rules })
 
 // An element as `make` builds it, before and after `change` alters it.
 function changed(make, change) {
@@ -85,7 +86,7 @@ describe('a declared line forgives what it says', () => {
   it('takes a rule inside an at-rule as the compare prints it', async () => {
     const before = [rule('.c', [['width', '1px']], ['@media (min-width: 48rem)'])]
     const after = [rule('.c', [['width', '2px']], ['@media (min-width: 48rem)'])]
-    const result = await compareOf({ rules: before }, { rules: after }, 'rules width @media (min-width: 48rem) › .c\n')
+    const result = await compareOf(ruled(before), ruled(after), 'rules width @media (min-width: 48rem) › .c\n')
     expect(result.code).toBe(0)
   })
 
@@ -159,9 +160,9 @@ describe('a declared line forgives what it says', () => {
   // A rule's selector alone names it in any at-rules; with them, only there.
   it('narrows a rule line by the at-rules it gives', async () => {
     const at = (width) => [rule('.c', [['width', width]]), rule('.c', [['width', width]], ['@media (min-width: 48rem)'])]
-    const narrowed = await compareOf({ rules: at('1px') }, { rules: at('2px') }, 'rules width @media (min-width: 48rem) › .c\n')
+    const narrowed = await compareOf(ruled(at('1px')), ruled(at('2px')), 'rules width @media (min-width: 48rem) › .c\n')
     expect(narrowed.lines.at(-1)).toBe('total: 2 differences, 1 declared, 1 not declared')
-    const bare = await compareOf({ rules: at('1px') }, { rules: at('2px') }, 'rules width .c\n')
+    const bare = await compareOf(ruled(at('1px')), ruled(at('2px')), 'rules width .c\n')
     expect(bare.code).toBe(0)
   })
 
@@ -199,7 +200,7 @@ describe('a line the format cannot read is refused', () => {
   it('takes a rule line whose selector is not one the format reads', async () => {
     const before = [rule(':root', [['--x', '1']]), rule('.a:hover, .b', [['color', 'red']])]
     const after = [rule(':root', [['--x', '2']]), rule('.a:hover, .b', [['color', 'blue']])]
-    const result = await compareOf({ rules: before }, { rules: after }, 'rules --x :root\nrules color .a:hover, .b\n')
+    const result = await compareOf(ruled(before), ruled(after), 'rules --x :root\nrules color .a:hover, .b\n')
     expect(result.code).toBe(0)
   })
 })

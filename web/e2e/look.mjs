@@ -24,8 +24,9 @@
 //     look-words.mjs says what it reads.
 //
 // Each ends 2, saying why, when it cannot do its work: a command line it
-// does not take, a capture not finished or not whole, a declare file it
-// cannot read, or a capture that fails.
+// does not take, an --only that matches no state, a capture not finished,
+// not whole or of no states, a declare file it cannot read, or a capture
+// that fails.
 
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -48,27 +48,6 @@ describe('a declared line that fits before or after', () => {
   })
 })
 
-describe('a capture that set out to record nothing', () => {
-  // A misspelt --only gives a capture of no state, marked finished: two of
-  // them compare as no difference.
-  it('is not passed by the compare', async () => {
-    const empty = { states: {} }
-    const outcome = await compareOf(empty, empty).then(
-      (result) => result.code,
-      () => 'refused',
-    )
-    expect(outcome).not.toBe(0)
-  })
-
-  it('is not passed by words, nor is an --only that matches no state', async () => {
-    const outcome = await wordsOf(one(page(p(text('Hello')))), one(page(p(text('Goodbye')))), /conversaton/).then(
-      (result) => result.code,
-      () => 'refused',
-    )
-    expect(outcome).not.toBe(0)
-  })
-})
-
 describe('words', () => {
   // Chrome records the space between <b>Rowan</b> and " wants" as part of
   // the text node, which words trims: with the space gone, the user reads

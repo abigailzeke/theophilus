@@ -5,7 +5,8 @@
 // capture sets out to record, in order; then the build's rules
 // (rules.json.br); then, for each state, its record (state.json.br) and a
 // picture of the screen at twice its size (state.png); and last, look.json
-// again, marked finished. A capture that stops is never marked. A record
+// again, marked finished. A capture that stops is never marked, and one
+// whose `only` matches no state is refused before Chrome starts. A record
 // is JSON, compressed with Brotli.
 //
 // What makes two captures of one build alike: both clocks held at
@@ -21,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
 import { holdClock, holdPageClock } from './look-clock.mjs'
+import { Refusal } from './look-refusal.mjs'
 import { addressCutter, cutRecordAddresses, cutRuleAddresses, ruleList, snapshot, unhashedNames } from './look-record.mjs'
 import { HELD_AT, STATES } from './look-states.mjs'
 import { createStub } from './stub.mjs'
@@ -31,6 +33,7 @@ const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'ut
 // `only`, a RegExp or nothing, keeps the states whose names it matches.
 export async function capture({ app, out, only }) {
   const states = STATES.filter((state) => !only || only.test(state.name))
+  if (!states.length) throw new Refusal(`--only ${only.source} matches no state, so there is nothing to capture`)
   await emptyFolder(out)
   const unhashed = unhashedNames(await readdir(path.join(app, 'assets')))
   const releaseClock = holdClock(HELD_AT)

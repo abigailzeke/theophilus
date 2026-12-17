@@ -19,6 +19,7 @@
 
 import { openCapture } from './look-folder.mjs'
 import { namer, squeeze } from './look-name.mjs'
+import { Refusal } from './look-refusal.mjs'
 
 const NOT_DRAWN = ['head', 'script', 'style', 'template']
 const CONTROLS = ['button', 'select', 'textarea', 'summary']
@@ -26,10 +27,12 @@ const NATIVE_FIELDS = ['input', 'select']
 const ROLES = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'combobox', 'textbox', 'slider']
 
 // Prints the differences, and returns 1 when there is any, else 0. `only`
-// keeps the states whose names it matches.
+// keeps the states whose names it matches, and is refused where it matches
+// none.
 export async function words(before, after, only = /./) {
   const [was, is] = await Promise.all([openCapture(before), openCapture(after)])
   const states = [...new Set([...was.states, ...is.states])].filter((state) => only.test(state)).sort()
+  if (!states.length) throw new Refusal(`--only ${only.source} matches no state in either capture`)
   let total = 0
   for (const state of states) {
     const lines = await stateDifferences(state, was, is)

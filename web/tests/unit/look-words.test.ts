@@ -198,9 +198,27 @@ describe('the states words reads', () => {
     const unfinished = await captureOf({ ...one(page(p('a'))), look: lookOf([STATE], { finished: false }) })
     expect(look('words', same, same).code).toBe(0)
     expect(look('words', same, other).code).toBe(1)
-    expect(look('words', same, other, '--only', 'nothing').code).toBe(0)
     const refused = look('words', same, unfinished)
     expect(refused.code).toBe(2)
     expect(refused.stderr).toContain(`${unfinished}: look.json does not mark it finished`)
+  })
+
+  it('refuses a capture of no states, and an --only that matches no state in either capture', async () => {
+    const same = await captureOf(one(page(p('a'))))
+    const nothing = await captureOf({ states: {} })
+    const refused = look('words', same, nothing)
+    expect(refused.code).toBe(2)
+    expect(refused.stderr).toContain(`${nothing}: look.json lists no states`)
+    const unmatched = look('words', same, same, '--only', 'conversaton')
+    expect(unmatched.code).toBe(2)
+    expect(unmatched.stderr).toContain('--only conversaton matches no state in either capture')
+  })
+
+  it('does not pass an --only that matches no state', async () => {
+    const outcome = await wordsOf(one(page(p('Hello'))), one(page(p('Goodbye'))), /conversaton/).then(
+      (result) => result.code,
+      () => 'refused',
+    )
+    expect(outcome).not.toBe(0)
   })
 })
