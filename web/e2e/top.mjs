@@ -176,7 +176,7 @@ async function walk(theme, viewport, name) {
     assert.deepEqual([start.user.value, start.user.placeholder, start.user.required], ['', 'Ines', true])
     assert.equal(start.agent.colour, start.muted, 'the example is drawn dim, in the muted ink')
     assert.equal(start.initial, '')
-    await round(tab, '[data-testid=names-form] [data-testid=agent-portrait]', 128)
+    await round(tab, '[data-testid=names-form] [data-testid=agent-portrait]', 112)
     await screen('01-first-start', 'the first start')
     await tab.click('[data-testid=names-form] button[type=submit]')
     await waitText(tab, '#name-agent-error', 'Enter a name for your agent.')
@@ -201,8 +201,8 @@ async function walk(theme, viewport, name) {
       'Warm and thorough. Explain what you’re doing as you go.',
       'Plain, like a colleague. Show me a plan before you start.',
     ])
-    await round(tab, '[data-testid=opening] [data-testid=agent-portrait]', 100)
-    await round(tab, '[data-testid=top] [data-testid=agent-portrait]', 44)
+    await round(tab, '[data-testid=opening] [data-testid=agent-portrait]', 96)
+    await round(tab, '[data-testid=top] [data-testid=agent-portrait]', 40)
     // The top, before any update and before any message of the user's: the
     // memory's line, and no Update now; the model and the context are in
     // the box to type in.
@@ -560,15 +560,31 @@ async function sentenceRow(tab) {
   assert.ok(found.top >= found.gearBottom && Math.abs(found.left - found.rowLeft) <= 3 && Math.abs(found.right - found.rowRight) <= 1 && found.after, `the sentence on a row of its own, after the gear: ${JSON.stringify(found)}`)
 }
 
-// A portrait in a round frame of size points, with its ring.
+// A portrait in a round frame of size points, the photo and the niche
+// clipped to it, with a hairline drawn over its edge: an inset shadow whose
+// colour shows, with an alpha above 0, and whose spread is at least a
+// point.
 async function round(tab, where, size) {
   const found = await tab.$eval(where, (portrait) => {
+    const shows = (colour) => {
+      const inner = colour.slice(colour.indexOf('(') + 1, -1)
+      const [, alpha] = inner.split('/')
+      if (alpha !== undefined) return Number(alpha) > 0
+      return colour.startsWith('rgba(') ? Number(inner.split(',')[3]) > 0 : true
+    }
     const box = portrait.getBoundingClientRect()
-    const niche = getComputedStyle(portrait.querySelector('[data-testid=portrait-fallback]')).borderRadius
-    const ring = getComputedStyle(portrait, '::after')
-    return { width: Math.round(box.width), height: Math.round(box.height), niche, ring: ring.borderRadius, ringed: ring.borderTopStyle === 'solid' && parseFloat(ring.borderTopWidth) >= 1 }
+    const frame = getComputedStyle(portrait)
+    const after = getComputedStyle(portrait, '::after')
+    const insets = [...after.boxShadow.matchAll(/(\w+\([^)]*\))\s+-?[\d.]+px\s+-?[\d.]+px\s+[\d.]+px\s+([\d.]+)px\s+inset/g)]
+    return {
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+      frame: frame.borderRadius,
+      clipped: frame.overflow === 'hidden',
+      hairline: after.borderRadius === '50%' && insets.some(([, colour, spread]) => shows(colour) && Number(spread) >= 1),
+    }
   })
-  assert.deepEqual(found, { width: size, height: size, niche: '50%', ring: '50%', ringed: true }, `${where} is round`)
+  assert.deepEqual(found, { width: size, height: size, frame: '50%', clipped: true, hairline: true }, `${where} is round`)
 }
 
 // The box to type in: its text, where the caret is, and whether it has the
