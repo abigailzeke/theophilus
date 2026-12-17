@@ -333,7 +333,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     expect(buttons.map((button) => button.textContent?.trim())).toEqual([W.update.cancel, W.update.go])
     // Updating loses nothing, so its answer is the primary one, where New
     // session drew both alike.
-    expect(buttons.map((button) => button.classList.contains('primary'))).toEqual([false, true])
+    expect(buttons.map((button) => button.dataset.variant === 'default')).toEqual([false, true])
     expect(document.activeElement?.id).toBe('update-cancel')
     expect(newSession).not.toHaveBeenCalled()
     app.unmount()
@@ -531,7 +531,7 @@ describe('a request, in Loggia', () => {
     const portrait = words?.previousElementSibling
     app.unmount()
     expect(labels).not.toContain(W.request.agentsWords)
-    expect(portrait?.getAttribute('data-testid')).toBe('agent-portrait')
+    expect([portrait?.getAttribute('data-testid'), portrait?.getAttribute('data-size')]).toEqual(['agent-portrait', 'request'])
     expect(portrait?.getAttribute('aria-hidden')).toBe('true')
     expect(portrait?.querySelector('[data-testid=portrait-initial]')?.textContent).toBe('A')
     expect(words?.textContent).toBe(`${W.request.agentsWords}: Stage, test`)

@@ -257,6 +257,8 @@ async function run(theme) {
     lowest.agentEdge = await page.evaluate(edgeOnPlaque)
     if (theme === 'dark') assert.ok(lowest.agentEdge >= 3, `the agent's tile has an edge of ${lowest.agentEdge.toFixed(2)} to 1 on the plaque`)
     await screen('04-request', 'a permission request')
+    // Whose words they are is said to a screen reader, and kept from the eye.
+    assert.equal(await page.$eval('[data-testid=agent-words-label]', (label) => window.e2e.unseen(label)), true, 'the label of the agent’s words is kept from the eye')
     await page.click('[data-testid=answer-allow]')
     await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Today the 9:10 from Santa Maria Novella is €9.90')
@@ -351,7 +353,7 @@ async function run(theme) {
     const [cancel, go] = await page.$$eval('#update-question button', (buttons) =>
       buttons.map((button) => {
         const box = button.getBoundingClientRect()
-        return { width: Math.round(box.width), height: Math.round(box.height), primary: button.classList.contains('primary') }
+        return { width: Math.round(box.width), height: Math.round(box.height), primary: button.dataset.variant === 'default' }
       }),
     )
     assert.deepEqual([go.width, go.height], [cancel.width, cancel.height], 'the two answers are drawn at one size')

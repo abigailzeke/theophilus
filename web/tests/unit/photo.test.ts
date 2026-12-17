@@ -328,7 +328,8 @@ describe('the controls', () => {
       expect(button.textContent?.trim()).not.toBe('')
     }
     const field = root.querySelector('input[type=file]') as HTMLInputElement
-    expect([field.tabIndex, field.getAttribute('aria-hidden'), field.accept, field.className]).toEqual([-1, 'true', 'image/*', 'visually-hidden'])
+    // Kept from the eye too, which e2e/photo.mjs measures where it is drawn.
+    expect([field.tabIndex, field.getAttribute('aria-hidden'), field.accept]).toEqual([-1, 'true', 'image/*'])
     app.unmount()
   })
 

@@ -222,7 +222,7 @@ async function main() {
         await late.page.goto(server.url)
         await late.page.waitForSelector('#composer-text')
         await late.page.waitForSelector('[data-testid=top] [data-testid=portrait-photo]')
-        const where = () => late.page.evaluate(() => ['[data-testid=top] [data-testid=agent-portrait]', '.top-name', '[data-testid=opening] [data-testid=agent-portrait]', '#composer-text'].map((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [s, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))
+        const where = () => late.page.evaluate(() => ['[data-testid=top] [data-testid=agent-portrait]', '[data-testid=who-name]', '[data-testid=opening] [data-testid=agent-portrait]', '#composer-text'].map((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [s, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))
         const before = await where()
         const loadedBefore = await late.page.$eval('[data-testid=top] [data-testid=portrait-photo]', (img) => img.complete && img.naturalWidth > 0)
         await waitLoaded(late.page, '[data-testid=top] [data-testid=portrait-photo]', 10000)

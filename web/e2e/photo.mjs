@@ -338,6 +338,7 @@ async function run(theme, pictures) {
     // A photo chosen: the file goes to the App alone, and the server is
     // sent what the App prepared, once.
     const field = await page.$('[data-testid=names-figure] input[type=file]')
+    assert.equal(await field.evaluate((input) => window.e2e.unseen(input)), true, 'the file field is kept from the eye')
     await field.uploadFile(pictures.dawn.file)
     await waitLoaded(page, '[data-testid=names-form] [data-testid=portrait-photo]')
     assert.deepEqual(writes, ['PUT /api/agent-photo'])

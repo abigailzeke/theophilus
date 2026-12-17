@@ -160,7 +160,7 @@ describe('Settings, in four sections', () => {
     await flush()
     const all = text(root) ?? ''
     const found = {
-      control: root.querySelector('#new-session, #new-session-confirm, .this-conversation, .session-new, #update-now, #update-question'),
+      control: root.querySelector('#update-now, #update-question'),
       words: ['New session', W.top.updateNow, W.update.heading, W.update.says('Rowan').join('Rowan')].filter((words) => all.includes(words)),
       // An account usage: its heading, its three bars and when each
       // resets. The shell warning's "your account" is no usage.

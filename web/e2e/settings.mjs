@@ -281,6 +281,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=model-row]')
     await waitText(page, '#settings-section-session [data-testid=context-says]', '18%')
+    assert.equal(await page.$eval('#settings-section-session [data-testid=context-says]', (says) => window.e2e.unseen(says)), false, 'the context’s percentage is drawn')
 
     // The four sections, in order, each with its heading and its line.
     const sections = await page.$$eval('[data-testid=settings-sections] > section', (each) =>
@@ -317,7 +318,6 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.equal(await page.$eval('[data-testid=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
     // No New session, no question before it, and no account usage.
     const settingsText = await page.$eval('[data-testid=settings-panel]', (settings) => settings.textContent.replace(/\s+/g, ' '))
-    assert.equal(await page.$('#new-session, #new-session-confirm, .this-conversation'), null, 'no New session in Settings')
     assert.ok(!settingsText.includes('New session'), 'the words "New session" are nowhere in Settings')
     assert.equal(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), null, 'no account usage')
     assert.deepEqual(savesMemory(settingsText), [], 'Settings says no save beside memory or session')
@@ -607,6 +607,8 @@ async function elsewhere(chosen) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
+    // With no numbers yet, the context's sentence is for a screen reader alone.
+    assert.equal(await page.$eval('#settings-section-session [data-testid=context-says]', (says) => window.e2e.unseen(says)), true, 'with no numbers, the context’s sentence is kept from the eye')
     await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
     await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
