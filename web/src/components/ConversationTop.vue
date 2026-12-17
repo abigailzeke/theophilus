@@ -71,7 +71,7 @@ function update() {
       <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
       <p v-if="line" class="text-xs text-muted-foreground wrap-anywhere">
         <span data-testid="memory-last" class="block md:inline"
-          ><Spinner v-if="working" class="mr-1 align-text-bottom" />{{ line.lead
+          ><Spinner v-if="working" class="mr-1 inline align-text-bottom" />{{ line.lead
           }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground">{{ line.ago }}</b></template></span
         >
         <span

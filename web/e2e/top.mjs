@@ -758,10 +758,24 @@ async function spinner(tab, turning) {
   const found = await tab.$eval('[data-testid=memory-last] [data-slot=spinner]', async (svg) => {
     const first = getComputedStyle(svg).transform
     await new Promise((resolve) => setTimeout(resolve, 150))
-    return { name: getComputedStyle(svg).animationName, first, second: getComputedStyle(svg).transform, hidden: svg.getAttribute('aria-hidden') }
+    // Where it stands, by its middle, which its turn does not move: in the
+    // line of its words, 4 before them.
+    const drawn = svg.getBoundingClientRect()
+    const middle = { x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 }
+    const range = document.createRange()
+    range.selectNodeContents(svg.nextSibling)
+    const words = range.getClientRects()[0]
+    return {
+      name: getComputedStyle(svg).animationName,
+      first,
+      second: getComputedStyle(svg).transform,
+      hidden: svg.getAttribute('aria-hidden'),
+      inLine: middle.y > words.top && middle.y < words.bottom,
+      before: Math.round((words.left - middle.x - parseFloat(getComputedStyle(svg).width) / 2) * 10) / 10,
+    }
   })
   const still = found.name === 'none' && found.first === found.second
-  assert.ok(found.hidden === 'true' && (turning ? found.name === 'spin' && found.first !== found.second : still), `the spinner ${turning ? 'turning' : 'still'}: ${JSON.stringify(found)}`)
+  assert.ok(found.hidden === 'true' && found.inLine && found.before === 4 && (turning ? found.name === 'spin' && found.first !== found.second : still), `the spinner ${turning ? 'turning' : 'still'}, 4 before its words in their line: ${JSON.stringify(found)}`)
 }
 
 function sleep(milliseconds) {
