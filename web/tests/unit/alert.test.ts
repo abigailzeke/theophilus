@@ -6,7 +6,9 @@ import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '../../src/components/ui/alert'
 
-function drawn(props: Record<string, unknown>, action = false) {
+type Given = InstanceType<typeof Alert>['$props']
+
+function drawn(props: Given, action = false) {
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({
@@ -33,15 +35,20 @@ function drawn(props: Record<string, unknown>, action = false) {
 }
 
 describe('the alert', () => {
-  it('is announced only as its caller says: as an alert, as a status, or not at all', () => {
-    expect(drawn({}).role).toBeNull()
-    expect(drawn({ role: 'status' }).role).toBe('status')
+  it('carries the role its caller gives: alert, status or note', () => {
     expect(drawn({ role: 'alert' }).role).toBe('alert')
-    expect(drawn({ variant: 'warning' }).role).toBeNull()
+    expect(drawn({ role: 'status' }).role).toBe('status')
+    expect(drawn({ variant: 'quiet', role: 'note' }).role).toBe('note')
+  })
+
+  it('cannot be drawn without a role, by the type check', () => {
+    // @ts-expect-error: a band always says what it is.
+    const props: Given = { variant: 'warning' }
+    expect(props).toEqual({ variant: 'warning' })
   })
 
   it('draws a band of a’s least target: the icon, the words beside it and the action at its end', () => {
-    const seen = drawn({}, true)
+    const seen = drawn({ role: 'alert' }, true)
     expect(seen.classes).toEqual(
       expect.arrayContaining(['grid', 'grid-cols-[auto_minmax(0,1fr)_auto]', 'min-h-target', 'rounded-md', 'border', 'p-2', 'pl-3.5', 'text-sm', 'text-foreground', '*:[svg]:mt-1.5', 'has-data-[slot=alert-action]:*:[svg]:mt-3.5', 'bg-card']),
     )
@@ -54,19 +61,19 @@ describe('the alert', () => {
   })
 
   it('draws the bands the boards draw: soft red with dark words, amber, and quiet', () => {
-    const red = drawn({ variant: 'destructive' }).classes
+    const red = drawn({ variant: 'destructive', role: 'alert' }).classes
     expect(red).toEqual(expect.arrayContaining(['bg-destructive-subtle', 'border-transparent', '*:[svg]:text-destructive', 'text-foreground']))
     expect(red).not.toContain('text-destructive')
     expect(red).not.toContain('*:[svg]:text-muted-foreground')
-    const amber = drawn({ variant: 'warning' }).classes
+    const amber = drawn({ variant: 'warning', role: 'status' }).classes
     expect(amber).toEqual(expect.arrayContaining(['bg-warning-subtle', 'border-transparent', '*:[svg]:text-warning']))
-    const quiet = drawn({ variant: 'quiet' }).classes
+    const quiet = drawn({ variant: 'quiet', role: 'note' }).classes
     expect(quiet).toEqual(expect.arrayContaining(['bg-sunken', 'border-border-subtle', '*:[svg]:text-muted-foreground']))
     expect(quiet).not.toContain('bg-card')
   })
 
   it('lets a caller’s class win over the part’s own', () => {
-    const seen = drawn({ variant: 'warning', class: 'rounded-notice bg-card p-3' })
+    const seen = drawn({ variant: 'warning', role: 'status', class: 'rounded-notice bg-card p-3' })
     expect(seen.classes).toEqual(expect.arrayContaining(['rounded-notice', 'bg-card', 'p-3']))
     expect(seen.classes).not.toContain('rounded-md')
     expect(seen.classes).not.toContain('bg-warning-subtle')

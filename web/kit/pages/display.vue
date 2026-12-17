@@ -85,7 +85,7 @@ const LONG = 'word '.repeat(801)
     <section class="flex flex-col gap-4">
       <h2 class="text-2xl font-semibold">Alert</h2>
       <div data-testid="kit-alert-default" class="max-w-column">
-        <Alert><InfoIcon aria-hidden="true" /><AlertDescription>A plain band of news, in the text's own colour.</AlertDescription></Alert>
+        <Alert role="status"><InfoIcon aria-hidden="true" /><AlertDescription>A plain band of news, in the text's own colour.</AlertDescription></Alert>
       </div>
       <div data-testid="kit-alert-destructive" class="max-w-column">
         <Alert variant="destructive" role="alert"><CircleAlertIcon aria-hidden="true" /><AlertDescription>A soft red band, with dark words and a red icon.</AlertDescription></Alert>
@@ -94,7 +94,10 @@ const LONG = 'word '.repeat(801)
         <Alert variant="warning" role="status"><TriangleAlertIcon aria-hidden="true" /><AlertDescription>An amber band, for news that waits its turn.</AlertDescription></Alert>
       </div>
       <div data-testid="kit-alert-quiet" class="max-w-column">
-        <Alert variant="quiet"><InfoIcon aria-hidden="true" /><AlertDescription>A quiet band, for words that stand on their own.</AlertDescription></Alert>
+        <Alert variant="quiet" role="note"><InfoIcon aria-hidden="true" /><AlertDescription>A quiet band, for words that stand on their own.</AlertDescription></Alert>
+      </div>
+      <div data-testid="kit-alert-note" class="max-w-column">
+        <Alert variant="destructive" role="note"><TriangleAlertIcon aria-hidden="true" /><AlertDescription>A soft red band of words that stand on their own, as a warning beside a setting is.</AlertDescription></Alert>
       </div>
       <div data-testid="kit-alert-action" class="max-w-column">
         <Alert variant="destructive" role="alert">
