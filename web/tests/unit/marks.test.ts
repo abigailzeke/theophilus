@@ -49,14 +49,15 @@ describe('the marks', () => {
       mark: classes(mark),
       label: [mark?.firstElementChild?.textContent, classes(mark?.firstElementChild ?? null)],
       words: mark?.lastChild?.textContent,
-      subject: [root.querySelector('code')?.className, root.querySelector('code [data-testid=visible-text]') !== null],
+      subject: [root.querySelector('[data-testid=subject]')?.localName, root.querySelector('[data-testid=subject]')?.className.split(/\s+/), root.querySelector('[data-testid=subject] [data-testid=visible-text]') !== null],
     }
     app.unmount()
     expect(seen.root).toBe('span')
     expect(seen.mark).toEqual(expect.arrayContaining(['inline-block', 'mx-px', 'px-1', 'rounded-full', 'border', 'border-input', 'font-sans', 'text-[0.8em]', 'italic', 'text-muted-foreground', 'whitespace-nowrap']))
     expect(seen.label).toEqual([W.log.markSays, ['sr-only']])
     expect(seen.words).toBe('hidden')
-    expect(seen.subject).toEqual(['subject', true])
+    expect(seen.subject).toEqual(['code', expect.arrayContaining(['rounded-xs', 'border', 'border-border-subtle', 'bg-sunken', 'px-1', 'font-mono', 'text-[0.9em]', 'wrap-anywhere']), true])
+    expect(seen.subject[1]).not.toContain('subject')
   })
 
   it('says a cut in the App’s face, in grey, beside the text it cut', () => {

@@ -112,7 +112,7 @@ describe('a hostile string in every field of an entry', () => {
       await nextTick()
       const says = root.querySelector('[data-testid=entry-says]') as HTMLElement
       const seen = drawn(says)
-      const subjects = says.querySelectorAll('code.subject').length
+      const subjects = says.querySelectorAll('[data-testid=subject]').length
       const datetime = root.querySelector('time')?.getAttribute('datetime')
       app.unmount()
       expect(seen).toMatchObject({ tags: [], attributes: [], hidden: false, markup: 1, overrides: 1, joiners: 1, escapes: 1, cyrillic: 1 })

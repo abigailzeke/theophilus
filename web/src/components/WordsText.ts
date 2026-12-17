@@ -1,9 +1,7 @@
 // WordsText: Words (lib/grants.ts) drawn as plain text, with each subject
-// as code, its characters made visible and non-ASCII ones marked. A
-// Theophilus mark in a logged command is drawn in the App's own typeface
-// and words, never as code. With `capital` set, the first letter is
-// capitalised. A subject keeps the App's shared class, `subject`, which
-// every command, path and host in the App's words still wears.
+// as a Subject. A Theophilus mark in a logged command is drawn in the App's
+// own typeface and words, never as code. With `capital` set, the first
+// letter is capitalised.
 
 import { defineComponent, h, type PropType, type VNode } from 'vue'
 import type { Said } from '../lib/grants'
@@ -23,10 +21,26 @@ export default defineComponent({
           return props.capital && index === 0 ? `${piece.text.charAt(0).toUpperCase()}${piece.text.slice(1)}` : piece.text
         }
         if ('mark' in piece) return theoMark(piece.mark)
-        return h('code', { class: 'subject' }, [h(VisibleText, { text: piece.subject, ascii: true })])
+        return h(Subject, { text: piece.subject })
       })
       return h('span', { 'data-testid': 'words-text' }, children)
     }
+  },
+})
+
+// A subject: a command, path or host inside the App's words, as code on
+// the sunken fill with a hairline edge, as A draws it, its characters made
+// visible and non-ASCII ones marked.
+export const Subject = defineComponent({
+  name: 'Subject',
+  props: {
+    text: { type: String, required: true },
+  },
+  setup(props) {
+    return () =>
+      h('code', { 'data-testid': 'subject', class: 'rounded-xs border border-border-subtle bg-sunken px-1 font-mono text-[0.9em] wrap-anywhere' }, [
+        h(VisibleText, { text: props.text, ascii: true }),
+      ])
   },
 })
 
