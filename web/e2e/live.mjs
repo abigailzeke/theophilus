@@ -184,6 +184,7 @@ try {
   })
 
   let counted = ''
+  let sentReads = []
   await step('a message sent on one App appears on the other, which shows its reply on its way and then the whole of it', async () => {
     await holdTick(true)
     const fromA = a.requests.length
@@ -217,6 +218,7 @@ try {
     await sleep(600)
     const onA = a.requests.slice(fromA)
     const onB = b.requests.slice(fromB)
+    sentReads = onA
     counted = `the Mac made ${onA.length}: ${onA.join(', ')}; the phone made ${onB.length}: ${onB.join(', ')}`
     return `${streamedOnA} characters on the Mac while it streamed; ${counted}`
   }, async () => {
@@ -225,9 +227,14 @@ try {
     await holdTick(false)
   })
 
-  await step('the device that sent it is as it was: the reply streamed there, and no read more than before', async () => {
+  // The requests the device that sent a message made for the conversation
+  // after it, before the usage was read, in any order.
+  const SENT_READS = ['GET /api/permissions', 'GET /api/unsaved-sessions', 'POST /api/messages']
+  await step('the device that sent it is as it was: the reply streamed there, the same reads of the conversation as before, and the usage read once', async () => {
     const reads = counted.split(';')[0]
-    if (!/the Mac made 4: POST \/api\/messages, GET \/api\/unsaved-sessions, GET \/api\/permissions, GET \/api\/usage$/.test(reads)) throw new Error(reads)
+    const conversation = sentReads.filter((line) => line !== 'GET /api/usage').sort()
+    const usage = sentReads.length - conversation.length
+    if (conversation.join(', ') !== SENT_READS.join(', ') || usage !== 1) throw new Error(reads)
     const [onA, onB] = [await shown(a.page), await shown(b.page)]
     if (onA.join('\n') !== onB.join('\n')) throw new Error(`the two Apps disagree: ${JSON.stringify(onA)} and ${JSON.stringify(onB)}`)
     return reads
@@ -368,17 +375,19 @@ try {
 
   // The account's usage, which each run may change: read again when a
   // reply ends, by the App that sent the message, at its own turn's end,
-  // and by the other, on the notice.
-  await step('the usage is read again when a reply ends, on the App that sent the message and on the other', async () => {
+  // and by the other, on the notice; once on each, and no more.
+  await step('the usage is read again exactly once on each App when a reply ends, the one that sent the message and the other', async () => {
     const [fromA, fromB] = [a.requests.length, b.requests.length]
     await send(a.page, 'How much of the week is spent?')
     await answered(a.page, 'How much of the week is spent?')
     await answered(b.page, 'How much of the week is spent?', 4000)
     const reads = () => [a.requests.slice(fromA), b.requests.slice(fromB)].map((asked) => asked.filter((line) => line === 'GET /api/usage').length)
     for (let waited = 0; reads().some((times) => times < 1) && waited < 4000; waited += 100) await sleep(100)
+    // Time for a second read, had one been asked for.
+    await sleep(600)
     const [onA, onB] = reads()
-    if (onA < 1 || onB < 1) throw new Error(`GET /api/usage was read ${onA} times on the Mac and ${onB} on the phone after the reply`)
-    return `read ${onA} time${onA === 1 ? '' : 's'} on the Mac and ${onB} on the phone`
+    if (onA !== 1 || onB !== 1) throw new Error(`GET /api/usage was read ${onA} times on the Mac and ${onB} on the phone after the reply`)
+    return 'read once on the Mac and once on the phone'
   })
 } finally {
   await browser.close()
