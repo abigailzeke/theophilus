@@ -883,10 +883,11 @@ class ClaudeCodeProvider:
         one."""
         if self.on_usage is None:
             return
+        usage = _usage_of(event, self.now)
+        if usage is None:
+            return
         try:
-            usage = _usage_of(event, self.now)
-            if usage is not None:
-                self.on_usage(usage)
+            self.on_usage(usage)
         except Exception:
             # A reading never stops a run.
             pass
@@ -1032,7 +1033,8 @@ def _usage_of(event, now):
     """The account's Usage of its week that an event carries: from a
     rate_limit_event that holds the week's window, with its share and its
     reset each a number within its bounds; now gives the moment the reset
-    is held to. None for any other event."""
+    is held to. None for any other event, and for any event of any shape
+    it raises nothing."""
     if event.get("type") != RATE_LIMIT_EVENT:
         return None
     info = event.get("rate_limit_info")

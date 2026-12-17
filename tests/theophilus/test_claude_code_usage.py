@@ -36,6 +36,7 @@ from theophilus.adapters.outbound.claude_code import (
     SHARE_BOUNDS,
     WEEK,
     WEEK_SECONDS,
+    _usage_of,
 )
 from theophilus.ports.provider import Submission, Unavailable, Usage
 
@@ -260,16 +261,24 @@ def other_windows():
 MALFORMED = {
     "info not an object": "allowed",
     "info null": None,
+    "info a list": [info_of("message-usage")],
     "no windows": {"status": "allowed", "resetsAt": RESETS,
                    "rateLimitType": WEEK},
     "windows a list": {**info_of("message-usage"), "unifiedWindows": [
         info_of("message-usage")["unifiedWindows"][WEEK]]},
+    "windows null": {**info_of("message-usage"), "unifiedWindows": None},
     "another window alone": other_windows(),
     "the week not an object": {**info_of("message-usage"),
                                "unifiedWindows": {WEEK: 0.37}},
+    "the week null": {**info_of("message-usage"),
+                      "unifiedWindows": {WEEK: None}},
+    "the week a list": {**info_of("message-usage"), "unifiedWindows": {
+        WEEK: [info_of("message-usage")["unifiedWindows"][WEEK]]}},
     "no share": week_of(utilization=None),
     "a share as text": week_of(utilization="0.37"),
     "a share true": week_of(utilization=True),
+    "a share a list": week_of(utilization=[0.37]),
+    "a share past every float": week_of(utilization=10 ** 400),
     "a share below 0": week_of(utilization=-0.01),
     "a share above 1": week_of(utilization=1.01),
     "a share not a number": week_of(utilization=float("nan")),
@@ -277,6 +286,8 @@ MALFORMED = {
     "no reset": week_of(resetsAt=None),
     "a reset as text": week_of(resetsAt=str(RESETS)),
     "a reset true": week_of(resetsAt=True),
+    "a reset an object": week_of(resetsAt={"seconds": RESETS}),
+    "a reset past every float": week_of(resetsAt=10 ** 400),
     "a reset before 1970": week_of(resetsAt=-1),
     "a reset as the event is read": week_of(resetsAt=AFTER),
     "a reset before the event is read": week_of(resetsAt=AFTER - 1),
@@ -293,6 +304,39 @@ def test_a_malformed_reading_reports_nothing_and_the_run_completes(info):
         FakeRunner(carrying("message-usage", info)))
     assert reading.submit(LATER).text == LATER_REPLY
     assert reported == []
+
+
+# ------------------------------------------- the reading of an event, whole
+
+def held_at():
+    """The moment READ_AT, as the adapter's now gives it."""
+    return READ_AT
+
+
+@pytest.mark.parametrize("info", MALFORMED.values(), ids=MALFORMED.keys())
+def test_reading_a_malformed_event_gives_none_and_raises_nothing(info):
+    event = {"type": "rate_limit_event", "rate_limit_info": info}
+    assert _usage_of(event, held_at) is None
+
+
+def test_a_rate_limit_event_with_no_info_gives_none():
+    assert _usage_of({"type": "rate_limit_event"}, held_at) is None
+
+
+def test_every_other_event_of_the_recordings_gives_none_and_reads_no_time():
+    def unread():
+        raise AssertionError("the time was read")
+
+    for path in sorted(RECORDINGS.glob("*.json")):
+        for event in events(recorded(path.stem)):
+            if event["type"] != "rate_limit_event":
+                assert _usage_of(event, unread) is None, path.stem
+
+
+def test_the_recorded_event_gives_its_usage():
+    [event] = [event for event in events(recorded("message-usage"))
+               if event["type"] == "rate_limit_event"]
+    assert _usage_of(event, held_at) == REPORTED
 
 
 def test_what_on_usage_raises_is_dropped_and_the_run_goes_on():
