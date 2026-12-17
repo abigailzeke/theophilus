@@ -50,6 +50,10 @@ What the parts share:
   THEOPHILUS_MODEL, or else the provider's own default. Each provider
   reports the model each role last ran on to one record, held in the
   process only, which the API server reads.
+- The usage: the account's usage of its window, as a run of either
+  provider reports it, to one holder, so that the latest of the two is
+  the one the API server serves. Held in the process only, and never
+  logged.
 - Servers seen: the MCP servers each message's run names as it starts,
   with the time, each server's tools and whether the run had the
   account's connectors on. Held in the process only, and announced as
@@ -179,7 +183,7 @@ from theophilus.notices import NoticeBoard
 from theophilus.ports.log import Log
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import SERVERS
-from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS
+from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
 from theophilus.tool_server import SEARCH_TOOL, ToolServer
@@ -464,6 +468,9 @@ class Theophilus:
         # the user's choice for each, read as each run starts.
         self.models_used = _ModelsUsed()
         chosen = _models_of(settings_of["provider"])
+        # The account's usage, as the latest run of either provider
+        # reported it.
+        self.usage = _LatestUsage()
         # The notice board: every part that changes what the App reads
         # announces to it, and the API server serves it to every open App.
         # servers_seen holds the MCP servers the latest message's run named,
@@ -498,6 +505,7 @@ class Theophilus:
             every_shell_command=self.guardrails.run_starts,
             on_activity=recorder.activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
+            on_usage=self.usage.hold,
             timeout=CHAT_TIMEOUT, workspace=str(configuration.workspace),
             run_files=None if configuration.run_dir is None
             else str(configuration.run_dir))
@@ -514,7 +522,7 @@ class Theophilus:
         memory_provider = ClaudeCodeProvider(
             self.memory_runs, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
-            timeout=MEMORY_TIMEOUT)
+            on_usage=self.usage.hold, timeout=MEMORY_TIMEOUT)
         self.memory_provider = recorder.proxy(memory_provider, "memory_task",
                                               "provider")
         api_memory_provider = recorder.proxy(memory_provider, "api_server",
@@ -632,6 +640,7 @@ class Theophilus:
                             MEMORY: self.configuration.model,
                             SUBAGENTS: None},
             models_used=self.models_used.read,
+            usage=self.usage.read,
             mcp_servers=self.servers_seen.read,
             connections=self.connections,
             seconds=self._seconds,
@@ -821,6 +830,28 @@ class _ModelsUsed:
         """Return the model each role that has run last ran on, by role."""
         with self._lock:
             return dict(self._used)
+
+
+class _LatestUsage:
+    """The account's usage, as the latest run to report one reported it,
+    whichever provider ran it.
+
+    Held in the process only, and never logged: none until a run has
+    reported one, and none after a restart."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._usage: Usage | None = None
+
+    def hold(self, usage: Usage) -> None:
+        """Keep usage as the latest."""
+        with self._lock:
+            self._usage = usage
+
+    def read(self) -> Usage | None:
+        """Return the latest usage, or None."""
+        with self._lock:
+            return self._usage
 
 
 class _ServersSeen:
