@@ -1,3 +1,4 @@
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
 // @vitest-environment node
 //
 // What e2e/drive.mjs promises the drives, read from the drives' own

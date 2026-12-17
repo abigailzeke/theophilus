@@ -1,3 +1,4 @@
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
 // @vitest-environment node
 //
 // The App's own handles against shadcn-vue's parts. The kit's styles and

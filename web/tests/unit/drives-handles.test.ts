@@ -1,3 +1,4 @@
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
 // @vitest-environment node
 //
 // The drives find the App's parts by their handles alone: a selector that
