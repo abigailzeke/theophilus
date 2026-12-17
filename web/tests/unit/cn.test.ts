@@ -9,23 +9,29 @@ const SPACING = ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', '
 
 // Each group cn is told: a class of the group that Tailwind's own scale
 // gives, the prefix of A's, and A's names in it.
-const GROUPS: [string, string, string, string[]][] = [
-  ['font size', 'text-sm', 'text', ['control', 'label']],
-  ['letter spacing', 'tracking-tight', 'tracking', ['label']],
-  ['size', 'size-9', 'size', SPACING],
-  ['height', 'h-9', 'h', SPACING],
-  ['padding', 'p-2', 'p', SPACING],
-  ['maximum width', 'max-w-md', 'max-w', ['column', 'column-form', 'dialog', 'panel']],
-  ['aspect ratio', 'aspect-square', 'aspect', ['portrait']],
-  ['radius', 'rounded-md', 'rounded', ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait']],
-  ['shadow', 'shadow-sm', 'shadow', ['control', 'composer', 'card', 'menu', 'dialog']],
-  ['easing', 'ease-linear', 'ease', ['standard', 'enter', 'exit']],
-  ['duration', 'duration-180', 'duration', ['fast', 'base', 'slow']],
-  ['layer', 'z-50', 'z', ['top', 'menu', 'dialog']],
+interface Group {
+  group: string
+  own: string
+  prefix: string
+  names: string[]
+}
+const GROUPS: Group[] = [
+  { group: 'font size', own: 'text-sm', prefix: 'text', names: ['control', 'label'] },
+  { group: 'letter spacing', own: 'tracking-tight', prefix: 'tracking', names: ['label'] },
+  { group: 'size', own: 'size-9', prefix: 'size', names: SPACING },
+  { group: 'height', own: 'h-9', prefix: 'h', names: SPACING },
+  { group: 'padding', own: 'p-2', prefix: 'p', names: SPACING },
+  { group: 'maximum width', own: 'max-w-md', prefix: 'max-w', names: ['column', 'column-form', 'dialog', 'panel'] },
+  { group: 'aspect ratio', own: 'aspect-square', prefix: 'aspect', names: ['portrait'] },
+  { group: 'radius', own: 'rounded-md', prefix: 'rounded', names: ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'] },
+  { group: 'shadow', own: 'shadow-sm', prefix: 'shadow', names: ['control', 'composer', 'card', 'menu', 'dialog'] },
+  { group: 'easing', own: 'ease-linear', prefix: 'ease', names: ['standard', 'enter', 'exit'] },
+  { group: 'duration', own: 'duration-180', prefix: 'duration', names: ['fast', 'base', 'slow'] },
+  { group: 'layer', own: 'z-50', prefix: 'z', names: ['top', 'menu', 'dialog'] },
 ]
 
 describe('cn, with A’s names', () => {
-  it.each(GROUPS)('merges A’s %s with Tailwind’s own, the last one kept', (_, own, prefix, names) => {
+  it.each(GROUPS)('merges A’s $group with Tailwind’s own, the last one kept', ({ own, prefix, names }) => {
     for (const name of names) {
       const ours = `${prefix}-${name}`
       expect(cn(own, ours)).toBe(ours)
