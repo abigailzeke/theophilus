@@ -14,10 +14,11 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
+  <!-- A's segmented choice: its segments side by side in one edged pill. -->
   <RadioGroupRoot
     v-slot="slotProps"
     data-slot="radio-group"
-    :class="cn('grid gap-3 w-full', props.class)"
+    :class="cn('inline-flex max-w-full self-start rounded-full border border-input bg-card data-disabled:border-dashed data-disabled:bg-transparent', props.class)"
     v-bind="forwarded"
   >
     <slot v-bind="slotProps" />
