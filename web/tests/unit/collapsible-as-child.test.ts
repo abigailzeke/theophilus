@@ -1,7 +1,7 @@
 // The collapsible's trigger given as a child of the caller's: the log's row
 // and a connection's tool count each draw their own trigger. Such a child
-// keeps the display it names, since the trigger's own inline-flex comes
-// later in the build's rules than grid or flex and would win over it.
+// is handed no display class of the trigger's, so that the one it names is
+// the only one it carries.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'

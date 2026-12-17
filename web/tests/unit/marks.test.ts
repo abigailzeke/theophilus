@@ -22,7 +22,7 @@ const PILL = ['mx-px', 'px-0.75', 'rounded-xs', 'bg-mark', 'text-mark-foreground
 const classes = (element: Element | null) => element?.className.split(/\s+/) ?? []
 
 describe('the marks', () => {
-  it('renders a hidden character, a foreign one and a line feed as marks carrying a’s classes, in an isolated root', () => {
+  it('renders a hidden character, a foreign one and a line feed as marks carrying a’s classes, in a root carrying the class of bidi isolation', () => {
     const { root, app } = drawn(() => h(VisibleText, { text: 'a‮bаc\nd', ascii: true }))
     const at = (testid: string) => root.querySelector(`[data-testid=${testid}]`)
     const seen = {
