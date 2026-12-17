@@ -42,6 +42,7 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from theophilus.claude_code_tools import (
@@ -70,6 +71,7 @@ from theophilus.ports.provider import (
     Reply,
     Submission,
     Unavailable,
+    Usage,
 )
 
 # Seconds added to the run's timeout for the Tool server's entry in the
@@ -310,6 +312,24 @@ SUBAGENT_MODEL_FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
 # SDKAssistantMessage).
 MODEL_REFUSED = "model_not_found"
 
+# The account's usage, from the rate_limit_event a run prints. Its
+# rate_limit_info.unifiedWindows holds each window by its key; the week's,
+# WEEK, holds utilization, the share spent, and resetsAt, when the window
+# starts again, in seconds since 1970. Only the week's is read, as a window
+# WEEK_SECONDS long. The shape rests on a run of Claude Code 2.1.346, kept
+# with made-up numbers in recordings/message-usage.json; the runs of
+# 2.1.341 gave "status" alone, and report nothing.
+RATE_LIMIT_EVENT = "rate_limit_event"
+WEEK = "seven_day"
+WEEK_SECONDS = 7 * 24 * 60 * 60
+
+# The bounds of a reading, each end included: the share spent, from 0 to
+# 1; and the reset, from 1970 to the last second a datetime holds. A value
+# out of its bounds, or not a number, reports nothing.
+SHARE_BOUNDS = (0, 1)
+RESET_BOUNDS = (0, int(datetime(9999, 12, 31, 23, 59, 59,
+                                tzinfo=timezone.utc).timestamp()))
+
 
 @dataclass(frozen=True)
 class Activity:
@@ -504,6 +524,14 @@ class ClaudeCodeProvider:
         system/init event, unless the run raised ModelUnavailable. The
         subagents' comes from the first message, naming its model, of the
         last subagent the run started.
+    on_usage: given the account's Usage of its week each time a run's
+        stream carries it, as the event comes: in a message's run, the
+        first words' and a memory prompt's alike, and so in a run then
+        refused for its rate limit, before the refusal is raised. A
+        rate_limit_event reports one when it holds the week's window
+        (WEEK) with its share and its reset each a number within its
+        bounds (SHARE_BOUNDS, RESET_BOUNDS); any other event reports
+        nothing.
     max_turns: limits a run's turns. With None, Claude Code decides.
     timeout: seconds after which a run is stopped, or None for no limit.
         The Tool server's entry then gets a timeout ENTRY_MARGIN seconds
@@ -517,8 +545,8 @@ class ClaudeCodeProvider:
     clock: a monotonic clock, in seconds, that a run's start is measured
         by.
 
-    What on_servers, on_activity or on_model raises is dropped, and the
-    run goes on. A run whose model Claude Code refused raises
+    What on_servers, on_activity, on_model or on_usage raises is dropped,
+    and the run goes on. A run whose model Claude Code refused raises
     ModelUnavailable, which names the model. A session's messages run one
     at a time: a second submit for a session waits until the first has
     ended, and two sessions never wait for each other. An argument longer
@@ -539,6 +567,7 @@ class ClaudeCodeProvider:
                  chosen_models: Callable[[], Mapping[str, str | None]] |
                  None = None,
                  on_model: Callable[[str, str], None] | None = None,
+                 on_usage: Callable[[Usage], None] | None = None,
                  max_turns: int | None = None,
                  timeout: float | None = None,
                  workspace: str | None = None,
@@ -561,6 +590,7 @@ class ClaudeCodeProvider:
         self.model = model
         self.chosen_models = chosen_models
         self.on_model = on_model
+        self.on_usage = on_usage
         self.max_turns = max_turns
         self.timeout = timeout
         self.workspace = workspace
@@ -830,6 +860,7 @@ class ClaudeCodeProvider:
                     others.append(line)
                     continue
                 events.append(event)
+                self._report_usage(event)
                 if on_event is not None:
                     on_event(event)
             code = run.wait()
@@ -842,6 +873,19 @@ class ClaudeCodeProvider:
                 run.wait()
         return _Outcome(events, others, code, run.errors(),
                         self.timeout if stopped.is_set() else None)
+
+    def _report_usage(self, event):
+        """Hand on_usage the account's usage an event carries, if it carries
+        one."""
+        if self.on_usage is None:
+            return
+        try:
+            usage = _usage_of(event)
+            if usage is not None:
+                self.on_usage(usage)
+        except Exception:
+            # A reading never stops a run.
+            pass
 
 
 def _context_args(context, files):
@@ -978,6 +1022,32 @@ def _event(line):
     except ValueError:
         return None
     return event if isinstance(event, dict) else None
+
+
+def _usage_of(event):
+    """The account's Usage of its week that an event carries: from a
+    rate_limit_event that holds the week's window, with its share and its
+    reset each a number within its bounds. None for any other event."""
+    if event.get("type") != RATE_LIMIT_EVENT:
+        return None
+    info = event.get("rate_limit_info")
+    windows = info.get("unifiedWindows") if isinstance(info, dict) else None
+    week = windows.get(WEEK) if isinstance(windows, dict) else None
+    if not isinstance(week, dict):
+        return None
+    share, reset = week.get("utilization"), week.get("resetsAt")
+    if not _within(share, SHARE_BOUNDS) or not _within(reset, RESET_BOUNDS):
+        return None
+    return Usage(WEEK_SECONDS, float(share),
+                 datetime.fromtimestamp(reset, timezone.utc))
+
+
+def _within(value, bounds):
+    """Whether value is a number, and no bool, from the first of bounds to
+    the second, each included. Neither NaN nor an infinity is."""
+    low, high = bounds
+    return isinstance(value, (int, float)) and \
+        not isinstance(value, bool) and low <= value <= high
 
 
 class _Stream:

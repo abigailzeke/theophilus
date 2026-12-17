@@ -1,0 +1,278 @@
+"""The account's usage, as the Claude Code adapter reports it to on_usage:
+the week's window of each rate_limit_event, in a message's run, the first
+words' and a memory prompt's alike, as the event comes, so before a run
+refused for its rate limit raises. Any other event, and a reading of the
+wrong kind or out of its bounds, reports nothing, and the run goes on.
+
+message-usage.json is message-resumed.json with its rate_limit_event in
+the shape Claude Code 2.1.346 printed, with made-up numbers: the week a
+37% spent, starting again three days and nine hours after the recordings'
+made-up time. The other recordings, of 2.1.341, carry "status" alone.
+Replayed through the fake runner of test_claude_code.py."""
+
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from test_claude_code import (
+    LATER,
+    LATER_REPLY,
+    PROMPT,
+    RECORDINGS,
+    SCHEMA,
+    FakeRunner,
+    Replay,
+    changed,
+    events,
+    lines,
+    provider,
+    recorded,
+)
+from theophilus.adapters.outbound.claude_code import (
+    RESET_BOUNDS,
+    SHARE_BOUNDS,
+    WEEK,
+    WEEK_SECONDS,
+)
+from theophilus.ports.provider import Submission, Unavailable, Usage
+
+# What message-usage.json reports.
+RESETS = 1767517200
+REPORTED = Usage(WEEK_SECONDS, 0.37,
+                 datetime(2026, 1, 4, 9, tzinfo=timezone.utc))
+
+FIRST_WORDS = Submission("proof-session-3", "", "Write your first words.",
+                         tools=False)
+
+
+def reporting(runner, **settings):
+    """A provider over runner, and the list each Usage it reports goes
+    to."""
+    reported = []
+    return provider(runner, on_usage=reported.append, **settings), reported
+
+
+def info_of(name):
+    """The rate_limit_info of the rate_limit_event of the recording name."""
+    return next(event["rate_limit_info"] for event in events(recorded(name))
+                if event["type"] == "rate_limit_event")
+
+
+def carrying(name, info):
+    """The recording name, with info in place of its rate_limit_event's
+    rate_limit_info."""
+    def change(event):
+        if event["type"] == "rate_limit_event":
+            event["rate_limit_info"] = info
+    return changed(name, change)
+
+
+def week_of(**given):
+    """message-usage.json's rate_limit_info, with its week's window
+    changed by given: a value of None takes the member out."""
+    info = info_of("message-usage")
+    week = info["unifiedWindows"][WEEK]
+    for key, value in given.items():
+        if value is None:
+            del week[key]
+        else:
+            week[key] = value
+    return info
+
+
+class Counted(Replay):
+    """A replay that counts the lines its run has given."""
+
+    def __init__(self, recording):
+        super().__init__(recording)
+        self.given = 0
+
+    def output(self):
+        for line in super().output():
+            self.given += 1
+            yield line
+
+
+class CountingRunner:
+    """Starts one Counted run of a recording."""
+
+    def __init__(self, recording):
+        self.run = Counted(recording)
+
+    def start(self, args, input, cwd):
+        return self.run
+
+
+def where_the_event_is(recording):
+    """How many lines a run of recording gives up to its rate_limit_event,
+    that event included."""
+    return 1 + next(number for number, event in enumerate(events(recording))
+                    if event["type"] == "rate_limit_event")
+
+
+# ------------------------------------------------------- what is reported
+
+def test_a_message_whose_run_carries_the_week_reports_it_once():
+    reply_of, reported = reporting(FakeRunner(recorded("message-usage")))
+    assert reply_of.submit(LATER).text == LATER_REPLY
+    assert reported == [REPORTED]
+
+
+def test_it_is_reported_as_its_event_comes_before_the_run_ends():
+    recording = recorded("message-usage")
+    runner = CountingRunner(recording)
+    heard = []
+    provider(runner, on_usage=lambda usage: heard.append(runner.run.given)
+             ).submit(LATER)
+    assert heard == [where_the_event_is(recording)]
+    assert heard[0] < len(recording["stdout"])
+
+
+def test_a_memory_prompt_reports_it_too():
+    runner = FakeRunner(carrying("background", info_of("message-usage")))
+    answering, reported = reporting(runner)
+    answer = answering.background(PROMPT, SCHEMA)
+    assert json.loads(answer.text) == {"colour": "Yellow", "legs": 8}
+    assert reported == [REPORTED]
+
+
+def test_the_first_words_report_it_too():
+    writing, reported = reporting(FakeRunner(recorded("message-usage")))
+    writing.submit(FIRST_WORDS)
+    assert reported == [REPORTED]
+
+
+def test_a_run_refused_for_its_rate_limit_reports_before_it_raises():
+    def refused(event):
+        if event["type"] == "rate_limit_event":
+            event["rate_limit_info"]["status"] = "rejected"
+            event["rate_limit_info"]["unifiedWindows"][WEEK].update(
+                {"utilization": 1, "status": "rejected"})
+        if event["type"] == "assistant":
+            event["error"] = "rate_limit"
+        if event["type"] == "result":
+            event.update({"is_error": True, "api_error_status": 429})
+
+    recording = changed("message-usage", refused)
+    runner = CountingRunner(recording)
+    heard = []
+
+    def hear(usage):
+        heard.append((usage, runner.run.given))
+
+    with pytest.raises(Unavailable, match="rate_limit"):
+        provider(runner, on_usage=hear).submit(LATER)
+    assert heard == [(Usage(WEEK_SECONDS, 1.0, REPORTED.resets_at),
+                      where_the_event_is(recording))]
+
+
+@pytest.mark.parametrize("share, reset", [
+    (SHARE_BOUNDS[0], RESET_BOUNDS[0]), (SHARE_BOUNDS[1], RESET_BOUNDS[1])],
+    ids=["the lower bounds", "the upper bounds"])
+def test_each_bound_is_within(share, reset):
+    runner = FakeRunner(carrying("message-usage",
+                                 week_of(utilization=share, resetsAt=reset)))
+    reading, reported = reporting(runner)
+    reading.submit(LATER)
+    assert reported == [Usage(WEEK_SECONDS, float(share),
+                              datetime.fromtimestamp(reset, timezone.utc))]
+
+
+def test_the_bounds_are_a_share_and_a_reset_a_datetime_holds():
+    assert SHARE_BOUNDS == (0, 1)
+    assert datetime.fromtimestamp(RESET_BOUNDS[0], timezone.utc) == \
+        datetime(1970, 1, 1, tzinfo=timezone.utc)
+    assert datetime.fromtimestamp(RESET_BOUNDS[1], timezone.utc) == \
+        datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+    assert WEEK_SECONDS == 604800
+
+
+# ------------------------------------------------- what reports nothing
+
+OLD = sorted(path.stem for path in RECORDINGS.glob("*.json")
+             if path.stem != "message-usage" and
+             any(event["type"] == "rate_limit_event"
+                 for event in events(recorded(path.stem))))
+
+
+def test_the_events_of_2_1_341_hold_status_alone():
+    assert len(OLD) == 9
+    assert all(info_of(name) == {"status": "allowed"} for name in OLD)
+
+
+@pytest.mark.parametrize("name", OLD)
+def test_an_event_of_2_1_341_reports_nothing(name):
+    runner = FakeRunner(carrying("message-usage", info_of(name)))
+    reading, reported = reporting(runner)
+    assert reading.submit(LATER).text == LATER_REPLY
+    assert reported == []
+
+
+def test_a_memory_prompt_of_2_1_341_reports_nothing():
+    answering, reported = reporting(FakeRunner(recorded("background")))
+    answering.background(PROMPT, SCHEMA)
+    assert reported == []
+
+
+def test_a_run_with_no_rate_limit_event_reports_nothing():
+    recording = recorded("message-usage")
+    stream = [event for event in events(recording)
+              if event["type"] != "rate_limit_event"]
+    reading, reported = reporting(
+        FakeRunner({**recording, "stdout": lines(stream)}))
+    assert reading.submit(LATER).text == LATER_REPLY
+    assert reported == []
+
+
+def other_windows():
+    info = info_of("message-usage")
+    info["unifiedWindows"] = {"five_hour": info["unifiedWindows"][WEEK]}
+    return info
+
+
+MALFORMED = {
+    "info not an object": "allowed",
+    "info null": None,
+    "no windows": {"status": "allowed", "resetsAt": RESETS,
+                   "rateLimitType": WEEK},
+    "windows a list": {**info_of("message-usage"), "unifiedWindows": [
+        info_of("message-usage")["unifiedWindows"][WEEK]]},
+    "another window alone": other_windows(),
+    "the week not an object": {**info_of("message-usage"),
+                               "unifiedWindows": {WEEK: 0.37}},
+    "no share": week_of(utilization=None),
+    "a share as text": week_of(utilization="0.37"),
+    "a share true": week_of(utilization=True),
+    "a share below 0": week_of(utilization=-0.01),
+    "a share above 1": week_of(utilization=1.01),
+    "a share not a number": week_of(utilization=float("nan")),
+    "a share infinite": week_of(utilization=float("inf")),
+    "no reset": week_of(resetsAt=None),
+    "a reset as text": week_of(resetsAt=str(RESETS)),
+    "a reset true": week_of(resetsAt=True),
+    "a reset before 1970": week_of(resetsAt=-1),
+    "a reset past a datetime": week_of(resetsAt=RESET_BOUNDS[1] + 1),
+    "a reset infinite": week_of(resetsAt=float("inf")),
+}
+
+
+@pytest.mark.parametrize("info", MALFORMED.values(), ids=MALFORMED.keys())
+def test_a_malformed_reading_reports_nothing_and_the_run_completes(info):
+    reading, reported = reporting(
+        FakeRunner(carrying("message-usage", info)))
+    assert reading.submit(LATER).text == LATER_REPLY
+    assert reported == []
+
+
+def test_what_on_usage_raises_is_dropped_and_the_run_goes_on():
+    def broken(usage):
+        raise RuntimeError("the holder failed")
+    reply = provider(FakeRunner(recorded("message-usage")),
+                     on_usage=broken).submit(LATER)
+    assert reply.text == LATER_REPLY
+
+
+def test_with_no_on_usage_a_run_is_as_before():
+    reply = provider(FakeRunner(recorded("message-usage"))).submit(LATER)
+    assert reply.text == LATER_REPLY
