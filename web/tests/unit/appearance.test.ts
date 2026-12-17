@@ -1,27 +1,51 @@
 // The appearance chosen on this device. The module that keeps
 // and applies it; the script that applies it before the first paint, held
 // to the module; the page, which runs that script before anything else is
-// drawn; the stylesheet, whose Dark is the system's dark; and the theme
-// colours of the page and the manifest, held to the stylesheet's tokens.
+// drawn; the theme, whose Dark is the system's dark; and the theme colours
+// of the page and the manifest, held to the theme's ground.
 
+// @ts-expect-error: the App's tests are typed without Node's own modules.
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PAGE from '../../index.html?raw'
 import MANIFEST from '../../public/manifest.webmanifest?raw'
 import SCRIPT from '../../public/appearance.js?raw'
-import STYLES from '../../src/styles.css?raw'
 import { APPEARANCE_KEY, appearanceKept, appliedAppearance, applyAppearance, chooseAppearance, followAppearance, readAppearance, type Appearance } from '../../src/lib/appearance'
 
-// The rules of a block, by its selector, as property and value.
+// The theme, read from the disk and without its comments: under the tests'
+// settings (vite.config.ts, test.css.include) a stylesheet but styles.css
+// imports as no text. Its address is taken from this file's own, held
+// apart, since Vite rewrites new URL(…, import.meta.url) to a served path.
+const HERE = import.meta.url
+const THEME = (readFileSync(decodeURIComponent(new URL('../../src/theme.css', HERE).pathname), 'utf8') as string).replace(/\/\*[\s\S]*?\*\//g, '')
+
+// What the first block headed `head` holds, between its braces.
+function body(css: string, head: string): string {
+  const open = css.indexOf(`${head} {`) + head.length + 1
+  if (open === head.length) return ''
+  let depth = 0
+  for (let at = open; at < css.length; at += 1) {
+    if (css[at] === '{') depth += 1
+    if (css[at] === '}' && --depth === 0) return css.slice(open + 1, at)
+  }
+  return ''
+}
+
+// A block's own rules, as property and value, without the blocks inside it.
 function declarations(block: string): Record<string, string> {
+  let own = block
+  for (let inner = own.replace(/[^;{}]*\{[^{}]*\}/g, ''); inner !== own; inner = own.replace(/[^;{}]*\{[^{}]*\}/g, '')) own = inner
   const found: Record<string, string> = {}
-  for (const [, name, value] of block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)) found[name] = value.trim()
+  for (const [, name, value] of own.matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)) found[name] = value.trim()
   return found
 }
 
-// The palette's tokens: the light ones of :root, and the system's dark.
-const DARK_BLOCK = /@media \(prefers-color-scheme: dark\) \{\s*([^{]+)\{([^}]*)\}\s*\}/.exec(STYLES)
-const LIGHT = declarations(/^:root \{([^}]*)\}/m.exec(STYLES)?.[1] ?? '')
-const DARK = declarations(DARK_BLOCK?.[2] ?? '')
+// The tokens: light, as @theme and the theme layer's root give them, and
+// dark, as the dark variant changes them; and the page's own rule.
+const ROOT = body(body(THEME, '@layer theme'), ':root')
+const LIGHT = { ...declarations(body(THEME, '@theme')), ...declarations(ROOT) }
+const DARK = declarations(body(ROOT, '@variant dark'))
+const HTML = body(body(THEME, '@layer base'), 'html')
 
 // The page's own head, as index.html gives it, without its scripts.
 function pageHead() {
@@ -129,8 +153,8 @@ describe('a choice applied', () => {
     theme: null,
     scheme: 'light dark',
     colours: [
-      [LIGHT['--top'], '(prefers-color-scheme: light)'],
-      [DARK['--top'], '(prefers-color-scheme: dark)'],
+      [LIGHT['--color-background'], '(prefers-color-scheme: light)'],
+      [DARK['--color-background'], '(prefers-color-scheme: dark)'],
     ],
   }
 
@@ -145,8 +169,8 @@ describe('a choice applied', () => {
       theme: 'dark',
       scheme: 'dark',
       colours: [
-        [LIGHT['--top'], 'not all'],
-        [DARK['--top'], 'all'],
+        [LIGHT['--color-background'], 'not all'],
+        [DARK['--color-background'], 'all'],
       ],
     })
     applyAppearance('light')
@@ -154,8 +178,8 @@ describe('a choice applied', () => {
       theme: 'light',
       scheme: 'light',
       colours: [
-        [LIGHT['--top'], 'all'],
-        [DARK['--top'], 'not all'],
+        [LIGHT['--color-background'], 'all'],
+        [DARK['--color-background'], 'not all'],
       ],
     })
   })
@@ -228,33 +252,34 @@ describe('the script that applies the choice before the first paint', () => {
   })
 })
 
-describe('the stylesheet', () => {
-  const dark = /:root\[data-theme='dark'\] \{([^}]*)\}/.exec(STYLES)
-  const light = /:root\[data-theme='light'\] \{([^}]*)\}/.exec(STYLES)
-
-  it('follows the system’s dark unless Light is chosen', () => {
-    expect(DARK_BLOCK?.[1].trim()).toBe(":root:not([data-theme='light'])")
-    expect(STYLES.match(/prefers-color-scheme/g)?.length).toBe(1)
+describe('the theme', () => {
+  it('is dark when the system is dark and Light is not chosen, and whenever Dark is chosen', () => {
+    expect(body(THEME, '@custom-variant dark').replace(/\s+/g, ' ').trim()).toBe(
+      "@media (prefers-color-scheme: dark) { &:not([data-theme='light'], [data-theme='light'] *) { @slot; } } &:where([data-theme='dark'], [data-theme='dark'] *) { @slot; }",
+    )
+    expect(THEME.match(/prefers-color-scheme/g)?.length).toBe(1)
   })
 
-  it('gives Dark the same tokens as the system’s dark, and each choice its color-scheme', () => {
-    const system = DARK
-    const chosen = declarations(dark?.[1] ?? '')
-    expect(Object.keys(system).length).toBeGreaterThan(20)
-    expect(chosen).toEqual({ 'color-scheme': 'dark', ...system })
-    expect(declarations(light?.[1] ?? '')).toEqual({ 'color-scheme': 'light' })
+  it('gives Dark the same tokens as the system’s dark, each one a token of light, and each choice its color-scheme', () => {
+    // One set of dark tokens, and the page's color-scheme: the variant
+    // gives each to both ways of being dark.
+    expect(THEME.match(/@variant dark/g)?.length).toBe(2)
+    expect(Object.keys(DARK).length).toBeGreaterThan(20)
+    expect(Object.keys(DARK).filter((name) => !(name in LIGHT))).toEqual([])
+    expect(declarations(HTML)['color-scheme']).toBe('light')
+    expect(declarations(body(HTML, '@variant dark'))).toEqual({ 'color-scheme': 'dark' })
   })
 })
 
 describe('the colours the browser and the installed App are given', () => {
-  it('are the palette’s tokens: the top bar’s in each theme, and the ground behind the launch screen', () => {
-    for (const token of [LIGHT['--top'], LIGHT['--ground'], DARK['--top']]) expect(token).toMatch(/^#[0-9a-f]{6}$/i)
+  it('are the theme’s ground: in each theme, and behind the launch screen', () => {
+    for (const token of [LIGHT['--color-background'], DARK['--color-background']]) expect(token).toMatch(/^#[0-9a-f]{6}$/i)
     const page = new DOMParser().parseFromString(PAGE, 'text/html')
     expect([...page.querySelectorAll('meta[name="theme-color"]')].map((meta) => [meta.getAttribute('media'), meta.getAttribute('content')])).toEqual([
-      ['(prefers-color-scheme: light)', LIGHT['--top']],
-      ['(prefers-color-scheme: dark)', DARK['--top']],
+      ['(prefers-color-scheme: light)', LIGHT['--color-background']],
+      ['(prefers-color-scheme: dark)', DARK['--color-background']],
     ])
     const manifest = JSON.parse(MANIFEST) as Record<string, unknown>
-    expect({ theme: manifest.theme_color, background: manifest.background_color }).toEqual({ theme: LIGHT['--top'], background: LIGHT['--ground'] })
+    expect({ theme: manifest.theme_color, background: manifest.background_color }).toEqual({ theme: LIGHT['--color-background'], background: LIGHT['--color-background'] })
   })
 })
