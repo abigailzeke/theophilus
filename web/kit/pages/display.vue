@@ -243,9 +243,10 @@ const LONG = 'word '.repeat(801)
 
     <section class="flex flex-col gap-4">
       <h2 class="text-2xl font-semibold">Spinner</h2>
+      <!-- Room round each state for the corners of its spinner's turn. -->
       <div class="flex flex-wrap items-center gap-6">
-        <span data-testid="kit-spinner-default" class="inline-flex"><Spinner /></span>
-        <p data-testid="kit-spinner-words" class="text-xs text-muted-foreground"><Spinner class="mr-1 align-text-bottom" />Something happening…</p>
+        <span data-testid="kit-spinner-default" class="inline-flex p-1"><Spinner /></span>
+        <p data-testid="kit-spinner-words" class="p-1 text-xs text-muted-foreground"><Spinner class="mr-1 inline align-text-bottom" />Something happening…</p>
       </div>
     </section>
 
