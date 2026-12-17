@@ -3,8 +3,10 @@
 
 // A Date whose every date made with no time given is `held`, called with
 // new or without, as the real one can be; and whose now() stands at
-// `held`, or, with `runs`, runs on from it. It runs in the page as well as
-// here, so it holds all it uses.
+// `held`, or, with `runs`, runs on from it. Its dates are real dates with
+// it as their constructor, and every real date, made by the browser too,
+// is an instance of it. It runs in the page as well as here, so it holds
+// all it uses.
 export function heldDate(Real, held, runs) {
   const opened = Real.now()
   function Held(...given) {
@@ -12,7 +14,8 @@ export function heldDate(Real, held, runs) {
     return Reflect.construct(Real, given.length ? given : [held], new.target)
   }
   Object.setPrototypeOf(Held, Real)
-  Held.prototype = Real.prototype
+  Held.prototype = Object.create(Real.prototype, { constructor: { value: Held, writable: true, configurable: true } })
+  Object.defineProperty(Held, Symbol.hasInstance, { value: (date) => date instanceof Real })
   Held.now = runs ? () => held + (Real.now() - opened) : () => held
   return Held
 }

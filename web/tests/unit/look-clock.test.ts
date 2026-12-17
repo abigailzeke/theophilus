@@ -34,8 +34,14 @@ describe('a held Date', () => {
   it('makes real dates, and keeps the real one’s other functions', () => {
     expect(new Held()).toBeInstanceOf(Real)
     expect(new Held()).toBeInstanceOf(Held)
+    expect(new Real()).toBeInstanceOf(Held)
     expect(Held.parse('2026-12-09T12:00:00Z')).toBe(HELD)
     expect(Held.UTC(2026, 11, 9, 12)).toBe(HELD)
+  })
+
+  it('makes dates whose constructor is the held Date', () => {
+    expect(new Held().constructor).toBe(Held)
+    expect(new Held(0).constructor).toBe(Held)
   })
 
   it('runs on from the instant held, where it is asked to', () => {

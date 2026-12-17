@@ -8,9 +8,7 @@
 // in headless Chrome 159 with look-record.mjs's snapshot().
 
 import { describe, expect, it, afterAll } from 'vitest'
-import { heldDate } from '../../e2e/look-clock.mjs'
-import { addressCutter, cutRecordAddresses } from '../../e2e/look-record.mjs'
-import { compareOf, el, page, removeFolders, styled, text, wordsOf } from './look-helpers'
+import { el, page, removeFolders, text, wordsOf } from './look-helpers'
 
 afterAll(removeFolders)
 
@@ -67,14 +65,5 @@ describe('words', () => {
     const node = (tag, opacity, children = []) => ({ tag, attributes: {}, style: ['block', 'visible', opacity], box: [0, 0, 10, 10], children })
     const record = (opacity) => ({ properties, document: node('html', '1', [node('body', '1', [node('p', opacity, [text('Saved')])])]) })
     expect((await wordsOf(one(record('1')), one(record('0')))).code).toBe(1)
-  })
-})
-
-describe('what a capture cuts and holds', () => {
-  // The held Date shares the real one's prototype, whose constructor is
-  // the real Date, so `date.constructor === Date` is false in the page.
-  it('makes dates whose constructor is the held Date', () => {
-    const Held = heldDate(Date, Date.parse('2026-12-09T12:00:00Z'), false)
-    expect(new Held().constructor).toBe(Held)
   })
 })
