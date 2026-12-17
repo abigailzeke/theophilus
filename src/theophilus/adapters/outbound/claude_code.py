@@ -323,12 +323,11 @@ RATE_LIMIT_EVENT = "rate_limit_event"
 WEEK = "seven_day"
 WEEK_SECONDS = 7 * 24 * 60 * 60
 
-# The bounds of a reading, each end included: the share spent, from 0 to
-# 1; and the reset, from 1970 to the last second a datetime holds. A value
-# out of its bounds, or not a number, reports nothing.
+# The bounds of a reading: the share spent, from 0 to 1, each end
+# included; and the reset, one a week's window can have: after the moment
+# the event is read, and at most WEEK_SECONDS after it. A value out of its
+# bounds, or not a number, reports nothing.
 SHARE_BOUNDS = (0, 1)
-RESET_BOUNDS = (0, int(datetime(9999, 12, 31, 23, 59, 59,
-                                tzinfo=timezone.utc).timestamp()))
 
 
 @dataclass(frozen=True)
@@ -530,8 +529,8 @@ class ClaudeCodeProvider:
         refused for its rate limit, before the refusal is raised. A
         rate_limit_event reports one when it holds the week's window
         (WEEK) with its share and its reset each a number within its
-        bounds (SHARE_BOUNDS, RESET_BOUNDS); any other event reports
-        nothing.
+        bounds: SHARE_BOUNDS, and a reset after the moment now gives and
+        at most WEEK_SECONDS after it. Any other event reports nothing.
     max_turns: limits a run's turns. With None, Claude Code decides.
     timeout: seconds after which a run is stopped, or None for no limit.
         The Tool server's entry then gets a timeout ENTRY_MARGIN seconds
@@ -544,6 +543,8 @@ class ClaudeCodeProvider:
         are passed as arguments.
     clock: a monotonic clock, in seconds, that a run's start is measured
         by.
+    now: the time, as an aware datetime, that a usage's reset is held to
+        as its event is read.
 
     What on_servers, on_activity, on_model or on_usage raises is dropped,
     and the run goes on. A run whose model Claude Code refused raises
@@ -573,7 +574,9 @@ class ClaudeCodeProvider:
                  workspace: str | None = None,
                  empty_directory: str | None = None,
                  run_files: str | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 now: Callable[[], datetime] =
+                 lambda: datetime.now(timezone.utc)) -> None:
         if permission_tool is not None and tool_server is None:
             raise ValueError("a permission tool is served by the Tool "
                              "server, so it needs the Tool server's address")
@@ -597,6 +600,7 @@ class ClaudeCodeProvider:
         self.empty_directory = empty_directory
         self.run_files = run_files
         self.clock = clock
+        self.now = now
         # For each session with a submit running or waiting: its lock, and
         # how many submits hold it or wait for it.
         self._sessions: dict[str, list] = {}
@@ -880,7 +884,7 @@ class ClaudeCodeProvider:
         if self.on_usage is None:
             return
         try:
-            usage = _usage_of(event)
+            usage = _usage_of(event, self.now)
             if usage is not None:
                 self.on_usage(usage)
         except Exception:
@@ -1024,10 +1028,11 @@ def _event(line):
     return event if isinstance(event, dict) else None
 
 
-def _usage_of(event):
+def _usage_of(event, now):
     """The account's Usage of its week that an event carries: from a
     rate_limit_event that holds the week's window, with its share and its
-    reset each a number within its bounds. None for any other event."""
+    reset each a number within its bounds; now gives the moment the reset
+    is held to. None for any other event."""
     if event.get("type") != RATE_LIMIT_EVENT:
         return None
     info = event.get("rate_limit_info")
@@ -1036,18 +1041,19 @@ def _usage_of(event):
     if not isinstance(week, dict):
         return None
     share, reset = week.get("utilization"), week.get("resetsAt")
-    if not _within(share, SHARE_BOUNDS) or not _within(reset, RESET_BOUNDS):
+    if not (_real(share) and SHARE_BOUNDS[0] <= share <= SHARE_BOUNDS[1]):
+        return None
+    read_at = now().timestamp()
+    if not (_real(reset) and read_at < reset <= read_at + WEEK_SECONDS):
         return None
     return Usage(WEEK_SECONDS, float(share),
                  datetime.fromtimestamp(reset, timezone.utc))
 
 
-def _within(value, bounds):
-    """Whether value is a number, and no bool, from the first of bounds to
-    the second, each included. Neither NaN nor an infinity is."""
-    low, high = bounds
-    return isinstance(value, (int, float)) and \
-        not isinstance(value, bool) and low <= value <= high
+def _real(value):
+    """Whether value is a number: an int or a float, and no bool. NaN and
+    the infinities are numbers here, and no bound holds them."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 class _Stream:

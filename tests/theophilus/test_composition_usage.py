@@ -1,14 +1,16 @@
 """The account's usage, on the whole path: the composition root on a
 temporary directory, a real memory, and both providers' adapters
 replaying recordings of Claude Code through the fake runner of
-test_claude_code.py. The chat's provider and the memory's report to one
+test_claude_code.py, on the held time of clocks.py, which both providers
+hold a reset to. The chat's provider and the memory's report to one
 holder, so GET /api/usage gives the latest reading of either; a run that
 reports none leaves it; it is held in the process alone, so a restart
 starts with none; and nothing of it is logged."""
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+from clocks import FRIDAY, running_from
 from first_words_support import WordsRefused
 from log_support import eventually
 from test_claude_code import FakeRunner, recorded
@@ -22,14 +24,22 @@ PROMPT = "Give the colour of a ripe lemon, in one word."
 SCHEMA = {"type": "object", "properties": {"colour": {"type": "string"}},
           "required": ["colour"]}
 
-# What message-usage.json reports; and a memory prompt's reading, a day on.
-CHAT = (604800, 0.37, datetime(2026, 1, 4, 9, tzinfo=timezone.utc))
-MEMORY_RESETS = 1767603600
-MEMORY = (604800, 0.52, datetime(2026, 1, 5, 9, tzinfo=timezone.utc))
+# A message's reading, its week starting again three days on, and a memory
+# prompt's, four days on; each as the route gives it.
+CHAT_RESETS = int((FRIDAY + timedelta(days=3)).timestamp())
+MEMORY_RESETS = int((FRIDAY + timedelta(days=4)).timestamp())
+CHAT = (604800, 0.37, datetime.fromtimestamp(CHAT_RESETS, timezone.utc))
+MEMORY = (604800, 0.52, datetime.fromtimestamp(MEMORY_RESETS, timezone.utc))
 
 
-def runs(*names):
-    return WordsRefused(FakeRunner(*(recorded(name) for name in names)))
+def runs(*recordings):
+    return WordsRefused(FakeRunner(*recordings))
+
+
+def chat_run():
+    """A message's run whose rate_limit_event carries CHAT."""
+    return carrying("message-usage", week_of(utilization=0.37,
+                                             resetsAt=CHAT_RESETS))
 
 
 def memory_runs():
@@ -64,8 +74,8 @@ def usage(theophilus):
 
 def test_the_latest_reading_of_either_provider_is_the_one_served(tmp_path,
                                                                  started):
-    theophilus = started(placed(tmp_path),
-                         runner=runs("message-usage", "message-resumed"),
+    theophilus = started(placed(tmp_path), held=running_from(FRIDAY),
+                         runner=runs(chat_run(), recorded("message-resumed")),
                          memory_runner=memory_runs())
     assert usage(theophilus) is None
     confirmed(theophilus)
@@ -81,18 +91,19 @@ def test_the_latest_reading_of_either_provider_is_the_one_served(tmp_path,
 
 def test_a_restart_starts_with_none(tmp_path, started):
     config = placed(tmp_path)
-    theophilus = started(config, runner=runs("message-usage"))
+    theophilus = started(config, held=running_from(FRIDAY),
+                         runner=runs(chat_run()))
     confirmed(theophilus)
     assert sent(theophilus, FIRST, "m-1")[0] == "reply"
     assert usage(theophilus) == CHAT
     theophilus.stop()
-    again = started(config, runner=runs())
+    again = started(config, held=running_from(FRIDAY), runner=runs())
     assert usage(again) is None
 
 
 def test_nothing_of_the_usage_is_logged(tmp_path, started):
-    theophilus = started(placed(tmp_path), runner=runs("message-usage"),
-                         memory_runner=memory_runs())
+    theophilus = started(placed(tmp_path), held=running_from(FRIDAY),
+                         runner=runs(chat_run()), memory_runner=memory_runs())
     confirmed(theophilus)
     assert sent(theophilus, FIRST, "m-1")[0] == "reply"
     theophilus.memory_provider.background(PROMPT, SCHEMA)
@@ -105,6 +116,9 @@ def test_nothing_of_the_usage_is_logged(tmp_path, started):
     # The reads themselves are logged as requests, by their route alone,
     # the second folded into the first's entry.
     assert eventually(lambda: '"/api/usage"' in logged())
-    for told in ("0.37", "0.52", "604800", "seven_day", "1767517200",
-                 str(MEMORY_RESETS), "2026-01-04", "2026-01-05"):
+    for told in ("0.37", "0.52", "604800", "seven_day", str(CHAT_RESETS),
+                 str(MEMORY_RESETS), CHAT[2].isoformat()[:16],
+                 MEMORY[2].isoformat()[:16],
+                 CHAT[2].astimezone().isoformat()[:16],
+                 MEMORY[2].astimezone().isoformat()[:16]):
         assert told not in logged()

@@ -1,9 +1,11 @@
 """A reading the Claude Code adapter accepts is one GET /api/usage can
 serve, in any time zone the process runs in.
 
-The adapter takes a reset up to RESET_BOUNDS[1], the last second a
-datetime holds in UTC; the route gives the reset in the process's own
-zone, where that second may fall past the year 9999."""
+The adapter once took a reset up to the last second a datetime holds in
+UTC, which the process's own zone, east of UTC, put past the year 9999. A
+reset is now held to a week's window: after the moment its event is read,
+and at most a week after it. So that last second reports nothing, and a
+reset at the bound is served."""
 
 import time as clock_time
 from datetime import datetime, timezone
@@ -12,10 +14,13 @@ import pytest
 
 from fakes import FakeLog
 from test_api_server import World
-from test_claude_code import LATER, FakeRunner
-from test_claude_code_usage import carrying, reporting, week_of
-from theophilus.adapters.outbound.claude_code import RESET_BOUNDS
+from test_claude_code import LATER, LATER_REPLY, FakeRunner
+from test_claude_code_usage import LAST, carrying, reporting, week_of
 from theophilus.notices import NoticeBoard
+
+# The last second a datetime holds, in seconds since 1970.
+LAST_SECOND = int(datetime(9999, 12, 31, 23, 59, 59,
+                           tzinfo=timezone.utc).timestamp())
 
 
 @pytest.fixture
@@ -28,10 +33,16 @@ def east(monkeypatch):
     clock_time.tzset()
 
 
-def test_the_latest_reset_the_adapter_accepts_is_served_east_of_utc(east):
+def test_a_reset_at_the_last_second_a_datetime_holds_reports_nothing(east):
     reading, reported = reporting(FakeRunner(carrying(
-        "message-usage", week_of(utilization=0.42,
-                                 resetsAt=RESET_BOUNDS[1]))))
+        "message-usage", week_of(utilization=0.42, resetsAt=LAST_SECOND))))
+    assert reading.submit(LATER).text == LATER_REPLY
+    assert reported == []
+
+
+def test_a_reset_at_the_adapters_bound_is_served_east_of_utc(east):
+    reading, reported = reporting(FakeRunner(carrying(
+        "message-usage", week_of(utilization=0.42, resetsAt=LAST))))
     reading.submit(LATER)
     assert len(reported) == 1
     world = World([], usage=lambda: reported[-1],
@@ -42,4 +53,4 @@ def test_the_latest_reset_the_adapter_accepts_is_served_east_of_utc(east):
         world.server.stop()
     assert status == 200, data
     assert datetime.fromisoformat(data["usage"]["resets_at"]) == \
-        datetime.fromtimestamp(RESET_BOUNDS[1], timezone.utc)
+        datetime.fromtimestamp(LAST, timezone.utc)

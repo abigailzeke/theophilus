@@ -2,16 +2,19 @@
 the week's window of each rate_limit_event, in a message's run, the first
 words' and a memory prompt's alike, as the event comes, so before a run
 refused for its rate limit raises. Any other event, and a reading of the
-wrong kind or out of its bounds, reports nothing, and the run goes on.
+wrong kind or out of its bounds, reports nothing, and the run goes on. A
+reset is held to the moment the event is read: after it, and at most a
+week after it.
 
 message-usage.json is message-resumed.json with its rate_limit_event in
 the shape Claude Code 2.1.346 printed, with made-up numbers: the week a
 37% spent, starting again three days and nine hours after the recordings'
-made-up time. The other recordings, of 2.1.341, carry "status" alone.
-Replayed through the fake runner of test_claude_code.py."""
+made-up time, READ_AT, the moment these runs are read at. The other
+recordings, of 2.1.341, carry "status" alone. Replayed through the fake
+runner of test_claude_code.py."""
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -30,27 +33,38 @@ from test_claude_code import (
     recorded,
 )
 from theophilus.adapters.outbound.claude_code import (
-    RESET_BOUNDS,
     SHARE_BOUNDS,
     WEEK,
     WEEK_SECONDS,
 )
 from theophilus.ports.provider import Submission, Unavailable, Usage
 
-# What message-usage.json reports.
+# The recordings' made-up time, at which their events are read; and what
+# message-usage.json reports.
+READ_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 RESETS = 1767517200
 REPORTED = Usage(WEEK_SECONDS, 0.37,
                  datetime(2026, 1, 4, 9, tzinfo=timezone.utc))
+
+# The bounds of a reset read at READ_AT, in seconds since 1970.
+AFTER = int(READ_AT.timestamp())
+LAST = AFTER + WEEK_SECONDS
 
 FIRST_WORDS = Submission("proof-session-3", "", "Write your first words.",
                          tools=False)
 
 
+def read_at(moment=READ_AT, **settings):
+    """A provider's settings, with its events read at moment."""
+    return {"now": lambda: moment, **settings}
+
+
 def reporting(runner, **settings):
-    """A provider over runner, and the list each Usage it reports goes
-    to."""
+    """A provider over runner, its events read at READ_AT, and the list
+    each Usage it reports goes to."""
     reported = []
-    return provider(runner, on_usage=reported.append, **settings), reported
+    return provider(runner, **read_at(on_usage=reported.append, **settings)
+                    ), reported
 
 
 def info_of(name):
@@ -123,8 +137,8 @@ def test_it_is_reported_as_its_event_comes_before_the_run_ends():
     recording = recorded("message-usage")
     runner = CountingRunner(recording)
     heard = []
-    provider(runner, on_usage=lambda usage: heard.append(runner.run.given)
-             ).submit(LATER)
+    provider(runner, **read_at(
+        on_usage=lambda usage: heard.append(runner.run.given))).submit(LATER)
     assert heard == [where_the_event_is(recording)]
     assert heard[0] < len(recording["stdout"])
 
@@ -162,13 +176,13 @@ def test_a_run_refused_for_its_rate_limit_reports_before_it_raises():
         heard.append((usage, runner.run.given))
 
     with pytest.raises(Unavailable, match="rate_limit"):
-        provider(runner, on_usage=hear).submit(LATER)
+        provider(runner, **read_at(on_usage=hear)).submit(LATER)
     assert heard == [(Usage(WEEK_SECONDS, 1.0, REPORTED.resets_at),
                       where_the_event_is(recording))]
 
 
 @pytest.mark.parametrize("share, reset", [
-    (SHARE_BOUNDS[0], RESET_BOUNDS[0]), (SHARE_BOUNDS[1], RESET_BOUNDS[1])],
+    (SHARE_BOUNDS[0], AFTER + 1), (SHARE_BOUNDS[1], LAST)],
     ids=["the lower bounds", "the upper bounds"])
 def test_each_bound_is_within(share, reset):
     runner = FakeRunner(carrying("message-usage",
@@ -179,13 +193,25 @@ def test_each_bound_is_within(share, reset):
                               datetime.fromtimestamp(reset, timezone.utc))]
 
 
-def test_the_bounds_are_a_share_and_a_reset_a_datetime_holds():
+def test_the_bounds_are_a_share_and_a_week_after_the_reading():
     assert SHARE_BOUNDS == (0, 1)
-    assert datetime.fromtimestamp(RESET_BOUNDS[0], timezone.utc) == \
-        datetime(1970, 1, 1, tzinfo=timezone.utc)
-    assert datetime.fromtimestamp(RESET_BOUNDS[1], timezone.utc) == \
-        datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
     assert WEEK_SECONDS == 604800
+    assert datetime.fromtimestamp(LAST, timezone.utc) == \
+        READ_AT + timedelta(days=7)
+
+
+@pytest.mark.parametrize("moment", [
+    datetime(2026, 1, 4, 9, tzinfo=timezone.utc),
+    datetime(2026, 1, 4, 17, tzinfo=timezone(timedelta(hours=8))),
+    datetime(2025, 12, 28, 8, 59, 59, tzinfo=timezone.utc)],
+    ids=["read at its reset", "read at its reset east of utc",
+         "read more than a week before it"])
+def test_a_reset_is_held_to_the_moment_its_event_is_read(moment):
+    reported = []
+    runner = FakeRunner(recorded("message-usage"))
+    assert provider(runner, **read_at(moment, on_usage=reported.append)
+                    ).submit(LATER).text == LATER_REPLY
+    assert reported == []
 
 
 # ------------------------------------------------- what reports nothing
@@ -252,8 +278,12 @@ MALFORMED = {
     "a reset as text": week_of(resetsAt=str(RESETS)),
     "a reset true": week_of(resetsAt=True),
     "a reset before 1970": week_of(resetsAt=-1),
-    "a reset past a datetime": week_of(resetsAt=RESET_BOUNDS[1] + 1),
+    "a reset as the event is read": week_of(resetsAt=AFTER),
+    "a reset before the event is read": week_of(resetsAt=AFTER - 1),
+    "a reset more than a week on": week_of(resetsAt=LAST + 1),
+    "a reset past what a datetime holds": week_of(resetsAt=253402300800),
     "a reset infinite": week_of(resetsAt=float("inf")),
+    "a reset not a number": week_of(resetsAt=float("nan")),
 }
 
 
@@ -269,7 +299,7 @@ def test_what_on_usage_raises_is_dropped_and_the_run_goes_on():
     def broken(usage):
         raise RuntimeError("the holder failed")
     reply = provider(FakeRunner(recorded("message-usage")),
-                     on_usage=broken).submit(LATER)
+                     **read_at(on_usage=broken)).submit(LATER)
     assert reply.text == LATER_REPLY
 
 

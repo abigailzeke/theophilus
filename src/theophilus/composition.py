@@ -505,7 +505,7 @@ class Theophilus:
             every_shell_command=self.guardrails.run_starts,
             on_activity=recorder.activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
-            on_usage=self.usage.hold,
+            on_usage=self.usage.hold, now=clock,
             timeout=CHAT_TIMEOUT, workspace=str(configuration.workspace),
             run_files=None if configuration.run_dir is None
             else str(configuration.run_dir))
@@ -522,7 +522,7 @@ class Theophilus:
         memory_provider = ClaudeCodeProvider(
             self.memory_runs, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
-            on_usage=self.usage.hold, timeout=MEMORY_TIMEOUT)
+            on_usage=self.usage.hold, now=clock, timeout=MEMORY_TIMEOUT)
         self.memory_provider = recorder.proxy(memory_provider, "memory_task",
                                               "provider")
         api_memory_provider = recorder.proxy(memory_provider, "api_server",
