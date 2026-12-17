@@ -456,6 +456,62 @@ describe('the model and the context, in the row of the box to type in', () => {
     expect(seen).toEqual({ sentence: 'Could not change the model.', model: 'Model: Opus' })
   })
 
+  it('says no save failed when a read of the models, begun and ended while the save was on its way, already found the model asked for', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    let answer: (given: { ok: false; kind: 'unreachable' }) => void = () => {}
+    const saving = made.api.setModel
+    made.api.setModel = () => new Promise((resolve) => (answer = resolve))
+    const choosing = made.store.chooseModel('haiku')
+    // The server applies the change and says so by a notice, whose read
+    // ends before the save's answer is lost on the way.
+    made.world.models.models[0]!.chosen = 'haiku'
+    await made.store.readModels()
+    answer({ ok: false, kind: 'unreachable' })
+    await choosing
+    await flush()
+    made.api.setModel = saving
+    const seen = { sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(seen).toEqual({ sentence: null, model: 'Model: Haiku' })
+  })
+
+  it('says no save failed when a later choice was saved before an earlier one’s answer was lost', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'sonnet', label: 'Sonnet' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    let lose: (given: { ok: false; kind: 'unreachable' }) => void = () => {}
+    const saving = made.api.setModel
+    made.api.setModel = (role, model) => (model === 'haiku' ? new Promise((resolve) => (lose = resolve)) : saving(role, model))
+    const first = made.store.chooseModel('haiku')
+    await made.store.chooseModel('sonnet')
+    lose({ ok: false, kind: 'unreachable' })
+    await first
+    await flush()
+    made.api.setModel = saving
+    const seen = { sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(seen).toEqual({ sentence: null, model: 'Model: Sonnet' })
+  })
+
   it('takes the sentence away once the model is changed another way, as Settings’ Models group changes it', async () => {
     const choices = [
       { name: null, label: 'Default' },
