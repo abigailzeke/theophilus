@@ -38,7 +38,7 @@ describe('the kit’s segments', () => {
       radios: ['System true checked', 'Light false unchecked', 'Dark false unchecked'],
     })
     expect(radios.every((radio) => radio.querySelector('svg') === null)).toBe(true)
-    expect(classes(group)).toEqual(expect.arrayContaining(['inline-flex', 'rounded-full', 'border', 'border-input', 'bg-card']))
+    expect(classes(group)).toEqual(expect.arrayContaining(['inline-flex', 'rounded-[calc(var(--spacing-target)/2+1px)]', 'border', 'border-input', 'bg-card']))
     expect(classes(radios[0])).toEqual(expect.arrayContaining(['min-h-target', 'min-w-target', 'text-control']))
   })
 
