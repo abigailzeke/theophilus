@@ -7,15 +7,20 @@
 // half; what the App counts as covered at its foot while the page is
 // pinch-zoomed with no keyboard; and the foot's room for the home
 // indicator, less what is covered. Each check is named, and a check that
-// fails says what it found. Run after `npm run build`: node
-// e2e/top-and-box-edges.mjs. APP may name another build to drive.
+// fails says what it found. Then the card's padding under the row, at the
+// phone sizes where the row is one line; the box, its card and its row of
+// the model and the rings as A draws them, with the week's usage and
+// without; the model's menu above the card, and closed by a press outside
+// one frame after it opens; and a model chosen and not saved. Run after
+// `npm run build`: node e2e/top-and-box-edges.mjs. APP may name another
+// build to drive.
 
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -27,6 +32,8 @@ const NARROW = { width: 320, height: 568, deviceScaleFactor: 2, isMobile: true, 
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
 const HOUR = 60 * 60 * 1000
 const MODEL_40 = 'claude-sonnet-5-5-20261201-experimental1'
+// A week's usage, as the server gives it, a day before its reset.
+const WEEK = { window: 604800, used: 0.37, resets_at: new Date(Date.now() + 24 * HOUR).toISOString().replace(/\.\d+Z$/, 'Z') }
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-top-and-box-edges-'))
 const browser = await puppeteer.launch({
@@ -46,7 +53,7 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A conversation with something to update, a model and the context known.
-async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false } = {}) {
+async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false, usage = null } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent, user: 'Ines' }
   if (model) stub.state.models.chosen = { conversation: model }
@@ -60,6 +67,7 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
     time: new Date(t - (10 - i) * 60000).toISOString(),
   }))
   if (context) stub.state.context = context
+  stub.state.usage = usage
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
@@ -353,12 +361,200 @@ try {
       await close()
     }
   }
+  // 6. The card's padding under the row, at the phone sizes where the row
+  // is one line: a tap there is the box's, and opens no menu, however near
+  // the model's pill above it.
+  for (const width of [402, 430, 440]) {
+    const { page, close } = await open({ ...PHONE, width }, 'light')
+    try {
+      await typeInto(page, 'Three words here')
+      await blur(page)
+      const card = await rect(page, '[data-testid=composer-card]')
+      const [x, y] = [card.left + 40, card.bottom - 2]
+      await page.touchscreen.tap(x, y)
+      await sleep(400)
+      const seen = await page.evaluate(() => ({ menu: Boolean(document.querySelector('[role=menu]')), focus: document.activeElement?.id || document.activeElement?.localName }))
+      record(`at ${width} points, a tap on the card's padding under the row puts the caret in the box and opens no menu`, !seen.menu && seen.focus === 'composer-text', `tap at ${x.toFixed(0)},${y.toFixed(0)}: menu ${seen.menu ? 'open' : 'shut'}, focus on ${seen.focus}`)
+    } finally {
+      await close()
+    }
+  }
+
+  // 7. The box as A draws it, in each theme, with the week's usage and
+  // without: the card's edge, corner and elevation, the room under its row,
+  // Send's face, and the row of the model and the rings, each ring's words
+  // 4 from it, the rings 8 apart, the model's pill holding its own room
+  // before them; with no usage, no ring of it and nothing in its place.
+  for (const theme of ['light', 'dark']) {
+    for (const usage of [WEEK, null]) {
+      const { page, close } = await open(PHONE, theme, { usage })
+      try {
+        await blur(page)
+        await sleep(300)
+        const held = await page.evaluate(boxLook)
+        await typeInto(page, 'Ready to send')
+        await blur(page)
+        await sleep(300)
+        const ready = await page.evaluate(sendFace)
+        const problems = [...held, ...ready]
+        record(`${theme}, ${usage ? 'with the week\'s usage' : 'with no usage'}: the card's edge, corner and elevation, the room under its row, Send's face held and ready, and the row of the model and the ${usage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
+          problems.length === 0, problems.join(' | '))
+      } finally {
+        await close()
+      }
+    }
+  }
+
+  // 8. The model's menu: it opens above the card, its left edge on the
+  // card's, so the words in the box stay in view; and a press outside it,
+  // from one frame after it opens, closes it.
+  for (const [viewport, how] of [[PHONE, 'tap'], [DESKTOP, 'click']]) {
+    const { page, close } = await open(viewport, 'light')
+    try {
+      await typeInto(page, 'Words that stay in view')
+      await blur(page)
+      const press = (x, y) => (how === 'tap' ? page.touchscreen.tap(x, y) : page.mouse.click(x, y))
+      const trigger = await rect(page, '[data-testid=model-menu-trigger]')
+      await press(trigger.left + trigger.width / 2, trigger.top + trigger.height / 2)
+      await page.waitForSelector('[role=menu]')
+      await sleep(300)
+      const menu = await rect(page, '[role=menu]')
+      const card = await rect(page, '[data-testid=composer-card]')
+      record(`${how}: the model's menu opens 8 above the card, its left edge on the card's, inside the window`,
+        Math.abs(card.top - menu.bottom - 8) <= 1 && Math.abs(menu.left - card.left) <= 1 && menu.top >= 0,
+        `menu ${JSON.stringify(menu)}, card ${JSON.stringify(card)}`)
+      await press(card.left + 4, card.top - menu.height / 2)
+      await page.waitForFunction(() => !document.querySelector('[role=menu]'), { timeout: 3000 }).catch(() => undefined)
+      await press(trigger.left + trigger.width / 2, trigger.top + trigger.height / 2)
+      await page.waitForSelector('[role=menu]')
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const outside = await rect(page, '[data-testid=who-text]')
+      await press(outside.left + outside.width / 2, outside.top + outside.height / 2)
+      await sleep(400)
+      const shut = await page.evaluate(() => ({ menu: Boolean(document.querySelector('[role=menu]')), expanded: document.querySelector('[data-testid=model-menu-trigger]')?.getAttribute('aria-expanded') }))
+      record(`${how}: a press outside the model's menu, one frame after it opens, closes it`, !shut.menu && shut.expanded === 'false', JSON.stringify(shut))
+    } finally {
+      await close()
+    }
+  }
+
+  // 9. A model chosen in the menu that could not be saved: the App's
+  // sentence, red with its icon, on a line of its own in the row, as an
+  // alert; the pill names the model the server holds; and the next choice,
+  // saved, takes the sentence away.
+  {
+    const { page, close } = await open(PHONE, 'light')
+    try {
+      await page.setRequestInterception(true)
+      let failing = true
+      const drop = (request) => (failing && request.method() === 'PUT' && new URL(request.url()).pathname === '/api/models' ? request.abort() : request.continue())
+      page.on('request', drop)
+      const choose = async (label) => {
+        await page.tap('[data-testid=model-menu-trigger]')
+        await page.waitForSelector('[role=menuitemradio]')
+        await sleep(200)
+        const items = await page.$$('[role=menuitemradio]')
+        for (const item of items) if ((await item.evaluate((element) => element.textContent.trim())) === label) await item.tap()
+        await sleep(600)
+      }
+      refuse('net::ERR_FAILED', '/api/models')
+      await choose('Haiku')
+      const failed = await page.evaluate(() => {
+        const sentence = document.querySelector('[data-testid=conversation-facts] [data-testid=model-sentence]')
+        const probe = document.createElement('i')
+        probe.style.color = 'var(--color-destructive)'
+        document.body.append(probe)
+        const red = getComputedStyle(probe).color
+        probe.remove()
+        return {
+          says: sentence?.textContent.trim() ?? null,
+          role: sentence?.getAttribute('role') ?? null,
+          red: sentence ? getComputedStyle(sentence).color === red && getComputedStyle(sentence.querySelector('svg')).color === red : false,
+          own: sentence ? sentence.getBoundingClientRect().top >= document.querySelector('[data-testid=context-ring]').getBoundingClientRect().bottom - 1 : false,
+          model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent,
+        }
+      })
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, 'edges-model-not-saved.png') })
+      failing = false
+      await choose('Haiku')
+      const after = await page.evaluate(() => ({ sentence: Boolean(document.querySelector('[data-testid=model-sentence]')), model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent }))
+      record('a model chosen and not saved: its sentence red with its icon on a line of its own, an alert, the pill naming the model held; the next choice saved takes it away',
+        failed.says === 'Could not change the model.' && failed.role === 'alert' && failed.red && failed.own && failed.model === 'Opus' && !after.sentence && after.model === 'Haiku',
+        `failed ${JSON.stringify(failed)}, after ${JSON.stringify(after)}`)
+      page.off('request', drop)
+      await page.setRequestInterception(false)
+    } finally {
+      await close()
+    }
+  }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   record('the drive ran to its end', false, String(error?.stack ?? error))
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })
+}
+
+// Runs in the page: what is not drawn as A draws the box at rest, its
+// text empty: the card's edge, corner and elevation; the room under its
+// row; Send's face held; and the row of the model and the rings.
+function boxLook() {
+  const probe = document.createElement('i')
+  document.body.append(probe)
+  const read = (property, token) => {
+    probe.style.setProperty(property, `var(${token})`)
+    const found = getComputedStyle(probe).getPropertyValue(property)
+    probe.style.removeProperty(property)
+    return found
+  }
+  const colour = (name) => read('color', `--color-${name}`)
+  const spacing = (steps) => steps * parseFloat(read('width', '--spacing'))
+  const problems = []
+  const want = (label, found, meant) => {
+    if (found !== meant) problems.push(`${label}: ${found}, where A gives ${meant}`)
+  }
+  const card = getComputedStyle(document.querySelector('[data-testid=composer-card]'))
+  want('the card\'s edge', `${card.borderTopStyle} ${card.borderTopWidth} ${card.borderTopColor}`, `solid 1px ${colour('input')}`)
+  want('the card\'s fill', card.backgroundColor, colour('card'))
+  want('the card\'s corner', card.borderTopLeftRadius, read('border-top-left-radius', '--radius-composer'))
+  if (!card.boxShadow.includes(read('box-shadow', '--elevation-sm'))) problems.push(`the card's elevation: ${card.boxShadow}`)
+  want('the room under the row', getComputedStyle(document.querySelector('[data-testid=composer-row]')).paddingBottom, `${spacing(3)}px`)
+  const send = getComputedStyle(document.querySelector('[data-testid=composer-send]'), '::before')
+  want('Send\'s face, held', `${send.width} ${send.backgroundColor} ${send.borderTopColor}`, `36px ${colour('muted')} rgba(0, 0, 0, 0)`)
+  // The row: each ring's words 4 from it, the rings 8 apart, and the
+  // model's pill holding its own room before the first.
+  const facts = document.querySelector('[data-testid=conversation-facts]')
+  const trigger = facts.querySelector('[data-testid=model-menu-trigger]').getBoundingClientRect()
+  const rings = [...facts.querySelectorAll('[data-testid$=-ring]')]
+  for (const ring of rings) {
+    const svg = ring.querySelector('svg').getBoundingClientRect()
+    const words = ring.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
+    want(`${ring.dataset.testid}'s words from it`, Math.round((words.left - svg.right) * 10) / 10, spacing(1))
+  }
+  want('the context\'s ring after the model\'s pill', Math.round((rings[0].getBoundingClientRect().left - trigger.right) * 10) / 10, 0)
+  const usage = facts.querySelector('[data-testid=usage-ring]')
+  if (usage) {
+    want('the week\'s ring after the context\'s', Math.round((usage.getBoundingClientRect().left - rings[0].getBoundingClientRect().right) * 10) / 10, spacing(2))
+    want('the week\'s ring', ['label', 'says'].map((part) => usage.querySelector(`[data-testid=meter-ring-${part}]`).textContent.trim()).join(' '), 'Week 37%')
+    want('the rings on the model\'s line', Math.abs(usage.getBoundingClientRect().top - rings[0].getBoundingClientRect().top) < 1, true)
+  } else {
+    want('the rings', rings.map((ring) => ring.dataset.testid).join(), 'context-ring')
+    want('what follows the context\'s ring', facts.lastElementChild === rings[0], true)
+  }
+  probe.remove()
+  return problems
+}
+
+// Runs in the page: what is not drawn as A draws Send ready, its face of
+// her green.
+function sendFace() {
+  const probe = document.createElement('i')
+  probe.style.color = 'var(--color-primary)'
+  document.body.append(probe)
+  const green = getComputedStyle(probe).color
+  probe.remove()
+  const face = getComputedStyle(document.querySelector('[data-testid=composer-send]'), '::before')
+  return face.backgroundColor === green && face.width === '36px' ? [] : [`Send's face, ready: ${face.width} ${face.backgroundColor}, where A gives 36px ${green}`]
 }
 
 const failed = results.filter((result) => !result.ok)
