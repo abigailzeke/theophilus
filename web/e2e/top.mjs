@@ -94,6 +94,7 @@ try {
   passed.push(await walk('light', DESKTOP, 'desktop'))
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
   passed.push(await noEarlierMessage())
+  passed.push(await stillSpinner())
   assert.deepEqual(quiet(), [], QUIET)
   passed.push(QUIET)
   for (const line of passed) console.log(`passed: ${line}`)
@@ -248,6 +249,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
     assert.equal(await tab.$('[data-testid=conversation-top][data-state=half]'), null)
     await oneRow(tab)
+    await looks(tab, 'rest')
     await screen('03-top', 'the top, with Update now')
 
     // A reply being written holds Update now, which asks nothing then.
@@ -267,6 +269,7 @@ async function walk(theme, viewport, name) {
     assert.equal(await tab.$('#update-question'), null, 'Update now asks nothing while a reply is being written')
     assert.equal(stub.log.filter((entry) => entry.path === '/api/new-session').length, 0)
     await oneRow(tab)
+    await looks(tab, 'held')
     await screen('03b-held', 'Update now held while a reply is being written')
     open()
     await waitText(tab, '[data-testid=agent-message] [data-testid=message-text]', 'Here is the plan')
@@ -276,10 +279,12 @@ async function walk(theme, viewport, name) {
     await tab.waitForSelector('[data-testid=conversation-top][data-state=half]')
     const half = await top(tab)
     assert.equal(half.next, HALF)
+    await sleep(300)
     const amber = await tab.evaluate(amberMeasure)
     assert.ok(amber.bar >= 3, `the amber ring against its track is ${amber.bar.toFixed(2)} to 1`)
     assert.ok(amber.update >= 4.5, `Update now in amber is ${amber.update.toFixed(2)} to 1`)
-    assert.equal(amber.same, true, 'the ring and Update now are the same amber')
+    assert.equal(amber.same, true, `the ring and Update now are the same amber: ${JSON.stringify(amber)}`)
+    await looks(tab, 'amber')
     await screen('04-half-full', 'the context half full')
 
     // 4. Update now asks first; Cancel leaves everything as it was.
@@ -316,6 +321,7 @@ async function walk(theme, viewport, name) {
       }
     })
     assert.deepEqual(under, { model: 'Opus', says: '60%', amber: true, under: true, inView: true }, 'the model and the context under the question')
+    await looks(tab, 'question')
     await screen('05-question', 'the question Update now asks')
     await tab.keyboard.press('Escape')
     await tab.waitForFunction(() => !document.querySelector('#update-question'))
@@ -339,6 +345,7 @@ async function walk(theme, viewport, name) {
     // due, never the line that asks for one, and no Update now.
     assert.equal((await top(tab)).next, 'Next update at 04:00')
     await oneRow(tab)
+    await spinner(tab, true)
     await screen('06-updating', 'updating memory')
     await tab.waitForFunction(() => !document.querySelector('#update-now'))
     await waitText(tab, '[data-testid=session-end] [data-testid=session-says]', 'Updating memory…')
@@ -396,6 +403,7 @@ async function walk(theme, viewport, name) {
     assert.deepEqual(quiet(), [], 'nothing heard, and the refusal the step provoked was logged')
     await oneRow(tab)
     await sentenceRow(tab)
+    await looks(tab, 'band', '[data-testid=memory-sentence]')
     await screen('10-refused', 'an update the server refused, with its sentence')
     stub.state.memoryDown = false
 
@@ -409,6 +417,7 @@ async function walk(theme, viewport, name) {
     await sleep(200)
     assert.deepEqual(quiet(), [], 'nothing heard, and the read the step refused was logged')
     await oneRow(tab)
+    await looks(tab, 'band', '[data-testid=banner]')
     await screen('11-banner', 'the banner of a server that does not answer')
     tab.off('request', silence)
     await tab.setRequestInterception(false)
@@ -475,6 +484,35 @@ async function narrow(theme) {
   }
 }
 
+// The memory being updated, with the system asking for reduced motion:
+// the spinner before the words stands still.
+async function stillSpinner() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.memory = { latest: 'pending', updated_at: null, day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.session = 'open'
+  stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
+  await stub.start()
+  const context = await browser.createBrowserContext()
+  const tab = await context.newPage()
+  try {
+    await tab.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
+    await tab.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }])
+    await listen(tab)
+    await measure(tab)
+    await tab.goto(stub.url, { waitUntil: 'networkidle0' })
+    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
+    await spinner(tab, false)
+    assert.deepEqual(heard, [])
+    await tab.screenshot({ path: path.join(SHOTS, 'top-12-updating-reduced-motion-phone-light.png') })
+    return 'updating memory under reduced motion: the spinner before the words stands still'
+  } finally {
+    await tab.close().catch(() => undefined)
+    await context.close().catch(() => undefined)
+    await stub.stop()
+  }
+}
+
 // The memory's line on a device that has loaded no earlier message: the
 // open session's messages alone, and none before them, and yet the line
 // says when the memory was last updated, from its own read.
@@ -517,9 +555,9 @@ function top(tab) {
 
 // The top's one row, at every size: the portrait, the name with the
 // memory's line, Update now where it is drawn, and the gear, centred on one
-// line and each inside the window; and the row's one gap before the first
-// control, and between Update now and the gear, whether Update now is
-// drawn or not.
+// line and each inside the window; the row's one gap before the first
+// control, whether Update now is drawn or not; and Update now's target
+// beside the gear's, with none between, as A draws the two faces 8 apart.
 async function oneRow(tab) {
   const { rows, gaps } = await tab.evaluate(() => {
     const parts = ['[data-testid=top] [data-testid=agent-portrait]', '[data-testid=who-text]', '#update-now', '#open-settings']
@@ -534,7 +572,7 @@ async function oneRow(tab) {
     const update = document.querySelector('#update-now')?.getBoundingClientRect()
     const gear = document.querySelector('#open-settings').getBoundingClientRect()
     const before = (update ?? gear).left - text.right
-    const between = update ? gear.left - update.right : gap
+    const between = update ? gear.left - update.right : 0
     return { rows, gaps: { gap, before: Math.round(before * 10) / 10, between: Math.round(between * 10) / 10 } }
   })
   const middle = rows[0].middle
@@ -542,11 +580,13 @@ async function oneRow(tab) {
     rows.length >= 3 && rows.every((row) => Math.abs(row.middle - middle) <= 2 && row.left >= 0 && row.right <= row.width),
     `the top in one row: ${JSON.stringify(rows)}`,
   )
-  assert.ok(Math.abs(gaps.before - gaps.gap) < 0.5 && Math.abs(gaps.between - gaps.gap) < 0.5, `the row's gaps: ${JSON.stringify(gaps)}`)
+  assert.ok(Math.abs(gaps.before - gaps.gap) < 0.5 && Math.abs(gaps.between) < 0.5, `the row's gaps: ${JSON.stringify(gaps)}`)
 }
 
-// The sentence of a refused update: under the top's row, the width of the
-// row, and after the gear in the order a screen reader reads.
+// The band of a refused update: under the top's row, after the gear in the
+// order a screen reader reads, as A draws it: on a phone the row's width
+// less 8 at its right, so that it stands 16 from each side of the top; on a
+// wide screen centred in the row, at the column's width at most.
 async function sentenceRow(tab) {
   const found = await tab.evaluate(() => {
     const element = document.querySelector('[data-testid=memory-sentence]')
@@ -555,9 +595,13 @@ async function sentenceRow(tab) {
     const gearElement = document.querySelector('#open-settings')
     const gear = gearElement.getBoundingClientRect()
     const after = Boolean(gearElement.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
-    return { top: Math.round(sentence.top), gearBottom: Math.round(gear.bottom), left: Math.round(sentence.left), right: Math.round(sentence.right), rowLeft: Math.round(row.left), rowRight: Math.round(row.right), after }
+    const wide = matchMedia('(min-width: 48rem)').matches
+    const column = 46 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const width = wide ? Math.min(column, row.width) : row.width - 8
+    const left = wide ? row.left + (row.width - width) / 2 : row.left
+    return { top: Math.round(sentence.top), gearBottom: Math.round(gear.bottom), left: Math.round(sentence.left), width: Math.round(sentence.width), meantLeft: Math.round(left), meantWidth: Math.round(width), after }
   })
-  assert.ok(found.top >= found.gearBottom && Math.abs(found.left - found.rowLeft) <= 3 && Math.abs(found.right - found.rowRight) <= 1 && found.after, `the sentence on a row of its own, after the gear: ${JSON.stringify(found)}`)
+  assert.ok(found.top >= found.gearBottom && Math.abs(found.left - found.meantLeft) <= 1 && Math.abs(found.width - found.meantWidth) <= 1 && found.after, `the band on a row of its own, after the gear: ${JSON.stringify(found)}`)
 }
 
 // A portrait in a round frame of size points, the photo and the niche
@@ -610,9 +654,115 @@ function amberMeasure() {
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
   const ground = getComputedStyle(document.querySelector('[data-testid=top]')).backgroundColor
-  return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join() }
+  return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
 }
 
+
+// The looks of the top and the foot a user would notice gone, read from
+// computed style against the theme's tokens, as `what` names them: the
+// top's translucent ground over its hairline and the foot with neither;
+// each round button's face, at rest, held, or amber past half; a band's
+// fill and role; the question's card; and the spinner, turning or still.
+async function looks(tab, what, where = '') {
+  // The pointer off every control, and past the kit's transitions, the
+  // longest of which is the theme's base.
+  if (!tab.viewport()?.hasTouch) await tab.mouse.move(1, 1)
+  await sleep(300)
+  const problems = await tab.evaluate(
+    (what, where) => {
+      const probe = document.createElement('i')
+      document.body.append(probe)
+      const colour = (name) => {
+        probe.style.color = `var(--color-${name})`
+        return getComputedStyle(probe).color
+      }
+      const value = (property, token) => {
+        probe.style.setProperty(property, `var(${token})`)
+        const found = getComputedStyle(probe).getPropertyValue(property)
+        probe.style.removeProperty(property)
+        return found
+      }
+      const elevation = (name) => value('box-shadow', `--elevation-${name}`)
+      // Whether a shadow draws anything: a part of it in a colour not wholly
+      // clear.
+      const drawnShadow = (shadow) =>
+        shadow !== 'none' &&
+        shadow.split(/,(?![^(]*\))/).some((one) => {
+          const found = one.match(/rgba?\(([^)]*)\)/)
+          const parts = found ? found[1].split(/[ ,/]+/).filter(Boolean).map(Number) : []
+          return parts.length === 3 || parts[3] > 0
+        })
+      const problems = []
+      const want = (label, found, meant) => {
+        if (found !== meant) problems.push(`${label}: ${found}, where the theme gives ${meant}`)
+      }
+      // A round button's face, its ::before: 36 across, and drawn as `face`.
+      const face = (selector, drawn) => {
+        const button = document.querySelector(selector)
+        const before = getComputedStyle(button, '::before')
+        want(`${selector}'s face`, `${before.width} by ${before.height}`, '36px by 36px')
+        want(`${selector}'s face's corner`, before.borderTopLeftRadius === '50%' || parseFloat(before.borderTopLeftRadius) >= 18 ? 'round' : before.borderTopLeftRadius, 'round')
+        want(`${selector}'s face's fill`, before.backgroundColor, drawn.fill)
+        want(`${selector}'s face's edge`, `${before.borderTopStyle} ${before.borderTopWidth} ${before.borderTopColor}`, `${drawn.style} 1px ${drawn.edge}`)
+        want(`${selector}'s icon`, getComputedStyle(button).color, drawn.ink)
+        const shadowed = drawn.shadow ? before.boxShadow.includes(drawn.shadow) : !drawnShadow(before.boxShadow)
+        if (!shadowed) problems.push(`${selector}'s face's shadow: ${before.boxShadow}, where ${drawn.shadow ? `the control's elevation ${drawn.shadow}` : 'none'} is drawn`)
+      }
+      const rest = { fill: colour('card'), edge: colour('border'), style: 'solid', ink: colour('foreground'), shadow: elevation('xs') }
+      if (what === 'rest') {
+        const top = getComputedStyle(document.querySelector('[data-testid=top]'))
+        want('the top\'s ground', top.backgroundColor, colour('background-translucent'))
+        want('the top\'s blur', /blur\(16px\)/.test(top.backdropFilter) ? 'blurred' : top.backdropFilter, 'blurred')
+        want('the top\'s edge', `${top.borderBottomStyle} ${top.borderBottomWidth} ${top.borderBottomColor}`, `solid 1px ${colour('border-subtle')}`)
+        want('the top\'s other edges', [top.borderTopWidth, top.borderLeftWidth, top.borderRightWidth].join(' '), '0px 0px 0px')
+        const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
+        want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')
+        want('the foot\'s edges', [foot.borderTopWidth, foot.borderBottomWidth, foot.borderLeftWidth, foot.borderRightWidth].join(' '), '0px 0px 0px 0px')
+        face('#update-now', rest)
+        face('#open-settings', rest)
+      }
+      if (what === 'held') face('#update-now', { fill: 'rgba(0, 0, 0, 0)', edge: colour('input'), style: 'dashed', ink: colour('muted-foreground'), shadow: null })
+      if (what === 'amber') face('#update-now', { ...rest, edge: colour('warning'), ink: colour('warning') })
+      if (what === 'band') {
+        const band = document.querySelector(where)
+        const style = getComputedStyle(band)
+        want(`${where}'s role`, band.getAttribute('role'), 'alert')
+        want(`${where}'s fill`, style.backgroundColor, colour('destructive-subtle'))
+        want(`${where}'s edge`, style.borderTopColor, 'rgba(0, 0, 0, 0)')
+        want(`${where}'s corner`, style.borderTopLeftRadius, value('border-top-left-radius', '--radius-md'))
+        want(`${where}'s icon`, getComputedStyle(band.querySelector('svg')).color, colour('destructive'))
+        want(`${where}'s words`, getComputedStyle(band.querySelector('[data-slot=alert-description]')).color, colour('foreground'))
+      }
+      if (what === 'question') {
+        const card = getComputedStyle(document.querySelector('#update-question'))
+        want('the question\'s fill', card.backgroundColor, colour('popover'))
+        want('the question\'s edge', `${card.borderTopStyle} ${card.borderTopWidth} ${card.borderTopColor}`, `solid 1px ${colour('border')}`)
+        want('the question\'s corner', card.borderTopLeftRadius, value('border-top-left-radius', '--radius-composer'))
+        if (!card.boxShadow.includes(elevation('sm'))) problems.push(`the question's elevation: ${card.boxShadow}, where the box's is ${elevation('sm')}`)
+        const tile = getComputedStyle(document.querySelector('#update-question [data-testid=app-seal]').parentElement)
+        want('the seal\'s tile', `${tile.width} ${tile.borderTopColor} ${tile.borderTopLeftRadius}`, `40px ${colour('app-edge')} ${value('border-top-left-radius', '--radius-md')}`)
+        want('the seal', getComputedStyle(document.querySelector('#update-question [data-testid=app-seal]')).color, colour('app-mark'))
+      }
+      probe.remove()
+      return problems
+    },
+    what,
+    where,
+  )
+  assert.deepEqual(problems, [], `the look of ${what}${where ? ` (${where})` : ''}`)
+}
+
+// The spinner before "Updating memory…" at the top: turning, or still under
+// reduced motion, read by its animation and by its turn read twice.
+async function spinner(tab, turning) {
+  const found = await tab.$eval('[data-testid=memory-last] [data-slot=spinner]', async (svg) => {
+    const first = getComputedStyle(svg).transform
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    return { name: getComputedStyle(svg).animationName, first, second: getComputedStyle(svg).transform, hidden: svg.getAttribute('aria-hidden') }
+  })
+  const still = found.name === 'none' && found.first === found.second
+  assert.ok(found.hidden === 'true' && (turning ? found.name === 'spin' && found.first !== found.second : still), `the spinner ${turning ? 'turning' : 'still'}: ${JSON.stringify(found)}`)
+}
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
