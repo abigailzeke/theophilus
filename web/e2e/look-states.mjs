@@ -40,6 +40,9 @@ const SCENES = {
   'earlier-failed': { before: withEarlier, reach: earlierFailed },
   'message-menu': { before: ines, reach: messageMenu },
   'composer-grown': { before: ines, reach: composerGrown },
+  'no-usage': { before: withoutUsage, reach: conversation },
+  'model-menu': { before: ines, reach: modelMenu },
+  'model-not-saved': { before: ines, reach: modelNotSaved },
   'reply-in-progress': { before: replyWritten, reach: replyInProgress },
   'update-held': { before: replyElsewhere, reach: updateHeld },
   'context-half': { before: halfFull, reach: contextHalf },
@@ -243,9 +246,19 @@ function ines({ stub }) {
     context: { tokens: 34000, window: 200000 },
     grants: structuredClone(GRANTS),
     memory: { latest: 'done', updated_at: at(-8 * 60), day_start_hour: 4, next_update_at: at(16 * 60) },
+    // The week's usage, as the server gives it once a run has reported one,
+    // three days before its reset.
+    usage: { window: 604800, used: 0.24, resets_at: at(3 * 24 * 60) },
   })
   stub.state.models.chosen = { conversation: 'opus' }
   stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-haiku-5-5' }
+}
+
+// The conversation where the server has no usage to give, as before any
+// run since it started, or with another provider.
+function withoutUsage(context) {
+  ines(context)
+  context.stub.state.usage = null
 }
 
 function nameTaken({ stub }) {
@@ -509,6 +522,21 @@ async function composerGrown({ page }) {
   await page.keyboard.press('Enter')
   await page.keyboard.up('Shift')
   await page.keyboard.sendCharacter('The trains to Pisa leave Santa Maria Novella every half hour, and the fast ones take fifty minutes, so we could be at the tower by eleven.')
+}
+
+async function modelMenu({ page }) {
+  await conversation({ page })
+  await page.click('[data-testid=model-menu-trigger]')
+  await page.waitForSelector('[role=menu] [role=menuitemradio]')
+}
+
+// A model chosen in the menu, whose save never reaches the server.
+async function modelNotSaved({ page }) {
+  await modelMenu({ page })
+  await answer(page, '/api/models', (request) => (request.method() === 'PUT' ? request.abort() : request.continue()))
+  const items = await page.$$('[role=menuitemradio]')
+  for (const item of items) if ((await item.evaluate((element) => element.textContent.trim())) === 'Haiku') await item.click()
+  await page.waitForSelector('[data-testid=model-sentence]')
 }
 
 async function replyInProgress(context) {
