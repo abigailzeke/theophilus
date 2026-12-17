@@ -71,7 +71,7 @@ describe('the usage shaped', () => {
     ['a share true', { usage: { ...READING.usage, used: true } }],
     ['no reset', { usage: { window: 604800, used: 0.42 } }],
     ['a reset not a time', { usage: { ...READING.usage, resets_at: 'Monday' } }],
-    ['a reset in seconds', { usage: { ...READING.usage, resets_at: 1797926400 } }],
+    ['a reset in seconds', { usage: { ...READING.usage, resets_at: 1767517200 } }],
     ['a reset in no month', { usage: { ...READING.usage, resets_at: '2026-13-01T09:00:00+08:00' } }],
   ])('is none for %s', (_name, given) => {
     expect(usageOf(given)).toBeNull()
