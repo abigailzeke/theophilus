@@ -1,17 +1,20 @@
 // @ts-nocheck: run by Node, which reads the theme and compiles it with Tailwind's own compiler.
 // @vitest-environment node
 //
-// What the kit's parts (shadcn-vue, style reka-maia, as K1 and K2 copy them
-// from its registry) take from the theme, held to the theme as Tailwind
-// compiles it: each class they use makes a rule, and the base rule the
-// kit's own setup gives every element is there.
+// The kit's parts as they stand in src/components/ui (shadcn-vue, style
+// reka-maia, restyled to Direction A's names when a slice copies them),
+// held to the theme as Tailwind compiles it: no part uses a class of a
+// scale the theme clears that then makes no rule, as a part copied in
+// unedited from the registry would; and the base rule the kit's own setup
+// gives every element is there.
 
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { compile } from 'tailwindcss'
 import { describe, expect, it } from 'vitest'
 
 const WEB = process.cwd()
+const PARTS = path.join(WEB, 'src/components/ui')
 
 // A stylesheet the theme imports: its own files by path, a package's by the
 // style its package.json names.
@@ -51,32 +54,47 @@ function baseLayer() {
   return blocks.join('\n')
 }
 
+// The utilities that read a scale the theme clears for A's own: colour,
+// face, weight, size of text, letter spacing, radius, shadow and easing;
+// a few of them also stand bare.
+const CLEARED = /^-?((rounded|shadow|border|outline|ring)$|(rounded|shadow|text|font|tracking|ease|bg|border|ring|outline|fill|stroke|decoration|caret|accent|divide|placeholder|from|via|to)-)/
+
+// A class without its variants: what follows its last colon outside brackets.
+function utility(name) {
+  let depth = 0
+  let start = 0
+  for (let at = 0; at < name.length; at += 1) {
+    if ('[('.includes(name[at])) depth += 1
+    if ('])'.includes(name[at])) depth -= 1
+    if (name[at] === ':' && depth === 0) start = at + 1
+  }
+  return name.slice(start).replace(/^!/, '')
+}
+
+// Every word of every part's files that is a class of a cleared scale, with
+// the file it is in.
+async function clearedClasses() {
+  const found = []
+  for (const entry of await readdir(PARTS, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.(vue|ts)$/.test(entry.name)) continue
+    const file = path.join(entry.parentPath, entry.name)
+    for (const word of (await readFile(file, 'utf8')).split(/[\s'"`]+/)) {
+      if (CLEARED.test(utility(word))) found.push({ name: word, file: path.relative(PARTS, file) })
+    }
+  }
+  return found
+}
+
 describe('the kit’s parts on the theme', () => {
-  // Each class a registry part uses that reads a scale of the theme, by the
-  // parts that use it. rounded-4xl is the pill of Button, Badge, Input and
-  // NativeSelect.
-  it.each([
-    ['rounded-4xl', 'button, badge, input, native-select'],
-    ['rounded-2xl', 'card, item'],
-    ['rounded-xl', 'textarea, field'],
-    ['rounded-lg', 'alert, item'],
-    ['rounded-md', 'item'],
-    ['rounded-full', 'switch, radio-group'],
-    ['shadow-lg', 'dropdown-menu'],
-    ['text-xs', 'badge, button'],
-    ['text-sm', 'most parts'],
-    ['text-base', 'card, input, textarea'],
-    ['font-medium', 'most parts'],
-    ['font-normal', 'field, item'],
-    ['leading-snug', 'field, item'],
-    ['bg-input/30', 'button, input, native-select, badge'],
-    ['ring-foreground/10', 'card'],
-    ['data-checked:bg-primary', 'switch, checkbox, radio-group'],
-    ['data-unchecked:bg-input', 'switch'],
-    ['data-disabled:opacity-50', 'switch, dropdown-menu'],
-    ['group-has-data-horizontal/field:text-balance', 'field'],
-  ])('makes a rule for %s, which %s use', (name) => {
-    expect(rulesFor(name)).not.toBe('')
+  it('use no class of a scale the theme clears that makes no rule', async () => {
+    const found = await clearedClasses()
+    expect(found.length).toBeGreaterThan(50)
+    expect(found.filter(({ name }) => rulesFor(name) === '').map(({ name, file }) => `${name} in ${file}`)).toEqual([])
+  })
+
+  it('would be caught copied in unedited: the registry’s pill, rounded-4xl, is a step A lacks', () => {
+    expect(rulesFor('rounded-4xl')).toBe('')
+    expect(rulesFor('rounded-control')).not.toBe('')
   })
 
   it('gives every element the theme’s border colour, as the kit’s own base layer does', () => {
