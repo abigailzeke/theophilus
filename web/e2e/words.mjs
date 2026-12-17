@@ -200,10 +200,10 @@ async function run({ name, viewport, theme }) {
       const drawn = await handle.evaluate((button) => {
         const box = button.getBoundingClientRect()
         const face = getComputedStyle(button, '::before')
-        // The face as drawn, inside its insets, or nothing when no face is
-        // drawn at all.
+        // The face as drawn, at its own used size, or nothing when no face
+        // is drawn at all. It is placed inside the button's edge.
         const shown = face.content !== 'none' && face.content !== 'normal'
-        const side = [box.width - parseFloat(face.left) - parseFloat(face.right), box.height - parseFloat(face.top) - parseFloat(face.bottom)]
+        const side = [parseFloat(face.width), parseFloat(face.height)]
         const corner = face.borderTopLeftRadius.endsWith('%') ? (parseFloat(face.borderTopLeftRadius) / 100) * side[0] : parseFloat(face.borderTopLeftRadius)
         const icon = button.querySelector('svg').getBoundingClientRect()
         return {
@@ -215,8 +215,8 @@ async function run({ name, viewport, theme }) {
           round: shown && corner >= side[0] / 2,
           // How far the icon's centre is from the face's, in half points.
           off: [
-            Math.round((icon.left + icon.width / 2 - (box.left + parseFloat(face.left) + side[0] / 2)) * 2) / 2,
-            Math.round((icon.top + icon.height / 2 - (box.top + parseFloat(face.top) + side[1] / 2)) * 2) / 2,
+            Math.round((icon.left + icon.width / 2 - (box.left + button.clientLeft + parseFloat(face.left) + side[0] / 2)) * 2) / 2,
+            Math.round((icon.top + icon.height / 2 - (box.top + button.clientTop + parseFloat(face.top) + side[1] / 2)) * 2) / 2,
           ],
         }
       })
