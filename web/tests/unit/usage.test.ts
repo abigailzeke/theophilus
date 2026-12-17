@@ -1,8 +1,8 @@
 // The account's usage in the App, with nothing drawn: GET /api/usage as
 // lib/api.ts reads it; the reading shaped and kept by the store, and the
 // one it offers to draw, none past its reset by this device's clock; and
-// the reading made again on reply_ended and memory, and when the stream
-// opens (lib/live.ts).
+// the reading made again on reply_ended and memory, on the device that
+// sent the message too, and when the stream opens (lib/live.ts).
 
 import { describe, expect, it } from 'vitest'
 import { createApi, type NoticeHandlers, type NoticesOutcome } from '../../src/lib/api'
@@ -242,5 +242,49 @@ describe('the usage read again', () => {
     behind.advance(GATHER)
     await settle()
     expect(behind.world.usageRead).toBe(read + 1)
+  })
+
+  it.each([
+    ['a reply', { kind: 'reply', text: 'Five days, then.', contextTokens: 900, contextWindow: 200000 } as const],
+    ['a refusal', { kind: 'error', error: 'provider_unavailable', message: 'The provider could not take the message.' } as const],
+  ])('on the device that sent the message, at the end of its own turn with %s, which reads nothing more of the conversation', async (_name, outcome) => {
+    const one = await opened()
+    const read = { usage: one.world.usageRead, messages: one.calls.messages }
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      handlers.started?.()
+      one.announce('message')
+      one.announce('reply_begun')
+      one.announce('message')
+      one.announce('reply_ended')
+      return outcome
+    })
+    one.store.send('How much of the week is spent?')
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    expect(one.world.usageRead).toBe(read.usage + 1)
+    expect(one.calls.messages).toBe(read.messages)
+  })
+
+  it('on the device that sent the message, by its own reply_ended heard after its stream ended', async () => {
+    const one = await opened()
+    const read = { usage: one.world.usageRead, messages: one.calls.messages }
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      handlers.started?.()
+      one.announce('message')
+      return { kind: 'reply', text: 'Five days, then.', contextTokens: 900, contextWindow: 200000 }
+    })
+    one.store.send('How much of the week is spent?')
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    expect(one.world.usageRead).toBe(read.usage)
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.world.usageRead).toBe(read.usage + 1)
+    expect(one.calls.messages).toBe(read.messages)
   })
 })

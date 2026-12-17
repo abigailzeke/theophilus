@@ -14,7 +14,8 @@
 // - Held: between hold() and release(), while this device holds its own
 //   reply or first-words stream, the kinds in HELD wait. After
 //   release(after), the kinds in OWN numbered above `after`, up to the
-//   turn's reply_ended, are dropped; the rest are read.
+//   turn's reply_ended, make only the reads that stream did not show,
+//   those outside STREAMED; the rest are read.
 // - Retried: a failed read that a notice asked for is retried after the
 //   next NOTICE_WAITS delay, for as long as it is needed.
 // - Hidden: sleep() closes the stream, and flush() reads nothing until
@@ -58,10 +59,12 @@ function readsFor(kind: string): readonly Read[] {
 const CAUGHT_UP: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'updates', 'models', 'usage']
 const OPENED = '#open'
 
-// OWN: the kinds of a turn that its own stream already showed. HELD: the
-// kinds that wait while this device holds a stream, since they read the
-// conversation.
+// OWN: the kinds of a turn that its own stream already showed, and
+// STREAMED: the reads that stream holds, so an own notice skips them.
+// HELD: the kinds that wait while this device holds a stream, since they
+// read the conversation.
 const OWN = new Set(['message', 'reply_begun', 'reply_ended', 'permission'])
+const STREAMED: ReadonlySet<Read> = new Set(['messages', 'permissions'])
 const HELD = new Set(['message', 'reply_begun', 'reply_ended', 'permission', 'session', 'memory'])
 
 // How long, in milliseconds, to gather notices after the first before
@@ -189,6 +192,7 @@ export function createLive(deps: LiveDeps) {
     if (kind === OPENED) own = null
     if (own && number > own.after && OWN.has(kind)) {
       if (kind === 'reply_ended') own = null
+      for (const read of readsFor(kind)) if (!STREAMED.has(read)) need(read, number)
       return
     }
     for (const read of kind === OPENED ? CAUGHT_UP : readsFor(kind)) need(read, number)
