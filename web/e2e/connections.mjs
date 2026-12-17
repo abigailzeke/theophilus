@@ -30,6 +30,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -169,8 +170,7 @@ async function opened(server, viewport, theme, problems, label) {
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone('UTC')
-  page.on('console', (message) => problems.push(`${label}, console ${message.type()}: ${message.text()}`))
-  page.on('pageerror', (error) => problems.push(`${label}, page error: ${error.message}`))
+  await listen(page, problems, { label: `${label}` })
   const answers = []
   page.on('response', async (response) => {
     if (!response.url().includes('/api/') || response.url().includes('/api/notices')) return
@@ -205,7 +205,7 @@ function measurer(page, label, problems, lowest) {
     // The group whole, in a window as tall as Settings; any other state,
     // the window as the user sees it.
     const file = path.join(SHOTS, `connections-${shot}-${label.replace(/ /g, '-')}.png`)
-    if (shot === 'whole') await (await page.$('.connections')).screenshot({ path: file })
+    if (shot === 'whole') await (await page.$('[data-slot=connections-group]')).screenshot({ path: file })
     else await page.screenshot({ path: file })
   }
 }
@@ -215,8 +215,8 @@ async function through(page, screen, step) {
   await page.$eval('#settings-connections', (heading) => heading.scrollIntoView({ block: 'start' }))
   for (let window = 0; window < 10; window += 1) {
     await screen(null, `${step}, window ${window + 1}`)
-    const more = await page.$eval('.settings-page', (scroller) => {
-      const end = document.querySelector('.connections').getBoundingClientRect().bottom
+    const more = await page.$eval('[data-slot=settings-page]', (scroller) => {
+      const end = document.querySelector('[data-slot=connections-group]').getBoundingClientRect().bottom
       const before = scroller.scrollTop
       if (end <= scroller.getBoundingClientRect().bottom) return false
       scroller.scrollBy(0, scroller.clientHeight - 60)
@@ -251,19 +251,19 @@ async function whole() {
     // that it can take, the switch on, and the connectors listed after the
     // next reply.
     assert.deepEqual(await text(page, '#settings-connections'), ['Connections'])
-    assert.deepEqual(await text(page, '.connections-none'), ['No connections added.'])
-    assert.deepEqual(await text(page, '.connections-found .connection-name'), ['personal-mail', 'board'])
+    assert.deepEqual(await text(page, '[data-slot=connections-none]'), ['No connections added.'])
+    assert.deepEqual(await text(page, '[data-slot=connections-found] [data-slot=connection-name]'), ['personal-mail', 'board'])
     assert.equal(await page.$eval('#account-connectors', (each) => each.getAttribute('aria-checked')), 'true')
-    assert.deepEqual(await text(page, '.connections-account-line'), ['The connectors are listed after the agent’s next reply.'])
+    assert.deepEqual(await text(page, '[data-slot=connections-account-line]'), ['The connectors are listed after the agent’s next reply.'])
     await through(page, screen, 'at first')
     await screen('first', 'at first')
     pass('at first: none of the user’s own, two offered by Claude Code, the switch on, and the connectors listed after the next reply')
 
     // One tap copies a server Claude Code holds, its variables by name.
     await page.click('#connection-found-0')
-    await waitText(page, '.connections > .connections-list .connection-name', 'personal-mail')
-    assert.deepEqual(await text(page, '.connections > .connections-list .connection-names'), ['Environment variables: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET'])
-    assert.deepEqual(await text(page, '.connections-found .connection-name'), ['board'])
+    await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', 'personal-mail')
+    assert.deepEqual(await text(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-names]'), ['Environment variables: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET'])
+    assert.deepEqual(await text(page, '[data-slot=connections-found] [data-slot=connection-name]'), ['board'])
     pass('a server copied from Claude Code with one tap, shown with its variables’ names alone')
 
     // The form refuses a name reserved for the account's connectors, under
@@ -295,10 +295,10 @@ async function whole() {
     await typed(page, '#connection-new-args', `recipes-mcp --dir "~/My Recipes" --token=${ADDED}`)
     await typed(page, '#connection-new-env', `RECIPES_KEY = ${ADDED} `)
     await page.click('#connection-add')
-    await waitText(page, '.connections > .connections-list .connection-name', 'recipes')
-    assert.deepEqual(await text(page, '.connections > .connections-list .connection-thing'), ['Local program · uvx, 3 arguments', 'Local program · uvx, 4 arguments'])
-    assert.deepEqual(await text(page, '.connections-found .connection-thing'), ['URL · board.example'])
-    assert.deepEqual(await text(page, '.connections-said'), ['Connection added.'])
+    await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', 'recipes')
+    assert.deepEqual(await text(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-thing]'), ['Local program · uvx, 3 arguments', 'Local program · uvx, 4 arguments'])
+    assert.deepEqual(await text(page, '[data-slot=connections-found] [data-slot=connection-thing]'), ['URL · board.example'])
+    assert.deepEqual(await text(page, '[data-slot=connections-said]'), ['Connection added.'])
     pass('a program added with its arguments and a variable, shown by its program and their count, the form emptied')
 
     // A URL.
@@ -309,26 +309,26 @@ async function whole() {
     await page.$eval('#connection-new-url', (field) => field.scrollIntoView({ block: 'center' }))
     await screen('url', 'the form, a URL')
     await page.click('#connection-add')
-    await waitText(page, '.connections > .connections-list .connection-name', 'weather')
-    assert.deepEqual((await text(page, '.connections > .connections-list .connection-thing'))[2], 'URL · mcp.example.com')
+    await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', 'weather')
+    assert.deepEqual((await text(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-thing]'))[2], 'URL · mcp.example.com')
     pass('a URL added, shown by its host alone')
 
     // Removing asks first.
-    const names = await text(page, '.connections > .connections-list .connection-name')
+    const names = await text(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]')
     const weather = names.indexOf('weather')
     await page.click(`#connection-${weather}-remove`)
-    await waitText(page, '.connection-ask-words', 'Remove weather?')
+    await waitText(page, '[data-slot=connection-ask-words]', 'Remove weather?')
     assert.equal(await page.evaluate(() => document.activeElement?.id), `connection-${weather}-confirm`)
-    await page.$eval('.connection-ask', (ask) => ask.scrollIntoView({ block: 'center' }))
+    await page.$eval('[data-slot=connection-ask]', (ask) => ask.scrollIntoView({ block: 'center' }))
     await screen('ask', 'removing asks first')
     await page.click(`#connection-${weather}-confirm`)
-    await page.waitForFunction(() => ![...document.querySelectorAll('.connections > .connections-list .connection-name')].some((each) => each.textContent.trim() === 'weather'))
+    await page.waitForFunction(() => ![...document.querySelectorAll('[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]')].some((each) => each.textContent.trim() === 'weather'))
     pass('a server removed, once the question is answered')
 
     // The account's connectors off: nothing stale is said; then on again.
     await page.click('#account-connectors')
     await page.waitForFunction(() => document.querySelector('#account-connectors').getAttribute('aria-checked') === 'false')
-    assert.deepEqual(await text(page, '.connections-account-line'), ['Off. The agent uses none of your account’s connectors.'])
+    assert.deepEqual(await text(page, '[data-slot=connections-account-line]'), ['Off. The agent uses none of your account’s connectors.'])
     await page.$eval('#account-connectors', (each) => each.scrollIntoView({ block: 'center' }))
     await screen('off', 'the connectors off')
     await page.click('#account-connectors')
@@ -339,19 +339,19 @@ async function whole() {
     // switch's own changes brought is over.
     await sleep(1000)
     await server.said(SEEN, true)
-    await waitText(page, '.connections-account-list .connection-name', 'claude.ai Gmail')
-    assert.deepEqual(await text(page, '.connections-account-list .connection-name'), ['claude.ai Gmail', 'claude.ai Google Calendar', 'claude.ai monday.com', 'claude.ai Slow Board'])
-    assert.deepEqual(await text(page, '.connections-account-list .connection-state'), ['Connected', 'Connected', 'Needs sign-in', 'Still connecting'])
-    assert.ok((await text(page, '.connections-account-list .settings-says')).includes('Sign in at claude.ai/customize/connectors. The agent cannot do this.'))
+    await waitText(page, '[data-slot=connections-account-list] [data-slot=connection-name]', 'claude.ai Gmail')
+    assert.deepEqual(await text(page, '[data-slot=connections-account-list] [data-slot=connection-name]'), ['claude.ai Gmail', 'claude.ai Google Calendar', 'claude.ai monday.com', 'claude.ai Slow Board'])
+    assert.deepEqual(await text(page, '[data-slot=connections-account-list] [data-slot=connection-state]'), ['Connected', 'Connected', 'Needs sign-in', 'Still connecting'])
+    assert.ok((await text(page, '[data-slot=connections-account-list] [data-slot=settings-says]')).includes('Sign in at claude.ai/customize/connectors. The agent cannot do this.'))
     await page.click('#connector-0-tools-toggle')
     await waitText(page, '#connector-0-tools li', 'create_draft')
     assert.deepEqual(await text(page, '#connector-0-tools li'), ['search_threads', 'get_thread', 'create_draft'])
-    const mail = (await text(page, '.connections > .connections-list .connection-name')).indexOf('personal-mail')
+    const mail = (await text(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]')).indexOf('personal-mail')
     assert.deepEqual(await text(page, `#connection-${mail}-tools-toggle`), ['2 tools'])
     // The user's own server that needs a sign-in says that
     // Theophilus cannot give it one.
-    assert.deepEqual(await text(page, '.connections > .connections-list .connection-own-sign-in'), [OWN_SIGN_IN])
-    await page.$eval('.connections-account-list', (list) => list.scrollIntoView({ block: 'center' }))
+    assert.deepEqual(await text(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-own-sign-in]'), [OWN_SIGN_IN])
+    await page.$eval('[data-slot=connections-account-list]', (list) => list.scrollIntoView({ block: 'center' }))
     await screen('seen', 'the connectors the latest run named')
     await through(page, screen, 'with every part')
     pass('the connectors the latest run named, arriving by the notice, each with its state, where to sign in, and its tools')
@@ -387,19 +387,19 @@ async function measured(name, viewport, theme) {
   const screen = measurer(page, label, problems, lowest)
   try {
     await page.click('#connection-found-0')
-    await waitText(page, '.connections > .connections-list .connection-name', 'personal-mail')
+    await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', 'personal-mail')
     await page.click('#connection-found-0')
-    await waitText(page, '.connections > .connections-list .connection-name', 'board')
+    await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', 'board')
     await server.said(SEEN, true)
-    await waitText(page, '.connection-own-sign-in', OWN_SIGN_IN)
-    await waitText(page, '.connections-account-list .connection-name', 'claude.ai Gmail')
+    await waitText(page, '[data-slot=connection-own-sign-in]', OWN_SIGN_IN)
+    await waitText(page, '[data-slot=connections-account-list] [data-slot=connection-name]', 'claude.ai Gmail')
     await page.click('#connector-0-tools-toggle')
     await typed(page, '#connection-new-name', 'theophilus')
     await page.click('#connection-add')
     await waitText(page, '#connection-new-name-error', 'reserved for Theophilus’s own tools')
     await through(page, screen, 'every part')
     // The group whole, in a window as tall as it.
-    const tall = await page.evaluate(() => document.querySelector('.top').getBoundingClientRect().height + document.querySelector('.settings-page').scrollHeight)
+    const tall = await page.evaluate(() => document.querySelector('[data-slot=top]').getBoundingClientRect().height + document.querySelector('[data-slot=settings-page]').scrollHeight)
     await page.setViewport({ ...viewport, height: Math.ceil(tall) })
     await sleep(250)
     await screen('whole', 'whole')
@@ -446,14 +446,7 @@ function audit() {
     for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
     return found
   }
-  const unseen = (element) => {
-    for (let at = element; at; at = at.parentElement) {
-      const style = getComputedStyle(at)
-      if (style.visibility === 'hidden' || style.display === 'none') return true
-      if (at.classList?.contains('visually-hidden') || at.classList?.contains('message-more')) return true
-    }
-    return false
-  }
+  const { unseen } = window.e2e
   const ratio = (a, b) => {
     const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
@@ -489,16 +482,8 @@ function audit() {
     }
     if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
   }
-  let smallest = null
-  for (const control of document.querySelectorAll('button, input, textarea, summary, select')) {
-    if (unseen(control)) continue
-    const measuredBy = control.matches('input[type=checkbox], input[type=radio]') && control.closest('label') ? control.closest('label') : control
-    const box = measuredBy.getBoundingClientRect()
-    if (!box.width) continue
-    const what = (control.getAttribute('aria-label') || control.textContent || control.placeholder || control.value || control.tagName).trim().slice(0, 30)
-    if (!smallest || box.width * box.height < smallest.area) smallest = { area: box.width * box.height, size: `${Math.round(box.width)} by ${Math.round(box.height)}`, what }
-    if (box.width < 44 - 0.5 || box.height < 44 - 0.5) problems.push(`a control of ${Math.round(box.width)} by ${Math.round(box.height)}: "${what}"`)
-  }
+  const { problems: small, smallest } = window.e2e.controls()
+  problems.push(...small)
   for (const element of document.querySelectorAll('body *')) {
     if (unseen(element)) continue
     const box = element.getBoundingClientRect()

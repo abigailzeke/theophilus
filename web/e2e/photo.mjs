@@ -37,6 +37,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -283,13 +284,7 @@ async function run(theme, pictures) {
     const page = await context.newPage()
     await page.emulate({ viewport: PHONE, userAgent: await browser.userAgent() })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
-    await page.evaluateOnNewDocument(() => {
-      document.addEventListener('securitypolicyviolation', (event) => {
-        console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
-      })
-    })
-    page.on('console', (message) => problems.push(`${theme}, ${name}, console ${message.type()}: ${message.text()}`))
-    page.on('pageerror', (error) => problems.push(`${theme}, ${name}, page error: ${error.message}`))
+    await listen(page, problems, { label: `${theme}, ${name}` })
     page.on('response', (response) => {
       if (response.status() >= 400) problems.push(`${theme}, ${name}, ${response.status()} for ${response.request().method()} ${new URL(response.url()).pathname}`)
     })
@@ -334,17 +329,17 @@ async function run(theme, pictures) {
     })
     await page.type('#name-agent', 'Rowan')
     await page.type('#name-user', 'Ines')
-    assert.deepEqual(await buttons(page, '.names-figure'), ['Add photo'])
-    assert.equal(await page.$eval('.names-hint', (hint) => hint.textContent), 'Optional. Until you add one, Rowan’s initial is shown.')
-    assert.equal(await page.$eval('.names-intro', (intro) => intro.textContent), 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.')
-    assert.equal(await page.$('.names .portrait-photo'), null)
+    assert.deepEqual(await buttons(page, '[data-slot=names-figure]'), ['Add photo'])
+    assert.equal(await page.$eval('[data-slot=names-hint]', (hint) => hint.textContent), 'Optional. Until you add one, Rowan’s initial is shown.')
+    assert.equal(await page.$eval('#names-intro', (intro) => intro.textContent), 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.')
+    assert.equal(await page.$('[data-slot=names-form] [data-slot=portrait-photo]'), null)
     await screen(page, '00-first-start', 'the first start')
 
     // A photo chosen: the file goes to the App alone, and the server is
     // sent what the App prepared, once.
-    const field = await page.$('.names-figure input[type=file]')
+    const field = await page.$('[data-slot=names-figure] input[type=file]')
     await field.uploadFile(pictures.dawn.file)
-    await waitLoaded(page, '.names .portrait-photo')
+    await waitLoaded(page, '[data-slot=names-form] [data-slot=portrait-photo]')
     assert.deepEqual(writes, ['PUT /api/agent-photo'])
     const kept = await readFile(server.kept)
     assert.equal(kept.subarray(0, 3).toString('hex'), 'ffd8ff', 'a JPEG is kept')
@@ -356,31 +351,31 @@ async function run(theme, pictures) {
     const first = (await names()).photo
     assert.match(first, /^[0-9a-f]{32}$/)
     // Cropped to the round frame's square.
-    assert.deepEqual(await page.$eval('.names .portrait-photo', (img) => [img.naturalWidth, img.naturalHeight, new URL(img.src).search]), [768, 768, `?v=${first}`])
-    assert.deepEqual(await buttons(page, '.names-figure'), ['Change photo', 'Remove photo'])
-    assert.equal(await page.$('.names-hint'), null)
+    assert.deepEqual(await page.$eval('[data-slot=names-form] [data-slot=portrait-photo]', (img) => [img.naturalWidth, img.naturalHeight, new URL(img.src).search]), [768, 768, `?v=${first}`])
+    assert.deepEqual(await buttons(page, '[data-slot=names-figure]'), ['Change photo', 'Remove photo'])
+    assert.equal(await page.$('[data-slot=names-hint]'), null)
     await screen(page, '01-first-start-with-photo', 'the first start, with a photo')
 
     // The names confirmed: the photo is in the arch at the top and at the
     // opening of the conversation.
-    await page.click('.names-form button[type=submit]')
-    await page.waitForSelector('.composer-text')
-    await waitLoaded(page, '.top .portrait-photo')
-    await waitLoaded(page, '.opening .portrait-photo')
-    for (const where of ['.top', '.opening']) {
-      assert.equal(await page.$eval(`${where} .portrait-photo`, (img) => new URL(img.src).search), `?v=${first}`)
+    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.waitForSelector('#composer-text')
+    await waitLoaded(page, '[data-slot=top] [data-slot=portrait-photo]')
+    await waitLoaded(page, '[data-slot=opening] [data-slot=portrait-photo]')
+    for (const where of ['[data-slot=top]', '[data-slot=opening]']) {
+      assert.equal(await page.$eval(`${where} [data-slot=portrait-photo]`, (img) => new URL(img.src).search), `?v=${first}`)
     }
     await screen(page, '02-conversation', 'the conversation, with the photo')
 
     // Settings: the photo, and its controls, reached by the keyboard and
     // named for a screen reader.
     await page.click('#open-settings')
-    await page.waitForSelector('.settings .grant, .settings .settings-says')
-    await waitLoaded(page, '.profile .portrait-photo')
+    await page.waitForSelector('[data-slot=settings-panel] [data-slot=grant], [data-slot=settings-panel] [data-slot=settings-says]')
+    await waitLoaded(page, '[data-slot=profile] [data-slot=portrait-photo]')
     // The App's words, one under the other on a phone, as Settings draws
     // them beside the portrait.
-    assert.deepEqual(await buttons(page, '.profile'), ['Change photo', 'Remove photo'])
-    const boxes = await page.$$eval('.profile .photo-control button', (each) => each.map((button) => button.getBoundingClientRect()).map((box) => [Math.round(box.top), Math.round(box.left)]))
+    assert.deepEqual(await buttons(page, '[data-slot=profile]'), ['Change photo', 'Remove photo'])
+    const boxes = await page.$$eval('[data-slot=profile] [data-slot=photo-control] button', (each) => each.map((button) => button.getBoundingClientRect()).map((box) => [Math.round(box.top), Math.round(box.left)]))
     assert.ok(boxes[1][0] > boxes[0][0] && boxes[1][1] === boxes[0][1], `one under the other: ${JSON.stringify(boxes)}`)
     const tree = await page.accessibility.snapshot()
     const named = []
@@ -400,21 +395,21 @@ async function run(theme, pictures) {
     await screen(page, '03-settings', 'Settings, with the photo')
 
     // The photo changed in Settings, by the keyboard.
-    await page.focus('.profile .photo-choose')
+    await page.focus('[data-slot=profile] #photo-choose')
     // Settings is longer by the Connections group, and an Enter
     // sent the moment the focus is moved was, now and then, not taken as
     // the user's own press, so no file chooser opened: the drive waits for
     // the focus to be in place, as a user does.
-    await page.waitForFunction(() => document.activeElement?.classList.contains('photo-choose'))
+    await page.waitForFunction(() => document.activeElement?.id === 'photo-choose')
     const [chooser] = await Promise.all([page.waitForFileChooser(), page.keyboard.press('Enter')])
     await chooser.accept([pictures.moon.file])
-    await page.waitForFunction((before) => document.querySelector('.profile .portrait-photo')?.src.endsWith(before) === false, {}, first)
-    await waitLoaded(page, '.profile .portrait-photo')
+    await page.waitForFunction((before) => document.querySelector('[data-slot=profile] [data-slot=portrait-photo]')?.src.endsWith(before) === false, {}, first)
+    await waitLoaded(page, '[data-slot=profile] [data-slot=portrait-photo]')
     const second = (await names()).photo
     assert.notEqual(second, first)
-    assert.equal(await page.$eval('.profile .portrait-photo', (img) => new URL(img.src).search), `?v=${second}`)
+    assert.equal(await page.$eval('[data-slot=profile] [data-slot=portrait-photo]', (img) => new URL(img.src).search), `?v=${second}`)
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Change photo', 'the focus stays on the control')
-    assert.equal(await page.$eval('.photo-control [role=status]', (status) => status.textContent), 'Photo updated.')
+    assert.equal(await page.$eval('[data-slot=photo-control] [role=status]', (status) => status.textContent), 'Photo updated.')
     const changed = await readFile(server.kept)
     for (const original of ORIGINAL) {
       assert.ok(pictures.moon.bytes.includes(original), `the file chosen holds ${original.toString('hex')}`)
@@ -429,8 +424,8 @@ async function run(theme, pictures) {
     await other.page.setRequestInterception(true)
     other.page.on('request', (request) => (new URL(request.url()).pathname === '/api/notices' ? undefined : request.continue()))
     await other.page.goto(server.url, { waitUntil: 'load' })
-    await waitLoaded(other.page, '.top .portrait-photo')
-    assert.equal(await other.page.$eval('.top .portrait-photo', (img) => new URL(img.src).search), `?v=${second}`)
+    await waitLoaded(other.page, '[data-slot=top] [data-slot=portrait-photo]')
+    assert.equal(await other.page.$eval('[data-slot=top] [data-slot=portrait-photo]', (img) => new URL(img.src).search), `?v=${second}`)
 
     // A third, whose requests for the photo all fail, keeps the initial;
     // at its next refresh, its requests let through, it tries once more.
@@ -440,17 +435,17 @@ async function run(theme, pictures) {
     failing.page.on('request', (request) => (refusing && new URL(request.url()).pathname === '/api/agent-photo' ? request.abort() : request.continue()))
     const before = problems.length
     await failing.page.goto(server.url, { waitUntil: 'load' })
-    await failing.page.waitForSelector('.top .portrait')
-    await failing.page.waitForFunction(() => !document.querySelector('.portrait-photo'))
-    assert.equal(await failing.page.$eval('.top .portrait-initial', (initial) => initial.textContent), 'R', 'the initial stands when the photo fails to load')
+    await failing.page.waitForSelector('[data-slot=top] [data-slot=agent-portrait]')
+    await failing.page.waitForFunction(() => !document.querySelector('[data-slot=portrait-photo]'))
+    assert.equal(await failing.page.$eval('[data-slot=top] [data-slot=portrait-initial]', (initial) => initial.textContent), 'R', 'the initial stands when the photo fails to load')
     // Chrome says the failed loads in the console: the step's own doing.
     problems.splice(before)
     refusing = false
     await sleep(3500)
-    assert.equal(await failing.page.$('.top .portrait-photo'), null, 'a reading of the waiting requests is no refresh')
+    assert.equal(await failing.page.$('[data-slot=top] [data-slot=portrait-photo]'), null, 'a reading of the waiting requests is no refresh')
     await failing.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await waitLoaded(failing.page, '.top .portrait-photo')
-    assert.equal(await failing.page.$eval('.top .portrait-photo', (img) => new URL(img.src).search), `?v=${second}`)
+    await waitLoaded(failing.page, '[data-slot=top] [data-slot=portrait-photo]')
+    assert.equal(await failing.page.$eval('[data-slot=top] [data-slot=portrait-photo]', (img) => new URL(img.src).search), `?v=${second}`)
 
     // A JPEG that holds a page in a comment, sent by hand: the second
     // phone, kept in view and doing nothing, shows it within seconds, by
@@ -465,8 +460,8 @@ async function run(theme, pictures) {
     let sent = await fetch(`${server.url}/api/agent-photo`, { method: 'PUT', body: polyglot, headers: { 'Content-Type': 'text/html' } })
     assert.equal(sent.status, 200)
     const third = (await sent.json()).photo
-    await other.page.waitForFunction((version) => document.querySelector('.top .portrait-photo')?.src.endsWith(`?v=${version}`), { timeout: 8000, polling: 100 }, third)
-    await waitLoaded(other.page, '.top .portrait-photo')
+    await other.page.waitForFunction((version) => document.querySelector('[data-slot=top] [data-slot=portrait-photo]')?.src.endsWith(`?v=${version}`), { timeout: 8000, polling: 100 }, third)
+    await waitLoaded(other.page, '[data-slot=top] [data-slot=portrait-photo]')
     const since = other.requests.slice(asked)
     assert.ok(Date.now() - sentAt < 8000)
     assert.ok(since.includes('GET /api/permissions'), JSON.stringify(since))
@@ -495,18 +490,18 @@ async function run(theme, pictures) {
 
     // The first phone removes the photo: its arch shows the initial, and
     // the focus goes to the control that chooses another.
-    await page.click('.profile .photo-remove')
-    await page.waitForFunction(() => !document.querySelector('.profile .portrait-photo'))
-    assert.deepEqual(await buttons(page, '.profile'), ['Add photo'])
+    await page.click('[data-slot=profile] #photo-remove')
+    await page.waitForFunction(() => !document.querySelector('[data-slot=profile] [data-slot=portrait-photo]'))
+    assert.deepEqual(await buttons(page, '[data-slot=profile]'), ['Add photo'])
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Add photo')
-    assert.equal(await page.$eval('.profile .portrait-initial', (initial) => initial.textContent), 'R')
+    assert.equal(await page.$eval('[data-slot=profile] [data-slot=portrait-initial]', (initial) => initial.textContent), 'R')
     assert.equal((await names()).photo, null)
     await screen(page, '05-settings-removed', 'Settings, the photo removed')
 
     // The second phone, waking, shows the initial again.
     await other.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await other.page.waitForFunction(() => !document.querySelector('.portrait-photo'))
-    assert.equal(await other.page.$eval('.top .portrait-initial', (initial) => initial.textContent), 'R')
+    await other.page.waitForFunction(() => !document.querySelector('[data-slot=portrait-photo]'))
+    assert.equal(await other.page.$eval('[data-slot=top] [data-slot=portrait-initial]', (initial) => initial.textContent), 'R')
 
     assert.deepEqual(problems, [], `${theme}: messages in the console`)
   } finally {
@@ -581,14 +576,7 @@ function audit() {
     for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
     return found
   }
-  const unseen = (element) => {
-    for (let at = element; at; at = at.parentElement) {
-      const style = getComputedStyle(at)
-      if (style.visibility === 'hidden' || style.display === 'none') return true
-      if (at.classList?.contains('visually-hidden') || at.classList?.contains('message-more')) return true
-    }
-    return false
-  }
+  const { unseen } = window.e2e
   const ratio = (a, b) => {
     const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
@@ -624,15 +612,8 @@ function audit() {
     }
     if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
   }
-  let smallest = null
-  for (const control of document.querySelectorAll('button, input, textarea, summary, select')) {
-    if (unseen(control)) continue
-    const box = control.getBoundingClientRect()
-    if (!box.width) continue
-    const what = (control.getAttribute('aria-label') || control.textContent || control.placeholder || control.value || control.tagName).trim().slice(0, 30)
-    if (!smallest || box.width * box.height < smallest.area) smallest = { area: box.width * box.height, size: `${Math.round(box.width)} by ${Math.round(box.height)}`, what }
-    if (box.width < 44 - 0.5 || box.height < 44 - 0.5) problems.push(`a control of ${Math.round(box.width)} by ${Math.round(box.height)}: "${what}"`)
-  }
+  const { problems: small, smallest } = window.e2e.controls()
+  problems.push(...small)
   for (const element of document.querySelectorAll('body *')) {
     if (unseen(element)) continue
     const box = element.getBoundingClientRect()

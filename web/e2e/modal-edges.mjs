@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -36,12 +37,16 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
 }
 
+// What every page of the App heard.
+const heard = []
+
 async function open(stub, context, viewport, scheme = 'light') {
   const page = await context.newPage()
+  await listen(page, heard)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'no-preference' }])
   await page.goto(stub.address, { waitUntil: 'networkidle0' })
-  await page.waitForSelector('.composer-text')
+  await page.waitForSelector('#composer-text')
   return page
 }
 
@@ -78,29 +83,29 @@ function heldTurn(stub) {
 const bash = (command = 'ls ~/Workspace/Florence', extra = {}) => ({ tool: 'Bash', input: { command, description: 'List the Florence folder' }, grants: [{ tool: 'Bash', family: 'ls' }], seconds_left: 570, ...extra })
 
 async function send(page, text, touch = false) {
-  if (touch) await page.tap('.composer-text')
-  else await page.click('.composer-text')
-  await page.type('.composer-text', text)
-  if (touch) await page.tap('.composer-send')
-  else await page.click('.composer-send')
+  if (touch) await page.tap('#composer-text')
+  else await page.click('#composer-text')
+  await page.type('#composer-text', text)
+  if (touch) await page.tap('#composer-send')
+  else await page.click('#composer-send')
 }
 // Types in the box, and leaves its caret at 9.
 async function typeAndPlace(page, touch = false) {
-  if (touch) await page.tap('.composer-text')
-  else await page.click('.composer-text')
+  if (touch) await page.tap('#composer-text')
+  else await page.click('#composer-text')
   await page.keyboard.type('and then the trains to Pisa', { delay: 5 })
-  await page.$eval('.composer-text', (box) => box.setSelectionRange(9, 9))
+  await page.$eval('#composer-text', (box) => box.setSelectionRange(9, 9))
 }
-const box = (page) => page.$eval('.composer-text', (b) => ({ value: b.value, caret: [b.selectionStart, b.selectionEnd], focused: document.activeElement === b }))
+const box = (page) => page.$eval('#composer-text', (b) => ({ value: b.value, caret: [b.selectionStart, b.selectionEnd], focused: document.activeElement === b }))
 const keptOk = (seen) => seen.value === 'and then the trains to Pisa' && seen.caret[0] === 9 && seen.caret[1] === 9 && seen.focused
 const answers = (stub) => stub.log.filter((entry) => entry.method === 'POST' && entry.path.startsWith('/api/permissions/'))
-const opened = (page) => page.waitForFunction(() => document.querySelector('dialog.request-dialog')?.open === true, { timeout: 10000, polling: 20 })
-const closedDialog = (page, timeout = 10000) => page.waitForFunction(() => document.querySelector('dialog.request-dialog')?.open === false, { timeout, polling: 20 })
-const armed = (page) => page.waitForFunction(() => document.querySelector('.answer-deny')?.disabled === false, { timeout: 10000, polling: 50 })
+const opened = (page) => page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.open === true, { timeout: 10000, polling: 20 })
+const closedDialog = (page, timeout = 10000) => page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.open === false, { timeout, polling: 20 })
+const armed = (page) => page.waitForFunction(() => document.querySelector('#answer-deny')?.disabled === false, { timeout: 10000, polling: 50 })
 const focusIs = (page) =>
   page.evaluate(() => {
     const active = document.activeElement
-    const dialog = document.querySelector('dialog.request-dialog')
+    const dialog = document.querySelector('dialog#request-dialog')
     if (!active || active === document.body) return 'nowhere'
     if (active === dialog) return 'the dialog'
     if (dialog?.contains(active)) return `inside: ${active.textContent.trim().slice(0, 30)}`
@@ -136,13 +141,13 @@ try {
         let point
         if (where.includes('dim')) point = { x: 8, y: 8 }
         else {
-          const sel = where.includes('headline') ? '.request-headline' : '.thing-main'
+          const sel = where.includes('headline') ? '#request-headline' : '#request-thing'
           point = await page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 } })
         }
         if (touch) await page.touchscreen.tap(point.x, point.y)
         else await page.mouse.click(point.x, point.y)
         await sleep(100)
-        if (touch) await page.tap('.answer-deny')
+        if (touch) await page.tap('#answer-deny')
         else {
           await page.keyboard.press('Tab')
           await page.keyboard.press('Enter')
@@ -232,7 +237,7 @@ try {
         const hand = heldTurn(stub)
         await send(page, 'List the folder.')
         await hand.ready
-        const scroller = where === 'conversation' ? '.conversation' : '.settings-page'
+        const scroller = where === 'conversation' ? '[data-slot=conversation-view]' : '[data-slot=settings-page]'
         if (where === 'settings') { await page.click('#open-settings'); await page.waitForSelector('#open-log') }
         await page.$eval(scroller, (s) => { s.scrollTop = Math.floor((s.scrollHeight - s.clientHeight) / 3) })
         await sleep(300)
@@ -259,17 +264,17 @@ try {
       const hand = heldTurn(stub)
       await send(page, 'List the folder.', true)
       await hand.ready
-      await page.$eval('.conversation', (s) => { s.scrollTop = Math.floor((s.scrollHeight - s.clientHeight) / 3) })
+      await page.$eval('[data-slot=conversation-view]', (s) => { s.scrollTop = Math.floor((s.scrollHeight - s.clientHeight) / 3) })
       await sleep(300)
-      const top = await page.$eval('.conversation', (s) => s.scrollTop)
+      const top = await page.$eval('[data-slot=conversation-view]', (s) => s.scrollTop)
       hand.turn.permission({ tool: 'Write', input: { file_path: '/Users/ines/Workspace/Florence/plan.md', content: Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the plan.`).join('\n') }, grants: [{ tool: 'Write', path: '/Users/ines/Workspace/Florence/' }], seconds_left: 570 })
       await opened(page)
       await armed(page)
-      const centre = await page.$eval('.request-headline', (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+      const centre = await page.$eval('#request-headline', (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
       await page.mouse.move(centre.x, centre.y)
       for (let i = 0; i < 12; i++) await page.mouse.wheel({ deltaY: 600 })
       await sleep(400)
-      const after = await page.$eval('.conversation', (s) => s.scrollTop)
+      const after = await page.$eval('[data-slot=conversation-view]', (s) => s.scrollTop)
       record('R5. at 320 points, the wheel over the plaque past its end scrolls nothing behind', after === top, `before ${top}, after ${after}`)
     } finally {
       await close()
@@ -295,9 +300,9 @@ try {
         await sleep(400)
         await page.evaluate(() => {
           window.__focusins = []
-          document.querySelector('.composer-text').addEventListener('focusin', () => window.__focusins.push(performance.now()))
+          document.querySelector('#composer-text').addEventListener('focusin', () => window.__focusins.push(performance.now()))
           window.__opens = 0
-          const dialog = document.querySelector('dialog.request-dialog')
+          const dialog = document.querySelector('dialog#request-dialog')
           new MutationObserver(() => { if (dialog.open) window.__opens++ }).observe(dialog, { attributes: true, attributeFilter: ['open'] })
           // As a browser that does not know closedby closes it.
           dialog.close()
@@ -306,13 +311,13 @@ try {
         // The dialog's own animations alone, its backdrop's among them: the
         // reply's typing dots behind it run throughout.
         const seen = await page.evaluate(() => {
-          const dialog = document.querySelector('dialog.request-dialog')
+          const dialog = document.querySelector('dialog#request-dialog')
           return {
             open: dialog.open,
             opens: window.__opens,
             focusins: window.__focusins.length,
             animations: document.getAnimations().filter((a) => dialog.contains(a.effect?.target ?? null) && (a.playState === 'running' || a.currentTime < 200)).map((a) => a.animationName),
-            denyArmed: document.querySelector('.answer-deny').disabled === false,
+            denyArmed: document.querySelector('#answer-deny').disabled === false,
           }
         })
         const label = touch ? 'phone' : 'desktop'
@@ -404,12 +409,12 @@ try {
         await opened(page)
         await armed(page)
         await sleep(300)
-        const summary = await page.$('.thing-more summary')
+        const summary = await page.$('[data-slot=thing-more] summary')
         if (summary) { await summary.tap(); await sleep(200) }
         const seen = await page.evaluate(() => {
-          const dialog = document.querySelector('dialog.request-dialog')
+          const dialog = document.querySelector('dialog#request-dialog')
           const wide = [...dialog.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).map((e) => e.className || e.tagName).slice(0, 5)
-          const small = [...dialog.querySelectorAll('button, summary')].map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim().slice(0, 20), w: Math.round(r.width), h: Math.round(r.height) } }).filter((e) => e.w < 44 || e.h < 44)
+          const small = window.e2e.controls(dialog).problems
           return { wide, small, docWide: document.documentElement.scrollWidth }
         })
         record(`R9. ${kind}: nothing past the window, every control 44 by 44`, seen.wide.length === 0 && seen.small.length === 0 && seen.docWide <= 320, JSON.stringify(seen))
@@ -438,11 +443,11 @@ try {
           const lum = ({ r, g, b }) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
           const bgOf = (e) => { for (let n = e; n; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c.a >= 0.99) return c } return { r: 255, g: 255, b: 255 } }
           const out = []
-          const dialog = document.querySelector('dialog.request-dialog')
+          const dialog = document.querySelector('dialog#request-dialog')
           const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT)
           for (let t = walker.nextNode(); t; t = walker.nextNode()) {
             const e = t.parentElement
-            if (!t.textContent.trim() || e.closest('.visually-hidden')) continue
+            if (!t.textContent.trim() || window.e2e.unseen(e)) continue
             const style = getComputedStyle(e)
             if (style.visibility === 'hidden' || e.getClientRects().length === 0) continue
             const fg = parse(style.color)
@@ -459,6 +464,7 @@ try {
       }
     }
   })
+  record('no page wrote to the console or broke the content security policy', heard.length === 0, heard.join(' | '))
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })

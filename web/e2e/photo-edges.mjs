@@ -22,6 +22,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { failedLoad, listen } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -47,6 +48,11 @@ const browser = await puppeteer.launch({
 
 const urls = new WeakMap()
 const results = []
+// What every page of the App heard.
+const heard = []
+// What the drive provokes on purpose, which the browser logs: a load the
+// server refuses, and the photo refused as a script and as a frame.
+const provoked = (message) => failedLoad(message) || /^(Refused to execute script from|Framing) '/.test(message.text())
 function check(name, ok, found) {
   results.push({ name, ok })
   console.log(`${ok ? 'passed' : 'FAILED'}: ${name}${found === undefined ? '' : ` | ${typeof found === 'string' ? found : JSON.stringify(found)}`}`)
@@ -54,6 +60,7 @@ function check(name, ok, found) {
 
 try {
   await main()
+  check('no page of the App wrote to the console or broke the content security policy', heard.length === 0, heard)
 } catch (error) {
   console.error(error)
   results.push({ name: 'the run', ok: false })
@@ -75,9 +82,9 @@ async function main() {
     const { page, context, bodies } = await device(server, { width: 390, height: 844 }, 'light')
     try {
       await firstStart(page)
-      const field = await page.$('.names-figure input[type=file]')
+      const field = await page.$('[data-slot=names-figure] input[type=file]')
       await field.uploadFile(drawn.rotated.file)
-      await waitLoaded(page, '.names .portrait-photo')
+      await waitLoaded(page, '[data-slot=names-form] [data-slot=portrait-photo]')
       const sent = Buffer.from(await page.evaluate(() => window.__sent ?? ''), 'base64')
       const kept = await readFile(server.kept)
       check('the body sent is the file the server keeps', sent.length > 0 && sent.equals(kept), { sent: sent.length, kept: kept.length, puts: bodies.length })
@@ -89,17 +96,17 @@ async function main() {
       const blank = profileOf(drawn.dawnPrepared)
       check("what is sent holds a colour profile, the browser's own, byte for byte that of a canvas drawn here", Boolean(profileOf(kept)) && blank && profileOf(kept).equals(blank), { sent: profileOf(kept)?.length ?? null, canvas: blank?.length ?? null })
       for (const [what, bytes] of Object.entries(drawn.rotated.secrets)) check(`what is sent holds nothing of the original's ${what}`, !kept.includes(bytes))
-      const size = await page.$eval('.names .portrait-photo', (img) => [img.naturalWidth, img.naturalHeight])
+      const size = await page.$eval('[data-slot=names-form] [data-slot=portrait-photo]', (img) => [img.naturalWidth, img.naturalHeight])
       // The round frame's square.
       check('the photograph turned by its orientation is kept at 768 by 768', size[0] === 768 && size[1] === 768, size)
       // Drawn: the top half red and the bottom half blue, stored lying on its
       // side with an orientation of 6, so that upright the left is blue and
       // the right is red.
-      const colours = await page.$eval('.names .portrait-photo', (img) => {
+      const colours = await page.$eval('[data-slot=names-form] [data-slot=portrait-photo]', (img) => {
         const c = document.createElement('canvas')
         c.width = img.naturalWidth
         c.height = img.naturalHeight
-        const g = c.getContext('2d')
+        const g = c.getContext('2d', { willReadFrequently: true })
         g.drawImage(img, 0, 0)
         const at = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3))
         return { left: at(40, 384), right: at(588, 384), top: at(314, 40), bottom: at(314, 728) }
@@ -112,9 +119,9 @@ async function main() {
       // still the agent's on a reload.
       await page.reload({ waitUntil: 'load' })
       await page.waitForSelector('#name-user')
-      await waitLoaded(page, '.names .portrait-photo').catch(() => undefined)
+      await waitLoaded(page, '[data-slot=names-form] [data-slot=portrait-photo]').catch(() => undefined)
       check('after a reload at the first start, the photo sent is shown and can be changed or removed',
-        JSON.stringify(await buttons(page, '.names-figure')) === JSON.stringify(['Change photo', 'Remove photo']), await buttons(page, '.names-figure'))
+        JSON.stringify(await buttons(page, '[data-slot=names-figure]')) === JSON.stringify(['Change photo', 'Remove photo']), await buttons(page, '[data-slot=names-figure]'))
     } finally {
       await context.close()
       await server.stop()
@@ -130,22 +137,22 @@ async function main() {
       // Each cropped to the round frame's square.
       for (const [name, expected] of [['wide', [10, 10]], ['tall', [10, 10]], ['tiny', [20, 20]], ['huge', [768, 768]]]) {
         const before = bodies.filter((b) => b.method === 'PUT').length
-        const field = await page.$('.names-figure input[type=file]')
+        const field = await page.$('[data-slot=names-figure] input[type=file]')
         const started = Date.now()
         await field.uploadFile(drawn[name].file)
         await page.waitForFunction((n) => window.__puts >= n, { timeout: 60000 }, before + 1).catch(() => undefined)
-        await page.waitForFunction(() => !document.querySelector('.photo-choose[aria-busy=true]'), { timeout: 60000 })
+        await page.waitForFunction(() => !document.querySelector('#photo-choose[aria-busy=true]'), { timeout: 60000 })
         const took = Date.now() - started
-        await waitLoaded(page, '.names .portrait-photo').catch(() => undefined)
-        const size = await page.$eval('.names .portrait-photo', (img) => [img.naturalWidth, img.naturalHeight]).catch(() => null)
-        const error = await page.$eval('.names-figure .form-error', (p) => p.textContent).catch(() => null)
+        await waitLoaded(page, '[data-slot=names-form] [data-slot=portrait-photo]').catch(() => undefined)
+        const size = await page.$eval('[data-slot=names-form] [data-slot=portrait-photo]', (img) => [img.naturalWidth, img.naturalHeight]).catch(() => null)
+        const error = await page.$eval('[data-slot=names-figure] [role=alert]', (p) => p.textContent).catch(() => null)
         check(`a picture ${drawn[name].what} is kept at ${expected.join(' by ')}`, size && size[0] === expected[0] && size[1] === expected[1], { size, error, took })
       }
       const puts = bodies.filter((b) => b.method === 'PUT').length
-      const field = await page.$('.names-figure input[type=file]')
+      const field = await page.$('[data-slot=names-figure] input[type=file]')
       await field.uploadFile(drawn.text.file)
-      await page.waitForSelector('.names-figure .form-error', { timeout: 10000 }).catch(() => undefined)
-      const said = await page.$eval('.names-figure .form-error', (p) => p.textContent).catch(() => null)
+      await page.waitForSelector('[data-slot=names-figure] [role=alert]', { timeout: 10000 }).catch(() => undefined)
+      const said = await page.$eval('[data-slot=names-figure] [role=alert]', (p) => p.textContent).catch(() => null)
       check('a file that is not a picture is said in a sentence, and nothing is sent', said === 'Could not read this image. Choose another.' && bodies.filter((b) => b.method === 'PUT').length === puts, said)
     } finally {
       await context.close()
@@ -159,16 +166,16 @@ async function main() {
     const { page, context, bodies } = await device(server, { width: 390, height: 844 }, 'light', { holdPut: true })
     try {
       await firstStart(page)
-      const field = await page.$('.names-figure input[type=file]')
+      const field = await page.$('[data-slot=names-figure] input[type=file]')
       await field.uploadFile(drawn.tiny.file)
       await page.waitForFunction(() => window.__held === 1, { timeout: 10000 })
-      const busyWords = await buttons(page, '.names-figure')
-      await (await page.$('.names-figure input[type=file]')).uploadFile(drawn.wide.file)
+      const busyWords = await buttons(page, '[data-slot=names-figure]')
+      await (await page.$('[data-slot=names-figure] input[type=file]')).uploadFile(drawn.wide.file)
       await sleep(800)
       await page.evaluate(() => window.__release())
-      await page.waitForFunction(() => !document.querySelector('.photo-choose[aria-busy=true]'), { timeout: 10000 })
-      await waitLoaded(page, '.names .portrait-photo')
-      const size = await page.$eval('.names .portrait-photo', (img) => [img.naturalWidth, img.naturalHeight])
+      await page.waitForFunction(() => !document.querySelector('#photo-choose[aria-busy=true]'), { timeout: 10000 })
+      await waitLoaded(page, '[data-slot=names-form] [data-slot=portrait-photo]')
+      const size = await page.$eval('[data-slot=names-form] [data-slot=portrait-photo]', (img) => [img.naturalWidth, img.naturalHeight])
       const puts = bodies.filter((b) => b.method === 'PUT').length
       check('a second picture chosen while the first is sent is not sent, and the first stands', puts === 1 && size[0] === 20 && size[1] === 20, { puts, size, busyWords })
     } finally {
@@ -188,21 +195,21 @@ async function main() {
         await firstStart(page)
         let found = await page.evaluate(audit)
         check(`${width} ${theme}: the first start with no photo measures`, !found.problems.length, found)
-        await (await page.$('.names-figure input[type=file]')).uploadFile(drawn.dawn.file)
-        await waitLoaded(page, '.names .portrait-photo')
+        await (await page.$('[data-slot=names-figure] input[type=file]')).uploadFile(drawn.dawn.file)
+        await waitLoaded(page, '[data-slot=names-form] [data-slot=portrait-photo]')
         await sleep(200)
         found = await page.evaluate(audit)
         check(`${width} ${theme}: the first start with a photo measures`, !found.problems.length, found)
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-names-${width}-${theme}.png`) })
-        await page.click('.names-form button[type=submit]')
-        await page.waitForSelector('.composer-text')
+        await page.click('[data-slot=names-form] button[type=submit]')
+        await page.waitForSelector('#composer-text')
         await page.click('#open-settings')
-        await page.waitForSelector('.settings .grant, .settings .settings-says')
-        await waitLoaded(page, '.profile .portrait-photo')
+        await page.waitForSelector('[data-slot=settings-panel] [data-slot=grant], [data-slot=settings-panel] [data-slot=settings-says]')
+        await waitLoaded(page, '[data-slot=profile] [data-slot=portrait-photo]')
         await sleep(200)
         found = await page.evaluate(audit)
         check(`${width} ${theme}: Settings with a photo measures`, !found.problems.length, found)
-        const sizes = await page.$$eval('.photo-control button', (each) => each.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)] }))
+        const sizes = await page.$$eval('[data-slot=photo-control] button', (each) => each.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)] }))
         check(`${width} ${theme}: the photo's controls in Settings`, sizes.every(([, w, h]) => w >= 44 && h >= 44), sizes)
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-settings-${width}-${theme}.png`) })
       } finally {
@@ -213,12 +220,12 @@ async function main() {
       const late = await device(server, { width, height: 844 }, theme, { delayPhoto: 2000 })
       try {
         await late.page.goto(server.url)
-        await late.page.waitForSelector('.composer-text')
-        await late.page.waitForSelector('.top .portrait-photo')
-        const where = () => late.page.evaluate(() => ['.top .portrait', '.top-name', '.opening .portrait', '.composer-text'].map((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [s, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))
+        await late.page.waitForSelector('#composer-text')
+        await late.page.waitForSelector('[data-slot=top] [data-slot=portrait-photo]')
+        const where = () => late.page.evaluate(() => ['[data-slot=top] [data-slot=agent-portrait]', '.top-name', '[data-slot=opening] [data-slot=agent-portrait]', '#composer-text'].map((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return [s, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }))
         const before = await where()
-        const loadedBefore = await late.page.$eval('.top .portrait-photo', (img) => img.complete && img.naturalWidth > 0)
-        await waitLoaded(late.page, '.top .portrait-photo', 10000)
+        const loadedBefore = await late.page.$eval('[data-slot=top] [data-slot=portrait-photo]', (img) => img.complete && img.naturalWidth > 0)
+        await waitLoaded(late.page, '[data-slot=top] [data-slot=portrait-photo]', 10000)
         await sleep(200)
         const after = await where()
         check(`${width} ${theme}: nothing moves when the photo arrives late`, !loadedBefore && JSON.stringify(before) === JSON.stringify(after), { loadedBefore, before, after })
@@ -246,9 +253,9 @@ async function main() {
             }
           }, version)
           await gone.page.goto(server.url, { waitUntil: 'load' })
-          await gone.page.waitForSelector('.top .portrait')
+          await gone.page.waitForSelector('[data-slot=top] [data-slot=agent-portrait]')
           await sleep(500)
-          const shown = await gone.page.evaluate(() => [Boolean(document.querySelector('.top .portrait-photo')), document.querySelector('.top .portrait-initial')?.textContent])
+          const shown = await gone.page.evaluate(() => [Boolean(document.querySelector('[data-slot=top] [data-slot=portrait-photo]')), document.querySelector('[data-slot=top] [data-slot=portrait-initial]')?.textContent])
           check('a photo the server no longer has leaves the initial standing', shown[0] === false && shown[1] === 'R', shown)
         } finally {
           await gone.context.close()
@@ -462,6 +469,7 @@ async function startServer() {
 async function device(server, size, theme, options = {}) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
+  await listen(page, heard, { expected: provoked })
   urls.set(page, server.url)
   await page.emulate({ viewport: { ...size, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
@@ -557,14 +565,7 @@ function audit() {
     return colour
   }
   const opacity = (element) => { let found = 1; for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity); return found }
-  const unseen = (element) => {
-    for (let at = element; at; at = at.parentElement) {
-      const style = getComputedStyle(at)
-      if (style.visibility === 'hidden' || style.display === 'none') return true
-      if (at.classList?.contains('visually-hidden') || at.classList?.contains('message-more')) return true
-    }
-    return false
-  }
+  const { unseen } = window.e2e
   const ratio = (a, b) => { const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05) }
   let lowest = 99
   let lowestWhere = ''
@@ -584,15 +585,8 @@ function audit() {
     if (found < lowest) { lowest = found; lowestWhere = `"${node.textContent.trim().slice(0, 30)}"` }
     if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: "${node.textContent.trim().slice(0, 40)}"`)
   }
-  let smallest = null
-  for (const control of document.querySelectorAll('button, input, textarea, summary, select')) {
-    if (unseen(control)) continue
-    const box = control.getBoundingClientRect()
-    if (!box.width) continue
-    const what = (control.getAttribute('aria-label') || control.textContent || control.placeholder || control.tagName).trim().slice(0, 30)
-    if (!smallest || box.width * box.height < smallest.area) smallest = { area: Math.round(box.width * box.height), size: `${Math.round(box.width)} by ${Math.round(box.height)}`, what }
-    if (box.width < 44 - 0.5 || box.height < 44 - 0.5) problems.push(`a control of ${Math.round(box.width)} by ${Math.round(box.height)}: "${what}"`)
-  }
+  const { problems: small, smallest } = window.e2e.controls()
+  problems.push(...small)
   for (const element of document.querySelectorAll('body *')) {
     if (unseen(element)) continue
     const box = element.getBoundingClientRect()

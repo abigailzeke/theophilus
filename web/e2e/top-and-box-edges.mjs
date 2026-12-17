@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -43,6 +44,8 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// What every page of the App heard.
+const heard = []
 
 // A conversation with something to update, a model and the context known.
 async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false } = {}) {
@@ -62,6 +65,7 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
+  await listen(page, heard)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const features = [{ name: 'prefers-color-scheme', value: theme }]
   if (forced) features.push({ name: 'forced-colors', value: 'active' })
@@ -100,7 +104,7 @@ try {
     try {
       await typeInto(page, 'Tim, are you still rolling in bed?\nCan you check jira for me\nif you can still reach it?')
       await blur(page)
-      const send = await rect(page, '[data-slot=composer-send]')
+      const send = await rect(page, '#composer-send')
       const text = await rect(page, '#composer-text')
 
       // Send's target and the box to type in: they do not overlap, and a
@@ -132,7 +136,7 @@ try {
     try {
       await typeInto(page, 'Three words here')
       await blur(page)
-      const send = await rect(page, '[data-slot=composer-send]')
+      const send = await rect(page, '#composer-send')
       const facts = await rect(page, '[data-slot=conversation-facts]')
       const context = await rect(page, '[data-slot=context-ring]')
       const card = await rect(page, '[data-slot=composer-card]')
@@ -167,7 +171,7 @@ try {
       // other, and Send does not lie over the model or the context.
       const update = await rect(page, '#update-now')
       const gear = await rect(page, '#open-settings')
-      const who = await rect(page, '.who-text')
+      const who = await rect(page, '[data-slot=who-text]')
       const pairs = [['Update now', update, 'the gear', gear], ['Update now', update, 'the name and the memory\'s line', who], ['Send', send, 'the model and the context', facts]]
       for (const [a, ra, b, rb] of pairs) {
         const o = overlap(ra, rb)
@@ -217,7 +221,7 @@ try {
       const read = () => page.evaluate(() => {
         const card = getComputedStyle(document.querySelector('[data-slot=composer-card]'))
         const box = getComputedStyle(document.querySelector('#composer-text'))
-        return { edge: card.borderTopColor, width: card.borderTopWidth, shadow: card.boxShadow, inside: card.backgroundColor, outside: getComputedStyle(document.querySelector('.foot')).backgroundColor, outline: `${box.outlineStyle} ${box.outlineWidth} ${box.outlineColor}` }
+        return { edge: card.borderTopColor, width: card.borderTopWidth, shadow: card.boxShadow, inside: card.backgroundColor, outside: getComputedStyle(document.querySelector('[data-slot=foot]')).backgroundColor, outline: `${box.outlineStyle} ${box.outlineWidth} ${box.outlineColor}` }
       })
       await blur(page)
       const resting = await read()
@@ -284,12 +288,12 @@ try {
       await typeInto(page, 'One line')
       const found = await page.evaluate(() => {
         const width = innerWidth
-        const send = document.querySelector('[data-slot=composer-send]').getBoundingClientRect()
+        const send = document.querySelector('#composer-send').getBoundingClientRect()
         const card = document.querySelector('[data-slot=composer-card]').getBoundingClientRect()
-        const model = document.querySelector('[data-slot=model-menu-trigger] bdi')
+        const model = document.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
-        const past = [...document.querySelectorAll('.top *, .foot *')].filter((element) => {
-          if (element.closest('.visually-hidden, .sr-only')) return false
+        const past = [...document.querySelectorAll('[data-slot=top] *, [data-slot=foot] *')].filter((element) => {
+          if (window.e2e.unseen(element)) return false
           const box = element.getBoundingClientRect()
           if (!box.width || !box.height) return false
           let left = box.left
@@ -350,7 +354,7 @@ try {
       await sleep(300)
       const foot = (covered) => page.evaluate((px) => {
         if (px !== null) document.documentElement.style.setProperty('--app-covered', `${px}px`)
-        return parseFloat(getComputedStyle(document.querySelector('.foot')).paddingBottom)
+        return parseFloat(getComputedStyle(document.querySelector('[data-slot=foot]')).paddingBottom)
       }, covered)
       const seen = {
         given,
@@ -364,6 +368,7 @@ try {
       await close()
     }
   }
+  record('no page wrote to the console or broke the content security policy', heard.length === 0, heard.join(' | '))
 } catch (error) {
   record('the drive ran to its end', false, String(error?.stack ?? error))
 } finally {

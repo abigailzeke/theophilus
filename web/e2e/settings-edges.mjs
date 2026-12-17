@@ -24,6 +24,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
+import { listen } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -66,8 +67,12 @@ async function check(name, body) {
   }
 }
 
+// What every page of the App heard.
+const heard = []
+
 async function open(context, stub, viewport, { refuseStorage = false, fontSize = null } = {}) {
   const page = await context.newPage()
+  await listen(page, heard)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }])
   if (refuseStorage) {
@@ -88,7 +93,7 @@ async function open(context, stub, viewport, { refuseStorage = false, fontSize =
     }, fontSize)
   }
   await page.goto(stub.url, { waitUntil: 'networkidle0' })
-  await page.waitForSelector('.composer-text')
+  await page.waitForSelector('#composer-text')
   return page
 }
 
@@ -103,7 +108,7 @@ try {
     await page.click('label:has(#appearance-dark)')
     assert.equal(await theme(page), 'dark', 'Dark is applied at once')
     await page.click('#back-to-conversation')
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#appearance-dark')
     await sleep(100)
@@ -143,11 +148,11 @@ try {
     await check(`text raised by half at ${width} points: nothing past the window's side`, async (stub, context) => {
       const page = await open(context, stub, viewport, { fontSize: '150%' })
       await page.click('#open-settings')
-      await page.waitForSelector('.model-row')
+      await page.waitForSelector('[data-slot=model-row]')
       await sleep(200)
       const past = await page.evaluate(() => {
         const width = document.documentElement.clientWidth
-        return [...document.querySelectorAll('.settings *')]
+        return [...document.querySelectorAll('[data-slot=settings-panel] *')]
           .filter((element) => element.getClientRects().length && element.getBoundingClientRect().right > width + 1)
           .map((element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')} ${Math.round(element.getBoundingClientRect().right)}`)
           .slice(0, 8)
@@ -171,11 +176,11 @@ try {
     await sleep(200)
     const seen = await page.evaluate(() => {
       const button = document.getElementById('open-log').getBoundingClientRect()
-      const scroller = document.querySelector('.settings-page').getBoundingClientRect()
+      const scroller = document.querySelector('[data-slot=settings-page]').getBoundingClientRect()
       return {
         focus: document.activeElement?.id ?? null,
         inView: button.top >= scroller.top && button.bottom <= scroller.bottom,
-        marked: document.querySelector('.settings-index [aria-current]')?.id ?? null,
+        marked: document.querySelector('[data-slot=settings-index] [aria-current]')?.id ?? null,
       }
     })
     await page.screenshot({ path: path.join(SHOTS, 'settings-edges-back-from-log.png') })
@@ -187,7 +192,7 @@ try {
   // its way back are in the window.
   const frame = (page) =>
     page.evaluate(() => {
-      const shell = document.querySelector('.shell')
+      const shell = document.querySelector('[data-slot=app]')
       const at = shell.scrollTop
       shell.scrollTop = at + 100
       const scrolls = shell.scrollTop !== at
@@ -195,7 +200,7 @@ try {
       return {
         scrolled: at,
         scrolls,
-        top: Math.round(document.querySelector('header.top').getBoundingClientRect().top),
+        top: Math.round(document.querySelector('header[data-slot=top]').getBoundingClientRect().top),
         back: Math.round(document.getElementById('back-to-conversation').getBoundingClientRect().top) >= 0,
       }
     })
@@ -250,6 +255,7 @@ try {
       assert.equal(heading, true, `the heading of "${key}" is in the window`)
     }
   })
+  await check('no page wrote to the console or broke the content security policy', async () => assert.deepEqual(heard, []))
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })

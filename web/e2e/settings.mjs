@@ -40,6 +40,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import ts from 'typescript'
 import { createStub } from './stub.mjs'
 
@@ -198,13 +199,7 @@ function newPage(context, viewport, theme, problems, label) {
     await page.emulate({ viewport, userAgent: await browser.userAgent() })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
     await page.emulateTimezone('UTC')
-    await page.evaluateOnNewDocument(() => {
-      document.addEventListener('securitypolicyviolation', (event) => {
-        console.error(`Content Security Policy refused ${event.blockedURI || 'inline'} under ${event.violatedDirective}`)
-      })
-    })
-    page.on('console', (message) => problems.push(`${label}, console ${message.type()}: ${message.text()}`))
-    page.on('pageerror', (error) => problems.push(`${label}, page error: ${error.message}`))
+    await listen(page, problems, { label: `${label}` })
     return page
   })()
 }
@@ -235,10 +230,10 @@ function measurer(page, label, problems, lowest) {
 // Settings measured from its top to its end, a window at a time, and one
 // picture of it whole, drawn in a window as tall as Settings.
 async function throughSettings(page, screen, shot, step, viewport) {
-  await page.$eval('.settings-page', (scroller) => scroller.scrollTo(0, 0))
+  await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, 0))
   for (let window = 0; window < 12; window += 1) {
     await screen(null, `${step}, window ${window + 1}`)
-    const more = await page.$eval('.settings-page', (scroller) => {
+    const more = await page.$eval('[data-slot=settings-page]', (scroller) => {
       const before = scroller.scrollTop
       scroller.scrollBy(0, scroller.clientHeight - 40)
       return scroller.scrollTop > before
@@ -246,12 +241,12 @@ async function throughSettings(page, screen, shot, step, viewport) {
     if (!more) break
     await sleep(60)
   }
-  const tall = await page.evaluate(() => document.querySelector('.top').getBoundingClientRect().height + document.querySelector('.settings-page').scrollHeight)
+  const tall = await page.evaluate(() => document.querySelector('[data-slot=top]').getBoundingClientRect().height + document.querySelector('[data-slot=settings-page]').scrollHeight)
   await page.setViewport({ ...viewport, height: Math.ceil(tall) })
   await sleep(250)
   await screen(shot, `${step}, whole`)
   await page.setViewport(viewport)
-  await page.$eval('.settings-page', (scroller) => scroller.scrollTo(0, 0))
+  await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, 0))
   await sleep(100)
 }
 
@@ -282,14 +277,14 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
   const other = theme === 'light' ? 'dark' : 'light'
   try {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForSelector('.model-row')
-    await waitText(page, '#settings-section-session .context-says', '18%')
+    await page.waitForSelector('[data-slot=model-row]')
+    await waitText(page, '#settings-section-session [data-slot=context-says]', '18%')
 
     // The four sections, in order, each with its heading and its line.
-    const sections = await page.$$eval('.settings-sections > section', (each) =>
-      each.map((section) => ({ id: section.id, heading: section.querySelector('h2')?.textContent.trim(), says: section.querySelector('.settings-section-says')?.textContent.replace(/\s+/g, ' ').trim() })),
+    const sections = await page.$$eval('[data-slot=settings-sections] > section', (each) =>
+      each.map((section) => ({ id: section.id, heading: section.querySelector('h2')?.textContent.trim(), says: section.querySelector('[data-slot=settings-section-says]')?.textContent.replace(/\s+/g, ' ').trim() })),
     )
     assert.deepEqual(
       sections,
@@ -300,11 +295,11 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       const of = (key) => document.getElementById(`settings-section-${key}`)
       const text = (element) => element?.textContent.replace(/\s+/g, ' ').trim() ?? null
       return {
-        agent: [!!of('agent').querySelector('.portrait'), text(of('agent').querySelector('.profile-name')), text(of('agent').querySelector('#settings-models')), [...of('agent').querySelectorAll('.model-label')].map(text)],
-        session: [text(of('session').querySelector('.context-label')), text(of('session').querySelector('.context-says')), !!of('session').querySelector('[role=meter]')],
-        you: [text(of('you').querySelector('.settings-user dd')), text(of('you').querySelector('#appearance-label')), text(of('you').querySelector('#settings-permissions')), of('you').querySelectorAll('.grant').length, text(of('you').querySelector('.switch-label'))],
+        agent: [!!of('agent').querySelector('[data-slot=agent-portrait]'), text(of('agent').querySelector('[data-slot=profile-name]')), text(of('agent').querySelector('#settings-models')), [...of('agent').querySelectorAll('[data-slot=model-row] label')].map(text)],
+        session: [text(of('session').querySelector('[data-slot=context-label]')), text(of('session').querySelector('[data-slot=context-says]')), !!of('session').querySelector('[role=meter]')],
+        you: [text(of('you').querySelector('[data-slot=settings-user] dd')), text(of('you').querySelector('#appearance-label')), text(of('you').querySelector('#settings-permissions')), of('you').querySelectorAll('[data-slot=grant]').length, text(of('you').querySelector('[data-slot=switch-label]'))],
         log: text(of('log').querySelector('#open-log')),
-        sessions: document.querySelectorAll('.settings-sections > section').length,
+        sessions: document.querySelectorAll('[data-slot=settings-sections] > section').length,
       }
     })
     assert.deepEqual(holds, {
@@ -316,19 +311,19 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     })
     // Models' lines, word for word.
     assert.deepEqual(
-      await page.$$eval('.model-row', (rows) => rows.map((row) => row.querySelector('.settings-says')?.textContent)),
+      await page.$$eval('[data-slot=model-row]', (rows) => rows.map((row) => row.querySelector('[data-slot=settings-says]')?.textContent)),
       ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.'],
     )
-    assert.equal(await page.$eval('.models-takes-effect', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
+    assert.equal(await page.$eval('[data-slot=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
     // No New session, no question before it, and no account usage.
-    const settingsText = await page.$eval('.settings', (settings) => settings.textContent.replace(/\s+/g, ' '))
+    const settingsText = await page.$eval('[data-slot=settings-panel]', (settings) => settings.textContent.replace(/\s+/g, ' '))
     assert.equal(await page.$('#new-session, #new-session-confirm, .this-conversation'), null, 'no New session in Settings')
     assert.ok(!settingsText.includes('New session'), 'the words "New session" are nowhere in Settings')
     assert.equal(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), null, 'no account usage')
     assert.deepEqual(savesMemory(settingsText), [], 'Settings says no save beside memory or session')
 
     // The index: beside the sections on a laptop, none on a phone.
-    const index = await page.$eval('.settings-index', (nav) => ({ display: getComputedStyle(nav).display, items: [...nav.querySelectorAll('button')].map((button) => [button.textContent.trim(), button.getAttribute('aria-current')]) }))
+    const index = await page.$eval('[data-slot=settings-index]', (nav) => ({ display: getComputedStyle(nav).display, items: [...nav.querySelectorAll('button')].map((button) => [button.textContent.trim(), button.getAttribute('aria-current')]) }))
     if (name === 'laptop') {
       assert.equal(index.display, 'block')
       assert.deepEqual(index.items, [
@@ -338,8 +333,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
         ['Log', null],
       ])
       const beside = await page.evaluate(() => {
-        const nav = document.querySelector('.settings-index').getBoundingClientRect()
-        const first = document.querySelector('.settings-section').getBoundingClientRect()
+        const nav = document.querySelector('[data-slot=settings-index]').getBoundingClientRect()
+        const first = document.querySelector('[data-slot=settings-section]').getBoundingClientRect()
         return nav.right <= first.left && Math.abs(nav.top - first.top) < 2
       })
       assert.ok(beside, 'the index stands beside the sections, level with the first')
@@ -386,7 +381,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await screen('05-index-log', 'the index, Log')
       // Scrolled by the user, the index marks the section in view: the
       // top, Agent; the end, Log.
-      const middle = await page.$eval('.settings-sections', (sections) => {
+      const middle = await page.$eval('[data-slot=settings-sections]', (sections) => {
         const box = sections.getBoundingClientRect()
         return { x: box.left + box.width / 2, y: 400 }
       })
@@ -396,7 +391,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await page.mouse.wheel({ deltaY: 6000 })
       await waitCurrent(page, 'log')
       // Halfway: the section whose top has passed the top of what is shown.
-      await page.$eval('.settings-page', (scroller) => {
+      await page.$eval('[data-slot=settings-page]', (scroller) => {
         const section = document.getElementById('settings-section-session')
         scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16)
       })
@@ -435,7 +430,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.keyboard.press(other === 'dark' ? 'ArrowLeft' : 'ArrowRight')
     await page.waitForFunction((chosen) => document.documentElement.getAttribute('data-theme') === chosen, {}, other === 'dark' ? 'light' : 'dark')
     assert.ok(await page.evaluate(() => getComputedStyle(document.activeElement.closest('label')).outlineStyle === 'solid'), 'the choice with the keyboard’s focus is ringed')
-    await screen('06b-appearance-by-keyboard', 'Appearance, by the keyboard', '.appearance')
+    await screen('06b-appearance-by-keyboard', 'Appearance, by the keyboard', '#appearance')
     await page.click('label:has(#appearance-system)')
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-theme'))
 
@@ -448,9 +443,9 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       { component: 'api_server', name: 'memory.consolidation_state', level: 'info', fields: { wrapped: true, result: 'pending' } },
       { component: 'api_server', name: 'memory.retry_consolidation', level: 'info', fields: { retried: true } },
     ])
-    await page.$eval('.settings-page', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
+    await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
-    await page.waitForSelector('.log .entry')
+    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
     await page.select('#log-level', 'debug')
     for (const said of [
       'Closed the session at your request.',
@@ -459,9 +454,9 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       'Checked the memory update of a session: in progress.',
       'Retried the memory update of a session.',
     ]) {
-      await waitText(page, '.entry-says', said)
+      await waitText(page, '[data-slot=entry-says]', said)
     }
-    const logText = await page.$$eval('.entry-says', (each) => each.map((says) => says.textContent).join(' '))
+    const logText = await page.$$eval('[data-slot=entry-says]', (each) => each.map((says) => says.textContent).join(' '))
     assert.deepEqual(savesMemory(logText), [], 'the Log says no save beside memory or session')
     await screen('08-log', 'the Log of the memory’s calls')
     // Back from the Log: Settings at its Log section, "View log" in view
@@ -472,8 +467,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(
       await page.evaluate(() => {
         const button = document.getElementById('open-log').getBoundingClientRect()
-        const box = document.querySelector('.settings-page').getBoundingClientRect()
-        return { focus: document.activeElement?.id, inView: button.top >= box.top && button.bottom <= box.bottom, marked: document.querySelector('.settings-index [aria-current]')?.id }
+        const box = document.querySelector('[data-slot=settings-page]').getBoundingClientRect()
+        return { focus: document.activeElement?.id, inView: button.top >= box.top && button.bottom <= box.bottom, marked: document.querySelector('[data-slot=settings-index] [aria-current]')?.id }
       }),
       { focus: 'open-log', inView: true, marked: 'settings-index-log' },
       'back from the Log, Settings is where the user was',
@@ -492,14 +487,14 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
 // is at the top of what is shown, or Settings is at its end.
 function reached(page, key) {
   return page.evaluate((key) => {
-    const scroller = document.querySelector('.settings-page')
+    const scroller = document.querySelector('[data-slot=settings-page]')
     const box = scroller.getBoundingClientRect()
     const heading = document.getElementById(`settings-${key}`).getBoundingClientRect()
     const section = document.getElementById(`settings-section-${key}`).getBoundingClientRect()
     const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
     return {
       focus: document.activeElement?.id,
-      current: [...document.querySelectorAll('.settings-index button[aria-current]')].map((each) => each.id),
+      current: [...document.querySelectorAll('[data-slot=settings-index] button[aria-current]')].map((each) => each.id),
       inView: heading.top >= box.top && heading.bottom <= box.bottom,
       atTop: atEnd || Math.abs(section.top - box.top - 16) <= 2,
     }
@@ -508,16 +503,16 @@ function reached(page, key) {
 
 async function waitCurrent(page, key) {
   try {
-    await page.waitForFunction((key) => document.querySelector('.settings-index button[aria-current]')?.id === `settings-index-${key}`, { polling: 50, timeout: 5000 }, key)
+    await page.waitForFunction((key) => document.querySelector('[data-slot=settings-index] button[aria-current]')?.id === `settings-index-${key}`, { polling: 50, timeout: 5000 }, key)
   } catch (error) {
-    const seen = await page.$eval('.settings-index button[aria-current]', (each) => each.id).catch(() => null)
+    const seen = await page.$eval('[data-slot=settings-index] button[aria-current]', (each) => each.id).catch(() => null)
     throw new Error(`waited for ${key} to be marked in the index; saw ${seen}: ${error.message}`)
   }
 }
 
 function appearance(page) {
   return page.evaluate((key) => ({
-    checked: document.querySelector('.appearance input:checked')?.value ?? null,
+    checked: document.querySelector('#appearance input:checked')?.value ?? null,
     theme: document.documentElement.getAttribute('data-theme'),
     kept: localStorage.getItem(key),
     ground: getComputedStyle(document.body).backgroundColor,
@@ -574,7 +569,7 @@ async function firstPaint(system, choice) {
     // The browser's colour for its own bar: the chosen theme's alone holds.
     const colours = await page.$$eval('meta[name="theme-color"]', (metas) => metas.map((meta) => meta.getAttribute('media')))
     assert.deepEqual(colours, choice === 'system' ? ['(prefers-color-scheme: light)', '(prefers-color-scheme: dark)'] : choice === 'light' ? ['all', 'not all'] : ['not all', 'all'])
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), GROUND[shown])
     assert.deepEqual(problems, [])
     return { body: seen.body.theme ?? 'none', ground: seen.frame.ground }
@@ -602,19 +597,19 @@ async function elsewhere(chosen) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.evaluate((key, choice) => localStorage.setItem(key, choice), KEY, chosen)
     await page.reload({ waitUntil: 'networkidle0' })
-    await page.waitForSelector('form.names-form')
+    await page.waitForSelector('[data-slot=names-form] form')
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), GROUND[chosen], 'the first start holds the choice')
     await screen('09-first-start', 'the first start')
     stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
     stub.state.messages = [{ id: 'first_words', sender: 'agent', text: 'Good evening, Ines. I’m Rowan.', time: new Date().toISOString() }]
     stub.keepEntries([{ component: 'wrap_up', name: 'memory.begin_consolidation', level: 'info' }])
     await page.reload({ waitUntil: 'networkidle0' })
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
-    await page.$eval('.settings-page', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
+    await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
-    await page.waitForSelector('.log .entry')
+    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), GROUND[chosen], 'the Log holds the choice')
     await screen('10-log', 'the Log')
     return lowest
@@ -646,7 +641,7 @@ async function unkept(theme) {
   const seen = () =>
     page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
-      checked: document.querySelector('.appearance input:checked')?.value ?? null,
+      checked: document.querySelector('#appearance input:checked')?.value ?? null,
       line: document.getElementById('appearance-unkept')?.textContent ?? null,
     }))
   try {
@@ -659,7 +654,7 @@ async function unkept(theme) {
       })
     })
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#appearance-system')
     assert.deepEqual(await seen(), { theme: null, checked: 'system', line: null })
@@ -670,7 +665,7 @@ async function unkept(theme) {
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE })
     await screen('11-unkept', 'a choice not kept')
     await page.click('#back-to-conversation')
-    await page.waitForSelector('.composer-text')
+    await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#appearance-unkept')
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE }, 'Settings opened again shows the look the page has, and the line')
@@ -724,14 +719,7 @@ function audit() {
     for (let at = element; at; at = at.parentElement) found *= Number(getComputedStyle(at).opacity)
     return found
   }
-  const unseen = (element) => {
-    for (let at = element; at; at = at.parentElement) {
-      const style = getComputedStyle(at)
-      if (style.visibility === 'hidden' || style.display === 'none') return true
-      if (at.classList?.contains('visually-hidden') || at.classList?.contains('message-more')) return true
-    }
-    return false
-  }
+  const { unseen } = window.e2e
   const ratio = (a, b) => {
     const [high, low] = [lum(a), lum(b)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
@@ -767,16 +755,8 @@ function audit() {
     }
     if (found < 4.5) problems.push(`contrast ${found.toFixed(2)}: the placeholder "${box.placeholder}"`)
   }
-  let smallest = null
-  for (const control of document.querySelectorAll('button, input, textarea, summary, select')) {
-    if (unseen(control)) continue
-    const measuredBy = control.matches('input[type=checkbox], input[type=radio]') && control.closest('label') ? control.closest('label') : control
-    const box = measuredBy.getBoundingClientRect()
-    if (!box.width) continue
-    const what = (control.getAttribute('aria-label') || control.textContent || control.placeholder || control.value || control.tagName).trim().slice(0, 30)
-    if (!smallest || box.width * box.height < smallest.area) smallest = { area: box.width * box.height, size: `${Math.round(box.width)} by ${Math.round(box.height)}`, what }
-    if (box.width < 44 - 0.5 || box.height < 44 - 0.5) problems.push(`a control of ${Math.round(box.width)} by ${Math.round(box.height)}: "${what}"`)
-  }
+  const { problems: small, smallest } = window.e2e.controls()
+  problems.push(...small)
   for (const element of document.querySelectorAll('body *')) {
     if (unseen(element)) continue
     const box = element.getBoundingClientRect()

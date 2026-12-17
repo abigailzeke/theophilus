@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -62,6 +63,9 @@ async function check(name, body) {
   }
 }
 
+// What every page of the App heard.
+const heard = []
+
 async function opened({ width, theme, delayPages = 0 }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -72,6 +76,7 @@ async function opened({ width, theme, delayPages = 0 }) {
   await stub.start()
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
+  await listen(page, heard)
   await page.emulate({ viewport: { width, height: 760, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   await page.emulateTimezone('UTC')
@@ -92,16 +97,16 @@ async function opened({ width, theme, delayPages = 0 }) {
   return { page, stub, close }
 }
 
-const bubbles = (page) => page.$$eval('.earlier .bubble', (each) => each.length)
+const bubbles = (page) => page.$$eval('[data-slot=earlier] [data-slot=message-text]', (each) => each.length)
 
 try {
   await check('the focus stays on "Earlier messages" after a keyboard press, while older pages remain', async () => {
     const { page, close } = await opened({ width: 390, theme: 'light' })
     try {
-      await page.$eval('.conversation', (view) => (view.scrollTop = 0))
+      await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
       await page.focus('#earlier-messages')
       await page.keyboard.press('Enter')
-      await page.waitForFunction(() => document.querySelectorAll('.earlier .bubble').length === 60, { polling: 50 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === 60, { polling: 50 })
       await new Promise((resolve) => setTimeout(resolve, 200))
       const focused = await page.evaluate(() => (document.activeElement === document.body ? 'body' : document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName))
       assert.equal(focused, 'earlier-messages', `the focus went to ${focused}`)
@@ -113,16 +118,16 @@ try {
   await check('the user’s own message stays on the page when a page of earlier messages arrives after it was sent', async () => {
     const { page, close } = await opened({ width: 390, theme: "light", delayPages: 2500 })
     try {
-      await page.$eval('.conversation', (view) => (view.scrollTop = 0))
+      await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
       await page.click('#earlier-messages')
       await page.type('#composer-text', 'Book the 9:10, please.')
-      await page.click('.composer-send')
-      await page.waitForFunction(() => [...document.querySelectorAll('.bubble-agent')].some((bubble) => bubble.textContent.includes('That is all.')), { polling: 50 })
-      await page.waitForFunction(() => document.querySelectorAll('.earlier .bubble').length === 60, { polling: 50, timeout: 10000 })
+      await page.click('#composer-send')
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=agent-message] [data-slot=message-text]')].some((bubble) => bubble.textContent.includes('That is all.')), { polling: 50 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === 60, { polling: 50, timeout: 10000 })
       await new Promise((resolve) => setTimeout(resolve, 400))
       const placed = await page.evaluate(() => {
-        const view = document.querySelector('.conversation').getBoundingClientRect()
-        const mine = [...document.querySelectorAll('.bubble-user')].filter((bubble) => !bubble.closest('.earlier')).at(-1)
+        const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
+        const mine = [...document.querySelectorAll('[data-slot=user-message] [data-slot=message-text]')].filter((bubble) => !bubble.closest('[data-slot=earlier]')).at(-1)
         const box = mine.getBoundingClientRect()
         return { top: Math.round(box.top), bottom: Math.round(box.bottom), viewTop: Math.round(view.top), viewBottom: Math.round(view.bottom) }
       })
@@ -145,11 +150,11 @@ try {
       // Update now is hidden from the moment it is confirmed, so the
       // update is over once the open session is empty too, where New
       // session's Settings closed only then.
-      await page.waitForFunction(() => !document.querySelector('#update-now') && ![...document.querySelectorAll('.bubble')].some((bubble) => !bubble.closest('.earlier')) && [...document.querySelectorAll('.session-says')].at(-1)?.textContent.includes('Updating memory'), { polling: 50, timeout: 10000 })
+      await page.waitForFunction(() => !document.querySelector('#update-now') && ![...document.querySelectorAll('[data-slot=message-text]')].some((bubble) => !bubble.closest('[data-slot=earlier]')) && [...document.querySelectorAll('[data-slot=session-says]')].at(-1)?.textContent.includes('Updating memory'), { polling: 50, timeout: 10000 })
       const seen = await page.evaluate(() => ({
-        last: [...document.querySelectorAll('.earlier .bubble')].slice(-2).map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()),
-        open: [...document.querySelectorAll('.bubble')].filter((bubble) => !bubble.closest('.earlier')).length,
-        none: Boolean(document.querySelector('.conversation-none')),
+        last: [...document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]')].slice(-2).map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()),
+        open: [...document.querySelectorAll('[data-slot=message-text]')].filter((bubble) => !bubble.closest('[data-slot=earlier]')).length,
+        none: Boolean(document.querySelector('[data-slot=conversation-none]')),
       }))
       assert.deepEqual(seen, { last: ['You: Morning! Has the fare changed?', 'Rowan: No: still €9.90.'], open: 0, none: false })
     } finally {
@@ -163,15 +168,15 @@ try {
         const { page, close } = await opened({ width, theme })
         try {
           for (const count of [60, 90]) {
-            await page.$eval('.conversation', (view) => (view.scrollTop = 0))
+            await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
             const before = await page.evaluate(() => {
-              const view = document.querySelector('.conversation').getBoundingClientRect()
-              const seen = [...document.querySelectorAll('.earlier .bubble')].find((bubble) => bubble.getBoundingClientRect().top >= view.top)
+              const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
+              const seen = [...document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]')].find((bubble) => bubble.getBoundingClientRect().top >= view.top)
               seen.dataset.watched = 'yes'
               return seen.getBoundingClientRect().top
             })
             await page.click('#earlier-messages')
-            await page.waitForFunction((wanted) => document.querySelectorAll('.earlier .bubble').length === wanted, { polling: 50 }, count)
+            await page.waitForFunction((wanted) => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === wanted, { polling: 50 }, count)
             await new Promise((resolve) => setTimeout(resolve, 150))
             const after = await page.$eval('[data-watched="yes"]', (seen) => {
               delete seen.dataset.watched
@@ -192,7 +197,7 @@ try {
               return parse(getComputedStyle(document.body).backgroundColor)
             }
             let lowest = 99
-            for (const element of document.querySelectorAll('.earlier .bubble p, .earlier .bubble, .earlier .stamp, .earlier .session-says, .earlier .day')) {
+            for (const element of document.querySelectorAll('[data-slot=earlier] [data-slot=message-text] p, [data-slot=earlier] [data-slot=message-text], [data-slot=earlier] [data-slot=stamp], [data-slot=earlier] [data-slot=session-says], [data-slot=earlier] [data-slot=day]')) {
               if (!element.textContent.trim()) continue
               const ink = parse(getComputedStyle(element).color)
               const under = ground(element)
@@ -210,6 +215,7 @@ try {
       })
     }
   }
+  await check('no page wrote to the console or broke the content security policy', async () => assert.deepEqual(heard, []))
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })
