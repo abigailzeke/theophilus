@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemText, ItemTitle } from '@/components/ui/item'
 
 const SIZES = ['top', 'message', 'settings', 'opening', 'names', 'request'] as const
 // A photo's version, as the names carry one.
@@ -176,12 +176,12 @@ const LONG = 'word '.repeat(801)
         <Card>
           <CardContent>
             <ItemGroup>
-              <Item class="items-center">
-                <p class="min-w-0 flex-1 text-sm wrap-anywhere">A row of plain words, with <Subject text="a-subject" /> in them.</p>
+              <Item align="center">
+                <ItemText>A row of plain words, with <Subject text="a-subject" /> in them.</ItemText>
                 <ItemActions><Button variant="outline">An action</Button></ItemActions>
               </Item>
-              <Item class="items-center">
-                <p class="min-w-0 flex-1 text-sm wrap-anywhere">Another row of plain words, long enough to wrap onto a second line on a phone.</p>
+              <Item align="center">
+                <ItemText>Another row of plain words, long enough to wrap onto a second line on a phone.</ItemText>
                 <ItemActions><Button variant="outline">An action</Button></ItemActions>
               </Item>
             </ItemGroup>
