@@ -15,8 +15,8 @@ import { words } from '../../e2e/look-words.mjs'
 
 const LOOK = fileURLToPath(new URL('../../e2e/look.mjs', import.meta.url))
 
-export const PROPERTIES = ['color', 'margin-left', 'width', 'display', 'visibility']
-const STYLE = ['rgb(0, 0, 0)', '0px', '10px', 'block', 'visible']
+export const PROPERTIES = ['color', 'margin-left', 'width', 'display', 'visibility', 'opacity']
+const STYLE = ['rgb(0, 0, 0)', '0px', '10px', 'block', 'visible', '1']
 
 export function el(tag, attributes = {}, children = [], extra = {}) {
   return { tag, attributes, style: [...STYLE], box: [0, 0, 10, 10], children, ...extra }

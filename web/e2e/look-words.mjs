@@ -13,7 +13,11 @@
 //   itself, such as the native field a component renders beside its own
 //   control for a form, hidden from sight and from assistive technology.
 //   A control is told as its role, or else its tag, with an input's type;
-//   and its name, as look-name.mjs reads it.
+//   its name, as look-name.mjs reads it; and its states, where it has
+//   them: checked or not checked, from its recorded checked state or else
+//   aria-checked; pressed or not pressed, from aria-pressed; expanded or
+//   not expanded, from aria-expanded; and held, from disabled or
+//   aria-disabled="true".
 
 import { openCapture } from './look-folder.mjs'
 import { namer } from './look-name.mjs'
@@ -75,7 +79,7 @@ function readable(record) {
   const nameOf = namer(record.document, reading)
   return {
     words: reading.runOf(record.document).split(' ').filter(Boolean).map((word) => JSON.stringify(word)),
-    controls: reading.drawnElements().filter(isControl).map((node) => `${kindOf(node)} ${JSON.stringify(nameOf(node))}`),
+    controls: reading.drawnElements().filter(isControl).map((node) => [`${kindOf(node)} ${JSON.stringify(nameOf(node))}`, statesOf(node).join(', ')].filter(Boolean).join(' ')),
   }
 }
 
@@ -91,6 +95,20 @@ function isControl(node) {
 function kindOf(node) {
   if (node.attributes.role) return node.attributes.role
   return node.tag === 'input' ? `input type=${inputType(node)}` : node.tag
+}
+
+const TOLD = { true: (state) => state, false: (state) => `not ${state}` }
+
+function statesOf(node) {
+  const { attributes } = node
+  const checked = node.checked === undefined ? attributes['aria-checked'] : String(node.checked)
+  const toggles = [
+    ['checked', checked],
+    ['pressed', attributes['aria-pressed']],
+    ['expanded', attributes['aria-expanded']],
+  ]
+  const held = Object.hasOwn(attributes, 'disabled') || attributes['aria-disabled'] === 'true'
+  return [...toggles.flatMap(([state, value]) => (Object.hasOwn(TOLD, value) ? [TOLD[value](state)] : [])), ...(held ? ['held'] : [])]
 }
 
 const inputType = (node) => (node.attributes.type ?? 'text').toLowerCase()

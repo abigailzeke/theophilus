@@ -137,6 +137,73 @@ describe('what is closed', () => {
   })
 })
 
+describe('what no user sees, and a control\'s state', () => {
+  // Chrome records a word at opacity 0 with display block and visibility
+  // visible.
+  it('leaves out a word drawn at opacity 0', async () => {
+    const properties = ['display', 'visibility', 'opacity']
+    const node = (tag, opacity, children = []) => ({ tag, attributes: {}, style: ['block', 'visible', opacity], box: [0, 0, 10, 10], children })
+    const record = (opacity) => ({ properties, document: node('html', '1', [node('body', '1', [node('p', opacity, [text('Saved')])])]) })
+    expect((await wordsOf(one(record('1')), one(record('0')))).code).toBe(1)
+  })
+
+  it('leaves out a word inside an element at opacity 0, but counts a control there', async () => {
+    const faded = styled(el('div', {}, [el('section', {}, [p('Saved'), el('button', { 'aria-label': 'Undo' }, [text('Undo')])])]), { opacity: '0' })
+    const result = await wordsOf(one(page(faded)), one(page()))
+    expect(result.differences).toEqual(['  control  button "Undo"  1 → 0'])
+  })
+
+  it('reads a placeholder as drawn text where its control\'s value is empty', async () => {
+    const field = (value) => page(el('input', { placeholder: 'Where to?' }, [], { value }))
+    expect((await wordsOf(one(field('')), one(page()))).differences.filter((line) => line.startsWith('  word'))).toEqual(['  word     "Where"  1 → 0', '  word     "to?"  1 → 0'])
+    expect((await wordsOf(one(field('Siena')), one(page()))).differences.filter((line) => line.startsWith('  word'))).toEqual([])
+  })
+
+  // A control is told by its kind, its name and its state.
+  it('tells a checkbox ticked before and not after', async () => {
+    const box = (checked) => page(el('input', { type: 'checkbox', 'aria-label': 'Allow all shell commands' }, [], { checked }))
+    expect((await wordsOf(one(box(true)), one(box(false)))).code).toBe(1)
+  })
+
+  it('tells a switch turned on as the control it was gone and the control it is come', async () => {
+    const shell = (on) => page(el('button', { role: 'switch', 'aria-checked': String(on) }, [text('Allow all shell commands')]))
+    expect((await wordsOf(one(shell(false)), one(shell(true)))).differences).toEqual([
+      '  control  switch "Allow all shell commands" not checked  1 → 0',
+      '  control  switch "Allow all shell commands" checked  0 → 1',
+    ])
+  })
+
+  it('tells a control with each state it has', async () => {
+    expect(
+      await controlsOf(
+        el('input', { type: 'checkbox', 'aria-label': 'Always allow' }, [], { checked: true }),
+        el('input', { type: 'radio', 'aria-label': 'Dark', 'aria-checked': 'true' }, [], { checked: false }),
+        el('button', { role: 'switch', 'aria-checked': 'true' }, [text('Shell')]),
+        el('button', { role: 'switch', 'aria-checked': 'false' }, [text('Connectors')]),
+        el('button', { 'aria-pressed': 'true' }, [text('Bold')]),
+        el('button', { 'aria-pressed': 'false' }, [text('Italic')]),
+        el('button', { 'aria-expanded': 'true' }, [text('More')]),
+        el('button', { 'aria-expanded': 'false' }, [text('Less')]),
+        el('button', { disabled: '' }, [text('Allow')]),
+        el('button', { 'aria-disabled': 'true', 'aria-expanded': 'false' }, [text('Update now')]),
+        el('button', { 'aria-disabled': 'false', 'aria-checked': 'mixed' }, [text('Deny')]),
+      ),
+    ).toEqual([
+      'input type=checkbox "Always allow" checked',
+      'input type=radio "Dark" not checked',
+      'switch "Shell" checked',
+      'switch "Connectors" not checked',
+      'button "Bold" pressed',
+      'button "Italic" not pressed',
+      'button "More" expanded',
+      'button "Less" not expanded',
+      'button "Allow" held',
+      'button "Update now" not expanded, held',
+      'button "Deny"',
+    ])
+  })
+})
+
 describe('the name of a control', () => {
   it('is the first of its sources that is not empty, in their order', async () => {
     const sources = [
@@ -236,7 +303,7 @@ describe('the controls', () => {
       el('input', { type: 'checkbox', 'aria-hidden': 'false', 'aria-label': 'Kept' }),
     )
     expect(controlsIn(await wordsOf(one(before), one(page())))).toEqual([
-      '  control  checkbox "Always allow"  1 → 0',
+      '  control  checkbox "Always allow" checked  1 → 0',
       '  control  combobox "Opus"  1 → 0',
       '  control  input type=checkbox "Kept"  1 → 0',
     ])
