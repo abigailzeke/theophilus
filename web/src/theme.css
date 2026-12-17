@@ -153,8 +153,6 @@
   /* A's display face, the App's own voice, is the kit's heading. */
   --font-heading: var(--font-sans);
   --font-label: var(--font-sans);
-  /* No face of A's is Optima; Direction B's display and labels are. */
-  --font-optima: 'Optima', 'Candara', 'Segoe UI', system-ui, sans-serif;
 
   --font-weight-*: initial;
   --font-weight-normal: 400;
