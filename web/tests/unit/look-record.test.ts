@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { normalise, ruleList } from '../../e2e/look-record.mjs'
-import { el } from './look-review-helpers'
+import { el } from './look-helpers'
 
 const withSource = (src) => normalise({ properties: [], document: el('html', {}, [el('img', { src })]) }).document.children[0].attributes.src
 

@@ -32,7 +32,7 @@ const folders = []
 // A capture folder holding look.json, each state's record, and the rule
 // list unless `rules` is null.
 export async function captureOf({ states = {}, rules = [], look = true } = {}) {
-  const folder = await mkdtemp(path.join(tmpdir(), 'look-review-'))
+  const folder = await mkdtemp(path.join(tmpdir(), 'look-'))
   folders.push(folder)
   if (look) await writeFile(path.join(folder, 'look.json'), '{"chrome":"test"}\n')
   const write = (name, record) => writeFile(path.join(folder, `${name}.json.br`), zlib.brotliCompressSync(JSON.stringify(record)))

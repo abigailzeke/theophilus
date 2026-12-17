@@ -5,7 +5,7 @@
 // no more, and a path the compare prints can be pasted in as it is.
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { compareOf, el, page, removeFolders, rule } from './look-review-helpers'
+import { compareOf, el, page, removeFolders, rule } from './look-helpers'
 
 afterAll(removeFolders)
 

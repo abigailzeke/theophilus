@@ -8,7 +8,7 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { captureOf, compareFolders, compareOf, el, page, removeFolders, rule, text } from './look-review-helpers'
+import { captureOf, compareFolders, compareOf, el, page, removeFolders, rule, text } from './look-helpers'
 
 afterAll(removeFolders)
 
