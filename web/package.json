@@ -9,6 +9,7 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "e2e": "vite build && node e2e/run.mjs && node e2e/log.mjs && node e2e/log-edges.mjs && node e2e/first-words.mjs && node e2e/loggia.mjs && node e2e/loggia-edges.mjs && node e2e/photo.mjs && node e2e/photo-edges.mjs && node e2e/earlier.mjs && node e2e/earlier-edges.mjs && node e2e/session-end.mjs && node e2e/words.mjs && node e2e/models.mjs && node e2e/live.mjs && node e2e/live-six-tabs.mjs && node e2e/top.mjs && node e2e/settings.mjs && node e2e/settings-edges.mjs && node e2e/connections.mjs && node e2e/connections-edges.mjs && node e2e/modal.mjs && node e2e/modal-edges.mjs && node e2e/request-sheet.mjs && node e2e/request-guards.mjs && node e2e/box-grows.mjs && node e2e/top-and-box-edges.mjs && PYTHONPATH=\"$PWD/../src:$PWD/../tests/theophilus\" node e2e/real.mjs",
+    "look": "node e2e/look.mjs",
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
