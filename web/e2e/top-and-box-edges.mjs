@@ -461,11 +461,7 @@ try {
       await choose('Haiku')
       const failed = await page.evaluate(() => {
         const sentence = document.querySelector('[data-testid=conversation-facts] [data-testid=model-sentence]')
-        const probe = document.createElement('i')
-        probe.style.color = 'var(--color-destructive)'
-        document.body.append(probe)
-        const red = getComputedStyle(probe).color
-        probe.remove()
+        const red = window.e2e.colour('destructive')
         return {
           says: sentence?.textContent.trim() ?? null,
           role: sentence?.getAttribute('role') ?? null,
@@ -499,15 +495,7 @@ try {
 // text empty: the card's edge, corner and elevation; the room under its
 // row; Send's face held; and the row of the model and the rings.
 function boxLook() {
-  const probe = document.createElement('i')
-  document.body.append(probe)
-  const read = (property, token) => {
-    probe.style.setProperty(property, `var(${token})`)
-    const found = getComputedStyle(probe).getPropertyValue(property)
-    probe.style.removeProperty(property)
-    return found
-  }
-  const colour = (name) => read('color', `--color-${name}`)
+  const { colour, themed: read } = window.e2e
   const spacing = (steps) => steps * parseFloat(read('width', '--spacing'))
   const problems = []
   const want = (label, found, meant) => {
@@ -541,18 +529,13 @@ function boxLook() {
     want('the rings', rings.map((ring) => ring.dataset.testid).join(), 'context-ring')
     want('what follows the context\'s ring', facts.lastElementChild === rings[0], true)
   }
-  probe.remove()
   return problems
 }
 
 // Runs in the page: what is not drawn as A draws Send ready, its face of
 // her green.
 function sendFace() {
-  const probe = document.createElement('i')
-  probe.style.color = 'var(--color-primary)'
-  document.body.append(probe)
-  const green = getComputedStyle(probe).color
-  probe.remove()
+  const green = window.e2e.colour('primary')
   const face = getComputedStyle(document.querySelector('[data-testid=composer-send]'), '::before')
   return face.backgroundColor === green && face.width === '36px' ? [] : [`Send's face, ready: ${face.width} ${face.backgroundColor}, where A gives 36px ${green}`]
 }

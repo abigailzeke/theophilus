@@ -331,6 +331,19 @@ function measures() {
     })
   }
 
+  // A token of the theme as the page computes it: `colour('primary')` is
+  // --color-primary as a colour, and `themed('border-top-left-radius',
+  // '--radius-md')` any other token as the property it is read through.
+  function themed(property, token) {
+    const probe = document.createElement('i')
+    probe.style.setProperty(property, `var(${token})`)
+    document.body.append(probe)
+    const found = getComputedStyle(probe).getPropertyValue(property)
+    probe.remove()
+    return found
+  }
+  const colour = (name) => themed('color', `--color-${name}`)
+
   // The screen as it stands: the page's width, the contrast of its text
   // and of its placeholders, the size of its controls, and what runs past
   // its side.
@@ -345,5 +358,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, themed, colour, audit }) })
 }

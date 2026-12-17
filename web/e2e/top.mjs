@@ -673,18 +673,7 @@ async function looks(tab, what, where = '') {
   await sleep(300)
   const problems = await tab.evaluate(
     (what, where) => {
-      const probe = document.createElement('i')
-      document.body.append(probe)
-      const colour = (name) => {
-        probe.style.color = `var(--color-${name})`
-        return getComputedStyle(probe).color
-      }
-      const value = (property, token) => {
-        probe.style.setProperty(property, `var(${token})`)
-        const found = getComputedStyle(probe).getPropertyValue(property)
-        probe.style.removeProperty(property)
-        return found
-      }
+      const { colour, themed: value } = window.e2e
       const elevation = (name) => value('box-shadow', `--elevation-${name}`)
       // Whether a shadow draws anything: a part of it in a colour not wholly
       // clear.
@@ -746,7 +735,6 @@ async function looks(tab, what, where = '') {
         want('the seal\'s tile', `${tile.width} ${tile.borderTopColor} ${tile.borderTopLeftRadius}`, `40px ${colour('app-edge')} ${value('border-top-left-radius', '--radius-md')}`)
         want('the seal', getComputedStyle(document.querySelector('#update-question [data-testid=app-seal] svg')).color, colour('app-mark'))
       }
-      probe.remove()
       return problems
     },
     what,
