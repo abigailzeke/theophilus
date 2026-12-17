@@ -117,40 +117,6 @@
   box-sizing: border-box;
 }
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-  overflow: hidden;
-  background: var(--ground);
-  color: var(--ink);
-  font-family: var(--text);
-  /* The user's own text size; the page sets none. */
-  font-size: 100%;
-  line-height: 1.45;
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
-#app {
-  height: 100%;
-}
-
-.shell {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: var(--app-top, 0px);
-  height: var(--app-height, 100dvh);
-  display: flex;
-  flex-direction: column;
-  /* The frame never scrolls, by the user or by script; each view scrolls
-     in its own part. overflow: clip makes it no scroll container at all;
-     hidden is the fallback for browsers without clip. */
-  overflow: hidden;
-  overflow: clip;
-}
-
 p,
 h1,
 h2,
@@ -164,11 +130,6 @@ input,
 textarea {
   font: inherit;
   color: inherit;
-}
-
-:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
 }
 
 .visually-hidden {
@@ -229,83 +190,7 @@ textarea {
   text-underline-offset: 4px;
 }
 
-/* A round control: a 36px face with an icon, inside the 44px target that
-   every control keeps. The button's box is the target and draws nothing;
-   its ::before is the face, filled and edged by --face and --face-edge.
-   Its accessible name is its visually hidden text. */
-.button.round {
-  --face: transparent;
-  --face-edge: var(--edge);
-  --face-line: solid;
-  --face-inset: 4px;
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  /* The icon is centred in the face, wherever the face sits in the target. */
-  padding: var(--face-inset);
-  border: 0;
-  border-radius: 50%;
-  background: none;
-}
-
-.button.round::before {
-  content: '';
-  position: absolute;
-  inset: var(--face-inset);
-  border: 1px var(--face-line) var(--face-edge);
-  border-radius: 50%;
-  background: var(--face);
-}
-
-.button.round.primary {
-  --face: var(--green);
-  --face-edge: var(--green);
-}
-
-.button.round:disabled,
-.button.round[aria-disabled='true'] {
-  --face: transparent;
-  --face-edge: var(--edge);
-  --face-line: dashed;
-}
-
-/* The focus ring is drawn round the face, wherever the face sits in the
-   target. */
-.button.round:focus-visible {
-  outline: none;
-}
-
-.button.round:focus-visible::before {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-/* The icon sits over the face, in the control's text colour. */
-.round-icon {
-  position: relative;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* Opening, failure and first-start screens */
-
-.centre {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  padding: 1.5rem;
-  text-align: center;
-  font-family: var(--display);
-  font-size: 1.05rem;
-}
+/* The first start */
 
 .names {
   flex: 1;
@@ -421,155 +306,6 @@ textarea {
 .form-error {
   color: var(--danger);
   font-weight: 600;
-}
-
-/* The top bar: ConversationTop in the conversation, and the back control
-   in other views. */
-
-.top {
-  /* The top bar keeps its height; the conversation shrinks first. In a
-     short window, the top bar scrolls within itself. */
-  flex: none;
-  max-height: 40%;
-  overflow-y: auto;
-  padding: calc(env(safe-area-inset-top) + 8px) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--rule);
-  background: var(--top);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.top > :not(.visually-hidden) {
-  flex: none;
-  width: 100%;
-  max-width: var(--column);
-  margin: 0 auto;
-}
-
-.top-back {
-  padding-top: calc(env(safe-area-inset-top) + 6px);
-  padding-bottom: 6px;
-}
-
-/* One row: the portrait; the name with the memory line under it; then
-   "Update now" and the gear side by side in one cell. Sharing the cell
-   keeps the gap before the gear the same whether or not "Update now" is
-   drawn. A sentence
-   saying an update could not be made takes its own row below. The row
-   exists only when there is a sentence, so no empty row adds a gap. */
-.who {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "portrait text actions";
-  align-items: center;
-  column-gap: 10px;
-  row-gap: 6px;
-  padding: 2px 0 2px 2px;
-  color: var(--ink);
-}
-
-.who .portrait {
-  grid-area: portrait;
-}
-
-.who-text {
-  grid-area: text;
-  min-width: 0;
-}
-
-.who-actions {
-  grid-area: actions;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* The agent's name, in the plain typeface, semibold. */
-.who-name {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--text);
-  font-size: 1.2rem;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-/* The gear button, named Settings: its own 44px target. */
-.gear {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.gear-icon {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: auto;
-  min-height: 44px;
-  min-width: 44px;
-  margin: 0;
-  padding: 0 10px 0 8px;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--ink);
-  cursor: pointer;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.top > .back {
-  align-self: flex-start;
-  margin-left: max(0px, calc((100% - var(--column)) / 2));
-}
-
-.chev {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin-left: 4px;
-  border-left: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
-  transform: rotate(45deg);
-}
-
-.banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 6px 4px 6px 12px;
-  border-top: 3px double var(--danger);
-  border-bottom: 3px double var(--danger);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-family: var(--display);
-  font-weight: 600;
-}
-
-.banner .button {
-  flex: none;
-  color: var(--ink);
 }
 
 /* The conversation */
@@ -1066,18 +802,6 @@ textarea {
 .unsaved-sentence {
   color: var(--danger);
   font-weight: 600;
-}
-
-/* The foot: MessageComposer, or UpdateQuestion in its place */
-
-.foot {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  background: var(--top);
-  /* The home indicator's safe-area inset, less what an on-screen keyboard
-     already covers at the foot of the page (--app-covered). */
-  padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--app-covered, 0px)));
 }
 
 /* The permission request: the browser's own modal dialog, in the top
@@ -2286,117 +2010,8 @@ textarea {
 }
 
 /* ------------------------------------------------------------------ */
-/* The memory line and "Update now" at the top, and the amber at half the
-   context; UpdateQuestion; SuggestedAnswers; the time under a session
-   note; and the examples in the first start's fields. */
-
-/* The memory line, under the name, in the plain typeface: when the memory
-   was last updated, then when it next is, each on its own line. */
-.memory-says {
-  min-width: 0;
-  margin: 2px 0 0;
-  font-size: 0.8rem;
-  line-height: 1.3;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.memory-says > span {
-  display: block;
-}
-
-.memory-says b {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-/* "Update now": a round control with the stronger --edge-strong. */
-.who .memory-update {
-  --face-edge: var(--edge-strong);
-}
-
-/* The failure sentence: its own full-width row under the top row. */
-.memory-sentence {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--danger);
-  font-family: var(--display);
-  font-size: 0.86rem;
-  font-weight: 600;
-}
-
-/* From half the context, "Update now" at the top turns amber. */
-.context-half .memory-update:not([aria-disabled='true']) {
-  --face-edge: var(--warn);
-  color: var(--warn);
-}
-
-/* UpdateQuestion: the App's own square panel, in place of
-   MessageComposer. */
-.update-question {
-  width: 100%;
-  max-width: var(--column);
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  background: var(--plaque);
-  border-top: 3px double var(--plaque-rule);
-  box-shadow: var(--shadow);
-  padding: 0 max(0px, env(safe-area-inset-right)) 0 max(0px, env(safe-area-inset-left));
-}
-
-.update-question-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 16px 4px;
-}
-
-.update-question-title {
-  margin: 0;
-  font-family: var(--display);
-  font-size: 1.3rem;
-  font-weight: 600;
-  line-height: 1.22;
-}
-
-.update-question-says {
-  margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.update-question-answers {
-  display: flex;
-  gap: 10px;
-  padding: 10px 16px 12px;
-}
-
-.update-question-answers .button {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 50px;
-  padding: 0 0.4rem;
-  border-width: 1.5px;
-  font-size: 1.04rem;
-}
-
-.update-question-answers .button:not(.primary) {
-  border-color: var(--edge-strong);
-}
-
-/* Under UpdateQuestion, the model and the context as MessageComposer's
-   row shows them, aligned with the question's text. */
-.foot-facts {
-  width: 100%;
-  max-width: var(--column);
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 4px calc(16px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px));
-}
+/* SuggestedAnswers; the time under a session note; and the examples in
+   the first start's fields. */
 
 /* SuggestedAnswers: under a line in the App's typeface, square, outlined
    and full width, so none is mistaken for a message. */
@@ -2762,10 +2377,6 @@ textarea {
     padding: 18px 24px 20px;
   }
 
-  /* The back control lines up with Settings' left edge. */
-  .shell:has(> .settings-page) .top > .back {
-    margin-left: max(0px, calc((100% - 64rem) / 2));
-  }
 }
 
 /* ConnectionsGroup, in the Agent section under ModelsGroup: the user's own
