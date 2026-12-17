@@ -227,7 +227,7 @@ try {
 
   await step('the device that sent it is as it was: the reply streamed there, and no read more than before', async () => {
     const reads = counted.split(';')[0]
-    if (!/the Mac made 3: POST \/api\/messages, GET \/api\/unsaved-sessions, GET \/api\/permissions$/.test(reads)) throw new Error(reads)
+    if (!/the Mac made 4: POST \/api\/messages, GET \/api\/unsaved-sessions, GET \/api\/permissions, GET \/api\/usage$/.test(reads)) throw new Error(reads)
     const [onA, onB] = [await shown(a.page), await shown(b.page)]
     if (onA.join('\n') !== onB.join('\n')) throw new Error(`the two Apps disagree: ${JSON.stringify(onA)} and ${JSON.stringify(onB)}`)
     return reads
@@ -364,6 +364,21 @@ try {
     const loud = quiet()
     if (loud.length) throw new Error(loud.join(' | '))
     return 'no page error and no console error'
+  })
+
+  // The account's usage, which each run may change: read again when a
+  // reply ends, by the App that sent the message, at its own turn's end,
+  // and by the other, on the notice.
+  await step('the usage is read again when a reply ends, on the App that sent the message and on the other', async () => {
+    const [fromA, fromB] = [a.requests.length, b.requests.length]
+    await send(a.page, 'How much of the week is spent?')
+    await answered(a.page, 'How much of the week is spent?')
+    await answered(b.page, 'How much of the week is spent?', 4000)
+    const reads = () => [a.requests.slice(fromA), b.requests.slice(fromB)].map((asked) => asked.filter((line) => line === 'GET /api/usage').length)
+    for (let waited = 0; reads().some((times) => times < 1) && waited < 4000; waited += 100) await sleep(100)
+    const [onA, onB] = reads()
+    if (onA < 1 || onB < 1) throw new Error(`GET /api/usage was read ${onA} times on the Mac and ${onB} on the phone after the reply`)
+    return `read ${onA} time${onA === 1 ? '' : 's'} on the Mac and ${onB} on the phone`
   })
 } finally {
   await browser.close()
