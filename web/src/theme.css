@@ -96,53 +96,57 @@
    cleared, so that no part can reach past the theme. A's names become the
    kit's where the kit has one: A's accent is the kit's primary, its
    surface the card, its hover fill the kit's accent. The colours are
-   written straight into Tailwind's variables: the old stylesheet has
-   variables of the kit's bare names, such as --muted, for other things. */
+   Tailwind's variables, each naming the step of A's palette that
+   tokens.css names: the old stylesheet has variables of the kit's bare
+   names, such as --muted, for other things. */
 @theme {
   --color-*: initial;
-  --color-background: #f3f5f4;
+  --color-background: var(--stone-50);
   --color-background-translucent: rgb(243 245 244 / 0.86);
-  --color-foreground: #141b18;
-  --color-card: #ffffff;
+  --color-foreground: var(--stone-ink);
+  --color-card: var(--stone-0);
   --color-card-foreground: var(--color-foreground);
-  --color-popover: #ffffff;
+  --color-popover: var(--stone-0);
   --color-popover-foreground: var(--color-foreground);
-  --color-muted: #e8edeb;
-  --color-muted-foreground: #4f5c57;
+  --color-muted: var(--stone-100);
+  --color-muted-foreground: var(--stone-600);
   --color-secondary: var(--color-muted);
   --color-secondary-foreground: var(--color-foreground);
-  --color-sunken: #eef2f0;
+  --color-sunken: var(--stone-75);
   --color-accent: rgb(20 27 24 / 0.05);
   --color-accent-foreground: var(--color-foreground);
   --color-pressed: rgb(20 27 24 / 0.09);
-  --color-border-subtle: #dde3e0;
-  --color-border: #c9d1cd;
-  --color-input: #7b8984;
-  --color-primary: #1d3d30;
-  --color-primary-hover: #264e3e;
-  --color-primary-pressed: #163126;
-  --color-primary-edge: #1d3d30;
-  --color-primary-foreground: #ffffff;
-  --color-primary-subtle: #e1ece6;
-  --color-primary-text: #1d3d30;
-  --color-user-tile: #1d3d30;
+  --color-border-subtle: var(--stone-150);
+  --color-border: var(--stone-200);
+  --color-input: var(--stone-400);
+  --color-primary: var(--bottle-700);
+  --color-primary-hover: var(--bottle-600);
+  --color-primary-pressed: var(--bottle-800);
+  --color-primary-edge: var(--bottle-700);
+  --color-primary-foreground: var(--bottle-on);
+  --color-primary-subtle: var(--bottle-100);
+  /* A's accent-text: links and chosen marks, in the green, where
+     primary-foreground is the words on a green fill. */
+  --color-primary-text: var(--bottle-700);
+  --color-user-tile: var(--bottle-700);
   --color-user-tile-foreground: #f2f7f4;
-  --color-agent-tile: #ffffff;
-  --color-agent-tile-edge: #dde3e0;
-  --color-agent-tile-foreground: #141b18;
-  --color-app-edge: #c9d1cd;
+  --color-agent-tile: var(--stone-0);
+  --color-agent-tile-edge: var(--stone-150);
+  --color-agent-tile-foreground: var(--stone-ink);
+  --color-app-edge: var(--stone-200);
   --color-app-fill: transparent;
-  --color-app-mark: #4f5c57;
-  --color-niche-top: #eef5f1;
-  --color-niche-bottom: #c3d9cd;
-  --color-niche-foreground: #1d3d30;
-  --color-meter-track: #dde3e0;
-  --color-meter: #4f5c57;
-  --color-destructive: #b3261e;
-  --color-destructive-subtle: #fbe9e7;
-  --color-warning: #8a5800;
-  --color-warning-subtle: #fbf0d9;
-  --color-ring: #2b62c4;
+  --color-app-mark: var(--stone-600);
+  --color-niche-top: var(--bottle-50);
+  --color-niche-bottom: var(--bottle-200);
+  --color-niche-foreground: var(--bottle-700);
+  --color-meter-track: var(--stone-150);
+  /* A's meter-fill: the share drawn on the track. */
+  --color-meter: var(--stone-600);
+  --color-destructive: var(--red-600);
+  --color-destructive-subtle: var(--red-50);
+  --color-warning: var(--amber-700);
+  --color-warning-subtle: var(--amber-50);
+  --color-ring: var(--blue-600);
   --color-scrim: rgb(8 19 13 / 0.38);
   --color-mark: #ffd84d;
   --color-mark-foreground: #1d1300;
@@ -262,49 +266,96 @@
   --shadow-dialog: var(--elevation-xl);
 }
 
-/* The elevations, and the tokens in dark: only those dark changes. */
 @layer theme {
+  /* A's palette, as tokens.css names it: plain properties, outside
+     Tailwind's colour namespace so that no utility reads them, named by
+     the colour tokens. The three steps no token reads are left out. */
+  :root {
+    --stone-0: #ffffff;
+    --stone-50: #f3f5f4;
+    --stone-75: #eef2f0;
+    --stone-100: #e8edeb;
+    --stone-150: #dde3e0;
+    --stone-200: #c9d1cd;
+    --stone-400: #7b8984;
+    --stone-600: #4f5c57;
+    --stone-ink: #141b18;
+    --night-950: #0e1311;
+    --night-900: #151b19;
+    --night-raised: #242e2b;
+    --night-800: #1f2825;
+    --night-750: #232c29;
+    --night-700: #2e3935;
+    --night-500: #6e7d77;
+    --night-300: #9eaca6;
+    --night-ink: #e6ece9;
+    --bottle-50: #eef5f1;
+    --bottle-100: #e1ece6;
+    --bottle-200: #c3d9cd;
+    --bottle-300: #a6cdb8;
+    --bottle-500: #5b8a75;
+    --bottle-600: #264e3e;
+    --bottle-700: #1d3d30;
+    --bottle-800: #163126;
+    --bottle-on: #ffffff;
+    --bottle-on-soft: #e9f2ed;
+    --red-50: #fbe9e7;
+    --red-600: #b3261e;
+    --red-300: #ff8f80;
+    --red-950: #3a1b18;
+    --amber-50: #fbf0d9;
+    --amber-700: #8a5800;
+    --amber-300: #f2b84b;
+    --amber-950: #3a2d12;
+    --blue-600: #2b62c4;
+    --blue-300: #8ab4ff;
+  }
+
+  /* The elevations in light, which the shadows above are drawn through. */
   :root {
     --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
     --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
     --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
     --elevation-lg: 0 12px 32px rgb(16 24 20 / 0.14), 0 2px 8px rgb(16 24 20 / 0.08);
     --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
+  }
 
+  /* Dark: the colour tokens it changes, and its elevations. */
+  :root {
     @variant dark {
-      --color-background: #0e1311;
+      --color-background: var(--night-950);
       --color-background-translucent: rgb(14 19 17 / 0.86);
-      --color-foreground: #e6ece9;
-      --color-card: #151b19;
-      --color-popover: #242e2b;
-      --color-muted: #1f2825;
-      --color-muted-foreground: #9eaca6;
-      --color-sunken: #0e1311;
+      --color-foreground: var(--night-ink);
+      --color-card: var(--night-900);
+      --color-popover: var(--night-raised);
+      --color-muted: var(--night-800);
+      --color-muted-foreground: var(--night-300);
+      --color-sunken: var(--night-950);
       --color-accent: rgb(230 236 233 / 0.06);
       --color-pressed: rgb(230 236 233 / 0.1);
-      --color-border-subtle: #232c29;
-      --color-border: #2e3935;
-      --color-input: #6e7d77;
-      --color-primary-edge: #5b8a75;
-      --color-primary-foreground: #e9f2ed;
+      --color-border-subtle: var(--night-750);
+      --color-border: var(--night-700);
+      --color-input: var(--night-500);
+      --color-primary-edge: var(--bottle-500);
+      --color-primary-foreground: var(--bottle-on-soft);
       --color-primary-subtle: #1c2f26;
-      --color-primary-text: #a6cdb8;
-      --color-user-tile-foreground: #e9f2ed;
-      --color-agent-tile: #1f2825;
+      --color-primary-text: var(--bottle-300);
+      --color-user-tile-foreground: var(--bottle-on-soft);
+      --color-agent-tile: var(--night-800);
       --color-agent-tile-edge: transparent;
-      --color-agent-tile-foreground: #e6ece9;
-      --color-app-edge: #2e3935;
-      --color-app-mark: #9eaca6;
+      --color-agent-tile-foreground: var(--night-ink);
+      --color-app-edge: var(--night-700);
+      --color-app-mark: var(--night-300);
       --color-niche-top: #22362d;
       --color-niche-bottom: #172820;
-      --color-niche-foreground: #a6cdb8;
-      --color-meter-track: #2e3935;
-      --color-meter: #9eaca6;
-      --color-destructive: #ff8f80;
-      --color-destructive-subtle: #3a1b18;
-      --color-warning: #f2b84b;
-      --color-warning-subtle: #3a2d12;
-      --color-ring: #8ab4ff;
+      --color-niche-foreground: var(--bottle-300);
+      --color-meter-track: var(--night-700);
+      --color-meter: var(--night-300);
+      --color-destructive: var(--red-300);
+      --color-destructive-subtle: var(--red-950);
+      --color-warning: var(--amber-300);
+      --color-warning-subtle: var(--amber-950);
+      --color-ring: var(--blue-300);
       --color-scrim: rgb(0 0 0 / 0.55);
 
       --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
