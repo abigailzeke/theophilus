@@ -326,7 +326,9 @@ WEEK_SECONDS = 7 * 24 * 60 * 60
 # The bounds of a reading: the share spent, from 0 to 1, each end
 # included; and the reset, one a week's window can have: after the moment
 # the event is read, and at most WEEK_SECONDS after it. A value out of its
-# bounds, or not a number, reports nothing.
+# bounds, or not a number, reports nothing, and the reading before it
+# stands. What Claude Code gives over the limit is unproved: a share above
+# 1 would report nothing.
 SHARE_BOUNDS = (0, 1)
 
 
