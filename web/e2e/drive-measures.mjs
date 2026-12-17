@@ -1,0 +1,82 @@
+// The shared measures of e2e/drive.mjs held to what they say, on small
+// pages of their own: `unseen` calls drawn what is drawn and unseen what is
+// not, `controls` measures every control a press can land on, and `listen`
+// hears a policy violation. Headless Chrome with a profile of its own; no
+// App and no server. Each check is named, and one that fails says what it
+// found. Run: node e2e/drive-measures.mjs.
+
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import puppeteer from 'puppeteer-core'
+import { listen } from './drive.mjs'
+
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+
+const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-drive-measures-'))
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  userDataDir: profile,
+  args: ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'],
+})
+
+const results = []
+function record(name, ok, detail) {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail ? ` (${detail})` : ''}`)
+}
+
+// A page of the given body, under a policy that refuses a style attribute,
+// listened to as a drive listens.
+async function open(body) {
+  const page = await browser.newPage()
+  const heard = []
+  await listen(page, heard)
+  const html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="style-src-attr 'none'"><style>${STYLE}</style>${body}`
+  await page.goto(`data:text/html,${encodeURIComponent(html)}`)
+  return { page, heard }
+}
+
+const STYLE = `
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .static-clip { clip: rect(0 0 0 0); }
+  .hidden { visibility: hidden; }
+  .shown { visibility: visible; }
+  .item { display: block; width: 120px; height: 20px; }
+`
+
+try {
+  const { page, heard } = await open(`
+    <p id="sr-only" class="sr-only">Kept for a screen reader</p>
+    <div hidden><p id="not-displayed">Not displayed</p></div>
+    <p id="static-clip" class="static-clip">A clip only an absolutely placed box obeys</p>
+    <div class="hidden"><p id="shown-in-hidden" class="shown">Drawn inside a hidden parent</p></div>
+    <div role="menu"><div id="menu-item" class="item" role="menuitemradio" tabindex="-1" aria-checked="true">Opus</div></div>
+  `)
+  const unseen = await page.evaluate(() =>
+    Object.fromEntries(['sr-only', 'not-displayed', 'static-clip', 'shown-in-hidden'].map((id) => [id, window.e2e.unseen(document.getElementById(id))])),
+  )
+  record('unseen: text kept only for a screen reader is unseen', unseen['sr-only'] === true, JSON.stringify(unseen))
+  record('unseen: text not displayed is unseen', unseen['not-displayed'] === true, JSON.stringify(unseen))
+  record('unseen: text under a clip that does not apply to it, since it is not absolutely placed, is drawn', unseen['static-clip'] === false, JSON.stringify(unseen))
+  record('unseen: text made visible inside a hidden parent is drawn', unseen['shown-in-hidden'] === false, JSON.stringify(unseen))
+
+  const small = await page.evaluate(() => window.e2e.controls().problems)
+  record('controls: a menu item of 120 by 20, which a press lands on, is measured', small.some((line) => line.includes('Opus')), JSON.stringify(small))
+
+  await page.evaluate(() => document.body.setAttribute('style', 'outline: 0'))
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  record('listen: a style attribute the policy refuses is heard', heard.some((line) => line.includes('Content Security Policy refused')), heard.join(' | '))
+  await page.close()
+} catch (error) {
+  console.error(error)
+  results.push({ name: 'the run itself', ok: false, detail: String(error) })
+} finally {
+  await browser.close()
+  await rm(profile, { recursive: true, force: true })
+}
+const failedCount = results.filter((result) => !result.ok).length
+console.log(`${results.length - failedCount} passed, ${failedCount} failed`)
+process.exit(failedCount ? 1 : 0)
