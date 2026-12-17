@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// AgentPortrait: the agent's portrait, a round frame with a plain ring 4px
-// outside it, at every size. The frame shows the agent's photo, if one is
-// set, over .portrait-niche, a lit background holding the agent's initial.
-// The initial shows while there is no photo, while it loads, and if it
-// fails to load. The portrait is aria-hidden: the agent's name is always
-// given beside it.
+// AgentPortrait: the agent's portrait, a circle at every size. It shows
+// the agent's photo, if one is set, over the niche, a lit ground holding
+// the agent's initial. The initial shows while there is no photo, while
+// it loads, and if it fails to load. The portrait is aria-hidden: the
+// agent's name is always given beside it.
 //
 // The photo is requested by the version the names carry, unless `photo`
 // gives another. A photo that failed to load is tried again at the App's
@@ -13,12 +12,26 @@ import { computed, ref } from 'vue'
 import { store } from '../app'
 import { photoPath } from '../lib/photo'
 
+type Size = 'top' | 'settings' | 'opening' | 'names' | 'request'
+
+// Each size's width, as A draws the portrait there: Settings and the
+// opening take the opening's, and the request the message's. The initial
+// is 0.42 of the portrait's own width at every size (42cqw), and a dark
+// hairline lies over the photo's edge.
+const WIDTH: Record<Size, string> = {
+  top: 'w-portrait-top',
+  settings: 'w-portrait-opening',
+  opening: 'w-portrait-opening',
+  names: 'w-portrait-names',
+  request: 'w-portrait-message',
+}
+
 const props = defineProps<{
   name: string
   // One of five sizes: ConversationTop, Settings, the conversation's
   // opening, the first start (NamesForm), and beside the agent's
   // description in a permission request.
-  size: 'top' | 'settings' | 'opening' | 'names' | 'request'
+  size: Size
   // The photo version, or null for no photo. When omitted, the version
   // the names carry.
   photo?: string | null
@@ -52,8 +65,16 @@ const initial = computed(() => {
 </script>
 
 <template>
-  <span data-testid="agent-portrait" :data-size="size" class="portrait" :class="`portrait-${size}`" aria-hidden="true">
-    <span data-testid="portrait-fallback" class="portrait-niche"><span data-testid="portrait-initial" class="portrait-initial">{{ initial }}</span></span>
-    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="portrait-photo" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />
+  <span
+    data-testid="agent-portrait"
+    :data-size="size"
+    class="@container relative inline-block shrink-0 aspect-portrait overflow-hidden rounded-portrait after:pointer-events-none after:absolute after:inset-0 after:rounded-portrait after:inset-ring after:inset-ring-foreground/8 dark:after:inset-ring-background/8"
+    :class="WIDTH[size]"
+    aria-hidden="true"
+  >
+    <span data-testid="portrait-fallback" class="absolute inset-0 grid place-items-center bg-linear-to-b from-niche-top to-niche-bottom font-heading text-[42cqw] leading-none font-medium text-niche-foreground"
+      ><span data-testid="portrait-initial">{{ initial }}</span></span
+    >
+    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="absolute inset-0 size-full object-cover" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />
   </span>
 </template>

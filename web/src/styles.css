@@ -292,74 +292,6 @@ textarea {
   stroke-linejoin: round;
 }
 
-/* The portrait: a round frame, with a plain ring 4px outside it, at every
-   size. */
-
-.portrait {
-  --d: 44px;
-  position: relative;
-  display: inline-block;
-  flex: none;
-  width: var(--d);
-  height: var(--d);
-  margin: 4px;
-}
-
-.portrait-top {
-  --d: 44px;
-}
-
-.portrait-settings {
-  --d: 84px;
-}
-
-.portrait-opening {
-  --d: 100px;
-}
-
-.portrait-names {
-  --d: 128px;
-}
-
-.portrait-niche,
-.portrait-photo {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 50%;
-}
-
-/* The photo lies over the niche, which shows through while it loads and
-   alone if it fails. A stored photo that is not square, such as one at
-   9:11, shows its middle, cropped by the circle. */
-.portrait-photo {
-  position: absolute;
-  inset: 0;
-}
-
-/* With no photo: a light rose gradient holding the initial. It stays
-   light, so it never reads as stone. */
-.portrait-niche {
-  display: grid;
-  place-items: center;
-  background: linear-gradient(180deg, var(--niche-top), var(--niche-bottom));
-  color: var(--niche-ink);
-  font-family: var(--display);
-  font-size: calc(var(--d) * 0.42);
-  line-height: 1;
-}
-
-/* The plain ring, 4px outside the frame. */
-.portrait::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border: 1.5px solid var(--rose-track);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
 /* Opening, failure and first-start screens */
 
 .centre {
@@ -1328,16 +1260,6 @@ textarea {
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-}
-
-.portrait-request {
-  --d: 32px;
-  margin: 2px 0 0;
-}
-
-.portrait-request::after {
-  inset: 0;
-  border: 1px solid var(--agent-edge);
 }
 
 .agent-words {
