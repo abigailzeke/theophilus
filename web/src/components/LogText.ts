@@ -1,8 +1,8 @@
 // LogText: one string of a log entry, drawn as text by VisibleText with
 // every hidden and non-ASCII character marked. It is cut at TEXT_MOST
-// characters, and the cut is stated. With `marks` set, for a field's
-// value, Theophilus marks are drawn in the App's own typeface and words,
-// never as the value's text.
+// characters, and the cut is stated, in the App's own face. With `marks`
+// set, for a field's value, Theophilus marks are drawn in the App's own
+// typeface and words, never as the value's text.
 
 import { computed, defineComponent, h, type VNode } from 'vue'
 import type { Said } from '../lib/grants'
@@ -22,10 +22,10 @@ export default defineComponent({
     return () => {
       const children: VNode[] = pieces.value.map((piece) => {
         if ('mark' in piece) return theoMark(piece.mark)
-        if ('text' in piece) return h('span', { 'data-testid': 'log-said', class: 'log-said' }, piece.text)
+        if ('text' in piece) return h('span', { 'data-testid': 'log-said', class: 'font-sans text-muted-foreground italic' }, piece.text)
         return h(VisibleText, { text: piece.subject, ascii: true, oneLine: props.oneLine })
       })
-      return h('span', { class: 'log-text' }, children)
+      return h('span', { 'data-testid': 'log-text' }, children)
     }
   },
 })

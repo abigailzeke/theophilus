@@ -1534,68 +1534,6 @@ textarea {
   }
 }
 
-/* Characters made visible */
-
-.visible {
-  unicode-bidi: isolate;
-}
-
-.mark {
-  font-family: var(--mono);
-  border-radius: 3px;
-}
-
-.mark-newline {
-  color: var(--danger);
-  font-weight: 700;
-  padding: 0 1px;
-}
-
-.mark-hidden {
-  margin: 0 1px;
-  padding: 0 3px;
-  background: var(--mark-bg);
-  color: var(--mark-text);
-  outline: 1px solid var(--danger);
-  font-size: 0.78em;
-  font-weight: 700;
-  font-style: normal;
-  white-space: nowrap;
-}
-
-.mark-foreign {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 1px;
-  margin: 0 1px;
-  padding: 0 2px;
-  background: var(--mark-bg);
-  color: var(--mark-text);
-  outline: 1px solid var(--danger);
-  white-space: nowrap;
-}
-
-.foreign-code {
-  font-size: 0.68em;
-  font-weight: 700;
-}
-
-/* A Theophilus mark in a logged command: its words in the App's typeface,
-   with a dashed edge of its own, never styled like the command's text. */
-.theo-mark {
-  margin: 0 0.15em;
-  padding: 0 0.4em;
-  border: 1px dashed var(--green);
-  border-radius: 999px;
-  background: var(--green-soft);
-  color: var(--ink);
-  font-family: var(--display);
-  font-size: 0.82em;
-  font-style: italic;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .subject {
   font-family: var(--mono);
   font-size: 0.86em;
@@ -2339,13 +2277,6 @@ textarea {
   min-width: 0;
   font-family: var(--mono);
   overflow-wrap: anywhere;
-}
-
-/* The App's note on a string it cut, in its own typeface. */
-.log-said {
-  font-family: var(--display);
-  font-style: italic;
-  color: var(--muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

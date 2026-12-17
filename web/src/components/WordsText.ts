@@ -2,7 +2,8 @@
 // as code, its characters made visible and non-ASCII ones marked. A
 // Theophilus mark in a logged command is drawn in the App's own typeface
 // and words, never as code. With `capital` set, the first letter is
-// capitalised.
+// capitalised. A subject keeps the App's shared class, `subject`, which
+// every command, path and host in the App's words still wears.
 
 import { defineComponent, h, type PropType, type VNode } from 'vue'
 import type { Said } from '../lib/grants'
@@ -24,13 +25,18 @@ export default defineComponent({
         if ('mark' in piece) return theoMark(piece.mark)
         return h('code', { class: 'subject' }, [h(VisibleText, { text: piece.subject, ascii: true })])
       })
-      return h('span', { class: 'words' }, children)
+      return h('span', { 'data-testid': 'words-text' }, children)
     }
   },
 })
 
 // A Theophilus mark: its words, after a label for screen readers saying
-// whose mark it is.
+// whose mark it is, in an outlined pill of the App's own face, as A draws
+// it.
 export function theoMark(words: string): VNode {
-  return h('span', { 'data-testid': 'theo-mark', class: 'theo-mark' }, [h('span', { class: 'visually-hidden' }, W.log.markSays), words])
+  return h(
+    'span',
+    { 'data-testid': 'theo-mark', class: 'mx-px inline-block rounded-full border border-input px-1 font-sans text-[0.8em] whitespace-nowrap text-muted-foreground italic' },
+    [h('span', { class: 'sr-only' }, W.log.markSays), words],
+  )
 }
