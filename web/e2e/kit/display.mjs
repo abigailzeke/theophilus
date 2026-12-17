@@ -178,9 +178,9 @@ export default async function display(kit) {
   check('every meter with a share is a meter named by its label, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
   for (const ring of RINGS) {
     const said = await page.$eval(state(ring.state), meterSays, { ...ring, label: RING_LABEL })
-    const looked = await page.$eval(state(ring.state), ringLook, ring)
+    const looked = await page.$eval(state(ring.state), ringLook, { ...ring, theme })
     const problems = [...said, ...looked]
-    check(`${ring.state}: ${ring.value === null ? 'no meter, its words heard alone' : `a meter at ${ring.value} of 100`}, a ring 14 wide from the top, its stroke 3, filled to ${ring.filled}${ring.warn ? ' in amber' : ''}`,
+    check(`${ring.state}: ${ring.value === null ? 'no meter, its words heard alone' : `a meter at ${ring.value} of 100`}, a ring 14 wide from the top, its stroke 3, its words 4 from it, filled to ${ring.filled}${ring.warn ? ' in amber' : ''}`,
       problems.length === 0, problems.join(' | '))
   }
   for (const bar of BARS) {
@@ -512,6 +512,8 @@ function ringLook(state, meant) {
   if (getComputedStyle(svg).rotate !== '-90deg') problems.push(`turned ${getComputedStyle(svg).rotate}, where it starts at the top at -90deg`)
   for (const circle of [track, fill].filter(Boolean)) if (getComputedStyle(circle).strokeWidth !== '3px') problems.push(`a stroke of ${getComputedStyle(circle).strokeWidth}`)
   if (getComputedStyle(track).stroke !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).stroke}`)
+  const words = state.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
+  if (Math.abs(words.left - box.right - parseFloat(meant.theme.gap)) > 0.5) problems.push(`its words ${words.left - box.right} from it`)
   if (!meant.filled && fill) problems.push('a fill, where none is drawn')
   if (meant.filled) {
     const colour = kit.token(meant.warn ? 'warning' : 'meter')
