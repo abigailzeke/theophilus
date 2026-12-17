@@ -5,8 +5,10 @@
 // rule list, a rule moved, come, gone, or a declaration changed.
 //
 // The two documents are walked together from the root, and the children of
-// each pair of elements are paired in order by tag and id, so an element
-// put in or taken out is one difference, and those after it are still
+// each pair of elements are paired in two passes: first those alike all
+// the way down, in all but style and box; then, in each gap between two
+// such pairs, those of the same tag and id. So an element put in, taken out
+// or moved is one difference at its own place, and the rest are still
 // compared with their own. Every difference of a pair is told at the
 // element's path in the capture before; an element come, at its path in
 // the capture after.
@@ -38,6 +40,7 @@ function stateDifferences(state, before, after) {
 
 function recordDifferences(state, before, after) {
   const found = []
+  const alike = likenesses(before.document, after.document)
   const properties = [...new Set([...before.properties, ...after.properties])]
   const at = (record) => new Map(record.properties.map((name, index) => [name, index]))
   const [beforeAt, afterAt] = [at(before), at(after)]
@@ -69,7 +72,7 @@ function recordDifferences(state, before, after) {
 
   function children(was, is, chain) {
     const [old, now] = [stepsOf(was.children), stepsOf(is.children)]
-    for (const [i, j] of align(was.children, is.children, keyOf)) {
+    for (const [i, j] of pairChildren(was.children, is.children, alike)) {
       const [a, b] = [was.children[i], is.children[j]]
       if (a && b) {
         if (a.tag) pair(a, b, [...chain, old[i]])
@@ -86,12 +89,56 @@ function recordDifferences(state, before, after) {
   return found
 }
 
+// A number for each node of the documents, the same for two nodes alike all
+// the way down: in tag, attributes, text, value, checked state and focus,
+// theirs and those of every node inside them.
+function likenesses(...documents) {
+  const numbers = new Map()
+  const of = new Map()
+  const element = (node) => [node.tag, Object.entries(node.attributes).sort(([a], [b]) => (a < b ? -1 : 1)), node.value, node.checked, node.focus, node.children.map(visit)]
+  const visit = (node) => {
+    const signature = JSON.stringify(node.tag ? element(node) : node.text)
+    if (!numbers.has(signature)) numbers.set(signature, numbers.size)
+    of.set(node, numbers.get(signature))
+    return numbers.get(signature)
+  }
+  documents.forEach(visit)
+  return (node) => of.get(node)
+}
+
+// The children of a pair, paired in two passes: the longest common
+// subsequence by likeness, then, in each gap between two of its pairs, the
+// longest common subsequence by tag and id.
+function pairChildren(before, after, alike) {
+  const pairs = []
+  let gap = []
+  for (const [i, j] of align(before.map(alike), after.map(alike))) {
+    if (i === undefined || j === undefined) {
+      gap.push([i, j])
+    } else {
+      pairs.push(...pairGap(gap, before, after), [i, j])
+      gap = []
+    }
+  }
+  return [...pairs, ...pairGap(gap, before, after)]
+}
+
+function pairGap(gap, before, after) {
+  const was = gap.flatMap(([i]) => (i === undefined ? [] : [i]))
+  const is = gap.flatMap(([, j]) => (j === undefined ? [] : [j]))
+  const tagAndId = (node) => (node.tag ? `${node.tag}#${node.attributes.id ?? ''}` : '#text')
+  return align(
+    was.map((i) => tagAndId(before[i])),
+    is.map((j) => tagAndId(after[j])),
+  ).map(([i, j]) => [was[i], is[j]])
+}
+
 function ruleDifferences(before, after) {
   const key = (rule) => JSON.stringify([rule.around, rule.selector, rule.declarations])
   const place = (rule) => JSON.stringify([rule.around, rule.selector])
   const went = []
   const came = []
-  for (const [i, j] of align(before, after, key)) {
+  for (const [i, j] of align(before.map(key), after.map(key))) {
     if (j === undefined) went.push(i)
     else if (i === undefined) came.push(j)
   }
@@ -124,11 +171,10 @@ function body(rule) {
   return `{ ${rule.declarations.map(([name, value]) => `${name}: ${value}`).join('; ')} }`
 }
 
-// The two sequences in order, each pair [i, j] of an item kept in both,
-// [i, undefined] of one only before, [undefined, j] of one only after:
-// the longest common subsequence by `key`.
-function align(before, after, key) {
-  const [a, b] = [before.map(key), after.map(key)]
+// Two sequences of keys in order, each pair [i, j] of a key kept in both,
+// [i, undefined] of one only in `a`, [undefined, j] of one only in `b`:
+// their longest common subsequence.
+function align(a, b) {
   const width = b.length + 1
   const longest = new Uint32Array((a.length + 1) * width)
   for (let i = a.length - 1; i >= 0; i -= 1) {
@@ -145,8 +191,6 @@ function align(before, after, key) {
   }
   return pairs
 }
-
-const keyOf = (node) => (node.tag ? `${node.tag}#${node.attributes.id ?? ''}` : '#text')
 
 // The step of each element child for its path: its tag, id, classes, and
 // its place among the elements beside it, which the path names only where

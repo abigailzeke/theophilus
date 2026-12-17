@@ -2,8 +2,8 @@
 // @vitest-environment node
 //
 // The look tool's compare, attacked with records built by hand: what a
-// user would see change must not compare as equal, and a capture that is
-// not whole must not pass.
+// user would see change must not compare as equal, a change must be told
+// once and at its own place, and a capture that is not whole must not pass.
 
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -13,7 +13,8 @@ import { captureOf, compareFolders, compareOf, el, page, removeFolders, rule, te
 afterAll(removeFolders)
 
 const list = (...items) => page(el('ul', { class: 'items' }, items.map((item) => el('li', { class: 'item' }, [text(item)]))))
-const one = (record) => ({ states: { 'list.phone.light': record } })
+const STATE = 'list.phone.light'
+const one = (record) => ({ states: { [STATE]: record } })
 
 describe('the compare sees what a user would see', () => {
   it('reports a text changed, added and removed', async () => {
@@ -70,14 +71,6 @@ describe('the compare sees what a user would see', () => {
     }
   })
 
-  // Children are paired by tag and id alone, so among siblings with the
-  // same tag and no id, one put in is paired with the one that was in its
-  // place, and every sibling after it is told as changed.
-  it('tells one element put in among identical siblings as one difference, at its own place', async () => {
-    const result = await compareOf(one(list('a', 'b', 'c', 'd', 'e')), one(list('a', 'b', 'x', 'c', 'd', 'e')))
-    expect(result.differences).toEqual([expect.stringMatching(/li\.item:nth-child\(3\) {2}#element: "absent" → "present"/)])
-  })
-
   it('reports a rule added, removed, moved, and changed inside an at-rule', async () => {
     const rules = [rule('.a', [['color', 'red']]), rule('.b', [['color', 'blue']]), rule('.c', [['width', '1px']], ['@media (min-width: 48rem)'])]
     const cases = [
@@ -98,6 +91,51 @@ describe('the compare sees what a user would see', () => {
     const after = [before[1], before[2], rule('.a', [['color', 'black']])]
     const result = await compareOf({ rules: before }, { rules: after })
     expect(result.differences.join('\n')).toMatch(/rule 1 → rule 3/)
+  })
+})
+
+describe('the compare pairs children in two passes', () => {
+  it('tells one element put in among identical siblings as one difference, at its own place', async () => {
+    const result = await compareOf(one(list('a', 'b', 'c', 'd', 'e')), one(list('a', 'b', 'x', 'c', 'd', 'e')))
+    expect(result.differences).toEqual([expect.stringMatching(/li\.item:nth-child\(3\) {2}#element: "absent" → "present"/)])
+  })
+
+  it('pairs an element changed among identical siblings by its tag, in the second pass', async () => {
+    const result = await compareOf(one(list('a', 'b', 'c', 'd', 'e')), one(list('a', 'b', 'x', 'd', 'e')))
+    expect(result.differences).toEqual(['  dom    html > body > ul.items > li.item:nth-child(3)  #text: "c" → "x"'])
+  })
+
+  it('tells two siblings swapped as one gone and one come, with nothing inside them', async () => {
+    const result = await compareOf(one(list('a', 'b', 'c', 'd')), one(list('a', 'c', 'b', 'd')))
+    expect(result.differences).toHaveLength(2)
+    expect(result.differences.join('\n')).not.toContain('#text')
+    expect(result.differences).toEqual(
+      expect.arrayContaining([expect.stringContaining('#element: "present" → "absent"'), expect.stringContaining('#element: "absent" → "present"')]),
+    )
+  })
+
+  it('tells a subtree moved as one gone and one come', async () => {
+    const card = (title, ...items) => el('div', { class: 'card' }, [el('h2', {}, [text(title)]), el('ul', {}, items.map((item) => el('li', {}, [text(item)])))])
+    const before = page(card('One', 'a', 'b'), card('Two', 'c', 'd'), card('Three', 'e'))
+    const after = page(card('Two', 'c', 'd'), card('One', 'a', 'b'), card('Three', 'e'))
+    const result = await compareOf(one(before), one(after))
+    expect(result.differences).toEqual([
+      '  dom    html > body > div.card:nth-child(1)  #element: "present" → "absent"',
+      '  dom    html > body > div.card:nth-child(2)  #element: "absent" → "present"',
+    ])
+  })
+
+  it('still compares a pair alike all the way down for its style and box', async () => {
+    const after = list('a', 'b', 'x', 'c')
+    const c = after.document.children[0].children[0].children[3]
+    c.style[0] = 'rgb(255, 0, 0)'
+    c.box[1] = 30
+    const result = await compareOf(one(list('a', 'b', 'c')), one(after))
+    expect(result.differences).toEqual([
+      expect.stringContaining('li.item:nth-child(3)  #element: "absent" → "present"'),
+      expect.stringContaining('li.item:nth-child(3)  color: "rgb(0, 0, 0)" → "rgb(255, 0, 0)"'),
+      '  box    html > body > ul.items > li.item:nth-child(3)  0, 0, 10, 10 → 0, 30, 10, 10',
+    ])
   })
 })
 
