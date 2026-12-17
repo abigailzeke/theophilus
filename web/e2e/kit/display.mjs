@@ -55,6 +55,12 @@ const BARS = [
   { state: 'meter-bar-under-one', value: 0, says: 'Under 1%', filled: 1 },
   { state: 'meter-bar-none', value: null, says: 'Nothing yet', filled: 0 },
 ]
+// Each spinner: its state, and whether words follow it in its line.
+const SPINNERS = [
+  { state: 'spinner-default', words: false },
+  { state: 'spinner-words', words: true },
+]
+
 const RING_LABEL = 'Share'
 const BAR_LABEL = 'A share'
 
@@ -185,6 +191,24 @@ export default async function display(kit) {
       problems.length === 0, problems.join(' | '))
   }
 
+  // The spinner: alone, and before words as the memory's line holds it,
+  // turning, and still once the system asks for reduced motion.
+  for (const each of SPINNERS) {
+    const drawn = await page.$eval(state(each.state), spinnerLook, { ...each, theme })
+    const turning = await page.$eval(state(each.state), spinnerTurns)
+    check(`${each.state}: an arc of the meter's colour on its track, 14 wide, its stroke 2.5 with round ends, hidden from a screen reader${each.words ? ', 4 before its words and within their line' : ''}, and turning`,
+      drawn.length === 0 && turning.length === 0, [...drawn, ...turning].join(' | '))
+  }
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }])
+  await settle()
+  for (const each of SPINNERS) {
+    const still = await page.$eval(state(each.state), spinnerStill)
+    check(`${each.state}: still under reduced motion`, still.length === 0, still.join(' | '))
+  }
+  await shoot(state('spinner-default'), 'kit-spinner-default-reduced-motion')
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }])
+  await settle()
+
   const marks = await page.$eval(section, marksLook, theme)
   check('the marks: each pill\'s fill, face, corner and size against the words round it, a subject\'s among them', marks.length === 0, marks.join(' | '))
 
@@ -214,6 +238,7 @@ function themeValues() {
     base: read('font-size', '--text-base'),
     mono: read('font-family', '--font-mono'),
     sans: read('font-family', '--font-sans'),
+    gap: read('width', '--spacing'),
   }
   probe.remove()
   return values
@@ -494,6 +519,59 @@ function ringLook(state, meant) {
     if (!style || parseFloat(style.strokeDasharray) !== meant.filled || style.stroke !== colour) problems.push(`its fill ${style ? `${style.strokeDasharray} in ${style.stroke}` : 'none'}, not ${meant.filled} in ${colour}`)
   }
   return problems
+}
+
+// Runs in the page, on a spinner's state: what is not drawn as A's spinner
+// is, an arc of the meter's colour on its track, 14 wide, kept from a
+// screen reader, and, before words, 4 from them and inside their line.
+function spinnerLook(state, meant) {
+  const kit = window.kit
+  const problems = []
+  const svg = state.querySelector('svg')
+  const box = svg.getBoundingClientRect()
+  const [track, arc] = svg.querySelectorAll('circle')
+  if (Math.abs(box.width - 14) > 0.5 || Math.abs(box.height - 14) > 0.5) problems.push(`a spinner ${box.width} by ${box.height}`)
+  if (svg.getAttribute('aria-hidden') !== 'true' || svg.hasAttribute('role') || svg.hasAttribute('aria-label')) problems.push(`heard by a screen reader: aria-hidden ${svg.getAttribute('aria-hidden')}, role ${svg.getAttribute('role')}`)
+  for (const circle of [track, arc]) {
+    const style = getComputedStyle(circle)
+    if (style.strokeWidth !== '2.5px' || style.strokeLinecap !== 'round' || style.fill !== 'none') problems.push(`a stroke of ${style.strokeWidth}, ${style.strokeLinecap} ends, filled ${style.fill}`)
+  }
+  if (getComputedStyle(track).stroke !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).stroke}`)
+  if (getComputedStyle(arc).stroke !== kit.token('meter') || parseFloat(getComputedStyle(arc).strokeDasharray) !== 30) problems.push(`its arc ${getComputedStyle(arc).strokeDasharray} in ${getComputedStyle(arc).stroke}`)
+  if (meant.words) {
+    const range = document.createRange()
+    range.selectNodeContents(state)
+    range.setStartAfter(svg)
+    const words = range.getBoundingClientRect()
+    const line = state.getBoundingClientRect()
+    if (Math.abs(words.left - box.right - parseFloat(meant.theme.gap)) > 0.5) problems.push(`its words ${words.left - box.right} from it`)
+    if (box.top < line.top - 0.5 || box.bottom > line.bottom + 0.5) problems.push(`out of its line: ${box.top}–${box.bottom} in ${line.top}–${line.bottom}`)
+  }
+  return problems
+}
+
+// Runs in the page, on a spinner's state: whether it turns, by its
+// animation and by its turn read twice, a frame and more apart.
+async function spinnerTurns(state) {
+  const svg = state.querySelector('svg')
+  const style = getComputedStyle(svg)
+  const problems = []
+  if (style.animationName !== 'spin' || style.animationIterationCount !== 'infinite' || style.animationPlayState !== 'running') problems.push(`its animation ${style.animationName} ${style.animationIterationCount} ${style.animationPlayState}`)
+  const first = getComputedStyle(svg).transform
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  const second = getComputedStyle(svg).transform
+  if (first === second) problems.push(`not turning: ${first}, then ${second}`)
+  return problems
+}
+
+// Runs in the page, on a spinner's state: whether it stands still.
+async function spinnerStill(state) {
+  const svg = state.querySelector('svg')
+  const first = getComputedStyle(svg).transform
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  const second = getComputedStyle(svg).transform
+  const name = getComputedStyle(svg).animationName
+  return name === 'none' && first === second && (first === 'none' || first === 'matrix(1, 0, 0, 1, 0, 0)') ? [] : [`its animation ${name}, turned ${first}, then ${second}`]
 }
 
 // Runs in the page, on a bar's state: what is not drawn as the bar of that
