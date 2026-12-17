@@ -900,6 +900,9 @@ export function createStore(deps: Deps) {
   // and the model chosen when it was asked. Its sentence stands while a
   // read shows the latter still chosen.
   let failedChoice: { asked: string | null; held: string | null } | null = null
+  // The choices of the conversation's model, counted, so that a save's
+  // answer can tell whether a later choice has been made.
+  let modelChoices = 0
 
   function showModels(raw: unknown): void {
     const roles = shapeModels(raw)
@@ -914,17 +917,20 @@ export function createStore(deps: Deps) {
 
   // Chooses the conversation's model, the setting Settings' Models group
   // saves: a model's name, or null for Default. A read begun before the
-  // answer is passed over. A failed save always says so, and reads the
-  // models again, since the server may have applied the change before its
-  // answer was lost; the sentence goes once a read shows the change made,
-  // here or in Settings.
+  // answer is passed over. A failed save says so while that is true, and
+  // reads the models again, since the server may have applied the change
+  // before its answer was lost. It says nothing when a read has already
+  // shown another model than the one held, the model asked for among them,
+  // or when a later choice has been made, whose own answer speaks. The
+  // sentence goes once a read shows the change made, here or in Settings.
   async function chooseModel(name: string | null): Promise<void> {
     const held = state.models?.chosen ?? null
     const mine = ++modelReadings
+    const choice = ++modelChoices
     failedChoice = null
     state.modelSentence = null
     const result = await api.setModel('conversation', name)
-    if (!result.ok) {
+    if (!result.ok && choice === modelChoices && (state.models?.chosen ?? null) === held) {
       failedChoice = { asked: name, held }
       state.modelSentence = W.composer.modelNotSaved
     }

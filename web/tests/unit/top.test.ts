@@ -512,6 +512,37 @@ describe('the model and the context, in the row of the box to type in', () => {
     expect(seen).toEqual({ sentence: null, model: 'Model: Sonnet' })
   })
 
+  it('says nothing of an earlier choice whose save failed while a later choice is on its way, and lets the later one’s answer speak', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'sonnet', label: 'Sonnet' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    const lose: Record<string, (given: { ok: false; kind: 'unreachable' }) => void> = {}
+    const saving = made.api.setModel
+    made.api.setModel = (_role, model) => new Promise((resolve) => (lose[String(model)] = resolve))
+    const first = made.store.chooseModel('haiku')
+    const second = made.store.chooseModel('sonnet')
+    lose.haiku!({ ok: false, kind: 'unreachable' })
+    await first
+    await flush()
+    const meanwhile = text(root, '[data-testid=model-sentence]')
+    lose.sonnet!({ ok: false, kind: 'unreachable' })
+    await second
+    await flush()
+    made.api.setModel = saving
+    const seen = { meanwhile, sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(seen).toEqual({ meanwhile: null, sentence: 'Could not change the model.', model: 'Model: Opus' })
+  })
+
   it('takes the sentence away once the model is changed another way, as Settings’ Models group changes it', async () => {
     const choices = [
       { name: null, label: 'Default' },
