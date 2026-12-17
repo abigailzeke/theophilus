@@ -32,5 +32,5 @@ export default defineComponent({
 // A Theophilus mark: its words, after a label for screen readers saying
 // whose mark it is.
 export function theoMark(words: string): VNode {
-  return h('span', { 'data-slot': 'theo-mark', class: 'theo-mark' }, [h('span', { class: 'visually-hidden' }, W.log.markSays), words])
+  return h('span', { 'data-testid': 'theo-mark', class: 'theo-mark' }, [h('span', { class: 'visually-hidden' }, W.log.markSays), words])
 }

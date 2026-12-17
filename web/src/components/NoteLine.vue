@@ -11,8 +11,8 @@ defineProps<{ note: Note }>()
 </script>
 
 <template>
-  <div data-slot="note-line" class="note" :class="{ 'note-refused': note.refused }">
-    <p data-slot="note-says" class="note-says">
+  <div data-testid="note-line" class="note" :class="{ 'note-refused': note.refused }">
+    <p data-testid="note-says" class="note-says">
       {{ note.lead }}<template v-if="note.doing.length">: <WordsText :words="note.doing" />.</template>
       <template v-if="note.saved.length">{{ ` ${W.settled.saved}: ` }}<WordsText :words="joined(note.saved.map(grantWords))" />.</template>
     </p>

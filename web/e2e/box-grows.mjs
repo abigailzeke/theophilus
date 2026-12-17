@@ -105,7 +105,7 @@ async function fresh(viewport) {
 // a line is allowed for that.
 function watch(page) {
   return page.evaluate(() => {
-    const scroller = document.querySelector('main[data-slot=conversation-view]')
+    const scroller = document.querySelector('main[data-testid=conversation-view]')
     const box = document.getElementById('composer-text')
     const probe = document.createElement('div')
     probe.style.cssText = 'position: fixed; left: -4px; top: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none'
@@ -255,14 +255,14 @@ try {
     {
       const { page, touch, close } = await fresh(viewport)
       try {
-        await page.$eval('main[data-slot=conversation-view]', (scroller) => {
+        await page.$eval('main[data-testid=conversation-view]', (scroller) => {
           scroller.scrollTop = Math.floor((scroller.scrollHeight - scroller.clientHeight) / 3)
         })
         await sleep(200)
         await page.evaluate(() => {
-          const scroller = document.querySelector('main[data-slot=conversation-view]')
+          const scroller = document.querySelector('main[data-testid=conversation-view]')
           const view = scroller.getBoundingClientRect()
-          window.__mark = [...scroller.querySelectorAll(':is([data-slot=user-message], [data-slot=agent-message])')].find((each) => each.getBoundingClientRect().top >= view.top)
+          window.__mark = [...scroller.querySelectorAll(':is([data-testid=user-message], [data-testid=agent-message])')].find((each) => each.getBoundingClientRect().top >= view.top)
         })
         await page.focus('#composer-text')
         await frames(page)
@@ -289,7 +289,7 @@ try {
       const { page, problems, touch, close } = await fresh(viewport)
       try {
         const most = await greatest(page)
-        const shell = await page.$eval('[data-slot=app]', (element) => element.getBoundingClientRect().height)
+        const shell = await page.$eval('[data-testid=app]', (element) => element.getBoundingClientRect().height)
         await page.focus('#composer-text')
         let height = await afterFrame(page)
         for (let line = 1; line <= 40 && height < most - 1; line++) {
@@ -300,7 +300,7 @@ try {
         await page.keyboard.type('Almost the last line')
         await sleep(200)
         await frames(page)
-        const before = await page.$eval('main[data-slot=conversation-view]', (scroller) => ({ top: scroller.scrollTop, view: scroller.clientHeight }))
+        const before = await page.$eval('main[data-testid=conversation-view]', (scroller) => ({ top: scroller.scrollTop, view: scroller.clientHeight }))
         await newLine(page, touch)
         await page.keyboard.type('One line more', { delay: 20 })
         await sleep(200)
@@ -327,10 +327,10 @@ try {
         record(`at ${size}, ten lines pasted at once leave the conversation at its end, and the box as tall as they need, up to its greatest height, with the caret in view`,
           paste.emptiedFromEnd < 1 && paste.furthestFromEnd < 1 && held && paste.caret, JSON.stringify(paste))
 
-        const replies = await page.$$eval('[data-slot=agent-message]', (each) => each.length)
-        if (touch) await page.tap('#composer-send')
+        const replies = await page.$$eval('[data-testid=agent-message]', (each) => each.length)
+        if (touch) await page.tap('[data-testid=composer-send]')
         else await page.keyboard.press('Enter')
-        await page.waitForFunction((n) => document.querySelectorAll('[data-slot=agent-message]').length > n, { timeout: 10000 }, replies)
+        await page.waitForFunction((n) => document.querySelectorAll('[data-testid=agent-message]').length > n, { timeout: 10000 }, replies)
         await sleep(500)
         const sent = await frames(page)
         const send = { furthestFromEnd: round(worst(sent, 'end')), box: round(sent.at(-1)?.box ?? 0), value: sent.at(-1)?.length, frames: sent.length }
@@ -379,7 +379,7 @@ try {
           const width = innerWidth
           const over = []
           if (document.documentElement.scrollWidth > width) over.push(`the document is ${document.documentElement.scrollWidth} wide`)
-          for (const element of document.querySelectorAll('[data-slot=composer], [data-slot=composer] > *, #composer-text, #composer-send')) {
+          for (const element of document.querySelectorAll('[data-testid=composer], [data-testid=composer] > *, #composer-text, [data-testid=composer-send]')) {
             const rect = element.getBoundingClientRect()
             if (rect.width && (rect.right > width + 0.5 || rect.left < -0.5)) over.push(`${element.className} runs from ${Math.round(rect.left)} to ${Math.round(rect.right)}`)
           }
@@ -403,7 +403,7 @@ try {
         for (const child of node.children ?? []) walk(child)
       }
       walk(tree)
-      const order = await page.evaluate(() => [...document.querySelectorAll('[data-slot=composer] *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
+      const order = await page.evaluate(() => [...document.querySelectorAll('[data-testid=composer] *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
       record(`at ${size}, the copy of the box's text is neither read nor reached by the keyboard`,
         said.length === 0 && order.join(',') === 'textarea,button,button', JSON.stringify({ readAs: said, keyboard: order }))
     } catch (error) {

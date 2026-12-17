@@ -89,7 +89,7 @@ async function fresh(viewport, { theme = 'light', names = { confirmed: true, age
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {
@@ -135,16 +135,16 @@ for (const width of [320, 390, 430]) {
         // message the server refuses.
         stub.script(async (turn) => { turn.record(); turn.reply(REPLY, 30000, 200000) })
         await send(page, 'Plan it.')
-        await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'A long word')
-        const bubbles = await page.$$('[data-slot=agent-message] [data-slot=message-text]')
-        await page.evaluate(() => document.querySelector('[data-slot=agent-message] [data-slot=message-text]').scrollIntoView())
+        await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'A long word')
+        const bubbles = await page.$$('[data-testid=agent-message] [data-testid=message-text]')
+        await page.evaluate(() => document.querySelector('[data-testid=agent-message] [data-testid=message-text]').scrollIntoView())
         await bubbles[0].click({ offset: { x: 10, y: 10 } })
-        await page.waitForSelector('[data-slot=message-menu]')
+        await page.waitForSelector('[data-testid=message-menu]')
         await look('a reply with a long word, a table and code, tapped')
         stub.script(async (turn) => { turn.refuse(503, 'memory_unavailable', 'The memory is unavailable.') })
         refused.declare(503, '/api/messages')
         await send(page, 'Again.')
-        await page.waitForSelector('[data-slot=message-failure]', { timeout: 10000 }).catch(() => undefined)
+        await page.waitForSelector('[data-testid=message-failure]', { timeout: 10000 }).catch(() => undefined)
         for (const left of refused.left) failures.push(`${tag}: the refusal of ${left.path} was not logged`)
         await look('a message refused')
         // "Update now" asked, at the top.
@@ -155,22 +155,22 @@ for (const width of [320, 390, 430]) {
         await page.waitForFunction(() => !document.querySelector('#update-question'))
         // Settings with the switch on, and its end.
         await page.click('#open-settings')
-        await page.waitForSelector('[data-slot=settings-panel] [data-slot=grant]')
-        await page.click('#every-shell-command')
-        await page.waitForFunction(() => document.querySelector('[data-slot=settings-permissions] [data-slot=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 }).catch(() => undefined)
+        await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
+        await page.click('[data-testid=every-shell-command]')
+        await page.waitForFunction(() => document.querySelector('[data-testid=settings-permissions] [data-testid=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 }).catch(() => undefined)
         await look('Settings, the switch on')
-        await page.$eval('[data-slot=settings-page]', (box) => { box.scrollTop = box.scrollHeight })
+        await page.$eval('[data-testid=settings-page]', (box) => { box.scrollTop = box.scrollHeight })
         await look('Settings, its end')
-        await page.$eval('[data-slot=settings-page]', (box) => { box.scrollTop = 0 })
+        await page.$eval('[data-testid=settings-page]', (box) => { box.scrollTop = 0 })
         // The log, with its parts open.
         await page.click('#open-log')
-        await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
-        await page.click('#log-parts-button')
+        await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
+        await page.click('[data-testid=log-parts-button]')
         await sleep(200)
         await look('the log, its parts open')
         await page.click('#back-to-conversation')
         await page.click('#back-to-conversation')
-        await page.waitForSelector('[data-slot=conversation-top]')
+        await page.waitForSelector('[data-testid=conversation-top]')
         // A request with marks, the sandbox off, a long command, the
         // agent's words; inert, then live, then out of time.
         stub.script(async (turn) => {
@@ -185,15 +185,15 @@ for (const width of [320, 390, 430]) {
           await turn.wait(60000)
         })
         await send(page, 'Install it.')
-        await page.waitForSelector('[data-slot=permission-request]')
+        await page.waitForSelector('[data-testid=permission-request]')
         // The request fades in as it rises, over 200
         // ms, and is measured once it has.
-        await page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.getAnimations().length === 0, { polling: 20 })
+        await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 20 })
         await look('a request, inert')
-        await page.waitForFunction(() => !document.querySelector('#answer-deny').disabled, { polling: 50 })
+        await page.waitForFunction(() => !document.querySelector('[data-testid=answer-deny]').disabled, { polling: 50 })
         await look('a request')
         // An expired request says "Expired", in red.
-        await page.waitForFunction(() => document.querySelector('[data-slot=request-foot][data-state=urgent] [data-slot=request-time]')?.textContent === 'Expired', { timeout: 15000 }).catch(() => undefined)
+        await page.waitForFunction(() => document.querySelector('[data-testid=request-foot][data-state=urgent] [data-testid=request-time]')?.textContent === 'Expired', { timeout: 15000 }).catch(() => undefined)
         await look('a request, out of time')
         if (width === 320 && big) await page.screenshot({ path: path.join(SHOTS, `loggia-edges-320-150-request-${theme}.png`) })
         if (problems.length) failures.push(`${tag}: ${problems.join('; ')}`)
@@ -221,13 +221,13 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     // The agent's field starts empty: the initial follows
     // the name once it is typed.
     await page.type('#name-agent', agent)
-    const initial = await page.$eval('[data-slot=names-form] [data-slot=portrait-initial]', (each) => each.textContent)
+    const initial = await page.$eval('[data-testid=names-form] [data-testid=portrait-initial]', (each) => each.textContent)
     await page.type('#name-user', 'Ines')
-    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
     await sleep(300)
     seen.push(...(await page.evaluate(audit)).problems.map((p) => `the conversation: ${p}`))
-    const top = await page.$eval('[data-slot=top]', (element) => Math.round(element.getBoundingClientRect().height))
+    const top = await page.$eval('[data-testid=top]', (element) => Math.round(element.getBoundingClientRect().height))
     // The top holds the name and the memory's line, in one row.
     if (top > 160) seen.push(`the top is ${top} high`)
     const placeholder = await page.$eval('#composer-text', (box) => box.placeholder)
@@ -235,9 +235,9 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     if (initial !== agent[0].toUpperCase()) seen.push(`the initial is ${initial}`)
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-conversation.png`) })
     await page.click('#open-settings')
-    await page.waitForSelector('[data-slot=settings-panel] [data-slot=profile-name]')
+    await page.waitForSelector('[data-testid=settings-panel] [data-testid=profile-name]')
     seen.push(...(await page.evaluate(audit)).problems.map((p) => `Settings: ${p}`))
-    const profile = await page.$eval('[data-slot=profile-name]', (element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
+    const profile = await page.$eval('[data-testid=profile-name]', (element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
     if (profile.scroll > profile.client + 1) seen.push(`the name in Settings is ${profile.scroll} wide in ${profile.client}`)
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-settings.png`) })
     await page.click('#back-to-conversation')
@@ -248,10 +248,10 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
       turn.reply('Done.')
     })
     await send(page, 'List.')
-    await page.waitForSelector('[data-slot=permission-request]')
+    await page.waitForSelector('[data-testid=permission-request]')
     await sleep(900)
     seen.push(...(await page.evaluate(audit)).problems.map((p) => `a request: ${p}`))
-    await page.click('#answer-deny')
+    await page.click('[data-testid=answer-deny]')
   } catch (error) {
     seen.push(`the walk stopped: ${error.message.split('\n')[0]}`)
   } finally {
@@ -268,17 +268,17 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await page.waitForSelector('#composer-text')
     stub.script(async (turn) => { turn.record(); turn.reply('Saturday, the Duomo, before the queues.') })
     await send(page, 'Plan it.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Duomo')
-    const bubble = await page.$('[data-slot=agent-message] [data-slot=message-text] p')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Duomo')
+    const bubble = await page.$('[data-testid=agent-message] [data-testid=message-text] p')
     await bubble.click({ count: 2, offset: { x: 20, y: 8 } })
     await sleep(200)
-    const state = await page.evaluate(() => ({ selected: String(window.getSelection()), menu: Boolean(document.querySelector('[data-slot=agent-message] [data-slot=message-menu]')) }))
+    const state = await page.evaluate(() => ({ selected: String(window.getSelection()), menu: Boolean(document.querySelector('[data-testid=agent-message] [data-testid=message-menu]')) }))
     record('a double click that selects a word in a reply opens nothing', state.selected.trim() !== '' && !state.menu, `selected “${state.selected}”, the time and “What happened” ${state.menu ? 'shown' : 'not shown'}`)
 
     // With a keyboard: the portrait comes first, and a message's control
     // draws its focus round the message.
     await page.reload({ waitUntil: 'networkidle0' })
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Duomo')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Duomo')
     await page.keyboard.press('Tab')
     const first = await page.evaluate(() => document.activeElement?.id)
     let ring = null
@@ -286,8 +286,8 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
       await page.keyboard.press('Tab')
       const on = await page.evaluate(() => {
         const at = document.activeElement
-        if (at?.dataset.slot !== 'message-more') return null
-        const bubble = at.closest('[data-slot=message-row]')?.querySelector('[data-slot=message-text]')
+        if (at?.dataset.testid !== 'message-more') return null
+        const bubble = at.closest('[data-testid=message-row]')?.querySelector('[data-testid=message-text]')
         return bubble ? getComputedStyle(bubble).outlineStyle : 'no bubble'
       })
       if (on) { ring = on; break }
@@ -307,7 +307,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await page.waitForSelector('#composer-text')
     stub.script(async (turn) => { turn.record(); turn.reply('Gladly.') })
     await send(page, 'Plan it.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Gladly.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Gladly.')
     await page.waitForSelector('#update-now:not([aria-disabled])')
     await page.click('#update-now', { count: 2, delay: 30 })
     await sleep(300)
@@ -341,11 +341,11 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   for (const context of cases) {
     const { page, close } = await fresh(phone(390), { context, messages: [{ id: 'a', sender: 'user', text: 'Hi.', time: new Date().toISOString() }] })
     try {
-      await page.waitForSelector('[data-slot=composer] [data-slot=context-ring]')
+      await page.waitForSelector('[data-testid=composer] [data-testid=context-ring]')
       const seen = await page.evaluate(() => ({
-        arc: Number(document.querySelector('[data-slot=context-ring] circle[stroke-dasharray]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
-        says: document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuetext'),
-        now: Number(document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuenow')),
+        arc: Number(document.querySelector('[data-testid=context-ring] circle[stroke-dasharray]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
+        says: document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuetext'),
+        now: Number(document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow')),
       }))
       const number = /(\d+)%/.exec(seen.says ?? '')
       const expected = number ? Number(number[1]) : /<1%/.test(seen.says ?? '') ? 1 : 0
@@ -376,10 +376,10 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await sleep(1500)
     await page.type('#composer-text', 'Hello?')
     const seen = await page.evaluate(() => ({
-      opening: Boolean(document.querySelector('[data-slot=opening]')),
-      none: document.querySelector('[data-slot=conversation-none]')?.textContent.trim() ?? null,
-      bubbles: document.querySelectorAll('[data-slot=message-text]').length,
-      send: document.querySelector('#composer-send')?.disabled,
+      opening: Boolean(document.querySelector('[data-testid=opening]')),
+      none: document.querySelector('[data-testid=conversation-none]')?.textContent.trim() ?? null,
+      bubbles: document.querySelectorAll('[data-testid=message-text]').length,
+      send: document.querySelector('[data-testid=composer-send]')?.disabled,
     }))
     record('after first words that fail, the opening, the App’s line and Send are there', seen.opening && seen.none === 'No messages yet.' && seen.bubbles === 0 && seen.send === false, JSON.stringify(seen))
   } finally {

@@ -148,11 +148,11 @@ try {
     await check(`text raised by half at ${width} points: nothing past the window's side`, async (stub, context) => {
       const page = await open(context, stub, viewport, { fontSize: '150%' })
       await page.click('#open-settings')
-      await page.waitForSelector('[data-slot=model-row]')
+      await page.waitForSelector('[data-testid=model-row]')
       await sleep(200)
       const past = await page.evaluate(() => {
         const width = document.documentElement.clientWidth
-        return [...document.querySelectorAll('[data-slot=settings-panel] *')]
+        return [...document.querySelectorAll('[data-testid=settings-panel] *')]
           .filter((element) => element.getClientRects().length && element.getBoundingClientRect().right > width + 1)
           .map((element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')} ${Math.round(element.getBoundingClientRect().right)}`)
           .slice(0, 8)
@@ -176,11 +176,11 @@ try {
     await sleep(200)
     const seen = await page.evaluate(() => {
       const button = document.getElementById('open-log').getBoundingClientRect()
-      const scroller = document.querySelector('[data-slot=settings-page]').getBoundingClientRect()
+      const scroller = document.querySelector('[data-testid=settings-page]').getBoundingClientRect()
       return {
         focus: document.activeElement?.id ?? null,
         inView: button.top >= scroller.top && button.bottom <= scroller.bottom,
-        marked: document.querySelector('[data-slot=settings-index] [aria-current]')?.id ?? null,
+        marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id ?? null,
       }
     })
     await page.screenshot({ path: path.join(SHOTS, 'settings-edges-back-from-log.png') })
@@ -192,7 +192,7 @@ try {
   // its way back are in the window.
   const frame = (page) =>
     page.evaluate(() => {
-      const shell = document.querySelector('[data-slot=app]')
+      const shell = document.querySelector('[data-testid=app]')
       const at = shell.scrollTop
       shell.scrollTop = at + 100
       const scrolls = shell.scrollTop !== at
@@ -200,7 +200,7 @@ try {
       return {
         scrolled: at,
         scrolls,
-        top: Math.round(document.querySelector('header[data-slot=top]').getBoundingClientRect().top),
+        top: Math.round(document.querySelector('header[data-testid=top]').getBoundingClientRect().top),
         back: Math.round(document.getElementById('back-to-conversation').getBoundingClientRect().top) >= 0,
       }
     })

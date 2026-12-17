@@ -138,25 +138,25 @@ async function run({ name, viewport, theme }) {
   const group = () =>
     page.evaluate(() => ({
       heading: document.querySelector('#settings-models')?.textContent,
-      rows: [...document.querySelectorAll('[data-slot=model-row]')].map((row) => {
+      rows: [...document.querySelectorAll('[data-testid=model-row]')].map((row) => {
         const select = row.querySelector('select')
         return {
           label: row.querySelector('label')?.textContent,
-          says: row.querySelector('[data-slot=settings-says]')?.textContent,
+          says: row.querySelector('[data-testid=settings-says]')?.textContent,
           options: [...select.options].map((option) => option.textContent.trim()),
           selected: select.selectedOptions[0]?.textContent.trim(),
-          last: row.querySelector('[data-slot=model-last]')?.textContent ?? null,
-          fable: row.querySelector('[data-slot=model-fable]')?.textContent ?? null,
-          state: row.querySelector('[data-slot=model-state]')?.textContent ?? null,
+          last: row.querySelector('[data-testid=model-last]')?.textContent ?? null,
+          fable: row.querySelector('[data-testid=model-fable]')?.textContent ?? null,
+          state: row.querySelector('[data-testid=model-state]')?.textContent ?? null,
         }
       }),
-      under: document.querySelector('[data-slot=models-takes-effect]')?.textContent ?? null,
+      under: document.querySelector('[data-testid=models-takes-effect]')?.textContent ?? null,
       soon: document.body.textContent.includes('Coming in the next update.'),
     }))
   const reads = () => stub.log.filter((entry) => entry.method === 'GET' && entry.path === '/api/models').length
   async function openSettings() {
     await page.click('#open-settings')
-    await page.waitForSelector('[data-slot=model-row]')
+    await page.waitForSelector('[data-testid=model-row]')
   }
   async function back() {
     await page.click('#back-to-conversation')
@@ -183,7 +183,7 @@ async function run({ name, viewport, theme }) {
       under: 'Takes effect from the next reply or memory update.',
       soon: false,
     })
-    await screen('01-models-default', 'the Models group with Default', 'section[data-slot=models-group]')
+    await screen('01-models-default', 'the Models group with Default', 'section[data-testid=models-group]')
 
     // A choice and the model each last ran on, with Default saying what it
     // means on this deployment: read again as Settings is shown again.
@@ -201,26 +201,26 @@ async function run({ name, viewport, theme }) {
         { first: 'Default (haiku)', selected: 'Default (haiku)', last: 'Last used: claude-haiku-5-5', fable: null },
       ],
     )
-    await screen('02-models-choice-last-used', 'the Models group with a choice and the models last used', 'section[data-slot=models-group]')
+    await screen('02-models-choice-last-used', 'the Models group with a choice and the models last used', 'section[data-testid=models-group]')
 
     // A change, saved at once: saving, then saved.
     stub.state.models.delay = 800
     await page.select('#model-conversation', 'sonnet')
-    await waitText(page, '#model-conversation ~ [data-slot=model-state]', 'Saving…')
-    await waitText(page, '#model-conversation ~ [data-slot=model-state]', 'Saved.')
+    await waitText(page, '#model-conversation ~ [data-testid=model-state]', 'Saving…')
+    await waitText(page, '#model-conversation ~ [data-testid=model-state]', 'Saved.')
     assert.equal(stub.state.models.chosen.conversation, 'sonnet')
     const write = stub.log.filter((entry) => entry.method === 'PUT' && entry.path === '/api/models').at(-1)
     assert.deepEqual(write.body, { role: 'conversation', model: 'sonnet' })
     await screen(null, 'a model saved')
     await page.select('#model-memory', '')
-    await waitText(page, '#model-memory ~ [data-slot=model-state]', 'Saved.')
+    await waitText(page, '#model-memory ~ [data-testid=model-state]', 'Saved.')
     assert.equal(Object.hasOwn(stub.state.models.chosen, 'memory'), false, 'Default is saved as no model')
     stub.state.models.delay = 0
 
     // Fable: the line under its row, by its choice, and under the memory's
     // by the Fable model it last ran on.
     await page.select('#model-conversation', 'fable')
-    await waitText(page, '#model-conversation ~ [data-slot=model-state]', 'Saved.')
+    await waitText(page, '#model-conversation ~ [data-testid=model-state]', 'Saved.')
     stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-fable-5-2' }
     await back()
     await openSettings()
@@ -229,7 +229,7 @@ async function run({ name, viewport, theme }) {
       ['Fable', FABLE],
       ['Default (haiku)', FABLE],
     ])
-    await screen('03-models-fable', 'the Models group on Fable', 'section[data-slot=models-group]')
+    await screen('03-models-fable', 'the Models group on Fable', 'section[data-testid=models-group]')
     await screen(null, 'Settings with the Models group')
 
     // A message refused for its model, and the same message sent again.
@@ -246,12 +246,12 @@ async function run({ name, viewport, theme }) {
       turn.reply('The Uffizi opens at 8:15.', 2000, 200000)
     })
     await send(page, 'When does the Uffizi open?')
-    await waitText(page, '[data-slot=message-failure]', REFUSED)
-    assert.deepEqual(await page.$$eval('[data-slot=message-failure] button', (buttons) => buttons.map((button) => button.textContent.trim())), ['Resend'])
+    await waitText(page, '[data-testid=message-failure]', REFUSED)
+    assert.deepEqual(await page.$$eval('[data-testid=message-failure] button', (buttons) => buttons.map((button) => button.textContent.trim())), ['Resend'])
     await screen('04-message-refused-for-its-model', 'a message refused for its model')
     await clickButton(page, 'Resend')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The Uffizi opens at 8:15.')
-    assert.equal(await page.$('[data-slot=message-failure]'), null)
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The Uffizi opens at 8:15.')
+    assert.equal(await page.$('[data-testid=message-failure]'), null)
 
     // The log's sentences for the models' calls.
     stub.keepEntries([
@@ -261,11 +261,11 @@ async function run({ name, viewport, theme }) {
     ])
     await openSettings()
     await page.click('#open-log')
-    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     await page.select('#log-level', 'debug')
-    await waitText(page, '[data-slot=entry-says]', 'Read the model choices: 5 choices.')
-    await waitText(page, '[data-slot=entry-says]', 'The API server set the conversation model to opus.')
-    await waitText(page, '[data-slot=entry-says]', 'Sending your message to the agent failed: the model is not available.')
+    await waitText(page, '[data-testid=entry-says]', 'Read the model choices: 5 choices.')
+    await waitText(page, '[data-testid=entry-says]', 'The API server set the conversation model to opus.')
+    await waitText(page, '[data-testid=entry-says]', 'Sending your message to the agent failed: the model is not available.')
     await screen(null, 'the log of the models')
     return lowest
   } finally {
@@ -351,7 +351,7 @@ function sleep(milliseconds) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

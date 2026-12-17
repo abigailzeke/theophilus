@@ -149,45 +149,45 @@ async function run(variant) {
     // The log opens on everything Theophilus did, newest first.
     await openLog(page)
     await waitText(page, '#log-title', 'Log')
-    await page.waitForSelector('[data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log-entry-row]')
     assert.deepEqual(lastTop().query, { level: 'info', components: [], before: null, after: null, limit: null }, 'the log opens on everything Theophilus did')
-    await waitText(page, '#log-dropped', '3 entries were dropped since Theophilus started.')
-    await waitText(page, '[data-slot=log-day-title]', 'Today')
+    await waitText(page, '[data-testid=log-dropped]', '3 entries were dropped since Theophilus started.')
+    await waitText(page, '[data-testid=log-day-title]', 'Today')
     assert.equal(await page.$eval('#log-level', (select) => select.value), 'info')
-    const firstPage = await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.length)
+    const firstPage = await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length)
     assert.equal(firstPage, 100, 'a page holds 100 entries')
-    const order = await page.$$eval('[data-slot=log-entry-row] time', (times) => times.map((time) => Date.parse(time.getAttribute('datetime'))))
+    const order = await page.$$eval('[data-testid=log-entry-row] time', (times) => times.map((time) => Date.parse(time.getAttribute('datetime'))))
     assert.ok(order.every((time, index) => index === 0 || time <= order[index - 1]), 'the entries run newest first')
-    const headings = await page.$$eval('[data-slot=log-day-title]', (titles) => titles.map((title) => title.textContent.trim()))
+    const headings = await page.$$eval('[data-testid=log-day-title]', (titles) => titles.map((title) => title.textContent.trim()))
     assert.equal(headings[0], 'Today')
     assert.equal(new Set(headings).size, headings.length, `each day heads its entries once: ${JSON.stringify(headings)}`)
     // Hostile text: drawn as text, every hidden character marked, nothing
     // made a tag, a link or a style.
     const drawn = await page.evaluate((hostile) => {
-      const log = document.querySelector('[data-slot=log]')
-      const says = [...log.querySelectorAll('[data-slot=entry-says]')]
+      const log = document.querySelector('[data-testid=log]')
+      const says = [...log.querySelectorAll('[data-testid=entry-says]')]
       const command = says.find((each) => each.textContent.includes('cat notes'))
       const tool = says.find((each) => each.textContent.includes('onerror'))
-      const unknown = [...log.querySelectorAll('[data-slot=log-entry-row]')].find((each) => each.textContent.includes('Unknown entry'))
+      const unknown = [...log.querySelectorAll('[data-testid=log-entry-row]')].find((each) => each.textContent.includes('Unknown entry'))
       // Theophilus's own marks, and the same words written by the agent.
       const masked = says.find((each) => each.textContent.includes('export TOKEN='))
       const written = says.find((each) => each.textContent.includes('echo "<hidden>"'))
       const stray = says.find((each) => each.textContent.includes('/Users/sample/odd'))
       const pathMarked = says.find((each) => each.textContent.includes('.ssh/id_ed25519'))
-      const markWords = (box) => [...box.querySelectorAll('[data-slot=theo-mark]')].map((mark) => mark.lastChild.textContent)
+      const markWords = (box) => [...box.querySelectorAll('[data-testid=theo-mark]')].map((mark) => mark.lastChild.textContent)
       const face = (element) => getComputedStyle(element).fontFamily
       return {
         marks: masked ? markWords(masked) : null,
-        marksAsCode: masked ? masked.querySelectorAll('code [data-slot=theo-mark]').length : null,
-        markFace: masked ? face(masked.querySelector('[data-slot=theo-mark]')) !== face(masked.querySelector('code.subject')) : null,
+        marksAsCode: masked ? masked.querySelectorAll('code [data-testid=theo-mark]').length : null,
+        markFace: masked ? face(masked.querySelector('[data-testid=theo-mark]')) !== face(masked.querySelector('code.subject')) : null,
         written: written ? { marks: markWords(written).length, text: written.querySelector('code.subject')?.textContent } : null,
-        stray: stray ? [...stray.querySelectorAll('[data-slot=mark-hidden]')].map((mark) => mark.textContent) : null,
+        stray: stray ? [...stray.querySelectorAll('[data-testid=mark-hidden]')].map((mark) => mark.textContent) : null,
         pathMarks: pathMarked ? markWords(pathMarked) : null,
         made: log.querySelectorAll('img, script, a, iframe, i, [style], [onerror]').length,
         hidden: /[\u200d\u202e\u202c\u0000-\u0008\ue000\ue001]/.test(log.textContent),
-        command: command ? [...command.querySelectorAll('[data-slot=mark-hidden], [data-slot=foreign-code]')].map((mark) => mark.textContent) : null,
+        command: command ? [...command.querySelectorAll('[data-testid=mark-hidden], [data-testid=foreign-code]')].map((mark) => mark.textContent) : null,
         tool: tool?.textContent.replace(/\s+/g, ' ') ?? null,
-        unknown: unknown ? { says: unknown.querySelector('[data-slot=entry-says]').textContent, part: [...unknown.querySelectorAll('[data-slot=entry-part] [data-slot=mark-hidden]')].map((mark) => mark.textContent) } : null,
+        unknown: unknown ? { says: unknown.querySelector('[data-testid=entry-says]').textContent, part: [...unknown.querySelectorAll('[data-testid=entry-part] [data-testid=mark-hidden]')].map((mark) => mark.textContent) } : null,
         hostileName: hostile.name,
       }
     }, HOSTILE)
@@ -209,15 +209,15 @@ async function run(variant) {
     // A row opens to every field.
     const writeRow = await page.waitForSelector('::-p-xpath(//button[contains(@class,"entry-head")][contains(., "Started to write")])')
     await writeRow.click()
-    await page.waitForSelector('[data-slot=log-entry-row]:has([aria-expanded=true]) [data-slot=entry-fields]')
-    const fields = await page.$eval('[data-slot=log-entry-row]:has([aria-expanded=true]) [data-slot=entry-fields]', (list) => {
+    await page.waitForSelector('[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-fields]')
+    const fields = await page.$eval('[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-fields]', (list) => {
       const pairs = {}
       const terms = [...list.querySelectorAll('dt')]
       for (const term of terms) pairs[term.textContent.trim()] = term.nextElementSibling
       const pathValue = pairs.path
       return {
         names: terms.map((term) => term.textContent.trim()),
-        path: pathValue ? { hidden: [...pathValue.querySelectorAll('[data-slot=mark-hidden]')].map((mark) => mark.textContent), lines: pathValue.querySelectorAll('[data-slot=mark-newline]').length } : null,
+        path: pathValue ? { hidden: [...pathValue.querySelectorAll('[data-testid=mark-hidden]')].map((mark) => mark.textContent), lines: pathValue.querySelectorAll('[data-testid=mark-newline]').length } : null,
         message: pairs['Message ID']?.textContent ?? null,
       }
     })
@@ -226,25 +226,25 @@ async function run(variant) {
     await check(page, 'a row opened')
     await shot('02-row-open')
     await writeRow.click()
-    await page.waitForFunction(() => !document.querySelector('[data-slot=log-entry-row]:has([aria-expanded=true])'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=log-entry-row]:has([aria-expanded=true])'))
 
     // A level and two parts chosen in the sheet.
     await page.select('#log-level', 'warning')
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=log-entry-row]')].length > 0 && [...document.querySelectorAll('[data-slot=log-entry-row]')].every((row) => row.querySelector('[data-slot=entry-level]')))
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=log-entry-row]')].length > 0 && [...document.querySelectorAll('[data-testid=log-entry-row]')].every((row) => row.querySelector('[data-testid=entry-level]')))
     await clickButton(page, 'Components')
     await page.waitForSelector('#log-parts')
     await clickButton(page, 'None')
-    await waitText(page, '[data-slot=log-says]', 'No components selected, so no entries are shown. Select one under Components.')
+    await waitText(page, '[data-testid=log-says]', 'No components selected, so no entries are shown. Select one under Components.')
     await clickLabel(page, 'Agent')
     await clickLabel(page, 'Permissions')
     await check(page, 'the parts sheet')
     await shot('03a-parts')
     await clickButton(page, 'Done')
     await page.waitForFunction(() => !document.querySelector('#log-parts'))
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=log-entry-row]').length > 0)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length > 0)
     assert.deepEqual(lastTop().query, { level: 'warning', components: ['agent', 'provider', 'guardrails'], before: null, after: null, limit: null })
     assert.deepEqual(await chips(page), ['Warning', 'Agent', 'Permissions'])
-    const parts = await page.$$eval('[data-slot=entry-part]', (each) => [...new Set(each.map((part) => part.textContent.trim()))].sort())
+    const parts = await page.$$eval('[data-testid=entry-part]', (each) => [...new Set(each.map((part) => part.textContent.trim()))].sort())
     assert.ok(parts.every((part) => ['Agent', 'Guardrails', 'Agent runtime'].includes(part)), `only the parts chosen: ${JSON.stringify(parts)}`)
     await check(page, 'a level and two parts chosen')
     await shot('03-filtered')
@@ -252,15 +252,15 @@ async function run(variant) {
     // The level removed by its chip; then paged back to the end, with the
     // filters kept.
     await page.click('[aria-label="Remove filter Warning"]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=log-entry-row]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
     assert.deepEqual(lastTop().query, { level: 'info', components: ['agent', 'provider', 'guardrails'], before: null, after: null, limit: null })
     let pages = 1
     for (;;) {
-      const more = await page.$('#log-older')
+      const more = await page.$('[data-testid=log-older]')
       if (!more) break
-      const held = await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.length)
+      const held = await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length)
       await more.click()
-      await page.waitForFunction((count) => document.querySelectorAll('[data-slot=log-entry-row]').length > count || document.querySelector('[data-slot=log-end]'), {}, held)
+      await page.waitForFunction((count) => document.querySelectorAll('[data-testid=log-entry-row]').length > count || document.querySelector('[data-testid=log-end]'), {}, held)
       pages += 1
       const read = [...stub.logReads].reverse().find((each) => each.query && each.query.before !== null)
       assert.equal(read.query.level, 'info', 'a page back keeps the level')
@@ -268,8 +268,8 @@ async function run(variant) {
       assert.ok(pages < 10, 'the log ends')
     }
     assert.ok(pages >= 3, `paged back ${pages} times`)
-    await waitText(page, '[data-slot=log-end]', 'No older entries. The log keeps 30 days, back to ')
-    await page.$eval('[data-slot=log-screen]', (box) => {
+    await waitText(page, '[data-testid=log-end]', 'No older entries. The log keeps 30 days, back to ')
+    await page.$eval('[data-testid=log-screen]', (box) => {
       box.scrollTop = box.scrollHeight
     })
     await check(page, 'paged back to the end')
@@ -277,9 +277,9 @@ async function run(variant) {
 
     // The two parts removed by their chips: every part again.
     await page.click('[aria-label="Remove filter Agent"]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=chip]').length === 1)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=chip]').length === 1)
     await page.click('[aria-label="Remove filter Permissions"]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=chip]').length === 0 && document.querySelectorAll('[data-slot=log-entry-row]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=chip]').length === 0 && document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
     assert.deepEqual(lastTop().query, { level: 'info', components: [], before: null, after: null, limit: null })
 
     // The "Settings" part alone: every change of a setting, said with the
@@ -288,39 +288,39 @@ async function run(variant) {
     await clickButton(page, 'None')
     await clickLabel(page, 'Settings')
     await clickButton(page, 'Done')
-    await waitText(page, '[data-slot=entry-says]', 'Guardrails turned on “Allow all shell commands”.')
-    await waitText(page, '[data-slot=entry-says]', 'Guardrails saved a permission: every command that runs git, with any arguments.')
-    await waitText(page, '[data-slot=entry-says]', 'Naming saved the names to the settings.')
+    await waitText(page, '[data-testid=entry-says]', 'Guardrails turned on “Allow all shell commands”.')
+    await waitText(page, '[data-testid=entry-says]', 'Guardrails saved a permission: every command that runs git, with any arguments.')
+    await waitText(page, '[data-testid=entry-says]', 'Naming saved the names to the settings.')
     assert.deepEqual(lastTop().query.components, ['user_settings', 'naming', 'agent_photo'])
     await check(page, 'the settings part')
     await shot('04b-settings-part')
     await page.click('[aria-label="Remove filter Settings"]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=chip]').length === 0 && document.querySelectorAll('[data-slot=log-entry-row]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=chip]').length === 0 && document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
 
     // Everything, with details: the App's own check of the waiting
     // requests, folded.
     await page.select('#log-level', 'debug')
     const folded = await page.waitForSelector('::-p-xpath(//button[contains(@class,"entry-head")][contains(., "×240")])')
     await folded.click()
-    await waitText(page, '[data-slot=log-entry-row]:has([aria-expanded=true]) [data-slot=entry-fields]', '×240, until ')
-    await waitText(page, '[data-slot=log-entry-row]:has([aria-expanded=true]) [data-slot=entry-says]', 'Answered the App’s request GET /api/permissions: 200.')
+    await waitText(page, '[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-fields]', '×240, until ')
+    await waitText(page, '[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-says]', 'Answered the App’s request GET /api/permissions: 200.')
     await check(page, 'a folded row opened')
     await shot('05-folded')
     await page.select('#log-level', 'info')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=chip]').length === 0 && !document.querySelector('[data-slot=log-entry-row]:has([aria-expanded=true])'))
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=chip]').length === 0 && !document.querySelector('[data-testid=log-entry-row]:has([aria-expanded=true])'))
 
     // A newer entry while the user is scrolled down: the place is kept, and
     // a pill says it came.
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=log-entry-row]').length === 100)
-    const scrolled = await page.$eval('[data-slot=log-screen]', (box) => {
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
+    const scrolled = await page.$eval('[data-testid=log-screen]', (box) => {
       box.scrollTop = 900
-      const first = [...document.querySelectorAll('[data-slot=log-entry-row]')].find((row) => row.getBoundingClientRect().top >= box.getBoundingClientRect().top)
+      const first = [...document.querySelectorAll('[data-testid=log-entry-row]')].find((row) => row.getBoundingClientRect().top >= box.getBoundingClientRect().top)
       return { top: box.scrollTop, text: first.textContent, at: Math.round(first.getBoundingClientRect().top) }
     })
     stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', call: 'toolu_new1', command: 'echo the newest' } })
-    await waitText(page, '#log-pill', '1 new entry', 12000)
-    const kept = await page.$eval('[data-slot=log-screen]', (box, text) => {
-      const row = [...document.querySelectorAll('[data-slot=log-entry-row]')].find((each) => each.textContent === text)
+    await waitText(page, '[data-testid=log-pill]', '1 new entry', 12000)
+    const kept = await page.$eval('[data-testid=log-screen]', (box, text) => {
+      const row = [...document.querySelectorAll('[data-testid=log-entry-row]')].find((each) => each.textContent === text)
       return { top: box.scrollTop, at: Math.round(row.getBoundingClientRect().top) }
     }, scrolled.text)
     assert.ok(kept.top > scrolled.top, 'the list moved down by what came above')
@@ -328,38 +328,38 @@ async function run(variant) {
     assert.ok(stub.logReads.some((read) => read.query && read.query.after !== null && read.query.level === 'info'), 'newer entries are asked for after the newest held, with the filters')
     await check(page, 'a newer entry while scrolled down')
     await shot('06-newer-entry')
-    await page.click('#log-pill')
-    await page.waitForFunction(() => document.querySelector('[data-slot=log-screen]').scrollTop === 0 && !document.querySelector('#log-pill'))
-    await waitText(page, '[data-slot=log-entry-row]:first-child [data-slot=entry-says]', 'Started to run the shell command echo the newest.')
+    await page.click('[data-testid=log-pill]')
+    await page.waitForFunction(() => document.querySelector('[data-testid=log-screen]').scrollTop === 0 && !document.querySelector('[data-testid=log-pill]'))
+    await waitText(page, '[data-testid=log-entry-row]:first-child [data-testid=entry-says]', 'Started to run the shell command echo the newest.')
     // At the top, a newer entry simply comes first.
     stub.addEntry({ component: 'chat_turn', name: 'memory.record_message', level: 'info', fields: { sender: 'user', created: true } })
-    await waitText(page, '[data-slot=log-day]:first-of-type [data-slot=log-entry-row]:first-child [data-slot=entry-says]', 'Recorded your message.', 12000)
-    assert.equal(await page.$('#log-pill'), null, 'no pill when the user is at the top')
+    await waitText(page, '[data-testid=log-day]:first-of-type [data-testid=log-entry-row]:first-child [data-testid=entry-says]', 'Recorded your message.', 12000)
+    assert.equal(await page.$('[data-testid=log-pill]'), null, 'no pill when the user is at the top')
     await check(page, 'a newer entry at the top')
     await shot('06b-newer-at-the-top')
 
     // More than a page of newer entries while the user reads down the
     // list: what they hold and where they are stay, the pill says there are
     // more than a page, and the top is read only when it is pressed.
-    const reading = await page.$eval('[data-slot=log-screen]', (box) => {
+    const reading = await page.$eval('[data-testid=log-screen]', (box) => {
       box.scrollTop = 1200
-      const row = [...document.querySelectorAll('[data-slot=log-entry-row]')].find((each) => each.getBoundingClientRect().top >= box.getBoundingClientRect().top)
-      return { text: row.textContent, at: Math.round(row.getBoundingClientRect().top), rows: document.querySelectorAll('[data-slot=log-entry-row]').length }
+      const row = [...document.querySelectorAll('[data-testid=log-entry-row]')].find((each) => each.getBoundingClientRect().top >= box.getBoundingClientRect().top)
+      return { text: row.textContent, at: Math.round(row.getBoundingClientRect().top), rows: document.querySelectorAll('[data-testid=log-entry-row]').length }
     })
     for (let index = 0; index < 150; index += 1) {
       stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Read', call: `toolu_many${index}`, path: `/w/many-${index}` } })
     }
-    await waitText(page, '#log-pill', 'More than 100 new entries', 12000)
-    const stayed = await page.$eval('[data-slot=log-screen]', (box, text) => {
-      const row = [...document.querySelectorAll('[data-slot=log-entry-row]')].find((each) => each.textContent === text)
-      return { at: row ? Math.round(row.getBoundingClientRect().top) : null, rows: document.querySelectorAll('[data-slot=log-entry-row]').length }
+    await waitText(page, '[data-testid=log-pill]', 'More than 100 new entries', 12000)
+    const stayed = await page.$eval('[data-testid=log-screen]', (box, text) => {
+      const row = [...document.querySelectorAll('[data-testid=log-entry-row]')].find((each) => each.textContent === text)
+      return { at: row ? Math.round(row.getBoundingClientRect().top) : null, rows: document.querySelectorAll('[data-testid=log-entry-row]').length }
     }, reading.text)
     assert.deepEqual(stayed, { at: reading.at, rows: reading.rows }, 'what the reader holds and where they are stay')
     await check(page, 'more than a page of newer entries')
     await shot('06c-more-than-a-page')
-    await page.click('#log-pill')
-    await waitText(page, '[data-slot=log-entry-row]:first-child [data-slot=entry-says]', 'Started to read /w/many-149.')
-    await page.waitForFunction(() => document.querySelector('[data-slot=log-screen]').scrollTop === 0 && !document.querySelector('#log-pill'))
+    await page.click('[data-testid=log-pill]')
+    await waitText(page, '[data-testid=log-entry-row]:first-child [data-testid=entry-says]', 'Started to read /w/many-149.')
+    await page.waitForFunction(() => document.querySelector('[data-testid=log-screen]').scrollTop === 0 && !document.querySelector('[data-testid=log-pill]'))
     assert.deepEqual(lastTop().query, { level: 'info', components: [], before: null, after: null, limit: null }, 'the pill reads the top')
 
     // The log unavailable.
@@ -368,64 +368,64 @@ async function run(variant) {
     stub.state.logUnavailable = true
     refused.declare(503, '/api/log')
     await openLog(page)
-    await waitText(page, '#log-failure', 'The log is unavailable.')
+    await waitText(page, '[data-testid=log-failure]', 'The log is unavailable.')
     await check(page, 'the log unavailable')
     await shot('07-unavailable')
     stub.state.logUnavailable = false
     await clickButton(page, 'Retry')
-    await page.waitForFunction(() => !document.querySelector('#log-failure') && document.querySelectorAll('[data-slot=log-entry-row]').length > 0)
+    await page.waitForFunction(() => !document.querySelector('[data-testid=log-failure]') && document.querySelectorAll('[data-testid=log-entry-row]').length > 0)
     await check(page, 'the log read again')
 
     // "What happened", from the user's message.
     await toConversation(page)
-    await page.waitForSelector('[data-slot=user-message] [data-slot=message-more]')
-    await page.click('[data-slot=user-message] [data-slot=message-text]')
-    await page.waitForSelector('[data-slot=user-message] [data-slot=message-menu]')
+    await page.waitForSelector('[data-testid=user-message] [data-testid=message-more]')
+    await page.click('[data-testid=user-message] [data-testid=message-text]')
+    await page.waitForSelector('[data-testid=user-message] [data-testid=message-menu]')
     await check(page, 'a message’s menu')
     await shot('08a-message-menu')
     await clickButton(page, 'View log')
     await waitText(page, '#log-title', 'Log for your message at ')
-    await waitText(page, '[data-slot=log-quote]', 'Book the train to Florence.')
-    assert.ok(!(await page.$eval('[data-slot=log-quote]', (quote) => quote.textContent.includes('Duomo'))), 'the message’s first line alone')
-    await page.waitForSelector('[data-slot=log-entry-row]')
+    await waitText(page, '[data-testid=log-quote]', 'Book the train to Florence.')
+    assert.ok(!(await page.$eval('[data-testid=log-quote]', (quote) => quote.textContent.includes('Duomo'))), 'the message’s first line alone')
+    await page.waitForSelector('[data-testid=log-entry-row]')
     const read = stub.logReads[stub.logReads.length - 1]
     assert.equal(read.path, `/api/log/messages/${encodeURIComponent(ODD_ID)}`, 'the message’s ID goes into the path percent-encoded')
     assert.equal(read.id, ODD_ID)
-    const story = await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.map((row) => ({ at: Date.parse(row.querySelector('time').getAttribute('datetime')), says: row.querySelector('[data-slot=entry-says]').textContent })))
+    const story = await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.map((row) => ({ at: Date.parse(row.querySelector('time').getAttribute('datetime')), says: row.querySelector('[data-testid=entry-says]').textContent })))
     assert.ok(story.every((each, index) => index === 0 || each.at >= story[index - 1].at), 'one message’s entries run oldest first')
     assert.equal(story[0].says, 'Started replying to your message.')
     assert.ok(story.some((each) => each.says === 'You denied it.'), 'the user’s answer is in the story')
     assert.equal(await page.$('#log-level'), null, 'one message’s entries have no filters')
-    assert.equal(await page.$('#log-older'), null, 'and no paging')
+    assert.equal(await page.$('[data-testid=log-older]'), null, 'and no paging')
     await check(page, 'what happened for a message')
     await shot('08-what-happened')
 
     // From the reply: the same message's entries.
     await toConversation(page)
-    await page.waitForSelector('[data-slot=agent-message] [data-slot=message-more]')
-    await page.click('[data-slot=agent-message] [data-slot=message-text]')
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=message-more]')
+    await page.click('[data-testid=agent-message] [data-testid=message-text]')
     await clickButton(page, 'View log')
     await waitText(page, '#log-title', 'Log for your message at ')
-    await page.waitForSelector('[data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log-entry-row]')
     assert.equal(stub.logReads[stub.logReads.length - 1].id, ODD_ID, 'a reply opens its user message’s entries')
-    assert.equal(await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.length), story.length)
+    assert.equal(await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), story.length)
     // More than 1,000 entries for the message: its newest 1,000 are shown,
     // and the top says that older ones are not.
-    assert.equal(await page.$('#log-older-left'), null)
+    assert.equal(await page.$('[data-testid=log-older-left]'), null)
     const later = Date.now()
     stub.keepEntries(Array.from({ length: 1000 }, (_, index) => ({ at: later + index, component: 'agent', name: 'tool_returned', level: 'debug', message_id: ODD_ID, fields: { tool: 'Read', call: `toolu_late${index}`, result: 'ok' } })))
-    await waitText(page, '#log-older-left', 'Showing the newest 1,000 entries for this message.', 12000)
-    const newest = await page.$$eval('[data-slot=entry-says]', (rows) => ({ count: rows.length, first: rows[0].textContent }))
+    await waitText(page, '[data-testid=log-older-left]', 'Showing the newest 1,000 entries for this message.', 12000)
+    const newest = await page.$$eval('[data-testid=entry-says]', (rows) => ({ count: rows.length, first: rows[0].textContent }))
     assert.equal(newest.count, 1000)
     assert.notEqual(newest.first, 'Started replying to your message.', 'the oldest are the ones left out')
     await check(page, 'what happened, with older entries left out')
-    await page.$eval('[data-slot=log-screen]', (box) => {
+    await page.$eval('[data-testid=log-screen]', (box) => {
       box.scrollTop = 0
     })
     await shot('08b-older-not-shown')
     await clickButton(page, 'View full log')
     await waitText(page, '#log-title', 'Log')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=log-entry-row]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
 
     // A request waiting: "Allow" stands at the same pixel over the
     // conversation, the log, "What happened" and Settings. While a request
@@ -444,11 +444,11 @@ async function run(variant) {
       await page.waitForSelector('#composer-text')
       await page.click('#composer-text')
       await page.type('#composer-text', 'List the workspace.')
-      await page.click('#composer-send')
+      await page.click('[data-testid=composer-send]')
       await go()
-      await page.waitForSelector('#answer-allow:not([disabled])', { timeout: 10000 })
-      await page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.getAnimations().length === 0, { polling: 50 })
-      const box = await page.$eval('#answer-allow', (button) => {
+      await page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 10000 })
+      await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 50 })
+      const box = await page.$eval('[data-testid=answer-allow]', (button) => {
         const rect = button.getBoundingClientRect()
         return { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }
       })
@@ -456,32 +456,32 @@ async function run(variant) {
         await check(page, 'a request over the log')
         await shot('11-request-over-the-log')
       }
-      await page.click('#answer-deny')
-      await page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'))
+      await page.click('[data-testid=answer-deny]')
+      await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
       return { where, ...box }
     }
     await toConversation(page)
     const inConversation = await allowOver('the conversation', async () => undefined)
     const overLog = await allowOver('the log', async () => {
       await openLog(page)
-      await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+      await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     })
     const overStory = await allowOver('What happened', async () => {
-      await page.click('[data-slot=user-message] [data-slot=message-text]')
+      await page.click('[data-testid=user-message] [data-testid=message-text]')
       await clickButton(page, 'View log')
-      await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+      await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     })
     const overSettings = await allowOver('Settings', async () => {
       await page.click('#open-settings')
-      await page.waitForSelector('[data-slot=settings-panel]')
+      await page.waitForSelector('[data-testid=settings-panel]')
     })
     for (const over of [overLog, overStory, overSettings]) {
       assert.deepEqual({ ...over, where: 'the conversation' }, inConversation, `"Allow" over ${over.where} stands where it stands in the conversation`)
     }
     await toConversation(page)
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Listed.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Listed.')
     await openLog(page)
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=log-entry-row]').length === 100)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
 
     // A damaged log begun again: its IDs start from 1. What the reader
     // holds stays, the pill says so, and pressing it reads the log again
@@ -489,14 +489,14 @@ async function run(variant) {
     stub.resetLog()
     stub.addEntry({ component: 'log', name: 'opened', level: 'info', fields: { kept: 0 } })
     stub.addEntry({ component: 'theophilus', name: 'started', level: 'info', fields: { port: 8765 } })
-    await waitText(page, '#log-pill', 'The log was reset', 12000)
-    assert.equal(await page.$$eval('[data-slot=log-entry-row]', (rows) => rows.length), 100, 'what the reader holds stays')
+    await waitText(page, '[data-testid=log-pill]', 'The log was reset', 12000)
+    assert.equal(await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), 100, 'what the reader holds stays')
     await check(page, 'a log begun again, said on the pill')
     await shot('09a-begun-again-pill')
-    await page.click('#log-pill')
-    await page.waitForFunction(() => document.querySelectorAll('[data-slot=log-entry-row]').length === 3, { timeout: 12000 })
-    await waitText(page, '[data-slot=entry-says]', 'The log was damaged, so it was reset.')
-    await waitText(page, '[data-slot=log-end]', 'No older entries. The log keeps 30 days, back to ')
+    await page.click('[data-testid=log-pill]')
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length === 3, { timeout: 12000 })
+    await waitText(page, '[data-testid=entry-says]', 'The log was damaged, so it was reset.')
+    await waitText(page, '[data-testid=log-end]', 'No older entries. The log keeps 30 days, back to ')
     await check(page, 'a damaged log begun again')
     await shot('09-begun-again')
 
@@ -505,11 +505,11 @@ async function run(variant) {
     // puts it on the control it came from.
     if (!variant.viewport.hasTouch) {
       await toConversation(page)
-      await page.waitForSelector('[data-slot=user-message] [data-slot=message-more]')
-      const names = await page.$$eval('[data-slot=message-more]', (buttons) => buttons.map((button) => button.getAttribute('aria-label')))
+      await page.waitForSelector('[data-testid=user-message] [data-testid=message-more]')
+      const names = await page.$$eval('[data-testid=message-more]', (buttons) => buttons.map((button) => button.getAttribute('aria-label')))
       assert.equal(new Set(names).size, names.length, `each control is named for its own message: ${JSON.stringify(names)}`)
       assert.ok(names.every((name) => /^Details of (your message|the reply to your message) from \d\d:\d\d:\d\d: (Book the train to Florence\.|List the workspace\.)$/.test(name)), `each is named by its message's time: ${JSON.stringify(names)}`)
-      const control = await page.$eval('[data-slot=user-message] [data-slot=message-more]', (button) => button.id)
+      const control = await page.$eval('[data-testid=user-message] [data-testid=message-more]', (button) => button.id)
       await page.focus(`#${control}`)
       await page.keyboard.press('Enter')
       await page.keyboard.press('Tab')
@@ -555,12 +555,12 @@ async function run(variant) {
       await page.waitForFunction(() => document.activeElement?.id === 'log-title')
       // The request is the browser's modal dialog,
       // which takes the focus itself, and gives it back as it leaves.
-      await page.waitForFunction(() => document.activeElement?.matches('dialog#request-dialog'), { timeout: 10000 })
-      await page.waitForSelector('#answer-deny:not([disabled])')
+      await page.waitForFunction(() => document.activeElement?.matches('dialog[data-testid=request-dialog]'), { timeout: 10000 })
+      await page.waitForSelector('[data-testid=answer-deny]:not([disabled])')
       await page.keyboard.press('Tab')
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Deny')
       await page.keyboard.press('Enter')
-      await page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'))
+      await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
       await page.waitForFunction(() => document.activeElement?.id === 'log-title')
     }
 
@@ -588,12 +588,12 @@ async function run(variant) {
       const width = window.innerWidth
       const found = []
       if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
-      const boxes = '[data-slot=top], [data-slot=message-text], [data-slot=message-row], [data-slot=message-menu], [data-slot=log], [data-slot=log-head], [data-slot=log-filters], #log-parts, [data-slot=chip], #log-failure, #log-dropped, #log-older-left, [data-slot=log-entry-row], [data-slot=entry-fields], #log-pill'
+      const boxes = '[data-testid=top], [data-testid=message-text], [data-testid=message-row], [data-testid=message-menu], [data-testid=log], [data-testid=log-head], [data-testid=log-filters], #log-parts, [data-testid=chip], [data-testid=log-failure], [data-testid=log-dropped], [data-testid=log-older-left], [data-testid=log-entry-row], [data-testid=entry-fields], [data-testid=log-pill]'
       for (const element of document.querySelectorAll(boxes)) {
         const box = element.getBoundingClientRect()
         if (box.width && (box.right > width + 0.5 || box.left < -0.5)) found.push(`${element.className} runs from ${Math.round(box.left)} to ${Math.round(box.right)}`)
       }
-      for (const element of document.querySelectorAll('[data-slot=conversation-view], [data-slot=log-screen], [data-slot=log-list], [data-slot=log-entries], [data-slot=log-entry-row] button, [data-slot=entry-says], [data-slot=entry-fields] dd, [data-slot=log-quote], [data-slot=top]')) {
+      for (const element of document.querySelectorAll('[data-testid=conversation-view], [data-testid=log-screen], [data-testid=log-list], [data-testid=log-entries], [data-testid=log-entry-row] button, [data-testid=entry-says], [data-testid=entry-fields] dd, [data-testid=log-quote], [data-testid=top]')) {
         if (element.scrollWidth > element.clientWidth + 1) found.push(`${element.className || element.tagName} holds ${element.scrollWidth} in ${element.clientWidth}`)
       }
       return found
@@ -608,7 +608,7 @@ function sleep(milliseconds) {
 }
 
 async function chips(page) {
-  return page.$$eval('[data-slot=chip] [data-slot=chip-label]', (each) => each.map((label) => label.textContent.trim()))
+  return page.$$eval('[data-testid=chip] [data-testid=chip-label]', (each) => each.map((label) => label.textContent.trim()))
 }
 
 async function waitText(page, selector, text, timeout = 10000) {
@@ -649,8 +649,8 @@ async function logReads(page) {
 
 async function toConversation(page) {
   await page.click('#back-to-conversation')
-  if (await page.$('[data-slot=settings-panel]')) await page.click('#back-to-conversation')
-  await page.waitForSelector('[data-slot=conversation-top]')
+  if (await page.$('[data-testid=settings-panel]')) await page.click('#back-to-conversation')
+  await page.waitForSelector('[data-testid=conversation-top]')
 }
 
 async function clickLabel(page, text) {

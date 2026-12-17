@@ -63,9 +63,9 @@ describe('the first start', () => {
   it('says what the names are for, and that they stay, word for word', async () => {
     const { root, app } = await form()
     const seen = {
-      title: root.querySelector('[data-slot=names-title]')?.textContent,
+      title: root.querySelector('[data-testid=names-title]')?.textContent,
       intro: root.querySelector('#names-intro')?.textContent,
-      labels: [...root.querySelectorAll('[data-slot=names-form] label')].map((label) => label.textContent),
+      labels: [...root.querySelectorAll('[data-testid=names-form] label')].map((label) => label.textContent),
       continue: root.querySelector('button[type=submit]')?.textContent?.trim(),
     }
     app.unmount()
@@ -80,7 +80,7 @@ describe('the first start', () => {
   it('starts each field empty, with an example as its placeholder, and the portrait with no initial', async () => {
     const { root, app } = await form()
     const seen = ['name-agent', 'name-user'].map((id) => [field(root, id).value, field(root, id).placeholder, field(root, id).required])
-    const initial = root.querySelector('[data-slot=portrait-initial]')?.textContent
+    const initial = root.querySelector('[data-testid=portrait-initial]')?.textContent
     app.unmount()
     expect(seen).toEqual([
       ['', 'Rowan', true],
@@ -120,7 +120,7 @@ describe('the first start', () => {
     const { root, app } = await form()
     type(field(root, 'name-agent'), 'lark')
     await flush()
-    const initial = root.querySelector('[data-slot=portrait-initial]')?.textContent
+    const initial = root.querySelector('[data-testid=portrait-initial]')?.textContent
     app.unmount()
     expect(initial).toBe('L')
   })

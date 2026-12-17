@@ -146,14 +146,14 @@ async function run({ name, viewport, theme }) {
   // inside the window, and whether it stands under the text.
   const contextInBox = () =>
     page.evaluate(() => {
-      const box = document.querySelector('[data-slot=composer] [data-slot=context-ring]')
+      const box = document.querySelector('[data-testid=composer] [data-testid=context-ring]')
       const rect = box?.getBoundingClientRect()
       const text = document.querySelector('#composer-text')?.getBoundingClientRect()
-      const says = box?.querySelector('[data-slot=meter-ring-says]')
+      const says = box?.querySelector('[data-testid=meter-ring-says]')
       const meter = box?.querySelector('[role=meter]')
       const filled = box?.querySelector('circle[stroke-dasharray]')
       return {
-        label: box?.querySelector('[data-slot=meter-ring-label]')?.textContent,
+        label: box?.querySelector('[data-testid=meter-ring-label]')?.textContent,
         percent: filled ? filled.getAttribute('stroke-dasharray').split(' ')[0] : '0',
         meter: meter?.getAttribute('aria-valuetext') ?? null,
         named: meter ? document.getElementById(meter.getAttribute('aria-labelledby'))?.textContent : null,
@@ -175,12 +175,12 @@ async function run({ name, viewport, theme }) {
       const gear = document.querySelector('#open-settings')
       const rect = gear?.getBoundingClientRect()
       return {
-        buttons: [...document.querySelectorAll('[data-slot=top] button')].map((button) => button.id),
+        buttons: [...document.querySelectorAll('[data-testid=top] button')].map((button) => button.id),
         name: gear?.getAttribute('aria-label'),
         icon: Boolean(gear?.querySelector('svg[aria-hidden="true"]')),
         size: rect ? [Math.round(rect.width), Math.round(rect.height)] : null,
-        arc: Boolean(document.querySelector('[data-slot=top] [data-slot=agent-portrait] svg')),
-        border: getComputedStyle(document.querySelector('[data-slot=top] [data-slot=agent-portrait]'), '::after').borderTopStyle,
+        arc: Boolean(document.querySelector('[data-testid=top] [data-testid=agent-portrait] svg')),
+        border: getComputedStyle(document.querySelector('[data-testid=top] [data-testid=agent-portrait]'), '::after').borderTopStyle,
       }
     })
     // With a message of the user's to update the memory
@@ -191,7 +191,7 @@ async function run({ name, viewport, theme }) {
     // named by their words as a screen reader hears them, with the words as
     // their tooltip, and an icon a screen reader does not read.
     const rounds = {}
-    for (const [where, words] of [['#composer-send', 'Send'], ['#update-now', 'Update now']]) {
+    for (const [where, words] of [['[data-testid=composer-send]', 'Send'], ['#update-now', 'Update now']]) {
       const handle = await page.$(where)
       const heard = await page.accessibility.snapshot({ root: handle })
       const drawn = await handle.evaluate((button) => {
@@ -245,17 +245,17 @@ async function run({ name, viewport, theme }) {
       turn.reply('The Uffizi opens at 8:15.', 2000, 200000)
     })
     await send(page, 'When does the Uffizi open?')
-    await page.waitForSelector('[data-slot=agent-message] [data-slot=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     const typing = await page.evaluate(() => {
-      const indicator = document.querySelector('[data-slot=agent-message] [data-slot=replying]')
-      const dots = [...indicator.querySelectorAll('[data-slot=typing-dot]')]
+      const indicator = document.querySelector('[data-testid=agent-message] [data-testid=replying]')
+      const dots = [...indicator.querySelectorAll('[data-testid=typing-dot]')]
       return {
         role: indicator.getAttribute('role'),
         name: indicator.getAttribute('aria-label'),
-        said: indicator.querySelector('[data-slot=replying-says]')?.textContent,
+        said: indicator.querySelector('[data-testid=replying-says]')?.textContent,
         dots: dots.length,
         moving: dots.map((dot) => getComputedStyle(dot).animationName),
-        alone: indicator.closest('[data-slot=agent-message] [data-slot=message-text]')?.textContent.replace(/\s+/g, ' ').trim(),
+        alone: indicator.closest('[data-testid=agent-message] [data-testid=message-text]')?.textContent.replace(/\s+/g, ' ').trim(),
         sentence: document.body.textContent.includes('The reply is being written.'),
       }
     })
@@ -274,7 +274,7 @@ async function run({ name, viewport, theme }) {
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ])
     assert.deepEqual(
-      await page.$$eval('[data-slot=agent-message] [data-slot=typing-dot]', (dots) => dots.map((dot) => getComputedStyle(dot).animationName)),
+      await page.$$eval('[data-testid=agent-message] [data-testid=typing-dot]', (dots) => dots.map((dot) => getComputedStyle(dot).animationName)),
       ['none', 'none', 'none'],
       'the dots stay still when the system asks for less motion',
     )
@@ -284,11 +284,11 @@ async function run({ name, viewport, theme }) {
     ])
     release()
     stub.state.keepAlive = 15000
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The Uffizi opens at 8:15.')
-    await page.waitForFunction(() => !document.querySelector('[data-slot=replying]'))
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The Uffizi opens at 8:15.')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
 
     // 2,000 of 200,000 tokens is 1%.
-    await page.waitForFunction(() => document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
+    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
     assert.deepEqual(await contextInBox(), {
       label: 'Context',
       percent: '1',
@@ -309,14 +309,14 @@ async function run({ name, viewport, theme }) {
       turn.reply('Booked for 8:30 on Sunday.', 120000, 200000)
     })
     await send(page, 'Book it for Sunday.')
-    await page.waitForFunction(() => document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '60')
-    await page.$eval('[data-slot=conversation-view]', (box) => {
+    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '60')
+    await page.$eval('[data-testid=conversation-view]', (box) => {
       box.scrollTop = 0
     })
     const sixty = await contextInBox()
     assert.deepEqual([sixty.percent, sixty.meter, sixty.says, sixty.inView, sixty.underText], ['60', '60%', '60%', true, true])
-    assert.equal(await page.$eval('[data-slot=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '60 100')
-    await page.$eval('[data-slot=conversation-view]', (box) => {
+    assert.equal(await page.$eval('[data-testid=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '60 100')
+    await page.$eval('[data-testid=conversation-view]', (box) => {
       box.scrollTop = box.scrollHeight
     })
     await screen('04-conversation-60-percent', 'the conversation at 60%')
@@ -344,13 +344,13 @@ async function run({ name, viewport, theme }) {
       turn.reply('The 9:10 is €9.90.', 121000, 200000)
     })
     await send(page, 'Check the fare to Siena.')
-    await page.waitForSelector('[data-slot=permission-request]')
-    await page.waitForFunction(() => !document.querySelector('#answer-deny').disabled, { polling: 50 })
+    await page.waitForSelector('[data-testid=permission-request]')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-deny]').disabled, { polling: 50 })
     const request = await page.evaluate(() => ({
       headline: document.querySelector('#request-headline')?.textContent.replace(/\s+/g, ' ').trim(),
-      labels: [...document.querySelectorAll('[data-slot=permission-request] [data-slot=field-label]')].map((label) => label.textContent.trim()),
-      answers: [...document.querySelectorAll('[data-slot=permission-request] button')].map((button) => button.textContent.trim()),
-      saves: document.querySelector('#always-says p')?.textContent,
+      labels: [...document.querySelectorAll('[data-testid=permission-request] [data-testid=field-label]')].map((label) => label.textContent.trim()),
+      answers: [...document.querySelectorAll('[data-testid=permission-request] button')].map((button) => button.textContent.trim()),
+      saves: document.querySelector('[data-testid=always-says] p')?.textContent,
     }))
     assert.deepEqual(request, {
       headline: 'Rowan wants to run a shell command.',
@@ -361,34 +361,34 @@ async function run({ name, viewport, theme }) {
       saves: 'Always allow also saves permission for:',
     })
     await screen('05-permission-request', 'a permission request')
-    await page.click('#answer-deny')
-    await waitText(page, '[data-slot=note-line]', 'You denied it: running a shell command.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The 9:10 is €9.90.')
+    await page.click('[data-testid=answer-deny]')
+    await waitText(page, '[data-testid=note-line]', 'You denied it: running a shell command.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The 9:10 is €9.90.')
 
     // Settings, under its title, in its four sections.
     await page.click('#open-settings')
-    await page.waitForSelector('[data-slot=settings-panel] [data-slot=grant]')
-    await page.waitForSelector('[data-slot=model-row]')
+    await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
+    await page.waitForSelector('[data-testid=model-row]')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
     const settings = await page.evaluate(() => {
       const title = document.querySelector('#settings-title')
       const rect = title.getBoundingClientRect()
       return {
         title: [title.textContent, window.e2e.unseen(title), rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight],
-        headings: [...document.querySelectorAll('[data-slot=settings-section-title], [data-slot=settings-sub]')].map((heading) => heading.textContent.trim()),
+        headings: [...document.querySelectorAll('[data-testid=settings-section-title], [data-testid=settings-sub]')].map((heading) => heading.textContent.trim()),
         // The Connections group's own lines and headings are read by
         // e2e/connections.mjs.
-        sub: [...document.querySelectorAll('[data-slot=settings-subheading]:not([data-slot=connections-group] *)')].map((heading) => heading.textContent.trim()),
-        agent: [document.querySelector('[data-slot=profile-label]')?.textContent, document.querySelector('[data-slot=settings-user] dt')?.textContent],
-        session: document.querySelector('#settings-section-session [data-slot=context-label]')?.textContent,
+        sub: [...document.querySelectorAll('[data-testid=settings-subheading]:not([data-testid=connections-group] *)')].map((heading) => heading.textContent.trim()),
+        agent: [document.querySelector('[data-testid=profile-label]')?.textContent, document.querySelector('[data-testid=settings-user] dt')?.textContent],
+        session: document.querySelector('#settings-section-session [data-testid=context-label]')?.textContent,
         models: document.querySelector('#settings-models')?.nextElementSibling?.textContent,
         log: document.querySelector('#open-log')?.textContent.trim(),
-        says: [...document.querySelectorAll(':is([data-slot=settings-says], [data-slot=models-takes-effect]):not([data-slot=connections-group] *)')].map((line) => line.textContent.trim()),
-        shell: document.querySelector('[data-slot=settings-permissions] [data-slot=switch-label]')?.textContent,
+        says: [...document.querySelectorAll(':is([data-testid=settings-says], [data-testid=models-takes-effect]):not([data-testid=connections-group] *)')].map((line) => line.textContent.trim()),
+        shell: document.querySelector('[data-testid=settings-permissions] [data-testid=switch-label]')?.textContent,
         warning: document.querySelector('#shell-warning')?.textContent,
         under: document.querySelector('#shell-change')?.textContent,
         below: document.querySelector('#shell-change').getBoundingClientRect().top >= document.querySelector('#shell-warning').getBoundingClientRect().bottom,
-        described: document.querySelector('#every-shell-command')?.getAttribute('aria-describedby'),
+        described: document.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-describedby'),
       }
     })
     assert.deepEqual(settings, {
@@ -415,7 +415,7 @@ async function run({ name, viewport, theme }) {
     await screen(null, 'Settings')
     // The whole page in one picture: the window as tall as Settings.
     const tall = await page.evaluate(() => {
-      const box = document.querySelector('[data-slot=settings-page]')
+      const box = document.querySelector('[data-testid=settings-page]')
       return Math.ceil(box.scrollHeight + box.getBoundingClientRect().top + 8)
     })
     await page.setViewport({ ...viewport, height: Math.max(viewport.height, tall) })
@@ -429,9 +429,9 @@ async function run({ name, viewport, theme }) {
     await permissions.scrollIntoView()
     await sleep(250)
     await permissions.screenshot({ path: path.join(SHOTS, `07-shell-off-${name}-${theme}.png`) })
-    await page.click('#every-shell-command')
-    await page.waitForFunction(() => document.querySelector('#every-shell-command')?.getAttribute('aria-checked') === 'true')
-    assert.equal(await page.$eval('[data-slot=settings-permissions] [data-slot=switch-state]', (state) => state.textContent), 'On')
+    await page.click('[data-testid=every-shell-command]')
+    await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked') === 'true')
+    assert.equal(await page.$eval('[data-testid=settings-permissions] [data-testid=switch-state]', (state) => state.textContent), 'On')
     assert.deepEqual(
       await page.$$eval('#shell-warning, #shell-change', (lines) => lines.map((line) => line.textContent)),
       [WARNING, TAKES_EFFECT],
@@ -440,26 +440,26 @@ async function run({ name, viewport, theme }) {
     await screen(null, 'Settings, the shell setting on')
     await sleep(250)
     await permissions.screenshot({ path: path.join(SHOTS, `08-shell-on-${name}-${theme}.png`) })
-    await page.click('#every-shell-command')
-    await page.waitForFunction(() => document.querySelector('#every-shell-command')?.getAttribute('aria-checked') === 'false')
+    await page.click('[data-testid=every-shell-command]')
+    await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked') === 'false')
 
     // The Log, with its filters open.
     stub.keepEntries(logEntries())
     await page.click('#open-log')
-    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     const filters = await page.evaluate(() => ({
       level: [document.querySelector('label[for="log-level"]')?.textContent, window.e2e.unseen(document.querySelector('label[for="log-level"]'))],
       options: [...document.querySelectorAll('#log-level option')].map((option) => option.textContent),
-      button: document.querySelector('#log-parts-button')?.textContent.trim(),
+      button: document.querySelector('[data-testid=log-parts-button]')?.textContent.trim(),
     }))
     assert.deepEqual(filters, { level: ['Level', false], options: ['Error', 'Warning', 'Info', 'Debug'], button: 'Components' })
-    await page.click('#log-parts-button')
+    await page.click('[data-testid=log-parts-button]')
     await page.waitForSelector('#log-parts')
     const sheet = await page.evaluate(() => ({
       legend: document.querySelector('#log-parts legend')?.textContent,
-      quick: [...document.querySelectorAll('[data-slot=log-parts-quick] button')].map((button) => button.textContent.trim()),
-      parts: [...document.querySelectorAll('[data-slot=log-part] span')].map((part) => part.textContent),
-      done: document.querySelector('#log-parts-done')?.textContent.trim(),
+      quick: [...document.querySelectorAll('[data-testid=log-parts-quick] button')].map((button) => button.textContent.trim()),
+      parts: [...document.querySelectorAll('[data-testid=log-part] span')].map((part) => part.textContent),
+      done: document.querySelector('[data-testid=log-parts-done]')?.textContent.trim(),
     }))
     assert.deepEqual(sheet, {
       legend: 'Filter by component',
@@ -499,29 +499,29 @@ async function firstStart() {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#name-user')
     const start = await page.evaluate(() => ({
-      title: document.querySelector('[data-slot=names-title]')?.textContent,
+      title: document.querySelector('[data-testid=names-title]')?.textContent,
       intro: document.querySelector('#names-intro')?.textContent,
-      labels: [...document.querySelectorAll('[data-slot=names-form] label')].map((label) => label.textContent),
-      submit: document.querySelector('[data-slot=names-form] button[type=submit]')?.textContent.trim(),
-      photo: document.querySelector('#photo-choose')?.textContent.trim(),
+      labels: [...document.querySelectorAll('[data-testid=names-form] label')].map((label) => label.textContent),
+      submit: document.querySelector('[data-testid=names-form] button[type=submit]')?.textContent.trim(),
+      photo: document.querySelector('[data-testid=photo-choose]')?.textContent.trim(),
     }))
     assert.deepEqual(start, { title: 'Names', intro: 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.', labels: ['Agent name', 'Your name'], submit: 'Continue', photo: 'Add photo' })
     await page.screenshot({ path: path.join(SHOTS, '00-first-start-phone-light.png') })
     await page.type('#name-agent', 'Rowan')
     await page.type('#name-user', 'Ines')
-    await page.click('[data-slot=names-form] button[type=submit]')
-    await page.waitForSelector('[data-slot=agent-message] [data-slot=replying]')
+    await page.click('[data-testid=names-form] button[type=submit]')
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     const typing = await page.evaluate(() => ({
-      name: document.querySelector('[data-slot=agent-message] [data-slot=replying]')?.getAttribute('aria-label'),
-      dots: document.querySelectorAll('[data-slot=agent-message] [data-slot=typing-dot]').length,
+      name: document.querySelector('[data-testid=agent-message] [data-testid=replying]')?.getAttribute('aria-label'),
+      dots: document.querySelectorAll('[data-testid=agent-message] [data-testid=typing-dot]').length,
       sentence: document.body.textContent.includes('The reply is being written.'),
     }))
     assert.deepEqual(typing, { name: 'Rowan is typing', dots: 3, sentence: false })
     await sleep(250)
     await page.screenshot({ path: path.join(SHOTS, '02b-typing-first-words-phone-light.png') })
     release()
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Hello Ines, I’m Rowan.')
-    await page.waitForFunction(() => !document.querySelector('[data-slot=replying]'))
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines, I’m Rowan.')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
     assert.deepEqual(problems, [], 'messages in the console')
   } finally {
     await page.close().catch(() => undefined)
@@ -690,7 +690,7 @@ function sleep(milliseconds) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

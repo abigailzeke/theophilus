@@ -490,18 +490,18 @@ describe('the conversation, with its earlier messages', () => {
     const said = history([['s-1', 50, 0]])
     const { root, app, made } = await conversation(said, TODAY)
     const before = {
-      shown: shownTexts(root, '[data-slot=earlier] [data-slot=message-text]'),
+      shown: shownTexts(root, '[data-testid=earlier] [data-testid=message-text]'),
       control: root.querySelector('#earlier-messages')?.textContent?.trim(),
-      label: root.querySelector('section[data-slot=earlier]')?.getAttribute('aria-label'),
-      opening: root.querySelector('[data-slot=opening]'),
-      firstToday: [...root.querySelectorAll('[data-slot=message-text]')].findIndex((bubble) => !bubble.closest('[data-slot=earlier]')),
+      label: root.querySelector('section[data-testid=earlier]')?.getAttribute('aria-label'),
+      opening: root.querySelector('[data-testid=opening]'),
+      firstToday: [...root.querySelectorAll('[data-testid=message-text]')].findIndex((bubble) => !bubble.closest('[data-testid=earlier]')),
     }
     ;(root.querySelector('#earlier-messages') as HTMLButtonElement).click()
     await flush()
     const after = {
-      shown: shownTexts(root, '[data-slot=earlier] [data-slot=message-text]'),
+      shown: shownTexts(root, '[data-testid=earlier] [data-testid=message-text]'),
       control: root.querySelector('#earlier-messages'),
-      opening: root.querySelector('[data-slot=opening] [data-slot=opening-name]')?.textContent,
+      opening: root.querySelector('[data-testid=opening] [data-testid=opening-name]')?.textContent,
     }
     app.unmount()
     expect(before.shown).toEqual(said.slice(-30).map((message) => `${message.sender === 'user' ? 'You' : 'Rowan'}: ${message.text}`))
@@ -520,10 +520,10 @@ describe('the conversation, with its earlier messages', () => {
   it('puts a plaque where each session ended, saying what the memory says of it, and none for a session not wrapped up', async () => {
     const said = history([['s-1', 3, 0], ['s-2', 2, 1], ['s-3', 2, 1]])
     const { root, app } = await conversation(said, TODAY, { 's-0': 'done', 's-1': 'pending', 's-2': 'failed', 's-3': null })
-    const order = [...root.querySelectorAll('[data-slot=earlier] :is([data-slot=user-message], [data-slot=agent-message]), [data-slot=earlier] [data-slot=session-says], [data-slot=earlier] [data-slot=session-unsaved]')].map((element) =>
-      element.matches(':is([data-slot=user-message], [data-slot=agent-message])') ? 'message' : element.matches('[data-slot=session-says]') ? element.textContent?.trim() : 'unsaved',
+    const order = [...root.querySelectorAll('[data-testid=earlier] :is([data-testid=user-message], [data-testid=agent-message]), [data-testid=earlier] [data-testid=session-says], [data-testid=earlier] [data-testid=session-unsaved]')].map((element) =>
+      element.matches(':is([data-testid=user-message], [data-testid=agent-message])') ? 'message' : element.matches('[data-testid=session-says]') ? element.textContent?.trim() : 'unsaved',
     )
-    const plaque = root.querySelector('[data-slot=session-says]')
+    const plaque = root.querySelector('[data-testid=session-says]')
     app.unmount()
     expect(order).toEqual([
       'message',
@@ -540,9 +540,9 @@ describe('the conversation, with its earlier messages', () => {
     ])
     // One run of text, with no name in it: the memory was updated, and
     // with no time given, none stands under it.
-    expect([...(plaque?.children ?? [])].map((child) => child.getAttribute('data-slot'))).toEqual(['note-says'])
+    expect([...(plaque?.children ?? [])].map((child) => child.getAttribute('data-testid'))).toEqual(['note-says'])
     expect(plaque?.querySelector('bdi')).toBeNull()
-    expect(plaque?.parentElement?.querySelector('[data-slot=stamp]')).toBeNull()
+    expect(plaque?.parentElement?.querySelector('[data-testid=stamp]')).toBeNull()
   })
 
   it('says of a failed session what it says of an unsaved one, with its control there, and not again at the end', async () => {
@@ -557,12 +557,12 @@ describe('the conversation, with its earlier messages', () => {
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const { root, app } = mounted(ConversationView)
     await flush()
-    const plaque = root.querySelector('[data-slot=earlier] [data-slot=session-unsaved]')
-    const lines = shownTexts(root, '[data-slot=unsaved-says]')
+    const plaque = root.querySelector('[data-testid=earlier] [data-testid=session-unsaved]')
+    const lines = shownTexts(root, '[data-testid=unsaved-says]')
     app.unmount()
     made.world.unsaved = []
     await made.store.readUnsaved()
-    expect(plaque?.querySelector('[data-slot=unsaved-says]')?.textContent).toMatch(/^The memory update of Friday 11 December at \d\d:\d\d failed\.$/)
+    expect(plaque?.querySelector('[data-testid=unsaved-says]')?.textContent).toMatch(/^The memory update of Friday 11 December at \d\d:\d\d failed\.$/)
     expect(plaque?.querySelector('button')?.textContent?.trim()).toBe(W.unsaved.retry)
     expect(lines).toHaveLength(2)
     expect(lines.filter((line) => line?.includes('Friday 11 December'))).toHaveLength(1)
@@ -570,12 +570,12 @@ describe('the conversation, with its earlier messages', () => {
 
   it('offers nothing to tap, answer or send again on an earlier message', async () => {
     const { root, app } = await conversation(history([['s-1', 4, 0]]))
-    const controls = root.querySelectorAll('[data-slot=earlier] button, [data-slot=earlier] [data-slot=message-more], [data-slot=earlier] [role=button]').length
-    ;(root.querySelector('[data-slot=earlier] [data-slot=user-message] [data-slot=message-text]') as HTMLElement).click()
-    ;(root.querySelector('[data-slot=earlier] [data-slot=agent-message] [data-slot=message-text]') as HTMLElement).click()
+    const controls = root.querySelectorAll('[data-testid=earlier] button, [data-testid=earlier] [data-testid=message-more], [data-testid=earlier] [role=button]').length
+    ;(root.querySelector('[data-testid=earlier] [data-testid=user-message] [data-testid=message-text]') as HTMLElement).click()
+    ;(root.querySelector('[data-testid=earlier] [data-testid=agent-message] [data-testid=message-text]') as HTMLElement).click()
     await nextTick()
-    const menu = root.querySelector('[data-slot=message-menu]')
-    const failure = root.querySelector('[data-slot=earlier] [data-slot=message-failure], [data-slot=earlier] [data-slot=message-status]')
+    const menu = root.querySelector('[data-testid=message-menu]')
+    const failure = root.querySelector('[data-testid=earlier] [data-testid=message-failure], [data-testid=earlier] [data-testid=message-status]')
     app.unmount()
     expect(controls).toBe(0)
     expect(menu).toBeNull()
@@ -584,7 +584,7 @@ describe('the conversation, with its earlier messages', () => {
 
   it('replaces the line for an empty session', async () => {
     const { root, app } = await conversation(history([['s-1', 4, 0]]))
-    const none = root.querySelector('[data-slot=conversation-none]')
+    const none = root.querySelector('[data-testid=conversation-none]')
     app.unmount()
     expect(none).toBeNull()
   })
@@ -598,10 +598,10 @@ describe('the conversation, with its earlier messages', () => {
     await flush()
     made.store.state.renewing = true
     await nextTick()
-    const waiting = root.querySelector('[data-slot=conversation-none]')
+    const waiting = root.querySelector('[data-testid=conversation-none]')
     made.store.state.renewing = false
     await nextTick()
-    const answered = root.querySelector('[data-slot=conversation-none]')?.textContent
+    const answered = root.querySelector('[data-testid=conversation-none]')?.textContent
     app.unmount()
     expect(waiting).toBeNull()
     expect(answered).toBe(W.conversation.none)
@@ -617,7 +617,7 @@ describe('the conversation, with its earlier messages', () => {
       const { root, app } = mounted(ConversationView)
       await flush()
       const html = root.innerHTML
-      const seen = { none: root.querySelector('[data-slot=conversation-none]')?.textContent, earlier: root.querySelector('[data-slot=earlier], [data-slot=earlier-more], [data-slot=session-says]'), opening: root.querySelector('[data-slot=opening]') !== null }
+      const seen = { none: root.querySelector('[data-testid=conversation-none]')?.textContent, earlier: root.querySelector('[data-testid=earlier], [data-testid=earlier-more], [data-testid=session-says]'), opening: root.querySelector('[data-testid=opening]') !== null }
       app.unmount()
       return { html, seen }
     }
@@ -629,8 +629,8 @@ describe('the conversation, with its earlier messages', () => {
 
   it('draws an earlier reply as its Markdown, its links muted with it', async () => {
     const { root, app } = await conversation([{ session: 's-1', sender: 'agent', text: 'See **the fares** at [the site](https://fares.example.com).', time: at(1) }])
-    const strong = root.querySelector('[data-slot=earlier] [data-slot=reply-text] strong')?.textContent
-    const link = root.querySelector('[data-slot=earlier] [data-slot=reply-text] a')?.getAttribute('href')
+    const strong = root.querySelector('[data-testid=earlier] [data-testid=reply-text] strong')?.textContent
+    const link = root.querySelector('[data-testid=earlier] [data-testid=reply-text] a')?.getAttribute('href')
     app.unmount()
     expect(strong).toBe('the fares')
     expect(link).toBe('https://fares.example.com')

@@ -52,8 +52,8 @@ const initial = computed(() => {
 </script>
 
 <template>
-  <span data-slot="agent-portrait" class="portrait" :class="`portrait-${size}`" aria-hidden="true">
-    <span data-slot="portrait-fallback" class="portrait-niche"><span data-slot="portrait-initial" class="portrait-initial">{{ initial }}</span></span>
-    <img v-if="photoSrc" :key="photoSrc" data-slot="portrait-photo" class="portrait-photo" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />
+  <span data-testid="agent-portrait" :data-size="size" class="portrait" :class="`portrait-${size}`" aria-hidden="true">
+    <span data-testid="portrait-fallback" class="portrait-niche"><span data-testid="portrait-initial" class="portrait-initial">{{ initial }}</span></span>
+    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="portrait-photo" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />
   </span>
 </template>

@@ -230,10 +230,10 @@ function measurer(page, label, problems, lowest) {
 // Settings measured from its top to its end, a window at a time, and one
 // picture of it whole, drawn in a window as tall as Settings.
 async function throughSettings(page, screen, shot, step, viewport) {
-  await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, 0))
+  await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, 0))
   for (let window = 0; window < 12; window += 1) {
     await screen(null, `${step}, window ${window + 1}`)
-    const more = await page.$eval('[data-slot=settings-page]', (scroller) => {
+    const more = await page.$eval('[data-testid=settings-page]', (scroller) => {
       const before = scroller.scrollTop
       scroller.scrollBy(0, scroller.clientHeight - 40)
       return scroller.scrollTop > before
@@ -241,12 +241,12 @@ async function throughSettings(page, screen, shot, step, viewport) {
     if (!more) break
     await sleep(60)
   }
-  const tall = await page.evaluate(() => document.querySelector('[data-slot=top]').getBoundingClientRect().height + document.querySelector('[data-slot=settings-page]').scrollHeight)
+  const tall = await page.evaluate(() => document.querySelector('[data-testid=top]').getBoundingClientRect().height + document.querySelector('[data-testid=settings-page]').scrollHeight)
   await page.setViewport({ ...viewport, height: Math.ceil(tall) })
   await sleep(250)
   await screen(shot, `${step}, whole`)
   await page.setViewport(viewport)
-  await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, 0))
+  await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, 0))
   await sleep(100)
 }
 
@@ -279,12 +279,12 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForSelector('[data-slot=model-row]')
-    await waitText(page, '#settings-section-session [data-slot=context-says]', '18%')
+    await page.waitForSelector('[data-testid=model-row]')
+    await waitText(page, '#settings-section-session [data-testid=context-says]', '18%')
 
     // The four sections, in order, each with its heading and its line.
-    const sections = await page.$$eval('[data-slot=settings-sections] > section', (each) =>
-      each.map((section) => ({ id: section.id, heading: section.querySelector('h2')?.textContent.trim(), says: section.querySelector('[data-slot=settings-section-says]')?.textContent.replace(/\s+/g, ' ').trim() })),
+    const sections = await page.$$eval('[data-testid=settings-sections] > section', (each) =>
+      each.map((section) => ({ id: section.id, heading: section.querySelector('h2')?.textContent.trim(), says: section.querySelector('[data-testid=settings-section-says]')?.textContent.replace(/\s+/g, ' ').trim() })),
     )
     assert.deepEqual(
       sections,
@@ -295,11 +295,11 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       const of = (key) => document.getElementById(`settings-section-${key}`)
       const text = (element) => element?.textContent.replace(/\s+/g, ' ').trim() ?? null
       return {
-        agent: [!!of('agent').querySelector('[data-slot=agent-portrait]'), text(of('agent').querySelector('[data-slot=profile-name]')), text(of('agent').querySelector('#settings-models')), [...of('agent').querySelectorAll('[data-slot=model-row] label')].map(text)],
-        session: [text(of('session').querySelector('[data-slot=context-label]')), text(of('session').querySelector('[data-slot=context-says]')), !!of('session').querySelector('[role=meter]')],
-        you: [text(of('you').querySelector('[data-slot=settings-user] dd')), text(of('you').querySelector('#appearance-label')), text(of('you').querySelector('#settings-permissions')), of('you').querySelectorAll('[data-slot=grant]').length, text(of('you').querySelector('[data-slot=switch-label]'))],
+        agent: [!!of('agent').querySelector('[data-testid=agent-portrait]'), text(of('agent').querySelector('[data-testid=profile-name]')), text(of('agent').querySelector('#settings-models')), [...of('agent').querySelectorAll('[data-testid=model-row] label')].map(text)],
+        session: [text(of('session').querySelector('[data-testid=context-label]')), text(of('session').querySelector('[data-testid=context-says]')), !!of('session').querySelector('[role=meter]')],
+        you: [text(of('you').querySelector('[data-testid=settings-user] dd')), text(of('you').querySelector('#appearance-label')), text(of('you').querySelector('#settings-permissions')), of('you').querySelectorAll('[data-testid=grant]').length, text(of('you').querySelector('[data-testid=switch-label]'))],
         log: text(of('log').querySelector('#open-log')),
-        sessions: document.querySelectorAll('[data-slot=settings-sections] > section').length,
+        sessions: document.querySelectorAll('[data-testid=settings-sections] > section').length,
       }
     })
     assert.deepEqual(holds, {
@@ -311,19 +311,19 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     })
     // Models' lines, word for word.
     assert.deepEqual(
-      await page.$$eval('[data-slot=model-row]', (rows) => rows.map((row) => row.querySelector('[data-slot=settings-says]')?.textContent)),
+      await page.$$eval('[data-testid=model-row]', (rows) => rows.map((row) => row.querySelector('[data-testid=settings-says]')?.textContent)),
       ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.'],
     )
-    assert.equal(await page.$eval('[data-slot=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
+    assert.equal(await page.$eval('[data-testid=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
     // No New session, no question before it, and no account usage.
-    const settingsText = await page.$eval('[data-slot=settings-panel]', (settings) => settings.textContent.replace(/\s+/g, ' '))
+    const settingsText = await page.$eval('[data-testid=settings-panel]', (settings) => settings.textContent.replace(/\s+/g, ' '))
     assert.equal(await page.$('#new-session, #new-session-confirm, .this-conversation'), null, 'no New session in Settings')
     assert.ok(!settingsText.includes('New session'), 'the words "New session" are nowhere in Settings')
     assert.equal(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), null, 'no account usage')
     assert.deepEqual(savesMemory(settingsText), [], 'Settings says no save beside memory or session')
 
     // The index: beside the sections on a laptop, none on a phone.
-    const index = await page.$eval('[data-slot=settings-index]', (nav) => ({ display: getComputedStyle(nav).display, items: [...nav.querySelectorAll('button')].map((button) => [button.textContent.trim(), button.getAttribute('aria-current')]) }))
+    const index = await page.$eval('[data-testid=settings-index]', (nav) => ({ display: getComputedStyle(nav).display, items: [...nav.querySelectorAll('button')].map((button) => [button.textContent.trim(), button.getAttribute('aria-current')]) }))
     if (name === 'laptop') {
       assert.equal(index.display, 'block')
       assert.deepEqual(index.items, [
@@ -333,8 +333,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
         ['Log', null],
       ])
       const beside = await page.evaluate(() => {
-        const nav = document.querySelector('[data-slot=settings-index]').getBoundingClientRect()
-        const first = document.querySelector('[data-slot=settings-section]').getBoundingClientRect()
+        const nav = document.querySelector('[data-testid=settings-index]').getBoundingClientRect()
+        const first = document.querySelector('[data-testid=settings-section]').getBoundingClientRect()
         return nav.right <= first.left && Math.abs(nav.top - first.top) < 2
       })
       assert.ok(beside, 'the index stands beside the sections, level with the first')
@@ -381,7 +381,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await screen('05-index-log', 'the index, Log')
       // Scrolled by the user, the index marks the section in view: the
       // top, Agent; the end, Log.
-      const middle = await page.$eval('[data-slot=settings-sections]', (sections) => {
+      const middle = await page.$eval('[data-testid=settings-sections]', (sections) => {
         const box = sections.getBoundingClientRect()
         return { x: box.left + box.width / 2, y: 400 }
       })
@@ -391,7 +391,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await page.mouse.wheel({ deltaY: 6000 })
       await waitCurrent(page, 'log')
       // Halfway: the section whose top has passed the top of what is shown.
-      await page.$eval('[data-slot=settings-page]', (scroller) => {
+      await page.$eval('[data-testid=settings-page]', (scroller) => {
         const section = document.getElementById('settings-section-session')
         scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16)
       })
@@ -430,7 +430,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.keyboard.press(other === 'dark' ? 'ArrowLeft' : 'ArrowRight')
     await page.waitForFunction((chosen) => document.documentElement.getAttribute('data-theme') === chosen, {}, other === 'dark' ? 'light' : 'dark')
     assert.ok(await page.evaluate(() => getComputedStyle(document.activeElement.closest('label')).outlineStyle === 'solid'), 'the choice with the keyboard’s focus is ringed')
-    await screen('06b-appearance-by-keyboard', 'Appearance, by the keyboard', '#appearance')
+    await screen('06b-appearance-by-keyboard', 'Appearance, by the keyboard', '[data-testid=appearance]')
     await page.click('label:has(#appearance-system)')
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-theme'))
 
@@ -443,9 +443,9 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       { component: 'api_server', name: 'memory.consolidation_state', level: 'info', fields: { wrapped: true, result: 'pending' } },
       { component: 'api_server', name: 'memory.retry_consolidation', level: 'info', fields: { retried: true } },
     ])
-    await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
+    await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
-    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     await page.select('#log-level', 'debug')
     for (const said of [
       'Closed the session at your request.',
@@ -454,9 +454,9 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       'Checked the memory update of a session: in progress.',
       'Retried the memory update of a session.',
     ]) {
-      await waitText(page, '[data-slot=entry-says]', said)
+      await waitText(page, '[data-testid=entry-says]', said)
     }
-    const logText = await page.$$eval('[data-slot=entry-says]', (each) => each.map((says) => says.textContent).join(' '))
+    const logText = await page.$$eval('[data-testid=entry-says]', (each) => each.map((says) => says.textContent).join(' '))
     assert.deepEqual(savesMemory(logText), [], 'the Log says no save beside memory or session')
     await screen('08-log', 'the Log of the memory’s calls')
     // Back from the Log: Settings at its Log section, "View log" in view
@@ -467,8 +467,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(
       await page.evaluate(() => {
         const button = document.getElementById('open-log').getBoundingClientRect()
-        const box = document.querySelector('[data-slot=settings-page]').getBoundingClientRect()
-        return { focus: document.activeElement?.id, inView: button.top >= box.top && button.bottom <= box.bottom, marked: document.querySelector('[data-slot=settings-index] [aria-current]')?.id }
+        const box = document.querySelector('[data-testid=settings-page]').getBoundingClientRect()
+        return { focus: document.activeElement?.id, inView: button.top >= box.top && button.bottom <= box.bottom, marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id }
       }),
       { focus: 'open-log', inView: true, marked: 'settings-index-log' },
       'back from the Log, Settings is where the user was',
@@ -487,14 +487,14 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
 // is at the top of what is shown, or Settings is at its end.
 function reached(page, key) {
   return page.evaluate((key) => {
-    const scroller = document.querySelector('[data-slot=settings-page]')
+    const scroller = document.querySelector('[data-testid=settings-page]')
     const box = scroller.getBoundingClientRect()
     const heading = document.getElementById(`settings-${key}`).getBoundingClientRect()
     const section = document.getElementById(`settings-section-${key}`).getBoundingClientRect()
     const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
     return {
       focus: document.activeElement?.id,
-      current: [...document.querySelectorAll('[data-slot=settings-index] button[aria-current]')].map((each) => each.id),
+      current: [...document.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id),
       inView: heading.top >= box.top && heading.bottom <= box.bottom,
       atTop: atEnd || Math.abs(section.top - box.top - 16) <= 2,
     }
@@ -503,16 +503,16 @@ function reached(page, key) {
 
 async function waitCurrent(page, key) {
   try {
-    await page.waitForFunction((key) => document.querySelector('[data-slot=settings-index] button[aria-current]')?.id === `settings-index-${key}`, { polling: 50, timeout: 5000 }, key)
+    await page.waitForFunction((key) => document.querySelector('[data-testid=settings-index] button[aria-current]')?.id === `settings-index-${key}`, { polling: 50, timeout: 5000 }, key)
   } catch (error) {
-    const seen = await page.$eval('[data-slot=settings-index] button[aria-current]', (each) => each.id).catch(() => null)
+    const seen = await page.$eval('[data-testid=settings-index] button[aria-current]', (each) => each.id).catch(() => null)
     throw new Error(`waited for ${key} to be marked in the index; saw ${seen}: ${error.message}`)
   }
 }
 
 function appearance(page) {
   return page.evaluate((key) => ({
-    checked: document.querySelector('#appearance input:checked')?.value ?? null,
+    checked: document.querySelector('[data-testid=appearance] input:checked')?.value ?? null,
     theme: document.documentElement.getAttribute('data-theme'),
     kept: localStorage.getItem(key),
     ground: getComputedStyle(document.body).backgroundColor,
@@ -597,7 +597,7 @@ async function elsewhere(chosen) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.evaluate((key, choice) => localStorage.setItem(key, choice), KEY, chosen)
     await page.reload({ waitUntil: 'networkidle0' })
-    await page.waitForSelector('[data-slot=names-form] form')
+    await page.waitForSelector('[data-testid=names-form] form')
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), GROUND[chosen], 'the first start holds the choice')
     await screen('09-first-start', 'the first start')
     stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -607,9 +607,9 @@ async function elsewhere(chosen) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
-    await page.$eval('[data-slot=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
+    await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
-    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), GROUND[chosen], 'the Log holds the choice')
     await screen('10-log', 'the Log')
     return lowest
@@ -641,7 +641,7 @@ async function unkept(theme) {
   const seen = () =>
     page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
-      checked: document.querySelector('#appearance input:checked')?.value ?? null,
+      checked: document.querySelector('[data-testid=appearance] input:checked')?.value ?? null,
       line: document.getElementById('appearance-unkept')?.textContent ?? null,
     }))
   try {

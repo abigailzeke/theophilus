@@ -74,10 +74,10 @@ const text = (element: Element | null | undefined) => element?.textContent?.repl
 describe('Settings, in four sections', () => {
   it('has Agent, Session, You and Log, in this order, each with its heading and its line', async () => {
     const { root, app } = await settings()
-    const sections = [...root.querySelectorAll('[data-slot=settings-sections] > section')].map((section) => ({
+    const sections = [...root.querySelectorAll('[data-testid=settings-sections] > section')].map((section) => ({
       id: section.id,
       heading: text(section.querySelector('h2')),
-      says: text(section.querySelector('[data-slot=settings-section-says]')),
+      says: text(section.querySelector('[data-testid=settings-section-says]')),
       labelledBy: section.getAttribute('aria-labelledby') === section.querySelector('h2')?.id,
     }))
     app.unmount()
@@ -98,27 +98,27 @@ describe('Settings, in four sections', () => {
     const log = of('log')
     const seen = {
       agent: {
-        portrait: agent.querySelector('[data-slot=agent-portrait]') !== null,
-        name: text(agent.querySelector('[data-slot=profile-name]')),
-        label: text(agent.querySelector('[data-slot=profile-label]')),
-        photo: [...agent.querySelectorAll('[data-slot=photo-buttons] button, [data-slot=photo-control] button, button')].some((button) => /photo/i.test(button.textContent ?? '')),
+        portrait: agent.querySelector('[data-testid=agent-portrait]') !== null,
+        name: text(agent.querySelector('[data-testid=profile-name]')),
+        label: text(agent.querySelector('[data-testid=profile-label]')),
+        photo: [...agent.querySelectorAll('[data-testid=photo-buttons] button, [data-testid=photo-control] button, button')].some((button) => /photo/i.test(button.textContent ?? '')),
         models: text(agent.querySelector('#settings-models')),
-        roles: [...agent.querySelectorAll('[data-slot=model-row] label')].map(text),
+        roles: [...agent.querySelectorAll('[data-testid=model-row] label')].map(text),
       },
       session: {
-        label: text(session.querySelector('[data-slot=context-label]')),
-        percent: text(session.querySelector('[data-slot=context-says]')),
-        under: text(session.querySelector('[data-slot=settings-context] [data-slot=settings-says]')),
+        label: text(session.querySelector('[data-testid=context-label]')),
+        percent: text(session.querySelector('[data-testid=context-says]')),
+        under: text(session.querySelector('[data-testid=settings-context] [data-testid=settings-says]')),
       },
       you: {
-        user: [text(you.querySelector('[data-slot=settings-user] dt')), text(you.querySelector('[data-slot=settings-user] dd'))],
+        user: [text(you.querySelector('[data-testid=settings-user] dt')), text(you.querySelector('[data-testid=settings-user] dd'))],
         appearance: text(you.querySelector('#appearance-label')),
         permissions: text(you.querySelector('#settings-permissions')),
-        grants: text(you.querySelector('[data-slot=settings-subheading]')),
-        shell: text(you.querySelector('[data-slot=switch-label]')),
+        grants: text(you.querySelector('[data-testid=settings-subheading]')),
+        shell: text(you.querySelector('[data-testid=switch-label]')),
         warning: text(you.querySelector('#shell-warning')),
       },
-      bdi: [agent.querySelector('[data-slot=profile-name] bdi'), log.querySelector('[data-slot=settings-section-says] bdi'), you.querySelector('[data-slot=settings-user] bdi')].map(text),
+      bdi: [agent.querySelector('[data-testid=profile-name] bdi'), log.querySelector('[data-testid=settings-section-says] bdi'), you.querySelector('[data-testid=settings-user] bdi')].map(text),
     }
     ;(log.querySelector('#open-log') as HTMLButtonElement).click()
     app.unmount()
@@ -140,7 +140,7 @@ describe('Settings, in four sections', () => {
 
   it('says the Log’s line without a name when there is none', async () => {
     const { root, app } = await settings({ confirmed: false, agent: '', user: '', photo: null })
-    const says = text(root.querySelector('#settings-section-log [data-slot=settings-section-says]'))
+    const says = text(root.querySelector('#settings-section-log [data-testid=settings-section-says]'))
     app.unmount()
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
   })
@@ -172,7 +172,7 @@ describe('Settings, in four sections', () => {
 
   it('draws the context bar empty, with no percentage, before any reply', async () => {
     const { root, app } = await settings(undefined, null)
-    const seen = { meter: root.querySelector('#settings-section-session [role=meter]'), heard: !root.querySelector('#settings-section-session [data-slot=context-says]')?.hasAttribute('aria-hidden') }
+    const seen = { meter: root.querySelector('#settings-section-session [role=meter]'), heard: !root.querySelector('#settings-section-session [data-testid=context-says]')?.hasAttribute('aria-hidden') }
     app.unmount()
     expect(seen).toEqual({ meter: null, heard: true })
   })
@@ -181,7 +181,7 @@ describe('Settings, in four sections', () => {
 describe('the index of the sections', () => {
   it('names the four in order, the first marked as the one in view', async () => {
     const { root, app } = await settings()
-    const nav = root.querySelector('nav[data-slot=settings-index]')
+    const nav = root.querySelector('nav[data-testid=settings-index]')
     const items = [...(nav?.querySelectorAll('button') ?? [])].map((button) => [text(button), button.getAttribute('aria-current')])
     const label = nav?.getAttribute('aria-label')
     app.unmount()
@@ -218,7 +218,7 @@ describe('the index of the sections', () => {
         at.push(root.scrollTop)
         seen.push({
           focus: document.activeElement?.id,
-          current: [...root.querySelectorAll('[data-slot=settings-index] button[aria-current]')].map((each) => each.id),
+          current: [...root.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id),
         })
       }
     } finally {
@@ -237,8 +237,8 @@ describe('the index of the sections', () => {
 
   it('makes each section’s heading able to take the focus, and each item of the index a button', async () => {
     const { root, app } = await settings()
-    const headings = [...root.querySelectorAll('[data-slot=settings-section-title]')].map((heading) => heading.getAttribute('tabindex'))
-    const kinds = [...root.querySelectorAll('[data-slot=settings-index] li > *')].map((each) => [each.tagName, each.getAttribute('type')])
+    const headings = [...root.querySelectorAll('[data-testid=settings-section-title]')].map((heading) => heading.getAttribute('tabindex'))
+    const kinds = [...root.querySelectorAll('[data-testid=settings-index] li > *')].map((each) => [each.tagName, each.getAttribute('type')])
     app.unmount()
     expect(headings).toEqual(['-1', '-1', '-1', '-1'])
     expect(kinds).toEqual(Array(4).fill(['BUTTON', 'button']))
@@ -268,7 +268,7 @@ describe('back from the log', () => {
       panel.value?.backFromLog()
       await flush()
       const at = root.scrollTop
-      const seen = { focus: document.activeElement?.id, current: [...root.querySelectorAll('[data-slot=settings-index] button[aria-current]')].map((each) => each.id) }
+      const seen = { focus: document.activeElement?.id, current: [...root.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id) }
       app.unmount()
       root.remove()
       expect(at).toBe(PLACES.log)
@@ -282,12 +282,12 @@ describe('back from the log', () => {
 
 describe('Appearance, in You', () => {
   const choices = (root: Element) =>
-    [...root.querySelectorAll('#appearance input[type=radio]')].map((input) => [(input as HTMLInputElement).value, (input as HTMLInputElement).checked, text(input.closest('label'))])
+    [...root.querySelectorAll('[data-testid=appearance] input[type=radio]')].map((input) => [(input as HTMLInputElement).value, (input as HTMLInputElement).checked, text(input.closest('label'))])
 
   it('offers System, Light and Dark as one group of radio buttons, System chosen when nothing is kept', async () => {
     const { root, app } = await settings()
-    const group = root.querySelector('#appearance')
-    const seen = { role: group?.getAttribute('role'), named: group?.getAttribute('aria-labelledby'), choices: choices(root), names: [...root.querySelectorAll('#appearance input')].map((input) => (input as HTMLInputElement).name) }
+    const group = root.querySelector('[data-testid=appearance]')
+    const seen = { role: group?.getAttribute('role'), named: group?.getAttribute('aria-labelledby'), choices: choices(root), names: [...root.querySelectorAll('[data-testid=appearance] input')].map((input) => (input as HTMLInputElement).name) }
     app.unmount()
     expect(seen).toEqual({
       role: 'radiogroup',
@@ -306,7 +306,7 @@ describe('Appearance, in You', () => {
     localStorage.setItem(APPEARANCE_KEY, 'light')
     const { root, app } = await settings()
     const seen = choices(root).map(([value, checked]) => [value, checked])
-    const chosen = root.querySelector('#appearance input:checked')?.getAttribute('value')
+    const chosen = root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')
     const line = root.querySelector('#appearance-unkept')
     app.unmount()
     expect(seen).toEqual([
@@ -331,7 +331,7 @@ describe('Appearance, in You', () => {
     first.app.unmount()
     // Settings opened again: the page is dark, and the choice still unkept.
     const again = await settings()
-    const still = [text(again.root.querySelector('#appearance-unkept')), again.root.querySelector('#appearance input:checked')?.getAttribute('value')]
+    const still = [text(again.root.querySelector('#appearance-unkept')), again.root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')]
     // The storage keeps a choice again: the line goes.
     refused.mockRestore()
     ;(again.root.querySelector('#appearance-light') as HTMLInputElement).click()
@@ -364,7 +364,7 @@ describe('Appearance, in You', () => {
       const input = root.querySelector(`#appearance-${value}`) as HTMLInputElement
       input.click()
       await flush()
-      return [document.documentElement.getAttribute('data-theme'), localStorage.getItem(APPEARANCE_KEY), root.querySelector('#appearance input:checked')?.getAttribute('value')]
+      return [document.documentElement.getAttribute('data-theme'), localStorage.getItem(APPEARANCE_KEY), root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')]
     }
     const dark = await pick('dark')
     const light = await pick('light')
@@ -380,7 +380,7 @@ describe('Appearance, in You', () => {
     localStorage.setItem(APPEARANCE_KEY, 'light')
     window.dispatchEvent(new StorageEvent('storage', { key: APPEARANCE_KEY, newValue: 'light' }))
     await flush()
-    const seen = [document.documentElement.getAttribute('data-theme'), root.querySelector('#appearance input:checked')?.getAttribute('value')]
+    const seen = [document.documentElement.getAttribute('data-theme'), root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')]
     app.unmount()
     expect(seen).toEqual(['light', 'light'])
   })
@@ -389,8 +389,8 @@ describe('Appearance, in You', () => {
 describe('Models, in Agent', () => {
   it('names the two roles "Conversation" and "Memory updates", with their lines', async () => {
     const { root, app } = await settings()
-    const rows = [...root.querySelectorAll('[data-slot=model-row]')].map((row) => [text(row.querySelector('label')), text(row.querySelector('[data-slot=settings-says]'))])
-    const under = text(root.querySelector('[data-slot=models-takes-effect]'))
+    const rows = [...root.querySelectorAll('[data-testid=model-row]')].map((row) => [text(row.querySelector('label')), text(row.querySelector('[data-testid=settings-says]'))])
+    const under = text(root.querySelector('[data-testid=models-takes-effect]'))
     app.unmount()
     expect(rows).toEqual([
       ['Conversation', 'The agent’s replies.'],

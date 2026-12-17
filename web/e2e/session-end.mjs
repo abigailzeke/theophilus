@@ -146,19 +146,19 @@ async function run(theme) {
   // Each line where the memory was updated: its words, and its time under
   // it, when there is one.
   const plaques = () =>
-    page.$$eval('[data-slot=earlier] [data-slot=session-end]', (each) =>
+    page.$$eval('[data-testid=earlier] [data-testid=session-end]', (each) =>
       each.map((end) => {
-        const says = end.querySelector('[data-slot=session-says]').textContent.replace(/\s+/g, ' ').trim()
-        const stamp = end.querySelector('[data-slot=stamp]')?.textContent.trim()
+        const says = end.querySelector('[data-testid=session-says]').textContent.replace(/\s+/g, ' ').trim()
+        const stamp = end.querySelector('[data-testid=stamp]')?.textContent.trim()
         return stamp ? `${says} | ${stamp}` : says
       }),
     )
   const waitPlaque = (wanted) =>
     page.waitForFunction(
       (text) =>
-        [...document.querySelectorAll('[data-slot=earlier] [data-slot=session-end]')].some((end) => {
-          const says = end.querySelector('[data-slot=session-says]').textContent.replace(/\s+/g, ' ').trim()
-          const stamp = end.querySelector('[data-slot=stamp]')?.textContent.trim()
+        [...document.querySelectorAll('[data-testid=earlier] [data-testid=session-end]')].some((end) => {
+          const says = end.querySelector('[data-testid=session-says]').textContent.replace(/\s+/g, ' ').trim()
+          const stamp = end.querySelector('[data-testid=stamp]')?.textContent.trim()
           return (stamp ? `${says} | ${stamp}` : says) === text
         }),
       { polling: 50, timeout: 10000 },
@@ -176,23 +176,23 @@ async function run(theme) {
   try {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-slot=session-says]', 'Memory updated')
+    await waitText(page, '[data-testid=session-says]', 'Memory updated')
     // Each line whole, oldest first: updated with its time under it, being
     // updated with its time, updated with none, and the line of an update
     // that failed.
     assert.deepEqual(await plaques(), ['Memory updated | 04:00', 'Updating memory… | 07:20', 'Memory updated'])
-    assert.equal(await page.$eval('[data-slot=session-unsaved] [data-slot=unsaved-says]', (line) => line.textContent.trim()), 'The memory update of Sunday 13 December at 10:05 failed.')
+    assert.equal(await page.$eval('[data-testid=session-unsaved] [data-testid=unsaved-says]', (line) => line.textContent.trim()), 'The memory update of Sunday 13 December at 10:05 failed.')
     // One run of text, with no name and no time in it.
-    const runs = await page.$$eval('[data-slot=earlier] [data-slot=session-says]', (each) => each.map((plaque) => ({ runs: [...plaque.children].map((child) => child.dataset.slot), name: plaque.querySelector('bdi')?.textContent ?? null })))
+    const runs = await page.$$eval('[data-testid=earlier] [data-testid=session-says]', (each) => each.map((plaque) => ({ runs: [...plaque.children].map((child) => child.dataset.testid), name: plaque.querySelector('bdi')?.textContent ?? null })))
     for (const each of runs) assert.deepEqual(each, { runs: ['note-says'], name: null })
-    await page.evaluate(() => document.querySelector('[data-slot=earlier] [data-slot=session-says]').scrollIntoView({ block: 'center' }))
+    await page.evaluate(() => document.querySelector('[data-testid=earlier] [data-testid=session-says]').scrollIntoView({ block: 'center' }))
     await screen('01-opened', 'opened')
 
     // Retried: in the moment before the next reading, its line says it is
     // being saved, with the time its line said; and after the reading,
     // which gives no time, still.
     stub.state.earlierSessions['s-4'] = { consolidation: 'pending', wrapped_up_at: null }
-    await page.evaluate(() => document.querySelector('[data-slot=session-unsaved]').scrollIntoView({ block: 'center' }))
+    await page.evaluate(() => document.querySelector('[data-testid=session-unsaved]').scrollIntoView({ block: 'center' }))
     holding = true
     const before = reads()
     await clickButton(page, 'Retry')
@@ -201,7 +201,7 @@ async function run(theme) {
     assert.equal(reads(), before, 'the reading after the retry is still held')
     await screen('02-retried-before-the-reading', 'retried, before the reading')
     await release()
-    await page.waitForFunction((count) => !document.querySelector('[data-slot=session-unsaved]') && document.querySelectorAll('[data-slot=earlier] [data-slot=session-says]').length === count, { polling: 50 }, 4)
+    await page.waitForFunction((count) => !document.querySelector('[data-testid=session-unsaved]') && document.querySelectorAll('[data-testid=earlier] [data-testid=session-says]').length === count, { polling: 50 }, 4)
     await sleep(300)
     assert.ok(reads() > before, 'the messages were read again')
     assert.equal((await plaques()).at(-1), between)
@@ -225,13 +225,13 @@ async function run(theme) {
     // Until that reading comes, the conversation shows nothing of the
     // earlier messages, and no line is drawn without its time; nothing is
     // left to update, and the question has gone.
-    assert.equal(await page.$$eval('[data-slot=session-says], [data-slot=earlier], [data-slot=conversation-none]', (each) => each.length), 0, 'nothing of the earlier messages before the reading')
+    assert.equal(await page.$$eval('[data-testid=session-says], [data-testid=earlier], [data-testid=conversation-none]', (each) => each.length), 0, 'nothing of the earlier messages before the reading')
     assert.equal(await page.$('#update-now, #update-question'), null, 'no Update now and no question while the reading is held')
     await release()
     const wrapped = 'Updating memory… | 11:42'
     await waitPlaque(wrapped)
     assert.equal((await plaques()).at(-1), wrapped)
-    await inView(page, 'the line of the session just wrapped up is in view', '[data-slot=session-says]')
+    await inView(page, 'the line of the session just wrapped up is in view', '[data-testid=session-says]')
     await screen('04-after-new-session', 'after Update now')
 
     // A reply in the new session: the App reads again while the session
@@ -240,7 +240,7 @@ async function run(theme) {
     stub.state.earlierSessions.today = { consolidation: 'done', wrapped_up_at: null }
     await page.click('#composer-text')
     await page.type('#composer-text', 'Thanks.')
-    await page.click('#composer-send')
+    await page.click('[data-testid=composer-send]')
     const saved = 'Memory updated | 11:42'
     await waitPlaque(saved)
     assert.equal((await plaques()).at(-1), saved)
@@ -259,7 +259,7 @@ async function run(theme) {
 async function inView(page, what, selector) {
   await sleep(200)
   const placed = await page.evaluate((where) => {
-    const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
+    const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
     const all = [...document.querySelectorAll(where)]
     const last = all[all.length - 1]
     if (!last) return null
@@ -307,7 +307,7 @@ function audit() {
     return found
   }
   let lowest = 99
-  for (const line of document.querySelectorAll('[data-slot=session-says] [data-slot=note-says], [data-slot=session-says] bdi, [data-slot=unsaved-says]')) {
+  for (const line of document.querySelectorAll('[data-testid=session-says] [data-testid=note-says], [data-testid=session-says] bdi, [data-testid=unsaved-says]')) {
     const box = line.getBoundingClientRect()
     if (!box.width) continue
     if (box.left < -0.5 || box.right > width + 0.5) problems.push(`past the side: "${line.textContent.trim().slice(0, 40)}"`)

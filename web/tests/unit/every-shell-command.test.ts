@@ -70,8 +70,8 @@ describe('the line beside the setting', () => {
   it('is one line, the same whether the setting is off or on', async () => {
     for (const on of [false, true]) {
       const { root, app } = await settings(on)
-      const lines = [...root.querySelectorAll('#shell-risk')].map((line) => (line.textContent ?? '').replace(/\s+/g, ' ').trim())
-      const switched = root.querySelector('#every-shell-command')?.getAttribute('aria-checked')
+      const lines = [...root.querySelectorAll('[data-testid=shell-risk]')].map((line) => (line.textContent ?? '').replace(/\s+/g, ' ').trim())
+      const switched = root.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked')
       app.unmount()
       expect(switched).toBe(on ? 'true' : 'false')
       expect(lines).toEqual([LINE])
@@ -81,7 +81,7 @@ describe('the line beside the setting', () => {
   it('stays the same after the switch is turned on, and says nothing more', async () => {
     const { root, app } = await settings(false)
     const before = text(root)
-    ;(root.querySelector('#every-shell-command') as HTMLButtonElement).click()
+    ;(root.querySelector('[data-testid=every-shell-command]') as HTMLButtonElement).click()
     await flush()
     const after = text(root)
     app.unmount()
@@ -130,7 +130,7 @@ describe('a shell request of a run started under the setting', () => {
     const { root, app } = mount(shown)
     await nextTick()
     const answers = [...root.querySelectorAll('button')].map((button) => button.textContent?.trim())
-    const always = root.querySelector('#answer-always')
+    const always = root.querySelector('[data-testid=answer-always]')
     app.unmount()
     expect(always).toBeNull()
     expect(answers).toEqual([W.request.deny, W.request.allow])
@@ -142,7 +142,7 @@ describe('a shell request of a run started under the setting', () => {
     await store.readPermissions()
     const { root, app } = mount(store.state.requests[0])
     await nextTick()
-    const lines = [...root.querySelectorAll('[data-slot=request-under-setting]')].map((line) => line.textContent?.trim())
+    const lines = [...root.querySelectorAll('[data-testid=request-under-setting]')].map((line) => line.textContent?.trim())
     app.unmount()
     expect(lines).toEqual([
       '“Allow all shell commands” is on, but this request still needs your answer. Always allow is not available for it.',
@@ -157,7 +157,7 @@ describe('a shell request of a run started under the setting', () => {
       await store.readPermissions()
       const { root, app } = mount(store.state.requests[0])
       await nextTick()
-      const line = root.querySelector('[data-slot=request-under-setting]')
+      const line = root.querySelector('[data-testid=request-under-setting]')
       app.unmount()
       expect(given.run_under_setting).toBe(false)
       expect(line).toBeNull()

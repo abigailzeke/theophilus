@@ -126,7 +126,7 @@ describe('the memory’s line', () => {
     const app = createApp(ConversationTop)
     app.mount(root)
     await flush()
-    const seen = { next: root.querySelector('[data-slot=memory-next]')?.textContent, amber: root.querySelector('[data-slot=memory-next][data-state=half]') !== null }
+    const seen = { next: root.querySelector('[data-testid=memory-next]')?.textContent, amber: root.querySelector('[data-testid=memory-next][data-state=half]') !== null }
     app.unmount()
     expect(seen).toEqual({ next: W.top.halfFull, amber: false })
   })

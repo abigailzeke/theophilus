@@ -139,8 +139,8 @@ async function waitText(page, selector, text, timeout = 8000) {
 
 // The open session's messages a page shows, as "user: …" and "agent: …".
 async function shown(page) {
-  return page.$$eval(':is([data-slot=user-message], [data-slot=agent-message])', (messages) => messages.filter((message) => !message.closest('[data-slot=earlier]')).map((message) =>
-    `${message.dataset.slot === 'user-message' ? 'user' : 'agent'}: ${message.textContent.replace(/\s+/g, ' ').trim()}`))
+  return page.$$eval(':is([data-testid=user-message], [data-testid=agent-message])', (messages) => messages.filter((message) => !message.closest('[data-testid=earlier]')).map((message) =>
+    `${message.dataset.testid === 'user-message' ? 'user' : 'agent'}: ${message.textContent.replace(/\s+/g, ' ').trim()}`))
 }
 
 // Waits until the open session's last two messages a page shows are the
@@ -148,9 +148,9 @@ async function shown(page) {
 async function answered(page, text, timeout = 6000) {
   try {
     await page.waitForFunction((said, end) => {
-      const shown = [...document.querySelectorAll(':is([data-slot=user-message], [data-slot=agent-message])')].filter((message) => !message.closest('[data-slot=earlier]'))
+      const shown = [...document.querySelectorAll(':is([data-testid=user-message], [data-testid=agent-message])')].filter((message) => !message.closest('[data-testid=earlier]'))
       const [user, agent] = shown.slice(-2).map((message) => message.textContent.replace(/\s+/g, ' '))
-      return !document.querySelector('[data-slot=replying]') && user?.includes(said) && agent?.includes(end)
+      return !document.querySelector('[data-testid=replying]') && user?.includes(said) && agent?.includes(end)
     }, { timeout, polling: 50 }, text, REPLY_END)
   } catch {
     throw new Error(`waited for “${text}” and its reply, and found ${JSON.stringify((await shown(page)).slice(-2))}`)
@@ -160,7 +160,7 @@ async function answered(page, text, timeout = 6000) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 let a
@@ -173,7 +173,7 @@ try {
     await b.page.waitForSelector('#name-user')
     await a.page.type('#name-agent', 'Theo')
     await a.page.type('#name-user', 'Ana Lima')
-    await a.page.click('[data-slot=names-form] button[type=submit]')
+    await a.page.click('[data-testid=names-form] button[type=submit]')
     await a.page.waitForSelector('#composer-text')
     await b.page.waitForSelector('#composer-text', { timeout: 5000 })
     await notReloaded(b)
@@ -189,28 +189,28 @@ try {
     const fromA = a.requests.length
     const fromB = b.requests.length
     await send(a.page, 'Plan five days in Florence, slowly.')
-    await waitText(b.page, '[data-slot=user-message] [data-slot=message-text]', 'Plan five days in Florence, slowly.', 3000)
+    await waitText(b.page, '[data-testid=user-message] [data-testid=message-text]', 'Plan five days in Florence, slowly.', 3000)
     // The typing indicator, as the Mac shows it before the reply's first word.
-    await waitText(b.page, '[data-slot=replying]', 'Theo is typing', 3000)
+    await waitText(b.page, '[data-testid=replying]', 'Theo is typing', 3000)
     await b.page.screenshot({ path: path.join(SHOTS, 'live-01-reply-on-its-way.png') })
     // While the reply streams on the Mac, the phone shows none of its words.
     const partial = []
     let watching = true
     const sampling = (async () => {
       while (watching) {
-        partial.push(await b.page.$$eval('[data-slot=agent-message] [data-slot=message-text]', (bubbles) => bubbles.map((bubble) => bubble.textContent).join('|')))
+        partial.push(await b.page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (bubbles) => bubbles.map((bubble) => bubble.textContent).join('|')))
         await sleep(20)
       }
     })()
     go()
-    await a.page.waitForSelector('[data-slot=replying]', { timeout: 5000 })
+    await a.page.waitForSelector('[data-testid=replying]', { timeout: 5000 })
     // The last agent's bubble: the first is the agent's first words.
-    const streamedOnA = await a.page.$$eval('[data-slot=agent-message] [data-slot=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
+    const streamedOnA = await a.page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
     await answered(a.page, 'Plan five days in Florence, slowly.')
     await answered(b.page, 'Plan five days in Florence, slowly.', 3000)
     watching = false
     await sampling
-    await b.page.waitForFunction(() => !document.querySelector('[data-slot=replying]'), { timeout: 3000 })
+    await b.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 3000 })
     const midway = partial.filter((text) => /Markdown|streamed|Florence/.test(text) && !text.includes('end it.'))
     if (midway.length) throw new Error(`the phone showed the reply part way: ${midway[0].slice(0, 80)}`)
     await notReloaded(b)
@@ -236,54 +236,54 @@ try {
   await step('a permission request raised by one App appears on the other, and leaves both once one answers', async () => {
     await holdTick(true)
     await send(a.page, 'Run the tests, please.')
-    await a.page.waitForSelector('[data-slot=permission-request]', { timeout: 5000 })
+    await a.page.waitForSelector('[data-testid=permission-request]', { timeout: 5000 })
     const raised = Date.now()
-    await b.page.waitForSelector('[data-slot=permission-request]', { timeout: 2500 })
+    await b.page.waitForSelector('[data-testid=permission-request]', { timeout: 2500 })
     const late = Date.now() - raised
     await waitText(b.page, '#request-thing', 'git add . && npm test')
     await b.page.screenshot({ path: path.join(SHOTS, 'live-02-request-on-the-phone.png') })
-    await b.page.waitForSelector('#answer-allow:not([disabled])', { timeout: 5000 })
-    await b.page.click('#answer-allow')
-    await a.page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'), { timeout: 3000 })
-    await b.page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'), { timeout: 3000 })
-    await waitText(a.page, '[data-slot=agent-message] [data-slot=message-text]', 'The tests call was answered: allow.')
-    await waitText(b.page, '[data-slot=agent-message] [data-slot=message-text]', 'The tests call was answered: allow.', 3000)
-    await waitText(a.page, '[data-slot=note-line]', 'Allowed once on another device')
+    await b.page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 5000 })
+    await b.page.click('[data-testid=answer-allow]')
+    await a.page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'), { timeout: 3000 })
+    await b.page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'), { timeout: 3000 })
+    await waitText(a.page, '[data-testid=agent-message] [data-testid=message-text]', 'The tests call was answered: allow.')
+    await waitText(b.page, '[data-testid=agent-message] [data-testid=message-text]', 'The tests call was answered: allow.', 3000)
+    await waitText(a.page, '[data-testid=note-line]', 'Allowed once on another device')
     // And the other way: answered on the Mac, it leaves the phone.
     await send(a.page, 'Run the tests again.')
-    await b.page.waitForSelector('[data-slot=permission-request]', { timeout: 3000 })
-    await a.page.waitForSelector('#answer-allow:not([disabled])', { timeout: 5000 })
-    await a.page.click('#answer-allow')
-    await b.page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'), { timeout: 3000 })
-    await waitText(b.page, '[data-slot=agent-message] [data-slot=message-text]', 'The tests call was answered: allow.', 3000)
+    await b.page.waitForSelector('[data-testid=permission-request]', { timeout: 3000 })
+    await a.page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 5000 })
+    await a.page.click('[data-testid=answer-allow]')
+    await b.page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'), { timeout: 3000 })
+    await waitText(b.page, '[data-testid=agent-message] [data-testid=message-text]', 'The tests call was answered: allow.', 3000)
     await notReloaded(b)
     return `on the phone ${late} ms after the Mac`
   }, async () => {
-    for (let tries = 0; tries < 2 && (await a.page.$('#answer-allow')); tries += 1) {
-      await a.page.click('#answer-allow').catch(() => undefined)
+    for (let tries = 0; tries < 2 && (await a.page.$('[data-testid=answer-allow]')); tries += 1) {
+      await a.page.click('[data-testid=answer-allow]').catch(() => undefined)
       await sleep(500)
     }
-    await a.page.waitForFunction(() => !document.querySelector('[data-slot=replying]'), { timeout: 5000 }).catch(() => undefined)
+    await a.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 5000 }).catch(() => undefined)
     await holdTick(false)
   })
 
   await step('Update now on one App moves the other, and its plaque follows the memory', async () => {
     // Once the Mac has its own reply's end, "Update now", at the top, can
     // be pressed.
-    await a.page.waitForFunction(() => !document.querySelector('[data-slot=replying]'), { timeout: 5000 })
+    await a.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 5000 })
     await a.page.waitForSelector('#update-now:not([aria-disabled])', { timeout: 5000 })
     await a.page.click('#update-now')
     await a.page.waitForSelector('#update-go')
     await a.page.click('#update-go')
-    await b.page.waitForFunction(() => [...document.querySelectorAll(':is([data-slot=user-message], [data-slot=agent-message])')].every((message) => message.closest('[data-slot=earlier]')) &&
-      document.querySelectorAll('[data-slot=earlier] :is([data-slot=user-message], [data-slot=agent-message])').length >= 4, { timeout: 3000 })
+    await b.page.waitForFunction(() => [...document.querySelectorAll(':is([data-testid=user-message], [data-testid=agent-message])')].every((message) => message.closest('[data-testid=earlier]')) &&
+      document.querySelectorAll('[data-testid=earlier] :is([data-testid=user-message], [data-testid=agent-message])').length >= 4, { timeout: 3000 })
     // Saved, and when it ended, on the phone by the memory's
     // notice, and on the Mac that pressed Update now, the same time.
-    await waitText(b.page, '[data-slot=session-says]', 'Memory updated', 4000)
-    await waitText(a.page, '[data-slot=session-says]', 'Memory updated', 4000)
+    await waitText(b.page, '[data-testid=session-says]', 'Memory updated', 4000)
+    await waitText(a.page, '[data-testid=session-says]', 'Memory updated', 4000)
     // The plaque says who updated the memory, and its time
     // stands under it.
-    const plaques = await Promise.all([a, b].map((one) => one.page.$eval('[data-slot=session-end]', (end) => `${end.querySelector('[data-slot=session-says]').textContent.trim()} | ${end.querySelector('[data-slot=stamp]')?.textContent.trim()}`)))
+    const plaques = await Promise.all([a, b].map((one) => one.page.$eval('[data-testid=session-end]', (end) => `${end.querySelector('[data-testid=session-says]').textContent.trim()} | ${end.querySelector('[data-testid=stamp]')?.textContent.trim()}`)))
     if (!/^Memory updated by you \| \d\d:\d\d$/.test(plaques[1]) || plaques[0] !== plaques[1]) throw new Error(`the plaques say ${JSON.stringify(plaques)}`)
     await b.page.screenshot({ path: path.join(SHOTS, 'live-03-after-new-session.png') })
     await notReloaded(b)

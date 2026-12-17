@@ -430,7 +430,7 @@ async function names({ page }) {
 
 async function namesEmpty({ page }) {
   await names({ page })
-  await page.click('[data-slot=names-form] button[type=submit]')
+  await page.click('[data-testid=names-form] button[type=submit]')
   await page.waitForSelector('#name-user-error')
 }
 
@@ -438,45 +438,45 @@ async function namesTaken({ page }) {
   await names({ page })
   await page.type('#name-agent', 'Ada')
   await page.type('#name-user', 'Ines')
-  await page.click('[data-slot=names-form] button[type=submit]')
+  await page.click('[data-testid=names-form] button[type=submit]')
   await waitText(page, '#name-agent-error', 'already in use')
 }
 
 async function unreachable({ page }) {
-  await page.waitForSelector('[data-slot=phase] [role=alert]')
+  await page.waitForSelector('[data-testid=phase] [role=alert]')
 }
 
 async function addressRefusedShown({ page }) {
-  await page.waitForSelector('#open-refused')
+  await page.waitForSelector('[data-testid=open-refused]')
 }
 
 async function photoShown({ page }) {
-  await page.waitForFunction(() => document.querySelector('[data-slot=names-form] [data-slot=portrait-photo]')?.naturalWidth > 0)
+  await page.waitForFunction(() => document.querySelector('[data-testid=names-form] [data-testid=portrait-photo]')?.naturalWidth > 0)
 }
 
 async function photoUnreadable({ page, app }) {
   await names({ page })
-  const field = await page.$('[data-slot=names-figure] input[type=file]')
+  const field = await page.$('[data-testid=names-figure] input[type=file]')
   await field.uploadFile(`${app}/manifest.webmanifest`)
-  await page.waitForSelector('[data-slot=photo-control] [role=alert]')
+  await page.waitForSelector('[data-testid=photo-control] [role=alert]')
 }
 
 async function firstWordsShown({ page }) {
-  await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Hello Ines')
-  await page.waitForSelector('[data-slot=replying]')
+  await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines')
+  await page.waitForSelector('[data-testid=replying]')
 }
 
 async function suggestionsShown({ page }) {
-  await page.waitForSelector('[data-slot=suggested-answers] button')
+  await page.waitForSelector('[data-testid=suggested-answers] button')
 }
 
 async function firstWordsGone({ page, stub }) {
   await waitUntil(() => stub.state.firstWordsStarts === 1 && stub.state.writing === null, 'the agent’s first words to fail')
-  await page.waitForFunction(() => document.querySelector('[data-slot=conversation-none]') && !document.querySelector('[data-slot=agent-message] [data-slot=message-text]'))
+  await page.waitForFunction(() => document.querySelector('[data-testid=conversation-none]') && !document.querySelector('[data-testid=agent-message] [data-testid=message-text]'))
 }
 
 async function conversation({ page }) {
-  await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Yours is booked for 8:30.')
+  await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Yours is booked for 8:30.')
 }
 
 // The earlier messages at the top of the conversation, with the control
@@ -484,21 +484,21 @@ async function conversation({ page }) {
 async function earlierShown({ page }) {
   await conversation({ page })
   await page.waitForSelector('#earlier-messages')
-  await page.$eval('main[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
+  await page.$eval('main[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
 }
 
 async function earlierFailed({ page, stub }) {
   await earlierShown({ page })
   stub.state.memoryDown = true
   await page.click('#earlier-messages')
-  await page.waitForSelector('[data-slot=earlier-more] [data-slot=unsaved-sentence]')
+  await page.waitForSelector('[data-testid=earlier-more] [data-testid=unsaved-sentence]')
 }
 
 async function messageMenu({ page }) {
   await conversation({ page })
-  const bubbles = await page.$$('[data-slot=user-message] [data-slot=message-text]')
+  const bubbles = await page.$$('[data-testid=user-message] [data-testid=message-text]')
   await bubbles.at(-1).click()
-  await page.waitForSelector('[data-slot=message-menu] button')
+  await page.waitForSelector('[data-testid=message-menu] button')
 }
 
 async function composerGrown({ page }) {
@@ -514,7 +514,7 @@ async function composerGrown({ page }) {
 async function replyInProgress(context) {
   await conversation(context)
   await send(context.page, 'Could you check the train fare to Siena?')
-  await waitText(context.page, '[data-slot=agent-message] [data-slot=message-text]', 'Santa Maria')
+  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'Santa Maria')
 }
 
 async function updateHeld({ page }) {
@@ -524,7 +524,7 @@ async function updateHeld({ page }) {
 
 async function contextHalf({ page }) {
   await conversation({ page })
-  await page.waitForSelector('[data-slot=conversation-top][data-state=half]')
+  await page.waitForSelector('[data-testid=conversation-top][data-state=half]')
 }
 
 async function updateQuestion({ page }) {
@@ -536,38 +536,38 @@ async function updateQuestion({ page }) {
 async function updatingMemory({ page }) {
   await updateQuestion({ page })
   await page.click('#update-go')
-  await waitText(page, '[data-slot=top] [data-slot=memory-last]', 'Updating memory')
+  await waitText(page, '[data-testid=top] [data-testid=memory-last]', 'Updating memory')
 }
 
 async function updateRefused({ page, stub }) {
   await updateQuestion({ page })
   stub.state.memoryDown = true
   await page.click('#update-go')
-  await page.waitForSelector('[data-slot=top] #memory-sentence')
+  await page.waitForSelector('[data-testid=top] [data-testid=memory-sentence]')
 }
 
 async function serverSilent({ page }) {
   await conversation({ page })
   await answer(page, '/api/messages', (request) => request.abort())
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
-  await page.waitForSelector('[data-slot=top] #banner')
+  await page.waitForSelector('[data-testid=top] [data-testid=banner]')
 }
 
 async function messageFailure({ page }) {
   await conversation({ page })
   await send(page, 'Sum the plan up.')
-  await page.waitForSelector('[data-slot=message-failure]')
+  await page.waitForSelector('[data-testid=message-failure]')
 }
 
 async function unsavedShown({ page }) {
-  await page.waitForSelector(':is([data-slot=unsaved], [data-slot=session-unsaved])')
+  await page.waitForSelector(':is([data-testid=unsaved], [data-testid=session-unsaved])')
 }
 
 async function unsavedRetryRefused({ page, stub }) {
   await unsavedShown({ page })
   stub.state.memoryDown = true
-  await page.click(':is([data-slot=unsaved], [data-slot=session-unsaved]) button')
-  await page.waitForSelector('[data-slot=unsaved-sentence]')
+  await page.click(':is([data-testid=unsaved], [data-testid=session-unsaved]) button')
+  await page.waitForSelector('[data-testid=unsaved-sentence]')
 }
 
 async function requestShown({ page }) {
@@ -578,36 +578,36 @@ async function requestShown({ page }) {
 
 async function requestMore(context) {
   await requestShown(context)
-  await context.page.waitForSelector('[data-slot=request-more]')
+  await context.page.waitForSelector('[data-testid=request-more]')
 }
 
 async function requestLong(context) {
   await requestShown(context)
-  await context.page.waitForSelector('[data-slot=thing-below]')
+  await context.page.waitForSelector('[data-testid=thing-below]')
 }
 
 async function answerRefused(context) {
   await requestShown(context)
   context.stub.state.settingsUnreadable = true
-  await context.page.click('#answer-allow')
-  await context.page.waitForSelector('#request-sentence')
+  await context.page.click('[data-testid=answer-allow]')
+  await context.page.waitForSelector('[data-testid=request-sentence]')
 }
 
 // "Always allow" pressed on the first of two requests that the grant it
 // saves covers both.
 async function alwaysAllowed(context) {
   await requestShown(context)
-  await context.page.click('#answer-always')
-  await waitText(context.page, '[data-slot=note-line]', 'Allowed by a saved permission')
-  await waitText(context.page, '[data-slot=agent-message] [data-slot=message-text]', 'Done, as far as you let me.')
+  await context.page.click('[data-testid=answer-always]')
+  await waitText(context.page, '[data-testid=note-line]', 'Allowed by a saved permission')
+  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'Done, as far as you let me.')
 }
 
 // The request withdrawn by the server once its time is up.
 async function timedOut(context) {
   await requestShown(context)
   context.stub.state.turn.settled(INSTALL_REQUEST.id, { withdrawn: 'timed_out' })
-  await waitText(context.page, '[data-slot=note-line]', 'nobody answered in time')
-  await waitText(context.page, '[data-slot=agent-message] [data-slot=message-text]', 'Done, as far as you let me.')
+  await waitText(context.page, '[data-testid=note-line]', 'nobody answered in time')
+  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'Done, as far as you let me.')
 }
 
 async function requestOverSettings(context) {
@@ -623,7 +623,7 @@ async function requestOverLog(context) {
 }
 
 async function settings({ page, quiet }) {
-  await page.waitForSelector('[data-slot=agent-message] [data-slot=message-text]')
+  await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text]')
   await page.click('#open-settings')
   await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
   await quiet()
@@ -635,20 +635,20 @@ async function settingsAt(context, selector) {
 }
 
 async function settingsUnreadableShown(context) {
-  await settingsAt(context, '[data-slot=settings-permissions]')
-  await context.page.waitForSelector('[data-slot=settings-permissions] [role=alert]')
+  await settingsAt(context, '[data-testid=settings-permissions]')
+  await context.page.waitForSelector('[data-testid=settings-permissions] [role=alert]')
 }
 
 async function shellSwitchedOn(context) {
-  await settingsAt(context, '[data-slot=settings-permissions]')
-  await context.page.click('#every-shell-command')
-  await context.page.waitForFunction(() => document.querySelector('#every-shell-command')?.getAttribute('aria-checked') === 'true')
+  await settingsAt(context, '[data-testid=settings-permissions]')
+  await context.page.click('[data-testid=every-shell-command]')
+  await context.page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked') === 'true')
 }
 
 async function shellSaveFailed(context) {
-  await settingsAt(context, '[data-slot=settings-permissions]')
-  await context.page.click('#every-shell-command')
-  await context.page.waitForSelector('[data-slot=settings-permissions] [role=alert]')
+  await settingsAt(context, '[data-testid=settings-permissions]')
+  await context.page.click('[data-testid=every-shell-command]')
+  await context.page.waitForSelector('[data-testid=settings-permissions] [role=alert]')
 }
 
 // The look the page already has chosen again, which the browser cannot
@@ -664,7 +664,7 @@ async function modelsRefused(context) {
   await conversation(context)
   context.stub.state.models.refused = { status: 500, error: 'settings_unreadable', message: 'The settings file cannot be read.' }
   await settingsAt(context, '#settings-models')
-  await context.page.waitForSelector('[data-slot=models-group] [role=alert]')
+  await context.page.waitForSelector('[data-testid=models-group] [role=alert]')
 }
 
 async function connectionTools(context) {
@@ -674,42 +674,42 @@ async function connectionTools(context) {
 }
 
 async function connectionInvalid(context) {
-  await settingsAt(context, '[data-slot=connection-add-form]')
+  await settingsAt(context, '[data-testid=connection-add-form]')
   await context.page.click('#connection-add')
-  await context.page.waitForSelector('[data-slot=connection-add-form] [id$=-error]')
+  await context.page.waitForSelector('[data-testid=connection-add-form] [id$=-error]')
 }
 
 async function log(context) {
   await settings(context)
   await context.page.click('#open-log')
-  await context.page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+  await context.page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
 }
 
 async function logFilters(context) {
   await log(context)
-  await context.page.click('#log-parts-button')
+  await context.page.click('[data-testid=log-parts-button]')
   await context.page.waitForSelector('#log-parts')
 }
 
 async function logEntry(context) {
   await log(context)
-  await context.page.click('[data-slot=log] [data-slot=log-entry-row] button')
-  await context.page.waitForSelector('[data-slot=log] [data-slot=entry-fields]')
+  await context.page.click('[data-testid=log] [data-testid=log-entry-row] button')
+  await context.page.waitForSelector('[data-testid=log] [data-testid=entry-fields]')
 }
 
 async function logOfMessage({ page }) {
-  await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'I could not book it')
-  await page.click('[data-slot=user-message] [data-slot=message-text]')
-  await page.waitForSelector('[data-slot=user-message] [data-slot=message-menu] button')
-  await page.click('[data-slot=user-message] [data-slot=message-menu] button')
-  await page.waitForSelector('[data-slot=log-quote]')
-  await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+  await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I could not book it')
+  await page.click('[data-testid=user-message] [data-testid=message-text]')
+  await page.waitForSelector('[data-testid=user-message] [data-testid=message-menu] button')
+  await page.click('[data-testid=user-message] [data-testid=message-menu] button')
+  await page.waitForSelector('[data-testid=log-quote]')
+  await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
 }
 
 async function logUnavailableShown(context) {
   await settings(context)
   await context.page.click('#open-log')
-  await context.page.waitForSelector('#log-failure')
+  await context.page.waitForSelector('[data-testid=log-failure]')
 }
 
 // --- Helpers.
@@ -751,13 +751,13 @@ async function answer(page, pathname, respond) {
 
 // A request on the screen, its answers armed.
 async function armed(page) {
-  await page.waitForFunction(() => document.querySelector('[data-slot=permission-request] #answer-deny')?.disabled === false)
+  await page.waitForFunction(() => document.querySelector('[data-testid=permission-request] [data-testid=answer-deny]')?.disabled === false)
 }
 
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 async function waitText(page, selector, text) {

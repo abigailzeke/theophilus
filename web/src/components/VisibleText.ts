@@ -22,15 +22,15 @@ export default defineComponent({
         if (part.kind === 'text') {
           children.push(part.text)
         } else if (part.kind === 'newline') {
-          children.push(h('span', { 'data-slot': 'mark-newline', class: 'mark mark-newline', title: 'U+000A, a line feed' }, '↵'))
+          children.push(h('span', { 'data-testid': 'mark-newline', class: 'mark mark-newline', title: 'U+000A, a line feed' }, '↵'))
           if (!props.oneLine) children.push(h('br'))
         } else if (part.kind === 'hidden') {
-          children.push(h('span', { 'data-slot': 'mark-hidden', class: 'mark mark-hidden', title: `${part.code}, a character that shows nothing of its own` }, part.code))
+          children.push(h('span', { 'data-testid': 'mark-hidden', class: 'mark mark-hidden', title: `${part.code}, a character that shows nothing of its own` }, part.code))
         } else {
           children.push(
-            h('span', { 'data-slot': 'mark-foreign', class: 'mark mark-foreign', title: `${part.code}, a character outside ASCII` }, [
+            h('span', { 'data-testid': 'mark-foreign', class: 'mark mark-foreign', title: `${part.code}, a character outside ASCII` }, [
               h('span', { class: 'foreign-char' }, part.char),
-              h('span', { 'data-slot': 'foreign-code', class: 'foreign-code' }, part.code),
+              h('span', { 'data-testid': 'foreign-code', class: 'foreign-code' }, part.code),
             ]),
           )
         }

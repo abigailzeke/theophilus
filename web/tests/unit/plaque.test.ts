@@ -37,8 +37,8 @@ describe('a file write, in the request', () => {
   it('shows its first four lines, and all of them under "Show all"', async () => {
     const { root, app } = mount(shown(write(TWELVE)))
     await nextTick()
-    const first = root.querySelector('[data-slot=thing-first]')?.textContent
-    const more = root.querySelector('[data-slot=thing-more]')
+    const first = root.querySelector('[data-testid=thing-first]')?.textContent
+    const more = root.querySelector('[data-testid=thing-more]')
     const summary = more?.querySelector('summary')?.textContent
     const whole = more?.querySelector('pre')?.textContent
     app.unmount()
@@ -50,8 +50,8 @@ describe('a file write, in the request', () => {
   it('shows a write of four lines or fewer whole, with nothing to open', async () => {
     const { root, app } = mount(shown(write('one\ntwo\nthree\nfour\n')))
     await nextTick()
-    const first = root.querySelector('[data-slot=thing-first]')?.textContent
-    const more = root.querySelector('[data-slot=thing-more]')
+    const first = root.querySelector('[data-testid=thing-first]')?.textContent
+    const more = root.querySelector('[data-testid=thing-more]')
     app.unmount()
     expect(first).toBe('one↵two↵three↵four')
     expect(more).toBeNull()
@@ -71,10 +71,10 @@ describe('the time left, in the request', () => {
     const { root, app, now } = mount(shown(request('r1'), 600000))
     await nextTick()
     const state = () => ({
-      time: root.querySelector('[data-slot=request-time]')?.textContent,
-      urgent: root.querySelector('[data-slot=request-foot]')?.getAttribute('data-state') === 'urgent',
-      polite: root.querySelector('[data-slot=permission-request] > [aria-live="polite"]')?.textContent,
-      alert: root.querySelector('[data-slot=permission-request] > [role="alert"]')?.textContent,
+      time: root.querySelector('[data-testid=request-time]')?.textContent,
+      urgent: root.querySelector('[data-testid=request-foot]')?.getAttribute('data-state') === 'urgent',
+      polite: root.querySelector('[data-testid=permission-request] > [aria-live="polite"]')?.textContent,
+      alert: root.querySelector('[data-testid=permission-request] > [role="alert"]')?.textContent,
     })
     const seen = [state()]
     now.value = 540000
@@ -98,9 +98,9 @@ describe('the time left, in the request', () => {
   it('stands beside how many more requests wait, with the answers beside both', async () => {
     const { root, app } = mount(shown(request('r1')), 2)
     await nextTick()
-    const meta = [...(root.querySelector('[data-slot=request-meta]')?.children ?? [])].map((part) => [part.getAttribute('data-slot'), part.textContent])
-    const row = root.querySelector('[data-slot=request-row]')
-    const answers = [...(row?.querySelectorAll('[data-slot=request-answers] button') ?? [])].map((button) => [button.textContent?.trim(), button.classList.contains('primary')])
+    const meta = [...(root.querySelector('[data-testid=request-meta]')?.children ?? [])].map((part) => [part.getAttribute('data-testid'), part.textContent])
+    const row = root.querySelector('[data-testid=request-row]')
+    const answers = [...(row?.querySelectorAll('[data-testid=request-answers] button') ?? [])].map((button) => [button.textContent?.trim(), button.classList.contains('primary')])
     app.unmount()
     expect(meta).toEqual([
       ['request-time', 'Expires in 9:30'],

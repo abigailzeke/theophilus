@@ -140,13 +140,13 @@ async function run(theme) {
     // and follows the name as it is typed; with the field empty, as it
     // starts, it holds none.
     await page.waitForSelector('#name-user')
-    assert.equal(await page.$eval('[data-slot=names-form] [data-slot=portrait-initial]', (initial) => initial.textContent), '')
+    assert.equal(await page.$eval('[data-testid=names-form] [data-testid=portrait-initial]', (initial) => initial.textContent), '')
     await screen('01-first-start', 'the first start')
     await page.$eval('#name-agent', (input) => {
       input.value = ''
     })
     await page.type('#name-agent', 'lark')
-    assert.equal(await page.$eval('[data-slot=names-form] [data-slot=portrait-initial]', (initial) => initial.textContent), 'L', 'the initial follows the name, as a capital')
+    assert.equal(await page.$eval('[data-testid=names-form] [data-testid=portrait-initial]', (initial) => initial.textContent), 'L', 'the initial follows the name, as a capital')
     await page.$eval('#name-agent', (input) => {
       input.value = ''
     })
@@ -154,31 +154,31 @@ async function run(theme) {
     await page.type('#name-user', 'Ines')
 
     // The first words, as they are written.
-    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Hello Ines, I’m Rowan.')
-    assert.ok(await page.$('[data-slot=replying]'), 'the first words are shown as being written')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines, I’m Rowan.')
+    assert.ok(await page.$('[data-testid=replying]'), 'the first words are shown as being written')
     assert.equal(await page.$eval('#composer-text', (box) => box.placeholder), 'Message Rowan')
     assert.equal(await page.$eval('#open-settings', (button) => button.getAttribute('aria-label')), 'Settings')
-    assert.equal(await page.$eval('[data-slot=top] [data-slot=who-name]', (name) => name.textContent.trim()), 'Rowan')
+    assert.equal(await page.$eval('[data-testid=top] [data-testid=who-name]', (name) => name.textContent.trim()), 'Rowan')
     // The top holds the portrait and the name alone.
-    assert.deepEqual(await page.$$eval('[data-slot=top] button', (buttons) => buttons.map((button) => button.id)), ['open-settings'])
+    assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-settings'])
     // Before any reply the context's ring, in the box to type in, has no
     // numbers: nothing of it filled, and no measure that could say a
     // percentage, only the sentence.
-    assert.equal(await page.$('[data-slot=context-ring] circle[stroke-dasharray]'), null, 'nothing of the ring is filled without numbers')
-    assert.equal(await page.$('[data-slot=context-ring] [role=meter]'), null)
-    assert.equal(await page.$eval('[data-slot=context-ring] [data-slot=meter-ring-says]', (says) => says.textContent), 'No data yet')
+    assert.equal(await page.$('[data-testid=context-ring] circle[stroke-dasharray]'), null, 'nothing of the ring is filled without numbers')
+    assert.equal(await page.$('[data-testid=context-ring] [role=meter]'), null)
+    assert.equal(await page.$eval('[data-testid=context-ring] [data-testid=meter-ring-says]', (says) => says.textContent), 'No data yet')
     await screen('02-first-words-writing', 'the first words being written')
     release()
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'How would you like me to be?')
-    await page.waitForFunction(() => !document.querySelector('[data-slot=replying]'))
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'How would you like me to be?')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
     // The ring's value: 2,000 of 200,000 tokens is 1%. The context's ring
     // in the box to type in carries what the arc carried.
-    await page.waitForFunction(() => document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
-    assert.equal(await page.$eval('[data-slot=context-ring] [role=meter]', (meter) => meter.getAttribute('aria-valuetext')), '1%')
-    assert.equal(await page.$eval('[data-slot=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '1 100')
-    await waitText(page, '[data-slot=day]', 'Today')
+    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
+    assert.equal(await page.$eval('[data-testid=context-ring] [role=meter]', (meter) => meter.getAttribute('aria-valuetext')), '1%')
+    assert.equal(await page.$eval('[data-testid=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '1 100')
+    await waitText(page, '[data-testid=day]', 'Today')
     await screen('03-first-words', 'the first words written')
 
     // A conversation that crosses midnight: yesterday's first words and
@@ -201,14 +201,14 @@ async function run(theme) {
     ]
     stub.state.context = { tokens: 34000, window: 200000 }
     await page.reload({ waitUntil: 'networkidle0' })
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Yours is booked for 8:30.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Yours is booked for 8:30.')
     // The user's own tile: bottle green with white words in the light; in
     // the dark, the system's and the one chosen in Settings alike, a deep
     // bottle green with light words, while the green of Send and every
     // other control stays pale.
     const tile = () =>
       page.evaluate(() => {
-        const bubble = [...document.querySelectorAll('[data-slot=user-message] [data-slot=message-text]')].find((each) => !each.closest('[data-slot=earlier]'))
+        const bubble = [...document.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].find((each) => !each.closest('[data-testid=earlier]'))
         const style = getComputedStyle(bubble)
         return { tile: style.backgroundColor, words: style.color, green: getComputedStyle(document.documentElement).getPropertyValue('--green').trim() }
       })
@@ -221,11 +221,11 @@ async function run(theme) {
     } else {
       assert.deepEqual(await tile(), DEEP, 'the user’s tile in the system’s dark')
     }
-    const days = await page.$$eval('[data-slot=day]', (labels) => labels.map((label) => label.textContent.replace(/\s+/g, ' ').trim()))
+    const days = await page.$$eval('[data-testid=day]', (labels) => labels.map((label) => label.textContent.replace(/\s+/g, ' ').trim()))
     assert.deepEqual(days, ['Yesterday 23:46', 'Today 00:03'], 'a day’s label where the day changes, with its first message’s time')
-    const stamps = await page.$$eval('[data-slot=stamp]', (each) => each.map((stamp) => stamp.textContent.trim()))
+    const stamps = await page.$$eval('[data-testid=stamp]', (each) => each.map((stamp) => stamp.textContent.trim()))
     assert.deepEqual(stamps, ['23:46', '23:47', '23:47', '00:03', '00:03'], 'a time under every message, those of the same minute too')
-    await page.waitForFunction(() => document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '17')
+    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '17')
 
     stub.script(async (turn) => {
       turn.record()
@@ -240,41 +240,41 @@ async function run(theme) {
       turn.reply('Today the 9:10 from Santa Maria Novella is €9.90, and it reaches Siena in an hour and a half. I’ll look again each morning and tell you when it changes.', 36000, 200000)
     })
     await send(page, 'Could you check the train fare to Siena each morning until I’ve booked?')
-    await page.waitForSelector('[data-slot=permission-request]')
+    await page.waitForSelector('[data-testid=permission-request]')
     // The request fades in as it rises, over 200 ms, and is
     // measured once it has.
-    await page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.getAnimations().length === 0, { polling: 20 })
+    await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 20 })
     // Its answers, inert for a moment, and looking it, as readable as any.
-    assert.deepEqual(await page.$$eval('[data-slot=permission-request] button', (buttons) => buttons.map((button) => button.disabled)), [true, true, true])
+    assert.deepEqual(await page.$$eval('[data-testid=permission-request] button', (buttons) => buttons.map((button) => button.disabled)), [true, true, true])
     await screen(null, 'a permission request, its answers inert')
-    await page.waitForFunction(() => !document.querySelector('#answer-deny').disabled, { polling: 50 })
-    assert.deepEqual(await page.$$eval('[data-slot=request-answers] button', (buttons) => buttons.map((button) => button.textContent.trim())), ['Deny', 'Allow'])
-    assert.equal(await page.$eval('[data-slot=permission-request] [data-slot=agent-words]', (words) => words.textContent), 'Agent’s description: Look up today’s train fare from Florence to Siena')
-    const line = await page.$eval('[data-slot=permission-request] [data-slot=time-indicator]', (fill) => fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width)
+    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-deny]').disabled, { polling: 50 })
+    assert.deepEqual(await page.$$eval('[data-testid=request-answers] button', (buttons) => buttons.map((button) => button.textContent.trim())), ['Deny', 'Allow'])
+    assert.equal(await page.$eval('[data-testid=permission-request] [data-testid=agent-words]', (words) => words.textContent), 'Agent’s description: Look up today’s train fare from Florence to Siena')
+    const line = await page.$eval('[data-testid=permission-request] [data-testid=time-indicator]', (fill) => fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width)
     assert.ok(line > 0.9 && line <= 1, `the line beside the time starts full: ${line}`)
     // The edge of the agent's tile against the request's plaque: at least
     // 3 to 1 in the dark, where the tile's own colour is about the plaque's.
     lowest.agentEdge = await page.evaluate(edgeOnPlaque)
     if (theme === 'dark') assert.ok(lowest.agentEdge >= 3, `the agent's tile has an edge of ${lowest.agentEdge.toFixed(2)} to 1 on the plaque`)
     await screen('04-request', 'a permission request')
-    await page.click('#answer-allow')
-    await waitText(page, '[data-slot=note-line]', 'You allowed it once: running a shell command.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Today the 9:10 from Santa Maria Novella is €9.90')
-    await page.waitForFunction(() => document.querySelector('[data-slot=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '18')
+    await page.click('[data-testid=answer-allow]')
+    await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Today the 9:10 from Santa Maria Novella is €9.90')
+    await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '18')
 
     // A tap on a message shows its time and "What happened".
-    assert.equal(await page.$('[data-slot=message-menu]'), null)
-    const last = await page.$$('[data-slot=agent-message] [data-slot=message-text]')
+    assert.equal(await page.$('[data-testid=message-menu]'), null)
+    const last = await page.$$('[data-testid=agent-message] [data-testid=message-text]')
     await last[last.length - 1].click()
-    await page.waitForSelector('[data-slot=agent-message] [data-slot=message-menu]')
-    const menu = await page.$eval('[data-slot=agent-message] [data-slot=message-menu]', (row) => ({ time: row.querySelector('time')?.textContent, action: row.querySelector('button')?.textContent.trim() }))
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=message-menu]')
+    const menu = await page.$eval('[data-testid=agent-message] [data-testid=message-menu]', (row) => ({ time: row.querySelector('time')?.textContent, action: row.querySelector('button')?.textContent.trim() }))
     assert.match(menu.time ?? '', /^\d\d:\d\d$/)
     assert.equal(menu.action, 'View log')
     await screen('05-conversation', 'a conversation with a day’s label')
 
     // The same tap again hides them.
     await last[last.length - 1].click()
-    await page.waitForFunction(() => !document.querySelector('[data-slot=message-menu]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=message-menu]'))
 
     // The same request, in a run under the setting for every shell
     // command: Allow and Deny alone.
@@ -291,33 +291,33 @@ async function run(theme) {
       turn.reply('I left the fare as it was.', 38000, 200000)
     })
     await send(page, 'Check it again, please.')
-    await page.waitForSelector('[data-slot=request-under-setting]')
-    await page.waitForFunction(() => !document.querySelector('#answer-allow').disabled, { polling: 50 })
-    assert.equal(await page.$('#answer-always'), null)
+    await page.waitForSelector('[data-testid=request-under-setting]')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-allow]').disabled, { polling: 50 })
+    assert.equal(await page.$('[data-testid=answer-always]'), null)
     await screen('06-request-under-setting', 'a request under the setting')
-    await page.click('#answer-deny')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'I left the fare as it was.')
+    await page.click('[data-testid=answer-deny]')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I left the fare as it was.')
 
     // Settings, from the portrait, with the focus on its title.
     await page.click('#open-settings')
-    await page.waitForSelector('[data-slot=settings-panel] [data-slot=grant]')
+    await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
     assert.equal(await page.$eval('#back-to-conversation', (button) => [button.textContent.trim(), button.getAttribute('aria-label')].join(' | ')), 'Conversation | Back to the conversation')
-    assert.equal(await page.$eval('[data-slot=profile-name]', (name) => name.textContent.trim()), 'Rowan')
-    assert.deepEqual(await page.$$eval('[data-slot=settings-user] dt, [data-slot=settings-user] dd', (each) => each.map((part) => part.textContent.trim())), ['Your name', 'Ines'])
+    assert.equal(await page.$eval('[data-testid=profile-name]', (name) => name.textContent.trim()), 'Rowan')
+    assert.deepEqual(await page.$$eval('[data-testid=settings-user] dt, [data-testid=settings-user] dd', (each) => each.map((part) => part.textContent.trim())), ['Your name', 'Ines'])
     assert.equal(await page.$eval('#settings-title', (title) => title.textContent), 'Settings')
     // Four sections, with Models and Permissions under their own
     // headings inside Agent and You, and Connections under Models.
-    const headings = await page.$$eval('[data-slot=settings-section-title], [data-slot=settings-sub]', (each) => each.map((heading) => heading.textContent.trim()))
+    const headings = await page.$$eval('[data-testid=settings-section-title], [data-testid=settings-sub]', (each) => each.map((heading) => heading.textContent.trim()))
     assert.deepEqual(headings, ['Agent', 'Models', 'Connections', 'Session', 'You', 'Permissions', 'Log'])
-    assert.deepEqual(await page.$$eval('#every-shell-command > span', (spans) => spans.map((span) => span.dataset.slot)), ['switch-label', 'switch-state', 'switch-track'], 'the switch reads label, state, switch')
-    await waitText(page, '[data-slot=settings-panel] [data-slot=context-says]', '19%')
+    assert.deepEqual(await page.$$eval('[data-testid=every-shell-command] > span', (spans) => spans.map((span) => span.dataset.testid)), ['switch-label', 'switch-state', 'switch-track'], 'the switch reads label, state, switch')
+    await waitText(page, '[data-testid=settings-panel] [data-testid=context-says]', '19%')
     await screen('07-settings', 'Settings')
-    await page.$eval('[data-slot=settings-page]', (box) => {
+    await page.$eval('[data-testid=settings-page]', (box) => {
       box.scrollTop = box.scrollHeight
     })
     await screen('07b-settings-end', 'the end of Settings')
-    await page.$eval('[data-slot=settings-page]', (box) => {
+    await page.$eval('[data-testid=settings-page]', (box) => {
       box.scrollTop = 0
     })
 
@@ -329,11 +329,11 @@ async function run(theme) {
     stub.keepEntries(logEntries())
     assert.equal(await page.$eval('#open-log', (button) => button.textContent.trim()), 'View log')
     await page.click('#open-log')
-    await page.waitForSelector('[data-slot=log] [data-slot=log-entry-row]')
+    await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
     assert.equal(await page.$eval('#back-to-conversation', (button) => button.textContent.trim()), 'Settings')
     await screen('09-log', 'the log')
     await page.click('#back-to-conversation')
-    await page.waitForSelector('[data-slot=settings-panel]')
+    await page.waitForSelector('[data-testid=settings-panel]')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'open-log', 'back from the log, the focus is where it was')
 
     // Back from Settings, the focus is on the portrait.
@@ -371,10 +371,10 @@ async function run(theme) {
     await page.click('#update-now')
     await page.waitForSelector('#update-go')
     await page.click('#update-go')
-    await waitText(page, '[data-slot=top] [data-slot=memory-last]', 'Updating memory…')
+    await waitText(page, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
     assert.equal(stub.log.filter((entry) => entry.path === '/api/new-session').length, 1)
     await screen(null, 'the top, updating the memory')
-    await waitText(page, '[data-slot=conversation-none]', 'No messages yet.')
+    await waitText(page, '[data-testid=conversation-none]', 'No messages yet.')
     await page.waitForFunction(() => !document.querySelector('#update-now') && !document.querySelector('#update-question'))
     await page.waitForFunction(() => (matchMedia('(pointer: coarse)').matches ? document.activeElement?.id !== 'composer-text' : document.activeElement?.id === 'composer-text'))
     await new Promise((resolve) => setTimeout(resolve, 300))
@@ -498,8 +498,8 @@ function edgeOnPlaque() {
     }
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
   }
-  const edge = lum(parse(getComputedStyle(document.querySelector('[data-slot=permission-request] [data-slot=agent-words]')).borderTopColor))
-  const plaque = lum(parse(getComputedStyle(document.querySelector('[data-slot=permission-request]')).backgroundColor))
+  const edge = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request] [data-testid=agent-words]')).borderTopColor))
+  const plaque = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request]')).backgroundColor))
   return (Math.max(edge, plaque) + 0.05) / (Math.min(edge, plaque) + 0.05)
 }
 
@@ -604,7 +604,7 @@ function sleep(milliseconds) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {

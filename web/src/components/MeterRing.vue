@@ -36,7 +36,7 @@ const meter = computed(() =>
 
 <template>
   <span
-    data-slot="meter-ring"
+    data-testid="meter-ring"
     :data-warn="props.warn ? '' : undefined"
     class="group/meter inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
   >
@@ -55,8 +55,8 @@ const meter = computed(() =>
       </svg>
     </span>
     <span class="flex gap-1">
-      <span :id="labelId" data-slot="meter-ring-label">{{ props.label }}</span>
-      <span data-slot="meter-ring-says" :class="{ 'sr-only': props.value === null }" :aria-hidden="props.value === null ? undefined : 'true'">{{ props.says }}</span>
+      <span :id="labelId" data-testid="meter-ring-label">{{ props.label }}</span>
+      <span data-testid="meter-ring-says" :class="{ 'sr-only': props.value === null }" :aria-hidden="props.value === null ? undefined : 'true'">{{ props.says }}</span>
     </span>
   </span>
 </template>

@@ -56,13 +56,13 @@ describe('a reply on its way', () => {
     const { root, app } = mounted(ConversationView)
     await nextTick()
     const seen = () => {
-      const indicator = root.querySelector('[data-slot=agent-message] [data-slot=message-text] [data-slot=replying]')
+      const indicator = root.querySelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=replying]')
       return {
         role: indicator?.getAttribute('role'),
         name: indicator?.getAttribute('aria-label'),
-        said: indicator?.querySelector('[data-slot=replying-says]')?.textContent,
-        dots: indicator?.querySelectorAll('[data-slot=typing] [data-slot=typing-dot]').length,
-        hidden: indicator?.querySelector('[data-slot=typing]')?.getAttribute('aria-hidden'),
+        said: indicator?.querySelector('[data-testid=replying-says]')?.textContent,
+        dots: indicator?.querySelectorAll('[data-testid=typing] [data-testid=typing-dot]').length,
+        hidden: indicator?.querySelector('[data-testid=typing]')?.getAttribute('aria-hidden'),
         text: indicator?.textContent?.trim(),
       }
     }
@@ -70,10 +70,10 @@ describe('a reply on its way', () => {
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'streaming', 'From 8:15.')]
     await nextTick()
     const under = seen()
-    const reply = root.querySelector('[data-slot=agent-message] [data-slot=reply-text]')?.textContent
+    const reply = root.querySelector('[data-testid=agent-message] [data-testid=reply-text]')?.textContent
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'answered', 'From 8:15.')]
     await nextTick()
-    const after = root.querySelector('[data-slot=replying]')
+    const after = root.querySelector('[data-testid=replying]')
     app.unmount()
     fake.store.state.pending = []
     const indicator = { role: 'status', name: 'Rowan is typing', said: 'Rowan is typing', dots: 3, hidden: 'true', text: 'Rowan is typing' }
@@ -90,11 +90,11 @@ describe('the context usage', () => {
     const { default: ContextBar } = await import('../../src/components/ContextBar.vue')
     const { root, app } = mounted(ContextBar, { numbers: { tokens: 120000, window: 200000 } })
     const seen = {
-      label: root.querySelector('[data-slot=context-label]')?.textContent,
-      says: root.querySelector('[data-slot=context-says]')?.textContent,
-      heard: !root.querySelector('[data-slot=context-says]')?.hasAttribute('aria-hidden'),
-      fill: (root.querySelector('[data-slot=context-indicator]') as HTMLElement | null)?.style.width,
-      named: root.querySelector('[role=meter]')?.getAttribute('aria-labelledby') === root.querySelector('[data-slot=context-label]')?.id,
+      label: root.querySelector('[data-testid=context-label]')?.textContent,
+      says: root.querySelector('[data-testid=context-says]')?.textContent,
+      heard: !root.querySelector('[data-testid=context-says]')?.hasAttribute('aria-hidden'),
+      fill: (root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width,
+      named: root.querySelector('[role=meter]')?.getAttribute('aria-labelledby') === root.querySelector('[data-testid=context-label]')?.id,
     }
     app.unmount()
     expect(seen).toEqual({ label: 'Context usage', says: '60%', heard: false, fill: '60%', named: true })

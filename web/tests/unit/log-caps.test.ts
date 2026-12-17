@@ -133,10 +133,10 @@ describe('a string drawn', () => {
     const app = createApp({ render: () => h('ol', [h(LogEntryRow, { entry })]) })
     app.mount(root)
     await nextTick()
-    ;(root.querySelector('[data-slot=log-entry-row] button') as HTMLButtonElement).click()
+    ;(root.querySelector('[data-testid=log-entry-row] button') as HTMLButtonElement).click()
     await nextTick()
-    const notes = [...root.querySelectorAll('[data-slot=log-said]')].map((note) => note.textContent)
-    const marks = root.querySelectorAll('[data-slot=foreign-code]').length
+    const notes = [...root.querySelectorAll('[data-testid=log-said]')].map((note) => note.textContent)
+    const marks = root.querySelectorAll('[data-testid=foreign-code]').length
     app.unmount()
     // The unknown name in the sentence, and in the opened row the name, the
     // message ID and the command.

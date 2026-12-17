@@ -55,7 +55,7 @@ async function fresh() {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 const answers = (stub) => stub.log.filter((entry) => entry.method === 'POST' && entry.path.startsWith('/api/permissions/'))
@@ -76,15 +76,15 @@ try {
       turn.reply('Done.')
     })
     await send(page, 'Find the fares.')
-    await page.waitForSelector('[data-slot=agent-message] [data-slot=message-text] [data-slot=reply-text] a')
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=reply-text] a')
     // The point the user means to press: the foot of the conversation,
     // 45 pixels above the box to type in, on the right, where the last
     // lines of a reply stand.
     await sleep(300)
-    const point = await page.evaluate(() => ({ x: 290, y: Math.round(document.querySelector('[data-slot=composer]').getBoundingClientRect().top - 45) }))
+    const point = await page.evaluate(() => ({ x: 290, y: Math.round(document.querySelector('[data-testid=composer]').getBoundingClientRect().top - 45) }))
     const before = await page.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return `${e?.tagName} ${e?.className}: ${(e?.textContent ?? '').trim().slice(0, 40)}` }, point)
     go()
-    await page.waitForSelector('[data-slot=permission-request]', { polling: 'mutation' })
+    await page.waitForSelector('[data-testid=permission-request]', { polling: 'mutation' })
     const t0 = Date.now()
     await page.touchscreen.tap(point.x, point.y)
     const after = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('a, button')?.textContent?.trim() ?? null, point)
@@ -109,12 +109,12 @@ try {
       turn.reply('Done.')
     })
     await send(page, 'Do the two things.')
-    await page.waitForFunction(() => document.querySelector('[data-slot=request-more]'))
+    await page.waitForFunction(() => document.querySelector('[data-testid=request-more]'))
     // The answers are inert for 700 ms
     // after a request is shown, so the first press waits until they are
     // armed; the second, 150 ms later, meets the next request's.
     await sleep(800)
-    const allow = await page.$eval('#answer-allow', (button) => {
+    const allow = await page.$eval('[data-testid=answer-allow]', (button) => {
       const box = button.getBoundingClientRect()
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
     })
@@ -152,8 +152,8 @@ try {
     })
     await send(page, 'Run the tests.')
     await page.focus('#composer-text')
-    await page.waitForSelector('[data-slot=permission-request]')
-    await page.waitForFunction(() => document.activeElement?.matches('dialog#request-dialog'))
+    await page.waitForSelector('[data-testid=permission-request]')
+    await page.waitForFunction(() => document.activeElement?.matches('dialog[data-testid=request-dialog]'))
     await page.keyboard.press('Enter')
     await page.keyboard.press('Space')
     const afterHabit = answers(stub).length
@@ -165,7 +165,7 @@ try {
     record('Enter and Space with the focus the App gives answer nothing', afterHabit === 0, `answers: ${afterHabit}`)
     record('the first Tab from the sheet does not reach "Always allow"', focused !== 'Always allow', `first Tab lands on "${focused}"`)
     await page.keyboard.press('Enter')
-    await page.waitForFunction(() => !document.querySelector('[data-slot=permission-request]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
     const where = await page.evaluate(() => (document.activeElement === document.body ? 'body' : document.activeElement?.id))
     record('when the sheet leaves, the focus goes back to the box to type in', where === 'composer-text', `focus is on ${where}`)
     await close()
@@ -186,11 +186,11 @@ try {
     await sleep(200)
     const seen = await page.evaluate(() => {
       const box = document.querySelector('#request-thing')
-      const allow = document.querySelector('#answer-allow')
+      const allow = document.querySelector('[data-testid=answer-allow]')
       return {
         hidden: box.scrollHeight - box.clientHeight,
         allowEnabled: !allow.disabled,
-        told: [...document.querySelectorAll('[data-slot=permission-request] p')].some((p) => /more below|scroll|end of the command/i.test(p.textContent)),
+        told: [...document.querySelectorAll('[data-testid=permission-request] p')].some((p) => /more below|scroll|end of the command/i.test(p.textContent)),
       }
     })
     await page.screenshot({ path: path.join(SHOTS, 'request-sheet-04-long-command.png') })
@@ -207,8 +207,8 @@ try {
       turn.reply('Book here: [https://www.trenitalia.com/](https://trenitalia-tickets.example.net/pay) or [write to them](mailto:help@example.net?subject=card&body=4111%201111%201111%201111).')
     })
     await send(page, 'Where do I book?')
-    await page.waitForSelector('[data-slot=agent-message] [data-slot=message-text] [data-slot=reply-text] a')
-    const shown = await page.$eval('[data-slot=agent-message] [data-slot=message-text]', (bubble) => bubble.innerText)
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=reply-text] a')
+    const shown = await page.$eval('[data-testid=agent-message] [data-testid=message-text]', (bubble) => bubble.innerText)
     await page.screenshot({ path: path.join(SHOTS, 'request-sheet-06-link-words.png') })
     record('a link whose words are another address says where it goes', shown.includes('trenitalia-tickets.example.net'), `the bubble reads: ${JSON.stringify(shown)}`)
     await close()
@@ -231,7 +231,7 @@ try {
     })
     const before = (await page.metrics()).TaskDuration
     await send(page, 'Write a long plan.')
-    await page.waitForFunction(() => document.querySelector('[data-slot=agent-message] [data-slot=message-text]') && !document.querySelector('[data-slot=replying]'), { timeout: 180000, polling: 500 })
+    await page.waitForFunction(() => document.querySelector('[data-testid=agent-message] [data-testid=message-text]') && !document.querySelector('[data-testid=replying]'), { timeout: 180000, polling: 500 })
     const busy = (await page.metrics()).TaskDuration - before
     record(`a reply of ${Math.round((piece.length * pieces) / 1000)} kB in ${pieces} pieces keeps the main thread busy under two seconds on a desktop CPU`, busy < 2,
       `${busy.toFixed(1)} s of main-thread work while it streamed for about ${(pieces * 0.012).toFixed(0)} s`)
@@ -254,12 +254,12 @@ try {
       turn.reply('Done.')
     })
     await send(page, 'Build every step.')
-    await page.waitForSelector('[data-slot=permission-request] [data-slot=other-fields]')
+    await page.waitForSelector('[data-testid=permission-request] [data-testid=other-fields]')
     await sleep(200)
     const seen = await page.evaluate(() => {
-      const body = document.querySelector('[data-slot=request-body]').getBoundingClientRect()
-      const field = document.querySelector('[data-slot=permission-request] [data-slot=other-fields]').getBoundingClientRect()
-      const warned = [...document.querySelectorAll('[data-slot=permission-request] :is([data-slot=request-warning], [data-slot=request-sandbox]), #request-headline')].some((p) => /sandbox/i.test(p.textContent))
+      const body = document.querySelector('[data-testid=request-body]').getBoundingClientRect()
+      const field = document.querySelector('[data-testid=permission-request] [data-testid=other-fields]').getBoundingClientRect()
+      const warned = [...document.querySelectorAll('[data-testid=permission-request] :is([data-testid=request-warning], [data-testid=request-sandbox]), #request-headline')].some((p) => /sandbox/i.test(p.textContent))
       return { inView: field.top < body.bottom && field.bottom > body.top, warned }
     })
     await page.screenshot({ path: path.join(SHOTS, 'request-sheet-07-sandbox.png') })
@@ -282,19 +282,19 @@ try {
       turn.reply('Done.')
     })
     await send(page, 'Run the tests.')
-    await page.waitForSelector('[data-slot=permission-request]')
+    await page.waitForSelector('[data-testid=permission-request]')
     await sleep(200)
     const seen = await page.evaluate(() => {
       const thing = document.querySelector('#request-thing').getBoundingClientRect()
-      const body = document.querySelector('[data-slot=request-body]').getBoundingClientRect()
+      const body = document.querySelector('[data-testid=request-body]').getBoundingClientRect()
       return {
         wide: document.documentElement.scrollWidth > window.innerWidth,
         commandOnScreen: thing.top >= 0 && thing.top < window.innerHeight - 20,
-        allowBottom: Math.round(document.querySelector('#answer-allow').getBoundingClientRect().bottom),
-        composerTop: Math.round(document.querySelector('[data-slot=composer]').getBoundingClientRect().top),
-        sheetTop: Math.round(document.querySelector('[data-slot=permission-request]').getBoundingClientRect().top),
-        headerBottom: Math.round(document.querySelector('[data-slot=top]').getBoundingClientRect().bottom),
-        clipped: [...document.querySelectorAll('[data-slot=top] *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).map((e) => e.className).slice(0, 4),
+        allowBottom: Math.round(document.querySelector('[data-testid=answer-allow]').getBoundingClientRect().bottom),
+        composerTop: Math.round(document.querySelector('[data-testid=composer]').getBoundingClientRect().top),
+        sheetTop: Math.round(document.querySelector('[data-testid=permission-request]').getBoundingClientRect().top),
+        headerBottom: Math.round(document.querySelector('[data-testid=top]').getBoundingClientRect().bottom),
+        clipped: [...document.querySelectorAll('[data-testid=top] *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).map((e) => e.className).slice(0, 4),
         height: window.innerHeight,
       }
     })

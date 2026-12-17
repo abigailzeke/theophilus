@@ -26,9 +26,9 @@ function choose(value: string) {
 </script>
 
 <template>
-  <div data-slot="conversation-facts" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
+  <div data-testid="conversation-facts" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
     <ModelMenu v-if="state.model" :model="state.model" :choices="choices" :chosen="chosen" @choose="choose" />
-    <MeterRing data-slot="context-ring" :label="W.top.context" v-bind="context" :warn="half" />
-    <MeterRing data-slot="usage-ring" :label="W.top.usage" :value="WEEK_USAGE" :says="W.context.share(WEEK_USAGE)" />
+    <MeterRing data-testid="context-ring" :label="W.top.context" v-bind="context" :warn="half" />
+    <MeterRing data-testid="usage-ring" :label="W.top.usage" :value="WEEK_USAGE" :says="W.context.share(WEEK_USAGE)" />
   </div>
 </template>

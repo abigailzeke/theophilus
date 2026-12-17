@@ -43,13 +43,13 @@ function typed(field: 'agent' | 'user') {
 </script>
 
 <template>
-  <main data-slot="names-form" class="names">
+  <main data-testid="names-form" class="names">
     <form class="names-form" novalidate @submit.prevent="confirm">
-      <div data-slot="names-figure" class="names-figure">
+      <div data-testid="names-figure" class="names-figure">
         <AgentPortrait :name="agent" size="names" />
         <PhotoControl :agent="agent.trim()" place="names" :photo="state.names?.photo ?? null" />
       </div>
-      <h1 data-slot="names-title" class="names-title">{{ W.names.title }}</h1>
+      <h1 data-testid="names-title" class="names-title">{{ W.names.title }}</h1>
       <p id="names-intro" class="names-intro">{{ W.names.intro }}</p>
       <div class="field">
         <label for="name-agent">{{ W.names.agent }}</label>
@@ -88,7 +88,7 @@ function typed(field: 'agent' | 'user') {
         <p v-if="state.form.user" id="name-user-error" class="field-error" role="alert">{{ state.form.user }}</p>
       </div>
       <p v-if="state.form.whole" class="form-error" role="alert">{{ state.form.whole }}</p>
-      <button class="button primary" type="submit" :disabled="state.form.busy">
+      <button data-variant="default" class="button primary" type="submit" :disabled="state.form.busy">
         {{ state.form.busy ? W.names.confirming : W.names.confirm }}
       </button>
     </form>

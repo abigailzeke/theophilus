@@ -115,14 +115,14 @@ async function run(variant) {
       const width = window.innerWidth
       const found = []
       if (document.documentElement.scrollWidth > width) found.push(`the document is ${document.documentElement.scrollWidth} wide`)
-      const boxes = '[data-slot=top], [data-slot=message-text], [data-slot=note-line], [data-slot=session-says], [data-slot=newest-note], [data-slot=conversation-none], [data-slot=permission-request], [data-slot=composer], [data-slot=unsaved], [data-slot=session-unsaved], [data-slot=message-failure], [data-slot=grant], [role=switch], #shell-risk, [data-slot=names-form] > form, [data-slot=settings-panel]'
+      const boxes = '[data-testid=top], [data-testid=message-text], [data-testid=note-line], [data-testid=session-says], [data-testid=newest-note], [data-testid=conversation-none], [data-testid=permission-request], [data-testid=composer], [data-testid=unsaved], [data-testid=session-unsaved], [data-testid=message-failure], [data-testid=grant], [role=switch], [data-testid=shell-risk], [data-testid=names-form] > form, [data-testid=settings-panel]'
       for (const element of document.querySelectorAll(boxes)) {
         const box = element.getBoundingClientRect()
         if (box.width && (box.right > width + 0.5 || box.left < -0.5)) {
           found.push(`${element.className} runs from ${Math.round(box.left)} to ${Math.round(box.right)}`)
         }
       }
-      for (const element of document.querySelectorAll('[data-slot=conversation-view], [data-slot=settings-page], [data-slot=request-body], [data-slot=message-text], [data-slot=note-says], [data-slot=unsaved], [data-slot=session-unsaved]')) {
+      for (const element of document.querySelectorAll('[data-testid=conversation-view], [data-testid=settings-page], [data-testid=request-body], [data-testid=message-text], [data-testid=note-says], [data-testid=unsaved], [data-testid=session-unsaved]')) {
         if (element.scrollWidth > element.clientWidth + 1) found.push(`${element.className} holds ${element.scrollWidth} in ${element.clientWidth}`)
       }
       return found
@@ -137,7 +137,7 @@ async function run(variant) {
     stub.state.refuseApiHost = true
     refused.declare(421, '/api/names')
     const page = await open()
-    await waitText(page, '#open-refused', 'Theophilus does not accept this address.')
+    await waitText(page, '[data-testid=open-refused]', 'Theophilus does not accept this address.')
     await check(page, 'a refusal on opening')
     stub.state.refuseApiHost = false
     await clickButton(page, 'Retry')
@@ -149,7 +149,7 @@ async function run(variant) {
     assert.equal(await page.$eval('#name-agent', (input) => input.value), '')
     await check(page, 'the names')
     await shot(page, '01-names')
-    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.click('[data-testid=names-form] button[type=submit]')
     await waitText(page, '#name-user-error', 'Enter your name.')
     await waitText(page, '#name-agent-error', 'Enter a name for your agent.')
     await check(page, 'a name refused')
@@ -162,17 +162,17 @@ async function run(variant) {
     })
     await page.type('#name-agent', 'Ada')
     refused.declare(409, '/api/names')
-    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.click('[data-testid=names-form] button[type=submit]')
     await waitText(page, '#name-agent-error', 'This name is already in use in the memory. Choose another.')
     await check(page, 'a name taken')
     await page.$eval('#name-agent', (input) => {
       input.value = ''
     })
     await page.type('#name-agent', 'Theo')
-    await page.click('[data-slot=names-form] button[type=submit]')
+    await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-slot=conversation-none]', 'No messages yet.')
-    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', 'No data yet')
+    await waitText(page, '[data-testid=conversation-none]', 'No messages yet.')
+    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', 'No data yet')
     assert.deepEqual(stub.state.names, { confirmed: true, agent: 'Theo', user: 'Sam' })
     await check(page, 'the conversation opened')
 
@@ -195,17 +195,17 @@ async function run(variant) {
       turn.reply(REPLY, 182000, 1000000)
     })
     await send(page, 'Plan five days in Florence for me.')
-    await waitText(page, '[data-slot=message-status]', 'Sending…')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Five days in Florence')
-    assert.ok(await page.$('[data-slot=replying]'), 'the reply is shown as being written while it streams')
+    await waitText(page, '[data-testid=message-status]', 'Sending…')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Five days in Florence')
+    assert.ok(await page.$('[data-testid=replying]'), 'the reply is shown as being written while it streams')
     await check(page, 'a reply streaming')
     await shot(page, '02a-streaming')
     release()
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The full itinerary')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The full itinerary')
     stub.state.keepAlive = 15000
-    await page.waitForFunction(() => !document.querySelector('[data-slot=replying]'))
-    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '18%')
-    const reply = await page.$eval('[data-slot=agent-message] [data-slot=message-text] [data-slot=reply-text]', (box) => ({
+    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
+    const reply = await page.$eval('[data-testid=agent-message] [data-testid=message-text] [data-testid=reply-text]', (box) => ({
       images: box.querySelectorAll('img').length,
       scripts: box.querySelectorAll('script').length,
       links: [...box.querySelectorAll('a')].map((link) => [link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]),
@@ -225,12 +225,12 @@ async function run(variant) {
     // The page loaded again: the context bar is filled from the messages.
     await page.reload({ waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The full itinerary')
-    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '18%')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The full itinerary')
+    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
     await check(page, 'the page loaded again')
 
     await send(page, LONG_WORD)
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Noted. That is all.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Noted. That is all.')
     await check(page, 'a word of 400 characters')
     await shot(page, '02b-long-word')
 
@@ -243,33 +243,33 @@ async function run(variant) {
       turn.reply('I ran the tests, and they pass.', 214000, 1000000)
     })
     await send(page, 'Run the tests, please.')
-    await page.waitForSelector('[data-slot=permission-request]')
+    await page.waitForSelector('[data-testid=permission-request]')
     // The answers are inert, and look it, for a moment after it is shown.
-    const inert = await page.$$eval('[data-slot=permission-request] button', (buttons) => buttons.map((button) => button.disabled))
+    const inert = await page.$$eval('[data-testid=permission-request] button', (buttons) => buttons.map((button) => button.disabled))
     assert.deepEqual(inert, [true, true, true], 'the answers are inert as the request is shown')
     await page.screenshot({ path: path.join(SHOTS, `${variant.name}-03a-inert.png`) })
     await waitText(page, '#request-headline', 'Theo wants to run a shell command.')
     await waitText(page, '#request-thing', 'git add . && npm test')
-    await waitText(page, '[data-slot=agent-words]', 'Stage, test')
-    await waitText(page, '#always-says', 'Every command that runs git, with any arguments.')
-    await waitText(page, '#always-says', 'Every command that runs npm, with any arguments.')
-    await waitText(page, '[data-slot=request-time]', 'Expires in 9:')
+    await waitText(page, '[data-testid=agent-words]', 'Stage, test')
+    await waitText(page, '[data-testid=always-says]', 'Every command that runs git, with any arguments.')
+    await waitText(page, '[data-testid=always-says]', 'Every command that runs npm, with any arguments.')
+    await waitText(page, '[data-testid=request-time]', 'Expires in 9:')
     // The request is the browser's modal dialog, which
     // takes the focus itself on every device, never an answer.
-    assert.ok(await page.evaluate(() => document.activeElement?.matches('dialog#request-dialog[open]')), 'the request takes the focus, on its dialog')
-    await waitText(page, '#always-says', 'Always allow also saves permission for:')
+    assert.ok(await page.evaluate(() => document.activeElement?.matches('dialog[data-testid=request-dialog][open]')), 'the request takes the focus, on its dialog')
+    await waitText(page, '[data-testid=always-says]', 'Always allow also saves permission for:')
     assert.deepEqual(await answerRow(page), ['Deny', 'Allow'], 'the row holds Deny and Allow alone')
-    assert.ok(await page.$('#always-says #answer-always'), 'Always allow sits in the box that says what it saves')
+    assert.ok(await page.$('[data-testid=always-says] [data-testid=answer-always]'), 'Always allow sits in the box that says what it saves')
     await risen(page)
-    const allowWithGrants = await place(page, '#answer-allow')
+    const allowWithGrants = await place(page, '[data-testid=answer-allow]')
     await check(page, 'a shell request')
-    await page.waitForFunction(() => !document.querySelector('#answer-allow').disabled, { polling: 50 })
+    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-allow]').disabled, { polling: 50 })
     await shot(page, '03-request')
     const grantsBefore = stub.state.grants.length
-    await answerWith(page, '#answer-allow')
-    await waitText(page, '[data-slot=note-line]', 'You allowed it once: running a shell command.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'I ran the tests, and they pass.')
-    assert.equal(await page.$('[data-slot=permission-request]'), null, 'the request leaves the screen once it is settled')
+    await answerWith(page, '[data-testid=answer-allow]')
+    await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I ran the tests, and they pass.')
+    assert.equal(await page.$('[data-testid=permission-request]'), null, 'the request leaves the screen once it is settled')
     assert.equal(stub.state.grants.length, grantsBefore, 'Allow saves nothing')
     await check(page, 'a shell request allowed')
     await shot(page, '03b-allowed')
@@ -283,11 +283,11 @@ async function run(variant) {
       turn.reply('Tested and linted.', 220000, 1000000)
     })
     await send(page, 'Test and lint it.')
-    await waitText(page, '[data-slot=request-more]', '1 more waiting')
-    await answerWith(page, '#answer-always')
-    await waitText(page, '[data-slot=note-line]', 'You always allowed it: running a shell command. Saved: every command that runs make, with any arguments.')
-    await waitText(page, '[data-slot=note-line]', 'Allowed by a saved permission: running a shell command.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Tested and linted.')
+    await waitText(page, '[data-testid=request-more]', '1 more waiting')
+    await answerWith(page, '[data-testid=answer-always]')
+    await waitText(page, '[data-testid=note-line]', 'You always allowed it: running a shell command. Saved: every command that runs make, with any arguments.')
+    await waitText(page, '[data-testid=note-line]', 'Allowed by a saved permission: running a shell command.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Tested and linted.')
     await check(page, 'a request settled by a grant just saved')
 
     // A request settled by another device: it learns of it by asking, and
@@ -295,7 +295,7 @@ async function run(variant) {
     const device = await browser.createBrowserContext()
     const other = await open(device)
     await other.waitForSelector('#composer-text')
-    await waitText(other, '[data-slot=context-ring] [data-slot=meter-ring-says]', '22%')
+    await waitText(other, '[data-testid=context-ring] [data-testid=meter-ring-says]', '22%')
     await front(page)
     stub.script(async (turn) => {
       turn.record()
@@ -310,19 +310,19 @@ async function run(variant) {
       turn.reply('The cheapest fare is €19.90.', 240000, 1000000)
     })
     await send(page, 'Check the train fare.')
-    await page.waitForSelector('[data-slot=permission-request]')
-    await waitText(page, '[data-slot=permission-request] [data-slot=host]', 'fares.example.com')
+    await page.waitForSelector('[data-testid=permission-request]')
+    await waitText(page, '[data-testid=permission-request] [data-testid=host]', 'fares.example.com')
     await front(other)
-    await other.waitForSelector('[data-slot=permission-request]', { timeout: 10000 })
+    await other.waitForSelector('[data-testid=permission-request]', { timeout: 10000 })
     await waitText(other, '#request-headline', 'Theo wants to fetch a page.')
     await check(other, 'the request on another device')
     await shot(other, '04a-other-device')
-    await answerWith(other, '#answer-always')
-    await waitText(other, '[data-slot=note-line]', 'You always allowed it: fetching a page.')
+    await answerWith(other, '[data-testid=answer-always]')
+    await waitText(other, '[data-testid=note-line]', 'You always allowed it: fetching a page.')
     await check(other, 'a request answered on another device')
     await front(page)
-    await waitText(page, '[data-slot=note-line]', 'Always allowed on another device: fetching a page. Saved: fetching any page from fares.example.com.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The cheapest fare is €19.90.')
+    await waitText(page, '[data-testid=note-line]', 'Always allowed on another device: fetching a page. Saved: fetching any page from fares.example.com.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The cheapest fare is €19.90.')
     assert.ok(stub.state.grants.some((grant) => grant.host === 'fares.example.com'), 'Always allow saved the host')
     await check(page, 'a request settled by another device')
     await shot(page, '04-settled-elsewhere')
@@ -337,19 +337,19 @@ async function run(variant) {
       turn.reply('I did not run the build.', 232000, 1000000)
     })
     await send(page, 'Build it.')
-    await waitText(page, '[data-slot=thing-below]', 'more lines below. Scroll to the end to enable Allow and Always allow.')
+    await waitText(page, '[data-testid=thing-below]', 'more lines below. Scroll to the end to enable Allow and Always allow.')
     await sleep(800)
-    assert.deepEqual(await page.$$eval('[data-slot=request-answers] button', (buttons) => buttons.map((button) => button.disabled)), [false, true], 'Deny never waits, and Allow does')
+    assert.deepEqual(await page.$$eval('[data-testid=request-answers] button', (buttons) => buttons.map((button) => button.disabled)), [false, true], 'Deny never waits, and Allow does')
     await check(page, 'a long command')
     await shot(page, '05b-lines-below')
     await page.$eval('#request-thing', (box) => {
       box.scrollTop = box.scrollHeight
       box.scrollIntoView({ block: 'nearest' })
     })
-    await page.waitForFunction(() => !document.querySelector('[data-slot=thing-below]') && !document.querySelector('#answer-allow').disabled)
-    await answerWith(page, '#answer-deny')
-    await waitText(page, '[data-slot=note-line]', 'You denied it: running a shell command.')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'I did not run the build.')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=thing-below]') && !document.querySelector('[data-testid=answer-allow]').disabled)
+    await answerWith(page, '[data-testid=answer-deny]')
+    await waitText(page, '[data-testid=note-line]', 'You denied it: running a shell command.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I did not run the build.')
 
     // A command that asks to run outside the sandbox says so first, in red.
     stub.script(async (turn) => {
@@ -363,12 +363,12 @@ async function run(variant) {
       turn.reply('I left it uninstalled.', 234000, 1000000)
     })
     await send(page, 'Install it everywhere.')
-    await waitText(page, '[data-slot=request-sandbox]', 'This command asks to run outside the sandbox.')
+    await waitText(page, '[data-testid=request-sandbox]', 'This command asks to run outside the sandbox.')
     await sleep(800)
     await check(page, 'a request outside the sandbox')
     await shot(page, '05c-sandbox')
-    await answerWith(page, '#answer-deny')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'I left it uninstalled.')
+    await answerWith(page, '[data-testid=answer-deny]')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I left it uninstalled.')
 
     // A request withdrawn by time, whose command is made to deceive.
     stub.script(async (turn) => {
@@ -385,28 +385,28 @@ async function run(variant) {
       turn.reply('I could not install it, as nobody answered in time.', 250000, 1000000)
     })
     await send(page, 'Install the tool.')
-    await page.waitForSelector('[data-slot=permission-request]')
+    await page.waitForSelector('[data-testid=permission-request]')
     const marks = await page.$eval('#request-thing', (box) => ({
-      hidden: [...box.querySelectorAll('[data-slot=mark-hidden]')].map((mark) => mark.textContent),
-      foreign: [...box.querySelectorAll('[data-slot=foreign-code]')].map((mark) => mark.textContent),
-      newlines: box.querySelectorAll('[data-slot=mark-newline]').length,
+      hidden: [...box.querySelectorAll('[data-testid=mark-hidden]')].map((mark) => mark.textContent),
+      foreign: [...box.querySelectorAll('[data-testid=foreign-code]')].map((mark) => mark.textContent),
+      newlines: box.querySelectorAll('[data-testid=mark-newline]').length,
       text: box.textContent,
     }))
     assert.deepEqual(marks.hidden, ['U+200D', 'U+202E', 'U+202C', 'U+001B'])
     assert.deepEqual(marks.foreign, ['U+0430'])
     assert.equal(marks.newlines, 1)
     assert.ok(!/[\u200d\u202e\u202c\u001b]/.test(marks.text), 'no hidden character reaches the page')
-    assert.equal(await page.$('#answer-always'), null, 'no Always allow without grants')
+    assert.equal(await page.$('[data-testid=answer-always]'), null, 'no Always allow without grants')
     assert.deepEqual(await answerRow(page), ['Deny', 'Allow'], 'the row holds Deny and Allow alone')
     // On a phone the request is the sheet from the
     // bottom edge, and Allow stands where it stands with grants on offer; on
     // a desktop the plaque is centred in the window, so Allow keeps its
     // side and its size, and its height follows the plaque's.
     await risen(page)
-    const allowWithout = await place(page, '#answer-allow')
+    const allowWithout = await place(page, '[data-testid=answer-allow]')
     if (variant.viewport.isMobile) assert.deepEqual(allowWithout, allowWithGrants, 'Allow stands where it stands when grants are on offer')
     else assert.deepEqual({ ...allowWithout, top: 0 }, { ...allowWithGrants, top: 0 }, 'Allow keeps its side and its size when grants are on offer')
-    await waitText(page, '[data-slot=request-warning]', 'hidden or non-ASCII characters below are marked')
+    await waitText(page, '[data-testid=request-warning]', 'hidden or non-ASCII characters below are marked')
     await check(page, 'a deceiving request')
     await shot(page, '05a-marked-request')
 
@@ -415,14 +415,14 @@ async function run(variant) {
     // own reading on waking came before the reply, and the three-second
     // timer reads no messages.
     await front(other)
-    await other.waitForSelector('[data-slot=permission-request]')
-    await waitText(other, '[data-slot=note-line]', 'Answered on another device or withdrawn: running a shell command.', 15000)
-    await waitText(other, '[data-slot=agent-message] [data-slot=message-text]', 'I could not install it, as nobody answered in time.')
+    await other.waitForSelector('[data-testid=permission-request]')
+    await waitText(other, '[data-testid=note-line]', 'Answered on another device or withdrawn: running a shell command.', 15000)
+    await waitText(other, '[data-testid=agent-message] [data-testid=message-text]', 'I could not install it, as nobody answered in time.')
     await check(other, 'a request gone from another device’s list')
     pages.splice(pages.indexOf(other), 1)
     await device.close()
-    await waitText(page, '[data-slot=note-line]', 'Denied automatically because nobody answered in time: running a shell command.', 15000)
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'nobody answered in time')
+    await waitText(page, '[data-testid=note-line]', 'Denied automatically because nobody answered in time: running a shell command.', 15000)
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'nobody answered in time')
     await check(page, 'a request withdrawn by time')
     await shot(page, '05-withdrawn')
 
@@ -440,12 +440,12 @@ async function run(variant) {
       turn.reply('Here is the plan, in short.', 260000, 1000000)
     })
     await send(page, 'Sum the plan up.')
-    await waitText(page, '[data-slot=message-failure]', 'The agent is unavailable, so this message has no reply.')
+    await waitText(page, '[data-testid=message-failure]', 'The agent is unavailable, so this message has no reply.')
     await check(page, 'a failure')
     await shot(page, '06a-failure')
     await clickButton(page, 'Resend')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Here is the plan, in short.')
-    assert.equal(await page.$('[data-slot=message-failure]'), null)
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Here is the plan, in short.')
+    assert.equal(await page.$('[data-testid=message-failure]'), null)
     const sends = stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/messages').slice(-2)
     assert.equal(sends[0].body.id, sends[1].body.id)
     await check(page, 'the same message sent again')
@@ -455,7 +455,7 @@ async function run(variant) {
     stub.script(async (turn) => turn.refuse(400, 'message_refused', "a message's text holds half of a surrogate pair, which is not text"))
     refused.declare(400, '/api/messages')
     await send(page, 'A message the server refuses.')
-    await waitText(page, '[data-slot=message-failure]', "The server rejected this message: a message's text holds half of a surrogate pair, which is not text.")
+    await waitText(page, '[data-testid=message-failure]', "The server rejected this message: a message's text holds half of a surrogate pair, which is not text.")
     await check(page, 'a message refused')
 
     // already_sent in the stream: the App reads the reply from the messages.
@@ -465,8 +465,8 @@ async function run(variant) {
       turn.error('already_sent', fixtures.told.already_sent)
     })
     await send(page, 'Was this answered?')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'This was answered before.')
-    assert.ok(!(await page.$$eval('[data-slot=message-failure]', (each) => each.some((failure) => failure.textContent.includes('already sent')))), 'a message already sent is no failure once its reply is read')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'This was answered before.')
+    assert.ok(!(await page.$$eval('[data-testid=message-failure]', (each) => each.some((failure) => failure.textContent.includes('already sent')))), 'a message already sent is no failure once its reply is read')
     await check(page, 'a message already sent')
 
     // id_taken in the stream: sent as a new message, with a new ID.
@@ -481,9 +481,9 @@ async function run(variant) {
       turn.reply('Sent under a new ID.', 262000, 1000000)
     })
     await send(page, 'Send me under a new ID.')
-    await waitText(page, '[data-slot=message-failure]', 'Another message already has this message’s ID.')
+    await waitText(page, '[data-testid=message-failure]', 'Another message already has this message’s ID.')
     await clickButton(page, 'Send as new message')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'Sent under a new ID.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Sent under a new ID.')
     await check(page, 'a message sent under a new ID')
 
     // A phone held on its side: the request, over the top bar, can be read
@@ -498,12 +498,12 @@ async function run(variant) {
         turn.reply('The tests pass again.', 264000, 1000000)
       })
       await send(page, 'Run the tests again.')
-      await page.waitForSelector('[data-slot=permission-request]')
+      await page.waitForSelector('[data-testid=permission-request]')
       await sleep(800)
       const side = await page.evaluate(() => ({
-        thing: document.querySelector('[data-slot=permission-request] #request-thing').getBoundingClientRect().top,
-        allow: document.querySelector('#answer-allow').getBoundingClientRect().bottom,
-        plaque: [document.querySelector('[data-slot=permission-request]').getBoundingClientRect().top, document.querySelector('[data-slot=permission-request]').getBoundingClientRect().bottom],
+        thing: document.querySelector('[data-testid=permission-request] #request-thing').getBoundingClientRect().top,
+        allow: document.querySelector('[data-testid=answer-allow]').getBoundingClientRect().bottom,
+        plaque: [document.querySelector('[data-testid=permission-request]').getBoundingClientRect().top, document.querySelector('[data-testid=permission-request]').getBoundingClientRect().bottom],
         height: window.innerHeight,
       }))
       assert.ok(side.thing >= 0 && side.thing < side.height - 20, `the command is on the screen: ${JSON.stringify(side)}`)
@@ -511,8 +511,8 @@ async function run(variant) {
       assert.ok(side.plaque[0] >= 0 && side.plaque[1] <= side.height, `the request is inside the window: ${JSON.stringify(side)}`)
       await check(page, 'a request on a phone on its side')
       await shot(page, '10-on-its-side')
-      await answerWith(page, '#answer-allow')
-      await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'The tests pass again.')
+      await answerWith(page, '[data-testid=answer-allow]')
+      await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The tests pass again.')
       await page.setViewport(variant.viewport)
       await check(page, 'upright again')
     }
@@ -534,19 +534,19 @@ async function run(variant) {
     })
     refused.declare(409, '/api/messages')
     await send(page, 'Good morning.')
-    await waitText(page, '[data-slot=message-failure][data-state=waiting]', 'Updating memory. This message is sent again shortly')
+    await waitText(page, '[data-testid=message-failure][data-state=waiting]', 'Updating memory. This message is sent again shortly')
     await page.waitForFunction(() => {
-      const waiting = document.querySelector('[data-slot=message-failure][data-state=waiting]')?.getBoundingClientRect()
-      const view = document.querySelector('[data-slot=conversation-view]')?.getBoundingClientRect()
+      const waiting = document.querySelector('[data-testid=message-failure][data-state=waiting]')?.getBoundingClientRect()
+      const view = document.querySelector('[data-testid=conversation-view]')?.getBoundingClientRect()
       return waiting && view && waiting.bottom <= view.bottom + 1
     })
     await check(page, 'a message waiting for a wrap-up')
     await shot(page, '06b-waiting-for-wrap-up')
-    await waitText(page, '[data-slot=agent-message] [data-slot=message-text]', 'A new session has begun.')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'A new session has begun.')
     await page.waitForFunction(() => !document.body.textContent.includes('I ran the tests'))
-    const userTexts = await page.$$eval('[data-slot=user-message] [data-slot=message-text]', (each) => each.map((bubble) => bubble.textContent.replace(/^You: /, '').trim()))
+    const userTexts = await page.$$eval('[data-testid=user-message] [data-testid=message-text]', (each) => each.map((bubble) => bubble.textContent.replace(/^You: /, '').trim()))
     assert.ok(userTexts.includes('Good morning.') && !userTexts.includes('Sum the plan up.'), `the conversation is the new session’s: ${JSON.stringify(userTexts)}`)
-    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', '1%')
+    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '1%')
     await check(page, 'the conversation taken from the server')
 
     // "Update now", and then a session that could not be saved.
@@ -560,12 +560,12 @@ async function run(variant) {
     await waitText(page, '#update-question-says', 'Everything so far goes into')
     await waitText(page, '#update-question-says', '’s memory, and context usage resets.')
     await page.click('#update-go')
-    await waitText(page, '[data-slot=top] [data-slot=memory-last]', 'Updating memory…')
+    await waitText(page, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
     await check(page, 'a session being wrapped up')
     await shot(page, '07a-wrapping-up')
-    await waitText(page, '[data-slot=conversation-none]', 'No messages yet.')
-    await waitText(page, '[data-slot=context-ring] [data-slot=meter-ring-says]', 'No data yet')
-    await waitText(page, ':is([data-slot=unsaved], [data-slot=session-unsaved])', 'The memory update of Thursday 10 December at 13:40 failed.')
+    await waitText(page, '[data-testid=conversation-none]', 'No messages yet.')
+    await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', 'No data yet')
+    await waitText(page, ':is([data-testid=unsaved], [data-testid=session-unsaved])', 'The memory update of Thursday 10 December at 13:40 failed.')
     await check(page, 'a new session')
     await shot(page, '07-new-session')
     // The memory unavailable: the line stays, with a sentence, and tries
@@ -573,12 +573,12 @@ async function run(variant) {
     stub.state.memoryDown = true
     refused.declare(503, `/api/unsaved-sessions/${fixtures.unsaved.sessions[0].id}/retry`)
     await clickButton(page, 'Retry')
-    await waitText(page, '[data-slot=unsaved-sentence]', 'Could not retry the memory update. The memory is unavailable.')
+    await waitText(page, '[data-testid=unsaved-sentence]', 'Could not retry the memory update. The memory is unavailable.')
     await check(page, 'a retry refused for the memory')
     stub.state.memoryDown = false
     await clickButton(page, 'Retry')
-    await page.waitForFunction(() => !document.querySelector(':is([data-slot=unsaved], [data-slot=session-unsaved])'))
-    await waitText(page, '[data-slot=note-line]', 'Retrying the memory update of Thursday 10 December at 13:40.')
+    await page.waitForFunction(() => !document.querySelector(':is([data-testid=unsaved], [data-testid=session-unsaved])'))
+    await waitText(page, '[data-testid=note-line]', 'Retrying the memory update of Thursday 10 December at 13:40.')
     assert.ok(stub.log.some((entry) => entry.method === 'POST' && entry.path === `/api/unsaved-sessions/${fixtures.unsaved.sessions[0].id}/retry`))
     await check(page, 'a session tried again')
     await shot(page, '08-tried-again')
@@ -587,34 +587,34 @@ async function run(variant) {
     stub.state.settingsUnreadable = true
     refused.declare(500, '/api/grants')
     await page.click('#open-settings')
-    await waitText(page, '[data-slot=settings-panel] [role=alert]', 'Could not read the settings file.')
+    await waitText(page, '[data-testid=settings-panel] [role=alert]', 'Could not read the settings file.')
     await check(page, 'Settings unreadable')
     await page.click('#back-to-conversation')
     stub.state.settingsUnreadable = false
 
     // Settings: a grant removed, and the switch turned on.
     await page.click('#open-settings')
-    await waitText(page, '[data-slot=grants]', 'Every command that runs git, with any arguments.')
-    await waitText(page, '[data-slot=grants]', 'Fetching any page from fares.example.com.')
-    await waitText(page, '#shell-risk', 'The agent runs shell commands without asking. A command can read, change or send any data your account can access, and content the agent reads, such as a web page, can instruct it to run one.')
-    await waitText(page, '[data-slot=settings-user]', 'Sam')
-    assert.equal(await page.$eval('#every-shell-command', (button) => button.getAttribute('aria-checked')), 'false')
+    await waitText(page, '[data-testid=grants]', 'Every command that runs git, with any arguments.')
+    await waitText(page, '[data-testid=grants]', 'Fetching any page from fares.example.com.')
+    await waitText(page, '[data-testid=shell-risk]', 'The agent runs shell commands without asking. A command can read, change or send any data your account can access, and content the agent reads, such as a web page, can instruct it to run one.')
+    await waitText(page, '[data-testid=settings-user]', 'Sam')
+    assert.equal(await page.$eval('[data-testid=every-shell-command]', (button) => button.getAttribute('aria-checked')), 'false')
     await check(page, 'Settings')
     await shot(page, '09a-settings')
     const count = stub.state.grants.length
     const gitGrant = await page.$('::-p-xpath(//li[contains(., "runs git")]//button)')
     await gitGrant.click()
-    await page.waitForFunction((before) => document.querySelectorAll('[data-slot=grant]').length === before - 1, {}, count)
+    await page.waitForFunction((before) => document.querySelectorAll('[data-testid=grant]').length === before - 1, {}, count)
     assert.ok(!stub.state.grants.some((grant) => grant.family === 'git'), 'the grant is removed')
-    await page.click('#every-shell-command')
-    await page.waitForFunction(() => document.querySelector('#every-shell-command')?.getAttribute('aria-checked') === 'true')
+    await page.click('[data-testid=every-shell-command]')
+    await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked') === 'true')
     await waitText(
       page,
-      '#shell-risk',
+      '[data-testid=shell-risk]',
       'Built-in checks still ask before a few destructive commands, but do not catch every case.',
     )
-    await waitText(page, '#shell-risk', 'Takes effect from the next reply.')
-    await waitText(page, '#shell-risk', 'A command can read, change or send any data your account can access')
+    await waitText(page, '[data-testid=shell-risk]', 'Takes effect from the next reply.')
+    await waitText(page, '[data-testid=shell-risk]', 'A command can read, change or send any data your account can access')
     assert.equal(stub.state.everyShell, true)
     await check(page, 'Settings changed')
     await shot(page, '09-settings-changed')
@@ -645,7 +645,7 @@ async function answerWith(page, selector) {
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 async function waitText(page, selector, text, timeout = 10000) {
@@ -664,13 +664,13 @@ async function waitText(page, selector, text, timeout = 10000) {
 
 // The labels of the buttons in the row of answers, in order.
 async function answerRow(page) {
-  return page.$$eval('[data-slot=request-answers] button', (buttons) => buttons.map((button) => button.textContent.trim()))
+  return page.$$eval('[data-testid=request-answers] button', (buttons) => buttons.map((button) => button.textContent.trim()))
 }
 
 // The request's dialog once it has risen into place: it rises a little as
 // it fades in.
 async function risen(page) {
-  await page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.getAnimations().length === 0, { polling: 50 })
+  await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 50 })
 }
 
 // Where an element stands on the screen, to the pixel.

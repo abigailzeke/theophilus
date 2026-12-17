@@ -38,12 +38,12 @@ describe('Settings, as the settings change on another device', () => {
     app.mount(root)
     await flush()
     expect(reads).toBe(1)
-    expect(root.querySelectorAll('[data-slot=grant]').length).toBe(1)
+    expect(root.querySelectorAll('[data-testid=grant]').length).toBe(1)
     held.push({ id: 'g2', tool: 'WebFetch', host: 'example.com' } as never)
     noticed.value += 1
     await flush()
     expect(reads).toBe(2)
-    const shown = root.querySelectorAll('[data-slot=grant]').length
+    const shown = root.querySelectorAll('[data-testid=grant]').length
     app.unmount()
     expect(shown).toBe(2)
   })

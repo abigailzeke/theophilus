@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 const ALLOWED_TAGS = new Set(['DIV', 'OL', 'LI', 'BUTTON', 'SPAN', 'CODE', 'TIME', 'BR', 'DL', 'DT', 'DD'])
-const ALLOWED_ATTRIBUTES = new Set(['class', 'data-slot', 'title', 'type', 'aria-expanded', 'datetime'])
+const ALLOWED_ATTRIBUTES = new Set(['class', 'data-testid', 'title', 'type', 'aria-expanded', 'datetime'])
 
 // Whatever the row drew: only the App's own elements and attributes, no
 // hidden character as itself, the markup as text, and each string's marks.
@@ -38,10 +38,10 @@ function drawn(root: HTMLElement) {
     attributes: [...new Set(elements.flatMap((element) => element.getAttributeNames()))].filter((name) => !ALLOWED_ATTRIBUTES.has(name)),
     hidden: HIDDEN.test(root.textContent ?? ''),
     markup: (root.textContent ?? '').split(MARKUP).length - 1,
-    overrides: [...root.querySelectorAll('[data-slot=mark-hidden]')].filter((mark) => mark.textContent === 'U+202E').length,
-    joiners: [...root.querySelectorAll('[data-slot=mark-hidden]')].filter((mark) => mark.textContent === 'U+200D').length,
-    escapes: [...root.querySelectorAll('[data-slot=mark-hidden]')].filter((mark) => mark.textContent === 'U+001B').length,
-    cyrillic: [...root.querySelectorAll('[data-slot=foreign-code]')].filter((mark) => mark.textContent === 'U+0430').length,
+    overrides: [...root.querySelectorAll('[data-testid=mark-hidden]')].filter((mark) => mark.textContent === 'U+202E').length,
+    joiners: [...root.querySelectorAll('[data-testid=mark-hidden]')].filter((mark) => mark.textContent === 'U+200D').length,
+    escapes: [...root.querySelectorAll('[data-testid=mark-hidden]')].filter((mark) => mark.textContent === 'U+001B').length,
+    cyrillic: [...root.querySelectorAll('[data-testid=foreign-code]')].filter((mark) => mark.textContent === 'U+0430').length,
   }
 }
 
@@ -85,9 +85,9 @@ describe('a hostile string in every field of an entry', () => {
   it('is drawn as text, with its marks, in every field of the row opened', async () => {
     const { root, app } = mount(hostile)
     await nextTick()
-    ;(root.querySelector('[data-slot=log-entry-row] button') as HTMLButtonElement).click()
+    ;(root.querySelector('[data-testid=log-entry-row] button') as HTMLButtonElement).click()
     await nextTick()
-    const fields = root.querySelector('[data-slot=entry-fields]')
+    const fields = root.querySelector('[data-testid=entry-fields]')
     expect(fields).not.toBeNull()
     const values = [...(fields as Element).querySelectorAll('dd')].map((value) => value.textContent)
     const seen = drawn(root)
@@ -110,7 +110,7 @@ describe('a hostile string in every field of an entry', () => {
     for (const entry of entries) {
       const { root, app } = mount(entry)
       await nextTick()
-      const says = root.querySelector('[data-slot=entry-says]') as HTMLElement
+      const says = root.querySelector('[data-testid=entry-says]') as HTMLElement
       const seen = drawn(says)
       const subjects = says.querySelectorAll('code.subject').length
       const datetime = root.querySelector('time')?.getAttribute('datetime')
@@ -127,7 +127,7 @@ describe('a hostile string in every field of an entry', () => {
     for (const [level, word] of [['warning', 'Warning'], ['error', 'Error']]) {
       const { root, app } = mount({ ...hostile, level, component: 'agent', name: 'model_call', time: '2026-12-11T14:13:05.123+08:00', fields: [] })
       await nextTick()
-      const shown = root.querySelector('[data-slot=entry-level]')?.textContent
+      const shown = root.querySelector('[data-testid=entry-level]')?.textContent
       app.unmount()
       expect(shown).toBe(word)
     }

@@ -136,8 +136,8 @@ describe('the portrait', () => {
 
   it('draws the context as a bar from the left, by its share', async () => {
     const { root, app } = await bar({ tokens: 18, window: 100 })
-    const context = root.querySelector('[data-slot=context-bar]')
-    const fill = root.querySelector('[data-slot=context-indicator]') as HTMLElement | null
+    const context = root.querySelector('[data-testid=context-bar]')
+    const fill = root.querySelector('[data-testid=context-indicator]') as HTMLElement | null
     const meter = root.querySelector('[role=meter]')
     app.unmount()
     expect(context?.getAttribute('data-percent')).toBe('18')
@@ -151,11 +151,11 @@ describe('the portrait', () => {
   it('draws no arc when the context has no numbers, the track alone at 0%, and nothing when no context is given', async () => {
     const empty = await bar(null)
     expect(empty.root.querySelector('[role=meter]')).toBeNull()
-    expect(empty.root.querySelector('[data-slot=context-indicator]')).toBeNull()
+    expect(empty.root.querySelector('[data-testid=context-indicator]')).toBeNull()
     empty.app.unmount()
     const nothing = await bar({ tokens: 0, window: 100 })
     expect(nothing.root.querySelector('[role=meter]')).not.toBeNull()
-    expect((nothing.root.querySelector('[data-slot=context-indicator]') as HTMLElement | null)?.style.width).toBe('0%')
+    expect((nothing.root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width).toBe('0%')
     nothing.app.unmount()
     const none = portrait({})
     expect(none.root.querySelector('svg')).toBeNull()
@@ -164,18 +164,18 @@ describe('the portrait', () => {
 
   it('shows a share too small to round to 1% as the arc’s first point, and a full one whole', async () => {
     const small = await bar({ tokens: 1, window: 1000 })
-    expect((small.root.querySelector('[data-slot=context-indicator]') as HTMLElement | null)?.style.width).toBe('1%')
-    expect(small.root.querySelector('[data-slot=context-says]')?.textContent).toBe(W.context.little)
+    expect((small.root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width).toBe('1%')
+    expect(small.root.querySelector('[data-testid=context-says]')?.textContent).toBe(W.context.little)
     small.app.unmount()
     const full = await bar({ tokens: 1400, window: 1000 })
-    expect((full.root.querySelector('[data-slot=context-indicator]') as HTMLElement | null)?.style.width).toBe('100%')
+    expect((full.root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width).toBe('100%')
     full.app.unmount()
   })
 
   it('holds the agent’s initial, a capital, from its first letter or figure, for the eye alone', () => {
     const { root, app } = portrait({ name: '\u202e émile' })
-    const initial = root.querySelector('[data-slot=portrait-initial]')?.textContent
-    const hidden = root.querySelector('[data-slot=agent-portrait]')?.getAttribute('aria-hidden')
+    const initial = root.querySelector('[data-testid=portrait-initial]')?.textContent
+    const hidden = root.querySelector('[data-testid=agent-portrait]')?.getAttribute('aria-hidden')
     app.unmount()
     expect(initial).toBe('É')
     expect(hidden).toBe('true')
@@ -196,26 +196,26 @@ describe('a tap on a message', () => {
 
   it('shows the message’s time and "What happened" under it, and a second tap hides them', async () => {
     const { root, app, opened } = await conversation()
-    expect(root.querySelector('[data-slot=message-menu]')).toBeNull()
-    const message = root.querySelectorAll('[data-slot=user-message] [data-slot=message-text]')[0] as HTMLElement
+    expect(root.querySelector('[data-testid=message-menu]')).toBeNull()
+    const message = root.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')[0] as HTMLElement
     message.click()
     await nextTick()
-    const menu = root.querySelector('[data-slot=user-message] [data-slot=message-menu]')
-    const toggle = root.querySelector('[data-slot=user-message] [data-slot=message-more]')
+    const menu = root.querySelector('[data-testid=user-message] [data-testid=message-menu]')
+    const toggle = root.querySelector('[data-testid=user-message] [data-testid=message-more]')
     expect(menu?.querySelector('time')?.textContent).toMatch(/^\d\d:\d\d$/)
     expect(menu?.querySelector('time')?.getAttribute('datetime')).toBe(at(-13))
     expect(menu?.querySelector('button')?.textContent?.trim()).toBe(W.log.whatHappened)
     expect(toggle?.getAttribute('aria-expanded')).toBe('true')
     message.click()
     await nextTick()
-    expect(root.querySelector('[data-slot=message-menu]')).toBeNull()
+    expect(root.querySelector('[data-testid=message-menu]')).toBeNull()
     // "What happened" opens the log of the message, from its control.
     message.click()
     await nextTick()
-    ;(root.querySelector('[data-slot=user-message] [data-slot=message-menu] button') as HTMLButtonElement).click()
+    ;(root.querySelector('[data-testid=user-message] [data-testid=message-menu] button') as HTMLButtonElement).click()
     await nextTick()
     expect(opened).toEqual([[{ id: 'a1', time: at(-13), text: 'Plan my mornings.' }, 'more-s1']])
-    expect(root.querySelector('[data-slot=message-menu]')).toBeNull()
+    expect(root.querySelector('[data-testid=message-menu]')).toBeNull()
     app.unmount()
   })
 
@@ -223,20 +223,20 @@ describe('a tap on a message', () => {
   // the message as it was; a triple click too.
   it('leaves the message as it was after a double click or a triple click', async () => {
     const { root, app } = await conversation()
-    const message = root.querySelectorAll('[data-slot=agent-message] [data-slot=message-text]')[1] as HTMLElement
+    const message = root.querySelectorAll('[data-testid=agent-message] [data-testid=message-text]')[1] as HTMLElement
     const click = (detail: number) => message.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
     click(1)
     click(2)
     await nextTick()
-    const afterDouble = root.querySelector('[data-slot=message-menu]')
+    const afterDouble = root.querySelector('[data-testid=message-menu]')
     click(1)
     click(2)
     click(3)
     await nextTick()
-    const afterTriple = root.querySelector('[data-slot=message-menu]')
+    const afterTriple = root.querySelector('[data-testid=message-menu]')
     click(1)
     await nextTick()
-    const afterOne = root.querySelector('[data-slot=message-menu]')
+    const afterOne = root.querySelector('[data-testid=message-menu]')
     app.unmount()
     expect(afterDouble).toBeNull()
     expect(afterTriple).toBeNull()
@@ -245,11 +245,11 @@ describe('a tap on a message', () => {
 
   it('keeps each message’s own control for a keyboard, with its present name', async () => {
     const { root, app } = await conversation()
-    const names = [...root.querySelectorAll('[data-slot=message-more]')].map((button) => button.getAttribute('aria-label'))
-    const first = root.querySelector('[data-slot=user-message] [data-slot=message-more]') as HTMLButtonElement
+    const names = [...root.querySelectorAll('[data-testid=message-more]')].map((button) => button.getAttribute('aria-label'))
+    const first = root.querySelector('[data-testid=user-message] [data-testid=message-more]') as HTMLButtonElement
     first.click()
     await nextTick()
-    const shown = root.querySelector('[data-slot=user-message] [data-slot=message-menu]') !== null
+    const shown = root.querySelector('[data-testid=user-message] [data-testid=message-menu]') !== null
     app.unmount()
     expect(names).toHaveLength(4)
     expect(names[0]).toMatch(/^Details of your message from .+: Plan my mornings\.$/)
@@ -271,14 +271,14 @@ describe('a tap on a message', () => {
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const { root, app } = mounted(ConversationView)
     await flush()
-    const link = root.querySelector('[data-slot=reply-text] a') as HTMLAnchorElement
+    const link = root.querySelector('[data-testid=reply-text] a') as HTMLAnchorElement
     link.addEventListener('click', (event) => event.preventDefault())
     link.click()
     await nextTick()
-    const afterLink = root.querySelector('[data-slot=message-menu]')
-    ;(root.querySelectorAll('[data-slot=agent-message] [data-slot=message-text]')[0] as HTMLElement).click()
+    const afterLink = root.querySelector('[data-testid=message-menu]')
+    ;(root.querySelectorAll('[data-testid=agent-message] [data-testid=message-text]')[0] as HTMLElement).click()
     await nextTick()
-    const afterFirstWords = root.querySelector('[data-slot=message-menu]')
+    const afterFirstWords = root.querySelector('[data-testid=message-menu]')
     app.unmount()
     expect(afterLink).toBeNull()
     expect(afterFirstWords).toBeNull()
@@ -288,8 +288,8 @@ describe('a tap on a message', () => {
     // Two days apart, so that the day changes in any zone.
     const earlier = (time: string) => new Date(Date.parse(time) - 2 * 24 * 3600000).toISOString()
     const { root, app } = await conversation(ACROSS_MIDNIGHT.map((message, index) => (index < 3 ? { ...message, time: earlier(message.time) } : message)))
-    const labels = [...root.querySelectorAll('[data-slot=day]')].map((day) => day.textContent?.replace(/\s+/g, ' ').trim())
-    const stamps = root.querySelectorAll('p[data-slot=stamp]').length
+    const labels = [...root.querySelectorAll('[data-testid=day]')].map((day) => day.textContent?.replace(/\s+/g, ' ').trim())
+    const stamps = root.querySelectorAll('p[data-testid=stamp]').length
     app.unmount()
     expect(labels).toHaveLength(2)
     expect(labels.every((day) => /^(Today|Yesterday|[A-Z][a-z]+day \d+ [A-Z][a-z]+) \d\d:\d\d$/.test(day ?? ''))).toBe(true)
@@ -358,9 +358,9 @@ describe('"Update now", at the top, in New session’s place', () => {
     fake.world.messages = { session: null, messages: [] }
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await nextTick()
-    const working = root.querySelector('[data-slot=memory-last]')?.textContent?.trim()
+    const working = root.querySelector('[data-testid=memory-last]')?.textContent?.trim()
     await flush()
-    const box = (root.querySelector('[data-slot=composer]') as HTMLElement | null)?.style.display
+    const box = (root.querySelector('[data-testid=composer]') as HTMLElement | null)?.style.display
     const question = root.querySelector('#update-question')
     app.unmount()
     expect(working).toBe(W.top.updating)
@@ -376,7 +376,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     await flush()
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await flush()
-    const said = root.querySelector('#memory-sentence')?.textContent?.trim()
+    const said = root.querySelector('[data-testid=memory-sentence]')?.textContent?.trim()
     app.unmount()
     expect(newSession).toHaveBeenCalledTimes(1)
     expect(said).toBe(W.newSession.memory)
@@ -404,8 +404,8 @@ describe('"Update now", at the top, in New session’s place', () => {
     const opened: number[] = []
     const panel = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 36000, window: 200000 }, onOpenLog: () => opened.push(1) })
     await flush()
-    const says = panel.root.querySelector('#settings-section-session [data-slot=context-says]')?.textContent
-    const heading = panel.root.querySelector('#settings-section-session [data-slot=settings-section-title]')?.textContent
+    const says = panel.root.querySelector('#settings-section-session [data-testid=context-says]')?.textContent
+    const heading = panel.root.querySelector('#settings-section-session [data-testid=settings-section-title]')?.textContent
     ;(panel.root.querySelector('#open-log') as HTMLButtonElement).click()
     panel.app.unmount()
     expect(opened).toEqual([1])
@@ -425,12 +425,12 @@ describe('the context, when it has no numbers', () => {
       [{ tokens: null, window: null }, W.context.unknown],
     ] as const) {
       const { root, app } = mounted(ContextBar, { numbers })
-      const track = root.querySelector('[data-slot=context-track]')
+      const track = root.querySelector('[data-testid=context-track]')
       const seen = {
         meter: root.querySelector('[role=meter]'),
         track: [track?.getAttribute('aria-hidden'), track?.children.length],
-        says: root.querySelector('[data-slot=context-says]')?.textContent,
-        heard: !root.querySelector('[data-slot=context-says]')?.hasAttribute('aria-hidden'),
+        says: root.querySelector('[data-testid=context-says]')?.textContent,
+        heard: !root.querySelector('[data-testid=context-says]')?.hasAttribute('aria-hidden'),
       }
       app.unmount()
       expect(seen).toEqual({ meter: null, track: ['true', 0], says, heard: true })
@@ -454,25 +454,25 @@ describe('Settings, in Loggia', () => {
     const title = root.querySelector('#settings-title')
     // Four sections, each under its heading, with Models and
     // Permissions under headings of their own inside Agent and You.
-    const HEADINGS = '[data-slot=settings-section-title], [data-slot=settings-sub], [data-slot=settings-subheading]'
+    const HEADINGS = '[data-testid=settings-section-title], [data-testid=settings-sub], [data-testid=settings-subheading]'
     const PARTS = {
-      profile: '[data-slot=profile]',
-      'settings-context': '[data-slot=settings-context]',
-      'settings-user': '[data-slot=settings-user]',
-      appearance: '#appearance',
+      profile: '[data-testid=profile]',
+      'settings-context': '[data-testid=settings-context]',
+      'settings-user': '[data-testid=settings-user]',
+      appearance: '[data-testid=appearance]',
       switch: '[role=switch]',
-      risk: '#shell-risk',
+      risk: '[data-testid=shell-risk]',
     }
     const order = [...root.querySelectorAll(`${HEADINGS}, ${Object.values(PARTS).join(', ')}`)].map((element) =>
       element.matches(HEADINGS) ? element.textContent?.trim() : Object.entries(PARTS).find(([, part]) => element.matches(part))?.[0],
     )
     const seen = {
       title: [title?.textContent, title?.tagName],
-      label: root.querySelector('[data-slot=profile-label]')?.textContent,
-      name: root.querySelector('[data-slot=profile-name]')?.textContent,
-      arc: root.querySelector('[data-slot=profile] svg')?.getAttribute('data-percent'),
-      user: [...root.querySelectorAll('[data-slot=settings-user] dt, [data-slot=settings-user] dd')].map((part) => part.textContent),
-      parts: [...root.querySelectorAll('[role=switch] > span')].map((part) => part.getAttribute('data-slot')),
+      label: root.querySelector('[data-testid=profile-label]')?.textContent,
+      name: root.querySelector('[data-testid=profile-name]')?.textContent,
+      arc: root.querySelector('[data-testid=profile] svg')?.getAttribute('data-percent'),
+      user: [...root.querySelectorAll('[data-testid=settings-user] dt, [data-testid=settings-user] dd')].map((part) => part.textContent),
+      parts: [...root.querySelectorAll('[role=switch] > span')].map((part) => part.getAttribute('data-testid')),
     }
     app.unmount()
     // The title is in view, the portrait no longer carries the
@@ -526,22 +526,22 @@ describe('a request, in Loggia', () => {
   it('draws the agent’s words in a tile beside its portrait, and says whose they are', async () => {
     const { root, app } = sheet(570000)
     await nextTick()
-    const labels = [...root.querySelectorAll('[data-slot=field-label]')].map((each) => each.textContent)
-    const words = root.querySelector('[data-slot=agent-words]')
+    const labels = [...root.querySelectorAll('[data-testid=field-label]')].map((each) => each.textContent)
+    const words = root.querySelector('[data-testid=agent-words]')
     const portrait = words?.previousElementSibling
     app.unmount()
     expect(labels).not.toContain(W.request.agentsWords)
-    expect(portrait?.getAttribute('data-slot')).toBe('agent-portrait')
+    expect(portrait?.getAttribute('data-testid')).toBe('agent-portrait')
     expect(portrait?.getAttribute('aria-hidden')).toBe('true')
-    expect(portrait?.querySelector('[data-slot=portrait-initial]')?.textContent).toBe('A')
+    expect(portrait?.querySelector('[data-testid=portrait-initial]')?.textContent).toBe('A')
     expect(words?.textContent).toBe(`${W.request.agentsWords}: Stage, test`)
-    expect(words?.querySelector('[data-slot=agent-words-label]')?.textContent).toBe(`${W.request.agentsWords}: `)
+    expect(words?.querySelector('[data-testid=agent-words-label]')?.textContent).toBe(`${W.request.agentsWords}: `)
   })
 
   it('drains the line beside the time left, from full to empty', async () => {
     const { root, app, now } = sheet(600000)
     await nextTick()
-    const width = () => (root.querySelector('[data-slot=time-indicator]') as HTMLElement).style.width
+    const width = () => (root.querySelector('[data-testid=time-indicator]') as HTMLElement).style.width
     const start = width()
     now.value = 300000
     await nextTick()
@@ -549,8 +549,8 @@ describe('a request, in Loggia', () => {
     now.value = 600000
     await nextTick()
     const end = width()
-    const says = root.querySelector('[data-slot=request-time]')?.textContent
-    const hidden = root.querySelector('[data-slot=time-track]')?.getAttribute('aria-hidden')
+    const says = root.querySelector('[data-testid=request-time]')?.textContent
+    const hidden = root.querySelector('[data-testid=time-track]')?.getAttribute('aria-hidden')
     app.unmount()
     expect([start, half, end]).toEqual(['100%', '50%', '0%'])
     expect(says).toBe(W.request.timeUp)

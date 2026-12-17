@@ -82,7 +82,7 @@ md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
 
 md.renderer.rules.link_close = (tokens, index, options, _env, self) => {
   const to = (tokens[index].meta as { to?: string } | null)?.to
-  return `${self.renderToken(tokens, index, options)}${to ? `<span data-slot="link-to" class="link-to"> (${escape(to)})</span>` : ''}`
+  return `${self.renderToken(tokens, index, options)}${to ? `<span data-testid="link-to" class="link-to"> (${escape(to)})</span>` : ''}`
 }
 
 md.renderer.rules.image = (tokens, index, options, env, self) => {
@@ -97,7 +97,7 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 }
 
 // A table scrolls inside its own box, so the page never has to.
-md.renderer.rules.table_open = () => '<div data-slot="reply-table" class="table-box"><table>\n'
+md.renderer.rules.table_open = () => '<div data-testid="reply-table" class="table-box"><table>\n'
 md.renderer.rules.table_close = () => '</table></div>\n'
 
 // A column's alignment becomes a class instead of markdown-it's inline

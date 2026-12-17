@@ -62,18 +62,18 @@ describe('the answers the App suggests', () => {
     const { root, mounted, made } = await app((made) => {
       made.world.messages = { session: 's1', messages: [FIRST], first_words: false }
     })
-    const seen = { says: text(root, '[data-slot=suggest-says]'), answers: text(root, '[data-slot=suggested-answers] button'), label: root.querySelector('[data-slot=suggested-answers]')?.getAttribute('aria-label') }
+    const seen = { says: text(root, '[data-testid=suggest-says]'), answers: text(root, '[data-testid=suggested-answers] button'), label: root.querySelector('[data-testid=suggested-answers]')?.getAttribute('aria-label') }
     const box = root.querySelector('#composer-text') as HTMLTextAreaElement
-    ;(root.querySelectorAll('[data-slot=suggested-answers] button')[1] as HTMLButtonElement).click()
+    ;(root.querySelectorAll('[data-testid=suggested-answers] button')[1] as HTMLButtonElement).click()
     await flush()
     const filled = { value: box.value, caret: [box.selectionStart, box.selectionEnd], focus: document.activeElement?.id }
     // Another answer takes its place; the user's own words are kept.
-    ;(root.querySelectorAll('[data-slot=suggested-answers] button')[0] as HTMLButtonElement).click()
+    ;(root.querySelectorAll('[data-testid=suggested-answers] button')[0] as HTMLButtonElement).click()
     await flush()
     const swapped = box.value
     box.value = 'Call me Ines.'
     box.dispatchEvent(new Event('input'))
-    ;(root.querySelectorAll('[data-slot=suggested-answers] button')[2] as HTMLButtonElement).click()
+    ;(root.querySelectorAll('[data-testid=suggested-answers] button')[2] as HTMLButtonElement).click()
     await flush()
     const added = box.value
     mounted.unmount()
@@ -97,8 +97,8 @@ describe('the answers the App suggests', () => {
     const { root, mounted } = await app((made) => {
       made.world.messages = { session: 's1', messages: [FIRST], first_words: false }
     })
-    const answers = [...root.querySelectorAll('[data-slot=suggested-answers] button')]
-    const kinds = answers.map((answer) => [answer.tagName, answer.getAttribute('type'), answer.closest(':is([data-slot=user-message], [data-slot=agent-message]), [data-slot=message-text]') === null])
+    const answers = [...root.querySelectorAll('[data-testid=suggested-answers] button')]
+    const kinds = answers.map((answer) => [answer.tagName, answer.getAttribute('type'), answer.closest(':is([data-testid=user-message], [data-testid=agent-message]), [data-testid=message-text]') === null])
     mounted.unmount()
     expect(kinds).toEqual([
       ['BUTTON', 'button', true],
@@ -112,7 +112,7 @@ describe('the answers the App suggests', () => {
     const { root, mounted } = await app((made) => {
       made.world.messages = { session: 's1', messages: [reply, FIRST], first_words: false }
     })
-    const none = root.querySelector('[data-slot=suggested-answers]')
+    const none = root.querySelector('[data-testid=suggested-answers]')
     mounted.unmount()
     expect(none).toBeNull()
     const earlier = await app((made) => {
@@ -122,7 +122,7 @@ describe('the answers the App suggests', () => {
         earlier: { messages: [{ session: 's1', sender: 'user', text: 'Hello.', time: AT_FOUR, id: 'u1' }], sessions: { s1: { consolidation: 'done', wrapped_up_at: AT_FOUR } }, before: null },
       }
     })
-    const alsoNone = earlier.root.querySelector('[data-slot=suggested-answers]')
+    const alsoNone = earlier.root.querySelector('[data-testid=suggested-answers]')
     earlier.mounted.unmount()
     expect(alsoNone).toBeNull()
   })
@@ -151,13 +151,13 @@ describe('the line where the memory was updated', () => {
         },
       }
     })
-    const ends = [...root.querySelectorAll('[data-slot=session-end]')].map((end) => ({
-      says: end.querySelector('[data-slot=session-says]')?.textContent?.trim(),
-      stamp: end.querySelector('[data-slot=stamp] time')?.textContent,
-      datetime: end.querySelector('[data-slot=stamp] time')?.getAttribute('datetime'),
-      day: end.querySelector('[data-slot=day]') !== null,
+    const ends = [...root.querySelectorAll('[data-testid=session-end]')].map((end) => ({
+      says: end.querySelector('[data-testid=session-says]')?.textContent?.trim(),
+      stamp: end.querySelector('[data-testid=stamp] time')?.textContent,
+      datetime: end.querySelector('[data-testid=stamp] time')?.getAttribute('datetime'),
+      day: end.querySelector('[data-testid=day]') !== null,
     }))
-    const days = text(root, '[data-slot=day]').length
+    const days = text(root, '[data-testid=day]').length
     mounted.unmount()
     const at = (iso: string) => clockTime(new Date(iso), undefined, false)
     expect(ends).toEqual([
@@ -180,8 +180,8 @@ describe('the line where the memory was updated', () => {
         earlier: { messages: [...run('s-z', [AT_FOUR, AT_FOUR])].reverse(), sessions: { 's-z': { consolidation: 'done', wrapped_up_at: null } }, before: null },
       }
     })
-    const says = text(root, '[data-slot=session-end] [data-slot=session-says]')
-    const stamps = root.querySelectorAll('[data-slot=session-end] [data-slot=stamp]').length
+    const says = text(root, '[data-testid=session-end] [data-testid=session-says]')
+    const stamps = root.querySelectorAll('[data-testid=session-end] [data-testid=stamp]').length
     mounted.unmount()
     expect(says).toEqual(['Memory updated'])
     expect(stamps).toBe(0)
@@ -206,7 +206,7 @@ describe('"Update now", in the App', () => {
     const before = made.calls.newSession
     ;(root.querySelector('#update-now') as HTMLButtonElement).click()
     await flush()
-    const asked = { sheet: root.querySelector('#update-question') !== null, focus: document.activeElement?.id, box: (root.querySelector('[data-slot=composer]') as HTMLElement).style.display }
+    const asked = { sheet: root.querySelector('#update-question') !== null, focus: document.activeElement?.id, box: (root.querySelector('[data-testid=composer]') as HTMLElement).style.display }
     ;(root.querySelector('#update-cancel') as HTMLButtonElement).click()
     await flush()
     const after = { sheet: root.querySelector('#update-question'), focus: document.activeElement?.id, calls: made.calls.newSession - before }
@@ -226,8 +226,8 @@ describe('"Update now", in the App', () => {
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await flush()
     const top = () => ({
-      line: root.querySelector('[data-slot=memory-last]')?.textContent?.replace(/\s+/g, ' ').trim(),
-      next: root.querySelector('[data-slot=memory-next]')?.textContent?.trim(),
+      line: root.querySelector('[data-testid=memory-last]')?.textContent?.replace(/\s+/g, ' ').trim(),
+      next: root.querySelector('[data-testid=memory-next]')?.textContent?.trim(),
       control: root.querySelector('#update-now'),
     })
     const working = { calls: made.calls.newSession - before, ...top() }
@@ -283,7 +283,7 @@ describe('"Update now", in the App', () => {
       const { root, mounted, made } = await app(opened)
       ;(root.querySelector('#update-now') as HTMLButtonElement).click()
       await flush()
-      const seen = () => ({ question: root.querySelector('#update-question') !== null, request: (root.querySelector('dialog#request-dialog') as HTMLDialogElement).open })
+      const seen = () => ({ question: root.querySelector('#update-question') !== null, request: (root.querySelector('dialog[data-testid=request-dialog]') as HTMLDialogElement).open })
       made.world.permissions = [request('r1')]
       await made.store.readPermissions()
       await flush()

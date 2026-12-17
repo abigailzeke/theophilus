@@ -87,12 +87,13 @@ async function remove() {
 </script>
 
 <template>
-  <div data-slot="photo-control" class="photo-control" :class="`photo-${props.place}`">
+  <div data-testid="photo-control" class="photo-control" :class="`photo-${props.place}`">
     <input ref="field" class="visually-hidden" type="file" accept="image/*" tabindex="-1" aria-hidden="true" @change="chosen" />
-    <div data-slot="photo-buttons" class="photo-buttons">
+    <div data-testid="photo-buttons" class="photo-buttons">
       <button
         ref="chooser"
-        id="photo-choose"
+        data-testid="photo-choose"
+        :data-variant="props.place === 'settings' ? 'ghost' : 'outline'"
         class="button photo-choose"
         :class="{ quiet: props.place === 'settings' }"
         type="button"
@@ -103,7 +104,8 @@ async function remove() {
       </button>
       <button
         v-if="has"
-        id="photo-remove"
+        data-testid="photo-remove"
+        :data-variant="props.place === 'settings' ? 'ghost' : 'outline'"
         class="button photo-remove"
         :class="{ quiet: props.place === 'settings' }"
         type="button"
@@ -113,7 +115,7 @@ async function remove() {
         {{ busy === 'removing' ? W.photo.removing : W.photo.remove }}
       </button>
     </div>
-    <p v-if="props.place === 'names' && !has" data-slot="names-hint" class="names-hint">{{ W.photo.hint(props.agent) }}</p>
+    <p v-if="props.place === 'names' && !has" data-testid="names-hint" class="names-hint">{{ W.photo.hint(props.agent) }}</p>
     <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
     <p class="visually-hidden" role="status">{{ said }}</p>
   </div>

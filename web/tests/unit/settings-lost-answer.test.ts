@@ -44,13 +44,13 @@ describe('the switch for every shell command', () => {
     const app = createApp(SettingsPanel, { names: { confirmed: true, agent: 'Agent', user: 'User' } })
     app.mount(root)
     await flush()
-    const button = root.querySelector('#every-shell-command') as HTMLButtonElement
+    const button = root.querySelector('[data-testid=every-shell-command]') as HTMLButtonElement
     expect(button.getAttribute('aria-checked')).toBe('false')
     button.click()
     await flush()
     expect(calls.switched).toBe(1)
     expect(held).toBe(true)
-    const shown = (root.querySelector('#every-shell-command') as HTMLButtonElement).getAttribute('aria-checked')
+    const shown = (root.querySelector('[data-testid=every-shell-command]') as HTMLButtonElement).getAttribute('aria-checked')
     app.unmount()
     expect(shown).toBe('true')
   })

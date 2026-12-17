@@ -31,8 +31,8 @@ onMounted(() => document.getElementById('update-cancel')?.focus({ preventScroll:
       </p>
     </div>
     <div class="update-question-answers">
-      <button id="update-cancel" class="button" type="button" @click="emit('cancel')">{{ W.update.cancel }}</button>
-      <button id="update-go" class="button primary" type="button" @click="emit('go')">{{ W.update.go }}</button>
+      <button id="update-cancel" data-variant="outline" class="button" type="button" @click="emit('cancel')">{{ W.update.cancel }}</button>
+      <button id="update-go" data-variant="default" class="button primary" type="button" @click="emit('go')">{{ W.update.go }}</button>
     </div>
   </section>
 </template>

@@ -61,16 +61,16 @@ async function group() {
 }
 
 const rows = (root: Element) =>
-  [...root.querySelectorAll('[data-slot=model-row]')].map((row) => {
+  [...root.querySelectorAll('[data-testid=model-row]')].map((row) => {
     const select = row.querySelector('select') as HTMLSelectElement
     return {
       label: row.querySelector('label')?.textContent,
-      says: row.querySelector('[data-slot=settings-says]')?.textContent,
+      says: row.querySelector('[data-testid=settings-says]')?.textContent,
       options: [...select.options].map((option) => option.textContent?.trim()),
       selected: select.selectedOptions[0]?.textContent?.trim(),
-      last: row.querySelector('[data-slot=model-last]')?.textContent ?? null,
-      fable: row.querySelector('[data-slot=model-fable]')?.textContent ?? null,
-      state: row.querySelector('[data-slot=model-state]')?.textContent ?? null,
+      last: row.querySelector('[data-testid=model-last]')?.textContent ?? null,
+      fable: row.querySelector('[data-testid=model-fable]')?.textContent ?? null,
+      state: row.querySelector('[data-testid=model-state]')?.textContent ?? null,
       error: row.querySelector('[role=alert]')?.textContent ?? null,
     }
   })
@@ -82,7 +82,7 @@ describe('the Models group', () => {
     const { root, app } = await group()
     const seen = rows(root)
     const heading = root.querySelector('#settings-models')?.textContent
-    const under = root.querySelector('[data-slot=models-takes-effect]')?.textContent
+    const under = root.querySelector('[data-testid=models-takes-effect]')?.textContent
     const text = root.textContent ?? ''
     app.unmount()
     expect(heading).toBe('Models')
@@ -172,7 +172,7 @@ describe('the Models group', () => {
     fake.world.modelReads = [{ ok: false, kind: 'refused', status: 500, error: 'settings_unreadable', message: 'x' }]
     const second = await group()
     const said = second.root.querySelector('[role=alert]')?.textContent
-    const shown = second.root.querySelectorAll('[data-slot=model-row]').length
+    const shown = second.root.querySelectorAll('[data-testid=model-row]').length
     second.app.unmount()
     expect(fake.world.modelsRead).toBe(2)
     expect([said, shown]).toEqual(['Could not load the models. The settings file cannot be read.', 0])

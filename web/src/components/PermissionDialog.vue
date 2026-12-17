@@ -77,7 +77,7 @@ function closed() {
 <template>
   <dialog
     ref="dialog"
-    id="request-dialog"
+    data-testid="request-dialog"
     class="request-dialog"
     :class="{ 'request-reopened': reopened }"
     closedby="none"

@@ -97,16 +97,16 @@ async function opened({ width, theme, delayPages = 0 }) {
   return { page, stub, close }
 }
 
-const bubbles = (page) => page.$$eval('[data-slot=earlier] [data-slot=message-text]', (each) => each.length)
+const bubbles = (page) => page.$$eval('[data-testid=earlier] [data-testid=message-text]', (each) => each.length)
 
 try {
   await check('the focus stays on "Earlier messages" after a keyboard press, while older pages remain', async () => {
     const { page, close } = await opened({ width: 390, theme: 'light' })
     try {
-      await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
+      await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
       await page.focus('#earlier-messages')
       await page.keyboard.press('Enter')
-      await page.waitForFunction(() => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === 60, { polling: 50 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]').length === 60, { polling: 50 })
       await new Promise((resolve) => setTimeout(resolve, 200))
       const focused = await page.evaluate(() => (document.activeElement === document.body ? 'body' : document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName))
       assert.equal(focused, 'earlier-messages', `the focus went to ${focused}`)
@@ -118,16 +118,16 @@ try {
   await check('the user’s own message stays on the page when a page of earlier messages arrives after it was sent', async () => {
     const { page, close } = await opened({ width: 390, theme: "light", delayPages: 2500 })
     try {
-      await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
+      await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
       await page.click('#earlier-messages')
       await page.type('#composer-text', 'Book the 9:10, please.')
-      await page.click('#composer-send')
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=agent-message] [data-slot=message-text]')].some((bubble) => bubble.textContent.includes('That is all.')), { polling: 50 })
-      await page.waitForFunction(() => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === 60, { polling: 50, timeout: 10000 })
+      await page.click('[data-testid=composer-send]')
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=agent-message] [data-testid=message-text]')].some((bubble) => bubble.textContent.includes('That is all.')), { polling: 50 })
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]').length === 60, { polling: 50, timeout: 10000 })
       await new Promise((resolve) => setTimeout(resolve, 400))
       const placed = await page.evaluate(() => {
-        const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
-        const mine = [...document.querySelectorAll('[data-slot=user-message] [data-slot=message-text]')].filter((bubble) => !bubble.closest('[data-slot=earlier]')).at(-1)
+        const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
+        const mine = [...document.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].filter((bubble) => !bubble.closest('[data-testid=earlier]')).at(-1)
         const box = mine.getBoundingClientRect()
         return { top: Math.round(box.top), bottom: Math.round(box.bottom), viewTop: Math.round(view.top), viewBottom: Math.round(view.bottom) }
       })
@@ -150,11 +150,11 @@ try {
       // Update now is hidden from the moment it is confirmed, so the
       // update is over once the open session is empty too, where New
       // session's Settings closed only then.
-      await page.waitForFunction(() => !document.querySelector('#update-now') && ![...document.querySelectorAll('[data-slot=message-text]')].some((bubble) => !bubble.closest('[data-slot=earlier]')) && [...document.querySelectorAll('[data-slot=session-says]')].at(-1)?.textContent.includes('Updating memory'), { polling: 50, timeout: 10000 })
+      await page.waitForFunction(() => !document.querySelector('#update-now') && ![...document.querySelectorAll('[data-testid=message-text]')].some((bubble) => !bubble.closest('[data-testid=earlier]')) && [...document.querySelectorAll('[data-testid=session-says]')].at(-1)?.textContent.includes('Updating memory'), { polling: 50, timeout: 10000 })
       const seen = await page.evaluate(() => ({
-        last: [...document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]')].slice(-2).map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()),
-        open: [...document.querySelectorAll('[data-slot=message-text]')].filter((bubble) => !bubble.closest('[data-slot=earlier]')).length,
-        none: Boolean(document.querySelector('[data-slot=conversation-none]')),
+        last: [...document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]')].slice(-2).map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()),
+        open: [...document.querySelectorAll('[data-testid=message-text]')].filter((bubble) => !bubble.closest('[data-testid=earlier]')).length,
+        none: Boolean(document.querySelector('[data-testid=conversation-none]')),
       }))
       assert.deepEqual(seen, { last: ['You: Morning! Has the fare changed?', 'Rowan: No: still €9.90.'], open: 0, none: false })
     } finally {
@@ -168,15 +168,15 @@ try {
         const { page, close } = await opened({ width, theme })
         try {
           for (const count of [60, 90]) {
-            await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
+            await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
             const before = await page.evaluate(() => {
-              const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
-              const seen = [...document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]')].find((bubble) => bubble.getBoundingClientRect().top >= view.top)
+              const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
+              const seen = [...document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]')].find((bubble) => bubble.getBoundingClientRect().top >= view.top)
               seen.dataset.watched = 'yes'
               return seen.getBoundingClientRect().top
             })
             await page.click('#earlier-messages')
-            await page.waitForFunction((wanted) => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === wanted, { polling: 50 }, count)
+            await page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]').length === wanted, { polling: 50 }, count)
             await new Promise((resolve) => setTimeout(resolve, 150))
             const after = await page.$eval('[data-watched="yes"]', (seen) => {
               delete seen.dataset.watched
@@ -197,7 +197,7 @@ try {
               return parse(getComputedStyle(document.body).backgroundColor)
             }
             let lowest = 99
-            for (const element of document.querySelectorAll('[data-slot=earlier] [data-slot=message-text] p, [data-slot=earlier] [data-slot=message-text], [data-slot=earlier] [data-slot=stamp], [data-slot=earlier] [data-slot=session-says], [data-slot=earlier] [data-slot=day]')) {
+            for (const element of document.querySelectorAll('[data-testid=earlier] [data-testid=message-text] p, [data-testid=earlier] [data-testid=message-text], [data-testid=earlier] [data-testid=stamp], [data-testid=earlier] [data-testid=session-says], [data-testid=earlier] [data-testid=day]')) {
               if (!element.textContent.trim()) continue
               const ink = parse(getComputedStyle(element).color)
               const under = ground(element)

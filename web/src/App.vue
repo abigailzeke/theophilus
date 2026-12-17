@@ -209,30 +209,30 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div data-slot="app" class="shell">
-    <main v-if="state.phase === 'opening'" data-slot="phase" class="centre">
+  <div data-testid="app" class="shell">
+    <main v-if="state.phase === 'opening'" data-testid="phase" class="centre">
       <p role="status">{{ W.opening }}</p>
     </main>
 
-    <main v-else-if="state.phase === 'unreachable'" data-slot="phase" class="centre">
+    <main v-else-if="state.phase === 'unreachable'" data-testid="phase" class="centre">
       <p role="alert">{{ W.serverSilent }}</p>
-      <button class="button primary" type="button" @click="store.start()">{{ W.tryAgain }}</button>
+      <button data-variant="default" class="button primary" type="button" @click="store.start()">{{ W.tryAgain }}</button>
     </main>
 
-    <main v-else-if="state.phase === 'refused'" data-slot="phase" class="centre">
-      <p id="open-refused" class="open-refused" role="alert">{{ state.refusedSentence }}</p>
-      <button class="button primary" type="button" @click="store.start()">{{ W.tryAgain }}</button>
+    <main v-else-if="state.phase === 'refused'" data-testid="phase" class="centre">
+      <p data-testid="open-refused" class="open-refused" role="alert">{{ state.refusedSentence }}</p>
+      <button data-variant="default" class="button primary" type="button" @click="store.start()">{{ W.tryAgain }}</button>
     </main>
 
     <NamesForm v-else-if="state.phase === 'names'" />
 
     <template v-else>
-      <header data-slot="top" class="top" :class="{ 'top-back': view !== 'conversation' }">
+      <header data-testid="top" class="top" :class="{ 'top-back': view !== 'conversation' }">
         <template v-if="view === 'conversation'">
           <ConversationTop @open-settings="openSettings" @update="askUpdate" />
-          <div v-if="state.banner" id="banner" class="banner" role="alert">
+          <div v-if="state.banner" data-testid="banner" class="banner" role="alert">
             <p>{{ state.banner }}</p>
-            <button class="button" type="button" @click="store.refresh()">{{ W.tryAgain }}</button>
+            <button data-variant="outline" class="button" type="button" @click="store.refresh()">{{ W.tryAgain }}</button>
           </div>
         </template>
         <template v-else>
@@ -250,15 +250,15 @@ onBeforeUnmount(() => {
 
       <ConversationView v-if="view === 'conversation'" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
       <LogScreen v-else-if="view === 'log'" :about="about" @whole="openLog(null)" />
-      <div v-else data-slot="settings-page" class="settings-page">
+      <div v-else data-testid="settings-page" class="settings-page">
         <SettingsPanel ref="settingsPanel" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
 
-      <footer data-slot="foot" class="foot">
+      <footer data-testid="foot" class="foot">
         <UpdateQuestion v-if="askingShown" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
         <!-- The model and the context stay in view under UpdateQuestion,
              which replaces MessageComposer, where they are usually shown. -->
-        <div v-if="askingShown" data-slot="foot-facts" class="foot-facts"><ConversationFacts /></div>
+        <div v-if="askingShown" data-testid="foot-facts" class="foot-facts"><ConversationFacts /></div>
         <!-- One MessageComposer, kept mounted in every view so typed text
              survives; it is shown only in the conversation. -->
         <MessageComposer ref="composer" v-show="view === 'conversation' && !askingShown" :agent="agent">

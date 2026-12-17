@@ -104,7 +104,7 @@ try {
     try {
       await typeInto(page, 'Tim, are you still rolling in bed?\nCan you check jira for me\nif you can still reach it?')
       await blur(page)
-      const send = await rect(page, '#composer-send')
+      const send = await rect(page, '[data-testid=composer-send]')
       const text = await rect(page, '#composer-text')
 
       // Send's target and the box to type in: they do not overlap, and a
@@ -136,11 +136,11 @@ try {
     try {
       await typeInto(page, 'Three words here')
       await blur(page)
-      const send = await rect(page, '#composer-send')
-      const facts = await rect(page, '[data-slot=conversation-facts]')
-      const context = await rect(page, '[data-slot=context-ring]')
-      const card = await rect(page, '[data-slot=composer-card]')
-      const row = await rect(page, '[data-slot=composer-row]')
+      const send = await rect(page, '[data-testid=composer-send]')
+      const facts = await rect(page, '[data-testid=conversation-facts]')
+      const context = await rect(page, '[data-testid=context-ring]')
+      const card = await rect(page, '[data-testid=composer-card]')
+      const row = await rect(page, '[data-testid=composer-row]')
       const text = await rect(page, '#composer-text')
       // The empty part of the row is taken at its middle: within about ten
       // points of Send, the browser's touch adjustment gives a tap to Send,
@@ -171,7 +171,7 @@ try {
       // other, and Send does not lie over the model or the context.
       const update = await rect(page, '#update-now')
       const gear = await rect(page, '#open-settings')
-      const who = await rect(page, '[data-slot=who-text]')
+      const who = await rect(page, '[data-testid=who-text]')
       const pairs = [['Update now', update, 'the gear', gear], ['Update now', update, 'the name and the memory\'s line', who], ['Send', send, 'the model and the context', facts]]
       for (const [a, ra, b, rb] of pairs) {
         const o = overlap(ra, rb)
@@ -191,7 +191,7 @@ try {
       await typeInto(page, 'One two three four five six seven eight')
       await blur(page)
       const text = await rect(page, '#composer-text')
-      const row = await rect(page, '[data-slot=composer-row]')
+      const row = await rect(page, '[data-testid=composer-row]')
       const start = { x: text.left + 12, y: text.top + 21 }
       await page.mouse.click(start.x, start.y)
       await sleep(150)
@@ -219,9 +219,9 @@ try {
     const { page, close } = await open(PHONE, theme)
     try {
       const read = () => page.evaluate(() => {
-        const card = getComputedStyle(document.querySelector('[data-slot=composer-card]'))
+        const card = getComputedStyle(document.querySelector('[data-testid=composer-card]'))
         const box = getComputedStyle(document.querySelector('#composer-text'))
-        return { edge: card.borderTopColor, width: card.borderTopWidth, shadow: card.boxShadow, inside: card.backgroundColor, outside: getComputedStyle(document.querySelector('[data-slot=foot]')).backgroundColor, outline: `${box.outlineStyle} ${box.outlineWidth} ${box.outlineColor}` }
+        return { edge: card.borderTopColor, width: card.borderTopWidth, shadow: card.boxShadow, inside: card.backgroundColor, outside: getComputedStyle(document.querySelector('[data-testid=foot]')).backgroundColor, outline: `${box.outlineStyle} ${box.outlineWidth} ${box.outlineColor}` }
       })
       await blur(page)
       const resting = await read()
@@ -259,7 +259,7 @@ try {
     try {
       const forced = await page.evaluate(() => matchMedia('(forced-colors: active)').matches)
       const read = () => page.evaluate(() => {
-        const card = getComputedStyle(document.querySelector('[data-slot=composer-card]'))
+        const card = getComputedStyle(document.querySelector('[data-testid=composer-card]'))
         const box = getComputedStyle(document.querySelector('#composer-text'))
         return `edge ${card.borderTopColor} ${card.borderTopWidth}; shadow ${card.boxShadow}; outline ${box.outlineStyle} ${box.outlineWidth}; box's edge ${box.borderTopColor}`
       })
@@ -288,11 +288,11 @@ try {
       await typeInto(page, 'One line')
       const found = await page.evaluate(() => {
         const width = innerWidth
-        const send = document.querySelector('#composer-send').getBoundingClientRect()
-        const card = document.querySelector('[data-slot=composer-card]').getBoundingClientRect()
-        const model = document.querySelector('[data-slot=conversation-facts] [data-slot=dropdown-menu-trigger] bdi')
+        const send = document.querySelector('[data-testid=composer-send]').getBoundingClientRect()
+        const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
+        const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
-        const past = [...document.querySelectorAll('[data-slot=top] *, [data-slot=foot] *')].filter((element) => {
+        const past = [...document.querySelectorAll('[data-testid=top] *, [data-testid=foot] *')].filter((element) => {
           if (window.e2e.unseen(element)) return false
           const box = element.getBoundingClientRect()
           if (!box.width || !box.height) return false
@@ -354,7 +354,7 @@ try {
       await sleep(300)
       const foot = (covered) => page.evaluate((px) => {
         if (px !== null) document.documentElement.style.setProperty('--app-covered', `${px}px`)
-        return parseFloat(getComputedStyle(document.querySelector('[data-slot=foot]')).paddingBottom)
+        return parseFloat(getComputedStyle(document.querySelector('[data-testid=foot]')).paddingBottom)
       }, covered)
       const seen = {
         given,

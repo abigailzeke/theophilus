@@ -141,8 +141,8 @@ async function edges(theme) {
       await typed(page, '#connection-new-args', `--key-file "/tmp/a b" ''`)
       await typed(page, '#connection-new-env', `LONG_KEY=${TYPED}`)
       await page.click('#connection-add')
-      await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', LONG_NAME)
-      const shown = await page.$$eval('[data-slot=connection-thing]', (each) => each.map((element) => element.textContent.trim()))
+      await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', LONG_NAME)
+      const shown = await page.$$eval('[data-testid=connection-thing]', (each) => each.map((element) => element.textContent.trim()))
       // A program is shown by its command's last
       // path component and how many arguments it has, never by them.
       assert.ok(shown.some((each) => each.includes(LONG_COMMAND.split('/').pop())), `the command is not shown whole: ${JSON.stringify(shown).slice(0, 200)}`)
@@ -151,14 +151,14 @@ async function edges(theme) {
         const width = window.innerWidth
         const out = []
         if (document.documentElement.scrollWidth > width) out.push(`the page is ${document.documentElement.scrollWidth} wide`)
-        for (const element of document.querySelectorAll('[data-slot=connections-group] *')) {
+        for (const element of document.querySelectorAll('[data-testid=connections-group] *')) {
           const box = element.getBoundingClientRect()
           if (box.width && (box.left < -0.5 || box.right > width + 0.5)) out.push(`${element.tagName}.${element.className} ${Math.round(box.left)}..${Math.round(box.right)}`)
         }
         return out
       })
       assert.deepEqual(past, [])
-      await page.$eval('[data-slot=connections-group] > [data-slot=connections-list]', (list) => list.scrollIntoView({ block: 'start' }))
+      await page.$eval('[data-testid=connections-group] > [data-testid=connections-list]', (list) => list.scrollIntoView({ block: 'start' }))
       await page.screenshot({ path: path.join(SHOTS, `connections-edges-long-${theme}.png`) })
     })
 
@@ -168,7 +168,7 @@ async function edges(theme) {
       await typed(page, '#connection-new-name', 'weather')
       await typed(page, '#connection-new-url', `https://mcp.example.com/weather?key=${TYPED}#${TYPED}`)
       await page.click('#connection-add')
-      await waitText(page, '[data-slot=connections-group] > [data-slot=connections-list] [data-slot=connection-name]', 'weather')
+      await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'weather')
     })
 
     await step(`${theme}: the switch is reached by Tab and turns with Space and with Enter`, async () => {
@@ -202,9 +202,9 @@ async function edges(theme) {
       await page.waitForFunction(() => document.querySelector('#connection-0-tools-toggle').getAttribute('aria-expanded') === 'true', { timeout: 5000 })
       await page.focus('#connection-0-remove')
       await page.keyboard.press('Enter')
-      await page.waitForSelector('[data-slot=connection-ask][role=group]', { timeout: 5000 })
+      await page.waitForSelector('[data-testid=connection-ask][role=group]', { timeout: 5000 })
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'connection-0-confirm')
-      await page.$eval('[data-slot=connection-ask]', (ask) => ask.scrollIntoView({ block: 'center' }))
+      await page.$eval('[data-testid=connection-ask]', (ask) => ask.scrollIntoView({ block: 'center' }))
       await page.screenshot({ path: path.join(SHOTS, `connections-edges-ask-${theme}.png`) })
     })
 

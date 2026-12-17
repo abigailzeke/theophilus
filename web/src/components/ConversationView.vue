@@ -275,16 +275,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main ref="scroller" data-slot="conversation-view" class="conversation" :aria-label="W.conversation.label" @scroll.passive="onScroll">
+  <main ref="scroller" data-testid="conversation-view" class="conversation" :aria-label="W.conversation.label" @scroll.passive="onScroll">
     <div class="conversation-inner">
-      <div v-if="opening" data-slot="opening" class="opening">
+      <div v-if="opening" data-testid="opening" class="opening">
         <AgentPortrait :name="agent" size="opening" />
-        <p data-slot="opening-name" class="opening-name"><bdi>{{ agent }}</bdi></p>
+        <p data-testid="opening-name" class="opening-name"><bdi>{{ agent }}</bdi></p>
       </div>
-      <div v-if="more" data-slot="earlier-more" class="earlier-more">
+      <div v-if="more" data-testid="earlier-more" class="earlier-more">
         <button
           id="earlier-messages"
-          class="button"
+          data-variant="outline" class="button"
           type="button"
           :aria-disabled="state.earlier?.loading ? 'true' : undefined"
           :aria-busy="state.earlier?.loading ? 'true' : 'false'"
@@ -292,42 +292,42 @@ onBeforeUnmount(() => {
         >
           {{ W.earlier.more }}
         </button>
-        <p v-if="state.earlier?.sentence" data-slot="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.earlier.sentence }}</p>
+        <p v-if="state.earlier?.sentence" data-testid="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.earlier.sentence }}</p>
       </div>
-      <section v-if="runs.length" ref="earlierSection" data-slot="earlier" class="earlier" :aria-label="W.earlier.label" tabindex="-1">
+      <section v-if="runs.length" ref="earlierSection" data-testid="earlier" class="earlier" :aria-label="W.earlier.label" tabindex="-1">
         <template v-for="run in runs" :key="run.key">
           <template v-for="entry in run.entries" :key="entry.key">
-            <h2 v-if="dayOf(entry.key)" data-slot="day" class="day">
+            <h2 v-if="dayOf(entry.key)" data-testid="day" class="day">
               <b>{{ dayOf(entry.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(entry.key)?.time }}</span>
             </h2>
-            <div v-if="entry.type === 'user'" data-slot="user-message" class="message message-user">
-              <div data-slot="message-row" class="message-row">
-                <p data-slot="message-text" class="bubble bubble-user"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+            <div v-if="entry.type === 'user'" data-testid="user-message" class="message message-user">
+              <div data-testid="message-row" class="message-row">
+                <p data-testid="message-text" class="bubble bubble-user"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
-              <p v-if="stampOf(entry.key)" data-slot="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+              <p v-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
-            <div v-else-if="entry.type === 'agent'" data-slot="agent-message" class="message message-agent">
-              <div data-slot="message-row" class="message-row">
-                <div data-slot="message-text" class="bubble bubble-agent">
+            <div v-else-if="entry.type === 'agent'" data-testid="agent-message" class="message message-agent">
+              <div data-testid="message-row" class="message-row">
+                <div data-testid="message-text" class="bubble bubble-agent">
                   <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>
                   <ReplyText v-if="entry.text" :text="entry.text" />
                 </div>
               </div>
-              <p v-if="stampOf(entry.key)" data-slot="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+              <p v-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
           </template>
-          <div v-if="says(run)" data-slot="session-end" class="session-end">
-            <h2 v-if="dayOf(run.key)" data-slot="day" class="day">
+          <div v-if="says(run)" data-testid="session-end" class="session-end">
+            <h2 v-if="dayOf(run.key)" data-testid="day" class="day">
               <b>{{ dayOf(run.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(run.key)?.time }}</span>
             </h2>
-            <p data-slot="session-says" class="note session-says"><span data-slot="note-says" class="note-says">{{ says(run) }}</span></p>
-            <p v-if="stampOf(run.key)" data-slot="stamp" class="stamp"><time :datetime="plaqueIso(run)">{{ stampOf(run.key) }}</time></p>
+            <p data-testid="session-says" class="note session-says"><span data-testid="note-says" class="note-says">{{ says(run) }}</span></p>
+            <p v-if="stampOf(run.key)" data-testid="stamp" class="stamp"><time :datetime="plaqueIso(run)">{{ stampOf(run.key) }}</time></p>
           </div>
-          <div v-else-if="standing(run)?.consolidation === 'failed'" data-slot="session-unsaved" class="unsaved session-unsaved" role="status">
-            <p data-slot="unsaved-says" class="unsaved-says">{{ W.unsaved.line(failedWhen(run)) }}</p>
-            <p v-if="state.unsavedSentence[run.session]" data-slot="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[run.session] }}</p>
+          <div v-else-if="standing(run)?.consolidation === 'failed'" data-testid="session-unsaved" class="unsaved session-unsaved" role="status">
+            <p data-testid="unsaved-says" class="unsaved-says">{{ W.unsaved.line(failedWhen(run)) }}</p>
+            <p v-if="state.unsavedSentence[run.session]" data-testid="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[run.session] }}</p>
             <button
-              class="button"
+              data-variant="outline" class="button"
               type="button"
               :disabled="state.unsavedBusy[run.session]"
               @click="store.retryUnsaved({ id: run.session, wrapped_up_at: standing(run)?.wrappedUpAt ?? '' }, failedWhen(run))"
@@ -337,37 +337,37 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </section>
-      <p v-if="state.server.length >= 1000" data-slot="newest-note" class="note note-plain"><span data-slot="note-says" class="note-says">{{ W.conversation.newest }}</span></p>
-      <p v-if="none" data-slot="conversation-none" class="note conversation-none">{{ W.conversation.none }}</p>
+      <p v-if="state.server.length >= 1000" data-testid="newest-note" class="note note-plain"><span data-testid="note-says" class="note-says">{{ W.conversation.newest }}</span></p>
+      <p v-if="none" data-testid="conversation-none" class="note conversation-none">{{ W.conversation.none }}</p>
       <template v-for="entry in entries" :key="entry.key">
-        <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" data-slot="day" class="day">
+        <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" data-testid="day" class="day">
           <b>{{ dayOf(entry.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(entry.key)?.time }}</span>
         </h2>
-        <div v-if="entry.type === 'user'" data-slot="user-message" class="message message-user" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
-          <div data-slot="message-row" class="message-row">
+        <div v-if="entry.type === 'user'" data-testid="user-message" class="message message-user" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
+          <div data-testid="message-row" class="message-row">
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"
-              data-slot="message-more" class="message-more"
+              data-testid="message-more" class="message-more"
               type="button"
               :aria-label="W.log.moreAboutMessage(messageWhen(entry.about.time), firstWords(entry.about.text))"
               :aria-expanded="menu === entry.key ? 'true' : 'false'"
               :aria-controls="`menu-${entry.key}`"
               @click="toggleMenu(entry.key)"
             ></button>
-            <p data-slot="message-text" class="bubble bubble-user" @click="tap($event, entry)"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+            <p data-testid="message-text" class="bubble bubble-user" @click="tap($event, entry)"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
           </div>
-          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-slot="message-menu" class="message-menu">
-            <time v-if="shownTime(entry)" data-slot="stamp" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
-            <button class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" class="message-menu">
+            <time v-if="shownTime(entry)" data-testid="stamp" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
+            <button data-variant="ghost" class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
           </div>
-          <p v-else-if="stampOf(entry.key)" data-slot="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
-          <p v-if="entry.status === 'sending'" data-slot="message-status" class="message-status" role="status">{{ W.conversation.sending }}</p>
-          <div v-if="entry.failure" data-slot="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="message-failure" :class="{ 'message-waiting': entry.status === 'waiting' }" role="alert">
+          <p v-else-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-if="entry.status === 'sending'" data-testid="message-status" class="message-status" role="status">{{ W.conversation.sending }}</p>
+          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="message-failure" :class="{ 'message-waiting': entry.status === 'waiting' }" role="alert">
             <p>{{ entry.failure.sentence }}</p>
             <button
               v-if="entry.failure.action && entry.status === 'failed'"
-              class="button"
+              data-variant="outline" class="button"
               type="button"
               :disabled="state.streaming"
               @click="act(entry.pending, entry.failure.action)"
@@ -376,23 +376,23 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <div v-else-if="entry.type === 'agent'" data-slot="agent-message" class="message message-agent" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
-          <div data-slot="message-row" class="message-row">
-            <p v-if="entry.empty" data-slot="message-text" class="bubble bubble-agent bubble-empty" @click="tap($event, entry)">
+        <div v-else-if="entry.type === 'agent'" data-testid="agent-message" class="message message-agent" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
+          <div data-testid="message-row" class="message-row">
+            <p v-if="entry.empty" data-testid="message-text" class="bubble bubble-agent bubble-empty" @click="tap($event, entry)">
               <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>{{ W.conversation.emptyReply }}
             </p>
-            <div v-else data-slot="message-text" class="bubble bubble-agent" :aria-busy="entry.streaming ? 'true' : 'false'" @click="tap($event, entry)">
+            <div v-else data-testid="message-text" class="bubble bubble-agent" :aria-busy="entry.streaming ? 'true' : 'false'" @click="tap($event, entry)">
               <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>
               <ReplyText v-if="entry.text" :text="entry.text" />
-              <p v-if="entry.streaming" data-slot="replying" class="replying" role="status" :aria-label="W.conversation.typing(agent)">
-                <span data-slot="replying-says" class="visually-hidden">{{ W.conversation.typing(agent) }}</span>
-                <span data-slot="typing" class="typing" aria-hidden="true"><span data-slot="typing-dot" class="typing-dot"></span><span data-slot="typing-dot" class="typing-dot"></span><span data-slot="typing-dot" class="typing-dot"></span></span>
+              <p v-if="entry.streaming" data-testid="replying" class="replying" role="status" :aria-label="W.conversation.typing(agent)">
+                <span data-testid="replying-says" class="visually-hidden">{{ W.conversation.typing(agent) }}</span>
+                <span data-testid="typing" class="typing" aria-hidden="true"><span data-testid="typing-dot" class="typing-dot"></span><span data-testid="typing-dot" class="typing-dot"></span><span data-testid="typing-dot" class="typing-dot"></span></span>
               </p>
             </div>
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"
-              data-slot="message-more" class="message-more"
+              data-testid="message-more" class="message-more"
               type="button"
               :aria-label="W.log.moreAboutReply(messageWhen(entry.about.time), firstWords(entry.about.text))"
               :aria-expanded="menu === entry.key ? 'true' : 'false'"
@@ -400,20 +400,20 @@ onBeforeUnmount(() => {
               @click="toggleMenu(entry.key)"
             ></button>
           </div>
-          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-slot="message-menu" class="message-menu">
-            <time v-if="shownTime(entry)" data-slot="stamp" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
-            <button class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" class="message-menu">
+            <time v-if="shownTime(entry)" data-testid="stamp" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
+            <button data-variant="ghost" class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
           </div>
-          <p v-else-if="stampOf(entry.key)" data-slot="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-else-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else :note="entry.note" />
       </template>
       <SuggestedAnswers v-if="suggesting" @answer-with="(words: string) => emit('answerWith', words)" />
-      <div v-for="session in unsavedAtEnd" :key="session.id" data-slot="unsaved" class="unsaved" role="status">
-        <p data-slot="unsaved-says" class="unsaved-says">{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</p>
-        <p v-if="state.unsavedSentence[session.id]" data-slot="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[session.id] }}</p>
+      <div v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" class="unsaved" role="status">
+        <p data-testid="unsaved-says" class="unsaved-says">{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</p>
+        <p v-if="state.unsavedSentence[session.id]" data-testid="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[session.id] }}</p>
         <button
-          class="button"
+          data-variant="outline" class="button"
           type="button"
           :disabled="state.unsavedBusy[session.id]"
           @click="store.retryUnsaved(session, sessionWhen(session.wrapped_up_at))"

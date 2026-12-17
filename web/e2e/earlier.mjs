@@ -173,20 +173,20 @@ async function run(theme) {
     if (muted.counted) lowest.muted = Math.min(lowest.muted, muted.lowest)
     if (name) await page.screenshot({ path: path.join(SHOTS, `earlier-${name}-${theme}.png`) })
   }
-  const earlierShown = () => page.$$eval('[data-slot=earlier] [data-slot=message-text]', (bubbles) => bubbles.map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()))
+  const earlierShown = () => page.$$eval('[data-testid=earlier] [data-testid=message-text]', (bubbles) => bubbles.map((bubble) => bubble.textContent.replace(/\s+/g, ' ').trim()))
   const scrollTo = (selector, block) => page.$eval(selector, (element, where) => element.scrollIntoView({ block: where }), block)
 
   // Presses "Earlier messages", and fails unless what the reader was
   // looking at stays where it was when the page arrives.
   async function earlierPlease(count) {
     const before = await page.evaluate(() => {
-      const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
-      const seen = [...document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]')].find((bubble) => bubble.getBoundingClientRect().top >= view.top)
+      const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
+      const seen = [...document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]')].find((bubble) => bubble.getBoundingClientRect().top >= view.top)
       seen.dataset.watched = 'yes'
       return seen.getBoundingClientRect().top
     })
     await page.click('#earlier-messages')
-    await page.waitForFunction((wanted) => document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]').length === wanted, { polling: 50 }, count)
+    await page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]').length === wanted, { polling: 50 }, count)
     await sleep(150)
     const after = await page.$eval('[data-watched="yes"]', (seen) => {
       delete seen.dataset.watched
@@ -206,14 +206,14 @@ async function run(theme) {
     stub.state.unsaved = [{ id: 's-1', wrapped_up_at: STATES['s-1'].wrapped_up_at }]
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-slot=session-says]', KEPT)
+    await waitText(page, '[data-testid=session-says]', KEPT)
     // The first page ends between two sessions: yesterday's eight and the
     // day before's twenty-two.
     assert.deepEqual(await earlierShown(), CONVERSATION.slice(-30).map(said))
     assert.equal(await page.$eval('#earlier-messages', (button) => button.textContent.trim()), 'Show earlier messages')
-    assert.equal(await page.$('[data-slot=opening]'), null, 'no opening while older messages are to be asked for')
-    assert.equal(await page.$$eval('[data-slot=session-says]', (plaques) => plaques.length), 2, 'a plaque where each session shown ended')
-    assert.equal(await page.$('[data-slot=conversation-none]'), null)
+    assert.equal(await page.$('[data-testid=opening]'), null, 'no opening while older messages are to be asked for')
+    assert.equal(await page.$$eval('[data-testid=session-says]', (plaques) => plaques.length), 2, 'a plaque where each session shown ended')
+    assert.equal(await page.$('[data-testid=conversation-none]'), null)
     assert.equal(stub.log.filter((entry) => entry.path === '/api/messages').length, 1, 'one request opens the conversation')
     await inView(page, 'the newest message of the open session is in view')
     // Muted: the earlier messages' tiles are open, their words in the
@@ -221,9 +221,9 @@ async function run(theme) {
     const looks = await page.evaluate(() => {
       const look = (element) => ({ ground: getComputedStyle(element).backgroundColor, ink: getComputedStyle(element).color })
       return {
-        muted: getComputedStyle(document.querySelector('[data-slot=earlier] [data-slot=stamp]')).color,
-        earlier: [...document.querySelectorAll('[data-slot=earlier] [data-slot=message-text]')].map(look),
-        open: [...document.querySelectorAll('[data-slot=message-text]')].filter((bubble) => !bubble.closest('[data-slot=earlier]')).map(look),
+        muted: getComputedStyle(document.querySelector('[data-testid=earlier] [data-testid=stamp]')).color,
+        earlier: [...document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]')].map(look),
+        open: [...document.querySelectorAll('[data-testid=message-text]')].filter((bubble) => !bubble.closest('[data-testid=earlier]')).map(look),
       }
     })
     for (const each of looks.earlier) assert.deepEqual(each, { ground: 'rgba(0, 0, 0, 0)', ink: looks.muted }, 'an earlier message is muted')
@@ -232,23 +232,23 @@ async function run(theme) {
       assert.notEqual(each.ink, looks.muted, 'a message of the open session is not muted')
     }
     // The plaque's sentence is one run, never broken round the agent's name.
-    const lines = await page.$eval('[data-slot=session-says]', (plaque) => {
+    const lines = await page.$eval('[data-testid=session-says]', (plaque) => {
       const runs = [...plaque.children]
-      return { runs: runs.map((run) => run.dataset.slot), lines: new Set([...(runs[0]?.getClientRects() ?? [])].map((rect) => Math.round(rect.top))).size }
+      return { runs: runs.map((run) => run.dataset.testid), lines: new Set([...(runs[0]?.getClientRects() ?? [])].map((rect) => Math.round(rect.top))).size }
     })
     assert.deepEqual(lines.runs, ['note-says'])
     assert.ok(lines.lines >= 1 && lines.lines <= 2, `the plaque takes ${lines.lines} lines`)
     await screen('01-fourth-day', 'a fourth day')
 
     // Nothing earlier is tapped for "What happened".
-    await scrollTo('[data-slot=earlier] [data-slot=agent-message] [data-slot=message-text]', 'center')
-    await page.click('[data-slot=earlier] [data-slot=agent-message] [data-slot=message-text]')
-    await page.click('[data-slot=earlier] [data-slot=user-message] [data-slot=message-text]')
-    assert.equal(await page.$('[data-slot=message-menu]'), null, 'a tap on an earlier message shows nothing')
-    assert.equal(await page.$$eval('[data-slot=earlier] button, [data-slot=earlier] [data-slot=message-more]', (each) => each.length), 0)
+    await scrollTo('[data-testid=earlier] [data-testid=agent-message] [data-testid=message-text]', 'center')
+    await page.click('[data-testid=earlier] [data-testid=agent-message] [data-testid=message-text]')
+    await page.click('[data-testid=earlier] [data-testid=user-message] [data-testid=message-text]')
+    assert.equal(await page.$('[data-testid=message-menu]'), null, 'a tap on an earlier message shows nothing')
+    assert.equal(await page.$$eval('[data-testid=earlier] button, [data-testid=earlier] [data-testid=message-more]', (each) => each.length), 0)
 
     // At the top, "Earlier messages".
-    await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
+    await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
     await screen('02-earlier-messages', 'the top, with Earlier messages')
 
     // The page before ends inside a session: thirty of the first session's
@@ -258,39 +258,39 @@ async function run(theme) {
     await screen('03-a-page-arrived', 'a page arrived, the reader in place')
     // The first session's end, which could not be saved: its plaque is the
     // App's line with its control, and it is not said again at the end.
-    await scrollTo('[data-slot=session-unsaved]', 'center')
-    assert.match(await page.$eval('[data-slot=session-unsaved] [data-slot=unsaved-says]', (line) => line.textContent.trim()), /^The memory update of \w+ \d+ \w+ at 21:00 failed\.$/)
-    assert.equal(await page.$$eval('[data-slot=unsaved-says]', (each) => each.length), 1, 'it is said once')
+    await scrollTo('[data-testid=session-unsaved]', 'center')
+    assert.match(await page.$eval('[data-testid=session-unsaved] [data-testid=unsaved-says]', (line) => line.textContent.trim()), /^The memory update of \w+ \d+ \w+ at 21:00 failed\.$/)
+    assert.equal(await page.$$eval('[data-testid=unsaved-says]', (each) => each.length), 1, 'it is said once')
     await screen('04-could-not-be-saved', 'a session that could not be saved')
 
     // The last page: the rest of the first session and the first words;
     // the control goes, and the portrait and the name head the
     // conversation.
-    await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
+    await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
     await earlierPlease(66)
     assert.equal(await page.$('#earlier-messages'), null, 'no control once none is older')
     const all = await earlierShown()
     assert.deepEqual(all, CONVERSATION.map(said), 'every earlier message once, in order, the first words first')
     assert.equal(new Set(all).size, all.length)
     assert.deepEqual(stub.log.filter((entry) => entry.path === '/api/messages').length, 3)
-    await page.$eval('[data-slot=conversation-view]', (view) => (view.scrollTop = 0))
-    assert.equal(await page.$eval('[data-slot=opening] [data-slot=opening-name]', (name) => name.textContent.trim()), 'Rowan')
+    await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
+    assert.equal(await page.$eval('[data-testid=opening] [data-testid=opening-name]', (name) => name.textContent.trim()), 'Rowan')
     await screen('05-the-first-message', 'the conversation’s first message')
 
     // Tried again: the server answers, and the memory takes it in.
     stub.state.earlierSessions['s-1'] = { consolidation: 'pending', wrapped_up_at: null }
-    await scrollTo('[data-slot=session-unsaved]', 'center')
+    await scrollTo('[data-testid=session-unsaved]', 'center')
     await clickButton(page, 'Retry')
-    await page.waitForFunction(() => !document.querySelector('[data-slot=session-unsaved]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=session-unsaved]'))
     // Its plaque keeps the time its line said, though the server's
     // reading gives none: under it.
-    const retried = await page.$$eval('[data-slot=session-end]', (ends) =>
-      ends.map((end) => `${end.querySelector('[data-slot=session-says]')?.textContent.trim()} | ${end.querySelector('[data-slot=stamp]')?.textContent.trim() ?? ''}`).filter((said) => said.startsWith('Updating memory')),
+    const retried = await page.$$eval('[data-testid=session-end]', (ends) =>
+      ends.map((end) => `${end.querySelector('[data-testid=session-says]')?.textContent.trim()} | ${end.querySelector('[data-testid=stamp]')?.textContent.trim() ?? ''}`).filter((said) => said.startsWith('Updating memory')),
     )
     assert.equal(retried.length, 1)
     assert.equal(retried[0], 'Updating memory… | 21:00')
     assert.equal(stub.log.filter((entry) => entry.path === '/api/unsaved-sessions/s-1/retry').length, 1)
-    await page.evaluate(() => [...document.querySelectorAll('[data-slot=session-says]')].find((plaque) => plaque.textContent.includes('Updating memory')).scrollIntoView({ block: 'center' }))
+    await page.evaluate(() => [...document.querySelectorAll('[data-testid=session-says]')].find((plaque) => plaque.textContent.includes('Updating memory')).scrollIntoView({ block: 'center' }))
     await screen('06-tried-again', 'the session tried again')
 
     // "Update now", at the top: today's conversation joins the earlier
@@ -306,12 +306,12 @@ async function run(theme) {
     // Once it is done the open session is empty, so nothing is left to
     // update. Update now is hidden from the moment it is confirmed, so the
     // update is over once no message is the open session's too.
-    await page.waitForFunction(() => !document.querySelector('#update-now') && ![...document.querySelectorAll('[data-slot=message-text]')].some((bubble) => !bubble.closest('[data-slot=earlier]')), { polling: 50 })
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=session-says]')].at(-1)?.textContent.includes('Updating memory'))
+    await page.waitForFunction(() => !document.querySelector('#update-now') && ![...document.querySelectorAll('[data-testid=message-text]')].some((bubble) => !bubble.closest('[data-testid=earlier]')), { polling: 50 })
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=session-says]')].at(-1)?.textContent.includes('Updating memory'))
     assert.deepEqual((await earlierShown()).slice(-4), TODAY.map(said))
-    assert.equal(await page.$$eval('[data-slot=message-text]', (bubbles) => bubbles.filter((bubble) => !bubble.closest('[data-slot=earlier]')).length), 0, 'none of it is the open session’s')
-    assert.equal(await page.$('[data-slot=conversation-none]'), null)
-    await inView(page, 'the plaque is in view', '[data-slot=session-says]')
+    assert.equal(await page.$$eval('[data-testid=message-text]', (bubbles) => bubbles.filter((bubble) => !bubble.closest('[data-testid=earlier]')).length), 0, 'none of it is the open session’s')
+    assert.equal(await page.$('[data-testid=conversation-none]'), null)
+    await inView(page, 'the plaque is in view', '[data-testid=session-says]')
     await screen('07-after-new-session', 'after Update now')
     return lowest
   } finally {
@@ -358,10 +358,10 @@ async function overview(theme) {
 
 // Fails unless the last element that selector finds lies whole within the
 // conversation's own box, as the view that follows the newest shows it.
-async function inView(page, what, selector = '[data-slot=conversation-view] [data-slot=message-text]') {
+async function inView(page, what, selector = '[data-testid=conversation-view] [data-testid=message-text]') {
   await sleep(200)
   const placed = await page.evaluate((where) => {
-    const view = document.querySelector('[data-slot=conversation-view]').getBoundingClientRect()
+    const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
     const all = [...document.querySelectorAll(where)]
     const last = all[all.length - 1]
     if (!last) return null
@@ -420,7 +420,7 @@ function audit(muted) {
   let lowestWhere = ''
   let counted = 0
   const seen = new Set()
-  const walker = document.createTreeWalker(muted ? (document.querySelector('[data-slot=earlier]') ?? document.createElement('i')) : document.body, NodeFilter.SHOW_TEXT)
+  const walker = document.createTreeWalker(muted ? (document.querySelector('[data-testid=earlier]') ?? document.createElement('i')) : document.body, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.textContent.trim()) continue
     const element = node.parentElement

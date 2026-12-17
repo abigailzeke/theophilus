@@ -101,19 +101,19 @@ describe('a command’s marks, drawn', () => {
     })
     app.mount(root)
     await nextTick()
-    for (const head of root.querySelectorAll<HTMLButtonElement>('[data-slot=log-entry-row] button')) head.click()
+    for (const head of root.querySelectorAll<HTMLButtonElement>('[data-testid=log-entry-row] button')) head.click()
     await nextTick()
-    const [command, path] = [...root.querySelectorAll('[data-slot=log-entry-row]')]
-    const words = (box: Element) => [...box.querySelectorAll('[data-slot=theo-mark]')].map((mark) => mark.lastChild?.textContent)
-    const says = command.querySelector('[data-slot=entry-says]') as Element
-    const field = [...command.querySelectorAll('[data-slot=entry-fields] dt')].find((term) => term.textContent?.trim() === 'command')?.nextElementSibling as Element
+    const [command, path] = [...root.querySelectorAll('[data-testid=log-entry-row]')]
+    const words = (box: Element) => [...box.querySelectorAll('[data-testid=theo-mark]')].map((mark) => mark.lastChild?.textContent)
+    const says = command.querySelector('[data-testid=entry-says]') as Element
+    const field = [...command.querySelectorAll('[data-testid=entry-fields] dt')].find((term) => term.textContent?.trim() === 'command')?.nextElementSibling as Element
     const seen = {
       says: words(says),
       field: words(field),
-      inCode: command.querySelectorAll('code [data-slot=theo-mark]').length,
+      inCode: command.querySelectorAll('code [data-testid=theo-mark]').length,
       written: says.textContent?.includes('echo "<hidden>"'),
-      pathMarks: path.querySelectorAll('[data-slot=theo-mark]').length,
-      pathCodes: [...path.querySelectorAll('[data-slot=mark-hidden]')].map((mark) => mark.textContent),
+      pathMarks: path.querySelectorAll('[data-testid=theo-mark]').length,
+      pathCodes: [...path.querySelectorAll('[data-testid=mark-hidden]')].map((mark) => mark.textContent),
       raw: /[]/.test(root.textContent ?? ''),
     }
     app.unmount()

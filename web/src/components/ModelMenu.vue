@@ -35,7 +35,7 @@ function choose(value: unknown) {
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" class="h-auto min-h-target max-w-full min-w-0 shrink gap-1 pr-2 pl-3 text-muted-foreground">
+      <Button variant="ghost" data-testid="model-menu-trigger" class="h-auto min-h-target max-w-full min-w-0 shrink gap-1 pr-2 pl-3 text-muted-foreground">
         <span class="sr-only">{{ W.top.model }}: </span>
         <bdi class="truncate">{{ props.model }}</bdi>
         <ChevronDownIcon :stroke-width="1.75" />

@@ -71,7 +71,7 @@ async function fresh(viewport = PHONE, { scheme = 'light', motion = 'no-preferen
 async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
-  await page.click('#composer-send')
+  await page.click('[data-testid=composer-send]')
 }
 
 // A turn whose request comes after a moment, so that the user can be
@@ -88,15 +88,15 @@ function requestTurn(stub, { command = 'ls ~/Workspace/Florence', description = 
 }
 
 const answers = (stub) => stub.log.filter((entry) => entry.method === 'POST' && entry.path.startsWith('/api/permissions/'))
-const isOpen = (page) => page.evaluate(() => document.querySelector('dialog#request-dialog')?.open === true)
-const opened = (page) => page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.open === true, { timeout: 10000, polling: 20 })
-const closedDialog = (page) => page.waitForFunction(() => document.querySelector('dialog#request-dialog')?.open === false, { timeout: 10000, polling: 20 })
-const armed = (page) => page.waitForFunction(() => document.querySelector('#answer-deny')?.disabled === false, { timeout: 10000, polling: 50 })
+const isOpen = (page) => page.evaluate(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === true)
+const opened = (page) => page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === true, { timeout: 10000, polling: 20 })
+const closedDialog = (page) => page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === false, { timeout: 10000, polling: 20 })
+const armed = (page) => page.waitForFunction(() => document.querySelector('[data-testid=answer-deny]')?.disabled === false, { timeout: 10000, polling: 50 })
 // Where the focus is: the dialog, inside it, or the element behind.
 const focusIs = (page) =>
   page.evaluate(() => {
     const active = document.activeElement
-    const dialog = document.querySelector('dialog#request-dialog')
+    const dialog = document.querySelector('dialog[data-testid=request-dialog]')
     if (!active || active === document.body) return 'nowhere'
     if (active === dialog) return 'the dialog'
     if (dialog?.contains(active)) return `inside: ${active.textContent.trim().slice(0, 30)}`
@@ -123,25 +123,25 @@ try {
       requestTurn(stub)
       await send(page, 'List the folder.')
       let target = '#open-settings'
-      let scroller = '[data-slot=conversation-view]'
+      let scroller = '[data-testid=conversation-view]'
       let wasFocused = 'composer-text'
       if (where !== 'the conversation') {
         await page.click('#open-settings')
         await page.waitForSelector('#open-log')
         target = '#back-to-conversation'
-        scroller = '[data-slot=settings-page]'
+        scroller = '[data-testid=settings-page]'
         wasFocused = 'open-log'
         if (where === 'the log') {
           await page.click('#open-log')
-          await page.waitForSelector('[data-slot=log-screen]')
-          scroller = '[data-slot=log-screen]'
+          await page.waitForSelector('[data-testid=log-screen]')
+          scroller = '[data-testid=log-screen]'
           wasFocused = 'log-title'
         }
         await page.focus(`#${wasFocused}`)
       } else {
         await page.focus('#composer-text')
       }
-      const screen = () => page.evaluate(() => (document.querySelector('[data-slot=log-screen]') ? 'the log' : document.querySelector('[data-slot=settings-panel]') ? 'Settings' : 'the conversation'))
+      const screen = () => page.evaluate(() => (document.querySelector('[data-testid=log-screen]') ? 'the log' : document.querySelector('[data-testid=settings-panel]') ? 'Settings' : 'the conversation'))
       await opened(page)
       await armed(page)
       const point = await centre(page, target)
@@ -171,7 +171,7 @@ try {
         `after a press on ${target}: ${JSON.stringify(still)}; scrolled ${before} to ${after}; a script's focus took: ${focusedBehind}; Tab: ${tabs.join(' / ')}`)
       // Answered: the dialog goes, the screen is the one it came over, and
       // the focus is back where it was.
-      await page.click('#answer-deny')
+      await page.click('[data-testid=answer-deny]')
       await closedDialog(page)
       await sleep(100)
       const back = { screen: await screen(), focus: await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName) }
@@ -196,7 +196,7 @@ try {
       await opened(page)
       await armed(page)
       await page.evaluate(() => {
-        const dialog = document.querySelector('dialog#request-dialog')
+        const dialog = document.querySelector('dialog[data-testid=request-dialog]')
         window.held = { cancels: 0, prevented: 0, closes: 0 }
         dialog.addEventListener('cancel', (event) => {
           window.held.cancels += 1
@@ -208,10 +208,10 @@ try {
         await page.keyboard.press('Escape')
         await sleep(60)
       }
-      const byClosedby = { open: await isOpen(page), closedby: await page.$eval('dialog#request-dialog', (dialog) => [dialog.getAttribute('closedby'), dialog.closedBy]), answers: answers(stub).length, held: await page.evaluate(() => window.held) }
+      const byClosedby = { open: await isOpen(page), closedby: await page.$eval('dialog[data-testid=request-dialog]', (dialog) => [dialog.getAttribute('closedby'), dialog.closedBy]), answers: answers(stub).length, held: await page.evaluate(() => window.held) }
       record('Escape six times neither closes nor answers the request: closedby is none', byClosedby.open && byClosedby.answers === 0 && byClosedby.closedby[1] === 'none' && byClosedby.held.closes === 0, JSON.stringify(byClosedby))
       // As a browser that does not know closedby: the cancel prevented.
-      await page.$eval('dialog#request-dialog', (dialog) => dialog.removeAttribute('closedby'))
+      await page.$eval('dialog[data-testid=request-dialog]', (dialog) => dialog.removeAttribute('closedby'))
       await page.click('#request-headline')
       await page.keyboard.press('Escape')
       await sleep(150)
@@ -223,7 +223,7 @@ try {
         await page.keyboard.press('Escape')
         await sleep(60)
       }
-      await page.$eval('dialog#request-dialog', (dialog) => dialog.close())
+      await page.$eval('dialog[data-testid=request-dialog]', (dialog) => dialog.close())
       await sleep(200)
       const byReopening = { open: await isOpen(page), focus: await focusIs(page), answers: answers(stub).length, headline: await page.$eval('#request-headline', (h) => h.textContent.replace(/\s+/g, ' ').trim()), held: await page.evaluate(() => window.held) }
       record('closed all the same, the request opens again at once, with the focus on it, and nothing answered', byReopening.open && byReopening.focus === 'the dialog' && byReopening.answers === 0 && byReopening.held.closes >= 1 && byReopening.headline === 'Rowan wants to run a shell command.', JSON.stringify(byReopening))
@@ -243,7 +243,7 @@ try {
       await send(page, 'List the folder.')
       await opened(page)
       await armed(page)
-      const plaque = await page.$eval('[data-slot=permission-request]', (box) => box.getBoundingClientRect().top)
+      const plaque = await page.$eval('[data-testid=permission-request]', (box) => box.getBoundingClientRect().top)
       const point = { x: 12, y: Math.max(12, Math.min(plaque - 20, 140)) }
       const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className ?? null, point)
       if (viewport.hasTouch) await page.touchscreen.tap(point.x, point.y)
@@ -297,9 +297,9 @@ try {
       })
       await send(page, 'Two things.')
       await opened(page)
-      await page.waitForFunction(() => document.querySelector('[data-slot=request-more]')?.textContent === '1 more waiting', { timeout: 10000 })
+      await page.waitForFunction(() => document.querySelector('[data-testid=request-more]')?.textContent === '1 more waiting', { timeout: 10000 })
       await page.evaluate(() => {
-        const dialog = document.querySelector('dialog#request-dialog')
+        const dialog = document.querySelector('dialog[data-testid=request-dialog]')
         window.one = { dialog, closes: 0, shut: 0 }
         dialog.addEventListener('close', () => (window.one.closes += 1))
         new MutationObserver(() => {
@@ -307,13 +307,13 @@ try {
         }).observe(dialog, { attributes: true, attributeFilter: ['open'] })
       })
       await armed(page)
-      await page.click('#answer-allow')
+      await page.click('[data-testid=answer-allow]')
       await page.waitForFunction(() => /fetch a page/.test(document.querySelector('#request-headline')?.textContent ?? ''), { timeout: 10000 })
       await sleep(200)
-      const between = await page.evaluate(() => ({ same: document.querySelector('dialog#request-dialog') === window.one.dialog, open: window.one.dialog.open, closes: window.one.closes, shut: window.one.shut, more: document.querySelector('[data-slot=request-more]')?.textContent ?? null, focus: document.activeElement === window.one.dialog }))
+      const between = await page.evaluate(() => ({ same: document.querySelector('dialog[data-testid=request-dialog]') === window.one.dialog, open: window.one.dialog.open, closes: window.one.closes, shut: window.one.shut, more: document.querySelector('[data-testid=request-more]')?.textContent ?? null, focus: document.activeElement === window.one.dialog }))
       record('two requests in a row are one dialog, open throughout, the second in the first’s place', between.same && between.open && between.closes === 0 && between.shut === 0 && between.more === null && between.focus, JSON.stringify(between))
       await armed(page)
-      await page.click('#answer-deny')
+      await page.click('[data-testid=answer-deny]')
       await closedDialog(page)
       const end = await page.evaluate(() => ({ closes: window.one.closes, shut: window.one.shut }))
       record('the dialog closes once, when the last request is answered', end.shut === 1, JSON.stringify(end))
@@ -338,7 +338,7 @@ try {
       await opened(page)
       await page.keyboard.type('xyz')
       await armed(page)
-      if (viewport.hasTouch) await page.tap('#answer-deny')
+      if (viewport.hasTouch) await page.tap('[data-testid=answer-deny]')
       else {
         await page.keyboard.press('Tab')
         await page.keyboard.press('Enter')
@@ -365,8 +365,8 @@ try {
       await send(page, 'List the folder.')
       await opened(page)
       await armed(page)
-      await page.waitForFunction(() => document.querySelector('dialog#request-dialog').getAnimations().length === 0)
-      const box = await page.$eval('[data-slot=permission-request]', (plaque) => {
+      await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]').getAnimations().length === 0)
+      const box = await page.$eval('[data-testid=permission-request]', (plaque) => {
         const r = plaque.getBoundingClientRect()
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: innerWidth, height: innerHeight }
       })
@@ -394,12 +394,12 @@ try {
       await send(page, 'Find the trains.')
       await opened(page)
       await armed(page)
-      await page.waitForFunction(() => document.querySelector('dialog#request-dialog').getAnimations().length === 0)
+      await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]').getAnimations().length === 0)
       const seen = await page.evaluate(() => {
         const width = innerWidth
         const over = []
-        const small = window.e2e.controls(document.querySelector('dialog#request-dialog')).problems
-        for (const element of document.querySelectorAll('dialog#request-dialog *')) {
+        const small = window.e2e.controls(document.querySelector('dialog[data-testid=request-dialog]')).problems
+        for (const element of document.querySelectorAll('dialog[data-testid=request-dialog] *')) {
           if (window.e2e.unseen(element)) continue
           const box = element.getBoundingClientRect()
           if (!box.width || !box.height) continue
@@ -414,8 +414,8 @@ try {
           }
           if (right > left && (left < -0.5 || right > width + 0.5)) over.push(`${element.tagName}.${element.className?.baseVal ?? element.className}`)
         }
-        const plaque = document.querySelector('[data-slot=permission-request]').getBoundingClientRect()
-        const allow = document.querySelector('#answer-allow').getBoundingClientRect()
+        const plaque = document.querySelector('[data-testid=permission-request]').getBoundingClientRect()
+        const allow = document.querySelector('[data-testid=answer-allow]').getBoundingClientRect()
         return { over, small, plaque: [Math.round(plaque.top), Math.round(plaque.bottom)], allowBottom: Math.round(allow.bottom), height: innerHeight, wide: document.documentElement.scrollWidth > width }
       })
       await page.screenshot({ path: path.join(SHOTS, `modal-08-320-150-${scheme}.png`) })
@@ -439,7 +439,7 @@ try {
       requestTurn(stub, { delay: 300 })
       await send(page, 'List the folder.')
       await opened(page)
-      const seen = await page.$eval('dialog#request-dialog', (dialog) => ({
+      const seen = await page.$eval('dialog[data-testid=request-dialog]', (dialog) => ({
         dim: getComputedStyle(dialog, '::backdrop').backgroundColor,
         animation: [getComputedStyle(dialog).animationName, getComputedStyle(dialog).animationDuration],
       }))
@@ -471,11 +471,11 @@ try {
       await armed(page)
       const selectable = await page.$eval('#request-thing', (command) => getComputedStyle(command).userSelect)
       let selected = null
-      if (viewport.hasTouch) await page.tap('#answer-deny')
+      if (viewport.hasTouch) await page.tap('[data-testid=answer-deny]')
       else {
         await page.click('#request-thing', { count: 3 })
         selected = await page.evaluate(() => window.getSelection().toString())
-        await page.click('#answer-deny')
+        await page.click('[data-testid=answer-deny]')
       }
       await closedDialog(page)
       await sleep(100)

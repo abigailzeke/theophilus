@@ -109,13 +109,13 @@ function onKey(event: KeyboardEvent) {
 
 <template>
   <form
-    data-slot="composer"
+    data-testid="composer"
     class="w-full py-2 pr-[max(--spacing(3),env(safe-area-inset-right))] pl-[max(--spacing(3),env(safe-area-inset-left))] font-sans"
     @submit.prevent="submit"
   >
     <label class="sr-only" for="composer-text">{{ W.composer.label }}</label>
     <div
-      data-slot="composer-card"
+      data-testid="composer-card"
       class="mx-auto flex w-full max-w-column cursor-text flex-col rounded-2xl border border-input bg-card text-card-foreground shadow-sm transition-colors duration-180 ease-standard has-[textarea:focus]:border-muted-foreground motion-reduce:transition-none"
       @mousedown="pressCard"
       @click="tapCard"
@@ -124,7 +124,7 @@ function onKey(event: KeyboardEvent) {
         <textarea
           id="composer-text"
           ref="box"
-          data-slot="composer-text"
+          data-testid="composer-text"
           :value="text"
           :class="BOX"
           rows="1"
@@ -136,11 +136,11 @@ function onKey(event: KeyboardEvent) {
           @blur="keepPlace"
           @focus="givePlace"
         ></textarea>
-        <div data-slot="composer-copy" :class="COPY" aria-hidden="true">{{ text }}</div>
+        <div data-testid="composer-copy" :class="COPY" aria-hidden="true">{{ text }}</div>
       </div>
-      <div data-slot="composer-row" class="flex items-center gap-1 px-1 pb-1">
+      <div data-testid="composer-row" class="flex items-center gap-1 px-1 pb-1">
         <slot />
-        <Button type="submit" size="round" id="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
+        <Button type="submit" size="round" data-testid="composer-send" class="ml-auto" :title="W.composer.send" :disabled="!canSend">
           <ArrowUpIcon :stroke-width="1.75" />
           <span class="sr-only">{{ W.composer.send }}</span>
         </Button>

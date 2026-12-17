@@ -68,20 +68,20 @@ function update() {
 </script>
 
 <template>
-  <div data-slot="conversation-top" :data-state="half ? 'half' : undefined" class="who" :class="{ 'context-half': half }">
+  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="who" :class="{ 'context-half': half }">
     <AgentPortrait :name="agent" size="top" />
-    <div data-slot="who-text" class="who-text">
-      <span data-slot="who-name" class="who-name"><bdi>{{ agent }}</bdi></span>
+    <div data-testid="who-text" class="who-text">
+      <span data-testid="who-name" class="who-name"><bdi>{{ agent }}</bdi></span>
       <p v-if="line" class="memory-says">
-        <span data-slot="memory-last" class="memory-last">{{ line.lead }}<template v-if="line.ago">{{ ' ' }}<b>{{ line.ago }}</b></template></span>
-        <span v-if="line.next" data-slot="memory-next" :data-state="line.asks ? 'half' : undefined" class="memory-next" :class="{ 'memory-half': line.asks }">{{ line.next }}</span>
+        <span data-testid="memory-last" class="memory-last">{{ line.lead }}<template v-if="line.ago">{{ ' ' }}<b>{{ line.ago }}</b></template></span>
+        <span v-if="line.next" data-testid="memory-next" :data-state="line.asks ? 'half' : undefined" class="memory-next" :class="{ 'memory-half': line.asks }">{{ line.next }}</span>
       </p>
     </div>
     <div class="who-actions">
       <button
         v-if="something && !working"
         id="update-now"
-        class="button round memory-update"
+        data-variant="outline" class="button round memory-update"
         type="button"
         :title="W.top.updateNow"
         :aria-disabled="held ? 'true' : undefined"
@@ -103,6 +103,6 @@ function update() {
       </button>
     </div>
     <p class="visually-hidden" role="status">{{ working ? W.top.updating : '' }}</p>
-    <p v-if="state.newSessionSentence" id="memory-sentence" class="memory-sentence" role="alert">{{ state.newSessionSentence }}</p>
+    <p v-if="state.newSessionSentence" data-testid="memory-sentence" class="memory-sentence" role="alert">{{ state.newSessionSentence }}</p>
   </div>
 </template>

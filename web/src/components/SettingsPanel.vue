@@ -242,10 +242,10 @@ const agent = computed(() => props.names?.agent ?? '')
 </script>
 
 <template>
-  <section ref="settings" data-slot="settings-panel" class="settings" aria-labelledby="settings-title">
+  <section ref="settings" data-testid="settings-panel" class="settings" aria-labelledby="settings-title">
     <h1 id="settings-title" class="settings-title" tabindex="-1">{{ W.settings.title }}</h1>
 
-    <nav ref="index" data-slot="settings-index" class="settings-index" :aria-label="W.settings.sectionsIndex">
+    <nav ref="index" data-testid="settings-index" class="settings-index" :aria-label="W.settings.sectionsIndex">
       <ul>
         <li v-for="section in SECTIONS" :key="section.key">
           <button
@@ -261,18 +261,18 @@ const agent = computed(() => props.names?.agent ?? '')
       </ul>
     </nav>
 
-    <div data-slot="settings-sections" class="settings-sections">
-      <section id="settings-section-agent" data-slot="settings-section" class="settings-section" aria-labelledby="settings-agent">
+    <div data-testid="settings-sections" class="settings-sections">
+      <section id="settings-section-agent" data-testid="settings-section" class="settings-section" aria-labelledby="settings-agent">
         <div class="settings-section-head">
-          <h2 id="settings-agent" data-slot="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.agentHeading }}</h2>
-          <p data-slot="settings-section-says" class="settings-section-says">{{ W.settings.agentSays }}</p>
+          <h2 id="settings-agent" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.agentHeading }}</h2>
+          <p data-testid="settings-section-says" class="settings-section-says">{{ W.settings.agentSays }}</p>
         </div>
-        <div data-slot="profile" class="profile">
+        <div data-testid="profile" class="profile">
           <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
           <div class="profile-text">
             <dl>
-              <dt data-slot="profile-label" class="profile-label">{{ W.settings.agent }}</dt>
-              <dd data-slot="profile-name" class="profile-name"><bdi>{{ agent }}</bdi></dd>
+              <dt data-testid="profile-label" class="profile-label">{{ W.settings.agent }}</dt>
+              <dd data-testid="profile-name" class="profile-name"><bdi>{{ agent }}</bdi></dd>
             </dl>
             <PhotoControl :agent="agent" place="settings" :photo="names?.photo ?? null" />
           </div>
@@ -281,29 +281,29 @@ const agent = computed(() => props.names?.agent ?? '')
         <ConnectionsGroup :noticed="props.noticed" />
       </section>
 
-      <section id="settings-section-session" data-slot="settings-section" class="settings-section" aria-labelledby="settings-session">
+      <section id="settings-section-session" data-testid="settings-section" class="settings-section" aria-labelledby="settings-session">
         <div class="settings-section-head">
-          <h2 id="settings-session" data-slot="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.sessionHeading }}</h2>
-          <p data-slot="settings-section-says" class="settings-section-says">{{ W.settings.sessionSays }}</p>
+          <h2 id="settings-session" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.sessionHeading }}</h2>
+          <p data-testid="settings-section-says" class="settings-section-says">{{ W.settings.sessionSays }}</p>
         </div>
-        <div data-slot="settings-context" class="settings-context">
+        <div data-testid="settings-context" class="settings-context">
           <ContextBar :numbers="context ?? null" />
-          <p data-slot="settings-says" class="settings-says">{{ W.settings.contextResets }}</p>
+          <p data-testid="settings-says" class="settings-says">{{ W.settings.contextResets }}</p>
         </div>
       </section>
 
-      <section id="settings-section-you" data-slot="settings-section" class="settings-section" aria-labelledby="settings-you">
+      <section id="settings-section-you" data-testid="settings-section" class="settings-section" aria-labelledby="settings-you">
         <div class="settings-section-head">
-          <h2 id="settings-you" data-slot="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.youHeading }}</h2>
-          <p data-slot="settings-section-says" class="settings-section-says">{{ W.settings.youSays }}</p>
+          <h2 id="settings-you" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.youHeading }}</h2>
+          <p data-testid="settings-section-says" class="settings-section-says">{{ W.settings.youSays }}</p>
         </div>
-        <dl data-slot="settings-user" class="settings-row settings-user">
+        <dl data-testid="settings-user" class="settings-row settings-user">
           <dt class="settings-row-label">{{ W.settings.user }}</dt>
           <dd class="settings-row-value"><bdi>{{ names?.user ?? '' }}</bdi></dd>
         </dl>
         <div class="settings-row">
           <span id="appearance-label" class="settings-row-label">{{ W.settings.appearance }}</span>
-          <div id="appearance" class="appearance" role="radiogroup" aria-labelledby="appearance-label">
+          <div data-testid="appearance" class="appearance" role="radiogroup" aria-labelledby="appearance-label">
             <label v-for="choice in APPEARANCES" :key="choice" class="appearance-choice" :class="{ chosen: appearance === choice }">
               <input
                 :id="`appearance-${choice}`"
@@ -318,26 +318,26 @@ const agent = computed(() => props.names?.agent ?? '')
             </label>
           </div>
         </div>
-        <p v-if="unkept" id="appearance-unkept" data-slot="settings-says" class="settings-says appearance-unkept" role="status">{{ W.settings.appearanceUnkept }}</p>
+        <p v-if="unkept" id="appearance-unkept" data-testid="settings-says" class="settings-says appearance-unkept" role="status">{{ W.settings.appearanceUnkept }}</p>
 
-        <section data-slot="settings-permissions" class="settings-permissions" aria-labelledby="settings-permissions">
-          <h3 id="settings-permissions" data-slot="settings-sub" class="settings-sub">{{ W.settings.permissionsHeading }}</h3>
-          <h4 data-slot="settings-subheading" class="settings-subheading">{{ W.settings.grants }}</h4>
-          <p data-slot="settings-says" class="settings-says">{{ W.settings.grantsSay }}</p>
+        <section data-testid="settings-permissions" class="settings-permissions" aria-labelledby="settings-permissions">
+          <h3 id="settings-permissions" data-testid="settings-sub" class="settings-sub">{{ W.settings.permissionsHeading }}</h3>
+          <h4 data-testid="settings-subheading" class="settings-subheading">{{ W.settings.grants }}</h4>
+          <p data-testid="settings-says" class="settings-says">{{ W.settings.grantsSay }}</p>
           <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
-          <p v-if="reading && !loaded" data-slot="settings-says" class="settings-says" role="status">{{ W.settings.reading }}</p>
-          <ul v-if="grants.length" data-slot="grants" class="grants">
-            <li v-for="grant in grants" :key="grant.id ?? JSON.stringify(grant)" data-slot="grant" class="grant">
-              <p data-slot="grant-words" class="grant-words"><WordsText :words="grantWords(grant)" capital />.</p>
-              <button class="button" type="button" :disabled="!grant.id || removing[grant.id]" @click="remove(grant)">
+          <p v-if="reading && !loaded" data-testid="settings-says" class="settings-says" role="status">{{ W.settings.reading }}</p>
+          <ul v-if="grants.length" data-testid="grants" class="grants">
+            <li v-for="grant in grants" :key="grant.id ?? JSON.stringify(grant)" data-testid="grant" class="grant">
+              <p data-testid="grant-words" class="grant-words"><WordsText :words="grantWords(grant)" capital />.</p>
+              <button data-variant="outline" class="button" type="button" :disabled="!grant.id || removing[grant.id]" @click="remove(grant)">
                 {{ grant.id && removing[grant.id] ? W.settings.removing : W.settings.remove }}
               </button>
             </li>
           </ul>
-          <p v-else-if="loaded" data-slot="settings-says" class="settings-says">{{ W.settings.none }}</p>
+          <p v-else-if="loaded" data-testid="settings-says" class="settings-says">{{ W.settings.none }}</p>
 
           <button
-            id="every-shell-command"
+            data-testid="every-shell-command"
             class="switch"
             type="button"
             role="switch"
@@ -347,24 +347,24 @@ const agent = computed(() => props.names?.agent ?? '')
             :aria-busy="switching ? 'true' : undefined"
             @click="toggle"
           >
-            <span data-slot="switch-label" class="switch-label">{{ W.settings.shell }}</span>
-            <span data-slot="switch-state" class="switch-state">{{ everyShell ? W.settings.on : W.settings.off }}</span>
-            <span data-slot="switch-track" class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span data-testid="switch-label" class="switch-label">{{ W.settings.shell }}</span>
+            <span data-testid="switch-state" class="switch-state">{{ everyShell ? W.settings.on : W.settings.off }}</span>
+            <span data-testid="switch-track" class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           </button>
           <!-- One paragraph, drawn as two blocks: the warning, and under it
                when a change takes effect. -->
-          <p id="shell-risk" class="risk"><span id="shell-warning" class="risk-warning">{{ W.settings.risk }} {{ W.settings.checks }}</span> <span id="shell-change" class="risk-change">{{ W.settings.change }}</span></p>
+          <p data-testid="shell-risk" class="risk"><span id="shell-warning" class="risk-warning">{{ W.settings.risk }} {{ W.settings.checks }}</span> <span id="shell-change" class="risk-change">{{ W.settings.change }}</span></p>
         </section>
       </section>
 
-      <section id="settings-section-log" data-slot="settings-section" class="settings-section" aria-labelledby="settings-log">
+      <section id="settings-section-log" data-testid="settings-section" class="settings-section" aria-labelledby="settings-log">
         <div class="settings-section-head">
-          <h2 id="settings-log" data-slot="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.logHeading }}</h2>
-          <p v-if="agent" data-slot="settings-section-says" class="settings-section-says">{{ W.settings.logSays[0] }}<bdi>{{ agent }}</bdi>{{ W.settings.logSays[1] }}</p>
-          <p v-else data-slot="settings-section-says" class="settings-section-says">{{ W.settings.logSaysNoName }}</p>
+          <h2 id="settings-log" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.logHeading }}</h2>
+          <p v-if="agent" data-testid="settings-section-says" class="settings-section-says">{{ W.settings.logSays[0] }}<bdi>{{ agent }}</bdi>{{ W.settings.logSays[1] }}</p>
+          <p v-else data-testid="settings-section-says" class="settings-section-says">{{ W.settings.logSaysNoName }}</p>
         </div>
         <div class="row-actions">
-          <button id="open-log" class="button" type="button" @click="emit('openLog')">{{ W.log.open }}</button>
+          <button id="open-log" data-variant="outline" class="button" type="button" @click="emit('openLog')">{{ W.log.open }}</button>
         </div>
       </section>
     </div>
