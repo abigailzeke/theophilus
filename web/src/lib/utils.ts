@@ -7,7 +7,7 @@ import { createCn } from 'cn/config'
 export const cn = createCn({
   extend: {
     theme: {
-      text: ['control', 'label'],
+      text: ['control', 'label', 'field'],
       tracking: ['label'],
       spacing: ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
       container: ['column', 'column-form', 'dialog', 'panel'],
