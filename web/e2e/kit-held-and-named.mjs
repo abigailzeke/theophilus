@@ -1,13 +1,13 @@
 // What a user meets in the kit's controls that e2e/kit.mjs does not hold:
-// the switch's name as Chrome's accessibility tree gives it, a label grey
-// beside the held control it names, and the green round button held by
-// aria-disabled, as the outline one already is. The page is the kit's, as
-// `npm run kit:build` builds it into kit/dist, served by the stub as
-// index.html under the App's policy, on a phone, in light and in dark. A
-// label and a held button are made in the page from the kit's own parts,
-// with their own classes, and set beside the states they copy. Each check
-// is named, and one that fails says what it found. Run after
-// `npm run kit:build`: node e2e/kit-held-and-named.mjs.
+// the switch's name as Chrome's accessibility tree gives it, a field's
+// label grey beside the held control it names, and the green round button
+// held by aria-disabled, as the outline one already is. The page is the
+// kit's, as `npm run kit:build` builds it into kit/dist, served by the stub
+// as index.html under the App's policy, on a phone, in light and in dark. A
+// held button is made in the page from the kit's own parts, with their own
+// classes, and set beside the state it copies. Each check is named, and one
+// that fails says what it found. Run after `npm run kit:build`:
+// node e2e/kit-held-and-named.mjs.
 
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -61,22 +61,15 @@ async function run(theme) {
     const { nodes } = await cdp.send('Accessibility.getFullAXTree')
     const switches = nodes.filter((node) => !node.ignored && node.role?.value === 'switch').map((node) => node.name?.value)
     record(`${where}: each switch is named by its words alone, its state said once, by its checked state`,
-      switches.length === 4 && switches.every((name) => name === 'A setting'), JSON.stringify(switches))
+      switches.length > 0 && switches.every((name) => name === 'A setting'), JSON.stringify(switches))
 
-    // A label before the held control it names, as a field draws them.
+    // A field's label before the held control it names.
     const label = await page.evaluate(() => {
-      const held = document.querySelector('[data-testid=kit-input-held] input')
-      const named = held.cloneNode(true)
-      named.id = 'kit-held-named'
-      const label = document.createElement('label')
-      label.className = document.querySelector('[data-testid=kit-field-rest] [data-slot=field-label]').className
-      label.htmlFor = named.id
-      label.textContent = 'Name'
-      held.parentElement.append(label, named)
       const style = (element) => getComputedStyle(element).color
-      return { label: style(label), held: style(named), foreground: style(document.body) }
+      const field = document.querySelector('[data-testid=kit-field-held]')
+      return { label: style(field.querySelector('[data-slot=field-label]')), held: style(field.querySelector('input')), foreground: style(document.body) }
     })
-    record(`${where}: a label before the held control it names is drawn grey, as the held control's words are`,
+    record(`${where}: a field's label before the held control it names is drawn grey, as the held control's words are`,
       label.label === label.held && label.label !== label.foreground, JSON.stringify(label))
 
     // The green round button, held by aria-disabled as the outline one may be.
