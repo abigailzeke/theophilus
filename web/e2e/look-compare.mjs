@@ -7,13 +7,13 @@
 //
 // The two documents are walked together from the root, and the children of
 // each pair of elements are paired in two passes: first those alike all
-// the way down, in all but style and box; then, in each gap between two
-// such pairs, those of the same tag and id. So an element put in, taken out
-// or moved is one difference at its own place, and the rest are still
-// compared with their own. Every difference of a pair is told at the
-// element's path in the capture before; an element come, at its path in
-// the capture after. A path is a CSS selector, and an attribute is told as
-// [name].
+// the way down, in all but class, style and box; then, in each gap between
+// two such pairs, those of the same tag and id. So an element put in,
+// taken out or moved is one difference at its own place, even where a
+// slice changed every class, and the rest are still compared with their
+// own. Every difference of a pair is told at the element's path in the
+// capture before; an element come, at its path in the capture after. A
+// path is a CSS selector, and an attribute is told as [name].
 
 import { expects, readDeclarations } from './look-declare.mjs'
 import { openCapture } from './look-folder.mjs'
@@ -96,12 +96,13 @@ function recordDifferences(state, before, after) {
 }
 
 // A number for each node of the documents, the same for two nodes alike all
-// the way down: in tag, attributes, text, value, checked state and focus,
-// theirs and those of every node inside them.
+// the way down: in tag, attributes but class, text, value, checked state
+// and focus, theirs and those of every node inside them.
 function likenesses(...documents) {
   const numbers = new Map()
   const of = new Map()
-  const element = (node) => [node.tag, Object.entries(node.attributes).sort(([a], [b]) => (a < b ? -1 : 1)), node.value, node.checked, node.focus, node.children.map(visit)]
+  const attributes = (node) => Object.entries(node.attributes).filter(([name]) => name !== 'class').sort(([a], [b]) => (a < b ? -1 : 1))
+  const element = (node) => [node.tag, attributes(node), node.value, node.checked, node.focus, node.children.map(visit)]
   const visit = (node) => {
     const signature = JSON.stringify(node.tag ? element(node) : node.text)
     if (!numbers.has(signature)) numbers.set(signature, numbers.size)

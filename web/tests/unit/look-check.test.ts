@@ -19,18 +19,6 @@ const one = (record, state = STATE) => ({ states: { [state]: record } })
 const items = (className, words) => page(el('ul', { class: 'items' }, words.map((word) => el('li', { class: className }, [text(word)]))))
 const p = (...children) => el('p', {}, children)
 
-describe('the pairing, in two passes', () => {
-  // A slice that restyles a list by a class on every item, and adds one,
-  // leaves no item alike all the way down, so the whole list is paired by
-  // tag alone, as before the mend, and every item after the new one is
-  // told as its neighbour's text.
-  it('tells one item put in among items whose class all changed as one item come', async () => {
-    const result = await compareOf(one(items('item', ['a', 'b', 'c', 'd', 'e'])), one(items('row', ['a', 'b', 'x', 'c', 'd', 'e'])))
-    expect(result.differences.filter((line) => line.includes('#text'))).toEqual([])
-    expect(result.differences.filter((line) => line.includes('#element'))).toHaveLength(1)
-  })
-})
-
 describe('words', () => {
   // Chrome records the space between <b>Rowan</b> and " wants" as part of
   // the text node, which words trims: with the space gone, the user reads

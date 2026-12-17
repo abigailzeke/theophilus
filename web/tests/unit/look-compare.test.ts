@@ -13,6 +13,7 @@ import { captureOf, compareFolders, compareOf, el, look, lookOf, page, removeFol
 afterAll(removeFolders)
 
 const STATE = 'list.phone.light'
+const items = (className, words) => page(el('ul', { class: 'items' }, words.map((word) => el('li', { class: className }, [text(word)]))))
 const list = (...items) => page(el('ul', { class: 'items' }, items.map((item) => el('li', { class: 'item' }, [text(item)]))))
 const one = (record) => ({ states: { [STATE]: record } })
 const ruled = (rules) => ({ ...one(page()), rules })
@@ -137,6 +138,26 @@ describe('the compare pairs children in two passes', () => {
       expect.stringContaining('li.item:nth-child(3)  #element: "absent" → "present"'),
       expect.stringContaining('li.item:nth-child(3)  color: "rgb(0, 0, 0)" → "rgb(255, 0, 0)"'),
       '  box    html > body > ul.items > li.item:nth-child(3)  0, 0, 10, 10 → 0, 30, 10, 10',
+    ])
+  })
+
+  // A slice that restyles a list by a class on every item leaves no item
+  // alike in its class, which the first pass leaves out of the likeness.
+  it('tells one item put in among items whose class all changed as one item come', async () => {
+    const result = await compareOf(one(items('item', ['a', 'b', 'c', 'd', 'e'])), one(items('row', ['a', 'b', 'x', 'c', 'd', 'e'])))
+    expect(result.differences.filter((line) => line.includes('#text'))).toEqual([])
+    expect(result.differences.filter((line) => line.includes('#element'))).toHaveLength(1)
+  })
+
+  it('tells one item taken out, or moved, among items whose class all changed, at its own place', async () => {
+    const before = one(items('item', ['a', 'b', 'c', 'd', 'e']))
+    const out = await compareOf(before, one(items('row', ['a', 'b', 'd', 'e'])))
+    const moved = await compareOf(before, one(items('row', ['a', 'c', 'd', 'b', 'e'])))
+    expect(out.differences.filter((line) => !line.includes('[class]'))).toEqual(['  dom    html > body > ul.items > li.item:nth-child(3)  #element: "present" → "absent"'])
+    expect(out.differences.filter((line) => line.includes('[class]'))).toHaveLength(4)
+    expect(moved.differences.filter((line) => !line.includes('[class]'))).toEqual([
+      '  dom    html > body > ul.items > li.item:nth-child(2)  #element: "present" → "absent"',
+      '  dom    html > body > ul.items > li.row:nth-child(4)  #element: "absent" → "present"',
     ])
   })
 
