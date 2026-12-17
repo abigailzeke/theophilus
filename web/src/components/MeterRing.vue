@@ -3,7 +3,7 @@
 // as the composer's row shows the context and the week's usage. The ring
 // is a meter named by its label. With no value it is an empty ring, and
 // only screen readers hear what it says. `warn` turns the ring amber.
-import { computed, useId } from 'vue'
+import { useMeter } from '../lib/meter'
 
 const props = withDefaults(
   defineProps<{
@@ -18,20 +18,7 @@ const props = withDefaults(
   { filled: undefined, warn: false },
 )
 
-const labelId = useId()
-const fill = computed(() => props.filled ?? props.value ?? 0)
-const meter = computed(() =>
-  props.value === null
-    ? {}
-    : {
-        role: 'meter',
-        'aria-labelledby': labelId,
-        'aria-valuemin': 0,
-        'aria-valuemax': 100,
-        'aria-valuenow': props.value,
-        'aria-valuetext': props.says,
-      },
-)
+const { labelId, fill, meter } = useMeter(props)
 </script>
 
 <template>
@@ -40,7 +27,7 @@ const meter = computed(() =>
     :data-warn="props.warn ? '' : undefined"
     class="group/meter inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
   >
-    <span class="flex" v-bind="meter">
+    <span class="flex" v-bind="meter ?? {}">
       <svg viewBox="0 0 14 14" class="size-3.5 -rotate-90 fill-none stroke-3" aria-hidden="true" focusable="false">
         <circle cx="7" cy="7" r="5.5" class="stroke-meter-track" />
         <circle
