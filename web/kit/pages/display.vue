@@ -109,10 +109,12 @@ const LONG = 'word '.repeat(801)
 
     <section class="flex flex-col gap-4">
       <h2 class="text-2xl font-semibold">Collapsible</h2>
+      <!-- Under each trigger, the board's gap of 4 under "2 tools", which
+           its caller leaves and the part does not. -->
       <div data-testid="kit-collapsible-closed" class="max-w-column p-2">
         <Collapsible>
           <CollapsibleTrigger>3 things</CollapsibleTrigger>
-          <CollapsibleContent>
+          <CollapsibleContent class="mt-1">
             <ul class="flex flex-wrap gap-1.5 text-sm">
               <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
             </ul>
@@ -122,7 +124,7 @@ const LONG = 'word '.repeat(801)
       <div data-testid="kit-collapsible-open" class="max-w-column p-2">
         <Collapsible default-open>
           <CollapsibleTrigger>3 things</CollapsibleTrigger>
-          <CollapsibleContent>
+          <CollapsibleContent class="mt-1">
             <ul class="flex flex-wrap gap-1.5 text-sm">
               <li v-for="tool in TOOLS" :key="tool" class="font-mono">{{ tool }}</li>
             </ul>
@@ -140,7 +142,7 @@ const LONG = 'word '.repeat(801)
               <CollapsibleChevron class="text-muted-foreground" />
             </button>
           </CollapsibleTrigger>
-          <CollapsibleContent>
+          <CollapsibleContent class="mt-1">
             <p class="px-4 pb-3 text-sm">What the row holds.</p>
           </CollapsibleContent>
         </Collapsible>
