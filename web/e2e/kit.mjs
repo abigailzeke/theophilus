@@ -307,13 +307,22 @@ function looks() {
   }
 
   // How the focused control draws its ring, on itself or, for a round
-  // button, on its face: its style, width and colour, and its contrast
-  // against the ground round the control, where the ring is drawn.
+  // button, on its face: its style, width and colour, and its least
+  // contrast against what it is drawn on. A ring inside the box, by a
+  // negative offset, lies on the box's own fill; a ring outside it, on
+  // the ground round the box; a ring across its edge, on both.
   function focusRing() {
     const at = document.activeElement
     const face = getComputedStyle(at, '::before')
-    const ring = face.content !== 'none' && face.outlineStyle !== 'none' ? face : getComputedStyle(at)
-    return { style: ring.outlineStyle, width: parseFloat(ring.outlineWidth), colour: ring.outlineColor, contrast: ratio(parse(ring.outlineColor), ground(at.parentElement)) }
+    const onFace = face.content !== 'none' && face.outlineStyle !== 'none'
+    const ring = onFace ? face : getComputedStyle(at)
+    const offset = parseFloat(ring.outlineOffset)
+    const width = parseFloat(ring.outlineWidth)
+    const fill = onFace ? blend(parse(face.backgroundColor), ground(at)) : ground(at)
+    const round = onFace ? ground(at) : ground(at.parentElement)
+    const colour = parse(ring.outlineColor)
+    const drawnOn = [...(offset < 0 ? [fill] : []), ...(offset + width > 0 ? [round] : [])]
+    return { style: ring.outlineStyle, width, offset, colour: ring.outlineColor, contrast: Math.min(...drawnOn.map((under) => ratio(colour, under))) }
   }
 
   // Every opacity under 1 on a control: on it, its face, what it holds and
