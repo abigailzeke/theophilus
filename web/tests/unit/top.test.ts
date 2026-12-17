@@ -320,7 +320,7 @@ describe('the top, drawn', () => {
     expect(refused).toBe('Could not update memory.')
   })
 
-  it('turns amber from half the context, picks out Update now and says to update in place of the next update', async () => {
+  it('marks the top as half from half the context, and says to update in place of the next update', async () => {
     const below = await top((made) => {
       made.store.state.context = { tokens: 49400, window: 100000 }
     })
@@ -385,7 +385,7 @@ describe('the model and the context, in the row of the box to type in', () => {
     expect(past).toEqual([null, 1])
   })
 
-  it('says on a line of its own that a model chosen in its menu was not saved, until the next choice', async () => {
+  it('holds an alert among the facts that a save of the model failed, and none once the next save is made', async () => {
     const choices = [
       { name: null, label: 'Default' },
       { name: 'opus', label: 'Opus' },
