@@ -314,9 +314,16 @@
   }
 }
 
-/* The page's own rules. Each sits under the old stylesheet's, which wins
-   until it is removed. */
+/* The page's own rules, and the one the kit's setup gives every element.
+   Each sits under the old stylesheet's, which wins until it is removed. */
 @layer base {
+  /* As shadcn-vue's setup writes it: a part's bare border takes the
+     theme's border colour, and an outline drawn without a colour the
+     ring's. */
+  * {
+    @apply border-border outline-ring/50;
+  }
+
   html {
     color-scheme: light;
     /* Tailwind's base gives only the -webkit- name. */
