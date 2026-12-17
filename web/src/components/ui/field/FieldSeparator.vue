@@ -17,7 +17,7 @@ const props = defineProps<{
       props.class,
     )"
   >
-    <Separator class="absolute inset-0 top-1/2" />
+    <Separator class="absolute inset-0 top-1/2 bg-border-subtle" />
     <span
       v-if="$slots.default"
       class="text-muted-foreground px-2 relative mx-auto block w-fit bg-background"

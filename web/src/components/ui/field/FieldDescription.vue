@@ -11,8 +11,7 @@ const props = defineProps<{
   <p
     data-slot="field-description"
     :class="cn(
-      'text-muted-foreground text-left text-sm [[data-variant=legend]+&]:-mt-1.5 leading-normal font-normal',
-      'last:mt-0 nth-last-2:-mt-1',
+      'text-muted-foreground text-left text-sm [[data-variant=legend]+&]:-mt-1.5 font-normal',
       '[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary',
       props.class,
     )"

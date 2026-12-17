@@ -12,7 +12,7 @@ const props = defineProps<{
     role="group"
     data-slot="field"
     :class="cn(
-      'data-[invalid=true]:text-destructive gap-3 group/field flex w-full flex-col *:w-full [&>.sr-only]:w-auto',
+      'gap-1.5 group/field flex w-full flex-col *:w-full [&>.sr-only]:w-auto',
       props.class,
     )"
   >
