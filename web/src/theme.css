@@ -8,7 +8,11 @@
 
 @layer theme, base, legacy, components, utilities;
 
-@import 'tailwindcss';
+/* Tailwind reads the App's source alone for classes, and not lib/utils.ts,
+   whose names for cn are words and not classes: a word in a test or a
+   drive would otherwise make a rule. */
+@import 'tailwindcss' source('.');
+@source not './lib/utils.ts';
 @import 'tw-animate-css';
 @import './styles.css' layer(legacy);
 
