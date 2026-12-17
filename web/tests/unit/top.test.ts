@@ -409,6 +409,52 @@ describe('the model and the context, in the row of the box to type in', () => {
     expect(after).toEqual({ sentence: null, model: 'Model: Haiku' })
   })
 
+  it('takes the sentence away once a read of the models finds the model asked for chosen, as when the save was applied and its answer lost', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    made.world.models.models[0]!.chosen = 'haiku'
+    made.world.modelWrites.push({ ok: false, kind: 'unreachable' })
+    await made.store.chooseModel('haiku')
+    await flush()
+    const seen = { sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(seen).toEqual({ sentence: null, model: 'Model: Haiku' })
+  })
+
+  it('takes the sentence away once the model is changed another way, as Settings’ Models group changes it', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'sonnet', label: 'Sonnet' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    made.world.modelWrites.push({ ok: false, kind: 'unreachable' })
+    await made.store.chooseModel('haiku')
+    await flush()
+    const failed = text(root, '[data-testid=model-sentence]')
+    made.world.models.models[0]!.chosen = 'sonnet'
+    await made.store.readModels()
+    await flush()
+    const seen = { failed, sentence: text(root, '[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(seen).toEqual({ failed: 'Could not change the model.', sentence: null, model: 'Model: Sonnet' })
+  })
+
   it('turns the context’s ring amber from half the context', async () => {
     const below = await facts((made) => {
       made.store.state.context = { tokens: 49400, window: 100000 }
