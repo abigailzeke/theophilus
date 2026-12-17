@@ -3,6 +3,7 @@ import type { SwitchRootEmits, SwitchRootProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
 import { computed, useAttrs } from 'vue'
+import { refuseWhenHeld } from '@/components/ui/held'
 import { cn } from '@/lib/utils'
 import {
   SwitchRoot,
@@ -28,12 +29,6 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 // it is drawn held, by the theme's data-disabled, and takes no press.
 const attrs = useAttrs()
 const held = computed(() => props.disabled || String(attrs['aria-disabled']) === 'true')
-
-function refuse(event: Event) {
-  if (!held.value) return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-}
 </script>
 
 <template>
@@ -46,8 +41,8 @@ function refuse(event: Event) {
       'group/switch flex w-full min-h-target items-center gap-3 text-left data-disabled:cursor-not-allowed',
       props.class,
     )"
-    @click.capture="refuse"
-    @keydown.enter.capture="refuse"
+    @click.capture="refuseWhenHeld"
+    @keydown.capture="refuseWhenHeld"
   >
     <span data-slot="switch-label" class="min-w-0 flex-1 text-base font-medium group-data-disabled/switch:text-muted-foreground">
       <slot v-bind="slotProps" />

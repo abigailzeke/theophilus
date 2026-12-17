@@ -2,6 +2,7 @@
 import type { PrimitiveProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import type { ButtonVariants } from '.'
+import { refuseWhenHeld } from '@/components/ui/held'
 import { cn } from '@/lib/utils'
 import { Primitive } from 'reka-ui'
 import { buttonVariants } from '.'
@@ -15,14 +16,6 @@ interface Props extends PrimitiveProps {
 const props = withDefaults(defineProps<Props>(), {
   as: 'button',
 })
-
-// A button held by aria-disabled keeps its focus, and takes no press: the
-// click a press or a key makes goes no further.
-function refuse(event: MouseEvent) {
-  if ((event.currentTarget as Element).getAttribute('aria-disabled') !== 'true') return
-  event.preventDefault()
-  event.stopImmediatePropagation()
-}
 </script>
 
 <template>
@@ -33,7 +26,8 @@ function refuse(event: MouseEvent) {
     :as="as"
     :as-child="asChild"
     :class="cn(buttonVariants({ variant, size }), props.class)"
-    @click.capture="refuse"
+    @click.capture="refuseWhenHeld"
+    @keydown.capture="refuseWhenHeld"
   >
     <slot />
   </Primitive>
