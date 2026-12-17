@@ -1,6 +1,6 @@
-/* The App's theme: Tailwind, with Direction A's colours, radii, type and
-   shadows under the names Tailwind and the kit (shadcn-vue) read, in light
-   and in dark.
+/* The App's theme: Direction A's tokens (round two's tokens.css) under the
+   names Tailwind and the kit (shadcn-vue, style reka-maia) read, in light
+   and in dark; the kit's custom variants; and the page's own rules.
 
    The screens not yet rebuilt keep src/styles.css, in a layer of its own
    between Tailwind's base and its utilities: it overrides the base where
@@ -25,166 +25,322 @@
   }
 }
 
-/* Only Direction A's colours and sizes of text exist: Tailwind's own
-   palette and scale are cleared, so no part can reach past the theme. The
-   colours are written straight into Tailwind's variables, under the kit's
-   names: the old stylesheet has variables of the kit's bare names, such as
-   --muted, for other things. */
+/* The kit's states, as shadcn-vue's tailwind.css gives them: Reka marks a
+   state as data-state, and the kit's parts read data-checked: and the
+   rest. */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state='checked']),
+  &:where([data-checked]:not([data-checked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state='unchecked']),
+  &:where([data-unchecked]:not([data-unchecked='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-selected {
+  &:where([data-selected='true']) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled='true']),
+  &:where([data-disabled]:not([data-disabled='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-active {
+  &:where([data-state='active']),
+  &:where([data-active]:not([data-active='false'])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
+/* The tokens, in light. Where A has a scale of its own, Tailwind's is
+   cleared, so that no part can reach past the theme. A's names become the
+   kit's where the kit has one: A's accent is the kit's primary, its
+   surface the card, its hover fill the kit's accent. The colours are
+   written straight into Tailwind's variables: the old stylesheet has
+   variables of the kit's bare names, such as --muted, for other things. */
 @theme {
   --color-*: initial;
   --color-background: #f3f5f4;
   --color-background-translucent: rgb(243 245 244 / 0.86);
   --color-foreground: #141b18;
   --color-card: #ffffff;
-  --color-card-foreground: #141b18;
+  --color-card-foreground: var(--color-foreground);
   --color-popover: #ffffff;
-  --color-popover-foreground: #141b18;
+  --color-popover-foreground: var(--color-foreground);
+  --color-muted: #e8edeb;
+  --color-muted-foreground: #4f5c57;
+  --color-secondary: var(--color-muted);
+  --color-secondary-foreground: var(--color-foreground);
+  --color-sunken: #eef2f0;
+  --color-accent: rgb(20 27 24 / 0.05);
+  --color-accent-foreground: var(--color-foreground);
+  --color-pressed: rgb(20 27 24 / 0.09);
+  --color-border-subtle: #dde3e0;
+  --color-border: #c9d1cd;
+  --color-input: #7b8984;
   --color-primary: #1d3d30;
-  --color-primary-foreground: #ffffff;
   --color-primary-hover: #264e3e;
   --color-primary-pressed: #163126;
   --color-primary-edge: #1d3d30;
+  --color-primary-foreground: #ffffff;
   --color-primary-subtle: #e1ece6;
   --color-primary-text: #1d3d30;
-  --color-secondary: #e8edeb;
-  --color-secondary-foreground: #141b18;
-  --color-muted: #e8edeb;
-  --color-muted-foreground: #4f5c57;
-  --color-accent: rgb(20 27 24 / 0.05);
-  --color-accent-foreground: #141b18;
-  --color-pressed: rgb(20 27 24 / 0.09);
-  --color-sunken: #eef2f0;
-  --color-destructive: #b3261e;
-  --color-destructive-subtle: #fbe9e7;
-  --color-warning: #8a5800;
-  --color-warning-subtle: #fbf0d9;
-  --color-border: #c9d1cd;
-  --color-border-subtle: #dde3e0;
-  --color-input: #7b8984;
-  --color-ring: #2b62c4;
   --color-user-tile: #1d3d30;
   --color-user-tile-foreground: #f2f7f4;
-  --color-agent-tile: #e8edeb;
+  --color-agent-tile: #ffffff;
+  --color-agent-tile-edge: #dde3e0;
   --color-agent-tile-foreground: #141b18;
-  --color-agent-tile-edge: transparent;
   --color-app-edge: #c9d1cd;
+  --color-app-fill: transparent;
   --color-app-mark: #4f5c57;
   --color-niche-top: #eef5f1;
   --color-niche-bottom: #c3d9cd;
   --color-niche-foreground: #1d3d30;
-  --color-meter: #4f5c57;
   --color-meter-track: #dde3e0;
+  --color-meter: #4f5c57;
+  --color-destructive: #b3261e;
+  --color-destructive-subtle: #fbe9e7;
+  --color-warning: #8a5800;
+  --color-warning-subtle: #fbf0d9;
+  --color-ring: #2b62c4;
   --color-scrim: rgb(8 19 13 / 0.38);
   --color-mark: #ffd84d;
   --color-mark-foreground: #1d1300;
-}
 
-:root {
-  color-scheme: light;
-  --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
-  --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
-  --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
-  --elevation-lg: 0 12px 32px rgb(16 24 20 / 0.14), 0 2px 8px rgb(16 24 20 / 0.08);
-  --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
-
-  @variant dark {
-    color-scheme: dark;
-
-    --color-background: #0e1311;
-    --color-background-translucent: rgb(14 19 17 / 0.86);
-    --color-foreground: #e6ece9;
-    --color-card: #151b19;
-    --color-card-foreground: #e6ece9;
-    --color-popover: #242e2b;
-    --color-popover-foreground: #e6ece9;
-    --color-primary-foreground: #e9f2ed;
-    --color-primary-edge: #5b8a75;
-    --color-primary-subtle: #1c2f26;
-    --color-primary-text: #a6cdb8;
-    --color-secondary: #1f2825;
-    --color-secondary-foreground: #e6ece9;
-    --color-muted: #1f2825;
-    --color-muted-foreground: #9eaca6;
-    --color-accent: rgb(230 236 233 / 0.06);
-    --color-accent-foreground: #e6ece9;
-    --color-pressed: rgb(230 236 233 / 0.1);
-    --color-sunken: #0e1311;
-    --color-destructive: #ff8f80;
-    --color-destructive-subtle: #3a1b18;
-    --color-warning: #f2b84b;
-    --color-warning-subtle: #3a2d12;
-    --color-border: #2e3935;
-    --color-border-subtle: #232c29;
-    --color-input: #6e7d77;
-    --color-ring: #8ab4ff;
-    --color-user-tile-foreground: #e9f2ed;
-    --color-agent-tile: #1f2825;
-    --color-agent-tile-foreground: #e6ece9;
-    --color-app-edge: #2e3935;
-    --color-app-mark: #9eaca6;
-    --color-niche-top: #22362d;
-    --color-niche-bottom: #172820;
-    --color-niche-foreground: #a6cdb8;
-    --color-meter: #9eaca6;
-    --color-meter-track: #2e3935;
-    --color-scrim: rgb(0 0 0 / 0.55);
-
-    --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
-    --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
-    --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
-    --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
-    --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);
-  }
-}
-
-/* Shadows through variables, so that dark can change them. */
-@theme inline {
-  --shadow-xs: var(--elevation-xs);
-  --shadow-sm: var(--elevation-sm);
-  --shadow-md: var(--elevation-md);
-  --shadow-lg: var(--elevation-lg);
-  --shadow-xl: var(--elevation-xl);
-}
-
-@theme {
+  --font-*: initial;
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  /* A's display face, the App's own voice, is the kit's heading. */
+  --font-heading: var(--font-sans);
+  --font-label: var(--font-sans);
+  /* No face of A's is Optima; Direction B's display and labels are. */
+  --font-optima: 'Optima', 'Candara', 'Segoe UI', system-ui, sans-serif;
 
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* A's md is Tailwind's base. */
   --text-*: initial;
   --text-xs: 0.75rem;
   --text-xs--line-height: 1rem;
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.25rem;
-  --text-control: 0.9375rem;
-  --text-control--line-height: 1.25rem;
   --text-base: 1rem;
   --text-base--line-height: 1.5rem;
   --text-lg: 1.125rem;
   --text-lg--line-height: 1.5rem;
   --text-xl: 1.375rem;
   --text-xl--line-height: 1.75rem;
-  --text-xl--letter-spacing: -0.012em;
+  --text-xl--letter-spacing: var(--tracking-tight);
   --text-2xl: 1.75rem;
   --text-2xl--line-height: 2.25rem;
-  --text-2xl--letter-spacing: -0.012em;
+  --text-2xl--letter-spacing: var(--tracking-tight);
   --text-3xl: 2rem;
   --text-3xl--line-height: 2.5rem;
-  --text-3xl--letter-spacing: -0.012em;
+  --text-3xl--letter-spacing: var(--tracking-tight);
+  /* A control's words and a field's label, each with sm's leading, as the
+     design sets them. */
+  --text-control: 0.9375rem;
+  --text-control--line-height: var(--text-sm--line-height);
+  --text-label: var(--text-sm);
+  --text-label--line-height: var(--text-sm--line-height);
 
-  --radius: 16px;
+  --tracking-*: initial;
+  --tracking-tight: -0.012em;
+  --tracking-normal: 0;
+  --tracking-label: 0;
+
+  /* A's 4 px grid: its --space-N is --spacing(N). */
+  --spacing: 0.25rem;
+  /* Every control's target, and a round button's face inside it. */
+  --spacing-target: 44px;
+  --spacing-face: 36px;
+  --spacing-field: 3rem;
+  --spacing-icon: 1.25rem;
+  --spacing-icon-sm: 1rem;
+  --spacing-portrait-top: 40px;
+  --spacing-portrait-message: 28px;
+  --spacing-portrait-opening: 96px;
+  --spacing-portrait-names: 112px;
+  --aspect-portrait: 1;
+
+  --container-column: 46rem;
+  --container-column-form: 28rem;
+  --container-dialog: 34rem;
+  --container-panel: 20rem;
+
+  --radius-*: initial;
   --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 20px;
   --radius-2xl: 24px;
+  --radius-full: 9999px;
+  --radius-control: var(--radius-full);
+  --radius-field: var(--radius-md);
+  --radius-tile: var(--radius-xl);
+  /* The tile's corner toward its speaker. */
+  --radius-tile-tail: 6px;
+  --radius-card: var(--radius-lg);
+  --radius-composer: var(--radius-2xl);
+  --radius-dialog: var(--radius-xl);
+  --radius-notice: var(--radius-md);
+  --radius-well: var(--radius-sm);
+  --radius-portrait: 50%;
 
-  /* Every control's target, and a round button's face inside it. */
-  --spacing-target: 44px;
-  --spacing-face: 36px;
-  --container-column: 46rem;
-
+  --transition-duration-fast: 120ms;
+  --transition-duration-base: 180ms;
+  --transition-duration-slow: 240ms;
+  --ease-*: initial;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0, 0, 0, 1);
   --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  /* What a transition of the kit's takes when it names none: a hover or a
+     press. */
+  --default-transition-duration: var(--transition-duration-fast);
+  --default-transition-timing-function: var(--ease-standard);
+
+  --z-index-top: 10;
+  --z-index-menu: 30;
+  --z-index-dialog: 40;
+}
+
+/* Shadows through the elevations below, so that dark can change them:
+   Tailwind writes a shadow's own value into its utility. */
+@theme inline {
+  --shadow-*: initial;
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --shadow-control: var(--elevation-xs);
+  --shadow-composer: var(--elevation-sm);
+  --shadow-card: var(--elevation-md);
+  --shadow-menu: var(--elevation-lg);
+  --shadow-dialog: var(--elevation-xl);
+}
+
+/* The elevations, and the tokens in dark: only those dark changes. */
+@layer theme {
+  :root {
+    --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
+    --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
+    --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
+    --elevation-lg: 0 12px 32px rgb(16 24 20 / 0.14), 0 2px 8px rgb(16 24 20 / 0.08);
+    --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
+
+    @variant dark {
+      --color-background: #0e1311;
+      --color-background-translucent: rgb(14 19 17 / 0.86);
+      --color-foreground: #e6ece9;
+      --color-card: #151b19;
+      --color-popover: #242e2b;
+      --color-muted: #1f2825;
+      --color-muted-foreground: #9eaca6;
+      --color-sunken: #0e1311;
+      --color-accent: rgb(230 236 233 / 0.06);
+      --color-pressed: rgb(230 236 233 / 0.1);
+      --color-border-subtle: #232c29;
+      --color-border: #2e3935;
+      --color-input: #6e7d77;
+      --color-primary-edge: #5b8a75;
+      --color-primary-foreground: #e9f2ed;
+      --color-primary-subtle: #1c2f26;
+      --color-primary-text: #a6cdb8;
+      --color-user-tile-foreground: #e9f2ed;
+      --color-agent-tile: #1f2825;
+      --color-agent-tile-edge: transparent;
+      --color-agent-tile-foreground: #e6ece9;
+      --color-app-edge: #2e3935;
+      --color-app-mark: #9eaca6;
+      --color-niche-top: #22362d;
+      --color-niche-bottom: #172820;
+      --color-niche-foreground: #a6cdb8;
+      --color-meter-track: #2e3935;
+      --color-meter: #9eaca6;
+      --color-destructive: #ff8f80;
+      --color-destructive-subtle: #3a1b18;
+      --color-warning: #f2b84b;
+      --color-warning-subtle: #3a2d12;
+      --color-ring: #8ab4ff;
+      --color-scrim: rgb(0 0 0 / 0.55);
+
+      --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+      --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
+      --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+      --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
+      --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);
+    }
+  }
+}
+
+/* The page's own rules. Each sits under the old stylesheet's, which wins
+   until it is removed. */
+@layer base {
+  html {
+    color-scheme: light;
+    /* Tailwind's base gives only the -webkit- name. */
+    text-size-adjust: 100%;
+
+    @variant dark {
+      color-scheme: dark;
+    }
+  }
+
+  /* The page never scrolls: each view scrolls in its own part. */
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
 }
