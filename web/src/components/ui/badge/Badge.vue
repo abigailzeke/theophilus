@@ -7,10 +7,13 @@ import { cn } from '@/lib/utils'
 import { Primitive } from 'reka-ui'
 import { badgeVariants } from '.'
 
-const props = defineProps<PrimitiveProps & {
+// A badge stands in a line of words, as a span.
+const props = withDefaults(defineProps<PrimitiveProps & {
   variant?: BadgeVariants['variant']
   class?: HTMLAttributes['class']
-}>()
+}>(), {
+  as: 'span',
+})
 
 const delegatedProps = reactiveOmit(props, 'class')
 </script>
