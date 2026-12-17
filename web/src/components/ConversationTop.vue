@@ -41,7 +41,7 @@ const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 
 // Read every 30 seconds, so "6 h ago" and the next update stay current.
-const now = useNow(30000)
+const now = useNow()
 
 // An update running, per the server or on this device.
 const working = computed(() => updating(state.memory, state.wrapping))

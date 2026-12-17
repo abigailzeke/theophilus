@@ -26,7 +26,7 @@ const choices = computed(() => (state.models ? menuChoices(state.models) : []))
 const chosen = computed(() => menuValue(state.models?.chosen ?? null))
 
 // Read every 30 seconds, so the week's ring goes once its reset passes.
-const now = useNow(30000)
+const now = useNow()
 const usage = computed(() => {
   const drawn = store.drawnUsage(now.value)
   return drawn && Math.round(drawn.used * 100)
