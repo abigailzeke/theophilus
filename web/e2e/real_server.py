@@ -186,6 +186,7 @@ def main():
             # offered from Claude Code, and no run of a message yet.
             connections=Connections(settings),
             mcp_servers=lambda: None,
+            usage=lambda: None,
             new_session=new_session, permissions=guardrails, turn=turn,
             failed_consolidations=memory.failed_consolidations,
             retry_consolidation=retry,

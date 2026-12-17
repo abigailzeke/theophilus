@@ -5,6 +5,7 @@ process's own zone, or says there is none; it is read again by the App on
 a notice, as the other reads are, so it carries Theophilus-Notice; it is
 held to the checks of every other route; and nothing of it is logged."""
 
+import inspect
 import json
 import time as clock_time
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ from theophilus.adapters.inbound.api_server import (
     NOTICED_READS,
     ROUTES,
     USAGE,
+    ApiServer,
 )
 from theophilus.notices import NoticeBoard
 from theophilus.ports.provider import Usage
@@ -76,12 +78,10 @@ def test_before_any_run_has_reported_one_it_says_there_is_none(world):
     assert data == {"usage": None}
 
 
-def test_a_server_given_no_usage_says_there_is_none():
-    made = World([])
-    try:
-        assert made.request("GET", "/api/usage")[2] == {"usage": None}
-    finally:
-        made.server.stop()
+def test_the_server_takes_its_usage_as_it_takes_its_neighbours():
+    given = inspect.signature(ApiServer).parameters
+    assert given["usage"].default is inspect.Parameter.empty
+    assert given["usage"].kind is given["mcp_servers"].kind
 
 
 def test_it_gives_the_window_the_share_and_when_it_resets(world, held):

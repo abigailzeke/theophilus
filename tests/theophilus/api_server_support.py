@@ -118,6 +118,7 @@ def parts(**given: Any) -> dict[str, Any]:
         "choose_model": lambda role, model: None,
         "model_defaults": {},
         "models_used": dict,
+        "usage": lambda: None,
         "mcp_servers": lambda: None,
         "connections": NoConnections(),
         "seconds": time.monotonic,

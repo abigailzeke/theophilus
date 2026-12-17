@@ -456,8 +456,8 @@ class ApiServer:
         not named has none.
     models_used: returns the model each role last ran on, by role.
     usage: returns the account's Usage, as a run of the provider last
-        reported it, or None: before any run has, and always with a
-        provider that reports none. With none given, there is none.
+        reported it, or None: before any run has, once its window has
+        started again, and always with a provider that reports none.
     mcp_servers: returns (seen_at, servers, connectors) for the latest
         message's run, or None before any. seen_at is an aware datetime,
         servers a tuple of {"name", "status", "source", "from", "tools"},
@@ -510,7 +510,7 @@ class ApiServer:
                  choose_model: Callable[[str, str | None], None],
                  model_defaults: dict[str, str | None],
                  models_used: Callable[[], dict[str, str]],
-                 usage: Callable[[], Usage | None] = lambda: None,
+                 usage: Callable[[], Usage | None],
                  mcp_servers: Callable[[], tuple[datetime, tuple[
                      dict[str, Any], ...], bool | None] | None],
                  connections: Connections,

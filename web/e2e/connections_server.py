@@ -163,6 +163,7 @@ def main():
             model_choices={role: lambda: CHOICES for role in ROLES},
             chosen_models=lambda: settings.read().models,
             choose_model=settings.set_model, mcp_servers=seen,
+            usage=lambda: None,
             connections=connections, notices=notices, log=log))
     server.start()
     print(json.dumps({"address": list(server.address)}), flush=True)
