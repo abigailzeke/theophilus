@@ -25,55 +25,62 @@
   }
 }
 
+/* Only Direction A's colours and sizes of text exist: Tailwind's own
+   palette and scale are cleared, so no part can reach past the theme. The
+   colours are written straight into Tailwind's variables, under the kit's
+   names: the old stylesheet has variables of the kit's bare names, such as
+   --muted, for other things. */
+@theme {
+  --color-*: initial;
+  --color-background: #f3f5f4;
+  --color-background-translucent: rgb(243 245 244 / 0.86);
+  --color-foreground: #141b18;
+  --color-card: #ffffff;
+  --color-card-foreground: #141b18;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #141b18;
+  --color-primary: #1d3d30;
+  --color-primary-foreground: #ffffff;
+  --color-primary-hover: #264e3e;
+  --color-primary-pressed: #163126;
+  --color-primary-edge: #1d3d30;
+  --color-primary-subtle: #e1ece6;
+  --color-primary-text: #1d3d30;
+  --color-secondary: #e8edeb;
+  --color-secondary-foreground: #141b18;
+  --color-muted: #e8edeb;
+  --color-muted-foreground: #4f5c57;
+  --color-accent: rgb(20 27 24 / 0.05);
+  --color-accent-foreground: #141b18;
+  --color-pressed: rgb(20 27 24 / 0.09);
+  --color-sunken: #eef2f0;
+  --color-destructive: #b3261e;
+  --color-destructive-subtle: #fbe9e7;
+  --color-warning: #8a5800;
+  --color-warning-subtle: #fbf0d9;
+  --color-border: #c9d1cd;
+  --color-border-subtle: #dde3e0;
+  --color-input: #7b8984;
+  --color-ring: #2b62c4;
+  --color-user-tile: #1d3d30;
+  --color-user-tile-foreground: #f2f7f4;
+  --color-agent-tile: #e8edeb;
+  --color-agent-tile-foreground: #141b18;
+  --color-agent-tile-edge: transparent;
+  --color-app-edge: #c9d1cd;
+  --color-app-mark: #4f5c57;
+  --color-niche-top: #eef5f1;
+  --color-niche-bottom: #c3d9cd;
+  --color-niche-foreground: #1d3d30;
+  --color-meter: #4f5c57;
+  --color-meter-track: #dde3e0;
+  --color-scrim: rgb(8 19 13 / 0.38);
+  --color-mark: #ffd84d;
+  --color-mark-foreground: #1d1300;
+}
+
 :root {
   color-scheme: light;
-
-  --background: #f3f5f4;
-  --background-translucent: rgb(243 245 244 / 0.86);
-  --foreground: #141b18;
-  --card: #ffffff;
-  --card-foreground: #141b18;
-  --popover: #ffffff;
-  --popover-foreground: #141b18;
-  --primary: #1d3d30;
-  --primary-foreground: #ffffff;
-  --primary-hover: #264e3e;
-  --primary-pressed: #163126;
-  --primary-edge: #1d3d30;
-  --primary-subtle: #e1ece6;
-  --primary-text: #1d3d30;
-  --secondary: #e8edeb;
-  --secondary-foreground: #141b18;
-  --muted: #e8edeb;
-  --muted-foreground: #4f5c57;
-  --accent: rgb(20 27 24 / 0.05);
-  --accent-foreground: #141b18;
-  --pressed: rgb(20 27 24 / 0.09);
-  --sunken: #eef2f0;
-  --destructive: #b3261e;
-  --destructive-subtle: #fbe9e7;
-  --warning: #8a5800;
-  --warning-subtle: #fbf0d9;
-  --border: #c9d1cd;
-  --border-subtle: #dde3e0;
-  --input: #7b8984;
-  --ring: #2b62c4;
-  --user-tile: #1d3d30;
-  --user-tile-foreground: #f2f7f4;
-  --agent-tile: #e8edeb;
-  --agent-tile-foreground: #141b18;
-  --agent-tile-edge: transparent;
-  --app-edge: #c9d1cd;
-  --app-mark: #4f5c57;
-  --niche-top: #eef5f1;
-  --niche-bottom: #c3d9cd;
-  --niche-foreground: #1d3d30;
-  --meter: #4f5c57;
-  --meter-track: #dde3e0;
-  --scrim: rgb(8 19 13 / 0.38);
-  --mark: #ffd84d;
-  --mark-foreground: #1d1300;
-
   --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
   --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
   --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
@@ -83,44 +90,44 @@
   @variant dark {
     color-scheme: dark;
 
-    --background: #0e1311;
-    --background-translucent: rgb(14 19 17 / 0.86);
-    --foreground: #e6ece9;
-    --card: #151b19;
-    --card-foreground: #e6ece9;
-    --popover: #242e2b;
-    --popover-foreground: #e6ece9;
-    --primary-foreground: #e9f2ed;
-    --primary-edge: #5b8a75;
-    --primary-subtle: #1c2f26;
-    --primary-text: #a6cdb8;
-    --secondary: #1f2825;
-    --secondary-foreground: #e6ece9;
-    --muted: #1f2825;
-    --muted-foreground: #9eaca6;
-    --accent: rgb(230 236 233 / 0.06);
-    --accent-foreground: #e6ece9;
-    --pressed: rgb(230 236 233 / 0.1);
-    --sunken: #0e1311;
-    --destructive: #ff8f80;
-    --destructive-subtle: #3a1b18;
-    --warning: #f2b84b;
-    --warning-subtle: #3a2d12;
-    --border: #2e3935;
-    --border-subtle: #232c29;
-    --input: #6e7d77;
-    --ring: #8ab4ff;
-    --user-tile-foreground: #e9f2ed;
-    --agent-tile: #1f2825;
-    --agent-tile-foreground: #e6ece9;
-    --app-edge: #2e3935;
-    --app-mark: #9eaca6;
-    --niche-top: #22362d;
-    --niche-bottom: #172820;
-    --niche-foreground: #a6cdb8;
-    --meter: #9eaca6;
-    --meter-track: #2e3935;
-    --scrim: rgb(0 0 0 / 0.55);
+    --color-background: #0e1311;
+    --color-background-translucent: rgb(14 19 17 / 0.86);
+    --color-foreground: #e6ece9;
+    --color-card: #151b19;
+    --color-card-foreground: #e6ece9;
+    --color-popover: #242e2b;
+    --color-popover-foreground: #e6ece9;
+    --color-primary-foreground: #e9f2ed;
+    --color-primary-edge: #5b8a75;
+    --color-primary-subtle: #1c2f26;
+    --color-primary-text: #a6cdb8;
+    --color-secondary: #1f2825;
+    --color-secondary-foreground: #e6ece9;
+    --color-muted: #1f2825;
+    --color-muted-foreground: #9eaca6;
+    --color-accent: rgb(230 236 233 / 0.06);
+    --color-accent-foreground: #e6ece9;
+    --color-pressed: rgb(230 236 233 / 0.1);
+    --color-sunken: #0e1311;
+    --color-destructive: #ff8f80;
+    --color-destructive-subtle: #3a1b18;
+    --color-warning: #f2b84b;
+    --color-warning-subtle: #3a2d12;
+    --color-border: #2e3935;
+    --color-border-subtle: #232c29;
+    --color-input: #6e7d77;
+    --color-ring: #8ab4ff;
+    --color-user-tile-foreground: #e9f2ed;
+    --color-agent-tile: #1f2825;
+    --color-agent-tile-foreground: #e6ece9;
+    --color-app-edge: #2e3935;
+    --color-app-mark: #9eaca6;
+    --color-niche-top: #22362d;
+    --color-niche-bottom: #172820;
+    --color-niche-foreground: #a6cdb8;
+    --color-meter: #9eaca6;
+    --color-meter-track: #2e3935;
+    --color-scrim: rgb(0 0 0 / 0.55);
 
     --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
     --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
@@ -130,56 +137,8 @@
   }
 }
 
-/* Only Direction A's colours and sizes of text exist: Tailwind's own
-   palette and scale are cleared, so no part can reach past the theme. */
+/* Shadows through variables, so that dark can change them. */
 @theme inline {
-  --color-*: initial;
-  --color-background: var(--background);
-  --color-background-translucent: var(--background-translucent);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary-hover: var(--primary-hover);
-  --color-primary-pressed: var(--primary-pressed);
-  --color-primary-edge: var(--primary-edge);
-  --color-primary-subtle: var(--primary-subtle);
-  --color-primary-text: var(--primary-text);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-pressed: var(--pressed);
-  --color-sunken: var(--sunken);
-  --color-destructive: var(--destructive);
-  --color-destructive-subtle: var(--destructive-subtle);
-  --color-warning: var(--warning);
-  --color-warning-subtle: var(--warning-subtle);
-  --color-border: var(--border);
-  --color-border-subtle: var(--border-subtle);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-user-tile: var(--user-tile);
-  --color-user-tile-foreground: var(--user-tile-foreground);
-  --color-agent-tile: var(--agent-tile);
-  --color-agent-tile-foreground: var(--agent-tile-foreground);
-  --color-agent-tile-edge: var(--agent-tile-edge);
-  --color-app-edge: var(--app-edge);
-  --color-app-mark: var(--app-mark);
-  --color-niche-top: var(--niche-top);
-  --color-niche-bottom: var(--niche-bottom);
-  --color-niche-foreground: var(--niche-foreground);
-  --color-meter: var(--meter);
-  --color-meter-track: var(--meter-track);
-  --color-scrim: var(--scrim);
-  --color-mark: var(--mark);
-  --color-mark-foreground: var(--mark-foreground);
-
   --shadow-xs: var(--elevation-xs);
   --shadow-sm: var(--elevation-sm);
   --shadow-md: var(--elevation-md);
