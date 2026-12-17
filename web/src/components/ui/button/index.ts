@@ -9,8 +9,8 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default: 'border-primary-edge bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed',
-        outline: 'bg-card hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground',
-        ghost: 'border-transparent hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground',
+        outline: 'bg-card hover:bg-muted hover:text-foreground',
+        ghost: 'border-transparent hover:bg-accent hover:text-accent-foreground',
       },
       size: {
         // A pill of 44 points at the least, its edge dashed when held.
@@ -32,7 +32,7 @@ export const buttonVariants = cva(
       {
         variant: 'outline',
         size: 'round',
-        class: 'bg-transparent hover:bg-transparent aria-expanded:bg-transparent before:border-border before:bg-card before:shadow-control hover:before:bg-muted disabled:before:border-dashed disabled:before:border-input disabled:before:bg-transparent disabled:before:shadow-none aria-disabled:before:border-dashed aria-disabled:before:border-input aria-disabled:before:bg-transparent aria-disabled:before:shadow-none',
+        class: 'bg-transparent hover:bg-transparent before:border-border before:bg-card before:shadow-control hover:before:bg-muted disabled:before:border-dashed disabled:before:border-input disabled:before:bg-transparent disabled:before:shadow-none aria-disabled:before:border-dashed aria-disabled:before:border-input aria-disabled:before:bg-transparent aria-disabled:before:shadow-none',
       },
     ],
     defaultVariants: {
