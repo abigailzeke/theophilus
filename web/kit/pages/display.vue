@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemText, ItemTitle } from '@/components/ui/item'
+import { Spinner } from '@/components/ui/spinner'
 
 const SIZES = ['top', 'message', 'settings', 'opening', 'names', 'request'] as const
 // A photo's version, as the names carry one.
@@ -237,6 +238,14 @@ const LONG = 'word '.repeat(801)
       </div>
       <div data-testid="kit-meter-bar-none" class="max-w-column">
         <MeterBar label="A share" :value="null" says="Nothing yet" />
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Spinner</h2>
+      <div class="flex flex-wrap items-center gap-6">
+        <span data-testid="kit-spinner-default" class="inline-flex"><Spinner /></span>
+        <p data-testid="kit-spinner-words" class="text-xs text-muted-foreground"><Spinner class="mr-1 align-text-bottom" />Something happening…</p>
       </div>
     </section>
 
