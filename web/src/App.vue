@@ -223,10 +223,12 @@ onBeforeUnmount(() => {
     </main>
 
     <main v-else-if="state.phase === 'unreachable' || state.phase === 'refused'" data-testid="phase" class="flex flex-1 flex-col items-center justify-center p-6">
-      <Alert variant="destructive" role="alert" class="max-w-column-form">
+      <!-- The words alone are the alert a screen reader hears; Retry is
+           not read out with them. -->
+      <Alert variant="destructive" role="note" class="max-w-column-form">
         <CircleAlertIcon :stroke-width="1.75" />
-        <AlertDescription v-if="state.phase === 'unreachable'">{{ W.serverSilent }}</AlertDescription>
-        <AlertDescription v-else data-testid="open-refused">{{ state.refusedSentence }}</AlertDescription>
+        <AlertDescription v-if="state.phase === 'unreachable'" role="alert">{{ W.serverSilent }}</AlertDescription>
+        <AlertDescription v-else data-testid="open-refused" role="alert">{{ state.refusedSentence }}</AlertDescription>
         <AlertAction><Button variant="outline" @click="store.start()">{{ W.tryAgain }}</Button></AlertAction>
       </Alert>
     </main>
@@ -259,7 +261,7 @@ onBeforeUnmount(() => {
           :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
           @click="back"
         >
-          <ChevronLeftIcon :stroke-width="1.75" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
+          <ChevronLeftIcon class="size-icon" :stroke-width="1.75" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
         </Button>
       </header>
 
@@ -273,16 +275,16 @@ onBeforeUnmount(() => {
            an on-screen keyboard already covers there (--app-covered). -->
       <footer
         data-testid="foot"
-        class="flex flex-none flex-col pt-1 pr-[max(--spacing(3),env(safe-area-inset-right))] pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--app-covered,0px)))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
+        class="flex flex-none flex-col pr-[max(--spacing(3),env(safe-area-inset-right))] pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--app-covered,0px)))] pl-[max(--spacing(3),env(safe-area-inset-left))]"
       >
-        <template v-if="askingShown">
+        <div v-if="askingShown" class="pt-1">
           <UpdateQuestion ref="question" :agent="agent" @cancel="cancelUpdate" @go="confirmUpdate" />
           <!-- The model and the context stay in view under UpdateQuestion,
                which replaces MessageComposer, where they are usually shown. -->
-          <div data-testid="foot-facts" class="mx-auto mt-1 flex w-full max-w-column px-1 pb-2 md:pb-5">
+          <div data-testid="foot-facts" class="mx-auto mt-1 flex w-full max-w-column px-1 pb-2 md:pointer-fine:pb-5">
             <ConversationFacts :reference="questionCard" />
           </div>
-        </template>
+        </div>
         <!-- One MessageComposer, kept mounted in every view so typed text
              survives; it is shown only in the conversation. -->
         <MessageComposer ref="composer" v-slot="{ card }" v-show="view === 'conversation' && !askingShown" :agent="agent">
