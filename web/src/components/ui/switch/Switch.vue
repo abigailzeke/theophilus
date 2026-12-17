@@ -58,7 +58,7 @@ function refuse(event: Event) {
     <span
       data-slot="switch-track"
       aria-hidden="true"
-      class="flex h-6 w-11 shrink-0 items-center rounded-full border border-input bg-muted p-0.75 transition-colors group-data-checked/switch:border-primary-edge group-data-checked/switch:bg-primary group-data-disabled/switch:border-dashed group-data-disabled/switch:bg-transparent"
+      class="flex h-6 w-11 shrink-0 items-center rounded-full border border-input bg-muted p-0.75 transition-colors motion-reduce:transition-none group-data-checked/switch:border-primary-edge group-data-checked/switch:bg-primary group-data-disabled/switch:border-dashed group-data-disabled/switch:bg-transparent"
     >
       <SwitchThumb
         data-slot="switch-thumb"
