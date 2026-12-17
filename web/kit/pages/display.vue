@@ -108,7 +108,7 @@ const LONG = 'word '.repeat(801)
 
     <section class="flex flex-col gap-4">
       <h2 class="text-2xl font-semibold">Collapsible</h2>
-      <div data-testid="kit-collapsible-closed" class="max-w-column">
+      <div data-testid="kit-collapsible-closed" class="max-w-column p-2">
         <Collapsible>
           <CollapsibleTrigger>3 things</CollapsibleTrigger>
           <CollapsibleContent>
@@ -118,7 +118,7 @@ const LONG = 'word '.repeat(801)
           </CollapsibleContent>
         </Collapsible>
       </div>
-      <div data-testid="kit-collapsible-open" class="max-w-column">
+      <div data-testid="kit-collapsible-open" class="max-w-column p-2">
         <Collapsible default-open>
           <CollapsibleTrigger>3 things</CollapsibleTrigger>
           <CollapsibleContent>
@@ -128,7 +128,7 @@ const LONG = 'word '.repeat(801)
           </CollapsibleContent>
         </Collapsible>
       </div>
-      <div data-testid="kit-collapsible-child" class="max-w-column">
+      <div data-testid="kit-collapsible-child" class="max-w-column p-2">
         <Collapsible>
           <CollapsibleTrigger as-child>
             <button type="button" class="flex min-h-target w-full items-center gap-3 rounded-md px-4 py-3 text-left hover:bg-accent">
