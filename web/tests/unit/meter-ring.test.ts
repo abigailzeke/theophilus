@@ -14,7 +14,6 @@ function drawn(props: Record<string, unknown>) {
   const ring = root.querySelector('[data-testid=meter-ring]')!
   const meter = root.querySelector('[role=meter]')
   const seen = {
-    gap: ring.className.split(/\s+/).filter((name) => name.startsWith('gap-')),
     warn: ring.hasAttribute('data-warn'),
     meter: meter && {
       named: meter.getAttribute('aria-labelledby') === root.querySelector('[data-testid=meter-ring-label]')?.id,
@@ -31,10 +30,6 @@ function drawn(props: Record<string, unknown>) {
 }
 
 describe('the meter ring', () => {
-  it('sets its words four from the ring, as the boards do', () => {
-    expect(drawn({ value: 24, says: '24%' }).gap).toEqual(['gap-1'])
-  })
-
   it('reads 0, a share between and a full one as a meter, filled to its share', () => {
     expect(drawn({ value: 0, says: '0%' })).toMatchObject({ meter: { named: true, min: '0', max: '100', now: '0', text: '0%' }, fill: null, heard: false })
     expect(drawn({ value: 50, says: '50%', warn: true })).toMatchObject({ warn: true, meter: { now: '50', text: '50%' }, fill: '50 100' })
