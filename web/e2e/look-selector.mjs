@@ -42,10 +42,12 @@ export function parseSelector(text) {
 // Whether the steps select the element at the end of `chain`, its steps
 // from the root, or its pseudo-element `pseudo`. Each step of a chain has
 // the element's tag, attributes, classes and place among its siblings.
-export function selects(steps, chain, pseudo) {
+// A place is read from `places`, a chain as long as `chain`: the same
+// element's steps in another capture.
+export function selects(steps, chain, pseudo, places = chain) {
   if (steps.at(-1).pseudo !== (pseudo ?? null)) return false
   const from = (step, node) => {
-    if (!fits(steps[step], chain[node])) return false
+    if (!fits(steps[step], chain[node], places[node])) return false
     if (step === 0) return true
     if (steps[step].combinator === '>') return node > 0 && from(step - 1, node - 1)
     for (let above = node - 1; above >= 0; above -= 1) if (from(step - 1, above)) return true
@@ -54,13 +56,13 @@ export function selects(steps, chain, pseudo) {
   return from(steps.length - 1, chain.length - 1)
 }
 
-// Whether one step fits one element's step.
-export function fits(step, node) {
+// Whether one step fits one element's step, its place read from `place`.
+export function fits(step, node, place = node) {
   return (
     (!step.tag || step.tag === node.tag) &&
     step.classes.every((name) => node.classes.includes(name)) &&
     step.attributes.every(({ name, value }) => Object.hasOwn(node.attributes, name) && (value === null || node.attributes[name] === value)) &&
-    (!step.nth || step.nth === node.nth)
+    (!step.nth || step.nth === place.nth)
   )
 }
 

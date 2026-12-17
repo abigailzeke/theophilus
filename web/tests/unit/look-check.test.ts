@@ -31,23 +31,6 @@ describe('the pairing, in two passes', () => {
   })
 })
 
-describe('a declared line that fits before or after', () => {
-  // The path printed for c is li.item:nth-child(3), its place before. After
-  // an item put in at the top, b stands third, so the same line fits b by
-  // its place after and forgives b's change too.
-  it('forgives only the element its pasted path was printed for', async () => {
-    const before = items('item', ['a', 'b', 'c'])
-    const after = items('item', ['x', 'a', 'b', 'c'])
-    const [, , b, c] = after.document.children[0].children[0].children
-    styled(b, { color: 'rgb(255, 0, 0)' })
-    styled(c, { color: 'rgb(255, 0, 0)' })
-    const printed = (await compareOf(one(before), one(after))).differences.find((line) => line.includes('nth-child(3)') && line.includes('color'))
-    expect(printed).toBeDefined()
-    const result = await compareOf(one(before), one(after), '* color html > body > ul.items > li.item:nth-child(3)\n')
-    expect(result.lines.at(-1)).toBe('total: 3 differences, 1 declared, 2 not declared')
-  })
-})
-
 describe('words', () => {
   // Chrome records the space between <b>Rowan</b> and " wants" as part of
   // the text node, which words trims: with the space gone, the user reads

@@ -6,7 +6,7 @@
 // that forgives nothing fails, and one the format cannot read is refused.
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { captureOf, compareOf, declareFileOf, el, look, page, removeFolders, rule, text } from './look-helpers'
+import { captureOf, compareOf, declareFileOf, el, look, page, removeFolders, rule, styled, text } from './look-helpers'
 
 afterAll(removeFolders)
 
@@ -180,6 +180,54 @@ describe('a declared line forgives what it says', () => {
     const result = await compareOf(one(page(was)), one(page(is)), '* color p\n* * *\n')
     expect(result.code).toBe(0)
     expect(result.lines.join('\n')).not.toContain('declared and not found')
+  })
+})
+
+describe('a declared :nth-child, matched only where the element is printed from', () => {
+  const list = (...words) => page(el('ul', { class: 'items' }, words.map((word) => el('li', { class: 'item' }, [text(word)]))))
+  const itemsOf = (record) => record.document.children[0].children[0].children
+
+  // The path printed for c is li.item:nth-child(3), its place before. After
+  // an item put in at the top, b stands third, which does not fit b, whose
+  // place is read before too.
+  it('forgives only the element its pasted path was printed for', async () => {
+    const before = list('a', 'b', 'c')
+    const after = list('x', 'a', 'b', 'c')
+    const [, , b, c] = after.document.children[0].children[0].children
+    styled(b, { color: 'rgb(255, 0, 0)' })
+    styled(c, { color: 'rgb(255, 0, 0)' })
+    const printed = (await compareOf(one(before), one(after))).differences.find((line) => line.includes('nth-child(3)') && line.includes('color'))
+    expect(printed).toBeDefined()
+    const result = await compareOf(one(before), one(after), '* color html > body > ul.items > li.item:nth-child(3)\n')
+    expect(result.lines.at(-1)).toBe('total: 3 differences, 1 declared, 2 not declared')
+  })
+
+  it('does not fit a pair by its place after', async () => {
+    const after = list('x', 'a', 'b', 'c')
+    recolour(itemsOf(after)[3])
+    const result = await compareOf(one(list('a', 'b', 'c')), one(after), '* color li.item:nth-child(4)\n')
+    expect(result.lines.at(-1)).toBe('declared and not found: line 1: * color li.item:nth-child(4)')
+  })
+
+  it('fits an element gone by its place before, and not the one that stands there after', async () => {
+    const after = list('a', 'c')
+    recolour(itemsOf(after)[1])
+    const result = await compareOf(one(list('a', 'b', 'c')), one(after), '* * li.item:nth-child(2)\n')
+    expect(result.differences).toEqual([
+      '  dom    html > body > ul.items > li.item:nth-child(2)  #element: "present" → "absent"  [declared, line 1]',
+      '  style  html > body > ul.items > li.item:nth-child(3)  color: "rgb(0, 0, 0)" → "rgb(255, 0, 0)"',
+    ])
+  })
+
+  it('fits an element come by its place after, and not the one that stood there before', async () => {
+    const after = list('a', 'x', 'b', 'c')
+    recolour(itemsOf(after)[3])
+    const result = await compareOf(one(list('a', 'b', 'c')), one(after), '* * li.item:nth-child(4)\n* * li.item:nth-child(2)\n')
+    expect(result.differences).toEqual([
+      '  dom    html > body > ul.items > li.item:nth-child(2)  #element: "absent" → "present"  [declared, line 2]',
+      '  style  html > body > ul.items > li.item:nth-child(3)  color: "rgb(0, 0, 0)" → "rgb(255, 0, 0)"',
+    ])
+    expect(result.lines.at(-1)).toBe('declared and not found: line 1: * * li.item:nth-child(4)')
   })
 })
 

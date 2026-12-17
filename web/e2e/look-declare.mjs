@@ -27,9 +27,10 @@
 //     optional for a plain word) and :nth-child(n); the last step may end
 //     in a pseudo-element, such as ::before. Ids, classes, names and
 //     values take CSS escapes, as in .w-1\/2. It names an element that it
-//     selects as it was before or as it is after. Where the state pattern
-//     also covers `rules`, it names a rule with this selector too, in any
-//     at-rules.
+//     selects as it was before or as it is after, but its :nth-child is
+//     matched only where the compare prints the element from: before, or
+//     after for an element come. Where the state pattern also covers
+//     `rules`, it names a rule with this selector too, in any at-rules.
 //
 // `* * *` expects every difference, a state come or gone and the rule list
 // among them. A line that expects no difference fails the compare. A
@@ -102,7 +103,8 @@ function namesSubject(subject, difference) {
   if (subject.any) return true
   if (difference.kind === 'rule') return namesRule(subject.rule, difference.rule)
   if (difference.kind === 'state') return false
-  return Boolean(subject.selector) && difference.chains.some((chain) => chain && selects(subject.selector, chain, difference.pseudo))
+  const printed = difference.chains[0] ?? difference.chains[1]
+  return Boolean(subject.selector) && difference.chains.some((chain) => chain && selects(subject.selector, chain, difference.pseudo, printed))
 }
 
 // A rule is named by its selector, and by the at-rules round it where the
