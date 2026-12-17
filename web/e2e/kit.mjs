@@ -362,11 +362,14 @@ function looks() {
   }
 
   // Waits for what a press or a key set going to come about, a task later,
-  // and for every transition it began to end.
+  // and for every transition it began to end. A transition cancelled on
+  // its way, as one is when a tap lets go of the look it was still being
+  // drawn toward, has ended too, and the one that takes it back is waited
+  // for in its turn.
   async function settle() {
     await new Promise((resolve) => setTimeout(resolve, 20))
-    const ending = document.getAnimations().filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-    await Promise.all(ending.map((animation) => animation.finished))
+    const running = () => document.getAnimations().filter((animation) => animation.playState !== 'finished' && animation.effect?.getTiming().iterations !== Infinity)
+    for (let ending = running(); ending.length; ending = running()) await Promise.allSettled(ending.map((animation) => animation.finished))
   }
 
   Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, shadowed, settle }) })
