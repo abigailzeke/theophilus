@@ -8,15 +8,17 @@
 //
 // The frame holds, for every page in every mode, each check named by the
 // page and the mode: that it comes with the App's policy and on the
-// theme's ground; that every control in it is 44 by 44 points at least;
-// that its words and placeholders keep 4.5 to 1 against what is behind
-// them; that nothing of it runs past the window's side; and that nothing
-// was written to the console or broke the policy while it was driven. It
-// keeps a picture of every state of the page at rest. Then it runs the
-// page's own steps, from the module of its name in e2e/kit/, which drives
-// its parts and holds their looks; a page with no module fails. Last, it
-// holds that no line was heard outside a page and every refusal declared
-// was logged.
+// theme's ground; that every state of it is pictured, at rest; that every
+// control in it is 44 by 44 points at least; that its words and
+// placeholders keep 4.5 to 1 against what is behind them; that nothing of
+// it runs past the window's side; that its own steps, from the module of
+// its name in e2e/kit/, which drive its parts and hold their looks, ran to
+// their end; and that nothing was written to the console or broke the
+// policy while it was driven. A page with no module fails, and a module
+// that throws fails its own page and mode alone. A module may export
+// fixtures, laid over the drives' own for the stub, the policy excepted.
+// Last, the frame holds that no line was heard outside a page and every
+// refusal declared was logged.
 //
 // The pictures, named by the state, the mode's size and its theme, go to
 // KIT_SHOTS, or to e2e/shots.
@@ -51,10 +53,15 @@ const MODES = [
 // The theme's ground, --color-background, as Chrome computes it.
 const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 
-// The pages, by the names of their files, each with its own steps, or none.
+// The pages, by the names of their files, each with its own steps, or none,
+// and the fixtures its module gives the stub.
 const names = (await readdir(PAGES)).filter((file) => /\.vue$/.test(file)).map((file) => file.replace(/\.vue$/, '')).sort()
 const pages = []
-for (const name of names) pages.push({ name, steps: await stepsOf(name) })
+for (const name of names) pages.push({ name, ...(await moduleOf(name)) })
+
+// The stub's fixtures: the drives' own, with each page's laid over them,
+// in the order of the pages, and always the App's own policy.
+const served = Object.assign({}, fixtures, ...pages.map((page) => page.fixtures), { csp: fixtures.csp })
 
 await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-kit')
@@ -87,20 +94,22 @@ const failedCount = results.filter((result) => !result.ok).length
 console.log(`${results.length - failedCount} passed, ${failedCount} failed`)
 process.exit(failedCount ? 1 : 0)
 
-// A page's steps, the default export of the module of its name, or null.
-async function stepsOf(name) {
+// A page's module, e2e/kit/<name>.mjs: its steps, the default export, and
+// the fixtures it may export for the stub; or none.
+async function moduleOf(name) {
   const file = path.join(STEPS, `${name}.mjs`)
   try {
     await access(file)
   } catch {
-    return null
+    return { steps: null, fixtures: {} }
   }
-  return (await import(pathToFileURL(file).href)).default
+  const module = await import(pathToFileURL(file).href)
+  return { steps: module.default ?? null, fixtures: module.fixtures ?? {} }
 }
 
 async function drive(mode) {
   const theme = mode.chosen ?? mode.scheme
-  const stub = createStub({ root: KIT, fixtures })
+  const stub = createStub({ root: KIT, fixtures: served })
   await stub.start()
   const context = await chrome.browser.createBrowserContext()
   const page = await context.newPage()
@@ -130,7 +139,15 @@ async function drive(mode) {
       check('is drawn on the theme\'s ground', ground === GROUND[theme], ground)
 
       const states = await page.$$eval(`${section} [data-testid^=kit-]`, (each) => each.map((element) => element.dataset.testid))
-      for (const state of states) await picture(page, `[data-testid=${state}]`, `${state}-${mode.shot}`)
+      const unpictured = []
+      for (const state of states) {
+        try {
+          await picture(page, `${section} [data-testid=${state}]`, `${state}-${mode.shot}`)
+        } catch (error) {
+          unpictured.push(`${state}: ${error.message}`)
+        }
+      }
+      check('every state of it is pictured', unpictured.length === 0, unpictured.join(' | '))
 
       const targets = await page.$eval(section, (root) => window.e2e.controls(root).problems)
       check('every control is 44 by 44 points at least', targets.length === 0, targets.join(' | '))
@@ -170,8 +187,8 @@ function helpers(page, mode, section, check) {
     mode,
     section,
     check,
-    // A state of the page's parts, by its handle.
-    state: (name) => `[data-testid=kit-${name}]`,
+    // A state of the page's parts, by its handle, inside the page's section.
+    state: (name) => `${section} [data-testid=kit-${name}]`,
     press: (selector) => pressOn(page, selector, touch),
     tabTo: (selector) => tabTo(page, selector),
     settle: () => page.evaluate(() => window.kit.settle()),
