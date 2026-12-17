@@ -561,27 +561,18 @@ async function sentenceRow(tab) {
 }
 
 // A portrait in a round frame of size points, the photo and the niche
-// clipped to it, with a hairline drawn over its edge: an inset shadow whose
-// colour shows, with an alpha above 0, and whose spread is at least a
-// point.
+// clipped to it, with A's hairline drawn round over its edge, as the shared
+// measures read it.
 async function round(tab, where, size) {
   const found = await tab.$eval(where, (portrait) => {
-    const shows = (colour) => {
-      const inner = colour.slice(colour.indexOf('(') + 1, -1)
-      const [, alpha] = inner.split('/')
-      if (alpha !== undefined) return Number(alpha) > 0
-      return colour.startsWith('rgba(') ? Number(inner.split(',')[3]) > 0 : true
-    }
     const box = portrait.getBoundingClientRect()
     const frame = getComputedStyle(portrait)
-    const after = getComputedStyle(portrait, '::after')
-    const insets = [...after.boxShadow.matchAll(/(\w+\([^)]*\))\s+-?[\d.]+px\s+-?[\d.]+px\s+[\d.]+px\s+([\d.]+)px\s+inset/g)]
     return {
       width: Math.round(box.width),
       height: Math.round(box.height),
       frame: frame.borderRadius,
       clipped: frame.overflow === 'hidden',
-      hairline: after.borderRadius === '50%' && insets.some(([, colour, spread]) => shows(colour) && Number(spread) >= 1),
+      hairline: getComputedStyle(portrait, '::after').borderRadius === '50%' && window.e2e.hairline(portrait),
     }
   })
   assert.deepEqual(found, { width: size, height: size, frame: '50%', clipped: true, hairline: true }, `${where} is round`)
