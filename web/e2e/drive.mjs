@@ -32,6 +32,11 @@ export const heard = []
 // logged, each as { what, path }.
 const awaited = []
 
+// The spans the drive has opened, in each of which every refusal of a kind
+// under a path, by one page, is expected: each as { page, what, under,
+// logged, open }.
+const spans = []
+
 // What the browser logs for a refusal: what was refused, and where.
 const REFUSALS = [
   // A load the server refused, by its status, or that never reached it, by
@@ -54,7 +59,7 @@ export async function listen(page, { label = '' } = {}) {
   await page.evaluateOnNewDocument(reportViolations, VIOLATION)
   page.on('console', (message) => {
     const at = message.location()?.url
-    if (!takeRefusal(message)) hear(`console ${message.type()}: ${message.text()}${at ? ` (at ${new URL(at).pathname})` : ''}`)
+    if (!takeRefusal(page, message)) hear(`console ${message.type()}: ${message.text()}${at ? ` (at ${new URL(at).pathname})` : ''}`)
   })
   page.on('pageerror', (error) => hear(`page error: ${error.message}`))
 }
@@ -66,31 +71,65 @@ export function refuse(what, path) {
   awaited.push({ what, path })
 }
 
+// Declares that, from now until close(), every load `page` has refused
+// with `what` under the path `under` is expected, however many, when which
+// of its loads are refused is a matter of timing. A refusal of another
+// kind, of another path, by another page, or logged before the span
+// opened or after it closed is heard; so is a span never closed, and one
+// in which nothing was refused.
+export function openRefusals(page, what, under) {
+  const span = { page, what, under, logged: 0, open: true }
+  spans.push(span)
+  return {
+    close: () => {
+      span.open = false
+    },
+  }
+}
+
 // The closing check's name, the same in every drive.
 export const QUIET = 'no page wrote to the console or broke its content security policy, and every refusal declared was logged'
 
-// The closing check: every line heard, and every refusal declared that the
-// browser never logged. Empty when the drive's pages kept quiet.
+// The closing check: every line heard, every refusal declared that the
+// browser never logged, and every span of refusals never closed or in which
+// none was logged. Empty when the drive's pages kept quiet.
 export function quiet() {
-  return [...heard, ...awaited.map(({ what, path }) => `a refusal declared and never logged: ${what} at ${path}`)]
+  return [
+    ...heard,
+    ...awaited.map(({ what, path }) => `a refusal declared and never logged: ${what} at ${path}`),
+    ...spans.filter((span) => span.open).map(({ what, under }) => `refusals declared and never closed: ${what} under ${under}`),
+    ...spans.filter((span) => !span.logged).map(({ what, under }) => `refusals declared and none logged: ${what} under ${under}`),
+  ]
 }
 
-// Takes the refusal a console message logs out of those awaited, and says
-// whether there was one. A violation of the page's own policy is never one.
-function takeRefusal(message) {
-  const text = message.text()
-  if (text.startsWith(VIOLATION)) return false
-  for (const refusal of REFUSALS) {
-    const found = refusal.pattern.exec(text)
-    if (!found) continue
-    const what = refusal.what(found)
-    const path = new URL(refusal.url(found, message) ?? '/', 'http://drive').pathname
-    const index = awaited.findIndex((each) => each.what === what && each.path === path)
-    if (index < 0) return false
+// Takes the refusal a console message of `page` logs, out of those awaited
+// or into the count of a span open on that page, and says whether there
+// was one.
+function takeRefusal(page, message) {
+  const refusal = refusalIn(message)
+  if (!refusal) return false
+  const { what, path } = refusal
+  const index = awaited.findIndex((each) => each.what === what && each.path === path)
+  if (index >= 0) {
     awaited.splice(index, 1)
     return true
   }
-  return false
+  const span = spans.find((each) => each.open && each.page === page && each.what === what && path.startsWith(each.under))
+  if (!span) return false
+  span.logged += 1
+  return true
+}
+
+// What a console message logs as refused, as { what, path }, or null. A
+// violation of the page's own policy is never a refusal.
+function refusalIn(message) {
+  const text = message.text()
+  if (text.startsWith(VIOLATION)) return null
+  for (const refusal of REFUSALS) {
+    const found = refusal.pattern.exec(text)
+    if (found) return { what: refusal.what(found), path: new URL(refusal.url(found, message) ?? '/', 'http://drive').pathname }
+  }
+  return null
 }
 
 // Runs in the page before its own scripts: a line in its console for each
