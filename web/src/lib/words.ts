@@ -873,6 +873,8 @@ export const W = {
     // The model menu's line under Fable, and its foot.
     fable: 'May be billed to usage credits, depending on your plan.',
     takesEffect: 'Takes effect from the next reply.',
+    // Under the model's menu, when the model chosen there was not saved.
+    modelNotSaved: 'Could not change the model.',
   },
 
   failure: {
@@ -1334,7 +1336,7 @@ export const W = {
   top: {
     model: 'Model',
     context: 'Context',
-    usage: 'Weekly usage',
+    usage: 'Week',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
     next: (time: string) => `Next update at ${time}`,

@@ -1,10 +1,14 @@
 <script setup lang="ts">
 // ModelMenu: the conversation's model, named in a quiet pill that opens a
-// menu of the models above it. The models are radio items in a group named
-// by the menu's label, the chosen one checked; a model's line, such as
-// Fable's about billing, sits under its name and describes it; the foot
-// says when a choice takes effect, and describes the menu. Choosing emits
-// the model's menu value; the menu shows the choice once `chosen` says so.
+// menu of the models above `reference`, the card the pill stands in, with
+// its left edge on the card's, so the words in the card stay in view; or
+// above the pill itself when no reference is given. The models are radio
+// items in a group named by the menu's label, the chosen one checked; a
+// model's line, such as Fable's about billing, sits under its name and
+// describes it; the foot says when a choice takes effect, and describes
+// the menu. Choosing emits the model's menu value; the menu shows the
+// choice once `chosen` says so. What its caller gives, a class among it,
+// goes to the pill.
 import { ChevronDownIcon } from '@lucide/vue'
 import { useId } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -20,7 +24,9 @@ import {
 import type { MenuChoice } from '../lib/models'
 import { W } from '../lib/words'
 
-const props = defineProps<{ model: string; choices: MenuChoice[]; chosen: string }>()
+defineOptions({ inheritAttrs: false })
+
+const props = defineProps<{ model: string; choices: MenuChoice[]; chosen: string; reference?: HTMLElement | null }>()
 const emit = defineEmits<{ choose: [value: string] }>()
 
 const id = useId()
@@ -35,13 +41,18 @@ function choose(value: unknown) {
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" data-testid="model-menu-trigger" class="h-auto min-h-target max-w-full min-w-0 shrink gap-1 pr-2 pl-3 text-sm text-muted-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
+      <Button
+        v-bind="$attrs"
+        variant="ghost"
+        data-testid="model-menu-trigger"
+        class="h-auto min-h-target max-w-full min-w-0 shrink gap-1 pr-2 pl-3 text-sm text-muted-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+      >
         <span class="sr-only">{{ W.top.model }}: </span>
         <bdi class="truncate">{{ props.model }}</bdi>
         <ChevronDownIcon :stroke-width="1.75" />
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent side="top" align="start" :side-offset="8" :aria-describedby="footId" class="w-70">
+    <DropdownMenuContent side="top" align="start" :side-offset="8" :reference="props.reference ?? undefined" :aria-describedby="footId" class="w-70">
       <DropdownMenuRadioGroup :model-value="props.chosen" @update:model-value="choose">
         <DropdownMenuLabel>{{ W.top.model }}</DropdownMenuLabel>
         <DropdownMenuRadioItem

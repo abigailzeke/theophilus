@@ -433,6 +433,9 @@ export function createStore(deps: Deps) {
     memory: null as MemoryUpdates | null,
     model: null as string | null,
     models: null as ModelRole | null,
+    // The sentence saying the model chosen in the composer's menu could not
+    // be saved, until the next choice.
+    modelSentence: null as string | null,
     // The account's usage, as the server last reported it, or null while
     // it has none.
     usage: null as Usage | null,
@@ -901,14 +904,17 @@ export function createStore(deps: Deps) {
 
   // Chooses the conversation's model, the setting Settings' Models group
   // saves: a model's name, or null for Default. A read begun before the
-  // answer is passed over. A failed save reads the models again, since the
-  // server may have applied the change before its answer was lost.
+  // answer is passed over. A failed save says so, and reads the models
+  // again, since the server may have applied the change before its answer
+  // was lost.
   async function chooseModel(name: string | null): Promise<void> {
     const mine = ++modelReadings
+    state.modelSentence = null
     const result = await api.setModel('conversation', name)
     if (mine !== modelReadings) return
-    if (result.ok) showModels(result.data)
-    else await readModels()
+    if (result.ok) return showModels(result.data)
+    state.modelSentence = W.composer.modelNotSaved
+    await readModels()
   }
 
   async function readUnsaved(): Promise<void> {

@@ -337,9 +337,14 @@ describe('the top, drawn', () => {
   })
 })
 
+// A week's usage, as the store keeps it, a day from its reset.
+const WEEK = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
+
 describe('the model and the context, in the row of the box to type in', () => {
   it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage', async () => {
-    const { root, app } = await facts()
+    const { root, app } = await facts((made) => {
+      made.store.state.usage = WEEK
+    })
     const model = root.querySelector('[data-testid=model-menu-trigger]')
     const seen = {
       model: text(root, '[data-testid=model-menu-trigger]'),
@@ -356,13 +361,52 @@ describe('the model and the context, in the row of the box to type in', () => {
       opens: 'menu',
       context: 'Context',
       percent: '18%',
-      usage: 'Weekly usage',
+      usage: 'Week',
       used: '24%',
       meters: [
         ['Context', '18%'],
-        ['Weekly usage', '24%'],
+        ['Week', '24%'],
       ],
     })
+  })
+
+  it('holds no ring of the week’s usage while the server reports none, nor once its reset has passed', async () => {
+    const none = await facts((made) => {
+      made.store.state.usage = null
+    })
+    const without = [none.root.querySelector('[data-testid=usage-ring]'), none.root.querySelectorAll('[role=meter]').length]
+    none.app.unmount()
+    const { root, app } = await facts((made) => {
+      made.store.state.usage = { ...WEEK, resetsAt: new Date(Date.now() - 1000).toISOString() }
+    })
+    const past = [root.querySelector('[data-testid=usage-ring]'), root.querySelectorAll('[role=meter]').length]
+    app.unmount()
+    expect(without).toEqual([null, 1])
+    expect(past).toEqual([null, 1])
+  })
+
+  it('says on a line of its own that a model chosen in its menu was not saved, until the next choice', async () => {
+    const choices = [
+      { name: null, label: 'Default' },
+      { name: 'opus', label: 'Opus' },
+      { name: 'haiku', label: 'Haiku' },
+    ]
+    const { root, app } = await facts((made) => {
+      made.world.models = { models: [{ role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }] }
+      made.store.state.models = { role: 'conversation', choices, chosen: 'opus', default: null, last_used: null }
+      made.store.state.modelSentence = null
+    })
+    const made = held.fake!
+    made.world.modelWrites.push({ ok: false, kind: 'unreachable' })
+    await made.store.chooseModel('haiku')
+    await flush()
+    const failed = { sentence: text(root, '[data-testid=model-sentence]'), role: root.querySelector('[data-testid=model-sentence]')?.getAttribute('role'), model: text(root, '[data-testid=model-menu-trigger]') }
+    await made.store.chooseModel('haiku')
+    await flush()
+    const after = { sentence: root.querySelector('[data-testid=model-sentence]'), model: text(root, '[data-testid=model-menu-trigger]') }
+    app.unmount()
+    expect(failed).toEqual({ sentence: 'Could not change the model.', role: 'alert', model: 'Model: Opus' })
+    expect(after).toEqual({ sentence: null, model: 'Model: Haiku' })
   })
 
   it('turns the context’s ring amber from half the context', async () => {
