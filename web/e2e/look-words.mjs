@@ -12,10 +12,10 @@
 // - A control is a drawn a with an href, button, input but for
 //   type=hidden, select, textarea or summary, or a drawn element with one
 //   of the ROLES. It is told as its role, or else its tag, with an input's
-//   type; and its name, the first of these not empty: aria-label, its own
-//   drawn text, placeholder, alt, title, value.
+//   type; and its name, as look-name.mjs reads it.
 
 import { openCapture } from './look-folder.mjs'
+import { namer, squeeze } from './look-name.mjs'
 
 const NOT_DRAWN = ['head', 'script', 'style', 'template']
 const CONTROLS = ['button', 'select', 'textarea', 'summary']
@@ -66,11 +66,11 @@ function tally(items) {
 // A state's words and controls, in the order of its document, each told as
 // it prints.
 function readable(record) {
-  const styleOf = styleReader(record.properties)
-  const drawn = [...drawnNodes(record.document, styleOf)]
+  const drawn = [...drawnNodes(record.document, styleReader(record.properties))]
+  const nameOf = namer(record.document, new Set(drawn))
   return {
     words: drawn.filter((node) => !node.tag).map((node) => JSON.stringify(squeeze(node.text))),
-    controls: drawn.filter((node) => node.tag && isControl(node)).map((node) => `${kindOf(node)} ${JSON.stringify(nameOf(node, styleOf))}`),
+    controls: drawn.filter((node) => node.tag && isControl(node)).map((node) => `${kindOf(node)} ${JSON.stringify(nameOf(node))}`),
   }
 }
 
@@ -99,15 +99,7 @@ function kindOf(node) {
   return node.tag === 'input' ? `input type=${inputType(node)}` : node.tag
 }
 
-function nameOf(node, styleOf) {
-  const { attributes } = node
-  const ownText = [...drawnNodes(node, styleOf)].filter((each) => !each.tag).map((each) => each.text)
-  const sources = [attributes['aria-label'], ownText.join(' '), attributes.placeholder, attributes.alt, attributes.title, node.value ?? attributes.value]
-  return sources.map((source) => squeeze(source ?? '')).find(Boolean) ?? ''
-}
-
 const inputType = (node) => (node.attributes.type ?? 'text').toLowerCase()
-const squeeze = (text) => text.replace(/\s+/g, ' ').trim()
 
 function styleReader(properties) {
   const at = new Map(properties.map((name, index) => [name, index]))

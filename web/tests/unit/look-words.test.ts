@@ -4,7 +4,7 @@
 // The look tool's words, from records made by hand: what a user can read
 // and use, compared with no element paired, so that a page rebuilt in other
 // elements and classes compares as equal while it keeps every word and
-// control.
+// control, each control named as an accessible name would be.
 
 import { afterAll, describe, expect, it } from 'vitest'
 import { PROPERTIES, captureOf, el, look, lookOf, page, removeFolders, styled, text, wordsOf } from './look-helpers'
@@ -15,6 +15,13 @@ const STATE = 'settings.phone.light'
 const one = (record, state = STATE) => ({ states: { [state]: record } })
 const p = (words) => el('p', {}, [text(words)])
 const controlsIn = (result) => result.differences.filter((line) => line.startsWith('  control'))
+
+// The controls `words` tells in a page holding `elements`, each as kind and
+// name.
+async function controlsOf(...elements) {
+  const lines = controlsIn(await wordsOf(one(page(...elements)), one(page())))
+  return lines.map((line) => /^ {2}control {2}(.+) {2}\d+ → 0$/.exec(line)[1])
+}
 
 describe('the words', () => {
   it('finds nothing between two pages with the same words in other elements', async () => {
@@ -59,30 +66,66 @@ describe('the words', () => {
   })
 })
 
-describe('the controls', () => {
-  it('names a control by the first of its six sources that is not empty', async () => {
-    const controls = page(
-      el('button', { 'aria-label': 'Close', title: 'Shut' }, [text('×')]),
-      el('button', { title: 'Send it' }, [styled(el('span', {}, [text('Hidden')]), { display: 'none' }), el('span', {}, [text(' Send ')])]),
-      el('input', { placeholder: 'Search', title: 'Find' }),
-      el('input', { type: 'image', alt: 'Go', title: 'Go there' }),
-      el('a', { href: '/home', title: 'Home' }),
-      el('input', { type: 'submit', value: 'Save' }),
-      el('textarea', { 'aria-label': ' ' }, [], { value: 'Draft' }),
-      el('button'),
-    )
-    expect(controlsIn(await wordsOf(one(controls), one(page())))).toEqual([
-      '  control  button "Close"  1 → 0',
-      '  control  button "Send"  1 → 0',
-      '  control  input type=text "Search"  1 → 0',
-      '  control  input type=image "Go"  1 → 0',
-      '  control  a "Home"  1 → 0',
-      '  control  input type=submit "Save"  1 → 0',
-      '  control  textarea "Draft"  1 → 0',
-      '  control  button ""  1 → 0',
-    ])
+describe('the name of a control', () => {
+  it('is the first of its sources that is not empty, in their order', async () => {
+    const sources = [
+      ['aria-labelledby', 'From the heading'],
+      ['aria-label', 'From aria-label'],
+      ['label', 'From the label'],
+      ['text', 'From its text'],
+      ['placeholder', 'From placeholder'],
+      ['alt', 'From alt'],
+      ['title', 'From title'],
+      ['value', 'From value'],
+    ]
+    const control = (given) => {
+      const attributes = { id: 'field' }
+      if (given.includes('aria-labelledby')) attributes['aria-labelledby'] = 'heading'
+      if (given.includes('aria-label')) attributes['aria-label'] = 'From aria-label'
+      for (const name of ['placeholder', 'alt', 'title', 'value']) if (given.includes(name)) attributes[name] = `From ${name}`
+      const children = given.includes('text') ? [text('From its text')] : []
+      return [el('h2', { id: 'heading' }, [text('From the heading')]), ...(given.includes('label') ? [el('label', { for: 'field' }, [text('From the label')])] : []), el('button', attributes, children)]
+    }
+    for (const [index, [, name]] of sources.entries()) {
+      const given = sources.slice(index).map(([source]) => source)
+      expect(await controlsOf(...control(given))).toEqual([`button ${JSON.stringify(name)}`])
+    }
   })
 
+  it('reads aria-labelledby as the drawn text of each element it names, in the order given', async () => {
+    const named = await controlsOf(
+      el('span', { id: 'first' }, [text('Saved')]),
+      el('span', { id: 'second' }, [el('b', {}, [text('permissions')]), text(' list')]),
+      styled(el('span', { id: 'unseen' }, [text('Hidden')]), { display: 'none' }),
+      el('button', { 'aria-labelledby': 'second  missing unseen first', 'aria-label': 'Not this' }, [text('Nor this')]),
+    )
+    expect(named).toEqual(['button "permissions list Saved"'])
+  })
+
+  it('reads a label by its for, and a label the control is inside, without the control\'s own text', async () => {
+    const named = await controlsOf(
+      el('label', { for: 'name' }, [text('Your name')]),
+      el('input', { id: 'name', placeholder: 'Ines' }),
+      el('label', {}, [el('input', { type: 'radio', value: 'light' }), text(' Light ')]),
+      el('label', {}, [text('Model'), el('select', { 'aria-describedby': 'x' }, [el('option', {}, [text('Opus')])])]),
+      el('label', { for: 'both' }, [text('Shell')]),
+      el('label', {}, [el('button', { id: 'both', role: 'switch' }, [text('Off')]), text('commands')]),
+    )
+    expect(named).toEqual(['input type=text "Your name"', 'input type=radio "Light"', 'select "Model"', 'switch "Shell commands"'])
+  })
+
+  it('does not name a select by its options', async () => {
+    const options = () => [el('option', { value: 'opus' }, [text('Opus')]), el('option', { value: 'haiku' }, [text('Haiku')])]
+    const named = await controlsOf(el('select', { title: 'Model' }, options()), el('select', {}, options(), { value: 'haiku' }))
+    expect(named).toEqual(['select "Model"', 'select "haiku"'])
+  })
+
+  it('takes a live value before the attribute, and an empty name where there is none', async () => {
+    expect(await controlsOf(el('textarea', { 'aria-label': ' ', value: 'Old' }, [], { value: 'Draft' }), el('button'))).toEqual(['textarea "Draft"', 'button ""'])
+  })
+})
+
+describe('the controls', () => {
   it('tells a control by its role, or else its tag, with an input type', async () => {
     const controls = page(
       el('div', { role: 'tab' }, [text('Session')]),
