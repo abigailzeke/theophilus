@@ -4,10 +4,11 @@
 // the stream opened again, with a wait that grows.
 
 import { describe, expect, it } from 'vitest'
+import type { Api, NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
 import { buildEntries } from '../../src/lib/conversation'
 import { plain } from '../../src/lib/grants'
 import { sentenceOf } from '../../src/lib/log'
-import { GATHER, LIVED, NOTICE_WAITS } from '../../src/lib/live'
+import { AFTER_OWN, GATHER, LIVED, NOTICE_WAITS, OWN, READS_FOR, createLive, type Read } from '../../src/lib/live'
 import { STREAM_SILENCE } from '../../src/lib/store'
 import { device } from './device'
 import { fake, request, settle } from './fake'
@@ -266,7 +267,7 @@ describe('the stream', () => {
 })
 
 describe('the device that sent the message', () => {
-  it('passes over the notices of its own turn, and reads nothing more than it did', async () => {
+  it('passes over the notices of its own turn, reading the usage once and nothing more than it did', async () => {
     const one = await opened()
     const read = { ...one.calls }
     one.world.steps.push(async (_id, _text, handlers) => {
@@ -286,9 +287,7 @@ describe('the device that sent the message', () => {
     one.announce('reply_ended')
     one.advance(GATHER)
     await settle()
-    expect(one.calls.messages).toBe(read.messages)
-    expect(one.calls.permissions).toBe(read.permissions + 1)
-    expect(one.calls.unsaved).toBe(read.unsaved + 1)
+    expect(one.calls).toEqual({ ...read, permissions: read.permissions + 1, unsaved: read.unsaved + 1, usage: read.usage + 1 })
     // A later turn, another device's, is read for.
     one.announce('message')
     one.advance(GATHER)
@@ -335,7 +334,63 @@ describe('the device that sent the message', () => {
     await settle()
     expect(one.calls.messages).toBe(read + 2)
   })
+
+  it('still reads for its own turn the usage alone, which no stream shows', () => {
+    expect([...AFTER_OWN]).toEqual(['usage'])
+  })
+
+  // Each kind of its own turn's notices, asking for every read, or for the
+  // reads READS_FOR gives it: the reads made are those of AFTER_OWN alone.
+  it.each([...OWN].flatMap((kind) => [
+    [kind, 'every read', EVERY],
+    [kind, 'its own reads', READS_FOR[kind]],
+  ] as const))('makes for its own %s, asking for %s, the reads of AFTER_OWN and no other', (kind, _asking, reads) => {
+    const given = READS_FOR[kind]
+    READS_FOR[kind] = reads
+    try {
+      expect(readsOnItsOwnTurn(kind)).toEqual(reads.filter((read) => AFTER_OWN.has(read)))
+    } finally {
+      READS_FOR[kind] = given
+    }
+  })
 })
+
+// Every read a notice may ask for.
+const EVERY: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage']
+
+// The reads the notices module asks for when a device that holds its own
+// stream hears a notice of kind from its turn, and the stream then ends
+// whole. Every read is first known to hold the notices before the turn.
+function readsOnItsOwnTurn(kind: string): Read[] {
+  const asked: Read[] = []
+  const later: Array<() => void> = []
+  let stream: NoticeHandlers = {}
+  const live = createLive({
+    api: {
+      notices: (handlers: NoticeHandlers) => {
+        stream = handlers
+        return new Promise<NoticesOutcome>(() => {})
+      },
+    } as unknown as Api,
+    now: () => 0,
+    later: (_milliseconds, call) => {
+      later.push(call)
+      return () => {}
+    },
+    read: (read) => {
+      asked.push(read)
+      return false
+    },
+    silence: STREAM_SILENCE,
+  })
+  for (const read of EVERY) live.ended(read, live.began(read), 'shown', 0)
+  stream.open?.(0)
+  live.hold()
+  stream.notice?.(1, kind)
+  live.release(0)
+  for (const call of later.splice(0)) call()
+  return asked
+}
 
 describe('a reply on its way, as another device shows it', () => {
   it('stands under the message being answered, with no word yet, as the sender shows it', () => {
