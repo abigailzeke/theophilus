@@ -409,8 +409,9 @@ describe('the store', () => {
     const without = await counts({ session: 's2', messages: [...TODAY].reverse() })
     const withEarlier = await counts({ session: 's2', messages: [...TODAY].reverse(), earlier: pagesOf(history([['s-1', 70, 0]]))[0] })
     expect(withEarlier).toEqual(without)
-    // One read of the memory's updates, earlier messages or none.
-    expect(withEarlier).toEqual({ messages: 1, permissions: 1, unsaved: 1, firstWords: 0, earlier: 0, memory: 1, newSession: 0 })
+    // One read of the memory's updates, and one of the usage, earlier
+    // messages or none.
+    expect(withEarlier).toEqual({ messages: 1, permissions: 1, unsaved: 1, firstWords: 0, earlier: 0, memory: 1, newSession: 0, usage: 1 })
   })
 })
 

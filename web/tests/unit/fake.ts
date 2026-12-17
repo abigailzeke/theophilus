@@ -59,7 +59,7 @@ export function fake() {
       timer.call()
     }
   }
-  const calls = { messages: 0, permissions: 0, unsaved: 0, firstWords: 0, earlier: 0, memory: 0, newSession: 0 }
+  const calls = { messages: 0, permissions: 0, unsaved: 0, firstWords: 0, earlier: 0, memory: 0, newSession: 0, usage: 0 }
   const world = {
     steps: [] as Step[],
     // Each watch of the first words, in order; "none" when none is left.
@@ -96,10 +96,9 @@ export function fake() {
     memoryRead: null as Result<unknown> | null,
     newSession: null as Result<{ wrapped_up: string | null }> | null,
     // The account's usage, as GET /api/usage gives it, none by default, or
-    // the answer to give in its place; and how many times it was read.
+    // the answer to give in its place.
     usage: { usage: null } as unknown,
     usageAnswer: null as Result<unknown> | null,
-    usageRead: 0,
   }
   const api: Api = {
     names: async () => ({ ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: world.photo } }),
@@ -147,7 +146,7 @@ export function fake() {
       return world.memoryRead ?? { ok: true, data: structuredClone(world.memory) }
     },
     usage: async () => {
-      world.usageRead += 1
+      calls.usage += 1
       return world.usageAnswer ?? { ok: true, data: structuredClone(world.usage) }
     },
     permissions: async () => {

@@ -5,9 +5,10 @@
 // sent the message too, and when the stream opens (lib/live.ts).
 
 import { describe, expect, it } from 'vitest'
-import { createApi, type NoticeHandlers, type NoticesOutcome } from '../../src/lib/api'
+import { createApi } from '../../src/lib/api'
 import { GATHER, READS_FOR } from '../../src/lib/live'
 import { usageOf, usageToDraw, type Usage } from '../../src/lib/store'
+import { device } from './device'
 import { fake, settle } from './fake'
 
 // A reading as the server gives it, and as the store keeps it; a moment
@@ -99,7 +100,7 @@ describe('the store', () => {
     made.world.usage = READING
     await made.store.start()
     await settle()
-    expect(made.world.usageRead).toBe(1)
+    expect(made.calls.usage).toBe(1)
     expect(made.store.state.usage).toEqual(KEPT)
     expect(made.store.drawnUsage(BEFORE)).toEqual(KEPT)
     expect(made.store.drawnUsage(RESET)).toBeNull()
@@ -111,7 +112,7 @@ describe('the store', () => {
     const made = fake()
     await made.store.start()
     await settle()
-    expect(made.world.usageRead).toBe(1)
+    expect(made.calls.usage).toBe(1)
     expect(made.store.state.usage).toBeNull()
     expect(made.store.drawnUsage(BEFORE)).toBeNull()
   })
@@ -155,38 +156,6 @@ describe('the store', () => {
   })
 })
 
-// A device with a stream of notices the test drives, whose reads each say
-// the number the server holds as it is made, as in live.test.ts.
-function device() {
-  const made = fake()
-  const server = { number: 0 }
-  const streams: NoticeHandlers[] = []
-  made.api.notices = (handlers, signal) =>
-    new Promise<NoticesOutcome>((resolve) => {
-      signal?.addEventListener('abort', () => resolve({ kind: 'ended' }))
-      streams.push(handlers)
-      handlers.heard?.()
-    })
-  const numbered = <T,>(read: () => Promise<T>) => async () => {
-    const at = server.number
-    const result = (await read()) as { ok: boolean }
-    return (result.ok ? { ...result, notice: at } : result) as T
-  }
-  made.api.messages = numbered(made.api.messages)
-  made.api.permissions = numbered(made.api.permissions)
-  made.api.unsavedSessions = numbered(made.api.unsavedSessions)
-  made.api.memory = numbered(made.api.memory)
-  made.api.models = numbered(made.api.models)
-  made.api.names = numbered(made.api.names)
-  made.api.usage = numbered(made.api.usage)
-  const announce = (kind: string) => {
-    server.number += 1
-    streams[streams.length - 1].notice?.(server.number, kind)
-  }
-  const open = () => streams[streams.length - 1].open?.(server.number)
-  return { ...made, server, announce, open }
-}
-
 async function opened() {
   const one = device()
   one.world.usage = READING
@@ -206,34 +175,34 @@ describe('the usage read again', () => {
 
   it.each(['reply_ended', 'memory'])('on %s, once for notices that come together', async (kind) => {
     const one = await opened()
-    const read = one.world.usageRead
+    const read = one.calls.usage
     one.world.usage = { usage: { ...READING.usage, used: 0.5 } }
     one.announce(kind)
     one.announce(kind)
     one.advance(GATHER)
     await settle()
-    expect(one.world.usageRead).toBe(read + 1)
+    expect(one.calls.usage).toBe(read + 1)
     expect(one.store.state.usage?.used).toBe(0.5)
   })
 
   it('on no other notice', async () => {
     const one = await opened()
-    const read = one.world.usageRead
+    const read = one.calls.usage
     for (const kind of ['message', 'reply_begun', 'permission', 'session', 'names', 'settings', 'servers']) one.announce(kind)
     one.advance(GATHER)
     await settle()
-    expect(one.world.usageRead).toBe(read)
+    expect(one.calls.usage).toBe(read)
   })
 
   it('when the stream opens on a number its last read does not hold, and not otherwise', async () => {
     const held = device()
     await held.store.start()
     await settle()
-    const read = held.world.usageRead
+    const read = held.calls.usage
     held.open()
     held.advance(GATHER)
     await settle()
-    expect(held.world.usageRead).toBe(read)
+    expect(held.calls.usage).toBe(read)
     const behind = device()
     await behind.store.start()
     await settle()
@@ -241,7 +210,7 @@ describe('the usage read again', () => {
     behind.open()
     behind.advance(GATHER)
     await settle()
-    expect(behind.world.usageRead).toBe(read + 1)
+    expect(behind.calls.usage).toBe(read + 1)
   })
 
   it.each([
@@ -249,7 +218,7 @@ describe('the usage read again', () => {
     ['a refusal', { kind: 'error', error: 'provider_unavailable', message: 'The provider could not take the message.' } as const],
   ])('on the device that sent the message, at the end of its own turn with %s, which reads nothing more of the conversation', async (_name, outcome) => {
     const one = await opened()
-    const read = { usage: one.world.usageRead, messages: one.calls.messages }
+    const read = { usage: one.calls.usage, messages: one.calls.messages }
     one.world.steps.push(async (_id, _text, handlers) => {
       handlers.notice?.(one.server.number)
       handlers.started?.()
@@ -263,13 +232,13 @@ describe('the usage read again', () => {
     await settle()
     one.advance(GATHER)
     await settle()
-    expect(one.world.usageRead).toBe(read.usage + 1)
+    expect(one.calls.usage).toBe(read.usage + 1)
     expect(one.calls.messages).toBe(read.messages)
   })
 
   it('on the device that sent the message, by its own reply_ended heard after its stream ended', async () => {
     const one = await opened()
-    const read = { usage: one.world.usageRead, messages: one.calls.messages }
+    const read = { usage: one.calls.usage, messages: one.calls.messages }
     one.world.steps.push(async (_id, _text, handlers) => {
       handlers.notice?.(one.server.number)
       handlers.started?.()
@@ -280,11 +249,11 @@ describe('the usage read again', () => {
     await settle()
     one.advance(GATHER)
     await settle()
-    expect(one.world.usageRead).toBe(read.usage)
+    expect(one.calls.usage).toBe(read.usage)
     one.announce('reply_ended')
     one.advance(GATHER)
     await settle()
-    expect(one.world.usageRead).toBe(read.usage + 1)
+    expect(one.calls.usage).toBe(read.usage + 1)
     expect(one.calls.messages).toBe(read.messages)
   })
 })
