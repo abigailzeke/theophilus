@@ -11,7 +11,7 @@ const props = defineProps<{
   <div
     data-slot="field-group"
     :class="cn(
-      'gap-4 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4 group/field-group flex w-full flex-col',
+      'gap-4 group/field-group flex w-full flex-col',
       props.class,
     )"
   >

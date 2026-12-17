@@ -10,7 +10,7 @@ const props = defineProps<{
 <template>
   <fieldset
     data-slot="field-set"
-    :class="cn('min-w-0 gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3 flex flex-col', props.class)"
+    :class="cn('min-w-0 gap-4 has-[>[data-slot=radio-group]]:gap-3 flex flex-col', props.class)"
   >
     <slot />
   </fieldset>
