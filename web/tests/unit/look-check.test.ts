@@ -71,14 +71,6 @@ describe('words', () => {
 })
 
 describe('what a capture cuts and holds', () => {
-  // Only attributes and styles are cut: a text that shows the App's own
-  // address holds the stub's port, which differs in every state.
-  it('cuts the stub origin from a text the page shows', () => {
-    const record = { properties: [], document: el('html', {}, [el('p', {}, [text('Open http://127.0.0.1:51234 on your phone')])]) }
-    const cut = cutRecordAddresses(record, addressCutter('http://127.0.0.1:51234', new Map()))
-    expect(cut.document.children[0].children[0].text).toBe('Open  on your phone')
-  })
-
   // The held Date shares the real one's prototype, whose constructor is
   // the real Date, so `date.constructor === Date` is false in the page.
   it('makes dates whose constructor is the held Date', () => {

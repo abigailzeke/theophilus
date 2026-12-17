@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { addressCutter, cutRecordAddresses, cutRuleAddresses, ruleList, unhashedNames } from '../../e2e/look-record.mjs'
-import { el } from './look-helpers'
+import { el, text } from './look-helpers'
 
 // The stub's origin for one state, and the built App's assets folder, as
 // a capture reads them.
@@ -73,6 +73,20 @@ describe('the hash cut from built file names', () => {
   it('cuts them from the rule list’s values', () => {
     const rules = [{ around: [], selector: '@font-face', declarations: [['src', 'url("/assets/font-Ef56Gh78.woff2") format("woff2")']] }]
     expect(cutRuleAddresses(rules, cut)).toEqual([{ around: [], selector: '@font-face', declarations: [['src', 'url("/assets/font.woff2") format("woff2")']] }])
+  })
+
+  it('cuts the stub origin from a text the page shows', () => {
+    const record = { properties: [], document: el('html', {}, [el('p', {}, [text('Open http://127.0.0.1:51234 on your phone')])]) }
+    const shown = cutRecordAddresses(record, addressCutter('http://127.0.0.1:51234', new Map()))
+    expect(shown.document.children[0].children[0].text).toBe('Open  on your phone')
+  })
+
+  it('cuts them from a text and from a control’s value', () => {
+    const shown = `Saved as ${ORIGIN}/assets/mark-AbCd1234.svg`
+    const record = { properties: [], document: el('html', {}, [el('p', {}, [text(shown)]), el('input', { type: 'url' }, [], { value: `${ORIGIN}/assets/index-CvbrG1Wc.css` })]) }
+    const [paragraph, field] = cutRecordAddresses(record, cut).document.children
+    expect(paragraph.children[0].text).toBe('Saved as /assets/mark.svg')
+    expect(field.value).toBe('/assets/index.css')
   })
 
   it('leaves a text with no address as it was', () => {

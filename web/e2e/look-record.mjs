@@ -150,12 +150,16 @@ export function addressCutter(origin, unhashed) {
   return (text) => text.replaceAll(origin, '').replace(builtFile, (whole, file) => (unhashed.has(file) ? `/assets/${unhashed.get(file)}` : whole))
 }
 
-// The record with each attribute and each computed style, its
-// pseudo-elements' included, passed through `cut`.
+// The record with each text, each attribute, each control's value and
+// each computed style, its pseudo-elements' included, passed through `cut`.
 export function cutRecordAddresses(record, cut) {
   const each = (node) => {
-    if (!node.tag) return
+    if (!node.tag) {
+      node.text = cut(node.text)
+      return
+    }
     for (const [name, value] of Object.entries(node.attributes)) node.attributes[name] = cut(value)
+    if (node.value !== undefined) node.value = cut(node.value)
     node.style = node.style.map(cut)
     for (const [pseudo, style] of Object.entries(node.pseudo ?? {})) node.pseudo[pseudo] = style.map(cut)
     node.children.forEach(each)
