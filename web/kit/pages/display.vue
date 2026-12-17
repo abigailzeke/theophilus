@@ -25,7 +25,9 @@ const SHARES = [
   { state: 'near-full', share: 0.94 },
   { state: 'full', share: 1 },
 ]
-const percent = (share: number) => `${Math.round(share * 100)}%`
+// A share in percent, as the ring takes it, and in words.
+const hundredths = (share: number) => Math.round(share * 100)
+const percent = (share: number) => `${hundredths(share)}%`
 const TOOLS = ['first_tool', 'second_tool', 'third_tool']
 // A hidden character, a foreign one and a line feed; then a text past the
 // most a log entry shows, which LogText cuts and says so.
@@ -182,7 +184,7 @@ const LONG = 'word '.repeat(801)
       <h2 class="text-2xl font-semibold">Meter ring</h2>
       <div class="flex flex-wrap items-center gap-6">
         <span v-for="{ state, share } in SHARES" :key="state" :data-testid="`kit-meter-ring-${state}`" class="inline-flex">
-          <MeterRing label="Share" :value="share * 100" :says="percent(share)" />
+          <MeterRing label="Share" :value="hundredths(share)" :says="percent(share)" />
         </span>
         <span data-testid="kit-meter-ring-warn" class="inline-flex"><MeterRing label="Share" :value="50" says="50%" warn /></span>
         <span data-testid="kit-meter-ring-none" class="inline-flex"><MeterRing label="Share" :value="null" says="Nothing yet" /></span>
