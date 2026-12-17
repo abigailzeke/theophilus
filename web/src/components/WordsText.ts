@@ -6,7 +6,7 @@
 import { defineComponent, h, type PropType, type VNode } from 'vue'
 import type { Said } from '../lib/grants'
 import { W } from '../lib/words'
-import VisibleText from './VisibleText'
+import Subject from './Subject'
 
 export default defineComponent({
   name: 'WordsText',
@@ -25,22 +25,6 @@ export default defineComponent({
       })
       return h('span', { 'data-testid': 'words-text' }, children)
     }
-  },
-})
-
-// A subject: a command, path or host inside the App's words, as code on
-// the sunken fill with a hairline edge, as A draws it, its characters made
-// visible and non-ASCII ones marked.
-export const Subject = defineComponent({
-  name: 'Subject',
-  props: {
-    text: { type: String, required: true },
-  },
-  setup(props) {
-    return () =>
-      h('code', { 'data-testid': 'subject', class: 'rounded-xs border border-border-subtle bg-sunken px-1 font-mono text-[0.9em] wrap-anywhere' }, [
-        h(VisibleText, { text: props.text, ascii: true }),
-      ])
   },
 })
 
