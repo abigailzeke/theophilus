@@ -146,3 +146,18 @@ describe('a reply’s portrait', () => {
     expect(refreshed).toEqual([`/api/agent-photo?v=${'d'.repeat(32)}`, `/api/agent-photo?v=${'d'.repeat(32)}`])
   })
 })
+
+describe('a reply in progress, as a tile is added', () => {
+  it('keeps its one typing indicator, moved to the new last tile rather than drawn again', async () => {
+    const { fake, root, app } = await conversation()
+    fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.')]
+    await nextTick()
+    const before = root.querySelector('[data-testid=replying]')
+    fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.\n\nThen the Duomo')]
+    await nextTick()
+    const after = root.querySelector('[data-testid=replying]')
+    app.unmount()
+    fake.store.state.pending = []
+    expect(after).toBe(before)
+  })
+})
