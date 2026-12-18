@@ -344,7 +344,7 @@ async function looks(name, size, theme) {
 
     // The account's switch: on, focused, held while it saves, and off.
     await into('#account-connectors')
-    await expect('the account\'s switch on: her green track, its words and its state', 'switch')
+    await expect('the account\'s switch on: her green track, its words and its state, its lines 4 apart', 'switch')
     await tabTo(page, '#account-connectors')
     await expect('the switch focused by the keyboard draws the theme\'s ring', 'focused', '#account-connectors')
     hold('PUT /api/account-connectors')
@@ -641,6 +641,10 @@ function looksOf(what, { focused, own }) {
     want('the switch\'s track', `${drawn.backgroundColor} | ${edge(drawn)}`, tracks[what].join(' | '))
     words(control.querySelector('[data-testid=switch-label]'), 'the switch', '--text-base', '500', what === 'switch-held' ? 'muted-foreground' : 'foreground')
     words(control.querySelector('[data-testid=switch-state]'), 'the switch\'s state', '--text-sm', '400', 'muted-foreground')
+    // Its lines, the first 16 under it and each 4 under the one before.
+    const lines = [...one('#account-connectors-says').parentElement.children]
+    near('the account\'s first line, under the switch', box(lines[0]).top - box(control).bottom, 4 * step)
+    lines.slice(1).forEach((line, at) => near(`the account's line ${at + 2}, under the one before`, box(line).top - box(lines[at]).bottom, step))
     if (box(control).height < parseFloat(themed('height', '--spacing-target'))) problems.push(`the switch ${box(control).height} tall`)
   }
   if (what === 'url' || what === 'url-error') {
