@@ -296,10 +296,20 @@ try {
       times.push(Date.now() - t0)
     }
     const metrics = await page.metrics()
-    const before = metrics.TaskDuration
+    // The newer entry's own work: the garbage of the paging is collected
+    // first, and the read is begun at once, as the App begins it when the
+    // page is shown again, beside its own small reads of the conversation,
+    // so that the measure holds no wait for the next poll, of up to
+    // LOG_POLL, nor what the page does while it waits; and the drive asks
+    // again only when the page changes, not at every frame.
+    const cdp = await page.createCDPSession()
+    await cdp.send('HeapProfiler.collectGarbage')
+    const before = (await page.metrics()).TaskDuration
     stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: 'one more' } })
-    await page.waitForFunction(() => document.querySelector('[data-testid=entry-says]')?.textContent.includes('one more'), { timeout: 20000 })
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.waitForFunction(() => document.querySelector('[data-testid=entry-says]')?.textContent.includes('one more'), { timeout: 20000, polling: 'mutation' })
     const tick = (await page.metrics()).TaskDuration - before
+    await cdp.detach()
     const t0 = Date.now()
     await page.$eval('[data-testid=log-screen]', (element) => { element.scrollTop = element.scrollHeight / 2 })
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
