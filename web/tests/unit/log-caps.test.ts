@@ -9,6 +9,7 @@ import type { LogApi, LogQuery } from '../../src/lib/api'
 import { plain } from '../../src/lib/grants'
 import { createLogStore, HELD_MOST, sentenceOf, type LogEntry } from '../../src/lib/log'
 import { capText, TEXT_MOST } from '../../src/lib/logtext'
+import { settle } from './kit-mount'
 
 // A log of count entries, IDs from 1, read as the server reads it.
 function server(count: number) {
@@ -134,7 +135,7 @@ describe('a string drawn', () => {
     app.mount(root)
     await nextTick()
     ;(root.querySelector('[data-testid=log-entry-row] button') as HTMLButtonElement).click()
-    await nextTick()
+    await settle()
     const notes = [...root.querySelectorAll('[data-testid=log-said]')].map((note) => note.textContent)
     const marks = root.querySelectorAll('[data-testid=foreign-code]').length
     app.unmount()

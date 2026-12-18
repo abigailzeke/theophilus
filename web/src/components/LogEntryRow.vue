@@ -1,12 +1,19 @@
 <script setup lang="ts">
-// LogEntryRow: one log entry as one row. It shows the time, the level (as
-// a word, for a warning or an error), the component, and one plain
-// sentence of what happened, cut at three lines. Pressed, it opens to
-// every field.
+// LogEntryRow: one log entry as one row of the log's list. It shows the
+// time, the level (as a word, for a warning or an error), the component,
+// and one plain sentence of what happened, cut at three lines. Pressed, it
+// opens to every field.
 // Every string of an entry is hostile: LogText draws it as text, with
 // every hidden and non-ASCII character marked, never as HTML, a link or a
 // style. Theophilus marks in a field's value are drawn as marks.
+// Its head is the trigger, and its fields, in a sunken well under it, what
+// the trigger opens. A row has no fill, so the ring of a head focused by
+// the keyboard is drawn inside it, round its corners, where the list's
+// edge and the rows round it leave it whole.
 import { computed, ref } from 'vue'
+import { Badge } from '@/components/ui/badge'
+import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Item } from '@/components/ui/item'
 import { sentenceOf, type LogEntry } from '../lib/log'
 import { clockTime, exactWhen, timeOf } from '../lib/when'
 import { W } from '../lib/words'
@@ -75,32 +82,43 @@ const rows = computed<Row[]>(() => {
 </script>
 
 <template>
-  <li data-testid="log-entry-row" class="entry" :class="{ 'entry-warning': level === 'warning', 'entry-error': level === 'error', 'entry-open': open }">
-    <button class="entry-head" type="button" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">
-      <span class="entry-meta">
-        <time v-if="date" data-testid="entry-time" class="entry-time" :datetime="date.toISOString()">{{ clockTime(date) }}</time>
-        <span v-else data-testid="entry-time" class="entry-time">{{ W.log.timeUnknown }}</span>
-        <span v-if="levelWord" data-testid="entry-level" class="entry-level">{{ levelWord }}</span>
-        <span v-else-if="otherLevel" data-testid="entry-level" class="entry-level"><LogText :text="level" one-line /></span>
-        <span data-testid="entry-part" class="entry-part">
-          <template v-if="part">{{ part }}</template>
-          <LogText v-else :text="entry.component" one-line />
-        </span>
-        <span v-if="entry.repeated > 1" class="entry-repeated">{{ W.log.repeated(entry.repeated, null) }}</span>
-      </span>
-      <span data-testid="entry-says" class="entry-says"><WordsText :words="sentence" /></span>
-    </button>
-    <dl v-if="open" data-testid="entry-fields" class="entry-fields">
-      <template v-for="row in rows" :key="row.key">
-        <dt>
-          <LogText v-if="row.named" :text="row.label" />
-          <template v-else>{{ row.label }}</template>
-        </dt>
-        <dd>
-          <LogText v-if="row.hostile" :text="row.value" :marks="row.marks" />
-          <template v-else>{{ row.value }}</template>
-        </dd>
-      </template>
-    </dl>
-  </li>
+  <Collapsible v-model:open="open" as-child>
+    <Item data-testid="log-entry-row" class="gap-y-0 py-0">
+      <CollapsibleTrigger as-child>
+        <button
+          data-testid="entry-head"
+          type="button"
+          class="grid min-h-target w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-card py-3 pr-3 pl-4 text-left focus-visible:-outline-offset-3"
+        >
+          <span data-testid="entry-meta" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <time v-if="date" data-testid="entry-time" :datetime="date.toISOString()">{{ clockTime(date) }}</time>
+            <span v-else data-testid="entry-time">{{ W.log.timeUnknown }}</span>
+            <Badge v-if="levelWord" data-testid="entry-level" :variant="level === 'error' ? 'destructive' : 'warning'">{{ levelWord }}</Badge>
+            <span v-else-if="otherLevel" data-testid="entry-level" class="min-w-0 wrap-anywhere"><LogText :text="level" one-line /></span>
+            <span data-testid="entry-part" class="min-w-0 font-semibold wrap-anywhere">
+              <template v-if="part">{{ part }}</template>
+              <LogText v-else :text="entry.component" one-line />
+            </span>
+            <span v-if="entry.repeated > 1" data-testid="entry-repeated" class="font-semibold">{{ W.log.repeated(entry.repeated, null) }}</span>
+          </span>
+          <span data-testid="entry-says" class="col-start-1 text-sm wrap-anywhere" :class="{ 'line-clamp-3': !open }"><WordsText :words="sentence" /></span>
+          <CollapsibleChevron class="col-start-2 row-span-2 row-start-1 self-center text-muted-foreground" :stroke-width="1.75" />
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent as-child>
+        <dl data-testid="entry-fields" class="mr-3 mb-3 ml-4 grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-well bg-sunken p-3 text-sm">
+          <template v-for="row in rows" :key="row.key">
+            <dt class="max-w-36 text-muted-foreground wrap-anywhere">
+              <LogText v-if="row.named" :text="row.label" />
+              <template v-else>{{ row.label }}</template>
+            </dt>
+            <dd class="min-w-0 font-mono text-[0.875em] wrap-anywhere">
+              <LogText v-if="row.hostile" :text="row.value" :marks="row.marks" />
+              <template v-else>{{ row.value }}</template>
+            </dd>
+          </template>
+        </dl>
+      </CollapsibleContent>
+    </Item>
+  </Collapsible>
 </template>

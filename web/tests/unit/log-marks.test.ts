@@ -11,6 +11,7 @@ import { plain } from '../../src/lib/grants'
 import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { marksIn } from '../../src/lib/logtext'
 import { markedSaid } from '../../src/lib/words'
+import { settle } from './kit-mount'
 
 const mask = (token: string) => `${token}`
 
@@ -102,7 +103,7 @@ describe('a command’s marks, drawn', () => {
     app.mount(root)
     await nextTick()
     for (const head of root.querySelectorAll<HTMLButtonElement>('[data-testid=log-entry-row] button')) head.click()
-    await nextTick()
+    await settle()
     const [command, path] = [...root.querySelectorAll('[data-testid=log-entry-row]')]
     const words = (box: Element) => [...box.querySelectorAll('[data-testid=theo-mark]')].map((mark) => mark.lastChild?.textContent)
     const says = command.querySelector('[data-testid=entry-says]') as Element

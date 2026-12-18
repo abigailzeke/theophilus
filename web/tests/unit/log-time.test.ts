@@ -8,6 +8,7 @@ import LogEntryRow from '../../src/components/LogEntryRow.vue'
 import { plain } from '../../src/lib/grants'
 import { dayGroups, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { timeOf } from '../../src/lib/when'
+import { settle } from './kit-mount'
 
 function entry(id: number, time: string, fields: Record<string, LogValue> = {}, name = 'tool_called'): LogEntry {
   return {
@@ -80,7 +81,7 @@ describe('a time that is no time, drawn', () => {
     await nextTick()
     const closed = { time: root.querySelector('[data-testid=entry-time]')?.textContent, datetime: root.querySelectorAll('time').length }
     ;(root.querySelector('[data-testid=log-entry-row] button') as HTMLButtonElement).click()
-    await nextTick()
+    await settle()
     const rows = Object.fromEntries([...root.querySelectorAll('[data-testid=entry-fields] dt')].map((term) => [term.textContent?.trim(), term.nextElementSibling?.textContent]))
     app.unmount()
     expect(closed).toEqual({ time: 'Unknown time', datetime: 0 })

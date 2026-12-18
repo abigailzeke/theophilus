@@ -7,6 +7,7 @@ import { createApp, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import LogEntryRow from '../../src/components/LogEntryRow.vue'
 import type { LogEntry } from '../../src/lib/log'
+import { settle } from './kit-mount'
 
 // Markup, a link, a right-to-left override, a zero-width joiner, a line
 // feed, an escape and a Cyrillic letter, in one string.
@@ -26,16 +27,48 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-const ALLOWED_TAGS = new Set(['DIV', 'OL', 'LI', 'BUTTON', 'SPAN', 'CODE', 'TIME', 'BR', 'DL', 'DT', 'DD'])
-const ALLOWED_ATTRIBUTES = new Set(['class', 'data-testid', 'title', 'type', 'aria-expanded', 'datetime'])
+// The App's own elements and attributes, the kit's among them: its parts'
+// names, states and variants, the trigger's tie to what it opens, and its
+// chevron's drawing.
+const ALLOWED_TAGS = new Set(['DIV', 'OL', 'LI', 'BUTTON', 'SPAN', 'CODE', 'TIME', 'BR', 'DL', 'DT', 'DD', 'svg', 'path'])
+const ALLOWED_ATTRIBUTES = new Set([
+  'class',
+  'data-testid',
+  'title',
+  'type',
+  'aria-expanded',
+  'datetime',
+  'data-slot',
+  'data-state',
+  'data-variant',
+  'role',
+  'aria-controls',
+  'aria-hidden',
+  'id',
+  'xmlns',
+  'width',
+  'height',
+  'viewBox',
+  'fill',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'd',
+])
+// The one style the row carries: the size the kit's collapsible measures
+// of what it opened, as two properties of its own.
+const MEASURED = /^(\s*--reka-collapsible-content-(height|width):\s*[\d.]+px;)+$/
 
-// Whatever the row drew: only the App's own elements and attributes, no
-// hidden character as itself, the markup as text, and each string's marks.
+// Whatever the row drew: only the App's own elements and attributes, and
+// no style but what opened measured; no hidden character as itself, the
+// markup as text, and each string's marks.
 function drawn(root: HTMLElement) {
   const elements = [...root.querySelectorAll('*')]
   return {
     tags: [...new Set(elements.map((element) => element.tagName))].filter((tag) => !ALLOWED_TAGS.has(tag)),
-    attributes: [...new Set(elements.flatMap((element) => element.getAttributeNames()))].filter((name) => !ALLOWED_ATTRIBUTES.has(name)),
+    attributes: [...new Set(elements.flatMap((element) => element.getAttributeNames()))].filter((name) => !ALLOWED_ATTRIBUTES.has(name) && name !== 'style'),
+    styles: elements.filter((element) => element.hasAttribute('style') && !(element.matches('[data-testid=entry-fields]') && MEASURED.test(element.getAttribute('style') ?? ''))).length,
     hidden: HIDDEN.test(root.textContent ?? ''),
     markup: (root.textContent ?? '').split(MARKUP).length - 1,
     overrides: [...root.querySelectorAll('[data-testid=mark-hidden]')].filter((mark) => mark.textContent === 'U+202E').length,
@@ -79,14 +112,14 @@ describe('a hostile string in every field of an entry', () => {
     // Closed, the row shows the level, the part and the sentence, which
     // says the entry by its name; its time, which is no time, is said as
     // an unknown time.
-    expect(seen).toMatchObject({ tags: [], attributes: [], hidden: false, markup: 3, overrides: 3, joiners: 3, escapes: 3, cyrillic: 3 })
+    expect(seen).toMatchObject({ tags: [], attributes: [], styles: 0, hidden: false, markup: 3, overrides: 3, joiners: 3, escapes: 3, cyrillic: 3 })
   })
 
   it('is drawn as text, with its marks, in every field of the row opened', async () => {
     const { root, app } = mount(hostile)
     await nextTick()
     ;(root.querySelector('[data-testid=log-entry-row] button') as HTMLButtonElement).click()
-    await nextTick()
+    await settle()
     const fields = root.querySelector('[data-testid=entry-fields]')
     expect(fields).not.toBeNull()
     const values = [...(fields as Element).querySelectorAll('dd')].map((value) => value.textContent)
@@ -95,7 +128,7 @@ describe('a hostile string in every field of an entry', () => {
     // Opened, it shows besides: the time as given, the part, the name,
     // the level, the message, the session, the outcome, the last repeat as
     // given, a field's name, and the values of five fields: fourteen more.
-    expect(seen).toMatchObject({ tags: [], attributes: [], hidden: false, markup: 17, overrides: 17, joiners: 17, escapes: 17, cyrillic: 17 })
+    expect(seen).toMatchObject({ tags: [], attributes: [], styles: 0, hidden: false, markup: 17, overrides: 17, joiners: 17, escapes: 17, cyrillic: 17 })
     expect(values).toContain('7')
     expect(values).toContain('true')
   })
