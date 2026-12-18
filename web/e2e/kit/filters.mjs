@@ -26,7 +26,7 @@ export default async function filters(kit) {
   }
 
   // The checkbox, in each of its states.
-  for (const [each, look] of [['checkbox-unchecked', 'unchecked'], ['checkbox-checked', 'checked'], ['checkbox-held', 'held']]) {
+  for (const [each, look] of [['checkbox-unchecked', 'unchecked'], ['checkbox-checked', 'checked'], ['checkbox-held', 'held'], ['checkbox-held-unchecked', 'held-unchecked']]) {
     const problems = await page.$eval(`${state(each)} [role=checkbox]`, checkboxLook, look)
     const faded = await page.$eval(`${state(each)} [role=checkbox]`, (control) => window.kit.faded(control))
     check(`${each}: a box of 20 at the smallest corner, drawn ${look}, and nothing faded`, problems.length === 0 && faded.length === 0, [...problems, ...faded].join(' | '))
@@ -34,7 +34,7 @@ export default async function filters(kit) {
 
   // Named by its words, as Chrome's accessibility tree names it.
   const cdp = await page.createCDPSession()
-  for (const each of ['checkbox-unchecked', 'checkbox-checked', 'checkbox-held']) {
+  for (const each of ['checkbox-unchecked', 'checkbox-checked', 'checkbox-held', 'checkbox-held-unchecked']) {
     const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(state(each))})` })
     const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'checkbox' })
     const words = await page.$eval(`${state(each)} label`, (label) => label.textContent.trim())
@@ -60,13 +60,15 @@ export default async function filters(kit) {
     pressedOn === 'true' && pressedOff === 'false' && spaceOn === 'true' && spaceOff === 'false', JSON.stringify({ pressedOn, pressedOff, spaceOn, spaceOff }))
   await focusByKeyboard(`${state('checkbox-checked')} [role=checkbox]`, 'checkbox-checked')
 
-  // Held: a press reaches nothing and gives it no focus.
-  const held = `${state('checkbox-held')} [role=checkbox]`
-  await page.evaluate(() => document.activeElement?.blur())
-  await press(`${state('checkbox-held')} label span`)
-  await press(held)
-  const after = await page.$eval(held, (control) => ({ checked: control.getAttribute('aria-checked'), focused: document.activeElement === control }))
-  check('checkbox-held takes no press and no focus', after.checked === 'true' && !after.focused, JSON.stringify(after))
+  // Held, checked or not: a press reaches nothing and gives it no focus.
+  for (const [each, checked] of [['checkbox-held', 'true'], ['checkbox-held-unchecked', 'false']]) {
+    const held = `${state(each)} [role=checkbox]`
+    await page.evaluate(() => document.activeElement?.blur())
+    await press(`${state(each)} label span`)
+    await press(held)
+    const after = await page.$eval(held, (control) => ({ checked: control.getAttribute('aria-checked'), focused: document.activeElement === control }))
+    check(`${each} takes no press and no focus`, after.checked === checked && !after.focused, JSON.stringify(after))
+  }
 
   // The chip and its control.
   const chip = await page.$eval(`${state('chip-rest')} [data-slot=chip]`, chipLook)
@@ -132,27 +134,30 @@ export function chipLook(pill) {
 // A checkbox, as A draws it in each state: a box of 20 at the smallest
 // corner; unchecked, the card in the control's edge, with nothing in it;
 // checked, her green in its edge, with its check of 14 in the green's
-// words at the board's stroke of 2.5; held, dashed and empty, its check
-// grey.
+// words at the board's stroke of 2.5; held, checked (held) or not
+// (held-unchecked), dashed in the control's edge and empty, its check, if
+// any, grey.
 export function checkboxLook(control, look) {
   const { colour, themed } = window.e2e
   const problems = []
   const want = (what, found, wanted) => {
     if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
   }
+  const held = look.startsWith('held')
+  const checked = look === 'checked' || look === 'held'
   const style = getComputedStyle(control)
   const box = control.getBoundingClientRect()
   want('its size', [box.width, box.height], [20, 20])
   want('its corner', style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-xs'))
-  want('its edge', `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, `1px ${look === 'held' ? 'dashed' : 'solid'} ${colour(look === 'checked' ? 'primary-edge' : 'input')}`)
-  want('its fill', style.backgroundColor, { unchecked: colour('card'), checked: colour('primary'), held: 'rgba(0, 0, 0, 0)' }[look])
+  want('its edge', `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, `1px ${held ? 'dashed' : 'solid'} ${colour(look === 'checked' ? 'primary-edge' : 'input')}`)
+  want('its fill', style.backgroundColor, held ? 'rgba(0, 0, 0, 0)' : colour(checked ? 'primary' : 'card'))
   const check = control.querySelector('svg')
-  if (look === 'unchecked') {
+  if (!checked) {
     if (check) problems.push('a check drawn in an unchecked box')
     return problems
   }
   if (!check) return [...problems, 'no check drawn']
   const drawn = check.getBoundingClientRect()
-  want('its check', [drawn.width, drawn.height, getComputedStyle(check).strokeWidth, getComputedStyle(check).color], [14, 14, '2.5px', colour(look === 'held' ? 'muted-foreground' : 'primary-foreground')])
+  want('its check', [drawn.width, drawn.height, getComputedStyle(check).strokeWidth, getComputedStyle(check).color], [14, 14, '2.5px', colour(held ? 'muted-foreground' : 'primary-foreground')])
   return problems
 }

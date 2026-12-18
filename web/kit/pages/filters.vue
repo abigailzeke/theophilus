@@ -39,6 +39,13 @@ const chips = ref(['A choice', 'Another'])
           </label>
           <p class="text-xs text-muted-foreground">held, checked</p>
         </div>
+        <div data-testid="kit-checkbox-held-unchecked" class="flex flex-col gap-2 p-2">
+          <label class="flex min-h-target items-center gap-3">
+            <Checkbox :model-value="false" disabled />
+            <span>Another held choice</span>
+          </label>
+          <p class="text-xs text-muted-foreground">held, unchecked</p>
+        </div>
       </div>
     </section>
 
