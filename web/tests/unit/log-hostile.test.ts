@@ -27,47 +27,37 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-// The App's own elements and attributes, the kit's among them: its parts'
-// names, states and variants, the trigger's tie to what it opens, and its
-// chevron's drawing.
-const ALLOWED_TAGS = new Set(['DIV', 'OL', 'LI', 'BUTTON', 'SPAN', 'CODE', 'TIME', 'BR', 'DL', 'DT', 'DD', 'svg', 'path'])
-const ALLOWED_ATTRIBUTES = new Set([
-  'class',
-  'data-testid',
-  'title',
-  'type',
-  'aria-expanded',
-  'datetime',
-  'data-slot',
-  'data-state',
-  'data-variant',
-  'role',
-  'aria-controls',
-  'aria-hidden',
-  'id',
-  'xmlns',
-  'width',
-  'height',
-  'viewBox',
-  'fill',
-  'stroke',
-  'stroke-width',
-  'stroke-linecap',
-  'stroke-linejoin',
-  'd',
-])
+// The App's own elements and attributes, which any element of a row may
+// carry.
+const ALLOWED_TAGS = new Set(['DIV', 'OL', 'LI', 'BUTTON', 'SPAN', 'CODE', 'TIME', 'BR', 'DL', 'DT', 'DD'])
+const ALLOWED_ATTRIBUTES = new Set(['class', 'data-testid', 'title', 'type', 'aria-expanded', 'datetime'])
+// What the kit draws besides, each only where it draws it: its chevron, an
+// svg with its path, hidden from a screen reader; its parts' names and
+// states on the row, its head and its badge; the head's tie to what it
+// opens; and an opened row's fields, with their id and their style.
+const CHEVRON = 'svg[data-slot=collapsible-chevron][aria-hidden=true]'
+const KIT: Array<[string, string[]]> = [
+  [CHEVRON, ['data-slot', 'aria-hidden', 'xmlns', 'width', 'height', 'viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin']],
+  [`${CHEVRON} > path`, ['d']],
+  ['[data-testid=log-entry-row]', ['data-slot', 'data-state']],
+  ['[data-testid=entry-head]', ['data-slot', 'data-state', 'aria-controls']],
+  ['[data-testid=entry-level][data-slot=badge]', ['data-slot', 'data-variant']],
+  ['[data-testid=entry-fields]', ['data-slot', 'data-state', 'id', 'style']],
+]
+const kitDraws = (element: Element) => element.matches(CHEVRON) || element.matches(`${CHEVRON} > path`)
+const kitAllows = (element: Element) => KIT.filter(([where]) => element.matches(where)).flatMap(([, names]) => names)
 // The one style the row carries: the size the kit's collapsible measures
 // of what it opened, as two properties of its own.
 const MEASURED = /^(\s*--reka-collapsible-content-(height|width):\s*[\d.]+px;)+$/
 
 // Whatever the row drew: only the App's own elements and attributes, and
-// no style but what opened measured; no hidden character as itself, the
-// markup as text, and each string's marks.
+// the kit's where it draws them, with no style but what opened measured; no
+// hidden character as itself, the markup as text, and each string's marks.
 function drawn(root: HTMLElement) {
   const elements = [...root.querySelectorAll('*')]
   return {
-    tags: [...new Set(elements.map((element) => element.tagName))].filter((tag) => !ALLOWED_TAGS.has(tag)),
-    attributes: [...new Set(elements.flatMap((element) => element.getAttributeNames()))].filter((name) => !ALLOWED_ATTRIBUTES.has(name) && name !== 'style'),
+    tags: [...new Set(elements.filter((element) => !ALLOWED_TAGS.has(element.tagName) && !kitDraws(element)).map((element) => element.tagName))],
+    attributes: [...new Set(elements.flatMap((element) => element.getAttributeNames().filter((name) => !ALLOWED_ATTRIBUTES.has(name) && !kitAllows(element).includes(name))))],
     styles: elements.filter((element) => element.hasAttribute('style') && !(element.matches('[data-testid=entry-fields]') && MEASURED.test(element.getAttribute('style') ?? ''))).length,
     hidden: HIDDEN.test(root.textContent ?? ''),
     markup: (root.textContent ?? '').split(MARKUP).length - 1,
