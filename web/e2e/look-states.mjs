@@ -28,6 +28,8 @@ const SCENES = {
   'first-start-taken': { before: nameTaken, reach: namesTaken },
   'first-start-unreachable': { before: namesUnanswered, reach: unreachable },
   'first-start-refused': { before: addressRefused, reach: addressRefusedShown },
+  'first-start-saving': { before: namesHeld, reach: namesSaving },
+  'first-start-failed': { before: namesRefusedByMemory, reach: namesFailed },
   photo: { before: withPhoto, reach: photoShown },
   'photo-unreadable': { reach: photoUnreadable },
   'first-words-writing': { before: firstWordsWriting, reach: firstWordsShown },
@@ -84,6 +86,7 @@ const SCENES = {
 
   // Settings.
   settings: { before: ines, reach: settings },
+  'settings-photo': { before: inesWithPhoto, reach: settingsPhotoShown },
   'settings-session': { before: ines, reach: (context) => settingsAt(context, '#settings-section-session') },
   'settings-you': { before: ines, reach: (context) => settingsAt(context, '#settings-section-you') },
   'settings-shell-on': { before: ines, reach: shellSwitchedOn },
@@ -315,6 +318,22 @@ function addressRefused({ stub }) {
 function withPhoto({ stub, page }) {
   stub.state.names = { ...stub.state.names, photo: 'look-photo' }
   return answer(page, '/api/agent-photo', (request) => request.respond({ status: 200, contentType: 'image/svg+xml', body: PICTURE }))
+}
+
+function inesWithPhoto(context) {
+  ines(context)
+  return withPhoto(context)
+}
+
+// The names sent, and never answered, so the form stays saving.
+function namesHeld({ page }) {
+  return answer(page, '/api/names', (request) => (request.method() === 'PUT' ? undefined : request.continue()))
+}
+
+// The names sent, and refused for the memory, which is unavailable.
+function namesRefusedByMemory({ page }) {
+  const body = JSON.stringify({ error: 'memory_unavailable', message: 'The memory is unavailable.' })
+  return answer(page, '/api/names', (request) => (request.method() === 'PUT' ? request.respond({ status: 503, contentType: 'application/json', body }) : request.continue()))
 }
 
 // The first words as they are written: a paragraph whole, and the rest on
@@ -570,6 +589,23 @@ async function addressRefusedShown({ page }) {
   await page.waitForSelector('[data-testid=open-refused]')
 }
 
+async function namesSent({ page }) {
+  await names({ page })
+  await page.type('#name-agent', 'Rowan')
+  await page.type('#name-user', 'Ines')
+  await page.click('[data-testid=names-form] button[type=submit]')
+}
+
+async function namesSaving({ page }) {
+  await namesSent({ page })
+  await waitText(page, '[data-testid=names-form] button[type=submit]', 'Saving…')
+}
+
+async function namesFailed({ page }) {
+  await namesSent({ page })
+  await page.waitForSelector('[data-testid=names-failure]')
+}
+
 async function photoShown({ page }) {
   await page.waitForFunction(() => document.querySelector('[data-testid=names-form] [data-testid=portrait-photo]')?.naturalWidth > 0)
 }
@@ -788,6 +824,13 @@ async function settings({ page, quiet }) {
   await page.click('#open-settings')
   await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
   await quiet()
+}
+
+// Settings at the agent, its photo loaded in the portrait beside the
+// photo's controls.
+async function settingsPhotoShown(context) {
+  await settings(context)
+  await context.page.waitForFunction(() => document.querySelector('[data-testid=profile] [data-testid=portrait-photo]')?.naturalWidth > 0)
 }
 
 async function settingsAt(context, selector) {
