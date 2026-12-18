@@ -65,6 +65,16 @@ describe('the kit’s segments', () => {
     ])
   })
 
+  it('leave End and Home alone with Ctrl or Shift held: nothing is chosen and the focus stays', async () => {
+    const { chosen, radios } = await segments({ modelValue: 'Light' })
+    radios[1].focus()
+    for (const held of [{ key: 'End', ctrlKey: true }, { key: 'Home', shiftKey: true }]) {
+      radios[1].dispatchEvent(new KeyboardEvent('keydown', { ...held, bubbles: true, cancelable: true }))
+      await settle()
+    }
+    expect([chosen.value, (document.activeElement as HTMLElement).textContent?.trim()]).toEqual(['Light', 'Light'])
+  })
+
   it('say which one is chosen by data-state, the state the theme’s data-checked reads, and each carries that variant’s fill', async () => {
     const { radios } = await segments({ modelValue: 'Light' })
     expect(radios.map((radio) => radio.dataset.state)).toEqual(['unchecked', 'checked', 'unchecked'])

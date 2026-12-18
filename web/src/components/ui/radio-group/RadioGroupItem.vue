@@ -18,9 +18,11 @@ const forwardedProps = useForwardProps(delegatedProps)
 // Home and End choose the first and the last segment, as the arrows choose
 // the next, so that the focus is never on one segment while another is
 // chosen. Taken before the roving focus's own move, which would choose
-// nothing.
+// nothing. With Ctrl, Shift, Alt or Meta held the key is another command's,
+// and is left alone, as the roving focus leaves it.
 function chooseAtEnd(event: KeyboardEvent) {
   if (event.key !== 'Home' && event.key !== 'End') return
+  if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return
   const group = (event.currentTarget as HTMLElement).closest('[role=radiogroup]')
   const segments = [...(group?.querySelectorAll<HTMLElement>('[role=radio]:not([data-disabled])') ?? [])]
   const chosen = event.key === 'Home' ? segments[0] : segments.at(-1)
