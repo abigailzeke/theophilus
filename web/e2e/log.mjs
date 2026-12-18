@@ -7,11 +7,15 @@
 // log unavailable, and a damaged log begun again. At every step it fails
 // if the page is wider than its window, and it fails on any message in the
 // browser's console but a refusal it provoked on purpose. It holds the
-// log's looks against the theme, by log-look.mjs and messages-look.mjs:
-// its head and its rows at rest, a row opened, the filter of the parts
-// with its checkboxes, the chips, the bands, the pill, and Show older
-// entries held; and, at a desktop's width, the ring of each control the
-// keyboard focuses. It writes a
+// log's looks against the theme, by log-look.mjs, messages-look.mjs and
+// the kit's own readers: its head and its rows at rest, a row opened, the
+// filter of the parts with its checkboxes, the chips, the three bands
+// (what was dropped, what failed, and the newest 1,000 of a message), the
+// pill, and Show older entries at rest and held; and, at a desktop's
+// width, the ring of the way back, the level, Components, a row's head,
+// All, None, a checkbox, Done, a chip's control, Show older entries,
+// Retry, View full log and the pill, each focused by the keyboard. It
+// writes a
 // screenshot of each moment to E2E_SHOTS, or to e2e/shots. Its clock is
 // held, so that no hour of the real day moves what "Today" holds.
 //
@@ -221,7 +225,12 @@ async function run(variant) {
     if (!variant.viewport.hasTouch) {
       // The select is the first stop after the way back, and Components the
       // next.
-      await page.focus('#back-to-conversation')
+      await page.focus('#log-level')
+      await page.keyboard.down('Shift')
+      await page.keyboard.press('Tab')
+      await page.keyboard.up('Shift')
+      await sleep(300)
+      looks('the way back, focused by the keyboard', [await page.evaluate(faceLook, '#back-to-conversation', 'focused')])
       await page.keyboard.press('Tab')
       await sleep(300)
       looks('the level, focused by the keyboard', [await page.evaluate(faceLook, '#log-level', 'focused')])
@@ -289,7 +298,7 @@ async function run(variant) {
       await page.evaluate(faceLook, '[data-testid=log-parts-quick] button', 'rest'),
     ])
     if (!variant.viewport.hasTouch) {
-      for (const control of ['[data-testid=log-parts-quick] button', '[data-testid=log-part] [role=checkbox]', '[data-testid=log-parts-done]']) {
+      for (const control of ['[data-testid=log-parts-quick] button', '[data-testid=log-parts-quick] button:nth-child(2)', '[data-testid=log-part] [role=checkbox]', '[data-testid=log-parts-done]']) {
         await focusByKeyboard(page, control)
         looks(`${control}, focused by the keyboard`, [await page.evaluate(faceLook, control, 'focused')])
       }
@@ -433,6 +442,15 @@ async function run(variant) {
     assert.ok(stub.logReads.some((read) => read.query && read.query.after !== null && read.query.level === 'info'), 'newer entries are asked for after the newest held, with the filters')
     await check(page, 'a newer entry while scrolled down')
     looks('a newer entry while scrolled down', [await page.evaluate(pillLook), await page.evaluate(faceLook, '[data-testid=log-pill]', 'green')])
+    if (!variant.viewport.hasTouch) {
+      // Reached by Tab from Components, focused with no scroll, so that the
+      // reader stays down the list, where the pill is shown.
+      await page.$eval('[data-testid=log-parts-button]', (button) => button.focus({ preventScroll: true }))
+      await page.keyboard.press('Tab')
+      await sleep(300)
+      looks('the pill, focused by the keyboard', [await page.evaluate(faceLook, '[data-testid=log-pill]', 'focused')])
+      await page.evaluate(() => document.activeElement?.blur())
+    }
     await shot('06-newer-entry')
     await page.click('[data-testid=log-pill]')
     await page.waitForFunction(() => document.querySelector('[data-testid=log-screen]').scrollTop === 0 && !document.querySelector('[data-testid=log-pill]'))
@@ -480,6 +498,10 @@ async function run(variant) {
       await page.evaluate(bandLook, '[data-testid=log-failure]', 'destructive', 'alert'),
       await page.evaluate(faceLook, '[data-testid=log-failure] button', 'rest'),
     ])
+    if (!variant.viewport.hasTouch) {
+      await focusByKeyboard(page, '[data-testid=log-failure] button')
+      looks('Retry, focused by the keyboard', [await page.evaluate(faceLook, '[data-testid=log-failure] button', 'focused')])
+    }
     await shot('07-unavailable')
     stub.state.logUnavailable = false
     await clickButton(page, 'Retry')
@@ -512,6 +534,11 @@ async function run(variant) {
       await page.evaluate(logLook),
       await page.evaluate(faceLook, '[data-testid=log-head] > button', 'rest'),
     ])
+    if (!variant.viewport.hasTouch) {
+      await focusByKeyboard(page, '[data-testid=log-head] > button')
+      looks('View full log, focused by the keyboard', [await page.evaluate(faceLook, '[data-testid=log-head] > button', 'focused')])
+      await page.evaluate(() => document.activeElement?.blur())
+    }
     await shot('08-what-happened')
 
     // From the reply: the same message's entries.
@@ -533,6 +560,7 @@ async function run(variant) {
     assert.equal(newest.count, 1000)
     assert.notEqual(newest.first, 'Started replying to your message.', 'the oldest are the ones left out')
     await check(page, 'what happened, with older entries left out')
+    looks('what happened, with older entries left out', [await page.evaluate(bandLook, '[data-testid=log-older-left]', 'warning', 'status')])
     await page.$eval('[data-testid=log-screen]', (box) => {
       box.scrollTop = 0
     })
