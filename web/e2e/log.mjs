@@ -230,6 +230,14 @@ async function run(variant) {
       await focusByKeyboard(page, '[data-testid=entry-head]')
       looks('a row\'s head, focused by the keyboard', [await page.evaluate(headRingLook)])
       await shot('01b-head-focused')
+      // Enter opens the row with the focus on it, and Space closes it.
+      const row = '[data-testid=log-entry-row]:has(> [data-testid=entry-head]:focus)'
+      await page.keyboard.press('Enter')
+      await page.waitForSelector(`${row} [data-testid=entry-fields]`)
+      assert.equal(await page.$eval(`${row} [data-testid=entry-head]`, (head) => head.getAttribute('aria-expanded')), 'true', 'Enter opens a row')
+      await page.keyboard.press('Space')
+      await page.waitForFunction((selector) => !document.querySelector(`${selector} [data-testid=entry-fields]`), {}, row)
+      assert.equal(await page.$eval(`${row} [data-testid=entry-head]`, (head) => head.getAttribute('aria-expanded')), 'false', 'Space closes it, with the focus kept')
       await page.evaluate(() => document.activeElement?.blur())
     }
 
