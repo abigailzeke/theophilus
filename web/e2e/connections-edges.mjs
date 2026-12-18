@@ -141,7 +141,7 @@ async function edges(theme) {
       await typed(page, '#connection-new-args', `--key-file "/tmp/a b" ''`)
       await typed(page, '#connection-new-env', `LONG_KEY=${TYPED}`)
       await page.click('#connection-add')
-      await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', LONG_NAME)
+      await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', LONG_NAME)
       const shown = await page.$$eval('[data-testid=connection-thing]', (each) => each.map((element) => element.textContent.trim()))
       // A program is shown by its command's last
       // path component and how many arguments it has, never by them.
@@ -158,7 +158,7 @@ async function edges(theme) {
         return out
       })
       assert.deepEqual(past, [])
-      await page.$eval('[data-testid=connections-group] > [data-testid=connections-list]', (list) => list.scrollIntoView({ block: 'start' }))
+      await page.$eval('[data-testid=connections-own] > [data-testid=connections-list]', (list) => list.scrollIntoView({ block: 'start' }))
       await page.screenshot({ path: path.join(SHOTS, `connections-edges-long-${theme}.png`) })
     })
 
@@ -168,7 +168,7 @@ async function edges(theme) {
       await typed(page, '#connection-new-name', 'weather')
       await typed(page, '#connection-new-url', `https://mcp.example.com/weather?key=${TYPED}#${TYPED}`)
       await page.click('#connection-add')
-      await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'weather')
+      await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'weather')
     })
 
     await step(`${theme}: the switch is reached by Tab and turns with Space and with Enter`, async () => {

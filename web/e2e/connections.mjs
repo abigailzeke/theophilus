@@ -264,8 +264,8 @@ async function whole() {
 
     // One tap copies a server Claude Code holds, its variables by name.
     await page.click('#connection-found-0')
-    await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'personal-mail')
-    assert.deepEqual(await text(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-names]'), ['Environment variables: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET'])
+    await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'personal-mail')
+    assert.deepEqual(await text(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-names]'), ['Environment variables: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET'])
     assert.deepEqual(await text(page, '[data-testid=connections-found] [data-testid=connection-name]'), ['board'])
     pass('a server copied from Claude Code with one tap, shown with its variables’ names alone')
 
@@ -298,8 +298,8 @@ async function whole() {
     await typed(page, '#connection-new-args', `recipes-mcp --dir "~/My Recipes" --token=${ADDED}`)
     await typed(page, '#connection-new-env', `RECIPES_KEY = ${ADDED} `)
     await page.click('#connection-add')
-    await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'recipes')
-    assert.deepEqual(await text(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-thing]'), ['Local program · uvx, 3 arguments', 'Local program · uvx, 4 arguments'])
+    await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'recipes')
+    assert.deepEqual(await text(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-thing]'), ['Local program · uvx, 3 arguments', 'Local program · uvx, 4 arguments'])
     assert.deepEqual(await text(page, '[data-testid=connections-found] [data-testid=connection-thing]'), ['URL · board.example'])
     assert.deepEqual(await text(page, '[data-testid=connections-said]'), ['Connection added.'])
     pass('a program added with its arguments and a variable, shown by its program and their count, the form emptied')
@@ -312,12 +312,12 @@ async function whole() {
     await page.$eval('#connection-new-url', (field) => field.scrollIntoView({ block: 'center' }))
     await screen('url', 'the form, a URL')
     await page.click('#connection-add')
-    await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'weather')
-    assert.deepEqual((await text(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-thing]'))[2], 'URL · mcp.example.com')
+    await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'weather')
+    assert.deepEqual((await text(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-thing]'))[2], 'URL · mcp.example.com')
     pass('a URL added, shown by its host alone')
 
     // Removing asks first.
-    const names = await text(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]')
+    const names = await text(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')
     const weather = names.indexOf('weather')
     await page.click(`#connection-${weather}-remove`)
     await waitText(page, '[data-testid=connection-ask-words]', 'Remove weather?')
@@ -325,7 +325,7 @@ async function whole() {
     await page.$eval('[data-testid=connection-ask]', (ask) => ask.scrollIntoView({ block: 'center' }))
     await screen('ask', 'removing asks first')
     await page.click(`#connection-${weather}-confirm`)
-    await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]')].some((each) => each.textContent.trim() === 'weather'))
+    await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')].some((each) => each.textContent.trim() === 'weather'))
     pass('a server removed, once the question is answered')
 
     // The account's connectors off: nothing stale is said; then on again.
@@ -349,11 +349,11 @@ async function whole() {
     await page.click('#connector-0-tools-toggle')
     await waitText(page, '#connector-0-tools li', 'create_draft')
     assert.deepEqual(await text(page, '#connector-0-tools li'), ['search_threads', 'get_thread', 'create_draft'])
-    const mail = (await text(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]')).indexOf('personal-mail')
+    const mail = (await text(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')).indexOf('personal-mail')
     assert.deepEqual(await text(page, `#connection-${mail}-tools-toggle`), ['2 tools'])
     // The user's own server that needs a sign-in says that
     // Theophilus cannot give it one.
-    assert.deepEqual(await text(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-own-sign-in]'), [OWN_SIGN_IN])
+    assert.deepEqual(await text(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-own-sign-in]'), [OWN_SIGN_IN])
     await page.$eval('[data-testid=connections-account-list]', (list) => list.scrollIntoView({ block: 'center' }))
     await screen('seen', 'the connectors the latest run named')
     await through(page, screen, 'with every part')
@@ -389,9 +389,9 @@ async function measured(name, viewport, theme) {
   const screen = measurer(page, label, lowest)
   try {
     await page.click('#connection-found-0')
-    await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'personal-mail')
+    await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'personal-mail')
     await page.click('#connection-found-0')
-    await waitText(page, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]', 'board')
+    await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'board')
     await server.said(SEEN, true)
     await waitText(page, '[data-testid=connection-own-sign-in]', OWN_SIGN_IN)
     await waitText(page, '[data-testid=connections-account-list] [data-testid=connection-name]', 'claude.ai Gmail')
