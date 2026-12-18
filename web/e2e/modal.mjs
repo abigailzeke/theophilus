@@ -573,7 +573,8 @@ try {
 
   // 13. A long request, under a minute: a long command, and thirty other
   // fields. The panel stops 16 below the top of a phone's window (and its
-  // safe area), and on a desktop 32 inside the window and at 46 rem; the
+  // safe area), over the top, and on a desktop 32 inside the window and at
+  // 46 rem; the
   // panel scrolls, with its foot kept at its bottom, and the command's well
   // stops at eight lines and scrolls inside. Allow and Always allow wait
   // held by aria-disabled: they look held, the keyboard reaches them, and
@@ -674,6 +675,10 @@ function lookOf(what, phone) {
       want('the panel stands in the middle', Math.round((box.top + box.bottom) / 2), Math.round(innerHeight / 2))
     }
     want('the panel scrolls', `${style.overflowY} ${panel.scrollHeight > panel.clientHeight}`, 'auto true')
+    // In the top layer, which neither the frame's clip nor the top's layer
+    // reaches: what is drawn at the panel's top corner is the panel's.
+    const corner = document.elementFromPoint(box.left + 24, box.top + 4)
+    want("what is drawn at the panel's top", dialog.contains(corner) ? 'the request' : `${corner?.tagName} ${corner?.getAttribute('data-testid')}`, 'the request')
     want("the foot at the panel's foot", Math.round(document.querySelector('[data-testid=request-foot]').getBoundingClientRect().bottom), Math.round(box.bottom))
     const well = document.querySelector('#request-thing')
     const wellStyle = getComputedStyle(well)
