@@ -8,7 +8,8 @@
 // Settings as it stands, at rest:
 // - its title, 2xl, 3xl on a wide screen with a fine pointer;
 // - each section's heading, xl and semibold, its line in grey 4 under it,
-//   and 40 between one section and the next;
+//   16 between its head and what it holds, and 40 between one section and
+//   the next;
 // - each card, the surface edged all round by a hairline at A's corner, its
 //   groups padded 20 by 16, 24 at the sides from md on and 24 above and
 //   below with a fine pointer alone, and split by hairlines; Connections,
@@ -47,6 +48,8 @@ export function settingsLook() {
     want(`${section.id}'s heading`, words(section.querySelector('h2')), [themed('font-size', '--text-xl'), '600', colour('foreground')])
     const line = section.querySelector('[data-testid=settings-section-says]')
     want(`${section.id}'s line`, [...words(line), Math.round(line.getBoundingClientRect().top - section.querySelector('h2').getBoundingClientRect().bottom)], [themed('font-size', '--text-sm'), '400', colour('muted-foreground'), step])
+    const head = section.querySelector('h2').parentElement
+    want(`the room under ${section.id}'s head`, Math.round(head.nextElementSibling.getBoundingClientRect().top - head.getBoundingClientRect().bottom), 4 * step)
     if (at) want(`the room above ${section.id}`, Math.round(section.getBoundingClientRect().top - sections[at - 1].getBoundingClientRect().bottom), 10 * step)
   })
 

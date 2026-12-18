@@ -45,7 +45,7 @@ import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 import { indexLook, selectLook, switchLook } from './kit/controls.mjs'
-import { barLook } from './kit/display.mjs'
+import { alertLook, barLook } from './kit/display.mjs'
 import { settingsLook } from './settings-look.mjs'
 import ts from 'typescript'
 import { createStub } from './stub.mjs'
@@ -374,7 +374,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     // Settings' looks at rest, against the theme: the title, each section,
     // its card and its groups, the headings, Appearance's segments, the
     // models' selects, the context's bar and the week's, the pills, the
-    // switch off and, on a laptop, the index with Agent current; read once
+    // switch off, the shell's warning and, on a laptop, the index with
+    // Agent current; read once
     // the permissions are read and the kit's transitions have ended.
     await page.waitForSelector('[data-testid=every-shell-command]:not([aria-disabled])')
     await sleep(300)
@@ -382,6 +383,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await page.$eval('[data-testid=context-bar]', barLook, { filled: 18 }), [], `${label}: the context's bar`)
     assert.deepEqual(await page.$eval('[data-testid=usage-bar]', barLook, { filled: 24 }), [], `${label}: the week's bar`)
     for (const select of ['#model-conversation', '#model-memory']) assert.deepEqual(await page.$eval(select, selectLook, 'rest'), [], `${label}: ${select} at rest`)
+    assert.deepEqual(await page.$eval('[data-testid=shell-risk]', alertLook, { role: 'note', fill: 'destructive-subtle', edge: null, icon: 'destructive' }), [], `${label}: the shell's warning, a soft red band`)
     for (const pill of ['[data-testid=grant] button', '#open-log']) assert.deepEqual(await page.evaluate(faceLook, pill, 'rest'), [], `${label}: ${pill} at rest`)
     assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'off'), [], `${label}: the switch off`)
     if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
