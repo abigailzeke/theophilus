@@ -19,6 +19,7 @@
 // one line, with why it offers no "Always allow", and nothing more.
 import { ChevronDownIcon, InfoIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import type { Answer } from '../lib/api'
@@ -27,8 +28,12 @@ import { describe, encodedHost, HEADLINE_ID, INERT_MS, inputOf, otherFields, pre
 import type { Shown } from '../lib/store'
 import { markCount, visibleParts } from '../lib/visible'
 import { W } from '../lib/words'
+import AgentSays from './AgentSays'
 import AppSeal from './AppSeal.vue'
+import RequestWarning from './RequestWarning'
 import Subject from './Subject'
+import ThingBelow from './ThingBelow'
+import VisibleText from './VisibleText'
 import WordsText from './WordsText'
 
 // A label of the App's over what it names, close above it.
@@ -236,45 +241,6 @@ function changed() {
 }
 onMounted(changed)
 watch(() => request.value.id, changed)
-</script>
-
-<script lang="ts">
-import { ArrowDownIcon, ArrowUpIcon, CircleAlertIcon } from '@lucide/vue'
-import { defineComponent, h } from 'vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import AgentPortrait from './AgentPortrait.vue'
-import VisibleText from './VisibleText'
-
-// A line of the App's about the request, in red, as a note: how what it
-// acts on may differ from what it seems.
-const RequestWarning = defineComponent((_, { slots }) => () =>
-  h(Alert, { variant: 'destructive', role: 'note' }, () => [h(CircleAlertIcon, { strokeWidth: 1.75 }), h(AlertDescription, null, slots.default)]),
-)
-
-// The line under a thing taller than its box: how many lines are below,
-// or that its end is above.
-const ThingBelow = defineComponent({
-  props: { past: { type: Boolean, required: true }, says: { type: String, required: true } },
-  setup: (props) => () =>
-    h('p', { 'data-testid': 'thing-below', class: '-mt-1 flex items-start gap-1.5 text-sm font-medium', role: 'status' }, [
-      h(props.past ? ArrowUpIcon : ArrowDownIcon, { strokeWidth: 1.75, class: 'mt-0.5 size-icon-sm shrink-0 text-muted-foreground' }),
-      h('span', props.says),
-    ]),
-})
-
-// The agent's own words about the request, in its tile beside its
-// portrait, which shows whose they are, under a label for screen readers.
-const AgentSays = defineComponent({
-  props: { agent: { type: String, required: true }, label: { type: String, required: true }, words: { type: String, required: true } },
-  setup: (props) => () =>
-    h('div', { class: 'flex items-start gap-2' }, [
-      h(AgentPortrait, { name: props.agent, size: 'request' }),
-      h('p', { 'data-testid': 'agent-words', class: 'min-w-0 rounded-tile rounded-tl-tile-tail border border-agent-tile-edge bg-agent-tile px-3 py-2 text-sm text-agent-tile-foreground wrap-anywhere' }, [
-        h('span', { 'data-testid': 'agent-words-label', class: 'sr-only' }, `${props.label}: `),
-        h(VisibleText, { text: props.words }),
-      ]),
-    ]),
-})
 </script>
 
 <template>
