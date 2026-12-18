@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries, serverTime } from './log-entries.mjs'
 
@@ -115,7 +115,7 @@ try {
     const base = await fresh()
     requestTurn(base.stub, 'ls')
     await send(base.page, 'First.')
-    await base.page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 10000 })
+    await base.page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 10000 })
     const conversationAllow = await place(base.page, '[data-testid=answer-allow]')
     await base.close()
 
@@ -132,17 +132,17 @@ try {
         await clickButton(page, 'View log')
       }
       await page.waitForSelector('[data-testid=permission-request]', { timeout: 10000 })
-      const atOnce = await page.evaluate(() => ({ allow: document.querySelector('[data-testid=answer-allow]').matches(':not([disabled], [aria-disabled=true])'), deny: !document.querySelector('[data-testid=answer-deny]').disabled }))
+      const atOnce = await page.evaluate((free) => ({ allow: document.querySelector('[data-testid=answer-allow]').matches(free), deny: document.querySelector('[data-testid=answer-deny]').matches(free) }), FREE)
       await sleep(900)
-      const armed = await page.evaluate(() => {
+      const armed = await page.evaluate((free) => {
         const sheet = document.querySelector('[data-testid=permission-request]').getBoundingClientRect()
         return {
-          deny: !document.querySelector('[data-testid=answer-deny]').disabled,
-          allow: document.querySelector('[data-testid=answer-allow]').matches(':not([disabled], [aria-disabled=true])'),
+          deny: document.querySelector('[data-testid=answer-deny]').matches(free),
+          allow: document.querySelector('[data-testid=answer-allow]').matches(free),
           below: document.querySelector('[data-testid=thing-below]')?.textContent ?? null,
           onScreen: sheet.top >= 0 && sheet.bottom <= innerHeight + 1,
         }
-      })
+      }, FREE)
       const allow = await place(page, '[data-testid=answer-allow]')
       await page.screenshot({ path: path.join(SHOTS, `log-edges-01-request-over-${where.replace(/\W+/g, '-')}.png`) })
       const ok = !atOnce.allow && !atOnce.deny && armed.deny && !armed.allow && armed.below !== null && armed.onScreen && !heard.length

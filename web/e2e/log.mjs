@@ -20,7 +20,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
-import { heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -205,7 +205,7 @@ async function run(variant) {
     await shot('01-open')
 
     // A row opens to every field.
-    const writeRow = await page.waitForSelector('::-p-xpath(//button[contains(@class,"entry-head")][contains(., "Started to write")])')
+    const writeRow = await page.waitForSelector('::-p-xpath(//button[@data-testid="entry-head"][contains(., "Started to write")])')
     await writeRow.click()
     await page.waitForSelector('[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-fields]')
     const fields = await page.$eval('[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-fields]', (list) => {
@@ -298,7 +298,7 @@ async function run(variant) {
     // Everything, with details: the App's own check of the waiting
     // requests, folded.
     await page.select('#log-level', 'debug')
-    const folded = await page.waitForSelector('::-p-xpath(//button[contains(@class,"entry-head")][contains(., "×240")])')
+    const folded = await page.waitForSelector('::-p-xpath(//button[@data-testid="entry-head"][contains(., "×240")])')
     await folded.click()
     await waitText(page, '[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-fields]', '×240, until ')
     await waitText(page, '[data-testid=log-entry-row]:has([aria-expanded=true]) [data-testid=entry-says]', 'Answered the App’s request GET /api/permissions: 200.')
@@ -444,7 +444,7 @@ async function run(variant) {
       await page.type('#composer-text', 'List the workspace.')
       await page.click('[data-testid=composer-send]')
       await go()
-      await page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 10000 })
+      await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 10000 })
       await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 50 })
       const box = await page.$eval('[data-testid=answer-allow]', (button) => {
         const rect = button.getBoundingClientRect()
@@ -554,7 +554,7 @@ async function run(variant) {
       // The request is the browser's modal dialog,
       // which takes the focus itself, and gives it back as it leaves.
       await page.waitForFunction(() => document.activeElement?.matches('dialog[data-testid=request-dialog]'), { timeout: 10000 })
-      await page.waitForSelector('[data-testid=answer-deny]:not([disabled])')
+      await page.waitForSelector(`[data-testid=answer-deny]${FREE}`)
       await page.keyboard.press('Tab')
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Deny')
       await page.keyboard.press('Enter')
