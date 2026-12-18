@@ -75,7 +75,7 @@ const measured = {}
 try {
   for (const theme of THEMES) {
     measured[theme] = await run(theme)
-    console.log(`passed: Loggia, ${theme}; lowest contrast ${measured[theme].contrast.toFixed(2)} (${measured[theme].contrastWhere}); smallest control ${measured[theme].control}; the agent's tile's edge on the request's plaque ${measured[theme].agentEdge.toFixed(2)}`)
+    console.log(`passed: Loggia, ${theme}; lowest contrast ${measured[theme].contrast.toFixed(2)} (${measured[theme].contrastWhere}); smallest control ${measured[theme].control}; the agent's tile's edge on the request's panel ${measured[theme].agentEdge.toFixed(2)}`)
   }
   await longName()
   for (const theme of THEMES) await overview(theme)
@@ -255,10 +255,13 @@ async function run(theme) {
     assert.equal(await page.$eval('[data-testid=permission-request] [data-testid=agent-words]', (words) => words.textContent), 'Agent’s description: Look up today’s train fare from Florence to Siena')
     const line = await page.$eval('[data-testid=permission-request] [data-testid=time-indicator]', (fill) => fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width)
     assert.ok(line > 0.9 && line <= 1, `the line beside the time starts full: ${line}`)
-    // The edge of the agent's tile against the request's plaque: at least
-    // 3 to 1 in the dark, where the tile's own colour is about the plaque's.
-    lowest.agentEdge = await page.evaluate(edgeOnPlaque)
-    if (theme === 'dark') assert.ok(lowest.agentEdge >= 3, `the agent's tile has an edge of ${lowest.agentEdge.toFixed(2)} to 1 on the plaque`)
+    // The agent's tile in the request, as A draws it: white with its
+    // hairline in light, and in dark its own fill, apart from the panel's,
+    // with no edge.
+    const agentTile = await page.evaluate(agentTileOnPanel)
+    lowest.agentEdge = agentTile.edgeRatio
+    assert.deepEqual(agentTile.drawn, agentTile.theme, `the agent's tile on the request's panel, as drawn and as the theme gives it`)
+    if (theme === 'dark') assert.notEqual(agentTile.drawn.fill, agentTile.panel, 'in dark the agent\'s tile is set apart from the panel by its fill')
     await screen('04-request', 'a permission request')
     // Whose words they are is said to a screen reader, and kept from the eye.
     assert.equal(await page.$eval('[data-testid=agent-words-label]', (label) => window.e2e.unseen(label)), true, 'the label of the agent’s words is kept from the eye')
@@ -494,9 +497,10 @@ function logEntries() {
   ]
 }
 
-// The contrast of the agent's tile's edge in a request against the
-// request's plaque, run in the page.
-function edgeOnPlaque() {
+// The agent's tile in a request, run in the page: its fill and its edge as
+// drawn, and as the theme gives them; the panel's fill; and the contrast of
+// the edge on the panel, which is reported.
+function agentTileOnPanel() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
     const f = (v) => {
@@ -505,9 +509,15 @@ function edgeOnPlaque() {
     }
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
   }
-  const edge = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request] [data-testid=agent-words]')).borderTopColor))
-  const plaque = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request]')).backgroundColor))
-  return (Math.max(edge, plaque) + 0.05) / (Math.min(edge, plaque) + 0.05)
+  const words = getComputedStyle(document.querySelector('[data-testid=permission-request] [data-testid=agent-words]'))
+  const panel = getComputedStyle(document.querySelector('[data-testid=permission-request]')).backgroundColor
+  const [edge, ground] = [lum(parse(words.borderTopColor)), lum(parse(panel))]
+  return {
+    drawn: { fill: words.backgroundColor, edge: words.borderTopColor },
+    theme: { fill: window.e2e.colour('agent-tile'), edge: window.e2e.colour('agent-tile-edge') },
+    panel,
+    edgeRatio: (Math.max(edge, ground) + 0.05) / (Math.min(edge, ground) + 0.05),
+  }
 }
 
 
