@@ -269,8 +269,12 @@ async function run(variant) {
     // A level and two parts chosen in the sheet.
     await page.select('#log-level', 'warning')
     await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=log-entry-row]')].length > 0 && [...document.querySelectorAll('[data-testid=log-entry-row]')].every((row) => row.querySelector('[data-testid=entry-level]')))
+    // What Chrome's tree says at Components: closed, nothing it controls;
+    // open, the group of the parts, named by its legend.
+    assert.deepEqual(await heardAtComponents(page), { role: 'button', name: 'Components', expanded: false, controls: [] }, 'Components, closed')
     await clickButton(page, 'Components')
     await page.waitForSelector('#log-parts')
+    assert.deepEqual(await heardAtComponents(page), { role: 'button', name: 'Components', expanded: true, controls: [{ role: 'group', name: 'Filter by component' }] }, 'Components, open')
     await clickButton(page, 'None')
     await waitText(page, '[data-testid=log-says]', 'No components selected, so no entries are shown. Select one under Components.')
     await clickLabel(page, 'Agent')
@@ -710,6 +714,26 @@ async function run(variant) {
     })
     assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
     assert.deepEqual(heard, [], `${variant.name}, ${step}: messages in the console`)
+  }
+}
+
+// What Chrome's accessibility tree says of Components: its role, its name,
+// whether it is expanded, and the role and name of each part of the page it
+// controls.
+async function heardAtComponents(page) {
+  const cdp = await page.createCDPSession()
+  try {
+    const { result } = await cdp.send('Runtime.evaluate', { expression: "document.querySelector('[data-testid=log-parts-button]')" })
+    const [button] = (await cdp.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false })).nodes
+    const property = (name) => button.properties?.find((each) => each.name === name)?.value
+    const controls = []
+    for (const { backendDOMNodeId } of property('controls')?.relatedNodes ?? []) {
+      const [node] = (await cdp.send('Accessibility.getPartialAXTree', { backendNodeId: backendDOMNodeId, fetchRelatives: false })).nodes
+      controls.push({ role: node.role?.value, name: node.name?.value })
+    }
+    return { role: button.role?.value, name: button.name?.value, expanded: property('expanded')?.value ?? false, controls }
+  } finally {
+    await cdp.detach()
   }
 }
 
