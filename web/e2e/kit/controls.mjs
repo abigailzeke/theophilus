@@ -3,19 +3,20 @@
 // theme's own colours: a held control of every kind dashed or muted, its
 // face unshadowed, with grey words and no opacity under 1 anywhere on it; a
 // field in error edged twice in red, its sentence and its icon in red, the
-// icon at A's stroke; the words of every input, textarea and select at 16
-// points or more; the textarea at rest at the board's height, and stopped
-// at eight lines; a switch on and a chosen segment drawn otherwise than off and
-// unchosen; and the focus ring, of the ring's colour and 3 to 1 against
-// what it is drawn on. Its parts are worked by the keyboard and by a press:
-// a button of each kind, the switch, the segments, the input, the
-// textarea, the select and the menu, which opens on top of the page. A control held by disabled
-// takes no press, no input and no focus, and the keyboard passes over it;
-// one held by aria-disabled takes no press and no key, and keeps its focus.
-// Every switch is named by its words alone, as Chrome's accessibility tree
-// names it, every radio group has a name, and no field is a group. On a
-// phone, at twice the text size, no segment leaves its pill or the window,
-// and no chosen segment's fill crosses the pill's curved edge.
+// icon at A's stroke, and a field's own sentence, no alert, heard as the
+// field's description; the words of every input, textarea and select at 16
+// points or more; the textarea at rest at the board's height, and stopped at
+// eight lines; a switch on and a chosen segment drawn otherwise than off and
+// unchosen; and the focus ring, of the ring's colour and 3 to 1 against what
+// it is drawn on. Its parts are worked by the keyboard and by a press: a
+// button of each kind, the switch, the segments, the input, the textarea,
+// the select and the menu, which opens on top of the page. A control held by
+// disabled takes no press, no input and no focus, and the keyboard passes
+// over it; one held by aria-disabled takes no press and no key, and keeps
+// its focus. Every switch is named by its words alone, as Chrome's
+// accessibility tree names it, every radio group has a name, and no field is
+// a group. On a phone, at twice the text size, no segment leaves its pill or
+// the window, and no chosen segment's fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
 const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
@@ -101,9 +102,23 @@ export default async function controls(kit) {
   const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, textarea, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
   check('the words of every input, textarea and select are 16 points or more', small.length === 0, small.join(' | '))
 
+  const cdp = await page.createCDPSession()
+
+  // A field's own sentence, no alert: drawn as the alert is, and heard as
+  // its field's description, from Chrome's tree.
+  const described = await page.$eval(`${state('field-error-described')} [data-slot=field-error]`, (error) => {
+    const icon = getComputedStyle(error.querySelector('svg'))
+    return { red: window.kit.token('destructive'), words: getComputedStyle(error).color, icon: icon.color, stroke: icon.strokeWidth, role: error.getAttribute('role'), alert: document.querySelector('[data-testid=kit-field-error] [data-slot=field-error]').getAttribute('role') }
+  })
+  const fieldNode = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(`${state('field-error-described')} input`)})` })
+  const { nodes: [heardField] } = await cdp.send('Accessibility.getPartialAXTree', { objectId: fieldNode.result.objectId, fetchRelatives: false })
+  const description = heardField?.description?.value ?? ''
+  check("field-error-described: its sentence drawn as field-error's, no alert where field-error is one, and heard as its field's description",
+    described.words === described.red && described.icon === described.red && described.stroke === '1.75px' && described.role === null && described.alert === 'alert' && description === 'Enter a name.',
+    JSON.stringify({ ...described, description }))
+
   // Every switch is named by its words alone, as Chrome's accessibility
   // tree names it: its state word, drawn for the eye, is no part of it.
-  const cdp = await page.createCDPSession()
   const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
   const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'switch' })
   const spoken = nodes.map((node) => node.name?.value ?? '')

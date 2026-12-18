@@ -70,6 +70,13 @@ describe('the kit’s field', () => {
     expect(classes(error)).toEqual(expect.arrayContaining(['text-destructive', 'font-medium', 'flex', 'gap-1.5']))
   })
 
+  it('says a field’s own error with no role, when asked, drawn with the same icon and classes', async () => {
+    const find = await draw(() => h(FieldError, { alert: false }, () => 'Enter a name.'))
+    const error = find('[data-slot=field-error]') as HTMLElement
+    expect({ role: error.getAttribute('role'), words: error.textContent?.trim(), icon: error.querySelector('svg')?.getAttribute('aria-hidden') }).toEqual({ role: null, words: 'Enter a name.', icon: 'true' })
+    expect(classes(error)).toEqual(expect.arrayContaining(['text-destructive', 'font-medium', 'flex', 'gap-1.5']))
+  })
+
   it('lists several errors once each', async () => {
     const find = await draw(() => h(FieldError, { errors: ['Enter a name.', { message: 'Enter a name.' }, 'Use letters.'] }))
     expect([...(find('[data-slot=field-error] ul')?.querySelectorAll('li') ?? [])].map((item) => item.textContent?.trim())).toEqual(['Enter a name.', 'Use letters.'])

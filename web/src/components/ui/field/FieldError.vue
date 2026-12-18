@@ -4,10 +4,16 @@ import { CircleAlertIcon } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { computed } from 'vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   class?: HTMLAttributes['class']
   errors?: Array<string | { message: string | undefined } | undefined>
-}>()
+  // An alert, announced as it comes; or, when false, a field's own
+  // sentence that the field names by aria-describedby, heard as the field
+  // takes the focus, as a form that refuses a field moves its focus there.
+  alert?: boolean
+}>(), {
+  alert: true,
+})
 
 const content = computed(() => {
   if (!props.errors || props.errors.length === 0)
@@ -35,7 +41,7 @@ const content = computed(() => {
 <template>
   <div
     v-if="$slots.default || content"
-    role="alert"
+    :role="alert ? 'alert' : undefined"
     data-slot="field-error"
     :class="cn('text-destructive text-sm font-medium flex items-start gap-1.5', props.class)"
   >

@@ -210,6 +210,14 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           </Field>
           <p class="text-xs text-muted-foreground">with an error</p>
         </div>
+        <div data-testid="kit-field-error-described" class="flex flex-col gap-2 p-2">
+          <Field>
+            <FieldLabel for="kit-field-error-described-input">Name</FieldLabel>
+            <Input id="kit-field-error-described-input" aria-invalid="true" aria-describedby="kit-field-error-described-says" />
+            <FieldError id="kit-field-error-described-says" :alert="false">Enter a name.</FieldError>
+          </Field>
+          <p class="text-xs text-muted-foreground">with an error its field names, no alert</p>
+        </div>
         <div data-testid="kit-field-held" class="flex flex-col gap-2 p-2">
           <Field>
             <FieldLabel for="kit-field-held-input">Name</FieldLabel>
