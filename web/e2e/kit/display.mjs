@@ -92,6 +92,7 @@ const ITEMS = [
   { state: 'item-actions', words: false },
   { state: 'item-words', words: true },
   { state: 'item-plain', words: false },
+  { state: 'item-link', words: false },
 ]
 
 export default async function display(kit) {
@@ -172,6 +173,20 @@ export default async function display(kit) {
     check(`${item.state}: a list of rows, the first with no top, the rest split by hairlines, ${item.words ? 'each row\'s plain words in the text\'s colour, its action at its end level with their middle' : 'each title over its grey line, its actions at its end level with its top'}`,
       problems.length === 0, problems.join(' | '))
   }
+
+  // A link in an item's line: the link's green, and the same under the
+  // pointer where there is one; its box 44 tall in a line of 20.
+  const link = `${state('item-link')} [data-slot=item-description] a`
+  const atRest = await page.$eval(link, linkLook)
+  let pointed = atRest
+  if (!kit.mode.viewport.hasTouch) {
+    await page.hover(link)
+    pointed = await page.$eval(link, linkLook)
+    await page.mouse.move(0, 0)
+  }
+  const green = await page.evaluate(() => window.kit.token('primary-text'))
+  check("item-link: its link underlined in the link's green, under the pointer too, its box 44 tall in its line of 20",
+    [atRest, pointed].every((each) => each.colour === green && each.underlined && each.box === 44 && each.line === 20), JSON.stringify({ atRest, pointed, green }))
 
   for (const [size, width] of Object.entries(PORTRAITS)) {
     for (const photo of [false, true]) {
@@ -489,6 +504,18 @@ function itemLook(state, meant) {
     if (style.fontSize !== meant.theme.line || style.color !== kit.token('muted-foreground')) problems.push(`a line ${style.fontSize} in ${style.color}`)
   }
   return problems
+}
+
+// Runs in the page, on a link in an item's line: its colour, whether it is
+// underlined, the height of its box and of the line it stands in.
+function linkLook(link) {
+  const style = getComputedStyle(link)
+  return {
+    colour: style.color,
+    underlined: style.textDecorationLine === 'underline',
+    box: link.getBoundingClientRect().height,
+    line: parseFloat(getComputedStyle(link.parentElement).lineHeight),
+  }
 }
 
 // Runs in the page, on a portrait's state: what is not drawn as A's

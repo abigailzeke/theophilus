@@ -213,6 +213,20 @@ const LONG = 'word '.repeat(801)
           </CardContent>
         </Card>
       </div>
+      <div data-testid="kit-item-link" class="max-w-column">
+        <Card>
+          <CardContent>
+            <ItemGroup>
+              <Item>
+                <ItemContent>
+                  <ItemTitle>An item with a link</ItemTitle>
+                  <ItemDescription>Its line goes on to <a href="https://example.com/" target="_blank" rel="noopener noreferrer">an address</a>, and ends.</ItemDescription>
+                </ItemContent>
+              </Item>
+            </ItemGroup>
+          </CardContent>
+        </Card>
+      </div>
       <div data-testid="kit-item-plain" class="max-w-column">
         <Card>
           <CardContent>
