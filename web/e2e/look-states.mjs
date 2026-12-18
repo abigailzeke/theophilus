@@ -609,10 +609,13 @@ async function modelNotSaved({ page }) {
   await page.waitForSelector('[data-testid=model-sentence]')
 }
 
+// A reply in progress whose stream has fallen quiet, as while a tool runs:
+// after a second its unfinished paragraph is drawn too, so it is waited
+// for, and every capture holds it.
 async function replyInProgress(context) {
   await conversation(context)
   await send(context.page, 'Could you check the train fare to Siena?')
-  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'look it up now')
+  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'The 9:10 from Santa Maria')
   await context.page.waitForSelector('[data-testid=replying]')
 }
 
