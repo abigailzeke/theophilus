@@ -49,7 +49,7 @@ const LOOK_SIZES = [
 ]
 // What the latest run found, for the looks: the user's own two, connected
 // with its tools and wanting a sign-in, and the account's connectors in
-// four states.
+// every other state, one the App has no words for among them.
 const LOOK_SEEN = [
   { name: 'personal-mail', status: 'connected', source: 'dynamic', from: 'server_list', tools: ['search_gmail_messages', 'send_gmail_message'] },
   { name: 'board', status: 'needs-auth', source: 'dynamic', from: 'server_list', tools: [] },
@@ -57,6 +57,8 @@ const LOOK_SEEN = [
   { name: 'claude.ai Calendar', status: 'needs-auth', source: 'claudeai', from: 'account', tools: [] },
   { name: 'claude.ai Slow Board', status: 'pending', source: 'claudeai', from: 'account', tools: [] },
   { name: 'claude.ai Drive', status: 'failed', source: 'claudeai', from: 'account', tools: null },
+  { name: 'claude.ai Notes', status: 'disabled', source: 'claudeai', from: 'account', tools: null },
+  { name: 'claude.ai Board', status: 'restarting', source: 'claudeai', from: 'account', tools: null },
 ]
 const OWN = '[data-testid=connections-own] > [data-testid=connections-list]'
 
@@ -594,7 +596,15 @@ function looksOf(what, { focused, own }) {
     }
   }
   if (what === 'badges') {
-    const TONES = { 'Connected': ['primary-subtle', 'primary-text'], 'Needs sign-in': ['warning-subtle', 'warning'], 'Failed': ['destructive-subtle', 'destructive'], 'Still connecting': ['muted', 'muted-foreground'] }
+    // A state the App has no words for is said in Claude Code's, in grey.
+    const TONES = {
+      'Connected': ['primary-subtle', 'primary-text'],
+      'Needs sign-in': ['warning-subtle', 'warning'],
+      'Failed': ['destructive-subtle', 'destructive'],
+      'Still connecting': ['muted', 'muted-foreground'],
+      'Turned off': ['muted', 'muted-foreground'],
+      'restarting': ['muted', 'muted-foreground'],
+    }
     const seen = new Set()
     for (const badge of all('[data-testid=connection-state]')) {
       const said = badge.textContent.trim()
