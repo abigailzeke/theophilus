@@ -6,8 +6,10 @@
 //
 // In Settings it checks the four sections, Agent, Session, You and Log, in
 // order, each with its heading and its line, and what each holds; that
-// "New session" and any account usage are nowhere in it; Models' two
-// roles; on a laptop, that the index beside the sections moves to each, by
+// "New session" is nowhere in it, and the account's usage is the week's,
+// under the context, only while the server reports one; Models' two roles;
+// Settings' looks against the theme, at rest and each control focused by
+// the keyboard; on a laptop, that the index beside the sections moves to each, by
 // the pointer and by the keyboard, and marks the one in view as the user
 // scrolls; on a phone, that there is no index. It chooses Dark on a light
 // system and Light on a dark one, and measures Settings in each. It reloads
@@ -41,6 +43,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { faceLook, focusByKeyboard } from './messages-look.mjs'
+import { indexLook, meterLook, settingsLook, switchLook } from './settings-look.mjs'
 import ts from 'typescript'
 import { createStub } from './stub.mjs'
 
@@ -274,6 +278,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     { id: '3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c', tool: 'WebFetch', host: 'trenitalia.com' },
   ]
   stub.state.models.defaults = { conversation: 'opus', memory: 'opus' }
+  // The week's usage, as Claude Code reports it, three days from its reset.
+  stub.state.usage = { window: 604800, used: 0.24, resets_at: new Date(Date.now() + 3 * 24 * 60 * MINUTE).toISOString() }
   await stub.start()
   const context = await browser.createBrowserContext()
   const page = await newPage(context, viewport, theme, label)
@@ -320,10 +326,22 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       ['The agent’s replies.', 'The model that updates memory. A more capable model writes more accurate memories.'],
     )
     assert.equal(await page.$eval('[data-testid=models-takes-effect]', (line) => line.textContent), 'Takes effect from the next reply or memory update.')
-    // No New session, no question before it, and no account usage.
+    // No New session and no question before it; and of the account's
+    // usage, the week's alone, under the context's line, as the server
+    // reports it.
     const settingsText = await page.$eval('[data-testid=settings-panel]', (settings) => settings.textContent.replace(/\s+/g, ' '))
     assert.ok(!settingsText.includes('New session'), 'the words "New session" are nowhere in Settings')
-    assert.equal(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), null, 'no account usage')
+    assert.deepEqual(settingsText.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), ['Weekly'], 'the account’s usage is the week’s alone')
+    assert.deepEqual(
+      await page.$eval('#settings-section-session [data-testid=usage-bar]', (bar) => [
+        bar.querySelector('[data-testid=meter-bar-label]').textContent,
+        bar.querySelector('[data-testid=meter-bar-says]').textContent,
+        bar.querySelector('[role=meter]')?.getAttribute('aria-valuenow'),
+        bar.previousElementSibling?.textContent,
+      ]),
+      ['Weekly usage', '24%', '24', 'Updating memory resets it.'],
+      'the week’s usage, under the context’s line',
+    )
     assert.deepEqual(savesMemory(settingsText), [], 'Settings says no save beside memory or session')
 
     // The index: beside the sections on a laptop, none on a phone.
@@ -350,6 +368,31 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await page.keyboard.press('Tab')
       assert.ok(await page.evaluate(() => document.activeElement.closest('#settings-section-agent') !== null), 'Tab goes into Agent')
     }
+
+    // Settings' looks at rest, against the theme: the title, each section,
+    // its card and its groups, the headings, Appearance's segments, the
+    // models' selects, the context's bar and the week's, the pills, the
+    // switch off and, on a laptop, the index with Agent current; read once
+    // the permissions are read and the kit's transitions have ended.
+    await page.waitForSelector('[data-testid=every-shell-command]:not([aria-disabled])')
+    await sleep(300)
+    assert.deepEqual(await page.evaluate(settingsLook), [], `${label}: Settings at rest`)
+    assert.deepEqual(await page.$eval('[data-testid=context-bar]', meterLook, { filled: 18 }), [], `${label}: the context's bar`)
+    assert.deepEqual(await page.$eval('[data-testid=usage-bar]', meterLook, { filled: 24 }), [], `${label}: the week's bar`)
+    for (const pill of ['[data-testid=grant] button', '#open-log']) assert.deepEqual(await page.evaluate(faceLook, pill, 'rest'), [], `${label}: ${pill} at rest`)
+    assert.deepEqual(await page.evaluate(switchLook, 'off'), [], `${label}: the switch off`)
+    if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
+    // Each control focused by the keyboard, ringed by the theme's ring.
+    await page.focus('[data-testid=photo-choose]')
+    await page.keyboard.press('Tab')
+    await sleep(300)
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the photo to the first model')
+    assert.deepEqual(await page.evaluate(faceLook, '#model-conversation', 'focused'), [], `${label}: the model's select, focused`)
+    for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant] button', '[data-testid=every-shell-command]', '#open-log']) {
+      await focusByKeyboard(page, control)
+      assert.deepEqual(await page.evaluate(faceLook, control, 'focused'), [], `${label}: ${control}, focused`)
+    }
+    await page.evaluate(() => document.activeElement?.blur())
 
     await screen('01-top', 'Settings, at its top')
     await throughSettings(page, screen, '02-whole', 'Settings', viewport)
@@ -610,6 +653,12 @@ async function elsewhere(chosen) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
+    // With no usage from the server, there is none in Settings.
+    assert.deepEqual(
+      await page.$eval('[data-testid=settings-panel]', (settings) => [settings.textContent.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), settings.querySelector('[data-testid=usage-bar]')]),
+      [null, null],
+      'no account usage while the server reports none',
+    )
     // With no numbers yet, the context's sentence is for a screen reader alone.
     assert.equal(await page.$eval('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', (says) => window.e2e.unseen(says)), true, 'with no numbers, the context’s sentence is kept from the eye')
     await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
