@@ -24,6 +24,6 @@ const modelValue = useTyped(props, emits)
   <textarea
     v-model="modelValue"
     data-slot="textarea"
-    :class="cn('bg-card border-input aria-invalid:border-destructive aria-invalid:ring-1 aria-invalid:ring-destructive block min-h-22 max-h-54.5 field-sizing-content w-full min-w-0 resize-none rounded-field border px-4 py-3 text-field transition-colors motion-reduce:transition-none placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground', props.class)"
+    :class="cn('bg-card border-input aria-invalid:border-destructive aria-invalid:ring-1 aria-invalid:ring-destructive block min-h-22 max-h-54.5 field-sizing-content w-full min-w-0 resize-none rounded-field border px-4 py-3 text-field transition-colors motion-reduce:transition-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground', props.class)"
   />
 </template>
