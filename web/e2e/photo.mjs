@@ -399,12 +399,15 @@ async function run(theme, pictures) {
 
     // The photo changed in Settings, by the keyboard.
     await page.focus('[data-testid=profile] [data-testid=photo-choose]')
-    // Settings is longer by the Connections group, and an Enter
-    // sent the moment the focus is moved was, now and then, not taken as
-    // the user's own press, so no file chooser opened: the drive waits for
-    // the focus to be in place, as a user does.
     await page.waitForFunction(() => document.activeElement?.dataset.testid === 'photo-choose')
-    const [chooser] = await Promise.all([page.waitForFileChooser(), page.keyboard.press('Enter')])
+    // waitForFileChooser() asks Chrome to hand it the chooser by a command
+    // of its own, and does not wait for it: an Enter sent at once can reach
+    // the page first, which then opens a chooser that nobody is handed. A
+    // round trip to the page after that command lets Chrome take it first.
+    const handed = page.waitForFileChooser()
+    await page.evaluate(() => undefined)
+    await page.keyboard.press('Enter')
+    const chooser = await handed
     await chooser.accept([pictures.moon.file])
     await page.waitForFunction((before) => document.querySelector('[data-testid=profile] [data-testid=portrait-photo]')?.src.endsWith(before) === false, {}, first)
     await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
