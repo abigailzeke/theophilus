@@ -86,18 +86,21 @@ describe('a reply on its way', () => {
 })
 
 describe('the context usage', () => {
-  it('is its label, a bar and the percentage, in view', async () => {
-    const { default: ContextBar } = await import('../../src/components/ContextBar.vue')
-    const { root, app } = mounted(ContextBar, { numbers: { tokens: 120000, window: 200000 } })
+  it('is its label, a bar and the percentage, in view, in Settings’ Session', async () => {
+    await theFake()
+    const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
+    const { root, app } = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 120000, window: 200000 } })
+    await nextTick()
+    const bar = root.querySelector('#settings-section-session [data-testid=context-bar]')
     const seen = {
-      label: root.querySelector('[data-testid=context-label]')?.textContent,
-      says: root.querySelector('[data-testid=context-says]')?.textContent,
-      heard: !root.querySelector('[data-testid=context-says]')?.hasAttribute('aria-hidden'),
-      fill: (root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width,
-      named: root.querySelector('[role=meter]')?.getAttribute('aria-labelledby') === root.querySelector('[data-testid=context-label]')?.id,
+      label: bar?.querySelector('[data-testid=meter-bar-label]')?.textContent,
+      says: bar?.querySelector('[data-testid=meter-bar-says]')?.textContent,
+      heard: !bar?.querySelector('[data-testid=meter-bar-says]')?.hasAttribute('aria-hidden'),
+      fill: bar?.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width'),
+      named: bar?.querySelector('[role=meter]')?.getAttribute('aria-labelledby') === bar?.querySelector('[data-testid=meter-bar-label]')?.id,
     }
     app.unmount()
-    expect(seen).toEqual({ label: 'Context usage', says: '60%', heard: false, fill: '60%', named: true })
+    expect(seen).toEqual({ label: 'Context usage', says: '60%', heard: false, fill: '60', named: true })
   })
 })
 

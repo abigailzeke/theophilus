@@ -30,8 +30,9 @@ vi.mock('../../src/app', async () => {
       removeGrant: async () => ({ ok: false, kind: 'unreachable' }),
     },
     // The agent's portrait beside its words in a request reads the photo's
-    // version from the names: there is none.
-    store: { state: { names: null }, photoFailure: { version: null } },
+    // version from the names: there is none. Settings reads the week's
+    // usage: there is none either.
+    store: { state: { names: null }, photoFailure: { version: null }, drawnUsage: () => null },
   }
 })
 
@@ -70,7 +71,11 @@ describe('the line beside the setting', () => {
   it('is one line, the same whether the setting is off or on', async () => {
     for (const on of [false, true]) {
       const { root, app } = await settings(on)
-      const lines = [...root.querySelectorAll('[data-testid=shell-risk]')].map((line) => (line.textContent ?? '').replace(/\s+/g, ' ').trim())
+      // The warning, and under it when a change takes effect: two blocks
+      // of one line.
+      const lines = [...root.querySelectorAll('[data-testid=shell-risk]')].map((line) =>
+        [...line.querySelectorAll('#shell-warning, #shell-change')].map((block) => (block.textContent ?? '').replace(/\s+/g, ' ').trim()).join(' '),
+      )
       const switched = root.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked')
       app.unmount()
       expect(switched).toBe(on ? 'true' : 'false')

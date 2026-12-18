@@ -1,7 +1,8 @@
 // Settings in four sections, Agent, Session, You and Log, each
 // with its heading and its line; the index that moves to each; "New
-// session" nowhere in Settings, and no account usage; the choice of
-// appearance in You; and Models' two roles, word for word.
+// session" nowhere in Settings, and the account's usage only while the
+// server reports one; the choice of appearance in You; and Models' two
+// roles, word for word.
 
 import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -106,8 +107,8 @@ describe('Settings, in four sections', () => {
         roles: [...agent.querySelectorAll('[data-testid=model-row] label')].map(text),
       },
       session: {
-        label: text(session.querySelector('[data-testid=context-label]')),
-        percent: text(session.querySelector('[data-testid=context-says]')),
+        label: text(session.querySelector('[data-testid=context-bar] [data-testid=meter-bar-label]')),
+        percent: text(session.querySelector('[data-testid=context-bar] [data-testid=meter-bar-says]')),
         under: text(session.querySelector('[data-testid=settings-context] [data-testid=settings-says]')),
       },
       you: {
@@ -115,7 +116,7 @@ describe('Settings, in four sections', () => {
         appearance: text(you.querySelector('#appearance-label')),
         permissions: text(you.querySelector('#settings-permissions')),
         grants: text(you.querySelector('[data-testid=settings-subheading]')),
-        shell: text(you.querySelector('[data-testid=switch-label]')),
+        shell: text(you.querySelector('[data-testid=every-shell-command] [data-slot=switch-label]')),
         warning: text(you.querySelector('#shell-warning')),
       },
       bdi: [agent.querySelector('[data-testid=profile-name] bdi'), log.querySelector('[data-testid=settings-section-says] bdi'), you.querySelector('[data-testid=settings-user] bdi')].map(text),
@@ -145,34 +146,48 @@ describe('Settings, in four sections', () => {
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
   })
 
-  it('holds no New session, no question before it, and no account usage', async () => {
+  it('holds no New session and no question before it, and the account’s usage only while the server reports one, as the week’s bar under the context', async () => {
     // Settings takes nothing given in its place, as New session once was;
     // nor does it hold "Update now", which took New session's place at the
     // top of the conversation, or the question it asks.
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
-    const root = document.createElement('div')
-    document.body.append(root)
-    const app = createApp({
-      render: () =>
-        h(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 36000, window: 200000 } }, { default: () => h('button', { id: 'update-now' }, W.top.updateNow) }),
-    })
-    app.mount(root)
-    await flush()
-    const all = text(root) ?? ''
-    const found = {
-      control: root.querySelector('#update-now, #update-question'),
-      words: ['New session', W.top.updateNow, W.update.heading, W.update.says('Rowan').join('Rowan')].filter((words) => all.includes(words)),
-      // An account usage: its heading, its three bars and when each
-      // resets. The shell warning's "your account" is no usage.
-      usage: all.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g),
+    const shown = async () => {
+      const root = document.createElement('div')
+      document.body.append(root)
+      const app = createApp({
+        render: () =>
+          h(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 36000, window: 200000 } }, { default: () => h('button', { id: 'update-now' }, W.top.updateNow) }),
+      })
+      app.mount(root)
+      await flush()
+      const all = text(root) ?? ''
+      const week = root.querySelector('#settings-section-session [data-testid=usage-bar]')
+      const found = {
+        control: root.querySelector('#update-now, #update-question'),
+        words: ['New session', W.top.updateNow, W.update.heading, W.update.says('Rowan').join('Rowan')].filter((words) => all.includes(words)),
+        // An account usage: its heading, its bars and when each resets.
+        // The shell warning's "your account" is no usage.
+        usage: all.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g),
+        week: week && [text(week.querySelector('[data-testid=meter-bar-label]')), text(week.querySelector('[data-testid=meter-bar-says]')), week.querySelector('[role=meter]')?.getAttribute('aria-valuenow')],
+      }
+      app.unmount()
+      return found
     }
-    app.unmount()
-    expect(found).toEqual({ control: null, words: [], usage: null })
+    held.fake!.store.state.usage = null
+    const none = await shown()
+    held.fake!.store.state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
+    const reported = await shown()
+    held.fake!.store.state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() - 1000).toISOString() }
+    const past = await shown()
+    held.fake!.store.state.usage = null
+    expect(none).toEqual({ control: null, words: [], usage: null, week: null })
+    expect(reported).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', '24%', '24'] })
+    expect(past).toEqual(none)
   })
 
   it('draws the context bar empty, with no percentage, before any reply', async () => {
     const { root, app } = await settings(undefined, null)
-    const seen = { meter: root.querySelector('#settings-section-session [role=meter]'), heard: !root.querySelector('#settings-section-session [data-testid=context-says]')?.hasAttribute('aria-hidden') }
+    const seen = { meter: root.querySelector('#settings-section-session [role=meter]'), heard: !root.querySelector('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]')?.hasAttribute('aria-hidden') }
     app.unmount()
     expect(seen).toEqual({ meter: null, heard: true })
   })
@@ -281,13 +296,15 @@ describe('back from the log', () => {
 })
 
 describe('Appearance, in You', () => {
+  // Each choice: its value, whether it is checked, and its words.
   const choices = (root: Element) =>
-    [...root.querySelectorAll('[data-testid=appearance] input[type=radio]')].map((input) => [(input as HTMLInputElement).value, (input as HTMLInputElement).checked, text(input.closest('label'))])
+    [...root.querySelectorAll('[data-testid=appearance] [role=radio]')].map((radio) => [radio.getAttribute('value'), radio.getAttribute('aria-checked') === 'true', text(radio)])
+  const checked = (root: Element) => root.querySelector('[data-testid=appearance] [role=radio][aria-checked=true]')?.getAttribute('value')
 
   it('offers System, Light and Dark as one group of radio buttons, System chosen when nothing is kept', async () => {
     const { root, app } = await settings()
     const group = root.querySelector('[data-testid=appearance]')
-    const seen = { role: group?.getAttribute('role'), named: group?.getAttribute('aria-labelledby'), choices: choices(root), names: [...root.querySelectorAll('[data-testid=appearance] input')].map((input) => (input as HTMLInputElement).name) }
+    const seen = { role: group?.getAttribute('role'), named: group?.getAttribute('aria-labelledby'), choices: choices(root), inputs: root.querySelectorAll('[data-testid=appearance] input').length }
     app.unmount()
     expect(seen).toEqual({
       role: 'radiogroup',
@@ -297,7 +314,7 @@ describe('Appearance, in You', () => {
         ['light', false, 'Light'],
         ['dark', false, 'Dark'],
       ],
-      names: ['appearance', 'appearance', 'appearance'],
+      inputs: 0,
     })
   })
 
@@ -305,8 +322,8 @@ describe('Appearance, in You', () => {
     document.documentElement.setAttribute('data-theme', 'dark')
     localStorage.setItem(APPEARANCE_KEY, 'light')
     const { root, app } = await settings()
-    const seen = choices(root).map(([value, checked]) => [value, checked])
-    const chosen = root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')
+    const seen = choices(root).map(([value, on]) => [value, on])
+    const chosen = checked(root)
     const line = root.querySelector('#appearance-unkept')
     app.unmount()
     expect(seen).toEqual([
@@ -323,18 +340,18 @@ describe('Appearance, in You', () => {
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
     })
     const first = await settings()
-    ;(first.root.querySelector('#appearance-dark') as HTMLInputElement).click()
+    ;(first.root.querySelector('#appearance-dark') as HTMLButtonElement).click()
     await flush()
     const said = text(first.root.querySelector('#appearance-unkept'))
     const role = first.root.querySelector('#appearance-unkept')?.getAttribute('role')
-    const described = (first.root.querySelector('#appearance-dark') as HTMLInputElement).getAttribute('aria-describedby')
+    const described = first.root.querySelector('#appearance-dark')?.getAttribute('aria-describedby')
     first.app.unmount()
     // Settings opened again: the page is dark, and the choice still unkept.
     const again = await settings()
-    const still = [text(again.root.querySelector('#appearance-unkept')), again.root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')]
+    const still = [text(again.root.querySelector('#appearance-unkept')), checked(again.root)]
     // The storage keeps a choice again: the line goes.
     refused.mockRestore()
-    ;(again.root.querySelector('#appearance-light') as HTMLInputElement).click()
+    ;(again.root.querySelector('#appearance-light') as HTMLButtonElement).click()
     await flush()
     const after = [again.root.querySelector('#appearance-unkept'), localStorage.getItem(APPEARANCE_KEY)]
     again.app.unmount()
@@ -348,10 +365,10 @@ describe('Appearance, in You', () => {
       throw new DOMException('The page has no access to storage.', 'SecurityError')
     })
     const { root, app } = await settings()
-    ;(root.querySelector('#appearance-dark') as HTMLInputElement).click()
+    ;(root.querySelector('#appearance-dark') as HTMLButtonElement).click()
     await flush()
     const dark = root.querySelector('#appearance-unkept') !== null
-    ;(root.querySelector('#appearance-system') as HTMLInputElement).click()
+    ;(root.querySelector('#appearance-system') as HTMLButtonElement).click()
     await flush()
     const system = root.querySelector('#appearance-unkept') !== null
     app.unmount()
@@ -361,10 +378,9 @@ describe('Appearance, in You', () => {
   it('applies a choice at once and keeps it on this device; System forgets it', async () => {
     const { root, app } = await settings()
     const pick = async (value: string) => {
-      const input = root.querySelector(`#appearance-${value}`) as HTMLInputElement
-      input.click()
+      ;(root.querySelector(`#appearance-${value}`) as HTMLButtonElement).click()
       await flush()
-      return [document.documentElement.getAttribute('data-theme'), localStorage.getItem(APPEARANCE_KEY), root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')]
+      return [document.documentElement.getAttribute('data-theme'), localStorage.getItem(APPEARANCE_KEY), checked(root)]
     }
     const dark = await pick('dark')
     const light = await pick('light')
@@ -380,7 +396,7 @@ describe('Appearance, in You', () => {
     localStorage.setItem(APPEARANCE_KEY, 'light')
     window.dispatchEvent(new StorageEvent('storage', { key: APPEARANCE_KEY, newValue: 'light' }))
     await flush()
-    const seen = [document.documentElement.getAttribute('data-theme'), root.querySelector('[data-testid=appearance] input:checked')?.getAttribute('value')]
+    const seen = [document.documentElement.getAttribute('data-theme'), checked(root)]
     app.unmount()
     expect(seen).toEqual(['light', 'light'])
   })

@@ -1090,6 +1090,9 @@ export const W = {
     sessionHeading: 'Session',
     sessionSays: 'How full this session’s context is.',
     contextResets: 'Updating memory resets it.',
+    // The week's usage, under the context, only while the server reports
+    // one: under the box, its ring says "Week".
+    usage: 'Weekly usage',
     youHeading: 'You',
     youSays: 'Your name, how the App looks, and what the agent may do without asking.',
     // The Log section's line, split around the agent's name, and the line

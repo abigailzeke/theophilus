@@ -43,7 +43,7 @@ async function settings() {
   return { root, app }
 }
 
-const checked = (root: Element) => (root.querySelector('input[name=appearance]:checked') as HTMLInputElement | null)?.value ?? null
+const checked = (root: Element) => root.querySelector('[data-testid=appearance] [role=radio][aria-checked=true]')?.getAttribute('value') ?? null
 
 describe('the appearance, where the browser keeps nothing', () => {
   it('Settings opened again says the look the page shows, when the storage is refused', async () => {
@@ -51,7 +51,7 @@ describe('the appearance, where the browser keeps nothing', () => {
       throw new DOMException('The page has no access to storage.', 'SecurityError')
     })
     const first = await settings()
-    ;(first.root.querySelector('#appearance-dark') as HTMLInputElement).click()
+    ;(first.root.querySelector('#appearance-dark') as HTMLButtonElement).click()
     await flush()
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
     first.app.unmount()
@@ -67,7 +67,7 @@ describe('the appearance, where the browser keeps nothing', () => {
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
     })
     const first = await settings()
-    ;(first.root.querySelector('#appearance-dark') as HTMLInputElement).click()
+    ;(first.root.querySelector('#appearance-dark') as HTMLButtonElement).click()
     await flush()
     first.app.unmount()
     const again = await settings()

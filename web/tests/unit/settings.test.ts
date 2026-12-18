@@ -12,9 +12,13 @@ const held = [
 // The server's other routes answer as a fresh install's do.
 vi.mock('../../src/app', async () => {
   const { fake } = await import('./fake')
+  const made = fake()
   return {
+    // Settings reads the week's usage from the store: none, as a fresh
+    // install has.
+    store: made.store,
     api: {
-      ...fake().api,
+      ...made.api,
       grants: async () => ({ ok: true, data: { grants: [...held], every_shell_command: false } }),
       everyShellCommand: async () => ({ ok: false, kind: 'unreachable' }),
       removeGrant: async (id: string) => {

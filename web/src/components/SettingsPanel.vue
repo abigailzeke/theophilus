@@ -14,18 +14,34 @@
 // each and marks the one in view. On a phone the index is hidden and the
 // sections follow one another. The component does not depend on where it
 // is shown.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api } from '../app'
+//
+// As A draws it: each section a heading and its line over a card of
+// groups, split by hairlines; the context, and the week's usage while the
+// server reports one, as bars; Appearance as segments; and the shell
+// switch as a row, its warning a red band under it.
+import { TriangleAlertIcon } from '@lucide/vue'
+import { unrefElement } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { FieldError } from '@/components/ui/field'
+import { Item, ItemActions, ItemGroup, ItemText } from '@/components/ui/item'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Switch } from '@/components/ui/switch'
+import { api, store } from '../app'
 import type { Grant, Names } from '../lib/api'
 import { APPEARANCES, appearanceKept, appliedAppearance, chooseAppearance, followAppearance, type Appearance } from '../lib/appearance'
-import type { ContextNumbers } from '../lib/context'
+import { useNow } from '../lib/clock'
+import { contextHalf, contextReading, type ContextNumbers } from '../lib/context'
 import { grantWords } from '../lib/grants'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 import ConnectionsGroup from './ConnectionsGroup.vue'
-import ContextBar from './ContextBar.vue'
+import MeterBar from './MeterBar.vue'
 import ModelsGroup from './ModelsGroup.vue'
 import PhotoControl from './PhotoControl.vue'
+import SettingsIndex from './SettingsIndex.vue'
 import WordsText from './WordsText'
 
 const props = defineProps<{ names: Names | null; noticed?: number; context?: ContextNumbers | null }>()
@@ -108,6 +124,17 @@ function choose(choice: Appearance) {
   appearance.value = choice
   unkept.value = !chooseAppearance(choice)
 }
+
+// The context, as its bar draws it, amber from half; and the week's
+// usage, in percent, while the server reports one before its reset, read
+// by the clock every reader shares.
+const context = computed(() => contextReading(props.context ?? null))
+const half = computed(() => contextHalf(props.context ?? null))
+const now = useNow()
+const usage = computed(() => {
+  const drawn = store.drawnUsage(now.value)
+  return drawn && Math.round(drawn.used * 100)
+})
 let stopFollowing: () => void = () => {}
 
 // The four sections in order, with their index labels. Each is the element
@@ -120,7 +147,8 @@ const SECTIONS: ReadonlyArray<{ key: SectionKey; label: string }> = [
   { key: 'log', label: W.settings.logHeading },
 ]
 const settings = ref<HTMLElement | null>(null)
-const index = ref<HTMLElement | null>(null)
+const index = useTemplateRef<ComponentPublicInstance>('index')
+const sections = useTemplateRef<HTMLElement>('sections')
 const current = ref<SectionKey>('agent')
 // The section moved to from the index or back from the log. It stays the
 // current section until the user scrolls or presses, since the last two
@@ -160,7 +188,8 @@ function inView(): SectionKey {
 function onScroll() {
   // Only while the index is shown, and not while a move from it is in
   // effect.
-  if (moved !== null || !index.value || index.value.offsetParent === null) return
+  const nav = unrefElement(index) as HTMLElement | null | undefined
+  if (moved !== null || !nav || nav.offsetParent === null) return
   current.value = inView()
 }
 // The user's own scrolling or pressing ends a move: the wheel, a touch, a
@@ -222,10 +251,9 @@ onMounted(() => {
   const target: EventTarget = scroller ?? window
   target.addEventListener('scroll', onScroll, { passive: true })
   for (const type of OWN_SCROLL) target.addEventListener(type, onOwnScroll, { passive: true })
-  const sections = settings.value?.querySelector('.settings-sections')
-  if (sections) {
+  if (sections.value) {
     growing = new ResizeObserver(onGrown)
-    growing.observe(sections)
+    growing.observe(sections.value)
   }
 })
 onBeforeUnmount(() => {
@@ -242,130 +270,142 @@ const agent = computed(() => props.names?.agent ?? '')
 </script>
 
 <template>
-  <section ref="settings" data-testid="settings-panel" class="settings" aria-labelledby="settings-title">
-    <h1 id="settings-title" class="settings-title" tabindex="-1">{{ W.settings.title }}</h1>
+  <section
+    ref="settings"
+    data-testid="settings-panel"
+    class="mx-auto max-w-column lg:grid lg:max-w-none lg:grid-cols-[--spacing(48)_minmax(0,var(--container-column))] lg:justify-center lg:gap-x-10"
+    aria-labelledby="settings-title"
+  >
+    <h1 id="settings-title" class="font-heading text-2xl font-semibold wrap-anywhere md:pointer-fine:text-3xl lg:col-start-2" tabindex="-1">{{ W.settings.title }}</h1>
 
-    <nav ref="index" data-testid="settings-index" class="settings-index" :aria-label="W.settings.sectionsIndex">
-      <ul>
-        <li v-for="section in SECTIONS" :key="section.key">
-          <button
-            :id="`settings-index-${section.key}`"
-            class="settings-index-item"
-            type="button"
-            :aria-current="current === section.key ? 'location' : undefined"
-            @click="moveTo(section.key)"
-          >
-            {{ section.label }}
-          </button>
-        </li>
-      </ul>
-    </nav>
+    <!-- Beside the sections on a wide screen, level with the first, and
+         held in view as they scroll. -->
+    <SettingsIndex
+      ref="index"
+      class="hidden lg:sticky lg:top-4 lg:col-start-1 lg:row-start-2 lg:mt-6 lg:block lg:self-start"
+      :label="W.settings.sectionsIndex"
+      :sections="SECTIONS"
+      :current="current"
+      @move="moveTo"
+    />
 
-    <div data-testid="settings-sections" class="settings-sections">
-      <section id="settings-section-agent" data-testid="settings-section" class="settings-section" aria-labelledby="settings-agent">
-        <div class="settings-section-head">
-          <h2 id="settings-agent" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.agentHeading }}</h2>
-          <p data-testid="settings-section-says" class="settings-section-says">{{ W.settings.agentSays }}</p>
+    <div ref="sections" data-testid="settings-sections" class="mt-6 flex flex-col gap-10 lg:col-start-2">
+      <section id="settings-section-agent" data-testid="settings-section" class="flex scroll-mt-4 flex-col gap-4" aria-labelledby="settings-agent">
+        <div>
+          <h2 id="settings-agent" data-testid="settings-section-title" class="font-heading text-xl font-semibold" tabindex="-1">{{ W.settings.agentHeading }}</h2>
+          <p data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.agentSays }}</p>
         </div>
-        <div data-testid="profile" class="profile">
-          <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
-          <div class="profile-text flex flex-col gap-2">
-            <dl>
-              <dt data-testid="profile-label" class="profile-label">{{ W.settings.agent }}</dt>
-              <dd data-testid="profile-name" class="profile-name"><bdi>{{ agent }}</bdi></dd>
+        <Card>
+          <CardContent data-testid="profile" class="flex-row items-center">
+            <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
+            <div class="flex min-w-0 flex-col gap-2">
+              <dl>
+                <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
+                <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
+              </dl>
+              <PhotoControl :agent="agent" place="settings" :photo="names?.photo ?? null" />
+            </div>
+          </CardContent>
+          <ModelsGroup :noticed="props.noticed" />
+          <!-- The group's room in the card: Connections draws what is in it. -->
+          <CardContent>
+            <ConnectionsGroup :noticed="props.noticed" />
+          </CardContent>
+        </Card>
+      </section>
+
+      <section id="settings-section-session" data-testid="settings-section" class="flex scroll-mt-4 flex-col gap-4" aria-labelledby="settings-session">
+        <div>
+          <h2 id="settings-session" data-testid="settings-section-title" class="font-heading text-xl font-semibold" tabindex="-1">{{ W.settings.sessionHeading }}</h2>
+          <p data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.sessionSays }}</p>
+        </div>
+        <Card>
+          <CardContent data-testid="settings-context">
+            <MeterBar data-testid="context-bar" :label="W.context.label" v-bind="context" :warn="half" />
+            <p data-testid="settings-says" class="text-sm text-muted-foreground">{{ W.settings.contextResets }}</p>
+            <MeterBar v-if="usage !== null" data-testid="usage-bar" :label="W.settings.usage" :value="usage" :says="W.context.share(usage)" />
+          </CardContent>
+        </Card>
+      </section>
+
+      <section id="settings-section-you" data-testid="settings-section" class="flex scroll-mt-4 flex-col gap-4" aria-labelledby="settings-you">
+        <div>
+          <h2 id="settings-you" data-testid="settings-section-title" class="font-heading text-xl font-semibold" tabindex="-1">{{ W.settings.youHeading }}</h2>
+          <p data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.youSays }}</p>
+        </div>
+        <Card>
+          <CardContent>
+            <!-- Each row: its label, and its value or control at its end, or
+                 under it where the two do not fit side by side. -->
+            <dl data-testid="settings-user" class="flex min-h-target flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <dt class="text-base font-medium">{{ W.settings.user }}</dt>
+              <dd class="min-w-0 wrap-anywhere"><bdi>{{ names?.user ?? '' }}</bdi></dd>
             </dl>
-            <PhotoControl :agent="agent" place="settings" :photo="names?.photo ?? null" />
-          </div>
-        </div>
-        <ModelsGroup :noticed="props.noticed" />
-        <ConnectionsGroup :noticed="props.noticed" />
+            <div class="flex min-h-target flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <span id="appearance-label" class="text-base font-medium">{{ W.settings.appearance }}</span>
+              <RadioGroup data-testid="appearance" :model-value="appearance" aria-labelledby="appearance-label" @update:model-value="choose($event as Appearance)">
+                <RadioGroupItem
+                  v-for="choice in APPEARANCES"
+                  :id="`appearance-${choice}`"
+                  :key="choice"
+                  :value="choice"
+                  :aria-describedby="unkept ? 'appearance-unkept' : undefined"
+                >{{ APPEARANCE_WORDS[choice] }}</RadioGroupItem>
+              </RadioGroup>
+            </div>
+            <p v-if="unkept" id="appearance-unkept" data-testid="settings-says" class="text-sm text-muted-foreground" role="status">{{ W.settings.appearanceUnkept }}</p>
+          </CardContent>
+
+          <CardContent as="section" data-testid="settings-permissions" aria-labelledby="settings-permissions">
+            <CardTitle id="settings-permissions" as="h3" data-testid="settings-sub">{{ W.settings.permissionsHeading }}</CardTitle>
+            <CardHeader>
+              <CardTitle as="h4" data-testid="settings-subheading">{{ W.settings.grants }}</CardTitle>
+              <CardDescription as="p" data-testid="settings-says">{{ W.settings.grantsSay }}</CardDescription>
+            </CardHeader>
+            <FieldError v-if="sentence">{{ sentence }}</FieldError>
+            <p v-if="reading && !loaded" data-testid="settings-says" class="text-sm text-muted-foreground" role="status">{{ W.settings.reading }}</p>
+            <ItemGroup v-if="grants.length" data-testid="grants">
+              <Item v-for="grant in grants" :key="grant.id ?? JSON.stringify(grant)" data-testid="grant" align="center">
+                <ItemText data-testid="grant-words"><WordsText :words="grantWords(grant)" capital />.</ItemText>
+                <ItemActions>
+                  <Button variant="outline" type="button" :disabled="!grant.id || removing[grant.id]" @click="remove(grant)">
+                    {{ grant.id && removing[grant.id] ? W.settings.removing : W.settings.remove }}
+                  </Button>
+                </ItemActions>
+              </Item>
+            </ItemGroup>
+            <p v-else-if="loaded" data-testid="settings-says" class="text-sm text-muted-foreground">{{ W.settings.none }}</p>
+
+            <Switch
+              data-testid="every-shell-command"
+              :model-value="everyShell"
+              aria-describedby="shell-warning shell-change"
+              :aria-disabled="switching || !loaded ? 'true' : undefined"
+              :aria-busy="switching ? 'true' : undefined"
+              @update:model-value="toggle"
+            >
+              {{ W.settings.shell }}<template #state>{{ everyShell ? W.settings.on : W.settings.off }}</template>
+            </Switch>
+            <!-- The warning, always shown in full, and under it when a change
+                 takes effect. -->
+            <div data-testid="shell-risk" class="flex flex-col gap-4">
+              <Alert variant="destructive" role="note">
+                <TriangleAlertIcon :stroke-width="1.75" />
+                <AlertDescription><span id="shell-warning">{{ W.settings.risk }} {{ W.settings.checks }}</span></AlertDescription>
+              </Alert>
+              <p id="shell-change" class="text-sm text-muted-foreground">{{ W.settings.change }}</p>
+            </div>
+          </CardContent>
+        </Card>
       </section>
 
-      <section id="settings-section-session" data-testid="settings-section" class="settings-section" aria-labelledby="settings-session">
-        <div class="settings-section-head">
-          <h2 id="settings-session" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.sessionHeading }}</h2>
-          <p data-testid="settings-section-says" class="settings-section-says">{{ W.settings.sessionSays }}</p>
+      <section id="settings-section-log" data-testid="settings-section" class="flex scroll-mt-4 flex-col gap-4" aria-labelledby="settings-log">
+        <div>
+          <h2 id="settings-log" data-testid="settings-section-title" class="font-heading text-xl font-semibold" tabindex="-1">{{ W.settings.logHeading }}</h2>
+          <p v-if="agent" data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.logSays[0] }}<bdi>{{ agent }}</bdi>{{ W.settings.logSays[1] }}</p>
+          <p v-else data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.logSaysNoName }}</p>
         </div>
-        <div data-testid="settings-context" class="settings-context">
-          <ContextBar :numbers="context ?? null" />
-          <p data-testid="settings-says" class="settings-says">{{ W.settings.contextResets }}</p>
-        </div>
-      </section>
-
-      <section id="settings-section-you" data-testid="settings-section" class="settings-section" aria-labelledby="settings-you">
-        <div class="settings-section-head">
-          <h2 id="settings-you" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.youHeading }}</h2>
-          <p data-testid="settings-section-says" class="settings-section-says">{{ W.settings.youSays }}</p>
-        </div>
-        <dl data-testid="settings-user" class="settings-row settings-user">
-          <dt class="settings-row-label">{{ W.settings.user }}</dt>
-          <dd class="settings-row-value"><bdi>{{ names?.user ?? '' }}</bdi></dd>
-        </dl>
-        <div class="settings-row">
-          <span id="appearance-label" class="settings-row-label">{{ W.settings.appearance }}</span>
-          <div data-testid="appearance" class="appearance" role="radiogroup" aria-labelledby="appearance-label">
-            <label v-for="choice in APPEARANCES" :key="choice" class="appearance-choice" :class="{ chosen: appearance === choice }">
-              <input
-                :id="`appearance-${choice}`"
-                type="radio"
-                name="appearance"
-                :value="choice"
-                :checked="appearance === choice"
-                :aria-describedby="unkept ? 'appearance-unkept' : undefined"
-                @change="choose(choice)"
-              />
-              <span>{{ APPEARANCE_WORDS[choice] }}</span>
-            </label>
-          </div>
-        </div>
-        <p v-if="unkept" id="appearance-unkept" data-testid="settings-says" class="settings-says appearance-unkept" role="status">{{ W.settings.appearanceUnkept }}</p>
-
-        <section data-testid="settings-permissions" class="settings-permissions" aria-labelledby="settings-permissions">
-          <h3 id="settings-permissions" data-testid="settings-sub" class="settings-sub">{{ W.settings.permissionsHeading }}</h3>
-          <h4 data-testid="settings-subheading" class="settings-subheading">{{ W.settings.grants }}</h4>
-          <p data-testid="settings-says" class="settings-says">{{ W.settings.grantsSay }}</p>
-          <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
-          <p v-if="reading && !loaded" data-testid="settings-says" class="settings-says" role="status">{{ W.settings.reading }}</p>
-          <ul v-if="grants.length" data-testid="grants" class="grants">
-            <li v-for="grant in grants" :key="grant.id ?? JSON.stringify(grant)" data-testid="grant" class="grant">
-              <p data-testid="grant-words" class="grant-words"><WordsText :words="grantWords(grant)" capital />.</p>
-              <button data-variant="outline" class="button" type="button" :disabled="!grant.id || removing[grant.id]" @click="remove(grant)">
-                {{ grant.id && removing[grant.id] ? W.settings.removing : W.settings.remove }}
-              </button>
-            </li>
-          </ul>
-          <p v-else-if="loaded" data-testid="settings-says" class="settings-says">{{ W.settings.none }}</p>
-
-          <button
-            data-testid="every-shell-command"
-            class="switch"
-            type="button"
-            role="switch"
-            :aria-checked="everyShell ? 'true' : 'false'"
-            aria-describedby="shell-warning shell-change"
-            :aria-disabled="switching || !loaded ? 'true' : undefined"
-            :aria-busy="switching ? 'true' : undefined"
-            @click="toggle"
-          >
-            <span data-testid="switch-label" class="switch-label">{{ W.settings.shell }}</span>
-            <span data-testid="switch-state" class="switch-state">{{ everyShell ? W.settings.on : W.settings.off }}</span>
-            <span data-testid="switch-track" class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-          </button>
-          <!-- One paragraph, drawn as two blocks: the warning, and under it
-               when a change takes effect. -->
-          <p data-testid="shell-risk" class="risk"><span id="shell-warning" class="risk-warning">{{ W.settings.risk }} {{ W.settings.checks }}</span> <span id="shell-change" class="risk-change">{{ W.settings.change }}</span></p>
-        </section>
-      </section>
-
-      <section id="settings-section-log" data-testid="settings-section" class="settings-section" aria-labelledby="settings-log">
-        <div class="settings-section-head">
-          <h2 id="settings-log" data-testid="settings-section-title" class="settings-section-title" tabindex="-1">{{ W.settings.logHeading }}</h2>
-          <p v-if="agent" data-testid="settings-section-says" class="settings-section-says">{{ W.settings.logSays[0] }}<bdi>{{ agent }}</bdi>{{ W.settings.logSays[1] }}</p>
-          <p v-else data-testid="settings-section-says" class="settings-section-says">{{ W.settings.logSaysNoName }}</p>
-        </div>
-        <div class="row-actions">
-          <button id="open-log" data-variant="outline" class="button" type="button" @click="emit('openLog')">{{ W.log.open }}</button>
-        </div>
+        <Button id="open-log" variant="outline" type="button" class="self-start" @click="emit('openLog')">{{ W.log.open }}</Button>
       </section>
     </div>
   </section>

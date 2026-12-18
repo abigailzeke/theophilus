@@ -127,36 +127,38 @@ describe('the day’s labels and the messages’ times', () => {
 describe('the portrait', () => {
   const portrait = (props: Record<string, unknown>) => mounted(AgentPortrait, { name: 'rowan', size: 'top', ...props })
 
-  // The context is measured by the context usage bar under the agent's
-  // name, and the portrait keeps a plain border. What the arc was
-  // held to, the bar is held to now.
+  // The context is measured by the context usage bar in Settings'
+  // Session, and the portrait keeps a plain border. What the arc was held
+  // to, the bar is held to now.
   const bar = async (numbers: { tokens: number | null; window: number | null } | null) => {
-    const { default: ContextBar } = await import('../../src/components/ContextBar.vue')
-    return mounted(ContextBar, { numbers })
+    await theFake()
+    const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
+    const { root, app } = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: numbers })
+    await flush()
+    return { root: root.querySelector('[data-testid=context-bar]') as HTMLElement, app }
   }
+  const filled = (root: Element) => root.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width') ?? null
 
   it('draws the context as a bar from the left, by its share', async () => {
     const { root, app } = await bar({ tokens: 18, window: 100 })
-    const context = root.querySelector('[data-testid=context-bar]')
-    const fill = root.querySelector('[data-testid=context-indicator]') as HTMLElement | null
+    const fill = root.querySelector('[data-testid=meter-bar-fill]')
     const meter = root.querySelector('[role=meter]')
     app.unmount()
-    expect(context?.getAttribute('data-percent')).toBe('18')
-    expect(fill?.style.width).toBe('18%')
+    expect(filled(root)).toBe('18')
     expect(meter?.getAttribute('aria-valuemax')).toBe('100')
-    // It fills from the left: the fill is the track's first and only child.
-    expect(fill?.parentElement?.firstElementChild).toBe(fill)
+    // It fills from the left: the fill starts where its track does.
+    expect(fill?.getAttribute('x')).toBeNull()
   })
 
   // With no numbers, nothing is measured.
   it('draws no arc when the context has no numbers, the track alone at 0%, and nothing when no context is given', async () => {
     const empty = await bar(null)
     expect(empty.root.querySelector('[role=meter]')).toBeNull()
-    expect(empty.root.querySelector('[data-testid=context-indicator]')).toBeNull()
+    expect(filled(empty.root)).toBeNull()
     empty.app.unmount()
     const nothing = await bar({ tokens: 0, window: 100 })
     expect(nothing.root.querySelector('[role=meter]')).not.toBeNull()
-    expect((nothing.root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width).toBe('0%')
+    expect(filled(nothing.root)).toBeNull()
     nothing.app.unmount()
     const none = portrait({})
     expect(none.root.querySelector('svg')).toBeNull()
@@ -165,11 +167,11 @@ describe('the portrait', () => {
 
   it('shows a share too small to round to 1% as the arc’s first point, and a full one whole', async () => {
     const small = await bar({ tokens: 1, window: 1000 })
-    expect((small.root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width).toBe('1%')
-    expect(small.root.querySelector('[data-testid=context-says]')?.textContent).toBe(W.context.little)
+    expect(filled(small.root)).toBe('1')
+    expect(small.root.querySelector('[data-testid=meter-bar-says]')?.textContent).toBe(W.context.little)
     small.app.unmount()
     const full = await bar({ tokens: 1400, window: 1000 })
-    expect((full.root.querySelector('[data-testid=context-indicator]') as HTMLElement | null)?.style.width).toBe('100%')
+    expect(filled(full.root)).toBe('100')
     full.app.unmount()
   })
 
@@ -407,7 +409,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     const opened: number[] = []
     const panel = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: { tokens: 36000, window: 200000 }, onOpenLog: () => opened.push(1) })
     await flush()
-    const says = panel.root.querySelector('#settings-section-session [data-testid=context-says]')?.textContent
+    const says = panel.root.querySelector('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]')?.textContent
     const heading = panel.root.querySelector('#settings-section-session [data-testid=settings-section-title]')?.textContent
     ;(panel.root.querySelector('#open-log') as HTMLButtonElement).click()
     panel.app.unmount()
@@ -422,24 +424,31 @@ describe('the context, when it has no numbers', () => {
   // none: the label and an empty bar, and no sentence shown; a screen reader
   // alone hears it.
   it('draws no bar and gives no measure, only its sentence', async () => {
-    const { default: ContextBar } = await import('../../src/components/ContextBar.vue')
+    await theFake()
+    const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
+    const session = async (numbers: { tokens: number | null; window: number | null } | null) => {
+      const made = mounted(SettingsPanel, { names: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }, context: numbers })
+      await flush()
+      return { root: made.root.querySelector('[data-testid=context-bar]') as HTMLElement, app: made.app }
+    }
     for (const [numbers, says] of [
       [null, W.context.empty],
       [{ tokens: null, window: null }, W.context.unknown],
     ] as const) {
-      const { root, app } = mounted(ContextBar, { numbers })
-      const track = root.querySelector('[data-testid=context-track]')
+      const { root, app } = await session(numbers)
+      // The track alone, kept from a screen reader: the bar's one shape.
+      const track = root.querySelector('svg')
       const seen = {
         meter: root.querySelector('[role=meter]'),
         track: [track?.getAttribute('aria-hidden'), track?.children.length],
-        says: root.querySelector('[data-testid=context-says]')?.textContent,
-        heard: !root.querySelector('[data-testid=context-says]')?.hasAttribute('aria-hidden'),
+        says: root.querySelector('[data-testid=meter-bar-says]')?.textContent,
+        heard: !root.querySelector('[data-testid=meter-bar-says]')?.hasAttribute('aria-hidden'),
       }
       app.unmount()
-      expect(seen).toEqual({ meter: null, track: ['true', 0], says, heard: true })
+      expect(seen).toEqual({ meter: null, track: ['true', 1], says, heard: true })
       expect(says).not.toMatch(/%/)
     }
-    const { root, app } = mounted(ContextBar, { numbers: { tokens: 0, window: 200000 } })
+    const { root, app } = await session({ tokens: 0, window: 200000 })
     const meter = root.querySelector('[role=meter]')?.getAttribute('aria-valuetext')
     app.unmount()
     expect(meter).toBe(W.context.share(0))
@@ -475,7 +484,9 @@ describe('Settings, in Loggia', () => {
       name: root.querySelector('[data-testid=profile-name]')?.textContent,
       arc: root.querySelector('[data-testid=profile] svg')?.getAttribute('data-percent'),
       user: [...root.querySelectorAll('[data-testid=settings-user] dt, [data-testid=settings-user] dd')].map((part) => part.textContent),
-      parts: [...root.querySelectorAll('[role=switch] > span')].map((part) => part.getAttribute('data-testid')),
+      // Each part of a switch, by the App's handle where the App drew it,
+      // or by the kit's name where the kit's switch did.
+      parts: [...root.querySelectorAll('[role=switch] > span')].map((part) => part.getAttribute('data-testid') ?? part.getAttribute('data-slot')),
     }
     app.unmount()
     // The title is in view, the portrait no longer carries the
