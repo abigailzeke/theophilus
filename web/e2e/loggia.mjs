@@ -155,11 +155,12 @@ async function run(theme) {
     await page.type('#name-agent', 'Rowan')
     await page.type('#name-user', 'Ines')
 
-    // The first words, as they are written.
+    // The first words, as they are written: their paragraph, not yet
+    // whole, is not drawn, and the typing indicator stands for it.
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
-    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines, I’m Rowan.')
-    assert.ok(await page.$('[data-testid=replying]'), 'the first words are shown as being written')
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    assert.equal(await page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
     assert.equal(await page.$eval('#composer-text', (box) => box.placeholder), 'Message Rowan')
     assert.equal(await page.$eval('#open-settings', (button) => button.getAttribute('aria-label')), 'Settings')
     assert.equal(await page.$eval('[data-testid=top] [data-testid=who-name]', (name) => name.textContent.trim()), 'Rowan')
