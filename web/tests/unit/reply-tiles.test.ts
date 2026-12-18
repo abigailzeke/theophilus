@@ -1,0 +1,120 @@
+// A reply drawn as several tiles, as an instant messenger draws a run of
+// messages, is still one message: one handle, one name to a screen reader
+// and no role of a tile's own, one portrait and one time, its tiles
+// appearing as its blocks arrive, and a tap on any of them a tap on it.
+
+import { createApp, nextTick } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Pending } from '../../src/lib/store'
+
+const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
+vi.mock('../../src/app', async () => {
+  const { fake } = await import('./fake')
+  held.fake = fake()
+  return { store: held.fake.store, api: held.fake.api }
+})
+
+async function theFake() {
+  await import('../../src/app')
+  return held.fake!
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+async function conversation() {
+  const fake = await theFake()
+  fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
+  const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
+  const root = document.createElement('div')
+  document.body.append(root)
+  const app = createApp(ConversationView)
+  app.mount(root)
+  return { fake, root, app }
+}
+
+const pending = (status: Pending['status'], reply: string): Pending => ({
+  key: 'k-p1',
+  id: 'p1',
+  text: 'Plan my Friday.',
+  status,
+  reply,
+  failure: null,
+  afterWrapUp: false,
+  waits: 0,
+})
+
+const REPLY = 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The dome\n2. The terraces\n\nShall I book the dome?'
+
+describe('a reply of several tiles', () => {
+  it('is one message, named once, with one portrait and one time, and no tile speaks for itself', async () => {
+    const { fake, root, app } = await conversation()
+    fake.store.state.pending = [pending('answered', REPLY)]
+    await nextTick()
+    const reply = root.querySelector('[data-testid=agent-message]')!
+    const seen = {
+      replies: root.querySelectorAll('[data-testid=agent-message]').length,
+      handles: reply.querySelectorAll('[data-testid=message-text]').length,
+      tiles: [...reply.querySelectorAll('[data-testid=reply-tile]')].map((tile) => tile.textContent?.replace(/\s+/g, ' ').trim()),
+      names: reply.querySelector('[data-testid=message-text]')?.textContent?.match(/Rowan: /g)?.length,
+      roles: [...reply.querySelectorAll('[data-testid=reply-tile], [data-testid=reply-tile] *')].filter((each) => each.hasAttribute('role') || each.hasAttribute('aria-label')).length,
+      portraits: reply.querySelectorAll('[data-testid=agent-portrait]').length,
+      stamps: reply.querySelectorAll('[data-testid=stamp]').length,
+      said: reply.querySelector('[data-testid=message-text]')?.textContent?.replace(/\s+/g, ' ').trim(),
+    }
+    app.unmount()
+    fake.store.state.pending = []
+    expect(seen).toEqual({
+      replies: 1,
+      handles: 1,
+      tiles: ['The Baptistery opens at 8:15.', 'Then the Duomo: The dome The terraces', 'Shall I book the dome?'],
+      names: 1,
+      roles: 0,
+      portraits: 1,
+      stamps: 1,
+      said: 'Rowan: The Baptistery opens at 8:15. Then the Duomo: The dome The terraces Shall I book the dome?',
+    })
+  })
+
+  it('grows a tile as each block arrives, with the typing indicator at the end of the last', async () => {
+    const { fake, root, app } = await conversation()
+    const grown: Array<{ tiles: number; dots: number | null }> = []
+    for (const text of ['', 'The Baptistery', 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The do', REPLY]) {
+      fake.store.state.pending = [pending('streaming', text)]
+      await nextTick()
+      const tiles = [...root.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]')]
+      grown.push({ tiles: tiles.length, dots: tiles.findIndex((tile) => tile.querySelector('[data-testid=replying]')) })
+    }
+    app.unmount()
+    fake.store.state.pending = []
+    expect(grown).toEqual([
+      { tiles: 1, dots: 0 },
+      { tiles: 1, dots: 0 },
+      { tiles: 2, dots: 1 },
+      { tiles: 3, dots: 2 },
+    ])
+  })
+
+  it('opens the reply’s menu by a tap on any of its tiles, and the same tap closes it', async () => {
+    const { fake, root, app } = await conversation()
+    fake.world.messages = {
+      session: 's1',
+      messages: [
+        { id: null, sender: 'agent', text: REPLY, time: '2026-12-13T21:16:00+08:00' },
+        { id: 'a1', sender: 'user', text: 'Plan my Friday.', time: '2026-12-13T21:15:00+08:00' },
+      ],
+    }
+    await fake.store.readMessages()
+    await nextTick()
+    const second = root.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]')[1] as HTMLElement
+    second.querySelector('p')!.click()
+    await nextTick()
+    const opened = root.querySelector('[data-testid=agent-message] [data-testid=message-menu]') !== null
+    second.click()
+    await nextTick()
+    const closed = root.querySelector('[data-testid=message-menu]') === null
+    app.unmount()
+    expect({ opened, closed }).toEqual({ opened: true, closed: true })
+  })
+})
