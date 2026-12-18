@@ -249,6 +249,14 @@ async function run(variant) {
     await page.screenshot({ path: path.join(SHOTS, `${variant.name}-03a-inert.png`) })
     await waitText(page, '#request-headline', 'Theo wants to run a shell command.')
     await waitText(page, '#request-thing', 'git add . && npm test')
+    // What the agent said before asking is on the page while the request
+    // waits, though its paragraph ends with no newline.
+    const said = await page.evaluate(() => {
+      const words = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)?.querySelector('[data-testid=reply-text]')
+      const box = words?.getBoundingClientRect()
+      return { words: words?.textContent.trim() ?? null, drawn: Boolean(box?.width && box?.height), asking: Boolean(document.querySelector('[data-testid=permission-request]')) }
+    })
+    assert.deepEqual(said, { words: 'I will run the tests.', drawn: true, asking: true }, 'what the agent said before asking is drawn while the request waits')
     await waitText(page, '[data-testid=agent-words]', 'Stage, test')
     await waitText(page, '[data-testid=always-says]', 'Every command that runs git, with any arguments.')
     await waitText(page, '[data-testid=always-says]', 'Every command that runs npm, with any arguments.')
