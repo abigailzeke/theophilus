@@ -94,6 +94,10 @@ export default async function controls(kit) {
   })
   check("field-error: its sentence in red, after its icon in red at A's stroke of 1.75", said.words === said.red && said.icon === said.red && said.stroke === '1.75px', JSON.stringify(said))
 
+  // The select's chevron, in grey at A's stroke of 1.75.
+  const chevron = await page.$eval(`${state('native-select-rest')} [data-slot=native-select-icon]`, (icon) => ({ grey: window.kit.token('muted-foreground'), colour: getComputedStyle(icon).color, stroke: getComputedStyle(icon).strokeWidth }))
+  check("native-select-rest: its chevron in grey at A's stroke of 1.75", chevron.colour === chevron.grey && chevron.stroke === '1.75px', JSON.stringify(chevron))
+
   // The words of every input and select: 16 points or more.
   const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
   check('the words of every input and select are 16 points or more', small.length === 0, small.join(' | '))
