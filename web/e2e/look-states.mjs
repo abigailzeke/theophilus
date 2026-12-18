@@ -45,6 +45,7 @@ const SCENES = {
   'model-not-saved': { before: ines, reach: modelNotSaved },
   'reply-in-progress': { before: replyWritten, reach: replyInProgress },
   'reply-in-tiles': { before: tiledReply, reach: tilesShown },
+  'reply-markdown': { before: markdownReply, reach: markdownShown },
   'update-held': { before: replyElsewhere, reach: updateHeld },
   'context-half': { before: halfFull, reach: contextHalf },
   'update-question': { before: ines, reach: updateQuestion },
@@ -279,10 +280,12 @@ function withPhoto({ stub, page }) {
   return answer(page, '/api/agent-photo', (request) => request.respond({ status: 200, contentType: 'image/svg+xml', body: PICTURE }))
 }
 
+// The first words as they are written: a paragraph whole, and the rest on
+// its way.
 function firstWordsWriting({ stub, recorded }) {
   stub.state.names = { ...NAMES }
   stub.firstWords(async (words) => {
-    words.piece('Hello Ines, I’m Rowan. ')
+    words.piece('Hello Ines, I’m Rowan.\n\nI remember what you tell me')
     await recorded
   })
 }
@@ -309,7 +312,7 @@ function replyWritten(context) {
   ines(context)
   context.stub.script(async (turn) => {
     turn.record()
-    turn.piece('I’ll look it up now. The 9:10 from Santa Maria ')
+    turn.piece('I’ll look it up now.\n\nThe 9:10 from Santa Maria ')
     await context.recorded
   })
 }
@@ -338,6 +341,42 @@ const TILED = [
   '',
   'Shall I book the dome?',
 ].join('\n')
+
+// A reply with every kind of Markdown a reply draws: a heading, a numbered
+// list and a bulleted one, bold, a link, code inline and in a block, a
+// table, a quotation, and a rule, which cuts.
+const MARKDOWN = [
+  '## Saturday in Florence',
+  '',
+  'Three things, in order:',
+  '',
+  '1. The Duomo, at **8:30**',
+  '2. Lunch near the market',
+  '',
+  '- Bring the [booking](https://tickets.example.com/duomo)',
+  '- Wear shoes for the steps',
+  '',
+  '---',
+  '',
+  'The fare for the `9:10`, as the site gives it:',
+  '',
+  '```',
+  'fare --from "Firenze SMN" --to Siena',
+  '```',
+  '',
+  '| Train | Fare |',
+  '|:------|-----:|',
+  '| 9:10 | €9.90 |',
+  '',
+  '> Open daily from 8:15.',
+  '',
+  'Shall I book it?',
+].join('\n')
+
+function markdownReply(context) {
+  ines(context)
+  context.stub.state.messages.push({ id: 'a3', sender: 'user', text: 'Plan my Saturday.', time: at(-3) }, { id: null, sender: 'agent', text: MARKDOWN, time: at(-2) })
+}
 
 function tiledReply(context) {
   ines(context)
@@ -573,7 +612,12 @@ async function modelNotSaved({ page }) {
 async function replyInProgress(context) {
   await conversation(context)
   await send(context.page, 'Could you check the train fare to Siena?')
-  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'Santa Maria')
+  await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'look it up now')
+  await context.page.waitForSelector('[data-testid=replying]')
+}
+
+async function markdownShown({ page }) {
+  await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Shall I book it?')
 }
 
 async function tilesShown({ page }) {
