@@ -8,6 +8,7 @@
 //   session; the first words belong to none.
 // - A message the server reports as being answered (`answering`), with no
 //   reply drawn on this device, is followed by an empty streaming reply.
+// - A reply streaming on this device carries its message's `sure`.
 //
 // entryTime(entry) returns an entry's time: the server's, or, until the
 // server holds the message, the time this device first drew it.
@@ -22,7 +23,7 @@ import type { Failure, FirstWords, Note, Pending } from './store'
 
 export type Entry =
   | { type: 'user'; key: string; text: string; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
-  | { type: 'agent'; key: string; text: string; streaming: boolean; empty: boolean; about: About | null }
+  | { type: 'agent'; key: string; text: string; streaming: boolean; empty: boolean; about: About | null; sure?: number }
   | { type: 'note'; key: string; note: Note }
 
 // When this device first drew each message being sent, by ID. It is the
@@ -122,7 +123,7 @@ export function buildEntries(
   // or empty, which the server never records.
   const localReply = (each: Pending, key: string, about: About) => {
     if (each.status === 'streaming') {
-      entries.push({ type: 'agent', key, text: each.reply, streaming: true, empty: false, about }, drawnAt(`${each.id} reply`))
+      entries.push({ type: 'agent', key, text: each.reply, streaming: true, empty: false, about, sure: each.sure }, drawnAt(`${each.id} reply`))
     } else if (each.status === 'answered') {
       entries.push({ type: 'agent', key, text: each.reply, streaming: false, empty: each.reply.trim() === '', about }, drawnAt(`${each.id} reply`))
     }

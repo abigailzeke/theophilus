@@ -60,6 +60,9 @@ export interface Pending {
   text: string
   status: 'sending' | 'streaming' | 'answered' | 'failed' | 'waiting'
   reply: string
+  // How much of the reply, from its start, is sure while it streams,
+  // whatever the hold of lib/markdown.ts would keep back of it.
+  sure?: number
   failure: Failure | null
   // Set when the server refused the message with `wrapping_up`. Once it is
   // answered, the messages are read again.
@@ -129,6 +132,12 @@ export const STREAM_SILENCE = 45000
 // milliseconds, and once more at the end. Each redraw renders the whole
 // text as Markdown.
 export const DRAW_EVERY = 100
+
+// A reply that has streamed nothing for this many milliseconds is sure as
+// far as it has arrived. The stream tells the App nothing of a tool that
+// runs without asking: the agent's activity goes to the log alone, and a
+// quiet stream carries only a keep-alive comment, after 15 seconds.
+export const QUIET = 1000
 
 // Delays, in milliseconds, before each automatic resend of a message
 // refused with `wrapping_up`. After the last, the message fails and offers
@@ -990,6 +999,7 @@ export function createStore(deps: Deps) {
     pending.status = 'sending'
     pending.failure = null
     pending.reply = ''
+    pending.sure = 0
     // Pieces accumulate here and are drawn at most once per DRAW_EVERY.
     const drawing = { gathered: '', at: -Infinity, cancel: null as (() => void) | null }
     const draw = () => {
@@ -997,6 +1007,10 @@ export function createStore(deps: Deps) {
       drawing.at = deps.now()
       pending.reply = drawing.gathered
     }
+    // Once QUIET has passed since the last piece, everything drawn is sure.
+    // A block made sure so may still change its kind once, when its next
+    // line comes: a paragraph may become a heading, or a table's head.
+    let hush = () => {}
     // stop() is called by checkStream() when the stream goes silent, and by
     // readMessages() once the server has recorded the reply. A stopped
     // stream counts as broken, and anything it sends after is ignored.
@@ -1032,9 +1046,19 @@ export function createStore(deps: Deps) {
           const since = deps.now() - drawing.at
           if (since >= DRAW_EVERY) draw()
           else if (!drawing.cancel) drawing.cancel = later(DRAW_EVERY - since, draw)
+          hush()
+          hush = later(QUIET, () => (pending.sure = pending.reply.length))
         },
         permission: (request) => {
-          if (live) show(request, pending.id)
+          if (!live) return
+          // Everything that has arrived is drawn as the request is shown:
+          // ConversationView draws all of it while the request waits, and
+          // remove() keeps it sure once the request is gone.
+          if (drawing.cancel) {
+            drawing.cancel()
+            draw()
+          }
+          show(request, pending.id)
         },
         settled: (settled) => {
           if (live) settle(settled)
@@ -1049,6 +1073,7 @@ export function createStore(deps: Deps) {
     live = false
     if (flowing === current) flowing = null
     drawing.cancel?.()
+    hush()
     state.streaming = false
     // A whole stream means the turn ended on the server. The turn's own
     // notices, reply_ended among them, are skipped, so no read will clear
@@ -1134,6 +1159,9 @@ export function createStore(deps: Deps) {
     closed.add(id)
     const index = state.requests.findIndex((shown) => shown.request.id === id)
     if (index < 0) return undefined
+    // The reply streaming here was drawn whole while the request waited,
+    // and stays so while its tool runs.
+    if (flowing) flowing.pending.sure = flowing.pending.reply.length
     return state.requests.splice(index, 1)[0]
   }
 

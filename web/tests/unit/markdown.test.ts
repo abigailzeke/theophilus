@@ -214,4 +214,11 @@ describe('what is sure of a reply while it arrives', () => {
     expect(sureSoFar('> Open daily\n> from 8')).toBe('> Open daily\n')
     expect(sureSoFar('| a |\n|---|\n| 1 |\n| 2')).toBe('| a |\n|---|\n| 1 |\n')
   })
+
+  it('keeps the first characters the stream has made sure, whatever follows them', () => {
+    expect(sureSoFar('I’ll look it up now.', 20)).toBe('I’ll look it up now.')
+    expect(sureSoFar('I’ll look it up now.\n\nThe 9:10 from', 20)).toBe('I’ll look it up now.\n\n')
+    expect(sureSoFar('The 9:10 from Santa Maria', 19)).toBe('The 9:10 from Santa')
+    expect(replyTiles('I’ll look it up now.\n\nThe 9:10 from', false, 20).length).toBe(1)
+  })
 })

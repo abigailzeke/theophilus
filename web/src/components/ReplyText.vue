@@ -4,9 +4,10 @@
 // instant messenger draws a run of messages: one tile to each part the
 // reply is cut into, its Markdown set by the typography plugin in A's
 // colours (the theme's prose-tile) and A's rhythm. While the reply is
-// `arriving`, only the blocks whose kind is sure are drawn, so no tile
-// drawn is taken away. Quiet, an earlier session's reply, its tiles are
-// the pale ones, and its words, links and marks take their grey.
+// `arriving`, only the blocks whose kind is sure are drawn, and its first
+// `sure` characters, so no tile drawn is taken away. Quiet, an earlier
+// session's reply, its tiles are the pale ones, and its words, links and
+// marks take their grey.
 //
 // The tiles are for the eye alone: the reply is one message, named once by
 // whoever draws it, and reply-text holds its words alone.
@@ -14,10 +15,10 @@ import { computed } from 'vue'
 import { replyTiles } from '../lib/markdown'
 import AgentTile from './AgentTile.vue'
 
-const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean }>()
+const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean; sure?: number }>()
 
 const tiles = computed(() => {
-  const cut = replyTiles(props.text, !props.arriving)
+  const cut = replyTiles(props.text, !props.arriving, props.sure)
   // A whole reply with no block to draw, as one of reference definitions
   // alone, keeps one empty tile, as it kept one empty bubble.
   return cut.length || props.arriving ? cut : ['']

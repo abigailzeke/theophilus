@@ -132,10 +132,11 @@ for (const rule of ['th_open', 'td_open'] as const) {
 //   whole in the tile before it, and begins a tile where nothing stands
 //   before it, as at the reply's start or after a rule.
 // While the reply is arriving, and not yet `whole`, only what sureSoFar()
-// keeps of it is cut, so that no tile drawn is ever taken away.
-export function replyTiles(text: string, whole = false): string[] {
+// keeps of it is cut, its first `sure` characters at the least, so that no
+// tile drawn is ever taken away.
+export function replyTiles(text: string, whole = false, sure = 0): string[] {
   const env = {}
-  const tokens = md.parse(whole ? text : sureSoFar(text), env)
+  const tokens = md.parse(whole ? text : sureSoFar(text, sure), env)
   const tiles: Token[][] = []
   // Whether the last tile takes the block that comes next, whether it
   // holds headings alone so far, and whether a rule cut it from the tile
@@ -168,17 +169,17 @@ export function replyTiles(text: string, whole = false): string[] {
 // lines alone; less its last paragraph until a blank line ends it, since a
 // line after it may yet make it a table's head or a heading, or prove it a
 // list's number or a fence's first marks; and less the headings at its
-// end, which wait for the block they keep.
-export function sureSoFar(text: string): string {
-  const sure = text.slice(0, text.lastIndexOf('\n') + 1)
-  const lines = sure.split('\n').length - 1
-  const top = blocks(md.parse(sure, {}))
+// end, which wait for the block they keep. Its first `sure` characters are
+// kept whatever follows them, as the stream has made them sure.
+export function sureSoFar(text: string, sure = 0): string {
+  const lined = text.slice(0, text.lastIndexOf('\n') + 1)
+  const lines = lined.split('\n').length - 1
+  const top = blocks(md.parse(lined, {}))
   let keep = top.length
   if (keep && top[keep - 1][0].type === 'paragraph_open' && top[keep - 1][0].map![1] === lines) keep -= 1
   while (keep && top[keep - 1][0].type === 'heading_open') keep -= 1
-  if (keep === top.length) return sure
-  const held = top[keep][0].map![0]
-  return sure.split('\n').slice(0, held).map((line) => `${line}\n`).join('')
+  const kept = keep === top.length ? lined : lined.split('\n').slice(0, top[keep][0].map![0]).map((line) => `${line}\n`).join('')
+  return kept.length < sure ? text.slice(0, sure) : kept
 }
 
 // The reply's top-level blocks, each as its tokens.

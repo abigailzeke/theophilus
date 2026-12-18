@@ -45,6 +45,12 @@ const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 const entries = computed(() => buildEntries(state.server, state.pending, state.notes, state.firstWords, state.answering))
 const scroller = ref<HTMLElement | null>(null)
+// How much of a reply arriving is sure, whatever the hold would keep back:
+// all of it while a permission request waits, so that what the agent said
+// before asking can be read while the request is decided; otherwise what
+// the store has made sure. The server answers one message at a time, so a
+// request that waits is the reply's.
+const sureOf = (entry: Extract<Entry, { type: 'agent' }>) => (state.requests.length ? entry.text.length : entry.sure)
 
 // The current time for day headings and times, by the App's one clock,
 // so "Today" becomes "Yesterday" at midnight.
@@ -447,7 +453,7 @@ onBeforeUnmount(() => {
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else :text="entry.text" :arriving="entry.streaming" />
+              <ReplyText v-else :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" />
               <!-- The typing indicator, once for the reply while it arrives,
                    after its last tile and in none, where its next words will
                    stand. -->

@@ -5,6 +5,7 @@
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { StreamHandlers } from '../../src/lib/api'
 import type { Pending } from '../../src/lib/store'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
@@ -211,5 +212,83 @@ describe('a reply waiting on a permission request', () => {
     fake.store.state.pending = []
     fake.store.state.requests.splice(0)
     expect(drawn).toBe('I’ll look it up now.')
+  })
+})
+
+describe('a reply whose request has arrived, by its stream', () => {
+  const words = (root: Element) => [...root.querySelectorAll('[data-testid=agent-message]')].at(-1)?.querySelector('[data-testid=reply-text]')?.textContent?.trim() ?? null
+
+  // Answered here, or settled by the server in the stream, as when the
+  // request is answered on another device or withdrawn.
+  for (const how of ['answered here', 'settled in the stream'] as const) {
+    it(`draws every word that has arrived at once, and keeps them drawn once the request is ${how}, while its tool runs`, async () => {
+      const { fake, root, app } = await conversation()
+      const { request, settle } = await import('./fake')
+      const id = `r-${how.split(' ')[0]}`
+      let handlers: StreamHandlers = {}
+      let ran = () => {}
+      fake.world.steps.push(async (_id, _text, given) => {
+        handlers = given
+        given.started?.()
+        // The second piece comes within the 100 ms between two drawings.
+        given.text?.('I’ll look')
+        given.text?.(' it up now.')
+        given.permission?.(request(id))
+        await new Promise<void>((resolve) => (ran = resolve))
+        return { kind: 'reply', text: 'I’ll look it up now.\n\nThe 9:10 is €9.90.', contextTokens: 1, contextWindow: 10 }
+      })
+      fake.store.send('Check the fare.')
+      await settle()
+      await nextTick()
+      const asked = words(root)
+      if (how === 'answered here') await fake.store.answer(id, 'allow')
+      else handlers.settled?.({ id, answer: 'allow', by: 'user', withdrawn: null })
+      await nextTick()
+      const running = { words: words(root), requests: fake.store.state.requests.length }
+      ran()
+      await settle()
+      app.unmount()
+      fake.store.state.pending = []
+      fake.store.state.notes.splice(0)
+      expect({ asked, running }).toEqual({ asked: 'I’ll look it up now.', running: { words: 'I’ll look it up now.', requests: 0 } })
+    })
+  }
+})
+
+describe('a reply whose stream falls quiet', () => {
+  // A tool that asks for nothing runs with nothing in the stream, and the
+  // words before it end with no newline.
+  it('draws what has arrived once nothing more has arrived for a second, and holds what comes after it as before', async () => {
+    const { fake, root, app } = await conversation()
+    const { settle } = await import('./fake')
+    const { QUIET } = await import('../../src/lib/store')
+    let more: (piece: string) => void = () => {}
+    let done = () => {}
+    fake.world.steps.push(async (_id, _text, handlers) => {
+      handlers.started?.()
+      handlers.text?.('I’ll look it up now.')
+      more = (piece) => handlers.text?.(piece)
+      await new Promise<void>((resolve) => (done = resolve))
+      return { kind: 'reply', text: 'I’ll look it up now.\n\nThe 9:10 from Santa Maria is €9.90.', contextTokens: 1, contextWindow: 10 }
+    })
+    fake.store.send('Check the fare.')
+    await settle()
+    const tiles = async () => {
+      await nextTick()
+      const reply = [...root.querySelectorAll('[data-testid=agent-message]')].at(-1)
+      return [...(reply?.querySelectorAll('[data-testid=reply-tile]') ?? [])].map((tile) => tile.textContent?.trim())
+    }
+    const arrived = await tiles()
+    fake.advance(QUIET - 1)
+    const almost = await tiles()
+    fake.advance(1)
+    const quiet = await tiles()
+    more('\n\nThe 9:10 from Santa')
+    const after = await tiles()
+    done()
+    await settle()
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ arrived, almost, quiet, after, QUIET }).toEqual({ arrived: [], almost: [], quiet: ['I’ll look it up now.'], after: ['I’ll look it up now.'], QUIET: 1000 })
   })
 })
