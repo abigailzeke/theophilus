@@ -167,18 +167,6 @@ export function partsLook() {
   return problems
 }
 
-// A pill of her green, as the kit's default Button draws it: her green in
-// its edge, its words the green's own, at the control's corner.
-export function greenLook(selector) {
-  const { colour, themed } = window.e2e
-  const button = document.querySelector(selector)
-  if (!button) return [`no button at ${selector}`]
-  const style = getComputedStyle(button)
-  const found = { fill: style.backgroundColor, edge: `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, words: style.color, corner: style.borderTopLeftRadius }
-  const wanted = { fill: colour('primary'), edge: `1px solid ${colour('primary-edge')}`, words: colour('primary-foreground'), corner: themed('border-top-left-radius', '--radius-control') }
-  return JSON.stringify(found) === JSON.stringify(wanted) ? [] : [`${selector}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`]
-}
-
 // A band of the App's news, as the kit's Alert draws it in a tone: the
 // tone's soft fill and no edge to be seen, at the medium corner; its icon
 // of the small size in the tone; its words in the small words of the
@@ -211,7 +199,7 @@ export function bandLook(selector, tone, role) {
 }
 
 // The pill of newer entries, raised over the list by the card's
-// elevation, in the middle of the list. Its green is greenLook's.
+// elevation, in the middle of the list. Its green is faceLook's.
 export function pillLook() {
   const { themed } = window.e2e
   const problems = []

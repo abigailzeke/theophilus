@@ -173,10 +173,11 @@ export function noteLook(selector, tone, words = '') {
   return problems
 }
 
-// A button's face, as the kit's held and plain pills give it: at rest, a's
-// plain pill, the card under its control edge, or none under no edge for a
-// pill drawn on the ground; held, no fill, its edge dashed and its words
-// grey; and focused by the keyboard, the theme's ring round it.
+// A button's face, as the kit's held, plain and green pills give it: at
+// rest, a's plain pill, the card under its control edge, or none under no
+// edge for a pill drawn on the ground; green, her green in its edge with
+// the green's own words; held, no fill, its edge dashed and its words grey;
+// and focused by the keyboard, the theme's ring round it.
 export function faceLook(selector, state) {
   const { colour, themed } = window.e2e
   const button = document.querySelector(selector)
@@ -193,6 +194,7 @@ export function faceLook(selector, state) {
   const wanted = {
     rest: { fill: colour('card'), edge: `1px solid ${control}`, words: colour('foreground'), corner: themed('border-top-left-radius', '--radius-control') },
     ground: { fill: 'rgba(0, 0, 0, 0)', edge: `1px solid ${control}`, words: colour('foreground'), corner: themed('border-top-left-radius', '--radius-control') },
+    green: { fill: colour('primary'), edge: `1px solid ${colour('primary-edge')}`, words: colour('primary-foreground'), corner: themed('border-top-left-radius', '--radius-control') },
     held: { fill: 'rgba(0, 0, 0, 0)', edge: `1px dashed ${control}`, words: colour('muted-foreground'), corner: themed('border-top-left-radius', '--radius-control') },
   }
   const problems = []

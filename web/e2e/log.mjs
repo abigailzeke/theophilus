@@ -28,7 +28,7 @@ import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
 import { checkboxLook, chipLook } from './kit/filters.mjs'
-import { bandLook, greenLook, headRingLook, logLook, openedLook, partsLook, pillLook } from './log-look.mjs'
+import { bandLook, headRingLook, logLook, openedLook, partsLook, pillLook } from './log-look.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -279,7 +279,7 @@ async function run(variant) {
     await sleep(300)
     looks('the parts sheet', [
       await page.evaluate(partsLook),
-      await page.evaluate(greenLook, '[data-testid=log-parts-done]'),
+      await page.evaluate(faceLook, '[data-testid=log-parts-done]', 'green'),
       await page.$eval('[data-testid=log-part]:has(> [aria-checked=true]) [role=checkbox]', checkboxLook, 'checked'),
       await page.$eval('[data-testid=log-part]:has(> [aria-checked=false]) [role=checkbox]', checkboxLook, 'unchecked'),
       await page.evaluate(faceLook, '[data-testid=log-parts-quick] button', 'rest'),
@@ -417,7 +417,7 @@ async function run(variant) {
     assert.ok(Math.abs(kept.at - scrolled.at) <= 2, `the row in view stayed where it was: ${JSON.stringify({ scrolled, kept })}`)
     assert.ok(stub.logReads.some((read) => read.query && read.query.after !== null && read.query.level === 'info'), 'newer entries are asked for after the newest held, with the filters')
     await check(page, 'a newer entry while scrolled down')
-    looks('a newer entry while scrolled down', [await page.evaluate(pillLook), await page.evaluate(greenLook, '[data-testid=log-pill]')])
+    looks('a newer entry while scrolled down', [await page.evaluate(pillLook), await page.evaluate(faceLook, '[data-testid=log-pill]', 'green')])
     await shot('06-newer-entry')
     await page.click('[data-testid=log-pill]')
     await page.waitForFunction(() => document.querySelector('[data-testid=log-screen]').scrollTop === 0 && !document.querySelector('[data-testid=log-pill]'))
