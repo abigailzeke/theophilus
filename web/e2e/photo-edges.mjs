@@ -328,14 +328,21 @@ async function main() {
 }
 
 // The looks of the first start and of the photo's control that a user
-// would notice gone, on a phone and on a desktop, light and dark: each
-// field at rest, focused by the keyboard and in error; Continue at rest,
-// focused and held while the names are saved; the photo's frame, its
-// pills, and the sentence when a picture cannot be read; the card a
-// desktop draws round the form, or the column a phone keeps; and the
-// photo's pills in Settings, in line with the agent's name.
+// would notice gone, on a phone, a phone on its side and a desktop, light
+// and dark: each field at rest, focused by the keyboard and in error;
+// Continue at rest, focused and held while the names are saved; the
+// photo's frame, and its pills, their height among their looks; the
+// sentence when a picture cannot be read; the product's name in the
+// text's colour, with the card a desktop draws round the form, or in flow
+// above the column a phone keeps, on its side as well; and the photo's
+// pills in Settings, in line with the agent's name.
 async function looks(drawn) {
-  for (const [name, size, desktop] of [['phone', { width: 390, height: 844 }, false], ['desktop', { width: 1280, height: 800 }, true]]) {
+  const modes = [
+    ['phone', { width: 390, height: 844 }, false],
+    ['phone on its side', { width: 844, height: 390 }, false],
+    ['desktop', { width: 1280, height: 800 }, true],
+  ]
+  for (const [name, size, desktop] of modes) {
     for (const theme of ['light', 'dark']) {
       const mode = `${name} ${theme}`
       const server = await startServer()
@@ -355,10 +362,10 @@ async function looks(drawn) {
         await page.goto(server.url, { waitUntil: 'load' })
         await page.waitForSelector('#name-user')
         await sleep(300)
-        await expect(desktop ? 'the form a card in the middle, the name at the top left' : 'the form a column under the name, no card', desktop ? 'card' : 'column')
-        await expect('the photo\'s frame 112 across, round, with its hairline; Add photo an outline pill; the hint small and grey', 'figure')
+        await expect(desktop ? 'the form a card in the middle, the name fixed at the top left' : 'the form a column under the name, which stands in flow, no card', desktop ? 'card' : 'column')
+        await expect('the photo\'s frame 112 across, round, with its hairline; Add photo an outline pill 44 tall; the hint small and grey', 'figure')
         await expect('each field at rest: its fill, its edge, its corner, its height and its words', 'fields')
-        await expect('Continue at rest: her green, a tall pill the form\'s width', 'continue')
+        await expect('Continue at rest: her green, a pill 48 tall and the form\'s width', 'continue')
         // Every control in turn, focused by the keyboard.
         const reached = []
         for (let press = 0; press < 4; press += 1) {
@@ -382,7 +389,7 @@ async function looks(drawn) {
         // A photo: Change photo and Remove photo, side by side.
         await (await page.$('[data-testid=names-figure] input[type=file]')).uploadFile(drawn.dawn.file)
         await waitLoaded(page, '[data-testid=names-form] [data-testid=portrait-photo]')
-        await expect('with a photo: the photo in the round frame, Change photo and Remove photo outline pills side by side', 'photo')
+        await expect('with a photo: the photo in the round frame, Change photo and Remove photo outline pills 44 tall, side by side', 'photo')
         // Continue pressed: held while the names are saved.
         await page.click('[data-testid=names-form] button[type=submit]')
         await page.waitForFunction(() => window.__held === 1)
@@ -392,7 +399,7 @@ async function looks(drawn) {
         // The photo's pills in Settings.
         await page.click('#open-settings')
         await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
-        await expect('in Settings: Change photo and Remove photo outline pills, in line with the agent\'s name, 8 under it', 'settings')
+        await expect('in Settings: Change photo and Remove photo outline pills 44 tall, in line with the agent\'s name, 8 under it', 'settings')
       } finally {
         await context.close()
         await server.stop()
@@ -424,10 +431,13 @@ function looksOf(what) {
       const parts = found ? found[1].split(/[ ,/]+/).filter(Boolean).map(Number) : []
       return parts.length === 3 || parts[3] > 0
     })
-  const pill = (button, variant, label) => {
+  // A pill: its variant's fill, edge and words, its corner, and its height,
+  // the target's unless `height` names another token.
+  const pill = (button, variant, label, height = '--spacing-target') => {
     const style = getComputedStyle(button)
     const filled = variant === 'default'
     want(`${label}'s variant`, button.dataset.variant, variant)
+    want(`${label}'s height`, style.height, themed('height', height))
     want(`${label}'s fill`, style.backgroundColor, colour(filled ? 'primary' : 'card'))
     want(`${label}'s edge`, edge(style), `solid 1px ${colour(filled ? 'primary-edge' : 'input')}`)
     want(`${label}'s words`, style.color, colour(filled ? 'primary-foreground' : 'foreground'))
@@ -446,7 +456,8 @@ function looksOf(what) {
   const brand = one('[data-testid=names-brand]')
   if (what === 'card' || what === 'column') {
     const style = getComputedStyle(form)
-    want('the product\'s name', `${brand.textContent} ${getComputedStyle(brand).fontWeight} ${getComputedStyle(brand).fontSize}`, `Theophilus 600 ${themed('font-size', '--text-sm')}`)
+    const named = getComputedStyle(brand)
+    want('the product\'s name', `${brand.textContent} ${named.color} ${named.fontWeight} ${named.fontSize}`, `Theophilus ${colour('foreground')} 600 ${themed('font-size', '--text-sm')}`)
     want('the seal beside it', getComputedStyle(brand.querySelector('svg')).color, colour('app-mark'))
     if (what === 'card') {
       want('the card\'s fill', style.backgroundColor, colour('card'))
@@ -455,11 +466,13 @@ function looksOf(what) {
       if (!style.boxShadow.includes(themed('box-shadow', '--elevation-md'))) problems.push(`the card's elevation: ${style.boxShadow}`)
       want('the card\'s padding', style.paddingTop, `${parseFloat(themed('padding-top', '--spacing')) * 10}px`)
       near('the card\'s middle across', box(form).left + box(form).width / 2, window.innerWidth / 2)
+      want('the name fixed', named.position, 'fixed')
       near('the name\'s top', box(brand).top, 24)
       near('the name\'s left', box(brand).left, 32)
     } else {
       want('the column\'s fill', style.backgroundColor, 'rgba(0, 0, 0, 0)')
       want('the column\'s edge', style.borderTopWidth, '0px')
+      want('the name in flow', named.position, 'static')
       near('the name\'s middle across', box(brand).left + box(brand).width / 2, window.innerWidth / 2)
       if (box(brand).bottom > box(form).top) problems.push('the name is not above the form')
     }
@@ -513,11 +526,11 @@ function looksOf(what) {
   if (what === 'continue' || what === 'held') {
     const button = one('[data-testid=names-form] button[type=submit]')
     const style = getComputedStyle(button)
-    want('Continue\'s height', style.height, themed('height', '--spacing-field'))
     near('Continue\'s width', box(button).width, form.clientWidth - parseFloat(getComputedStyle(form).paddingLeft) - parseFloat(getComputedStyle(form).paddingRight))
-    if (what === 'continue') pill(button, 'default', 'Continue')
+    if (what === 'continue') pill(button, 'default', 'Continue', '--spacing-field')
     else {
       want('Continue held', `${button.disabled} ${button.textContent.trim()}`, 'true Saving…')
+      want('Continue\'s height, held', style.height, themed('height', '--spacing-field'))
       want('Continue\'s fill, held', style.backgroundColor, 'rgba(0, 0, 0, 0)')
       want('Continue\'s edge, held', edge(style), `dashed 1px ${colour('input')}`)
       want('Continue\'s words, held', style.color, colour('muted-foreground'))
