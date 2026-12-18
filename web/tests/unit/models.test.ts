@@ -165,6 +165,30 @@ describe('the Models group', () => {
     expect(fake.world.modelsRead).toBe(before + 1)
   })
 
+  it('shows a choice while it saves, and takes no other meanwhile: that select shows again what it showed, though drawn again', async () => {
+    const fake = await theFake()
+    const save = fake.api.setModel
+    let answer = () => {}
+    vi.spyOn(fake.api, 'setModel').mockImplementationOnce((role, model) => new Promise((resolve) => (answer = () => resolve(save(role, model)))))
+    const { root, app } = await group()
+    const conversation = root.querySelector('#model-conversation') as HTMLSelectElement
+    const memory = root.querySelector('#model-memory') as HTMLSelectElement
+    conversation.value = 'opus'
+    conversation.dispatchEvent(new Event('change'))
+    await flush()
+    memory.value = 'haiku'
+    memory.dispatchEvent(new Event('change'))
+    await flush()
+    const during = [conversation.value, memory.value, rows(root)[0].state]
+    answer()
+    await flush()
+    const after = [conversation.value, memory.value, rows(root)[0].state]
+    app.unmount()
+    expect(during).toEqual(['opus', '', 'Saving…'])
+    expect(after).toEqual(['opus', '', 'Saved.'])
+    expect(fake.world.setModels).toEqual([{ role: 'conversation', model: 'opus' }])
+  })
+
   it('reads the models each time it is shown, and says when they cannot be read', async () => {
     const fake = await theFake()
     const first = await group()

@@ -12,7 +12,14 @@
 // applied the change before its answer was lost. The models are read each
 // time the group is shown, and again on a settings notice from any
 // device.
+//
+// As A draws it: a group of Settings' card, each role a field with its
+// label above the system's select, and "Saved." with a check in the green.
+import { CheckIcon } from '@lucide/vue'
 import { onMounted, ref, watch } from 'vue'
+import { CardContent, CardTitle } from '@/components/ui/card'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { api } from '../app'
 import type { ModelRole, Result } from '../lib/api'
 import { defaultLabel, onFable, shapeModels } from '../lib/models'
@@ -37,6 +44,9 @@ const sentence = ref<string | null>(null)
 const saving = ref<string | null>(null)
 const saved = ref<string | null>(null)
 const failed = ref<Record<string, string>>({})
+// The choice being saved, which its select shows until the server
+// answers; then the select shows what the server holds.
+const picked = ref<{ role: string; value: string } | null>(null)
 
 function readFailure(result: Exclude<Result<unknown>, { ok: true }>): string {
   if (result.kind === 'unreachable') return W.settings.modelsReadUnreachable
@@ -68,6 +78,7 @@ async function read(): Promise<boolean> {
 }
 
 const selected = (role: ModelRole) => role.chosen ?? DEFAULT
+const shown = (role: ModelRole) => (picked.value?.role === role.role ? picked.value.value : selected(role))
 // A model set by hand in the settings file that is not one of the role's
 // choices. It is shown as it is.
 const handSet = (role: ModelRole) => role.chosen !== null && !role.choices.some((choice) => choice.name === role.chosen)
@@ -78,11 +89,14 @@ const describedBy = (role: ModelRole) =>
 
 async function choose(role: ModelRole, event: Event) {
   const select = event.target as HTMLSelectElement
+  // While a choice saves, another is not taken: the select shows again
+  // what it showed.
   if (saving.value !== null) {
-    select.value = selected(role)
+    select.value = shown(role)
     return
   }
   const model = select.value === DEFAULT ? null : select.value
+  picked.value = { role: role.role, value: select.value }
   saving.value = role.role
   saved.value = null
   failed.value = {}
@@ -90,15 +104,15 @@ async function choose(role: ModelRole, event: Event) {
   saving.value = null
   if (result.ok) {
     roles.value = shapeModels(result.data)
+    picked.value = null
     saved.value = role.role
     return
   }
   failed.value = { [role.role]: saveFailure(result) }
+  // The select shows what the server holds: from the new read if it
+  // succeeds, otherwise as held before.
   await read()
-  // Reset the select to what the server holds: from the new read if it
-  // succeeded, otherwise as held before.
-  const now = roles.value.find((each) => each.role === role.role)
-  select.value = now ? selected(now) : selected(role)
+  picked.value = null
 }
 
 onMounted(read)
@@ -113,32 +127,34 @@ watch(
 </script>
 
 <template>
-  <section data-testid="models-group" class="settings-group models" aria-labelledby="settings-models">
-    <h3 id="settings-models" data-testid="settings-sub" class="settings-sub">{{ W.settings.modelsHeading }}</h3>
-    <p v-if="reading && !loaded" data-testid="settings-says" class="settings-says" role="status">{{ W.settings.reading }}</p>
-    <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
-    <div v-for="role in roles" :key="role.role" data-testid="model-row" class="model-row">
-      <label class="model-label" :for="`model-${role.role}`">{{ ROLE_WORDS[role.role]?.label ?? role.role }}</label>
-      <p :id="`model-${role.role}-says`" data-testid="settings-says" class="settings-says">{{ ROLE_WORDS[role.role]?.says ?? '' }}</p>
-      <select
+  <CardContent as="section" data-testid="models-group" aria-labelledby="settings-models">
+    <CardTitle id="settings-models" as="h3" data-testid="settings-sub">{{ W.settings.modelsHeading }}</CardTitle>
+    <p v-if="reading && !loaded" data-testid="settings-says" class="text-sm text-muted-foreground" role="status">{{ W.settings.reading }}</p>
+    <FieldError v-if="sentence">{{ sentence }}</FieldError>
+    <Field v-for="role in roles" :key="role.role" data-testid="model-row">
+      <FieldLabel :for="`model-${role.role}`">{{ ROLE_WORDS[role.role]?.label ?? role.role }}</FieldLabel>
+      <FieldDescription :id="`model-${role.role}-says`" data-testid="settings-says">{{ ROLE_WORDS[role.role]?.says ?? '' }}</FieldDescription>
+      <NativeSelect
         :id="`model-${role.role}`"
-        class="model-select"
-        :value="selected(role)"
+        class="md:max-w-column-form"
+        :model-value="shown(role)"
         :aria-describedby="describedBy(role)"
         :aria-busy="saving === role.role ? 'true' : undefined"
         @change="choose(role, $event)"
       >
-        <option v-for="choice in role.choices" :key="choice.name ?? DEFAULT" :value="choice.name ?? DEFAULT">
+        <NativeSelectOption v-for="choice in role.choices" :key="choice.name ?? DEFAULT" :value="choice.name ?? DEFAULT">
           {{ choice.name === null ? defaultLabel(role) : choice.label }}
-        </option>
-        <option v-if="handSet(role)" :value="role.chosen ?? DEFAULT">{{ role.chosen }}</option>
-      </select>
-      <p v-if="role.last_used !== null" :id="`model-${role.role}-last`" data-testid="model-last" class="model-last">{{ W.settings.modelsLastUsed(role.last_used) }}</p>
-      <p v-if="onFable(role)" :id="`model-${role.role}-fable`" data-testid="model-fable" class="model-fable">{{ W.settings.modelsFable }}</p>
-      <p v-if="saving === role.role" data-testid="model-state" class="model-state" role="status">{{ W.settings.modelsSaving }}</p>
-      <p v-else-if="saved === role.role" data-testid="model-state" class="model-state" role="status">{{ W.settings.modelsSaved }}</p>
-      <p v-if="failed[role.role]" class="form-error" role="alert">{{ failed[role.role] }}</p>
-    </div>
-    <p v-if="roles.length" data-testid="models-takes-effect" class="settings-says models-takes-effect">{{ W.settings.modelsTakesEffect }}</p>
-  </section>
+        </NativeSelectOption>
+        <NativeSelectOption v-if="handSet(role)" :value="role.chosen ?? DEFAULT">{{ role.chosen }}</NativeSelectOption>
+      </NativeSelect>
+      <p v-if="role.last_used !== null" :id="`model-${role.role}-last`" data-testid="model-last" class="text-xs text-muted-foreground wrap-anywhere">{{ W.settings.modelsLastUsed(role.last_used) }}</p>
+      <p v-if="onFable(role)" :id="`model-${role.role}-fable`" data-testid="model-fable" class="text-xs text-muted-foreground">{{ W.settings.modelsFable }}</p>
+      <p v-if="saving === role.role" data-testid="model-state" class="text-sm text-muted-foreground" role="status">{{ W.settings.modelsSaving }}</p>
+      <p v-else-if="saved === role.role" data-testid="model-state" class="flex items-center gap-1 text-sm font-medium text-primary-text" role="status">
+        <CheckIcon class="size-icon-sm shrink-0" :stroke-width="1.75" aria-hidden="true" />{{ W.settings.modelsSaved }}
+      </p>
+      <FieldError v-if="failed[role.role]">{{ failed[role.role] }}</FieldError>
+    </Field>
+    <p v-if="roles.length" data-testid="models-takes-effect" class="text-sm text-muted-foreground">{{ W.settings.modelsTakesEffect }}</p>
+  </CardContent>
 </template>
