@@ -297,9 +297,11 @@ const agent = computed(() => props.names?.agent ?? '')
           <p data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.agentSays }}</p>
         </div>
         <Card>
-          <CardContent data-testid="profile" class="flex-row items-center">
+          <!-- The name's column beside the portrait, as wide as the room
+               allows, and under it only where its narrowest cannot fit. -->
+          <CardContent data-testid="profile" class="flex-row flex-wrap items-center">
             <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
-            <div class="flex min-w-0 flex-col gap-2">
+            <div class="flex w-min grow flex-col gap-2">
               <dl>
                 <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
                 <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
