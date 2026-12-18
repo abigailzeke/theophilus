@@ -677,7 +677,7 @@ export function barLook(root, meant) {
     const drawn = fill?.getBoundingClientRect()
     const share = drawn ? (100 * drawn.width) / track.getBoundingClientRect().width : 0
     const tone = fill ? getComputedStyle(fill).fill : 'nothing'
-    if (!fill || Math.abs(share - meant.filled) > 0.2 || Math.abs(drawn.left - box.left) > 0.5 || tone !== colour(meant.warn ? 'warning' : 'meter')) problems.push(`its fill ${share.toFixed(2)}% from ${drawn ? drawn.left - box.left : '-'} in ${tone}, not ${meant.filled}% from its start${meant.warn ? ' in amber' : ''}`)
+    if (!fill || Math.abs(share - meant.filled) > 0.1 || Math.abs(drawn.left - box.left) > 0.5 || tone !== colour(meant.warn ? 'warning' : 'meter')) problems.push(`its fill ${share.toFixed(2)}% from ${drawn ? drawn.left - box.left : '-'} in ${tone}, not ${meant.filled}% from its start${meant.warn ? ' in amber' : ''}`)
   }
   const label = getComputedStyle(root.querySelector('[data-testid=meter-bar-label]'))
   if (label.fontSize !== getComputedStyle(document.documentElement).fontSize || label.fontWeight !== '500' || label.color !== colour('foreground')) problems.push(`its label ${label.fontSize} ${label.fontWeight} in ${label.color}`)
