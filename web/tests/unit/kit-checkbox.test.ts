@@ -50,14 +50,14 @@ describe('the kit’s checkbox', () => {
     ])
   })
 
-  it('held, takes no press and says it is held', async () => {
+  it('held by disabled, is a disabled button that a press neither checks nor unchecks', async () => {
     const { on, control } = await row({ modelValue: true, disabled: true })
     control.click()
     await settle()
     expect({ on: on.value, disabled: control.disabled, checked: control.getAttribute('aria-checked') }).toEqual({ on: true, disabled: true, checked: 'true' })
   })
 
-  it('is drawn by A’s classes: a box of 20 on the card in the control’s edge, checked in her green by the theme’s data-checked, held dashed', async () => {
+  it('carries A’s classes: size-5, rounded-xs, the control’s edge and the card’s fill, her green on data-checked and a dashed edge on disabled, and not outline-none', async () => {
     const { control } = await row()
     expect(classes(control)).toEqual(
       expect.arrayContaining(['size-5', 'rounded-xs', 'border', 'border-input', 'bg-card', 'data-checked:bg-primary', 'data-checked:border-primary-edge', 'disabled:border-dashed', 'disabled:bg-transparent']),
