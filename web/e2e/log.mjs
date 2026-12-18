@@ -27,7 +27,8 @@ import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
-import { bandLook, checkboxLook, chipLook, greenLook, headRingLook, logLook, openedLook, partsLook, pillLook } from './log-look.mjs'
+import { checkboxLook, chipLook } from './kit/filters.mjs'
+import { bandLook, greenLook, headRingLook, logLook, openedLook, partsLook, pillLook } from './log-look.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))

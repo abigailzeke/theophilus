@@ -10,9 +10,8 @@
 // words in Chrome's tree, and held takes no press and no focus; the chip's
 // control is named by what it takes away, and takes it away. Each control
 // focused by the keyboard draws the theme's ring, 3 to 1 against what is
-// behind it. The looks are log-look.mjs's, which the log's drive reads too.
-
-import { checkboxLook, chipLook } from '../log-look.mjs'
+// behind it. Its readers of the checkbox and the chip are exported, and the
+// log's drive reads its own checkboxes and chips by them.
 
 export default async function filters(kit) {
   const { page, check, state, press, tabTo, settle, shoot } = kit
@@ -84,4 +83,76 @@ export default async function filters(kit) {
   await press(`${state('chip-rest')} button[aria-label="Remove Another"]`)
   const left = await page.$$eval(`${state('chip-rest')} [data-slot=chip]`, (pills) => pills.map((pill) => pill.textContent.trim()))
   check('a press on a chip\'s control takes the chip away', JSON.stringify(left) === JSON.stringify(['A choice']), JSON.stringify(left))
+}
+
+// Each chip, as A draws it: a pill of the control's edge on the card, at
+// the control's corner, its words small and medium in the text's colour,
+// as tall as its control's target and its two edges; its control a round
+// target with no fill, its cross of the small icon's size, grey, at A's
+// stroke.
+export function chipLook(pill) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
+  }
+  const style = getComputedStyle(pill)
+  const target = parseFloat(themed('width', '--spacing-target'))
+  const small = parseFloat(themed('width', '--spacing-icon-sm'))
+  want('a chip', {
+    edge: `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`,
+    fill: style.backgroundColor,
+    corner: style.borderTopLeftRadius,
+    words: [style.color, style.fontSize, style.fontWeight],
+    height: pill.getBoundingClientRect().height,
+  }, {
+    edge: `1px solid ${colour('input')}`,
+    fill: colour('card'),
+    corner: themed('border-top-left-radius', '--radius-control'),
+    words: [colour('foreground'), themed('font-size', '--text-sm'), '500'],
+    height: target + 2,
+  })
+  const button = pill.querySelector('button')
+  const face = button.getBoundingClientRect()
+  const cross = button.querySelector('svg')
+  want('a chip\'s control', {
+    size: [face.width, face.height],
+    corner: getComputedStyle(button).borderTopLeftRadius,
+    fill: getComputedStyle(button).backgroundColor,
+    cross: [cross.getBoundingClientRect().width, getComputedStyle(cross).color, getComputedStyle(cross).strokeWidth],
+  }, {
+    size: [target, target],
+    corner: themed('border-top-left-radius', '--radius-control'),
+    fill: 'rgba(0, 0, 0, 0)',
+    cross: [small, colour('muted-foreground'), '1.75px'],
+  })
+  return problems
+}
+
+// A checkbox, as A draws it in each state: a box of 20 at the smallest
+// corner; unchecked, the card in the control's edge, with nothing in it;
+// checked, her green in its edge, with its check of 14 in the green's
+// words at the board's stroke of 2.5; held, dashed and empty, its check
+// grey.
+export function checkboxLook(control, look) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
+  }
+  const style = getComputedStyle(control)
+  const box = control.getBoundingClientRect()
+  want('its size', [box.width, box.height], [20, 20])
+  want('its corner', style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-xs'))
+  want('its edge', `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, `1px ${look === 'held' ? 'dashed' : 'solid'} ${colour(look === 'checked' ? 'primary-edge' : 'input')}`)
+  want('its fill', style.backgroundColor, { unchecked: colour('card'), checked: colour('primary'), held: 'rgba(0, 0, 0, 0)' }[look])
+  const check = control.querySelector('svg')
+  if (look === 'unchecked') {
+    if (check) problems.push('a check drawn in an unchecked box')
+    return problems
+  }
+  if (!check) return [...problems, 'no check drawn']
+  const drawn = check.getBoundingClientRect()
+  want('its check', [drawn.width, drawn.height, getComputedStyle(check).strokeWidth, getComputedStyle(check).color], [14, 14, '2.5px', colour(look === 'held' ? 'muted-foreground' : 'primary-foreground')])
+  return problems
 }
