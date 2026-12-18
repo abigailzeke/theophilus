@@ -59,8 +59,11 @@ function open() {
 onMounted(open)
 watch(() => props.about, open)
 
-function chooseLevel(level: unknown) {
-  void logStore.setLevel(level as Level)
+// Whether what the select gave is one of the levels it offers.
+const isLevel = (value: unknown): value is Level => LEVEL_ORDER.some((level) => level === value)
+
+function chooseLevel(level: Level) {
+  void logStore.setLevel(level)
 }
 
 // Closing the filter by Done or by Escape puts the focus back on
@@ -208,7 +211,7 @@ onBeforeUnmount(() => {
             <div data-testid="log-filters" class="flex flex-wrap items-center gap-2">
               <Field orientation="horizontal" class="min-w-0 grow basis-48 md:w-auto md:grow-0 md:basis-auto">
                 <FieldLabel for="log-level">{{ W.log.level }}</FieldLabel>
-                <NativeSelect id="log-level" size="sm" class="md:max-w-64" :model-value="state.level" @update:model-value="chooseLevel">
+                <NativeSelect id="log-level" size="sm" class="md:max-w-64" :model-value="state.level" @update:model-value="(value) => { if (isLevel(value)) chooseLevel(value) }">
                   <NativeSelectOption v-for="level in LEVEL_ORDER" :key="level" :value="level">{{ W.log.levels[level] }}</NativeSelectOption>
                 </NativeSelect>
               </Field>
