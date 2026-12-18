@@ -320,7 +320,7 @@ async function looks(name, size, theme) {
     await page.waitForSelector('[data-testid=connections-account-list]')
     await page.waitForSelector('[data-testid=connection-own-sign-in]')
     await into(OWN)
-    await expect('the four parts padded as a card\'s groups and split by hairlines; each row a title over its grey lines, split from the next by a hairline, with Remove an outline pill at its end', 'rows')
+    await expect('each of the four parts padded 20 by 16, 24 from md, and closed by a hairline but the last; each row a title over its grey lines, split from the next by a hairline, with Remove an outline pill at its end', 'rows')
     await tabTo(page, '#connection-0-remove')
     await expect('Remove focused by the keyboard draws the theme\'s ring', 'focused', '#connection-0-remove')
     await expect('the tool count a ghost pill whose words stand in line with the row\'s, its chevron down', 'ghost')
