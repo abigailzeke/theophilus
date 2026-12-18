@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
+import SettingsIndex from '@/components/SettingsIndex.vue'
 
 const CHOICES = ['One', 'Two', 'Three']
 
@@ -43,6 +44,12 @@ const errorSelected = ref('Two')
 const smallSelected = ref('One')
 const chosen = ref('One')
 const fieldTyped = ref('')
+const INDEX = [
+  { key: 'first', label: 'First' },
+  { key: 'second', label: 'Second' },
+  { key: 'third', label: 'Third' },
+] as const
+const atIndex = ref<(typeof INDEX)[number]['key']>('first')
 </script>
 
 <template>
@@ -359,6 +366,14 @@ const fieldTyped = ref('')
           </RadioGroup>
           <p class="text-xs text-muted-foreground">held</p>
         </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">settings-index</h2>
+      <div data-testid="kit-settings-index-rest" class="flex w-48 flex-col gap-2 p-2">
+        <SettingsIndex label="Sample sections" :sections="INDEX" :current="atIndex" @move="atIndex = $event" />
+        <p class="text-xs text-muted-foreground">the first current</p>
       </div>
     </section>
   </div>

@@ -289,6 +289,20 @@ export default async function controls(kit) {
   await page.keyboard.press('Escape')
   await page.waitForSelector('[role=menu]', { hidden: true })
 
+  // The Settings index: each item a ghost pill of the index's width, 44
+  // tall at least, its words at its start in the base size; the current one
+  // marked, filled in the pale green, its words in the green and semibold;
+  // a press marks the item pressed; and the keyboard's focus rings an item.
+  const index = state('settings-index-rest')
+  const marked = await page.$eval(index, indexLook, 'settings-index-first')
+  check('settings-index-rest: ghost pills of the index\'s width, the current one marked and filled in the pale green, its words green and semibold', marked.length === 0, marked.join(' | '))
+  await press(`${index} #settings-index-second`)
+  const moved = await page.$eval(index, indexLook, 'settings-index-second')
+  check('settings-index-rest: a press marks the item pressed as the current one, and it alone', moved.length === 0, moved.join(' | '))
+  await press(`${index} #settings-index-first`)
+  await focusByKeyboard(`${index} #settings-index-first`, 'settings-index-rest')
+  await page.evaluate(() => document.activeElement?.blur())
+
   // On a phone, at twice the text size: no segment leaves its pill or the
   // window, and no chosen segment's fill crosses the pill's curved edge at
   // its corners.
@@ -320,6 +334,31 @@ export default async function controls(kit) {
     await settle()
   }
   await cdp.detach()
+}
+
+// Runs in the page, on the Settings index's state: what is not drawn as A's
+// index is, with the item of the id given as the current one.
+function indexLook(state, current) {
+  const kit = window.kit
+  const problems = []
+  const nav = state.querySelector('nav')
+  const width = nav.getBoundingClientRect().width
+  const base = getComputedStyle(document.documentElement).fontSize
+  for (const item of nav.querySelectorAll('button')) {
+    const style = getComputedStyle(item)
+    const box = item.getBoundingClientRect()
+    const name = item.textContent.trim()
+    const now = item.id === current
+    if ((item.getAttribute('aria-current') === 'location') !== now) problems.push(`${name} ${now ? 'not marked' : 'marked'} current`)
+    if (item.dataset.variant !== 'ghost') problems.push(`${name} of the variant ${item.dataset.variant}`)
+    if (box.height < 44 || Math.abs(box.width - width) > 0.5) problems.push(`${name} ${box.width} by ${box.height} in an index ${width} wide`)
+    if (style.justifyContent !== 'flex-start' || style.fontSize !== base) problems.push(`${name}'s words ${style.justifyContent}, at ${style.fontSize}`)
+    const meant = now ? [kit.token('primary-subtle'), kit.token('primary-text'), '600'] : ['rgba(0, 0, 0, 0)', kit.token('foreground'), '500']
+    const drawn = [style.backgroundColor, style.color, style.fontWeight]
+    if (drawn.join() !== meant.join()) problems.push(`${name} filled ${drawn[0]}, its words ${drawn[1]} at ${drawn[2]}, where the theme gives ${meant.join(', ')}`)
+    if (style.borderTopColor !== 'rgba(0, 0, 0, 0)') problems.push(`${name} edged ${style.borderTopColor}`)
+  }
+  return problems
 }
 
 // Runs in the page: counts each press that reaches the page from a button,
