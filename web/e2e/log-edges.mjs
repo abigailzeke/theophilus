@@ -230,7 +230,7 @@ try {
     await sleep(500)
     const seen = await page.evaluate(() => ({
       rows: document.querySelectorAll('[data-testid=log-entry-row]').length,
-      made: document.querySelectorAll('[data-testid=log] img, [data-testid=log] script, [data-testid=log] a, [data-testid=log] iframe, [data-testid=log] b, [data-testid=log] [style], [data-testid=log-entry-row] svg:not([data-slot=collapsible-chevron][aria-hidden=true])').length,
+      made: document.querySelectorAll('[data-testid=log] img, [data-testid=log] script, [data-testid=log] a, [data-testid=log] iframe, [data-testid=log] b, [data-testid=log] [style], [data-testid=log-entry-row] svg:not([data-testid=entry-head] > [data-slot=collapsible-chevron][aria-hidden=true])').length,
       wide: document.documentElement.scrollWidth > innerWidth,
       rowsText: [...document.querySelectorAll('[data-testid=entry-says]')].map((each) => each.textContent.slice(0, 90)),
       parts: [...document.querySelectorAll('[data-testid=entry-part]')].map((each) => each.textContent),

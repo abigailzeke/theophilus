@@ -193,7 +193,7 @@ async function run(variant) {
         written: written ? { marks: markWords(written).length, text: written.querySelector('[data-testid=subject]')?.textContent } : null,
         stray: stray ? [...stray.querySelectorAll('[data-testid=mark-hidden]')].map((mark) => mark.textContent) : null,
         pathMarks: pathMarked ? markWords(pathMarked) : null,
-        made: log.querySelectorAll('img, script, a, iframe, i, [style], [onerror], [data-testid=log-entry-row] svg:not([data-slot=collapsible-chevron][aria-hidden=true])').length,
+        made: log.querySelectorAll('img, script, a, iframe, i, [style], [onerror], [data-testid=log-entry-row] svg:not([data-testid=entry-head] > [data-slot=collapsible-chevron][aria-hidden=true])').length,
         hidden: /[\u200d\u202e\u202c\u0000-\u0008\ue000\ue001]/.test(log.textContent),
         command: command ? [...command.querySelectorAll('[data-testid=mark-hidden], [data-testid=foreign-code]')].map((mark) => mark.textContent) : null,
         tool: tool?.textContent.replace(/\s+/g, ' ') ?? null,

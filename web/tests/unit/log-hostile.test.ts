@@ -32,10 +32,10 @@ afterEach(() => {
 const ALLOWED_TAGS = new Set(['DIV', 'OL', 'LI', 'BUTTON', 'SPAN', 'CODE', 'TIME', 'BR', 'DL', 'DT', 'DD'])
 const ALLOWED_ATTRIBUTES = new Set(['class', 'data-testid', 'title', 'type', 'aria-expanded', 'datetime'])
 // What the kit draws besides, each only where it draws it: its chevron, an
-// svg with its path, hidden from a screen reader; its parts' names and
+// svg with its path, the head's own child and hidden from a screen reader; its parts' names and
 // states on the row, its head and its badge; the head's tie to what it
 // opens; and an opened row's fields, with their id and their style.
-const CHEVRON = 'svg[data-slot=collapsible-chevron][aria-hidden=true]'
+const CHEVRON = '[data-testid=entry-head] > svg[data-slot=collapsible-chevron][aria-hidden=true]'
 const KIT: Array<[string, string[]]> = [
   [CHEVRON, ['data-slot', 'aria-hidden', 'xmlns', 'width', 'height', 'viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin']],
   [`${CHEVRON} > path`, ['d']],
@@ -146,16 +146,17 @@ describe('a hostile string in every field of an entry', () => {
     }
   })
 
-  // The row now draws svg, path, id and role of its own, which drawn()
-  // allows: a hostile string that carries exactly those, an svg with an id,
-  // a role and a style, in the sentence, the part, a field's name and a
-  // field's value, is still only text, and the only drawing is the chevron.
+  // The row draws an svg and an id of its own, the kit's chevron in its head
+  // and an opened row's fields, which drawn() allows there alone: a hostile
+  // string dressed as that chevron, an svg with its data-slot, hidden, with
+  // an id, a role and a style, in the sentence, the part, a field's name and
+  // a field's value, is still only text, and the only drawing is the head's.
   it('carries no svg, id or style of its own through the sentence, the part, a field’s name or a field’s value', async () => {
-    const SVG = '<svg id="theo-evil" role="img" style="position:fixed;inset:0"><path d="M0 0h9"/></svg>'
+    const SVG = '<svg id="theo-evil" role="img" data-slot="collapsible-chevron" aria-hidden="true" style="position:fixed;inset:0"><path d="M0 0h9"/></svg>'
     const { root, app } = mount({ ...hostile, time: '2026-12-11T14:13:05.123+08:00', level: 'info', component: SVG, name: SVG, message_id: null, session: null, outcome: null, repeated: 1, last_time: null, fields: [[SVG, SVG]] })
     await nextTick()
     const read = () => ({
-      drawings: [...root.querySelectorAll('svg')].filter((svg) => !svg.matches('[data-slot=collapsible-chevron][aria-hidden=true]')).length,
+      drawings: [...root.querySelectorAll('svg')].filter((svg) => !svg.matches(CHEVRON)).length,
       evil: root.querySelector('#theo-evil') !== null,
       styled: [...root.querySelectorAll('[style]')].filter((element) => !(element.matches('[data-testid=entry-fields]') && MEASURED.test(element.getAttribute('style') ?? ''))).length,
       asText: (root.textContent ?? '').split(SVG).length - 1,
