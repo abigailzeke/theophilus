@@ -15,8 +15,8 @@
 //    laptop, the top with its way back stays at the top of the window,
 //    and the App's frame is where it was and cannot be scrolled.
 // 6. Settings' looks at their edges, against the theme, in light and in
-//    dark: the context's bar with no numbers, in part, past half in amber
-//    and full; the shell's switch on, and held while the settings cannot
+//    dark: the context's bar with no numbers, in part, grey at 49 and amber
+//    from 50, past half and full; the shell's switch on, and held while the settings cannot
 //    be read; a Remove held while its permission has no id; and a phone on
 //    its side, which keeps a phone's room in height.
 //
@@ -273,10 +273,12 @@ try {
   const looks = (found, what) => assert.deepEqual(found, [], what)
 
   for (const scheme of ['light', 'dark']) {
-    await check(`the context's bar in ${scheme}: none, in part, past half in amber, and full`, async (stub, context) => {
+    await check(`the context's bar in ${scheme}: none, in part, grey at 49 and amber from 50, and full`, async (stub, context) => {
       for (const [numbers, filled, warn] of [
         [{ tokens: null, window: null }, 0, false],
         [{ tokens: 36000, window: 200000 }, 18, false],
+        [{ tokens: 98000, window: 200000 }, 49, false],
+        [{ tokens: 100000, window: 200000 }, 50, true],
         [{ tokens: 120000, window: 200000 }, 60, true],
         [{ tokens: 200000, window: 200000 }, 100, true],
       ]) {
