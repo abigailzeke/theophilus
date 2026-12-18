@@ -63,6 +63,7 @@ const BARS = [
   { state: 'meter-bar-half', value: 50, says: '50%', filled: 50 },
   { state: 'meter-bar-near-full', value: 94, says: '94%', filled: 94 },
   { state: 'meter-bar-full', value: 100, says: '100%', filled: 100 },
+  { state: 'meter-bar-warn', value: 50, says: '50%', filled: 50, warn: true },
   { state: 'meter-bar-under-one', value: 0, says: 'Under 1%', filled: 1 },
   { state: 'meter-bar-none', value: null, says: 'Nothing yet', filled: 0 },
 ]
@@ -213,7 +214,7 @@ export default async function display(kit) {
     const said = await page.$eval(state(bar.state), meterSays, { ...bar, label: BAR_LABEL })
     const looked = await page.$eval(state(bar.state), barLook, bar)
     const problems = [...said, ...looked]
-    check(`${bar.state}: ${bar.value === null ? 'no meter, its words heard alone' : `a meter at ${bar.value} of 100`}, a bar 6 tall filled to ${bar.filled}`,
+    check(`${bar.state}: ${bar.value === null ? 'no meter, its words heard alone' : `a meter at ${bar.value} of 100`}, a bar 6 tall filled to ${bar.filled}${bar.warn ? ' in amber' : ''}`,
       problems.length === 0, problems.join(' | '))
   }
 
@@ -666,7 +667,7 @@ function barLook(state, meant) {
   if (!meant.filled && fill) problems.push('a fill, where none is drawn')
   if (meant.filled) {
     const share = fill ? (100 * fill.getBoundingClientRect().width) / track.getBoundingClientRect().width : 0
-    if (!fill || Math.abs(share - meant.filled) > 0.1 || getComputedStyle(fill).fill !== kit.token('meter')) problems.push(`its fill ${share.toFixed(2)}% in ${fill ? getComputedStyle(fill).fill : 'nothing'}, not ${meant.filled}%`)
+    if (!fill || Math.abs(share - meant.filled) > 0.1 || getComputedStyle(fill).fill !== kit.token(meant.warn ? 'warning' : 'meter')) problems.push(`its fill ${share.toFixed(2)}% in ${fill ? getComputedStyle(fill).fill : 'nothing'}, not ${meant.filled}%${meant.warn ? ' in amber' : ''}`)
   }
   const says = getComputedStyle(state.querySelector('[data-testid=meter-bar-says]'))
   if (meant.value !== null && says.lineHeight !== '24px') problems.push(`its words on a line of ${says.lineHeight}`)

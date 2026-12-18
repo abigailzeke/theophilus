@@ -6,7 +6,7 @@ import { createApp } from 'vue'
 import { describe, expect, it } from 'vitest'
 import MeterBar from '../../src/components/MeterBar.vue'
 
-function drawn(props: { value: number | null; says: string; filled?: number }) {
+function drawn(props: { value: number | null; says: string; filled?: number; warn?: boolean }) {
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp(MeterBar, { label: 'Context usage', ...props })
@@ -29,6 +29,7 @@ function drawn(props: { value: number | null; says: string; filled?: number }) {
     svgHidden: svg.getAttribute('aria-hidden'),
     track: svg.querySelector('rect')?.getAttribute('width'),
     fill: at('meter-bar-fill')?.getAttribute('width') ?? null,
+    warn: at('meter-bar')?.hasAttribute('data-warn'),
   }
   app.unmount()
   return seen
@@ -46,6 +47,7 @@ describe('the meter bar', () => {
       svgHidden: null,
       track: '100',
       fill: null,
+      warn: false,
     })
   })
 
@@ -72,6 +74,11 @@ describe('the meter bar', () => {
       svgHidden: 'true',
       track: '100',
       fill: null,
+      warn: false,
     })
+  })
+
+  it('is marked to warn when told to, as the ring is, and not otherwise', () => {
+    expect([drawn({ value: 50, says: '50%', warn: true }).warn, drawn({ value: 50, says: '50%' }).warn]).toEqual([true, false])
   })
 })

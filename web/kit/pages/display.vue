@@ -255,6 +255,9 @@ const LONG = 'word '.repeat(801)
       <div v-for="{ state, value } in SHARES" :key="state" :data-testid="`kit-meter-bar-${state}`" class="max-w-column">
         <MeterBar label="A share" :value="value" :says="`${value}%`" />
       </div>
+      <div data-testid="kit-meter-bar-warn" class="max-w-column">
+        <MeterBar label="A share" :value="50" says="50%" warn />
+      </div>
       <div data-testid="kit-meter-bar-under-one" class="max-w-column">
         <MeterBar label="A share" :value="0" :filled="1" says="Under 1%" />
       </div>
