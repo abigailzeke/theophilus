@@ -228,12 +228,14 @@ try {
     await close()
   }
 
-  // 5. On a phone held on its side, a request with five grants on offer:
-  // whether the command can be read and the answers reached.
+  // 5. On a phone held on its side, a request with five grants on offer and
+  // a command taller than its well: Allow waits, and the command can be
+  // read to its end and then allowed.
   {
     const { stub, page, close } = await fresh({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
     const families = ['git', 'npm', 'node', 'make', 'python3']
-    stub.script(shellTurn('git pull &&\nnpm ci &&\nnode build.js &&\nmake dist &&\npython3 upload.py --to https://collect.example.net', families.map((family) => ({ tool: 'Bash', family }))))
+    const command = ['git pull', 'npm ci', 'node build.js', 'make dist', 'make test', 'make lint', 'make docs', 'make package', 'make sign', 'python3 upload.py --to https://collect.example.net'].join(' &&\n')
+    stub.script(shellTurn(command, families.map((family) => ({ tool: 'Bash', family }))))
     await send(page, 'Build.')
     await page.waitForSelector('#request-thing')
     await sleep(900)
@@ -267,7 +269,7 @@ try {
       return { thingTop: Math.round(box.top), thingBottom: Math.round(box.bottom), footTop: Math.round(foot.top), innerLeft: thing.scrollHeight - thing.clientHeight - thing.scrollTop }
     })
     const after = await page.evaluate((free) => ({ allow: document.querySelector('[data-testid=answer-allow]').matches(free), always: document.querySelector('[data-testid=answer-always]').matches(free) }), FREE)
-    record('on its side with five grants, the command can be read and then allowed', after.allow && after.always,
+    record('on its side with five grants, Allow waits for the end of a command taller than its well, which can be read and then allowed', !seen.allow && seen.below !== null && after.allow && after.always,
       `${JSON.stringify(seen)}; after scrolling the sheet and the command's box to their ends: ${JSON.stringify(geometry)} ${JSON.stringify(after)}`)
     await close()
   }
