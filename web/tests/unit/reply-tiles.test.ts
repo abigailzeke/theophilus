@@ -193,3 +193,23 @@ describe('a reply in progress, as a tile is added', () => {
     expect(after).toBe(before)
   })
 })
+
+describe('a reply waiting on a permission request', () => {
+  // The agent's words before a tool call end with no newline: the next
+  // block's "\n\n" comes only once the tool has run. While the request
+  // waits for her answer, the words that say why it was made are drawn, as
+  // they were at d3f8ef6.
+  it('draws the words it said before the request, while the request waits', async () => {
+    const { fake, root, app } = await conversation()
+    const { request } = await import('./fake')
+    fake.store.state.pending = [pending('streaming', 'I’ll look it up now.')]
+    fake.store.state.requests.push({ request: request('r-wait'), deadline: Date.now() + 570000, answering: false, sentence: null, offered: false, after: null } as never)
+    await nextTick()
+    const reply = [...root.querySelectorAll('[data-testid=agent-message]')].at(-1)
+    const drawn = reply?.querySelector('[data-testid=reply-text]')?.textContent?.trim() ?? null
+    app.unmount()
+    fake.store.state.pending = []
+    fake.store.state.requests.splice(0)
+    expect(drawn).toBe('I’ll look it up now.')
+  })
+})
