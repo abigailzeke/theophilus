@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
 import { heard, listen, measure, quiet, refuse } from './drive.mjs'
-import { faceLook, failureLook } from './messages-look.mjs'
+import { faceLook, failureLook, noteLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -184,9 +184,9 @@ async function run(variant) {
     stub.script(async (turn) => {
       turn.record()
       await turn.wait(1000)
-      turn.piece('## Five days in Florence\n\nA plan, ')
+      turn.piece('## Five days in Florence\n\nA plan, a day at a time:\n\n')
       await gate
-      const rest = REPLY.slice('## Five days in Florence\n\nA plan, '.length)
+      const rest = REPLY.slice('## Five days in Florence\n\nA plan, a day at a time:\n\n'.length)
       for (let at = 0; at < rest.length; at += 6) {
         turn.piece(rest.slice(at, at + 6))
         if (at % 60 === 0) await turn.wait(2)
@@ -268,6 +268,7 @@ async function run(variant) {
     await answerWith(page, '[data-testid=answer-allow]')
     await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I ran the tests, and they pass.')
+    assert.deepEqual(await page.evaluate(noteLook, '[data-testid=note-line]', 'muted-foreground', 'You allowed it once'), [], `${variant.name}: a request's note`)
     assert.equal(await page.$('[data-testid=permission-request]'), null, 'the request leaves the screen once it is settled')
     assert.equal(stub.state.grants.length, grantsBefore, 'Allow saves nothing')
     await check(page, 'a shell request allowed')
@@ -421,6 +422,7 @@ async function run(variant) {
     pages.splice(pages.indexOf(other), 1)
     await device.close()
     await waitText(page, '[data-testid=note-line]', 'Denied automatically because nobody answered in time: running a shell command.', 15000)
+    assert.deepEqual(await page.evaluate(noteLook, '[data-testid=note-line]', 'warning', 'Denied automatically'), [], `${variant.name}: a request's note, refused, in its warning`)
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'nobody answered in time')
     await check(page, 'a request withdrawn by time')
     await shot(page, '05-withdrawn')
@@ -575,6 +577,7 @@ async function run(variant) {
     await waitText(page, '[data-testid=conversation-none]', 'No messages yet.')
     await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', 'No data yet')
     await waitText(page, ':is([data-testid=unsaved], [data-testid=session-unsaved])', 'The memory update of Thursday 10 December at 13:40 failed.')
+    assert.deepEqual(await page.evaluate(noteLook, ':is([data-testid=unsaved], [data-testid=session-unsaved])', 'warning', 'The memory update of'), [], `${variant.name}: the note of a session not saved`)
     await check(page, 'a new session')
     await shot(page, '07-new-session')
     // The memory unavailable: the line stays, with a sentence, and tries
