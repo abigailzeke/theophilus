@@ -188,7 +188,7 @@ try {
       const allow = document.querySelector('[data-testid=answer-allow]')
       return {
         hidden: box.scrollHeight - box.clientHeight,
-        allowEnabled: !allow.disabled,
+        allowEnabled: allow.matches(':not([disabled], [aria-disabled=true])'),
         told: [...document.querySelectorAll('[data-testid=permission-request] p')].some((p) => /more below|scroll|end of the command/i.test(p.textContent)),
       }
     })
