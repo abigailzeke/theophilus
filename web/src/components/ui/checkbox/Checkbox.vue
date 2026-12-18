@@ -7,6 +7,11 @@ import { reactiveOmit } from '@vueuse/core'
 import { cn } from '@/lib/utils'
 import { CheckboxIndicator, CheckboxRoot, useForwardPropsEmits } from 'reka-ui'
 
+// A's checkbox: a box of 20 on the card in the control's edge, checked in
+// her green with its check in white at the board's stroke of 2.5, and held
+// dashed and empty. The row round it, a label that holds it and its words,
+// is its target of 44, so it draws no target of its own; and the theme's
+// ring shows when the keyboard focuses it.
 const props = defineProps<CheckboxRootProps & { class?: HTMLAttributes['class'] }>()
 const emits = defineEmits<CheckboxRootEmits>()
 
@@ -20,14 +25,14 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     v-slot="slotProps"
     data-slot="checkbox"
     v-bind="forwarded"
-    :class="cn('border-input dark:bg-input/30 data-checked:bg-primary data-checked:text-primary-foreground dark:data-checked:bg-primary data-checked:border-primary aria-invalid:aria-checked:border-primary aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 flex size-4 items-center justify-center rounded-[6px] border transition-shadow group-has-disabled/field:opacity-50 focus-visible:ring-3 aria-invalid:ring-3 peer relative shrink-0 outline-none after:absolute after:-inset-x-3 after:-inset-y-2 disabled:cursor-not-allowed disabled:opacity-50', props.class)"
+    :class="cn('border-input bg-card text-primary-foreground data-checked:border-primary-edge data-checked:bg-primary disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground flex size-5 items-center justify-center rounded-xs border peer shrink-0 disabled:cursor-not-allowed', props.class)"
   >
     <CheckboxIndicator
       data-slot="checkbox-indicator"
       class="[&>svg]:size-3.5 grid place-content-center text-current transition-none"
     >
       <slot v-bind="slotProps">
-        <CheckIcon />
+        <CheckIcon :stroke-width="2.5" aria-hidden="true" />
       </slot>
     </CheckboxIndicator>
   </CheckboxRoot>
