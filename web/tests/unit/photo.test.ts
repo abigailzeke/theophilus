@@ -291,6 +291,11 @@ describe('the controls', () => {
       setup: () => () => h(PhotoControl, { agent: 'Rowan', place: 'names', ...props, photo: fake.store.state.names?.photo ?? null }),
     })
     const shown = mounted(holder)
+    // Two milliseconds, as a person's press always comes later than that:
+    // Vue lets an event pass the second of two listeners on one element, the
+    // kit's Button and the control's own, only when it came after the
+    // millisecond in which they were attached.
+    await new Promise((resolve) => setTimeout(resolve, 2))
     return { ...shown, fake }
   }
 
