@@ -199,6 +199,13 @@ async function edges(theme) {
       await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'weather')
     })
 
+    await step(`${theme}: Enter on the chosen type sends the form, as it did on the native radios, and the empty name is refused under it`, async () => {
+      await page.focus('#connection-new-kind-url')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('#connection-new-name-error', { timeout: 5000 })
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'connection-new-name')
+    })
+
     await step(`${theme}: the switch is reached by Tab and turns with Space and with Enter`, async () => {
       await page.$eval('#account-connectors', (each) => each.scrollIntoView({ block: 'center' }))
       assert.equal(await page.$eval('#account-connectors', (each) => each.getAttribute('role')), 'switch')
