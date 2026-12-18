@@ -541,8 +541,9 @@ try {
   // 12. The request's looks, as A draws them, on a phone and a desktop, in
   // light and in dark: the panel's fill, edge, corners and elevation, and
   // the scrim behind it; the seal's tile, the well, the agent's tile, what
-  // Always allow saves and the line of the time left; Deny and Allow held
-  // while inert, at rest, and Allow focused by the keyboard.
+  // Always allow saves, with Always allow clear of Deny's column, and the
+  // line of the time left; Deny and Allow held while inert, at rest, and
+  // Allow focused by the keyboard.
   for (const [viewport, scheme] of [[PHONE, 'light'], [PHONE, 'dark'], [DESKTOP, 'light'], [DESKTOP, 'dark']]) {
     const label = `on a ${viewport === PHONE ? 'phone' : 'desktop'}, in ${scheme}`
     const { stub, page, close } = await fresh(viewport, { scheme })
@@ -563,7 +564,7 @@ try {
       const focused = await page.evaluate(lookOf, 'focused', viewport === PHONE)
       const problems = [...inert, ...rest, ...focused]
       await page.screenshot({ path: path.join(SHOTS, `modal-12-${viewport === PHONE ? 'phone' : 'desktop'}-${scheme}.png`) })
-      record(`${label}, the request looks as A draws it: its panel, the scrim, the seal, the well, the agent's tile, what Always allow saves, the time's line, and Deny and Allow held, at rest and focused`, problems.length === 0, problems.join(' | '))
+      record(`${label}, the request looks as A draws it: its panel, the scrim, the seal, the well, the agent's tile, what Always allow saves with Always allow clear of Deny's column, the time's line, and Deny and Allow held, at rest and focused`, problems.length === 0, problems.join(' | '))
     } catch (error) {
       record(`the request's looks ${label}, the walk`, false, error.message.split('\n')[0])
     } finally {
@@ -731,9 +732,17 @@ function lookOf(what, phone) {
   want("the agent's tile", words.backgroundColor, colour('agent-tile'))
   want("the agent's tile's edge", edge(words), `solid 1px ${colour('agent-tile-edge')}`)
   want("the agent's tile's corners", corners(words), [radius('tile-tail'), radius('tile'), radius('tile'), radius('tile')].join(' '))
-  // What Always allow saves, in its box.
-  const saves = getComputedStyle(document.querySelector('[data-testid=always-says]'))
+  // What Always allow saves, in its box, and Always allow at its own width
+  // at the box's right, on Allow's side: no part of it over Deny's column,
+  // so that a slip from Deny never lands on it.
+  const savesBox = document.querySelector('[data-testid=always-says]')
+  const saves = getComputedStyle(savesBox)
   want("Always allow's box", `${edge(saves)} ${saves.borderTopLeftRadius}`, `solid 1px ${colour('border')} ${radius('md')}`)
+  const place = (name) => document.querySelector(`[data-testid=answer-${name}]`).getBoundingClientRect()
+  const [always, deny] = [place('always'), place('deny')]
+  const boxRight = savesBox.getBoundingClientRect().right - parseFloat(saves.borderRightWidth) - parseFloat(saves.paddingRight)
+  want('Always allow beside Deny\'s column', always.left >= deny.right - 0.5 ? 'clear of it' : `${(deny.right - always.left).toFixed(1)} over it`, 'clear of it')
+  want("Always allow at its box's right", Math.round(always.right * 2) / 2, Math.round(boxRight * 2) / 2)
   // The line of the time left: three high, its fill on its track.
   const line = document.querySelector('[data-testid=time-track]')
   want("the time's line", `${Math.round(line.getBoundingClientRect().height * 4) / 4} ${getComputedStyle(line.querySelector('rect')).fill} ${getComputedStyle(document.querySelector('[data-testid=time-indicator]')).fill}`, `3 ${colour('meter-track')} ${colour('meter')}`)

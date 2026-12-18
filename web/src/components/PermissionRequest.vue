@@ -372,11 +372,14 @@ watch(() => request.value.id, changed)
             <span data-testid="request-time" :class="{ 'font-medium text-destructive': urgent }">{{ timeSays }}</span>
             <span v-if="more" data-testid="request-more">{{ W.request.more(more) }}</span>
           </p>
-          <div data-testid="request-answers" class="grid grid-cols-2 gap-2">
-            <Button data-testid="answer-deny" variant="outline" size="tall" class="md:min-w-30" type="button" :disabled="answersDisabled" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
+          <!-- On a desktop each answer is at least 36 steps wide, past the 30
+             A draws, so that Always allow, at its own width in its box
+             above, stands wholly on Allow's side. -->
+        <div data-testid="request-answers" class="grid grid-cols-2 gap-2">
+            <Button data-testid="answer-deny" variant="outline" size="tall" class="md:min-w-36" type="button" :disabled="answersDisabled" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
               {{ W.request.deny }}
             </Button>
-            <Button data-testid="answer-allow" variant="default" size="tall" class="md:min-w-30" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
+            <Button data-testid="answer-allow" variant="default" size="tall" class="md:min-w-36" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
               {{ W.request.allow }}
             </Button>
           </div>
@@ -391,7 +394,9 @@ watch(() => request.value.id, changed)
       <ul class="space-y-1.5">
         <li v-for="(grant, index) in request.grants" :key="index"><WordsText data-testid="always-grant-words" :words="grantWords(grant)" capital />.</li>
       </ul>
-      <Button data-testid="answer-always" variant="outline" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
+      <!-- On Allow's side at its own width, never over Deny's column, so a
+           slip from Deny never lands on it. -->
+      <Button data-testid="answer-always" variant="outline" class="self-end" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
         {{ W.request.always }}
       </Button>
     </div>
