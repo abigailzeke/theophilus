@@ -31,7 +31,7 @@ vi.mock('../../src/app', async () => {
     },
     // The agent's portrait beside its words in a request reads the photo's
     // version from the names: there is none.
-    store: { state: { names: null }, photoRefreshes: { count: 0 } },
+    store: { state: { names: null }, photoFailure: { version: null } },
   }
 })
 

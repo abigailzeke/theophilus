@@ -1,13 +1,3 @@
-<script lang="ts">
-import { ref } from 'vue'
-
-// The photo version that failed to load, and the refresh count at the
-// time, kept once for every portrait: each shows the initial instead until
-// the next refresh, so that a portrait drawn after the failure, as beside a
-// reply that arrives later, does not ask for the photo again.
-const failed = ref<{ version: string | null; refreshes: number } | null>(null)
-</script>
-
 <script setup lang="ts">
 // AgentPortrait: the agent's portrait, a circle at every size. It shows
 // the agent's photo, if one is set, over the niche, a lit ground holding
@@ -16,8 +6,9 @@ const failed = ref<{ version: string | null; refreshes: number } | null>(null)
 // agent's name is always given beside it.
 //
 // The photo is requested by the version the names carry, unless `photo`
-// gives another. A photo that failed to load is tried again at the App's
-// next refresh.
+// gives another. A version that failed to load is noted in the store, so
+// that no portrait asks for it again until the App's next refresh, or
+// until the photo is set again.
 import { computed } from 'vue'
 import { store } from '../app'
 import { photoPath } from '../lib/photo'
@@ -50,15 +41,9 @@ const props = defineProps<{
 }>()
 
 const version = computed(() => (props.photo !== undefined ? props.photo : (store.state.names?.photo ?? null)))
-const photoSrc = computed(() => {
-  const shown = version.value
-  if (!shown) return null
-  const before = failed.value
-  if (before && before.version === shown && before.refreshes === store.photoRefreshes.count) return null
-  return photoPath(shown)
-})
+const photoSrc = computed(() => (version.value && version.value !== store.photoFailure.version ? photoPath(version.value) : null))
 function loadFailed() {
-  failed.value = { version: version.value, refreshes: store.photoRefreshes.count }
+  if (version.value) store.photoFailed(version.value)
 }
 
 // The name's first letter or digit, capitalised.

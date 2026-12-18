@@ -158,6 +158,27 @@ describe('a reply’s portrait', () => {
   })
 })
 
+describe('a photo that failed to load', () => {
+  it('is asked for again when this device sets the same file again', async () => {
+    const fake = await theFake()
+    fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: 'e'.repeat(32) }
+    const { default: AgentPortrait } = await import('../../src/components/AgentPortrait.vue')
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(AgentPortrait, { name: 'Rowan', size: 'top' })
+    app.mount(root)
+    root.querySelector('img[data-testid=portrait-photo]')!.dispatchEvent(new Event('error'))
+    await nextTick()
+    const failed = root.querySelector('img[data-testid=portrait-photo]')
+    fake.store.photoChanged('e'.repeat(32))
+    await nextTick()
+    const again = root.querySelector('img[data-testid=portrait-photo]')?.getAttribute('src')
+    app.unmount()
+    expect(failed).toBeNull()
+    expect(again).toBe(`/api/agent-photo?v=${'e'.repeat(32)}`)
+  })
+})
+
 describe('a reply in progress, as a tile is added', () => {
   it('keeps its one typing indicator, moved to the new last tile rather than drawn again', async () => {
     const { fake, root, app } = await conversation()

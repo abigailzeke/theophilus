@@ -595,7 +595,7 @@ export function createStore(deps: Deps) {
 
   async function refresh(): Promise<void> {
     checkStream()
-    photoRefreshes.count += 1
+    photoFailure.version = null
     await Promise.all([readMessages(), readPermissions(), readUnsaved(), readMemory(), readModels(), readUsage()])
   }
 
@@ -604,13 +604,21 @@ export function createStore(deps: Deps) {
   // device may change it too, so readPermissions() also takes it, every
   // few seconds while the App is in view and at each refresh. A read
   // started before this device's own change never restores the older
-  // version. photoRefreshes counts refreshes, so a photo that failed to
-  // load is tried again at the next one.
+  // version.
+  //
+  // photoFailed() notes a version that failed to load in a portrait: every
+  // portrait then shows the initial in its place and asks for it no more,
+  // until the next refresh, or until this device sets the photo again, even
+  // to the same file.
   let photoChanges = 0
-  const photoRefreshes = reactive({ count: 0 })
+  const photoFailure = reactive({ version: null as string | null })
   function photoChanged(version: string | null): void {
     photoChanges += 1
+    photoFailure.version = null
     if (state.names) state.names.photo = version
+  }
+  function photoFailed(version: string): void {
+    photoFailure.version = version
   }
 
   function photoRead(data: { photo: string | null }, mine: number): void {
@@ -1335,7 +1343,8 @@ export function createStore(deps: Deps) {
     drawnUsage,
     chooseModel,
     photoChanged,
-    photoRefreshes,
+    photoFailure,
+    photoFailed,
     readEarlier,
     send,
     sendAgain,
