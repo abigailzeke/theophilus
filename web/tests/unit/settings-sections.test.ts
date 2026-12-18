@@ -146,7 +146,7 @@ describe('Settings, in four sections', () => {
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
   })
 
-  it('holds no New session and no question before it, and the account’s usage only while the server reports one, as the week’s bar under the context', async () => {
+  it('holds no New session and no question before it, and the account’s usage only while the server reports one, as the week’s bar in Session', async () => {
     // Settings takes nothing given in its place, as New session once was;
     // nor does it hold "Update now", which took New session's place at the
     // top of the conversation, or the question it asks.
