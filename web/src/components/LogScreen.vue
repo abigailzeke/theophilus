@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
                   <div class="mt-2 mb-3 grid gap-x-6 md:grid-cols-3">
                     <label v-for="part in PARTS" :key="part.key" data-testid="log-part" class="flex min-h-target cursor-pointer items-center gap-3">
                       <Checkbox :model-value="state.parts.includes(part.key)" @update:model-value="togglePart(part.key, $event)" />
-                      <span>{{ W.log.parts[part.key] }}</span>
+                      <span data-testid="log-part-words">{{ W.log.parts[part.key] }}</span>
                     </label>
                   </div>
                   <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="partsOpen = false">{{ W.log.done }}</Button>

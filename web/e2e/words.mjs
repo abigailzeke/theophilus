@@ -468,7 +468,7 @@ async function run({ name, viewport, theme }) {
     const sheet = await page.evaluate(() => ({
       legend: document.querySelector('#log-parts legend')?.textContent,
       quick: [...document.querySelectorAll('[data-testid=log-parts-quick] button')].map((button) => button.textContent.trim()),
-      parts: [...document.querySelectorAll('[data-testid=log-part] span')].map((part) => part.textContent),
+      parts: [...document.querySelectorAll('[data-testid=log-part-words]')].map((part) => part.textContent),
       done: document.querySelector('[data-testid=log-parts-done]')?.textContent.trim(),
     }))
     assert.deepEqual(sheet, {
