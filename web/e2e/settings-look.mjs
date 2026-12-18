@@ -41,7 +41,8 @@ export function indexLook(root, current) {
 //   and 40 between one section and the next;
 // - each card, the surface edged all round by a hairline at A's corner, its
 //   groups padded 20 by 16, 24 at the sides from md on and 24 above and
-//   below with a fine pointer alone, and split by hairlines;
+//   below with a fine pointer alone, and split by hairlines; Connections,
+//   which draws its own groups, is read by its own drives;
 // - the groups' headings in the base size, semibold;
 // - Appearance's pill edged in the control's edge, the chosen segment in
 //   her green with its words light, the others bare;
@@ -78,11 +79,13 @@ export function settingsLook() {
     const where = card.closest('section').id
     const style = getComputedStyle(card)
     want(`${where}'s card`, [style.backgroundColor, ...['Top', 'Right', 'Bottom', 'Left'].map((side) => edge(style, side)), style.borderTopLeftRadius], [colour('card'), hairline, hairline, hairline, hairline, themed('border-top-left-radius', '--radius-card')])
-    const groups = [...card.children]
+    // Settings' own groups: Connections draws its own, and holds them.
+    const groups = [...card.children].filter((group) => !group.matches('[data-testid=connections-group]'))
     groups.forEach((group, at) => {
       const each = getComputedStyle(group)
+      const closed = group.nextElementSibling !== null
       want(`${where}'s group ${at + 1}, its room`, [each.paddingTop, each.paddingRight, each.paddingBottom, each.paddingLeft], [px(fine ? 6 : 5), px(md ? 6 : 4), px(fine ? 6 : 5), px(md ? 6 : 4)])
-      want(`${where}'s group ${at + 1}, closed`, at < groups.length - 1 ? edge(each, 'Bottom') : each.borderBottomWidth, at < groups.length - 1 ? hairline : '0px')
+      want(`${where}'s group ${at + 1}, closed`, closed ? edge(each, 'Bottom') : each.borderBottomWidth, closed ? hairline : '0px')
     })
   }
 

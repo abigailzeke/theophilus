@@ -310,10 +310,8 @@ const agent = computed(() => props.names?.agent ?? '')
             </div>
           </CardContent>
           <ModelsGroup :noticed="props.noticed" />
-          <!-- The group's room in the card: Connections draws what is in it. -->
-          <CardContent>
-            <ConnectionsGroup :noticed="props.noticed" />
-          </CardContent>
+          <!-- Connections draws its own groups of the card. -->
+          <ConnectionsGroup :noticed="props.noticed" />
         </Card>
       </section>
 
