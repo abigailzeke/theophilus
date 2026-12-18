@@ -16,6 +16,7 @@ import type { ServerMessage } from '../../src/lib/api'
 import type { Pending, Shown } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
+import { pastTheMountingMillisecond } from './kit-mount'
 
 // The store the conversation and Update now are drawn from: the fake
 // API's, held here so that each test can set what the server holds.
@@ -210,12 +211,10 @@ describe('a tap on a message', () => {
     await nextTick()
     expect(root.querySelector('[data-testid=message-menu]')).toBeNull()
     // "What happened" opens the log of the message, from its control,
-    // pressed a millisecond after it is drawn, as a person's press always
-    // comes: Vue lets an event pass the second of two listeners on one
-    // element only after the millisecond in which they were attached.
+    // pressed as a person presses it, after the millisecond of its mounting.
     message.click()
     await nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 2))
+    await pastTheMountingMillisecond()
     ;(root.querySelector('[data-testid=user-message] [data-testid=message-menu] button') as HTMLButtonElement).click()
     await nextTick()
     expect(opened).toEqual([[{ id: 'a1', time: at(-13), text: 'Plan my mornings.' }, 'more-s1']])

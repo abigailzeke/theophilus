@@ -3,16 +3,21 @@
 
 import { createApp, nextTick, type VNode } from 'vue'
 
+// Waits past the millisecond in which what was just drawn was mounted, as
+// a person's press always comes later than that: Vue lets an event pass the
+// second of two listeners on one element only when it came after the
+// millisecond in which they were attached.
+export function pastTheMountingMillisecond() {
+  return new Promise((resolve) => setTimeout(resolve, 2))
+}
+
 export async function mount(render: () => VNode | VNode[]) {
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({ render })
   app.mount(root)
   await nextTick()
-  // A millisecond, as a person's press always comes later than that: Vue
-  // lets an event pass the second of two listeners on one element only
-  // when it came after the millisecond in which they were attached.
-  await new Promise((resolve) => setTimeout(resolve, 2))
+  await pastTheMountingMillisecond()
   return {
     root,
     unmount() {
