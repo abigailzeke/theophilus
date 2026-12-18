@@ -50,9 +50,12 @@ async function form() {
 }
 
 const field = (root: Element, id: string) => root.querySelector(`#${id}`) as HTMLInputElement
-function type(input: HTMLInputElement, value: string) {
+// Types into a field, as a user does, with a moment before what comes
+// next: the kit's Input hands what was typed to the form on the next tick.
+async function type(input: HTMLInputElement, value: string) {
   input.value = value
   input.dispatchEvent(new Event('input'))
+  await nextTick()
 }
 async function submit(root: Element) {
   root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -93,10 +96,10 @@ describe('the first start', () => {
     const { root, app, made, asked } = await form()
     await submit(root)
     const both = [made.store.state.form.agent, made.store.state.form.user, document.activeElement?.id]
-    type(field(root, 'name-agent'), 'Lark')
+    await type(field(root, 'name-agent'), 'Lark')
     await submit(root)
     const one = [made.store.state.form.agent, made.store.state.form.user, document.activeElement?.id, root.querySelector('#name-user-error')?.textContent]
-    type(field(root, 'name-user'), '   ')
+    await type(field(root, 'name-user'), '   ')
     await submit(root)
     const blank = made.store.state.form.user
     app.unmount()
@@ -109,8 +112,8 @@ describe('the first start', () => {
 
   it('sends what was typed, both names, once both are given', async () => {
     const { root, app, asked } = await form()
-    type(field(root, 'name-agent'), 'Lark')
-    type(field(root, 'name-user'), 'Ana')
+    await type(field(root, 'name-agent'), 'Lark')
+    await type(field(root, 'name-user'), 'Ana')
     await submit(root)
     app.unmount()
     expect(asked).toEqual([['Ana', 'Lark']])
@@ -118,7 +121,7 @@ describe('the first start', () => {
 
   it('the initial follows the agent’s name as it is typed', async () => {
     const { root, app } = await form()
-    type(field(root, 'name-agent'), 'lark')
+    await type(field(root, 'name-agent'), 'lark')
     await flush()
     const initial = root.querySelector('[data-testid=portrait-initial]')?.textContent
     app.unmount()
