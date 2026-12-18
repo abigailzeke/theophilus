@@ -363,7 +363,10 @@ async function looks(name, size, theme) {
       await tabTo(page, `#${id}`)
       await expect(`#${id} focused by the keyboard draws the theme's ring`, 'focused', `#${id}`)
     }
-    await expect('the type\'s segments: one edged pill, the chosen one her green', 'segments')
+    await expect('the type\'s segments: one edged pill, the chosen one her green, under a label drawn as a field\'s', 'segments')
+    await step(`${mode}: the type is said once, in Chrome's tree: a radio group named Type with no group round it, each segment a radio named by its words`, async () => {
+      assert.deepEqual(await typeHeard(page), { groups: [], radiogroups: ['Type'], radios: ['Local program, checked', 'URL, not checked'] })
+    })
     await tabTo(page, '#connection-new-program')
     await expect('the chosen segment focused by the keyboard draws the theme\'s ring', 'focused', '#connection-new-program')
     // A URL: its segment chosen by the arrow key, its field at rest, focused
@@ -433,6 +436,25 @@ async function looks(name, size, theme) {
   } finally {
     await context.close()
     await server.stop()
+  }
+}
+
+// What Chrome's accessibility tree says of the form's type: the names of
+// any group in the form, of its radio groups, and of each radio with
+// whether it is checked.
+async function typeHeard(page) {
+  const cdp = await page.createCDPSession()
+  try {
+    const { result } = await cdp.send('Runtime.evaluate', { expression: "document.querySelector('[data-testid=connection-add-form]')" })
+    const named = async (role) => (await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role })).nodes
+    const checked = (node) => node.properties?.find((property) => property.name === 'checked')?.value.value === 'true'
+    return {
+      groups: (await named('group')).map((node) => node.name?.value ?? ''),
+      radiogroups: (await named('radiogroup')).map((node) => node.name?.value ?? ''),
+      radios: (await named('radio')).map((node) => `${node.name?.value}, ${checked(node) ? 'checked' : 'not checked'}`),
+    }
+  } finally {
+    await cdp.detach()
   }
 }
 
@@ -638,7 +660,9 @@ function looksOf(what, { focused, own }) {
   if (what === 'segments') {
     const group = one('[data-testid=connection-add-form] [role=radiogroup]')
     const drawn = style(group)
-    want('the type\'s name', document.getElementById(group.getAttribute('aria-labelledby'))?.textContent, 'Type')
+    const label = document.getElementById(group.getAttribute('aria-labelledby'))
+    want('the type\'s name', label?.textContent, 'Type')
+    words(label, 'the type\'s label', '--text-label', '500', 'foreground')
     want('the pill', `${drawn.backgroundColor} | ${edge(drawn)} | ${drawn.borderTopLeftRadius}`, `${colour('card')} | solid 1px ${colour('input')} | ${themed('border-top-left-radius', '--radius-segments')}`)
     for (const radio of group.querySelectorAll('[role=radio]')) {
       const chosen = radio.getAttribute('aria-checked') === 'true'

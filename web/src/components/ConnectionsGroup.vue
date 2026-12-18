@@ -48,7 +48,7 @@ import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
 import { W } from '../lib/words'
 import { Button } from '@/components/ui/button'
 import { CardContent, CardHeader } from '@/components/ui/card'
-import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -362,13 +362,15 @@ watch(
           <Input v-model="name" v-bind="fieldAttributes('name')" type="text" :placeholder="C.namePlaceholder" />
           <FieldError v-if="errors.name" :id="errorOf('name')" :alert="false">{{ errors.name }}</FieldError>
         </Field>
-        <FieldSet>
-          <FieldLegend id="connection-type-legend" variant="label">{{ C.type }}</FieldLegend>
-          <RadioGroup v-model="kind" aria-labelledby="connection-type-legend" @keydown.enter="sendOnEnter">
+        <!-- The type is named once, by its radio group: its label is drawn
+             as a field's, and no fieldset round it names it again. -->
+        <div class="flex flex-col items-start gap-1.5">
+          <FieldLabel id="connection-type-label" as="span">{{ C.type }}</FieldLabel>
+          <RadioGroup v-model="kind" aria-labelledby="connection-type-label" @keydown.enter="sendOnEnter">
             <RadioGroupItem id="connection-new-program" value="program">{{ C.program }}</RadioGroupItem>
             <RadioGroupItem id="connection-new-kind-url" value="url">{{ C.url }}</RadioGroupItem>
           </RadioGroup>
-        </FieldSet>
+        </div>
         <template v-if="kind === 'program'">
           <Field>
             <FieldLabel :for="inputOf('command')">{{ C.command }}</FieldLabel>
