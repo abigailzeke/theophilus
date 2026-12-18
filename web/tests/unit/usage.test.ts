@@ -95,7 +95,7 @@ describe('the usage to draw', () => {
 })
 
 describe('the store', () => {
-  it('reads the usage as it starts, keeps it, and offers it to draw until it resets', async () => {
+  it('reads the usage as it starts, keeps it, and offers it and its share in percent to draw until it resets', async () => {
     const made = fake()
     made.world.usage = READING
     await made.store.start()
@@ -104,6 +104,8 @@ describe('the store', () => {
     expect(made.store.state.usage).toEqual(KEPT)
     expect(made.store.drawnUsage(BEFORE)).toEqual(KEPT)
     expect(made.store.drawnUsage(RESET)).toBeNull()
+    // Its share, in whole percent, as the ring and the bar show it.
+    expect([made.store.drawnPercent(BEFORE), made.store.drawnPercent(RESET)]).toEqual([42, null])
     // Past its reset, the reading is still kept, and drawn no more.
     expect(made.store.state.usage).toEqual(KEPT)
   })

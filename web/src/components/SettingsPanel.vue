@@ -132,10 +132,7 @@ function choose(choice: Appearance) {
 const context = computed(() => contextReading(props.context ?? null))
 const half = computed(() => contextHalf(props.context ?? null))
 const now = useNow()
-const usage = computed(() => {
-  const drawn = store.drawnUsage(now.value)
-  return drawn && Math.round(drawn.used * 100)
-})
+const usage = computed(() => store.drawnPercent(now.value))
 let stopFollowing: () => void = () => {}
 
 // The four sections in order, with their index labels. Each is the element

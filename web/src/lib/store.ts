@@ -10,7 +10,8 @@
 // - the unsaved sessions, the context's numbers, the memory update times
 //   and the conversation's model, with the models it may be given;
 // - the account's usage, as the server last reported it (`usage`), and
-//   the one to draw (drawnUsage()).
+//   the one to draw (drawnUsage()), with its share in percent
+//   (drawnPercent()).
 //
 // The server is reached through `deps.api`, and time through `deps.now`,
 // `deps.wait` and `deps.later`, so tests can run the store on a fake
@@ -900,6 +901,13 @@ export function createStore(deps: Deps) {
     return usageToDraw(state.usage, now)
   }
 
+  // The share of the usage to draw now, in whole percent, as the week's
+  // ring under the box and its bar in Settings show it, or null for none.
+  function drawnPercent(now: Date): number | null {
+    const drawn = drawnUsage(now)
+    return drawn && Math.round(drawn.used * 100)
+  }
+
   // Reads the conversation's model from the models list, as Settings does.
   // A settings notice reads it again.
   let modelReadings = 0
@@ -1369,6 +1377,7 @@ export function createStore(deps: Deps) {
     readModels,
     readUsage,
     drawnUsage,
+    drawnPercent,
     chooseModel,
     photoChanged,
     photoFailure,
