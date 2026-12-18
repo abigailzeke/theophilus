@@ -27,7 +27,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
-import { fieldLook, savedLook } from './settings-look.mjs'
+import { fieldErrorLook, selectLook } from './kit/controls.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -192,11 +192,12 @@ async function run({ name, viewport, theme }) {
     await screen('01-models-default', 'the Models group with Default', 'section[data-testid=models-group]')
     // The field at rest, and focused by the keyboard.
     await sleep(300)
-    assert.deepEqual(await page.evaluate(fieldLook, 'model-conversation', 'rest'), [], 'the field at rest')
+    assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'rest'), [], 'the field at rest')
+    assert.equal(await page.$('[data-testid=model-row] [data-slot=field-error]'), null, 'no sentence in error at rest')
     await page.focus('[data-testid=photo-choose]')
     await page.keyboard.press('Tab')
     await sleep(300)
-    assert.deepEqual(await page.evaluate(fieldLook, 'model-conversation', 'focused'), [], 'the field focused by the keyboard')
+    assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], 'the field focused by the keyboard')
     await screen('01b-models-focused', 'the Models group, a select focused', 'section[data-testid=models-group]')
     await page.evaluate(() => document.activeElement?.blur())
 
@@ -224,7 +225,7 @@ async function run({ name, viewport, theme }) {
     await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saving…')
     await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saved.')
     assert.equal(stub.state.models.chosen.conversation, 'sonnet')
-    assert.deepEqual(await page.evaluate(savedLook, 'model-conversation'), [], 'saved, with its check in the green')
+    assert.deepEqual(await page.$eval('[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', savedLook), [], 'saved, with its check in the green')
     await screen('02b-models-saved', 'the Models group, a model saved', 'section[data-testid=models-group]')
     const write = stub.log.filter((entry) => entry.method === 'PUT' && entry.path === '/api/models').at(-1)
     assert.deepEqual(write.body, { role: 'conversation', model: 'sonnet' })
@@ -268,7 +269,12 @@ async function run({ name, viewport, theme }) {
       ['Could not save the model.', 'fable'],
       'a save refused, said under the select, which shows what the server holds',
     )
-    assert.deepEqual(await page.evaluate(fieldLook, 'model-conversation', 'error'), [], 'the field in error')
+    // In error: the App's sentence under the select, red with its icon,
+    // and the select's edge plain, since it shows what the server holds.
+    const row = '[data-testid=model-row]:has(#model-conversation)'
+    assert.deepEqual(await page.$eval(`${row} [data-slot=field-error]`, fieldErrorLook), [], 'the field in error: its sentence')
+    assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'rest'), [], 'the field in error: its select plain')
+    assert.ok(await page.$eval(row, (field) => field.querySelector('[data-slot=field-error]').getBoundingClientRect().top >= field.querySelector('select').getBoundingClientRect().bottom), 'the field in error: its sentence under the select')
     await screen('03b-models-not-saved', 'the Models group, a model not saved', 'section[data-testid=models-group]')
     page.off('request', refuseSave)
     await page.setRequestInterception(false)
@@ -316,6 +322,17 @@ async function run({ name, viewport, theme }) {
   }
 }
 
+
+// Runs in the page, on "Saved." under a model's select: medium, in the
+// green of chosen marks, after its check, in the green too at A's stroke.
+function savedLook(said) {
+  const { colour } = window.e2e
+  const style = getComputedStyle(said)
+  const icon = said.querySelector('svg')
+  const found = [said.textContent.trim(), style.color, style.fontWeight, icon ? getComputedStyle(icon).color : null, icon ? getComputedStyle(icon).strokeWidth : null]
+  const green = colour('primary-text')
+  return JSON.stringify(found) === JSON.stringify(['Saved.', green, '500', green, '1.75px']) ? [] : [`"Saved.": ${JSON.stringify(found)}`]
+}
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))

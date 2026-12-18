@@ -31,7 +31,9 @@ import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { faceLook } from './messages-look.mjs'
-import { meterLook, settingsLook, switchLook } from './settings-look.mjs'
+import { switchLook } from './kit/controls.mjs'
+import { barLook } from './kit/display.mjs'
+import { settingsLook } from './settings-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -281,7 +283,7 @@ try {
         stub.state.context = numbers
         const page = await open(context, stub, PHONE, { scheme })
         await settingsOpened(page)
-        looks(await page.$eval('[data-testid=context-bar]', meterLook, { filled, warn }), `the context's bar at ${filled}`)
+        looks(await page.$eval('[data-testid=context-bar]', barLook, { filled, warn, value: numbers.tokens === null ? null : filled }), `the context's bar at ${filled}`)
         await page.$eval('#settings-section-session', (section) => section.scrollIntoView())
         await page.screenshot({ path: path.join(SHOTS, `settings-edges-context-${filled}-${scheme}.png`) })
         await page.close()
@@ -296,7 +298,7 @@ try {
       await page.click('[data-testid=every-shell-command]')
       await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]').getAttribute('aria-checked') === 'true')
       await sleep(300)
-      looks(await page.evaluate(switchLook, 'on'), 'the switch on')
+      looks(await page.$eval('[data-testid=every-shell-command]', switchLook, 'on'), 'the switch on')
       await page.$eval('[data-testid=every-shell-command]', (row) => row.scrollIntoView({ block: 'center' }))
       await page.screenshot({ path: path.join(SHOTS, `settings-edges-switch-on-${scheme}.png`) })
       await page.click('[data-testid=every-shell-command]')
@@ -308,7 +310,7 @@ try {
       await page.click('#open-settings')
       await page.waitForSelector('[data-testid=settings-permissions] [role=alert]')
       await sleep(300)
-      looks(await page.evaluate(switchLook, 'held'), 'the switch held')
+      looks(await page.$eval('[data-testid=every-shell-command]', switchLook, 'held'), 'the switch held')
       await page.$eval('[data-testid=every-shell-command]', (row) => row.scrollIntoView({ block: 'center' }))
       await page.screenshot({ path: path.join(SHOTS, `settings-edges-switch-held-${scheme}.png`) })
       stub.state.settingsUnreadable = false

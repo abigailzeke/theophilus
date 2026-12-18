@@ -16,8 +16,6 @@
 // phone, at twice the text size, no segment leaves its pill or the window,
 // and no chosen segment's fill crosses the pill's curved edge.
 
-import { indexLook } from '../settings-look.mjs'
-
 // The buttons that take a press, by state.
 const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
 
@@ -88,11 +86,10 @@ export default async function controls(kit) {
     })
     check(`${each}: edged twice in red`, edge.edge === edge.red && edge.ring, JSON.stringify(edge))
   }
-  const said = await page.$eval(`${state('field-error')} [data-slot=field-error]`, (error) => {
-    const icon = getComputedStyle(error.querySelector('svg'))
-    return { red: window.kit.token('destructive'), words: getComputedStyle(error).color, icon: icon.color, stroke: icon.strokeWidth }
-  })
-  check("field-error: its sentence in red, after its icon in red at A's stroke of 1.75", said.words === said.red && said.icon === said.red && said.stroke === '1.75px', JSON.stringify(said))
+  const said = await page.$eval(`${state('field-error')} [data-slot=field-error]`, fieldErrorLook)
+  check("field-error: its sentence in red, after its icon in red at A's stroke of 1.75", said.length === 0, said.join(' | '))
+  const selected = await page.$eval(`${state('native-select-rest')} select`, selectLook, 'rest')
+  check("native-select-rest: the card's fill in the control's edge, a field's corner and height, its words 16 or more", selected.length === 0, selected.join(' | '))
 
   // The select's chevron, in grey at A's stroke of 1.75.
   const chevron = await page.$eval(`${state('native-select-rest')} [data-slot=native-select-icon]`, (icon) => ({ grey: window.kit.token('muted-foreground'), colour: getComputedStyle(icon).color, stroke: getComputedStyle(icon).strokeWidth }))
@@ -185,27 +182,31 @@ export default async function controls(kit) {
   }
 
   // The switch: drawn otherwise when on, and turned on and off.
-  const off = await switchLook(page, state('switch-off'))
-  const on = await switchLook(page, state('switch-on'))
+  const off = await switchState(page, state('switch-off'))
+  const on = await switchState(page, state('switch-on'))
   check('a switch on is drawn otherwise than one off, its track and its thumb',
     off.checked === 'false' && on.checked === 'true' && off.track !== on.track && off.thumb !== on.thumb && off.offset < on.offset,
     `off ${JSON.stringify(off)}, on ${JSON.stringify(on)}`)
-  const heldOff = await switchLook(page, state('switch-held'))
-  const heldOn = await switchLook(page, state('switch-held-on'))
+  for (const [each, look] of [['switch-off', 'off'], ['switch-on', 'on'], ['switch-held', 'held']]) {
+    const drawn = await page.$eval(state(each), switchLook, look)
+    check(`${each}: drawn ${look} as A draws it, its words in the base size`, drawn.length === 0, drawn.join(' | '))
+  }
+  const heldOff = await switchState(page, state('switch-held'))
+  const heldOn = await switchState(page, state('switch-held-on'))
   check('a held switch on is drawn otherwise than one off', heldOff.offset < heldOn.offset, `off ${JSON.stringify(heldOff)}, on ${JSON.stringify(heldOn)}`)
   const toggle = `${state('switch-off')} [role=switch]`
   await press(toggle)
-  const pressedOn = await switchLook(page, state('switch-off'))
+  const pressedOn = await switchState(page, state('switch-off'))
   await press(toggle)
-  const pressedOff = await switchLook(page, state('switch-off'))
+  const pressedOff = await switchState(page, state('switch-off'))
   check('a press turns the switch on, drawn as on, and off again',
     pressedOn.checked === 'true' && pressedOn.track === on.track && pressedOn.thumb === on.thumb && pressedOff.checked === 'false' && pressedOff.track === off.track,
     `on ${JSON.stringify(pressedOn)}, off ${JSON.stringify(pressedOff)}`)
   await focusByKeyboard(toggle, 'switch-off')
   await page.keyboard.press('Space')
-  const spaceOn = await switchLook(page, state('switch-off'))
+  const spaceOn = await switchState(page, state('switch-off'))
   await page.keyboard.press('Enter')
-  const enterOff = await switchLook(page, state('switch-off'))
+  const enterOff = await switchState(page, state('switch-off'))
   check('Space turns the switch on and Enter off', spaceOn.checked === 'true' && enterOff.checked === 'false', `${spaceOn.checked}, then ${enterOff.checked}`)
 
   // The segments: the chosen one drawn otherwise, chosen by a press and by
@@ -376,6 +377,108 @@ export default async function controls(kit) {
   await cdp.detach()
 }
 
+// The Settings index, under the element given, with the item of the id
+// given as the current one: each item a ghost pill of the index's width,
+// 44 tall at least, its words at its start, 16 in, in the base size; the current
+// one marked, filled in the pale green, its words green and semibold; the
+// others bare, their words in the text's colour.
+export function indexLook(root, current) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const nav = root.matches('nav') ? root : root.querySelector('nav')
+  const width = nav.getBoundingClientRect().width
+  const base = getComputedStyle(document.documentElement).fontSize
+  for (const item of nav.querySelectorAll('button')) {
+    const style = getComputedStyle(item)
+    const box = item.getBoundingClientRect()
+    const name = item.textContent.trim()
+    const now = item.id === current
+    if ((item.getAttribute('aria-current') === 'location') !== now) problems.push(`${name} ${now ? 'not marked' : 'marked'} current`)
+    if (item.dataset.variant !== 'ghost') problems.push(`${name} of the variant ${item.dataset.variant}`)
+    if (box.height < 44 || Math.abs(box.width - width) > 0.5) problems.push(`${name} ${box.width} by ${box.height} in an index ${width} wide`)
+    const range = document.createRange()
+    range.selectNodeContents(item)
+    const start = range.getBoundingClientRect().left - box.left
+    if (Math.abs(start - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth)) > 0.5 || style.paddingLeft !== `${4 * parseFloat(themed('width', '--spacing'))}px` || style.fontSize !== base) problems.push(`${name}'s words ${start} from its start, padded ${style.paddingLeft}, at ${style.fontSize}`)
+    const meant = now ? [colour('primary-subtle'), colour('primary-text'), '600'] : ['rgba(0, 0, 0, 0)', colour('foreground'), '500']
+    const drawn = [style.backgroundColor, style.color, style.fontWeight]
+    if (drawn.join() !== meant.join()) problems.push(`${name} filled ${drawn[0]}, its words ${drawn[1]} at ${drawn[2]}, where the theme gives ${meant.join(', ')}`)
+    if (style.borderTopColor !== 'rgba(0, 0, 0, 0)') problems.push(`${name} edged ${style.borderTopColor}`)
+  }
+  return problems
+}
+
+// Runs in the page, on a switch or what holds one, for the kit's page and
+// the App's screens alike, by the look given: off, its track the muted
+// fill in the control's edge and its thumb grey; on, its track her green
+// in the green's edge and its thumb light; held, its track dashed and bare,
+// its thumb in the control's edge and its words grey; focused, the theme's
+// ring round the row. Its words are the base size, its state word, where
+// it has one, grey, and the row a target tall, or as tall as its words
+// where they wrap.
+export function switchLook(root, look) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const row = root.matches('[role=switch]') ? root : root.querySelector('[role=switch]')
+  const style = getComputedStyle(row)
+  if (look === 'focused') {
+    const ring = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`
+    if (document.activeElement !== row || ring !== `3px solid ${colour('ring')}`) problems.push(`the switch, focused: ${document.activeElement === row ? ring : 'not focused'}`)
+    return problems
+  }
+  const track = getComputedStyle(row.querySelector('[data-slot=switch-track]'))
+  const thumb = getComputedStyle(row.querySelector('[data-slot=switch-thumb]'))
+  const words = getComputedStyle(row.querySelector('[data-slot=switch-label]'))
+  const said = row.querySelector('[data-slot=switch-state]')
+  const found = {
+    checked: row.getAttribute('aria-checked'),
+    track: [track.backgroundColor, `${track.borderTopWidth} ${track.borderTopStyle} ${track.borderTopColor}`],
+    thumb: thumb.backgroundColor,
+    words: [words.fontSize, words.color],
+    state: said ? getComputedStyle(said).color : null,
+    height: style.height,
+  }
+  const base = getComputedStyle(document.documentElement).fontSize
+  const grey = said ? colour('muted-foreground') : null
+  // A target tall, or as tall as its words where they wrap.
+  const target = `${Math.max(parseFloat(themed('height', '--spacing-target')), row.querySelector('[data-slot=switch-label]').getBoundingClientRect().height)}px`
+  const wanted = {
+    off: { checked: 'false', track: [colour('muted'), `1px solid ${colour('input')}`], thumb: colour('muted-foreground'), words: [base, colour('foreground')], state: grey, height: target },
+    on: { checked: 'true', track: [colour('primary'), `1px solid ${colour('primary-edge')}`], thumb: colour('primary-foreground'), words: [base, colour('foreground')], state: grey, height: target },
+    held: { checked: 'false', track: ['rgba(0, 0, 0, 0)', `1px dashed ${colour('input')}`], thumb: colour('input'), words: [base, colour('muted-foreground')], state: grey, height: target },
+  }
+  if (JSON.stringify(found) !== JSON.stringify(wanted[look])) problems.push(`the switch, ${look}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted[look])}`)
+  return problems
+}
+
+// Runs in the page, on a system select, for the kit's page and the App's
+// screens alike, by the look given: at rest, the card's fill in the
+// control's plain edge with no ring, a field's corner and its height, a
+// target's where it is small, and its words 16 or more; focused by the
+// keyboard, the theme's ring round it.
+export function selectLook(select, look) {
+  const { colour, themed } = window.e2e
+  const style = getComputedStyle(select)
+  if (look === 'focused') {
+    const ring = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`
+    return document.activeElement === select && ring === `3px solid ${colour('ring')}` ? [] : [`${select.id || 'a select'}, focused: ${document.activeElement === select ? ring : 'not focused'}`]
+  }
+  const found = [style.backgroundColor, `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, style.boxShadow, style.borderTopLeftRadius, style.height, parseFloat(style.fontSize) >= 16]
+  const wanted = [colour('card'), `1px solid ${colour('input')}`, 'none', themed('border-top-left-radius', '--radius-field'), themed('height', select.dataset.size === 'sm' ? '--spacing-target' : '--spacing-field'), true]
+  return JSON.stringify(found) === JSON.stringify(wanted) ? [] : [`${select.id || 'a select'} at rest: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`]
+}
+
+// Runs in the page, on a field's error, for the kit's page and the App's
+// screens alike: its sentence in red and medium, after its icon in red at
+// A's stroke of 1.75.
+export function fieldErrorLook(error) {
+  const { colour } = window.e2e
+  const red = colour('destructive')
+  const icon = getComputedStyle(error.querySelector('svg'))
+  const found = [getComputedStyle(error).color, getComputedStyle(error).fontWeight, icon.color, icon.strokeWidth]
+  return JSON.stringify(found) === JSON.stringify([red, '500', red, '1.75px']) ? [] : [`a field's error: ${JSON.stringify(found)}`]
+}
+
 // Runs in the page: counts each press that reaches the page from a button,
 // as window.kitPresses.
 function countPresses() {
@@ -518,7 +621,7 @@ async function tabStops(page, section) {
 // How a switch is drawn, once settled: whether it is checked, its track's
 // fill and edge, its thumb's fill, and how far the thumb sits from the
 // track's start.
-async function switchLook(page, where) {
+async function switchState(page, where) {
   await page.evaluate(() => window.kit.settle())
   return page.$eval(where, (state) => {
     const control = state.querySelector('[role=switch]')

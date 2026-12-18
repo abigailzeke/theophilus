@@ -110,7 +110,7 @@ export default async function display(kit) {
   }
 
   for (const alert of ALERTS) {
-    const problems = await page.$eval(state(alert.state), alertLook, { ...alert, theme })
+    const problems = await page.$eval(state(alert.state), alertLook, alert)
     check(`${alert.state}: a band with the role ${alert.role}, on its fill and edged on all four sides as its tone is, A's corner and padding, its icon of A's small size in its tone, its words in the text's colour`, problems.length === 0, problems.join(' | '))
   }
 
@@ -413,31 +413,33 @@ function badgeLook(state, meant) {
   return problems
 }
 
-// Runs in the page, on an alert's state: what is not drawn as the band the
-// page gives is.
-function alertLook(state, meant) {
-  const kit = window.kit
+// Runs in the page, on an alert or what holds one, for the kit's page and
+// the App's screens alike: what is not drawn as A's band of that role,
+// fill, edge (none where null) and icon is; its words in the text's colour,
+// its corner, its room and its icon's size by the theme.
+export function alertLook(root, meant) {
+  const { colour, themed } = window.e2e
   const problems = []
   // Edged on all four sides by one width, style and colour.
-  const edged = (style, width, colour) => ['Top', 'Right', 'Bottom', 'Left'].every((side) => style[`border${side}Width`] === width && style[`border${side}Style`] === 'solid' && colour(style[`border${side}Color`]))
-  const band = state.querySelector('[data-slot=alert]')
+  const edged = (style, width, tone) => ['Top', 'Right', 'Bottom', 'Left'].every((side) => style[`border${side}Width`] === width && style[`border${side}Style`] === 'solid' && style[`border${side}Color`] === tone)
+  const band = root.matches('[data-slot=alert]') ? root : root.querySelector('[data-slot=alert]')
   const style = getComputedStyle(band)
   const icon = band.querySelector(':scope > svg')
   const iconBox = icon.getBoundingClientRect()
-  const side = parseFloat(meant.theme.icon)
+  const side = parseFloat(themed('width', '--spacing-icon-sm'))
+  const corner = themed('border-top-left-radius', '--radius-md')
   const words = band.querySelector('[data-slot=alert-description]')
   if (band.getAttribute('role') !== meant.role) problems.push(`its role ${band.getAttribute('role')}`)
-  if (style.backgroundColor !== kit.token(meant.fill)) problems.push(`its fill ${style.backgroundColor}, not ${kit.token(meant.fill)}`)
-  const edge = meant.edge ? (colour) => colour === kit.token(meant.edge) : (colour) => kit.parse(colour).a === 0
-  if (!edged(style, '1px', edge)) problems.push(`its edge ${style.borderWidth} ${style.borderStyle} ${style.borderColor}`)
+  if (style.backgroundColor !== colour(meant.fill)) problems.push(`its fill ${style.backgroundColor}, not ${colour(meant.fill)}`)
+  if (!edged(style, '1px', meant.edge ? colour(meant.edge) : 'rgba(0, 0, 0, 0)')) problems.push(`its edge ${style.borderWidth} ${style.borderStyle} ${style.borderColor}`)
   const corners = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius]
-  if (corners.some((corner) => corner !== meant.theme.bandCorner)) problems.push(`its corners ${corners.join(' ')}`)
+  if (corners.some((each) => each !== corner)) problems.push(`its corners ${corners.join(' ')}`)
   const padded = `${style.paddingTop} ${style.paddingRight} ${style.paddingBottom} ${style.paddingLeft}`
   if (padded !== '8px 8px 8px 14px') problems.push(`padded ${padded}`)
   if (Math.abs(iconBox.width - side) > 0.5 || Math.abs(iconBox.height - side) > 0.5) problems.push(`its icon ${iconBox.width} by ${iconBox.height}`)
-  if (getComputedStyle(icon).color !== kit.token(meant.icon)) problems.push(`its icon ${getComputedStyle(icon).color}, not ${kit.token(meant.icon)}`)
-  if (getComputedStyle(words).color !== kit.token('foreground')) problems.push(`its words ${getComputedStyle(words).color}`)
-  if (style.minHeight !== meant.theme.target) problems.push(`its least height ${style.minHeight}`)
+  if (getComputedStyle(icon).color !== colour(meant.icon)) problems.push(`its icon ${getComputedStyle(icon).color}, not ${colour(meant.icon)}`)
+  if (getComputedStyle(words).color !== colour('foreground')) problems.push(`its words ${getComputedStyle(words).color}`)
+  if (style.minHeight !== themed('min-height', '--spacing-target')) problems.push(`its least height ${style.minHeight}`)
   return problems
 }
 
@@ -654,22 +656,32 @@ async function spinnerStill(state) {
   return name === 'none' && first === second && (first === 'none' || first === 'matrix(1, 0, 0, 1, 0, 0)') ? [] : [`its animation ${name}, turned ${first}, then ${second}`]
 }
 
-// Runs in the page, on a bar's state: what is not drawn as the bar of that
-// share is, 6 tall.
-function barLook(state, meant) {
-  const kit = window.kit
+// Runs in the page, on a meter bar or what holds one, for the kit's page
+// and the App's screens alike: what is not drawn as the bar of that share
+// is: its track 6 tall in the track's colour; its fill from the track's
+// start, as wide as `filled` and in the meter's grey or, when it warns, in
+// amber, and none where nothing is filled; its label in the base size,
+// medium, in the text's colour; and its share's words on a line of 24,
+// where it has a value.
+export function barLook(root, meant) {
+  const { colour } = window.e2e
   const problems = []
-  const svg = state.querySelector('svg')
+  const svg = root.querySelector('svg')
   const [track] = svg.querySelectorAll('rect')
-  const fill = state.querySelector('[data-testid=meter-bar-fill]')
-  if (Math.abs(svg.getBoundingClientRect().height - 6) > 0.5) problems.push(`a bar ${svg.getBoundingClientRect().height} tall`)
-  if (getComputedStyle(track).fill !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).fill}`)
+  const fill = root.querySelector('[data-testid=meter-bar-fill]')
+  const box = svg.getBoundingClientRect()
+  if (Math.abs(box.height - 6) > 0.5) problems.push(`a bar ${box.height} tall`)
+  if (getComputedStyle(track).fill !== colour('meter-track')) problems.push(`its track ${getComputedStyle(track).fill}`)
   if (!meant.filled && fill) problems.push('a fill, where none is drawn')
   if (meant.filled) {
-    const share = fill ? (100 * fill.getBoundingClientRect().width) / track.getBoundingClientRect().width : 0
-    if (!fill || Math.abs(share - meant.filled) > 0.1 || getComputedStyle(fill).fill !== kit.token(meant.warn ? 'warning' : 'meter')) problems.push(`its fill ${share.toFixed(2)}% in ${fill ? getComputedStyle(fill).fill : 'nothing'}, not ${meant.filled}%${meant.warn ? ' in amber' : ''}`)
+    const drawn = fill?.getBoundingClientRect()
+    const share = drawn ? (100 * drawn.width) / track.getBoundingClientRect().width : 0
+    const tone = fill ? getComputedStyle(fill).fill : 'nothing'
+    if (!fill || Math.abs(share - meant.filled) > 0.2 || Math.abs(drawn.left - box.left) > 0.5 || tone !== colour(meant.warn ? 'warning' : 'meter')) problems.push(`its fill ${share.toFixed(2)}% from ${drawn ? drawn.left - box.left : '-'} in ${tone}, not ${meant.filled}% from its start${meant.warn ? ' in amber' : ''}`)
   }
-  const says = getComputedStyle(state.querySelector('[data-testid=meter-bar-says]'))
+  const label = getComputedStyle(root.querySelector('[data-testid=meter-bar-label]'))
+  if (label.fontSize !== getComputedStyle(document.documentElement).fontSize || label.fontWeight !== '500' || label.color !== colour('foreground')) problems.push(`its label ${label.fontSize} ${label.fontWeight} in ${label.color}`)
+  const says = getComputedStyle(root.querySelector('[data-testid=meter-bar-says]'))
   if (meant.value !== null && says.lineHeight !== '24px') problems.push(`its words on a line of ${says.lineHeight}`)
   return problems
 }

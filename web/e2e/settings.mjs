@@ -44,7 +44,9 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
-import { indexLook, meterLook, settingsLook, switchLook } from './settings-look.mjs'
+import { indexLook, selectLook, switchLook } from './kit/controls.mjs'
+import { barLook } from './kit/display.mjs'
+import { settingsLook } from './settings-look.mjs'
 import ts from 'typescript'
 import { createStub } from './stub.mjs'
 
@@ -377,21 +379,24 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.waitForSelector('[data-testid=every-shell-command]:not([aria-disabled])')
     await sleep(300)
     assert.deepEqual(await page.evaluate(settingsLook), [], `${label}: Settings at rest`)
-    assert.deepEqual(await page.$eval('[data-testid=context-bar]', meterLook, { filled: 18 }), [], `${label}: the context's bar`)
-    assert.deepEqual(await page.$eval('[data-testid=usage-bar]', meterLook, { filled: 24 }), [], `${label}: the week's bar`)
+    assert.deepEqual(await page.$eval('[data-testid=context-bar]', barLook, { filled: 18 }), [], `${label}: the context's bar`)
+    assert.deepEqual(await page.$eval('[data-testid=usage-bar]', barLook, { filled: 24 }), [], `${label}: the week's bar`)
+    for (const select of ['#model-conversation', '#model-memory']) assert.deepEqual(await page.$eval(select, selectLook, 'rest'), [], `${label}: ${select} at rest`)
     for (const pill of ['[data-testid=grant] button', '#open-log']) assert.deepEqual(await page.evaluate(faceLook, pill, 'rest'), [], `${label}: ${pill} at rest`)
-    assert.deepEqual(await page.evaluate(switchLook, 'off'), [], `${label}: the switch off`)
+    assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'off'), [], `${label}: the switch off`)
     if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
     // Each control focused by the keyboard, ringed by the theme's ring.
     await page.focus('[data-testid=photo-choose]')
     await page.keyboard.press('Tab')
     await sleep(300)
     assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the photo to the first model')
-    assert.deepEqual(await page.evaluate(faceLook, '#model-conversation', 'focused'), [], `${label}: the model's select, focused`)
-    for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant] button', '[data-testid=every-shell-command]', '#open-log']) {
+    assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], `${label}: the model's select, focused`)
+    for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant] button', '#open-log']) {
       await focusByKeyboard(page, control)
       assert.deepEqual(await page.evaluate(faceLook, control, 'focused'), [], `${label}: ${control}, focused`)
     }
+    await focusByKeyboard(page, '[data-testid=every-shell-command]')
+    assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'focused'), [], `${label}: the switch, focused`)
     await page.evaluate(() => document.activeElement?.blur())
 
     await screen('01-top', 'Settings, at its top')
