@@ -44,6 +44,7 @@ const SCENES = {
   'model-menu': { before: ines, reach: modelMenu },
   'model-not-saved': { before: ines, reach: modelNotSaved },
   'reply-in-progress': { before: replyWritten, reach: replyInProgress },
+  'reply-in-tiles': { before: tiledReply, reach: tilesShown },
   'update-held': { before: replyElsewhere, reach: updateHeld },
   'context-half': { before: halfFull, reach: contextHalf },
   'update-question': { before: ines, reach: updateQuestion },
@@ -313,6 +314,36 @@ function replyWritten(context) {
   })
 }
 
+// A reply cut into its tiles: a heading and its paragraph; a paragraph and
+// its list, code, table and quotation; and a paragraph.
+const TILED = [
+  '## Friday',
+  '',
+  'The Baptistery opens at 8:15, before the queues.',
+  '',
+  'Then the Duomo:',
+  '',
+  '1. **The dome**, booked for 9:30',
+  '2. **The terraces**, after it',
+  '',
+  '```',
+  'fare --from "Firenze SMN" --to Siena',
+  '```',
+  '',
+  '| Train | Fare |',
+  '|:------|-----:|',
+  '| 9:10 | €9.90 |',
+  '',
+  '> Open daily from 8:15.',
+  '',
+  'Shall I book the dome?',
+].join('\n')
+
+function tiledReply(context) {
+  ines(context)
+  context.stub.state.messages.push({ id: 'a3', sender: 'user', text: 'Plan my Friday.', time: at(-3) }, { id: null, sender: 'agent', text: TILED, time: at(-2) })
+}
+
 async function replyElsewhere(context) {
   ines(context)
   await sendElsewhere(context, async (turn) => {
@@ -543,6 +574,10 @@ async function replyInProgress(context) {
   await conversation(context)
   await send(context.page, 'Could you check the train fare to Siena?')
   await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'Santa Maria')
+}
+
+async function tilesShown({ page }) {
+  await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Shall I book the dome?')
 }
 
 async function updateHeld({ page }) {
