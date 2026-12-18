@@ -74,13 +74,14 @@ function togglePart(key: PartKey, on: boolean | 'indeterminate') {
   void logStore.setParts(on === true ? [...state.parts, key] : state.parts.filter((each) => each !== key))
 }
 
-interface Chip {
+// A choice in force that narrows the log, drawn as a chip.
+interface Narrowing {
   key: string
   label: string
   remove: () => void
 }
-const chips = computed<Chip[]>(() => {
-  const chips: Chip[] = []
+const chips = computed<Narrowing[]>(() => {
+  const chips: Narrowing[] = []
   if (state.level !== 'info') chips.push({ key: 'level', label: W.log.levels[state.level], remove: () => void logStore.resetLevel() })
   if (state.parts.length && logStore.narrowed()) {
     for (const key of state.parts) chips.push({ key, label: W.log.parts[key], remove: () => void logStore.removePart(key) })
