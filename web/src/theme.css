@@ -15,6 +15,8 @@
 @source not './lib/utils.ts';
 @import 'tw-animate-css';
 @import './styles.css' layer(legacy);
+/* A reply's Markdown is set by the typography plugin (ReplyText). */
+@plugin '@tailwindcss/typography';
 
 /* Dark when the system is dark and the user has not chosen Light in
    Settings, and whenever the user chose Dark (lib/appearance.ts). */
@@ -88,6 +90,16 @@
 
 @custom-variant data-vertical {
   &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
+/* A message while its own control, the direct child button of the row
+   that holds it (group/message), has the keyboard's focus: the ring is
+   drawn round what the row shows, and never for a link focused inside a
+   reply. */
+@custom-variant message-focus {
+  :where(.group\/message):has(> button:focus-visible) & {
     @slot;
   }
 }
@@ -216,6 +228,9 @@
   --container-column-form: 28rem;
   --container-dialog: 34rem;
   --container-panel: 20rem;
+  /* The App's own lines in the conversation, a note and the suggested
+     answers: 30rem at the most, and never past the column. */
+  --container-note: min(100%, 30rem);
 
   --radius-*: initial;
   --radius-xs: 4px;
@@ -372,6 +387,32 @@
       --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);
     }
   }
+}
+
+/* A reply's Markdown in A's colours, through the typography plugin's own
+   variables: its words, headings, links, bold and code in the tile's own
+   colour, whether his tile or an earlier session's pale one; its list's
+   marks and its quotation in A's grey; its wells sunken; its rules and its
+   table's lines in A's edges. */
+@utility prose-tile {
+  --tw-prose-body: currentcolor;
+  --tw-prose-headings: currentcolor;
+  --tw-prose-lead: currentcolor;
+  --tw-prose-links: currentcolor;
+  --tw-prose-bold: currentcolor;
+  --tw-prose-counters: var(--color-muted-foreground);
+  --tw-prose-bullets: var(--color-muted-foreground);
+  --tw-prose-hr: var(--color-border);
+  --tw-prose-quotes: var(--color-muted-foreground);
+  --tw-prose-quote-borders: var(--color-border);
+  --tw-prose-captions: var(--color-muted-foreground);
+  --tw-prose-kbd: currentcolor;
+  --tw-prose-kbd-shadows: var(--color-border);
+  --tw-prose-code: currentcolor;
+  --tw-prose-pre-code: currentcolor;
+  --tw-prose-pre-bg: var(--color-sunken);
+  --tw-prose-th-borders: var(--color-border);
+  --tw-prose-td-borders: var(--color-border-subtle);
 }
 
 /* The page's own rules, and the one the kit's setup gives every element.

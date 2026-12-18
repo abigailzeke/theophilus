@@ -10,7 +10,7 @@ export const cn = createCn({
       text: ['control', 'label', 'field'],
       tracking: ['label'],
       spacing: ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
-      container: ['column', 'column-form', 'dialog', 'panel'],
+      container: ['column', 'column-form', 'dialog', 'panel', 'note'],
       aspect: ['portrait'],
       radius: ['control', 'segments', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'],
       shadow: ['control', 'composer', 'card', 'menu', 'dialog'],

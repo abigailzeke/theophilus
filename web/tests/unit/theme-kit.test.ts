@@ -28,7 +28,13 @@ async function loadStylesheet(id, base) {
   return { path: file, base: path.dirname(file), content: await readFile(file, 'utf8') }
 }
 
-const compiler = await compile(await readFile(path.join(WEB, 'src/theme.css'), 'utf8'), { base: path.join(WEB, 'src'), loadStylesheet })
+// A plugin the theme names, as Tailwind's Vite plugin loads it: its
+// package's module.
+async function loadModule(id, base) {
+  return { path: id, base, module: (await import(id)).default }
+}
+
+const compiler = await compile(await readFile(path.join(WEB, 'src/theme.css'), 'utf8'), { base: path.join(WEB, 'src'), loadStylesheet, loadModule })
 
 // The CSS Tailwind writes for one class, without the rest of the page.
 function rulesFor(name) {
