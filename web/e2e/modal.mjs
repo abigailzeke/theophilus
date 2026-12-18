@@ -402,11 +402,17 @@ try {
         const over = window.e2e.pastTheSide(document.querySelectorAll('dialog[data-testid=request-dialog] *'))
         const plaque = document.querySelector('[data-testid=permission-request]').getBoundingClientRect()
         const allow = document.querySelector('[data-testid=answer-allow]').getBoundingClientRect()
-        return { over, small, plaque: [Math.round(plaque.top), Math.round(plaque.bottom)], allowBottom: Math.round(allow.bottom), height: innerHeight, wide: document.documentElement.scrollWidth > width }
+        const deny = document.querySelector('[data-testid=answer-deny]').getBoundingClientRect()
+        const always = document.querySelector('[data-testid=answer-always]').getBoundingClientRect()
+        return { over, small, plaque: [Math.round(plaque.top), Math.round(plaque.bottom)], allowBottom: Math.round(allow.bottom), height: innerHeight, wide: document.documentElement.scrollWidth > width, alwaysOverDeny: Math.max(0, Math.round((deny.right - always.left) * 10) / 10) }
       })
       await page.screenshot({ path: path.join(SHOTS, `modal-08-320-150-${scheme}.png`) })
       record(`at 320 points wide with the text raised by half, in ${scheme}, nothing runs past the window`,
         !seen.wide && seen.over.length === 0 && seen.small.length === 0 && seen.plaque[0] >= 0 && seen.plaque[1] <= seen.height && seen.allowBottom <= seen.height, JSON.stringify(seen))
+      // Always allow stands on Allow's side at this size too, never over
+      // Deny's column, so that a slip from Deny never lands on it.
+      record(`at 320 points wide with the text raised by half, in ${scheme}, no part of Always allow stands over Deny's column`,
+        seen.alwaysOverDeny === 0, `${seen.alwaysOverDeny} over it`)
     } catch (error) {
       record(`at 320 points wide, in ${scheme}, the walk`, false, error.message.split('\n')[0])
     } finally {
