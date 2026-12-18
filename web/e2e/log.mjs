@@ -6,7 +6,12 @@
 // down, opens "What happened" from a message and from its reply, meets the
 // log unavailable, and a damaged log begun again. At every step it fails
 // if the page is wider than its window, and it fails on any message in the
-// browser's console but a refusal it provoked on purpose. It writes a
+// browser's console but a refusal it provoked on purpose. It holds the
+// log's looks against the theme, by log-look.mjs and messages-look.mjs:
+// its head and its rows at rest, a row opened, the filter of the parts
+// with its checkboxes, the chips, the bands, the pill, and Show older
+// entries held; and, at a desktop's width, the ring of each control the
+// keyboard focuses. It writes a
 // screenshot of each moment to E2E_SHOTS, or to e2e/shots. Its clock is
 // held, so that no hour of the real day moves what "Today" holds.
 //
@@ -22,6 +27,8 @@ import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
+import { bandLook, checkboxLook, chipLook, greenLook, headRingLook, logLook, openedLook, partsLook, pillLook } from './log-look.mjs'
+import { faceLook, focusByKeyboard } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -202,7 +209,29 @@ async function run(variant) {
     assert.equal(drawn.unknown?.says, `Unknown entry: ${HOSTILE.name}.`, 'an entry the App does not know is shown by its name')
     assert.deepEqual(drawn.unknown?.part, ['U+202E'], 'and by its part, marked')
     await check(page, 'the log opened')
+    looks('the log opened', [
+      await page.evaluate(logLook),
+      await page.evaluate(bandLook, '[data-testid=log-dropped]', 'warning', 'status'),
+      await page.evaluate(faceLook, '[data-testid=log-parts-button]', 'rest'),
+    ])
     await shot('01-open')
+    // With a keyboard: the theme's ring on the level, on Components, and
+    // inside a row's head.
+    if (!variant.viewport.hasTouch) {
+      // The select is the first stop after the way back, and Components the
+      // next.
+      await page.focus('#back-to-conversation')
+      await page.keyboard.press('Tab')
+      await sleep(300)
+      looks('the level, focused by the keyboard', [await page.evaluate(faceLook, '#log-level', 'focused')])
+      await page.keyboard.press('Tab')
+      await sleep(300)
+      looks('Components, focused by the keyboard', [await page.evaluate(faceLook, '[data-testid=log-parts-button]', 'focused')])
+      await focusByKeyboard(page, '[data-testid=entry-head]')
+      looks('a row\'s head, focused by the keyboard', [await page.evaluate(headRingLook)])
+      await shot('01b-head-focused')
+      await page.evaluate(() => document.activeElement?.blur())
+    }
 
     // A row opens to every field.
     const writeRow = await page.waitForSelector('::-p-xpath(//button[@data-testid="entry-head"][contains(., "Started to write")])')
@@ -222,6 +251,8 @@ async function run(variant) {
     for (const name of ['Entry ID', 'Time', 'Component', 'Name', 'Level', 'Message ID', 'Session ID', 'tool', 'call', 'path']) assert.ok(fields.names.includes(name), `the row opened shows ${name}: ${JSON.stringify(fields.names)}`)
     assert.deepEqual(fields.path, { hidden: ['U+200D'], lines: 1 }, 'the path shows its zero-width joiner and its line feed as marks')
     await check(page, 'a row opened')
+    await sleep(300)
+    looks('a row opened', [await page.evaluate(openedLook)])
     await shot('02-row-open')
     await writeRow.click()
     await page.waitForFunction(() => !document.querySelector('[data-testid=log-entry-row]:has([aria-expanded=true])'))
@@ -236,6 +267,22 @@ async function run(variant) {
     await clickLabel(page, 'Agent')
     await clickLabel(page, 'Permissions')
     await check(page, 'the parts sheet')
+    await sleep(300)
+    looks('the parts sheet', [
+      await page.evaluate(partsLook),
+      await page.evaluate(greenLook, '[data-testid=log-parts-done]'),
+      await page.$eval('[data-testid=log-part]:has(> [aria-checked=true]) [role=checkbox]', checkboxLook, 'checked'),
+      await page.$eval('[data-testid=log-part]:has(> [aria-checked=false]) [role=checkbox]', checkboxLook, 'unchecked'),
+      await page.evaluate(faceLook, '[data-testid=log-parts-quick] button', 'rest'),
+    ])
+    if (!variant.viewport.hasTouch) {
+      for (const control of ['[data-testid=log-parts-quick] button', '[data-testid=log-part] [role=checkbox]', '[data-testid=log-parts-done]']) {
+        await focusByKeyboard(page, control)
+        looks(`${control}, focused by the keyboard`, [await page.evaluate(faceLook, control, 'focused')])
+      }
+      await shot('03b-parts-focused')
+      await page.evaluate(() => document.activeElement?.blur())
+    }
     await shot('03a-parts')
     await clickButton(page, 'Done')
     await page.waitForFunction(() => !document.querySelector('#log-parts'))
@@ -245,6 +292,14 @@ async function run(variant) {
     const parts = await page.$$eval('[data-testid=entry-part]', (each) => [...new Set(each.map((part) => part.textContent.trim()))].sort())
     assert.ok(parts.every((part) => ['Agent', 'Guardrails', 'Agent runtime'].includes(part)), `only the parts chosen: ${JSON.stringify(parts)}`)
     await check(page, 'a level and two parts chosen')
+    const chipped = []
+    for (const chip of await page.$$('[data-testid=chip]')) chipped.push(await chip.evaluate(chipLook))
+    looks('a level and two parts chosen', chipped)
+    if (!variant.viewport.hasTouch) {
+      await focusByKeyboard(page, '[data-testid=chip] button')
+      looks('a chip\'s control, focused by the keyboard', [await page.evaluate(faceLook, '[data-testid=chip] button', 'focused')])
+      await page.evaluate(() => document.activeElement?.blur())
+    }
     await shot('03-filtered')
 
     // The level removed by its chip; then paged back to the end, with the
@@ -253,6 +308,34 @@ async function run(variant) {
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length === 100)
     assert.deepEqual(lastTop().query, { level: 'info', components: ['agent', 'provider', 'guardrails'], before: null, after: null, limit: null })
     let pages = 1
+    // Show older entries, at rest, and held while its page is read: the
+    // first read back is held until its face is read.
+    looks('show older entries', [await page.evaluate(faceLook, '[data-testid=log-older]', 'rest')])
+    const fetching = await page.createCDPSession()
+    await fetching.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/log?*before=*' }] })
+    const paused = new Promise((resolve) => fetching.once('Fetch.requestPaused', resolve))
+    await page.click('[data-testid=log-older]')
+    const { requestId, request } = await paused
+    const first = new URL(request.url).searchParams
+    assert.equal(first.get('level'), 'info', 'a page back keeps the level')
+    assert.deepEqual(first.getAll('component'), ['agent', 'provider', 'guardrails'], 'a page back keeps the parts')
+    await page.waitForFunction(() => document.querySelector('[data-testid=log-older]')?.disabled)
+    await sleep(300)
+    looks('show older entries, held while its page is read', [
+      await page.evaluate(faceLook, '[data-testid=log-older]', 'held'),
+      (await page.$eval('[data-testid=log-older]', (button) => button.textContent.trim())) === 'Loading…' ? [] : ['it does not say Loading…'],
+    ])
+    await shot('04a-older-held')
+    await fetching.send('Fetch.continueRequest', { requestId })
+    await page.waitForFunction(() => !document.querySelector('[data-testid=log-older]')?.disabled)
+    await fetching.send('Fetch.disable')
+    await fetching.detach()
+    pages += 1
+    if (!variant.viewport.hasTouch) {
+      await focusByKeyboard(page, '[data-testid=log-older]')
+      looks('show older entries, focused by the keyboard', [await page.evaluate(faceLook, '[data-testid=log-older]', 'focused')])
+      await page.evaluate(() => document.activeElement?.blur())
+    }
     for (;;) {
       const more = await page.$('[data-testid=log-older]')
       if (!more) break
@@ -325,6 +408,7 @@ async function run(variant) {
     assert.ok(Math.abs(kept.at - scrolled.at) <= 2, `the row in view stayed where it was: ${JSON.stringify({ scrolled, kept })}`)
     assert.ok(stub.logReads.some((read) => read.query && read.query.after !== null && read.query.level === 'info'), 'newer entries are asked for after the newest held, with the filters')
     await check(page, 'a newer entry while scrolled down')
+    looks('a newer entry while scrolled down', [await page.evaluate(pillLook), await page.evaluate(greenLook, '[data-testid=log-pill]')])
     await shot('06-newer-entry')
     await page.click('[data-testid=log-pill]')
     await page.waitForFunction(() => document.querySelector('[data-testid=log-screen]').scrollTop === 0 && !document.querySelector('[data-testid=log-pill]'))
@@ -368,6 +452,10 @@ async function run(variant) {
     await openLog(page)
     await waitText(page, '[data-testid=log-failure]', 'The log is unavailable.')
     await check(page, 'the log unavailable')
+    looks('the log unavailable', [
+      await page.evaluate(bandLook, '[data-testid=log-failure]', 'destructive', 'alert'),
+      await page.evaluate(faceLook, '[data-testid=log-failure] button', 'rest'),
+    ])
     await shot('07-unavailable')
     stub.state.logUnavailable = false
     await clickButton(page, 'Retry')
@@ -396,6 +484,10 @@ async function run(variant) {
     assert.equal(await page.$('#log-level'), null, 'one message’s entries have no filters')
     assert.equal(await page.$('[data-testid=log-older]'), null, 'and no paging')
     await check(page, 'what happened for a message')
+    looks('what happened for a message', [
+      await page.evaluate(logLook),
+      await page.evaluate(faceLook, '[data-testid=log-head] > button', 'rest'),
+    ])
     await shot('08-what-happened')
 
     // From the reply: the same message's entries.
@@ -599,6 +691,11 @@ async function run(variant) {
     assert.deepEqual(wide, [], `${variant.name}, ${step}: wider than the window`)
     assert.deepEqual(heard, [], `${variant.name}, ${step}: messages in the console`)
   }
+}
+
+// Asserts that what each look read differs in nothing from A's drawing.
+function looks(step, found) {
+  assert.deepEqual(found.flat(), [], `${step}: drawn otherwise than A draws it`)
 }
 
 function sleep(milliseconds) {

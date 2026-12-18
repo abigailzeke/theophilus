@@ -10,7 +10,9 @@
 // words in Chrome's tree, and held takes no press and no focus; the chip's
 // control is named by what it takes away, and takes it away. Each control
 // focused by the keyboard draws the theme's ring, 3 to 1 against what is
-// behind it.
+// behind it. The looks are log-look.mjs's, which the log's drive reads too.
+
+import { checkboxLook, chipLook } from '../log-look.mjs'
 
 export default async function filters(kit) {
   const { page, check, state, press, tabTo, settle, shoot } = kit
@@ -27,7 +29,8 @@ export default async function filters(kit) {
   // The checkbox, in each of its states.
   for (const [each, look] of [['checkbox-unchecked', 'unchecked'], ['checkbox-checked', 'checked'], ['checkbox-held', 'held']]) {
     const problems = await page.$eval(`${state(each)} [role=checkbox]`, checkboxLook, look)
-    check(`${each}: a box of 20 at the smallest corner, drawn ${look}`, problems.length === 0, problems.join(' | '))
+    const faded = await page.$eval(`${state(each)} [role=checkbox]`, (control) => window.kit.faded(control))
+    check(`${each}: a box of 20 at the smallest corner, drawn ${look}, and nothing faded`, problems.length === 0 && faded.length === 0, [...problems, ...faded].join(' | '))
   }
 
   // Named by its words, as Chrome's accessibility tree names it.
@@ -81,75 +84,4 @@ export default async function filters(kit) {
   await press(`${state('chip-rest')} button[aria-label="Remove Another"]`)
   const left = await page.$$eval(`${state('chip-rest')} [data-slot=chip]`, (pills) => pills.map((pill) => pill.textContent.trim()))
   check('a press on a chip\'s control takes the chip away', JSON.stringify(left) === JSON.stringify(['A choice']), JSON.stringify(left))
-}
-
-// Runs in the page, on a checkbox: what is not drawn as A draws it in that
-// state.
-function checkboxLook(control, look) {
-  const kit = window.kit
-  const problems = [...kit.faded(control)]
-  const style = getComputedStyle(control)
-  const box = control.getBoundingClientRect()
-  const probe = document.createElement('i')
-  probe.style.borderTopLeftRadius = 'var(--radius-xs)'
-  document.body.append(probe)
-  const corner = getComputedStyle(probe).borderTopLeftRadius
-  probe.remove()
-  const want = (what, found, wanted) => {
-    if (found !== wanted) problems.push(`${what}: ${found}, where A gives ${wanted}`)
-  }
-  want('its size', `${box.width} by ${box.height}`, '20 by 20')
-  want('its corner', style.borderTopLeftRadius, corner)
-  const edge = look === 'checked' ? kit.token('primary-edge') : kit.token('input')
-  want('its edge', `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, `1px ${look === 'held' ? 'dashed' : 'solid'} ${edge}`)
-  const fill = { unchecked: kit.token('card'), checked: kit.token('primary'), held: 'rgba(0, 0, 0, 0)' }[look]
-  want('its fill', style.backgroundColor, fill)
-  const check = control.querySelector('svg')
-  if (look === 'unchecked') {
-    if (check) problems.push('a check drawn in an unchecked box')
-    return problems
-  }
-  if (!check) return [...problems, 'no check drawn']
-  const mark = getComputedStyle(check)
-  const drawn = check.getBoundingClientRect()
-  want('its check\'s size', `${drawn.width} by ${drawn.height}`, '14 by 14')
-  want('its check\'s stroke', mark.strokeWidth, '2.5px')
-  want('its check\'s ink', mark.color, kit.token(look === 'held' ? 'muted-foreground' : 'primary-foreground'))
-  return problems
-}
-
-// Runs in the page, on a chip: what is not drawn as A draws it.
-function chipLook(pill) {
-  const kit = window.kit
-  const problems = []
-  const want = (what, found, wanted) => {
-    if (found !== wanted) problems.push(`${what}: ${found}, where A gives ${wanted}`)
-  }
-  const themed = (property, token) => {
-    const probe = document.createElement('i')
-    probe.style.setProperty(property, `var(${token})`)
-    document.body.append(probe)
-    const found = getComputedStyle(probe).getPropertyValue(property)
-    probe.remove()
-    return found
-  }
-  const style = getComputedStyle(pill)
-  const edge = `1px solid ${kit.token('input')}`
-  want('its edge', `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`, edge)
-  want('its fill', style.backgroundColor, kit.token('card'))
-  want('its corner', style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-control'))
-  want('its words', [style.color, style.fontSize, style.fontWeight].join(' '), [kit.token('foreground'), themed('font-size', '--text-sm'), '500'].join(' '))
-  const target = parseFloat(themed('width', '--spacing-target'))
-  want('its height', pill.getBoundingClientRect().height, target + 2)
-  const button = pill.querySelector('button')
-  const face = button.getBoundingClientRect()
-  want('its control\'s size', `${face.width} by ${face.height}`, `${target} by ${target}`)
-  want('its control\'s corner', getComputedStyle(button).borderTopLeftRadius, themed('border-top-left-radius', '--radius-control'))
-  want('its control\'s fill', getComputedStyle(button).backgroundColor, 'rgba(0, 0, 0, 0)')
-  const cross = getComputedStyle(button.querySelector('svg'))
-  const drawn = button.querySelector('svg').getBoundingClientRect()
-  want('its cross\'s size', `${drawn.width} by ${drawn.height}`, `${parseFloat(themed('width', '--spacing-icon-sm'))} by ${parseFloat(themed('width', '--spacing-icon-sm'))}`)
-  want('its cross\'s ink', cross.color, kit.token('muted-foreground'))
-  want('its cross\'s stroke', cross.strokeWidth, '1.75px')
-  return problems
 }
