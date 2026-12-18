@@ -132,13 +132,13 @@ try {
         await clickButton(page, 'View log')
       }
       await page.waitForSelector('[data-testid=permission-request]', { timeout: 10000 })
-      const atOnce = await page.evaluate(() => ({ allow: !document.querySelector('[data-testid=answer-allow]').disabled, deny: !document.querySelector('[data-testid=answer-deny]').disabled }))
+      const atOnce = await page.evaluate(() => ({ allow: document.querySelector('[data-testid=answer-allow]').matches(':not([disabled], [aria-disabled=true])'), deny: !document.querySelector('[data-testid=answer-deny]').disabled }))
       await sleep(900)
       const armed = await page.evaluate(() => {
         const sheet = document.querySelector('[data-testid=permission-request]').getBoundingClientRect()
         return {
           deny: !document.querySelector('[data-testid=answer-deny]').disabled,
-          allow: !document.querySelector('[data-testid=answer-allow]').disabled,
+          allow: document.querySelector('[data-testid=answer-allow]').matches(':not([disabled], [aria-disabled=true])'),
           below: document.querySelector('[data-testid=thing-below]')?.textContent ?? null,
           onScreen: sheet.top >= 0 && sheet.bottom <= innerHeight + 1,
         }
