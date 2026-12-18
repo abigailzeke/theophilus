@@ -269,7 +269,7 @@ const agent = computed(() => props.names?.agent ?? '')
         </div>
         <div data-testid="profile" class="profile">
           <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
-          <div class="profile-text">
+          <div class="profile-text flex flex-col gap-2">
             <dl>
               <dt data-testid="profile-label" class="profile-label">{{ W.settings.agent }}</dt>
               <dd data-testid="profile-name" class="profile-name"><bdi>{{ agent }}</bdi></dd>

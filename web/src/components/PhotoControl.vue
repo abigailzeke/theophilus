@@ -25,10 +25,10 @@ const props = defineProps<{ agent: string; place: 'names' | 'settings'; photo: s
 
 // Where the control stands: at the first start centred under the
 // portrait, 12 apart, as the figure is; in Settings at the start of the
-// agent's name, 8 under it.
+// agent's name, where Settings sets it under the name.
 const PLACE = {
   names: 'items-center gap-3 text-center',
-  settings: 'mt-2 items-start gap-2',
+  settings: 'items-start gap-2',
 }
 
 const has = computed(() => Boolean(props.photo))
