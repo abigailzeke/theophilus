@@ -11,6 +11,7 @@ import { LONGEST, cropOf, photoPath, removePhoto, sendPhoto } from '../../src/li
 import { plain } from '../../src/lib/grants'
 import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { W } from '../../src/lib/words'
+import { pastTheMountingMillisecond } from './kit-mount'
 
 // The store the controls tell of a change, and what the server answers:
 // the fake API's store, with the photo's two calls held here.
@@ -291,11 +292,7 @@ describe('the controls', () => {
       setup: () => () => h(PhotoControl, { agent: 'Rowan', place: 'names', ...props, photo: fake.store.state.names?.photo ?? null }),
     })
     const shown = mounted(holder)
-    // Two milliseconds, as a person's press always comes later than that:
-    // Vue lets an event pass the second of two listeners on one element, the
-    // kit's Button and the control's own, only when it came after the
-    // millisecond in which they were attached.
-    await new Promise((resolve) => setTimeout(resolve, 2))
+    await pastTheMountingMillisecond()
     return { ...shown, fake }
   }
 
