@@ -544,7 +544,8 @@ describe('a request, in Loggia', () => {
   it('drains the line beside the time left, from full to empty', async () => {
     const { root, app, now } = sheet(600000)
     await nextTick()
-    const width = () => (root.querySelector('[data-testid=time-indicator]') as HTMLElement).style.width
+    // The line's fill, as its share of the line's hundred units.
+    const width = () => root.querySelector('[data-testid=time-indicator]')?.getAttribute('width')
     const start = width()
     now.value = 300000
     await nextTick()
@@ -555,7 +556,7 @@ describe('a request, in Loggia', () => {
     const says = root.querySelector('[data-testid=request-time]')?.textContent
     const hidden = root.querySelector('[data-testid=time-track]')?.getAttribute('aria-hidden')
     app.unmount()
-    expect([start, half, end]).toEqual(['100%', '50%', '0%'])
+    expect([start, half, end]).toEqual(['100', '50', '0'])
     expect(says).toBe(W.request.timeUp)
     expect(hidden).toBe('true')
   })

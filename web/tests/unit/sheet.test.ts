@@ -28,6 +28,9 @@ function mount(props: { shown: Shown }) {
 const FRAME = 20
 
 const press = (root: HTMLElement, selector: string) => (root.querySelector(selector) as HTMLButtonElement).click()
+// Whether an answer waits, held by aria-disabled: still reached, and its
+// press refused.
+const waits = (root: HTMLElement, selector: string) => root.querySelector(selector)?.getAttribute('aria-disabled') === 'true'
 
 describe('the answers of a request', () => {
   beforeEach(() => {
@@ -99,8 +102,9 @@ describe('the answers of a request', () => {
       vi.advanceTimersByTime(INERT_MS + FRAME)
       await nextTick()
       expect((root.querySelector('[data-testid=answer-deny]') as HTMLButtonElement).disabled).toBe(false)
-      expect((root.querySelector('[data-testid=answer-allow]') as HTMLButtonElement).disabled).toBe(true)
-      expect((root.querySelector('[data-testid=answer-always]') as HTMLButtonElement).disabled).toBe(true)
+      expect(waits(root, '[data-testid=answer-deny]')).toBe(false)
+      expect([waits(root, '[data-testid=answer-allow]'), waits(root, '[data-testid=answer-always]')]).toEqual([true, true])
+      expect((root.querySelector('[data-testid=answer-allow]') as HTMLButtonElement).disabled).toBe(false)
       expect(root.querySelector('[data-testid=thing-below]')?.textContent).toBe(
         '20 more lines below. Scroll to the end to enable Allow and Always allow.',
       )
@@ -115,6 +119,7 @@ describe('the answers of a request', () => {
       root.querySelector('#request-thing')?.dispatchEvent(new Event('scroll'))
       await nextTick()
       expect(root.querySelector('[data-testid=thing-below]')).toBeNull()
+      expect(waits(root, '[data-testid=answer-allow]')).toBe(false)
       press(root, '[data-testid=answer-allow]')
       expect(answers).toEqual(['allow'])
       app.unmount()
@@ -123,14 +128,15 @@ describe('the answers of a request', () => {
     }
   })
 
-  it('say first, in red, that a command asks to run outside the sandbox', async () => {
+  it('say first, in a note under the headline, that a command asks to run outside the sandbox', async () => {
     const outside = shown('r1')
     outside.request = { ...outside.request, input: { command: 'make all', dangerouslyDisableSandbox: true } }
     const { root, app } = mount({ shown: outside })
     await nextTick()
     const warning = root.querySelector(':is([data-testid=request-warning], [data-testid=request-sandbox])')
     expect(warning?.textContent).toBe('This command asks to run outside the sandbox.')
-    expect(warning?.previousElementSibling?.id === 'request-headline').toBe(true)
+    expect(warning?.getAttribute('role')).toBe('note')
+    expect(warning?.previousElementSibling?.querySelector('#request-headline')).not.toBeNull()
     app.unmount()
     const inside = mount({ shown: shown('r2') })
     await nextTick()
@@ -210,18 +216,18 @@ describe('the answers of a request', () => {
       await nextTick()
       vi.advanceTimersByTime(INERT_MS + FRAME)
       await nextTick()
-      expect((root.querySelector('[data-testid=answer-allow]') as HTMLButtonElement).disabled).toBe(true)
+      expect(waits(root, '[data-testid=answer-allow]')).toBe(true)
       bottom = 40
       root.querySelector('[data-testid=permission-request]')?.dispatchEvent(new Event('scroll'))
       await nextTick()
-      expect((root.querySelector('[data-testid=answer-allow]') as HTMLButtonElement).disabled).toBe(true)
+      expect(waits(root, '[data-testid=answer-allow]')).toBe(true)
       expect(root.querySelector('[data-testid=thing-below]')?.textContent).toBe('The end is above. Scroll back to it to enable Allow and Always allow.')
       press(root, '[data-testid=answer-allow]')
       expect(answers).toEqual([])
       bottom = 300
       root.querySelector('[data-testid=permission-request]')?.dispatchEvent(new Event('scroll'))
       await nextTick()
-      expect((root.querySelector('[data-testid=answer-allow]') as HTMLButtonElement).disabled).toBe(false)
+      expect(waits(root, '[data-testid=answer-allow]')).toBe(false)
       app.unmount()
     } finally {
       for (const spy of spies) spy.mockRestore()
