@@ -240,7 +240,8 @@ async function run({ name, viewport, theme }) {
     await screen('01-conversation-no-numbers', 'the conversation, with no numbers')
 
     // A reply on its way: the typing indicator in the agent's place, with
-    // its name, its three dots moving, and still when less motion is asked.
+    // its name, its three dots moving, each rising in turn by the kit's
+    // animation, enter, and still when less motion is asked.
     // The stream opens with a keep-alive comment, before any text.
     stub.state.keepAlive = 200
     let release
@@ -273,7 +274,7 @@ async function run({ name, viewport, theme }) {
       said: 'Rowan is typing',
       saidUnseen: true,
       dots: 3,
-      moving: ['typing', 'typing', 'typing'],
+      moving: ['enter', 'enter', 'enter'],
       alone: 'Rowan: Rowan is typing',
       sentence: false,
     })
