@@ -19,6 +19,17 @@ export const fixtures = {
 // Each portrait's size, and its width as A draws it, in points.
 const PORTRAITS = { top: 40, message: 28, settings: 96, opening: 96, names: 112, request: 28 }
 
+// The version of the page's photo that failed to load, as the store notes it.
+const FAILED = 'b'.repeat(32)
+
+// Each seal: its state, whether it stands on its tile, and its ink, by the
+// theme's names.
+const SEALS = [
+  { state: 'seal-tile', tile: true, ink: 'app-mark' },
+  { state: 'seal-line', tile: false, ink: 'app-mark' },
+  { state: 'seal-line-warning', tile: false, ink: 'warning' },
+]
+
 // Each alert: its state, the role the page gives it, and its fill, its
 // edge (none where it is clear) and its icon's colour, by the theme's names.
 const ALERTS = [
@@ -165,6 +176,19 @@ export default async function display(kit) {
       check(`${each}: a circle ${width} wide that clips, the hairline of ink over its edge, ${photo ? 'the photo the stub serves drawn whole in it' : 'the niche and its initial'}`,
         problems.length === 0, problems.join(' | '))
     }
+  }
+
+  // A photo that failed to load, as the store notes it: the niche and its
+  // initial, and no request for it.
+  const failed = await page.$eval(state('portrait-failed'), portraitLook, { width: PORTRAITS.top, photo: false })
+  const asked = await page.evaluate((version) => performance.getEntriesByType('resource').filter((entry) => entry.name.includes(`v=${version}`)).length, FAILED)
+  check('portrait-failed: a photo that failed to load, as the store notes it, drawn as the niche and its initial, and asked for no more', failed.length === 0 && asked === 0, [...failed, `asked for ${asked} times`].join(' | '))
+
+  for (const seal of SEALS) {
+    const problems = await page.$eval(state(seal.state), sealLook, seal)
+    const where = seal.tile ? 'on its tile, a square of 40 in the App’s edge at A’s corner, the mark at the icon’s size in its middle' : 'in a line of small words, at the small icon’s size, before the words and standing on their foot'
+    check(`${seal.state}: the App's seal ${where}, in ${seal.ink}`,
+      problems.length === 0, problems.join(' | '))
   }
 
   // The meters: named by their labels in Chrome's accessibility tree, then
@@ -474,6 +498,34 @@ function portraitLook(state, meant) {
     if (letter.color !== kit.token('niche-foreground')) problems.push(`its initial in ${letter.color}`)
     if (Math.abs(parseFloat(letter.fontSize) - 0.42 * box.width) > 0.5) problems.push(`its initial ${letter.fontSize} in a circle ${box.width} wide`)
   }
+  return problems
+}
+
+// Runs in the page, on a seal's state: what is not drawn as A's seal there.
+function sealLook(state, meant) {
+  const kit = window.kit
+  const { themed } = window.e2e
+  const problems = []
+  const seal = state.querySelector('[data-testid=app-seal]')
+  const box = seal.getBoundingClientRect()
+  const mark = seal.querySelector('svg').getBoundingClientRect()
+  const style = getComputedStyle(seal)
+  if (style.color !== kit.token(meant.ink)) problems.push(`its ink ${style.color}`)
+  if (meant.tile) {
+    const icon = parseFloat(themed('width', '--spacing-icon'))
+    if (box.width !== 40 || box.height !== 40) problems.push(`its tile ${box.width} by ${box.height}`)
+    if (`${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}` !== `1px solid ${kit.token('app-edge')}`) problems.push(`its edge ${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`)
+    if (style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-md')) problems.push(`its corner ${style.borderTopLeftRadius}`)
+    if (mark.width !== icon || Math.abs(mark.left + mark.width / 2 - (box.left + box.width / 2)) > 0.5 || Math.abs(mark.top + mark.height / 2 - (box.top + box.height / 2)) > 0.5) problems.push(`its mark ${mark.width} wide at ${mark.left}, ${mark.top}`)
+    return problems
+  }
+  const small = parseFloat(themed('width', '--spacing-icon-sm'))
+  if (box.width !== small || box.height !== small || mark.width !== small) problems.push(`${box.width} by ${box.height}, its mark ${mark.width}`)
+  if (style.marginRight !== `${1.5 * parseFloat(themed('width', '--spacing'))}px`) problems.push(`its room before the words ${style.marginRight}`)
+  const range = document.createRange()
+  range.setStart(seal.nextSibling, 0)
+  range.setEnd(seal.nextSibling, 1)
+  if (Math.abs(box.bottom - range.getBoundingClientRect().bottom) > 1.5) problems.push(`its foot ${box.bottom} from its words' ${range.getBoundingClientRect().bottom}`)
   return problems
 }
 

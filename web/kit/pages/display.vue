@@ -4,6 +4,7 @@
 // Its words are placeholders, never the App's.
 import { CheckIcon, CircleAlertIcon, InfoIcon, TriangleAlertIcon } from '@lucide/vue'
 import AgentPortrait from '@/components/AgentPortrait.vue'
+import AppSeal from '@/components/AppSeal.vue'
 import LogText from '@/components/LogText'
 import MeterBar from '@/components/MeterBar.vue'
 import MeterRing from '@/components/MeterRing.vue'
@@ -17,10 +18,15 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemText, ItemTitle } from '@/components/ui/item'
 import { Spinner } from '@/components/ui/spinner'
+import { store } from '@/app'
 
 const SIZES = ['top', 'message', 'settings', 'opening', 'names', 'request'] as const
 // A photo's version, as the names carry one.
 const PHOTO = 'a'.repeat(32)
+// A photo's version that failed to load, as a portrait notes it in the
+// store: every portrait of it shows the initial, and asks for it no more.
+const FAILED = 'b'.repeat(32)
+store.photoFailed(FAILED)
 // The meters' shares, in percent, as the ring and the bar take them.
 const SHARES = [
   { state: '0', value: 0 },
@@ -214,6 +220,7 @@ const LONG = 'word '.repeat(801)
           <span :data-testid="`kit-portrait-${size}`" class="inline-flex"><AgentPortrait name="Rowan" :size="size" :photo="null" /></span>
           <span :data-testid="`kit-portrait-${size}-photo`" class="inline-flex"><AgentPortrait name="Rowan" :size="size" :photo="PHOTO" /></span>
         </template>
+        <span data-testid="kit-portrait-failed" class="inline-flex"><AgentPortrait name="Rowan" size="top" :photo="FAILED" /></span>
       </div>
     </section>
 
@@ -238,6 +245,15 @@ const LONG = 'word '.repeat(801)
       </div>
       <div data-testid="kit-meter-bar-none" class="max-w-column">
         <MeterBar label="A share" :value="null" says="Nothing yet" />
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Seal</h2>
+      <div class="flex flex-wrap items-center gap-6">
+        <span data-testid="kit-seal-tile" class="inline-flex"><AppSeal tile /></span>
+        <p data-testid="kit-seal-line" class="font-heading text-sm text-muted-foreground"><AppSeal line />A line of the App's own.</p>
+        <p data-testid="kit-seal-line-warning" class="font-heading text-sm text-warning"><AppSeal line class="text-warning" />A line of the App's, in its warning.</p>
       </div>
     </section>
 
