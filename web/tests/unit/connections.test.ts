@@ -99,13 +99,10 @@ async function group(noticed = 0) {
 const text = (element: Element | null) => (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const all = (root: Element, selector: string) => [...root.querySelectorAll(selector)].map((each) => text(each))
 const button = (root: Element, words: string) => [...root.querySelectorAll('button')].find((each) => text(each) === words) as HTMLButtonElement
-// Types into a field. The kit's fields pass their words up on Vue's next
-// tick, as a person's next key or press always comes after.
-async function type(root: Element, id: string, value: string) {
+function type(root: Element, id: string, value: string) {
   const field = root.querySelector(`#${id}`) as HTMLInputElement | HTMLTextAreaElement
   field.value = value
   field.dispatchEvent(new Event('input'))
-  await nextTick()
 }
 
 describe('the data the group reads', () => {
@@ -197,10 +194,10 @@ describe('the Connections group', () => {
 
   it('adds a local program with its arguments and variables, and empties the form', async () => {
     const { root } = await group()
-    await type(root, 'connection-new-name', 'recipes')
-    await type(root, 'connection-new-command', 'uvx')
-    await type(root, 'connection-new-args', 'recipes-mcp --dir "~/My Recipes"')
-    await type(root, 'connection-new-env', `RECIPES_KEY=${SECRET}\n`)
+    type(root, 'connection-new-name', 'recipes')
+    type(root, 'connection-new-command', 'uvx')
+    type(root, 'connection-new-args', 'recipes-mcp --dir "~/My Recipes"')
+    type(root, 'connection-new-env', `RECIPES_KEY=${SECRET}\n`)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'recipes', command: 'uvx', args: ['recipes-mcp', '--dir', '~/My Recipes'], env: { RECIPES_KEY: SECRET } }]])
@@ -214,8 +211,8 @@ describe('the Connections group', () => {
     ;(root.querySelector('#connection-new-kind-url') as HTMLButtonElement).click()
     await flush()
     expect(root.querySelector('#connection-new-command')).toBeNull()
-    await type(root, 'connection-new-name', 'weather')
-    await type(root, 'connection-new-url', ' https://mcp.example.com/weather ')
+    type(root, 'connection-new-name', 'weather')
+    type(root, 'connection-new-url', ' https://mcp.example.com/weather ')
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'weather', url: 'https://mcp.example.com/weather' }]])
@@ -233,10 +230,10 @@ describe('the Connections group', () => {
   ])('refuses %j before it sends, under the field, and says why', async (name, command, args, env, field, words) => {
     served.data.servers = [program('recipes')]
     const { root } = await group()
-    await type(root, 'connection-new-name', name)
-    await type(root, 'connection-new-command', command)
-    await type(root, 'connection-new-args', args)
-    await type(root, 'connection-new-env', env)
+    type(root, 'connection-new-name', name)
+    type(root, 'connection-new-command', command)
+    type(root, 'connection-new-args', args)
+    type(root, 'connection-new-env', env)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([])
@@ -252,8 +249,8 @@ describe('the Connections group', () => {
     const { root } = await group()
     ;(root.querySelector('#connection-new-kind-url') as HTMLButtonElement).click()
     await flush()
-    await type(root, 'connection-new-name', 'w')
-    await type(root, 'connection-new-url', 'mcp.example.com')
+    type(root, 'connection-new-name', 'w')
+    type(root, 'connection-new-url', 'mcp.example.com')
     button(root, 'Add connection').click()
     await flush()
     expect(text(root.querySelector('#connection-new-url-error'))).toBe(C.url_form)
@@ -262,8 +259,8 @@ describe('the Connections group', () => {
   it('says what the server refused, under the field it names, in the App’s own words', async () => {
     const { root } = await group()
     served.answers.push({ ok: false, kind: 'refused', status: 409, error: 'name_taken', message: 'x', field: 'name' })
-    await type(root, 'connection-new-name', 'recipes')
-    await type(root, 'connection-new-command', 'uvx')
+    type(root, 'connection-new-name', 'recipes')
+    type(root, 'connection-new-command', 'uvx')
     button(root, 'Add connection').click()
     await flush()
     expect(text(root.querySelector('#connection-new-name-error'))).toBe(C.name_taken)
@@ -464,8 +461,8 @@ describe('names, commands and lines of the Connections group', () => {
     ['n', 'npx -y some-server', 'command', C.command_spaces],
   ])('refuses %j before it sends, under the field, and says why', async (name, command, field, words) => {
     const { root } = await group()
-    await type(root, 'connection-new-name', name)
-    await type(root, 'connection-new-command', command)
+    type(root, 'connection-new-name', name)
+    type(root, 'connection-new-command', command)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([])
@@ -476,8 +473,8 @@ describe('names, commands and lines of the Connections group', () => {
   it('takes a command that is an absolute path with a space in it', async () => {
     expect([commandSpaces('npx -y x'), commandSpaces(' uvx '), commandSpaces('/Applications/My App/server'), commandSpaces('my server')]).toEqual([true, false, false, true])
     const { root } = await group()
-    await type(root, 'connection-new-name', 'app')
-    await type(root, 'connection-new-command', '/Applications/My App/server')
+    type(root, 'connection-new-name', 'app')
+    type(root, 'connection-new-command', '/Applications/My App/server')
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'app', command: '/Applications/My App/server', args: [], env: {} }]])
@@ -486,9 +483,9 @@ describe('names, commands and lines of the Connections group', () => {
   it('trims an environment line round its name and round its value', async () => {
     expect(readEnvironment('KEY = abc\n  OTHER=  x y  ')).toEqual({ env: { KEY: 'abc', OTHER: 'x y' } })
     const { root } = await group()
-    await type(root, 'connection-new-name', 'recipes')
-    await type(root, 'connection-new-command', 'uvx')
-    await type(root, 'connection-new-env', `KEY = ${SECRET} `)
+    type(root, 'connection-new-name', 'recipes')
+    type(root, 'connection-new-command', 'uvx')
+    type(root, 'connection-new-env', `KEY = ${SECRET} `)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'recipes', command: 'uvx', args: [], env: { KEY: SECRET } }]])
