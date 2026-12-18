@@ -99,10 +99,13 @@ async function group(noticed = 0) {
 const text = (element: Element | null) => (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const all = (root: Element, selector: string) => [...root.querySelectorAll(selector)].map((each) => text(each))
 const button = (root: Element, words: string) => [...root.querySelectorAll('button')].find((each) => text(each) === words) as HTMLButtonElement
-function type(root: Element, id: string, value: string) {
+// Types into a field. The kit's fields pass their words up on Vue's next
+// tick, as a person's next key or press always comes after.
+async function type(root: Element, id: string, value: string) {
   const field = root.querySelector(`#${id}`) as HTMLInputElement | HTMLTextAreaElement
   field.value = value
   field.dispatchEvent(new Event('input'))
+  await nextTick()
 }
 
 describe('the data the group reads', () => {
@@ -173,7 +176,7 @@ describe('the Connections group', () => {
     served.data.servers = [program('recipes'), atUrl('weather'), { name: 'odd', kind: null, command: null, arguments: null, scheme: null, host: null, env: [] }]
     const { root } = await group()
     expect(text(root.querySelector('#settings-connections'))).toBe('Connections')
-    expect(all(root, '[data-testid=connections-group] > [data-testid=connections-list] > [data-testid=connection] [data-testid=connection-name]')).toEqual(['recipes', 'weather', 'odd'])
+    expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] > [data-testid=connection] [data-testid=connection-name]')).toEqual(['recipes', 'weather', 'odd'])
     expect(all(root, '[data-testid=connection-thing]')).toEqual(['Local program · uvx, 3 arguments', 'URL · mcp.example.com', 'Unknown type'])
     expect(all(root, '[data-testid=connection-names]')).toEqual(['Environment variables: RECIPES_KEY'])
     expect(root.textContent).not.toContain(SECRET)
@@ -187,32 +190,32 @@ describe('the Connections group', () => {
 
   it('says MCP servers in its one line, for those who know the term, and nowhere else', async () => {
     const { root } = await group()
-    expect(text(root.querySelector('[data-testid=connections-group] > [data-testid=settings-says]'))).toBe('Programs and services the agent can use as tools, known as MCP servers.')
+    expect(text(root.querySelector('[data-testid=connections-own] [data-testid=settings-says]'))).toBe('Programs and services the agent can use as tools, known as MCP servers.')
     const words = JSON.stringify(Object.entries(C).filter(([key]) => key !== 'says').map(([, value]) => (typeof value === 'function' ? value(1 as never) : value)))
     expect(words).not.toMatch(/MCP/)
   })
 
   it('adds a local program with its arguments and variables, and empties the form', async () => {
     const { root } = await group()
-    type(root, 'connection-new-name', 'recipes')
-    type(root, 'connection-new-command', 'uvx')
-    type(root, 'connection-new-args', 'recipes-mcp --dir "~/My Recipes"')
-    type(root, 'connection-new-env', `RECIPES_KEY=${SECRET}\n`)
+    await type(root, 'connection-new-name', 'recipes')
+    await type(root, 'connection-new-command', 'uvx')
+    await type(root, 'connection-new-args', 'recipes-mcp --dir "~/My Recipes"')
+    await type(root, 'connection-new-env', `RECIPES_KEY=${SECRET}\n`)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'recipes', command: 'uvx', args: ['recipes-mcp', '--dir', '~/My Recipes'], env: { RECIPES_KEY: SECRET } }]])
-    expect(all(root, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['recipes'])
+    expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['recipes'])
     expect((root.querySelector('#connection-new-env') as HTMLTextAreaElement).value).toBe('')
     expect(text(root.querySelector('[data-testid=connections-said]'))).toBe('Connection added.')
   })
 
   it('adds a server reached at a URL', async () => {
     const { root } = await group()
-    ;(root.querySelector('#connection-new-kind-url') as HTMLInputElement).click()
+    ;(root.querySelector('#connection-new-kind-url') as HTMLButtonElement).click()
     await flush()
     expect(root.querySelector('#connection-new-command')).toBeNull()
-    type(root, 'connection-new-name', 'weather')
-    type(root, 'connection-new-url', ' https://mcp.example.com/weather ')
+    await type(root, 'connection-new-name', 'weather')
+    await type(root, 'connection-new-url', ' https://mcp.example.com/weather ')
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'weather', url: 'https://mcp.example.com/weather' }]])
@@ -230,10 +233,10 @@ describe('the Connections group', () => {
   ])('refuses %j before it sends, under the field, and says why', async (name, command, args, env, field, words) => {
     served.data.servers = [program('recipes')]
     const { root } = await group()
-    type(root, 'connection-new-name', name)
-    type(root, 'connection-new-command', command)
-    type(root, 'connection-new-args', args)
-    type(root, 'connection-new-env', env)
+    await type(root, 'connection-new-name', name)
+    await type(root, 'connection-new-command', command)
+    await type(root, 'connection-new-args', args)
+    await type(root, 'connection-new-env', env)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([])
@@ -247,10 +250,10 @@ describe('the Connections group', () => {
 
   it('refuses a URL that is not one', async () => {
     const { root } = await group()
-    ;(root.querySelector('#connection-new-kind-url') as HTMLInputElement).click()
+    ;(root.querySelector('#connection-new-kind-url') as HTMLButtonElement).click()
     await flush()
-    type(root, 'connection-new-name', 'w')
-    type(root, 'connection-new-url', 'mcp.example.com')
+    await type(root, 'connection-new-name', 'w')
+    await type(root, 'connection-new-url', 'mcp.example.com')
     button(root, 'Add connection').click()
     await flush()
     expect(text(root.querySelector('#connection-new-url-error'))).toBe(C.url_form)
@@ -259,8 +262,8 @@ describe('the Connections group', () => {
   it('says what the server refused, under the field it names, in the App’s own words', async () => {
     const { root } = await group()
     served.answers.push({ ok: false, kind: 'refused', status: 409, error: 'name_taken', message: 'x', field: 'name' })
-    type(root, 'connection-new-name', 'recipes')
-    type(root, 'connection-new-command', 'uvx')
+    await type(root, 'connection-new-name', 'recipes')
+    await type(root, 'connection-new-command', 'uvx')
     button(root, 'Add connection').click()
     await flush()
     expect(text(root.querySelector('#connection-new-name-error'))).toBe(C.name_taken)
@@ -300,7 +303,7 @@ describe('the Connections group', () => {
     await flush()
     expect(served.sent).toEqual([['copy', 'personal-mail']])
     expect(all(root, '[data-testid=connections-found] [data-testid=connection-name]')).toEqual(['board'])
-    expect(all(root, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['personal-mail'])
+    expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['personal-mail'])
   })
 
   it('shows no part for Claude Code when nothing is offered', async () => {
@@ -339,7 +342,8 @@ describe('the Connections group', () => {
     expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-state]')).toEqual(['Connected', 'Still connecting', 'Needs sign-in', 'Failed'])
     const toggle = button(root, '2 tools')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect((root.querySelector('#connector-0-tools') as HTMLElement).style.display).toBe('none')
+    expect((root.querySelector('#connector-0-tools') as HTMLElement).hidden).toBe(true)
+    expect(root.querySelectorAll('#connector-0-tools li')).toHaveLength(0)
     toggle.click()
     await flush()
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -354,7 +358,7 @@ describe('the Connections group', () => {
     served.data.servers = [program('recipes')]
     served.seen = { servers: [{ name: 'recipes', status: 'connected', from: 'server_list', tools: ['find_recipe'] }], seen_at: '2026-12-13T14:02:00+08:00', connectors: false }
     const { root } = await group()
-    expect(all(root, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-state]')).toEqual(['Connected'])
+    expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-state]')).toEqual(['Connected'])
     button(root, '1 tool').click()
     await flush()
     expect(all(root, '#connection-0-tools li')).toEqual(['find_recipe'])
@@ -395,7 +399,7 @@ describe('the Connections group', () => {
     served.seen = { servers: [{ name: 'claude.ai Gmail', status: 'connected', from: 'account', tools: [] }], seen_at: '2026-12-13T14:02:00+08:00', connectors: true }
     props.noticed += 1
     await flush()
-    expect(all(root, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['made-elsewhere'])
+    expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['made-elsewhere'])
     expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-name]')).toEqual(['claude.ai Gmail'])
   })
 
@@ -460,8 +464,8 @@ describe('names, commands and lines of the Connections group', () => {
     ['n', 'npx -y some-server', 'command', C.command_spaces],
   ])('refuses %j before it sends, under the field, and says why', async (name, command, field, words) => {
     const { root } = await group()
-    type(root, 'connection-new-name', name)
-    type(root, 'connection-new-command', command)
+    await type(root, 'connection-new-name', name)
+    await type(root, 'connection-new-command', command)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([])
@@ -472,8 +476,8 @@ describe('names, commands and lines of the Connections group', () => {
   it('takes a command that is an absolute path with a space in it', async () => {
     expect([commandSpaces('npx -y x'), commandSpaces(' uvx '), commandSpaces('/Applications/My App/server'), commandSpaces('my server')]).toEqual([true, false, false, true])
     const { root } = await group()
-    type(root, 'connection-new-name', 'app')
-    type(root, 'connection-new-command', '/Applications/My App/server')
+    await type(root, 'connection-new-name', 'app')
+    await type(root, 'connection-new-command', '/Applications/My App/server')
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'app', command: '/Applications/My App/server', args: [], env: {} }]])
@@ -482,9 +486,9 @@ describe('names, commands and lines of the Connections group', () => {
   it('trims an environment line round its name and round its value', async () => {
     expect(readEnvironment('KEY = abc\n  OTHER=  x y  ')).toEqual({ env: { KEY: 'abc', OTHER: 'x y' } })
     const { root } = await group()
-    type(root, 'connection-new-name', 'recipes')
-    type(root, 'connection-new-command', 'uvx')
-    type(root, 'connection-new-env', `KEY = ${SECRET} `)
+    await type(root, 'connection-new-name', 'recipes')
+    await type(root, 'connection-new-command', 'uvx')
+    await type(root, 'connection-new-env', `KEY = ${SECRET} `)
     button(root, 'Add connection').click()
     await flush()
     expect(served.sent).toEqual([['add', { name: 'recipes', command: 'uvx', args: [], env: { KEY: SECRET } }]])
@@ -507,9 +511,9 @@ describe('names, commands and lines of the Connections group', () => {
       connectors: false,
     }
     const { root } = await group()
-    expect(all(root, '[data-testid=connections-group] > [data-testid=connections-list] [data-testid=connection-state]')).toEqual(['Needs sign-in', 'Connected'])
+    expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-state]')).toEqual(['Needs sign-in', 'Connected'])
     expect(all(root, '[data-testid=connection-own-sign-in]')).toEqual([C.ownSignIn])
-    expect(root.querySelectorAll('[data-testid=connections-group] > [data-testid=connections-list] > [data-testid=connection]')[0].querySelector('[data-testid=connection-own-sign-in]')).not.toBeNull()
+    expect(root.querySelectorAll('[data-testid=connections-own] > [data-testid=connections-list] > [data-testid=connection]')[0].querySelector('[data-testid=connection-own-sign-in]')).not.toBeNull()
   })
 
   it('keeps the account connectors’ switch enabled and focused while it saves, says it is busy, and ignores a second press', async () => {
