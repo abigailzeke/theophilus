@@ -191,6 +191,22 @@ describe('Settings, in four sections', () => {
     app.unmount()
     expect(seen).toEqual({ meter: null, heard: true })
   })
+
+  it('marks the context bar to warn from half, by its rounded percentage: not at 49, and at 49.5, 50 and 51', async () => {
+    const warns: Array<[string | null, boolean]> = []
+    for (const tokens of [98000, 99000, 100000, 102000]) {
+      const { root, app } = await settings(undefined, { tokens, window: 200000 })
+      const bar = root.querySelector('[data-testid=context-bar]')
+      warns.push([text(bar?.querySelector('[data-testid=meter-bar-says]')), bar?.hasAttribute('data-warn') ?? false])
+      app.unmount()
+    }
+    expect(warns).toEqual([
+      ['49%', false],
+      ['50%', true],
+      ['50%', true],
+      ['51%', true],
+    ])
+  })
 })
 
 describe('the index of the sections', () => {
