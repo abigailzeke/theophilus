@@ -102,6 +102,9 @@ const SCENES = {
   connections: { before: withConnections, reach: (context) => settingsAt(context, '#settings-connections') },
   'connections-tools': { before: withConnections, reach: connectionTools },
   'connections-invalid': { before: withConnections, reach: connectionInvalid },
+  'connections-add': { before: withConnections, reach: (context) => settingsAt(context, '[data-testid=connection-add-form]') },
+  'connections-account': { before: withConnections, reach: (context) => settingsAt(context, '[data-testid=connections-account]') },
+  'connections-ask': { before: withConnections, reach: connectionAsked },
 
   // The log.
   log: { before: withLog, reach: log },
@@ -903,6 +906,12 @@ async function connectionTools(context) {
   await settingsAt(context, '#settings-connections')
   await context.page.click('#connector-0-tools-toggle')
   await context.page.waitForSelector('#connector-0-tools li', { visible: true })
+}
+
+async function connectionAsked(context) {
+  await settingsAt(context, '#settings-connections')
+  await context.page.click('#connection-0-remove')
+  await context.page.waitForSelector('[data-testid=connection-ask]')
 }
 
 async function connectionInvalid(context) {
