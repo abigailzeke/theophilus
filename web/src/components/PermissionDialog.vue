@@ -13,8 +13,14 @@
 // closes it. closedby="none" refuses Escape and a press outside it, and
 // the cancel event is prevented for browsers that do not support closedby.
 // If a browser closes it anyway, it reopens at once while the request
-// waits, marked as a reopen (request-reopened), for which the stylesheet
-// plays no fade or rise, so nothing flashes.
+// waits, marked as a reopen, for which it plays no fade or rise, so nothing
+// flashes.
+//
+// As A draws it: on a phone, a sheet from the bottom edge, the window's
+// width; from 48 rem, a dialog of A's width centred both ways; the theme's
+// scrim behind it. It rises as it fades in over the theme's slow time, and
+// with reduced motion only fades, over its fast one. The dialog takes the
+// focus and draws no ring for it: the rings are its answers'.
 //
 // Each request puts the focus on the dialog itself, never on an answer, so
 // Enter or Space answers nothing until the user moves to one. Screen
@@ -30,6 +36,13 @@ import { describe, HEADLINE_ID, THING_ID } from '../lib/requests'
 import type { Shown } from '../lib/store'
 import { W } from '../lib/words'
 import PermissionRequest from './PermissionRequest.vue'
+
+// The browser's modal dialog sits in the middle of the window by its own
+// styles: on a phone it is moved to the bottom edge, and given the
+// window's width; the request inside bounds its own height and scrolls.
+const PLACE = 'inset-x-0 top-auto bottom-0 m-0 w-full max-w-full max-h-none overflow-visible bg-transparent text-popover-foreground outline-none backdrop:bg-scrim md:inset-0 md:m-auto md:h-fit md:w-dialog md:max-w-[calc(100%-var(--spacing)*16)]'
+const ENTER = 'open:animate-in open:fade-in open:duration-slow open:ease-enter motion-safe:open:slide-in-from-bottom-3 motion-reduce:open:duration-fast backdrop:animate-in backdrop:fade-in backdrop:duration-slow backdrop:ease-enter motion-reduce:backdrop:duration-fast'
+const REENTER = 'animate-none backdrop:animate-none'
 
 const props = defineProps<{ shown: Shown | null; more: number; agent: string; now: number }>()
 const emit = defineEmits<{ answer: [answer: Answer] }>()
@@ -78,8 +91,7 @@ function closed() {
   <dialog
     ref="dialog"
     data-testid="request-dialog"
-    class="request-dialog"
-    :class="{ 'request-reopened': reopened }"
+    :class="[PLACE, reopened ? REENTER : ENTER]"
     closedby="none"
     tabindex="-1"
     role="alertdialog"
@@ -97,6 +109,6 @@ function closed() {
       :now="now"
       @answer="(given) => emit('answer', given)"
     />
-    <p class="visually-hidden" aria-live="polite">{{ said }}</p>
+    <p class="sr-only" aria-live="polite">{{ said }}</p>
   </dialog>
 </template>
