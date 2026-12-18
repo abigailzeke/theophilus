@@ -634,14 +634,26 @@ process.exit(failedCount ? 1 : 0)
 // list of what differs: `what` is the state the request is in, inert, rest,
 // focused or long, and `phone` whether it is the sheet.
 function lookOf(what, phone) {
-  const { colour, themed } = window.e2e
+  const { themed } = window.e2e
   const problems = []
   const want = (label, found, meant) => {
     if (found !== meant) problems.push(`${what}, ${label}: ${found}, where the theme gives ${meant}`)
   }
+  // A token of the theme, which the page holds only while a utility reads
+  // it: one it lacks is a fault, never a value of nothing to compare with.
+  const token = (name) => {
+    if (!getComputedStyle(document.documentElement).getPropertyValue(name).trim()) problems.push(`${what}: the page holds no ${name}`)
+  }
+  const colour = (name) => {
+    token(`--color-${name}`)
+    return window.e2e.colour(name)
+  }
   const edge = (style, side = 'Top') => `${style[`border${side}Style`]} ${style[`border${side}Width`]} ${style[`border${side}Color`]}`
   const corners = (style) => [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius].join(' ')
-  const radius = (name) => themed('border-top-left-radius', `--radius-${name}`)
+  const radius = (name) => {
+    token(`--radius-${name}`)
+    return themed('border-top-left-radius', `--radius-${name}`)
+  }
   const dialog = document.querySelector('dialog[data-testid=request-dialog]')
   const panel = document.querySelector('[data-testid=permission-request]')
   const button = (name) => getComputedStyle(document.querySelector(`[data-testid=answer-${name}]`))
