@@ -43,6 +43,7 @@ const selected = ref('One')
 const errorSelected = ref('Two')
 const smallSelected = ref('One')
 const refused = ref(0)
+const endSegment = ref('Two')
 const horizontalSelected = ref('One')
 const groupSelected = ref('One')
 const heldSelected = ref('One')
@@ -376,6 +377,12 @@ const atIndex = ref<(typeof INDEX)[number]['key']>('first')
             <RadioGroupItem v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
           </RadioGroup>
           <p class="text-xs text-muted-foreground">one chosen</p>
+        </div>
+        <div data-testid="kit-radio-group-home-end" class="flex flex-col gap-2 p-2">
+          <RadioGroup v-model="endSegment" aria-label="Sample">
+            <RadioGroupItem v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</RadioGroupItem>
+          </RadioGroup>
+          <p class="text-xs text-muted-foreground">Home and End choose</p>
         </div>
         <div data-testid="kit-radio-group-held" class="flex flex-col gap-2 p-2">
           <RadioGroup model-value="Two" aria-label="Sample" disabled>

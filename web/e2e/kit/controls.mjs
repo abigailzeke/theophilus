@@ -267,6 +267,20 @@ export default async function controls(kit) {
   await page.evaluate(() => document.activeElement?.blur())
   check('native-select-refused: a choice its owner does not take is undone, and the select shows its owner\'s value', undone[0] === 'One' && undone[1] !== '0', JSON.stringify(undone))
 
+  // Home and End on a segment choose the first and the last, as the
+  // arrows choose the next, and the focus goes with the choice.
+  const ends = `${state('radio-group-home-end')} [role=radio]`
+  await tabTo(`${ends}[aria-checked=true]`)
+  const at = () => page.$$eval(ends, (radios) => [radios.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim(), document.activeElement?.textContent.trim()])
+  await page.keyboard.press('End')
+  await settle()
+  const atEnd = await at()
+  await page.keyboard.press('Home')
+  await settle()
+  const atHome = await at()
+  await page.evaluate(() => document.activeElement?.blur())
+  check('radio-group-home-end: End chooses the last segment and Home the first, the focus on the one chosen', JSON.stringify([atEnd, atHome]) === JSON.stringify([['Three', 'Three'], ['One', 'One']]), JSON.stringify({ atEnd, atHome }))
+
   // A select given no value is the system's own: at rest its first option,
   // and a choice stays once the page draws it again.
   const plain = `${state('native-select-uncontrolled')} select`

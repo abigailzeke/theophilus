@@ -49,6 +49,22 @@ describe('the kit’s segments', () => {
     expect({ chosen: chosen.value, radios: said(radios) }).toEqual({ chosen: 'Dark', radios: ['System false unchecked', 'Light false unchecked', 'Dark true checked'] })
   })
 
+  it('take the last by End and the first by Home, the focus going with the choice', async () => {
+    const { chosen, radios } = await segments({ modelValue: 'Light' })
+    const press = async (key: string) => {
+      ;(document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      await settle()
+      return [chosen.value, (document.activeElement as HTMLElement).textContent?.trim()]
+    }
+    radios[1].focus()
+    const atEnd = await press('End')
+    const atHome = await press('Home')
+    expect([atEnd, atHome]).toEqual([
+      ['Dark', 'Dark'],
+      ['System', 'System'],
+    ])
+  })
+
   it('say which one is chosen by data-state, the state the theme’s data-checked reads, and each carries that variant’s fill', async () => {
     const { radios } = await segments({ modelValue: 'Light' })
     expect(radios.map((radio) => radio.dataset.state)).toEqual(['unchecked', 'checked', 'unchecked'])
