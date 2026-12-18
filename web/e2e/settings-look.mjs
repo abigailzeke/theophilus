@@ -66,6 +66,14 @@ export function settingsLook() {
       want(`${where}'s group ${at + 1}, its room`, [each.paddingTop, each.paddingRight, each.paddingBottom, each.paddingLeft], [px(fine ? 6 : 5), px(md ? 6 : 4), px(fine ? 6 : 5), px(md ? 6 : 4)])
       want(`${where}'s group ${at + 1}, closed`, closed ? edge(each, 'Bottom') : each.borderBottomWidth, closed ? hairline : '0px')
     })
+    // Connections stands in the card by its own groups, with no room round
+    // them twice: what each holds begins where the group before it begins.
+    const begins = (group) => Math.round(group.getBoundingClientRect().left + parseFloat(getComputedStyle(group).paddingLeft))
+    const connections = card.querySelector('[data-testid=connections-group]')
+    if (connections) {
+      const parts = [...connections.querySelectorAll(':scope > [data-slot=card-content]')]
+      want(`${where}'s Connections, its parts each in line with the group before`, [parts.length > 0, ...parts.map(begins)], [true, ...parts.map(() => begins(groups.at(-1)))])
+    }
   }
 
   for (const heading of document.querySelectorAll('#settings-models, #settings-permissions, [data-testid=settings-permissions] h4')) {
