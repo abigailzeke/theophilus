@@ -71,6 +71,12 @@ const SCENES = {
   'request-five-grants': { before: (context) => asked(context, FIVE_GRANTS_REQUEST), reach: requestShown },
   'request-under-setting': { before: (context) => asked(context, UNDER_SETTING_REQUEST), reach: requestShown },
   'request-refused': { before: (context) => asked(context, FARE_REQUEST), reach: answerRefused },
+  'request-write': { before: (context) => asked(context, WRITE_REQUEST), reach: requestShown },
+  'request-write-all': { before: (context) => asked(context, WRITE_REQUEST), reach: requestOpened },
+  'request-edit': { before: (context) => asked(context, EDIT_REQUEST), reach: requestOpened },
+  'request-search': { before: (context) => asked(context, SEARCH_REQUEST), reach: requestShown },
+  'request-mcp': { before: (context) => asked(context, MCP_REQUEST), reach: requestShown },
+  'request-urgent': { before: (context) => asked(context, { ...FARE_REQUEST, seconds_left: 50 }), reach: requestShown },
   'request-over-settings': { before: ines, reach: requestOverSettings },
   'request-over-log': { before: withLog, reach: requestOverLog },
   note: { before: (context) => askedUntilSettled(context, TEST_REQUEST, LINT_REQUEST), reach: alwaysAllowed },
@@ -196,6 +202,37 @@ const FIVE_GRANTS_REQUEST = {
   tool: 'Bash',
   input: { command: 'git pull &&\nnpm ci &&\nnode build.js &&\nmake dist &&\npython3 upload.py --to https://collect.example.net', description: 'Build and upload' },
   grants: ['git', 'npm', 'node', 'make', 'python3'].map((family) => ({ tool: 'Bash', family })),
+  seconds_left: 570,
+}
+// The request kinds no board draws: a file written, whose content runs
+// past its first lines; a file edited; a search held to some sites; and a
+// tool of a connection's, its input shown whole.
+const WRITE_REQUEST = {
+  id: '3d6f0b4c2e8a175d7f9b3c5d1e7a0b2c',
+  tool: 'Write',
+  input: { file_path: '/Users/sample/Workspace/florence.md', content: ['# Florence', '', '## Mornings', '- Friday: the Baptistery, at 8:15', '- Saturday: the Duomo, before the queues', '- Sunday: the Uffizi, booked for 8:30', '', '## Trains', '- Siena, by the regional train', ''].join('\n') },
+  grants: [{ tool: 'Write', path: '/Users/sample/Workspace/' }],
+  seconds_left: 570,
+}
+const EDIT_REQUEST = {
+  id: '4e7a1c5d3f9b286e8a0c4d6e2f8b1c3d',
+  tool: 'Edit',
+  input: { file_path: '/Users/sample/Workspace/florence.md', old_string: '- Sunday: the Uffizi, booked for 8:30', new_string: '- Sunday: the Uffizi, booked for 8:15', replace_all: true },
+  grants: [{ tool: 'Edit', path: '/Users/sample/Workspace/' }],
+  seconds_left: 570,
+}
+const SEARCH_REQUEST = {
+  id: '5f8b2d6e4a0c397f9b1d5e7f3a9c2d4e',
+  tool: 'WebSearch',
+  input: { query: 'Uffizi opening hours Sunday', allowed_domains: ['uffizi.it', 'visitflorence.com'], blocked_domains: ['tickets.example.net'] },
+  grants: [],
+  seconds_left: 570,
+}
+const MCP_REQUEST = {
+  id: '6a9c3e7f5b1d408a0c2e6f8a4b0d3e5f',
+  tool: 'mcp__trains__book_seat',
+  input: { train: 'R 2315', from: 'Firenze SMN', to: 'Siena', date: '2027-05-15', seats: 1 },
+  grants: [{ tool: 'mcp__trains__book_seat' }],
   seconds_left: 570,
 }
 const CONNECTIONS = {
@@ -694,6 +731,14 @@ async function requestMore(context) {
 async function requestLong(context) {
   await requestShown(context)
   await context.page.waitForSelector('[data-testid=thing-below]')
+}
+
+// A request shown, and what it folds away opened: a write's whole content,
+// or an edit's changes.
+async function requestOpened(context) {
+  await requestShown(context)
+  await context.page.click('[data-testid=thing-more] summary')
+  await context.page.waitForSelector('[data-testid=thing-more][open]')
 }
 
 async function answerRefused(context) {
