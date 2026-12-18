@@ -61,15 +61,16 @@ const now = useNow()
 // session's takes in pale green; the time under a message or a note; a
 // message's menu, its time and View log, which stands no taller than the
 // time it takes the place of, View log's target of 44 reaching past its
-// line, so that nothing moves when a tap opens it; and the ring drawn round
-// a message while its control has the keyboard's focus (the theme's
-// message-focus).
+// line, so that nothing moves when a tap opens it, and drawn above the
+// tiles its target reaches over while it has the keyboard's focus, so that
+// its ring shows whole; and the ring drawn round a message while its
+// control has the keyboard's focus (the theme's message-focus).
 const DAY = 'mt-5 mb-2 self-center font-heading text-xs font-normal tracking-label text-muted-foreground'
 const DAY_NAME = 'font-semibold text-foreground'
 const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base whitespace-pre-wrap wrap-anywhere'
 const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
 const MENU = 'flex items-center gap-1 pt-1'
-const VIEW_LOG = '-my-3.5 px-3 text-sm'
+const VIEW_LOG = '-my-3.5 px-3 text-sm focus-visible:relative focus-visible:z-1'
 const RING = 'message-focus:outline-3 message-focus:outline-offset-2 message-focus:outline-ring'
 // The typing indicator's dots: each rises and brightens in turn, and
 // stands still under reduced motion, fading from the first to the last.

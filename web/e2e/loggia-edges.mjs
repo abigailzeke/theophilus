@@ -2,7 +2,8 @@
 // the stub: every screen measured at 320, 390 and 430 points, in light and
 // dark, and at the browser's text size raised by half, in states the
 // walk of loggia.mjs does not reach; names long and short; a tap that selects
-// a word; Update now tapped twice and pressed with Enter; the arc against
+// a word; View log's ring, by the keyboard; Update now tapped twice and
+// pressed with Enter; the arc against
 // the context's sentence; and the first words when they fail. Each check
 // asserts what the App should do, and a check that fails says what it found.
 // Run after `npm run build`: node e2e/loggia-edges.mjs. Pictures go to
@@ -16,6 +17,7 @@ import puppeteer from 'puppeteer-core'
 import { heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries } from './log-entries.mjs'
+import { focusByKeyboard } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -290,6 +292,84 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     // The top's first control, with a message of the user's
     // to update the memory from, is Update now, before the gear.
     record('with a keyboard the top’s controls are first, and a message’s control is reached and drawn round the message', first === 'update-now' && ring === 'solid', `first ${first}, ring ${ring}`)
+  } finally {
+    await close()
+  }
+}
+
+// 3b. View log, reached by the keyboard, draws its ring whole: above the
+// reply's tile, which its target of 44 reaches into, and above the message
+// under it. The ring is read from the page's own picture, along the middle
+// of its line, where every point is the ring's colour unless something is
+// drawn over it.
+{
+  const at = (minutes) => new Date(Date.now() - (10 - minutes) * 60000).toISOString()
+  const { page, close } = await fresh(DESKTOP, {
+    messages: [
+      { id: 'v1', sender: 'user', text: 'Plan Saturday.', time: at(0) },
+      { id: null, sender: 'agent', text: 'Saturday, the Duomo, before the queues, and the terraces after it.', time: at(1) },
+      { id: 'v2', sender: 'user', text: 'And Sunday? The Uffizi opens at 8:15, so book whatever comes first, and the gardens after it if there is time.', time: at(2) },
+      { id: null, sender: 'agent', text: 'Sunday, the Uffizi at 8:15.', time: at(3) },
+    ],
+  })
+  try {
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Duomo')
+    await (await page.$('[data-testid=agent-message] [data-testid=reply-tile]')).click()
+    const viewLog = '[data-testid=agent-message] [data-testid=message-menu] button'
+    await page.waitForSelector(viewLog)
+    await focusByKeyboard(page, viewLog)
+    const ring = await page.$eval(viewLog, (button) => {
+      const style = getComputedStyle(button)
+      const box = button.getBoundingClientRect()
+      // How far the ring reaches past the button's edge, and the middle of
+      // its line; the ring follows the button's corners.
+      const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+      const reached = (tile) => {
+        const drawn = tile.getBoundingClientRect()
+        return drawn.left < box.right + reach && drawn.right > box.left - reach && drawn.top < box.bottom + reach && drawn.bottom > box.top - reach
+      }
+      return {
+        focused: document.activeElement === button,
+        box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
+        reach,
+        middle: reach - parseFloat(style.outlineWidth) / 2,
+        radius: Math.min(parseFloat(style.borderTopLeftRadius), box.height / 2, box.width / 2),
+        colour: style.outlineColor,
+        under: [...document.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile], [data-testid=user-message] [data-testid=message-text]')].filter(reached).length,
+      }
+    })
+    const clip = { x: Math.floor(ring.box.left - ring.reach - 1), y: Math.floor(ring.box.top - ring.reach - 1) }
+    clip.width = Math.ceil(ring.box.right + ring.reach + 1) - clip.x
+    clip.height = Math.ceil(ring.box.bottom + ring.reach + 1) - clip.y
+    const picture = await page.screenshot({ clip, encoding: 'base64' })
+    const covered = await page.evaluate(async (picture, ring, clip) => {
+      const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = new OffscreenCanvas(image.width, image.height)
+      const g = canvas.getContext('2d', { willReadFrequently: true })
+      g.drawImage(image, 0, 0)
+      const scale = image.width / clip.width
+      const pixel = (x, y) => [...g.getImageData(Math.floor((x - clip.x) * scale), Math.floor((y - clip.y) * scale), 1, 1).data.slice(0, 3)]
+      const swatch = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+      swatch.fillStyle = ring.colour
+      swatch.fillRect(0, 0, 1, 1)
+      const want = [...swatch.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+      // The ring's middle line: its four runs, and its four corners.
+      const { box, middle, radius } = ring
+      const points = []
+      for (let x = box.left + radius; x <= box.right - radius; x += 1) points.push([x, box.top - middle], [x, box.bottom + middle])
+      for (let y = box.top + radius; y <= box.bottom - radius; y += 1) points.push([box.left - middle, y], [box.right + middle, y])
+      const corners = [[box.left + radius, box.top + radius, -1, -1], [box.right - radius, box.top + radius, 1, -1], [box.right - radius, box.bottom - radius, 1, 1], [box.left + radius, box.bottom - radius, -1, 1]]
+      for (const [cx, cy, sx, sy] of corners) {
+        for (let degrees = 0; degrees <= 90; degrees += 5) {
+          const turn = (degrees * Math.PI) / 180
+          points.push([cx + sx * (radius + middle) * Math.cos(turn), cy + sy * (radius + middle) * Math.sin(turn)])
+        }
+      }
+      const off = points.filter(([x, y]) => pixel(x, y).some((value, index) => Math.abs(value - want[index]) > 40))
+      return { points: points.length, off: off.length, first: off.slice(0, 3).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)} ${JSON.stringify(pixel(x, y))} under ${document.elementFromPoint(x, y)?.dataset.testid ?? document.elementFromPoint(x, y)?.localName}`), want }
+    }, picture, ring, clip)
+    record('View log, reached by the keyboard, draws its ring whole, over the tiles its target reaches into', ring.focused && ring.under >= 2 && covered.points > 50 && covered.off === 0, `focused ${ring.focused}, ${ring.under} tiles in the ring's reach, ${covered.off} of ${covered.points} points of the ring not its colour ${JSON.stringify(covered.want)}${covered.first.length ? `: ${covered.first.join('; ')}` : ''}`)
   } finally {
     await close()
   }
