@@ -15,7 +15,8 @@
 // sections follow one another. The component does not depend on where it
 // is shown.
 //
-// As A draws it: each section a heading and its line over a card of
+// As A draws it: a page padded within the column, its sides clear of the
+// safe areas; each section a heading and its line over a card of
 // groups, split by hairlines; the context, and the week's usage while the
 // server reports one, as bars; Appearance as segments; and the shell
 // switch as a row, its warning a red band under it.
@@ -273,7 +274,7 @@ const agent = computed(() => props.names?.agent ?? '')
   <section
     ref="settings"
     data-testid="settings-panel"
-    class="mx-auto max-w-column lg:grid lg:max-w-none lg:grid-cols-[--spacing(48)_minmax(0,var(--container-column))] lg:justify-center lg:gap-x-10"
+    class="mx-auto max-w-column pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16 lg:grid lg:max-w-none lg:grid-cols-[--spacing(48)_minmax(0,var(--container-column))] lg:justify-center lg:gap-x-10"
     aria-labelledby="settings-title"
   >
     <h1 id="settings-title" class="font-heading text-2xl font-semibold wrap-anywhere md:pointer-fine:text-3xl lg:col-start-2" tabindex="-1">{{ W.settings.title }}</h1>

@@ -268,12 +268,8 @@ onBeforeUnmount(() => {
       <ConversationView v-if="view === 'conversation'" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
       <LogScreen v-else-if="view === 'log'" :about="about" @whole="openLog(null)" />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
-           it, never in the frame. Its sides keep clear of the safe areas. -->
-      <div
-        v-else
-        data-testid="settings-page"
-        class="relative min-h-0 flex-1 overflow-y-auto pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
-      >
+           it, never in the frame. -->
+      <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto">
         <SettingsPanel ref="settingsPanel" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
 
