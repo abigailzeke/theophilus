@@ -35,18 +35,23 @@ describe('the kit’s input', () => {
     expect(value.value).toBe('recipes')
   })
 
-  it('passes the words typed up in the task of the typing, and keeps its own words when it has no model', async () => {
+  it('passes the words typed up in the task of the typing, and with no model keeps its own words through a redraw', async () => {
     const { value, field } = await input()
     field.value = 'Typed'
     field.dispatchEvent(new Event('input'))
     const atOnce = value.value
     made?.unmount()
-    made = await mount(() => h(Input, { 'aria-label': 'Name', 'defaultValue': 'Own' }))
+    // A redraw puts the field's model back into it: its name changes, so
+    // that the part is drawn again after the typing.
+    const name = ref('Name')
+    made = await mount(() => h(Input, { 'aria-label': name.value, 'defaultValue': 'Own' }))
     const own = made.root.querySelector('input') as HTMLInputElement
+    const atRest = own.value
     own.value = 'Own words'
     own.dispatchEvent(new Event('input'))
+    name.value = 'Renamed'
     await settle()
-    expect({ atOnce, own: own.value }).toEqual({ atOnce: 'Typed', own: 'Own words' })
+    expect({ atOnce, atRest, redrawn: [own.getAttribute('aria-label'), own.value] }).toEqual({ atOnce: 'Typed', atRest: 'Own', redrawn: ['Renamed', 'Own words'] })
   })
 
   it('in error, says so, and carries the classes of the doubled red edge', async () => {
