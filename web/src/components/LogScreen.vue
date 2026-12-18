@@ -218,23 +218,25 @@ onBeforeUnmount(() => {
                 </Button>
               </CollapsibleTrigger>
             </div>
+            <!-- What Components opens is the group of the parts itself, a
+                 fieldset named by its legend, drawn as a card. Its legend
+                 is floated, so that it stands inside the card's edge as the
+                 board draws it, not across it. -->
             <CollapsibleContent id="log-parts" as-child>
-              <Card class="p-4" @keydown.esc="closeParts">
-                <FieldSet class="gap-0">
-                  <FieldLegend>{{ W.log.partsLegend }}</FieldLegend>
-                  <div data-testid="log-parts-quick" class="flex flex-wrap gap-2">
-                    <Button variant="outline" type="button" @click="logStore.setParts(PART_KEYS)">{{ W.log.everyPart }}</Button>
-                    <Button variant="outline" type="button" @click="logStore.setParts([])">{{ W.log.noPart }}</Button>
-                  </div>
-                  <div class="mt-2 mb-3 grid gap-x-6 md:grid-cols-3">
-                    <label v-for="part in PARTS" :key="part.key" data-testid="log-part" class="flex min-h-target cursor-pointer items-center gap-3">
-                      <Checkbox :model-value="state.parts.includes(part.key)" @update:model-value="togglePart(part.key, $event)" />
-                      <span data-testid="log-part-words">{{ W.log.parts[part.key] }}</span>
-                    </label>
-                  </div>
-                  <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="closeParts">{{ W.log.done }}</Button>
-                </FieldSet>
-              </Card>
+              <FieldSet class="gap-0 rounded-card border border-border-subtle bg-card p-4" @keydown.esc="closeParts">
+                <FieldLegend class="float-left w-full">{{ W.log.partsLegend }}</FieldLegend>
+                <div data-testid="log-parts-quick" class="flex flex-wrap gap-2">
+                  <Button variant="outline" type="button" @click="logStore.setParts(PART_KEYS)">{{ W.log.everyPart }}</Button>
+                  <Button variant="outline" type="button" @click="logStore.setParts([])">{{ W.log.noPart }}</Button>
+                </div>
+                <div class="mt-2 mb-3 grid gap-x-6 md:grid-cols-3">
+                  <label v-for="part in PARTS" :key="part.key" data-testid="log-part" class="flex min-h-target cursor-pointer items-center gap-3">
+                    <Checkbox :model-value="state.parts.includes(part.key)" @update:model-value="togglePart(part.key, $event)" />
+                    <span data-testid="log-part-words">{{ W.log.parts[part.key] }}</span>
+                  </label>
+                </div>
+                <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="closeParts">{{ W.log.done }}</Button>
+              </FieldSet>
             </CollapsibleContent>
           </Collapsible>
           <ul v-if="chips.length" data-testid="log-chips" class="flex flex-wrap gap-2" :aria-label="W.log.chips">
