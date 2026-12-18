@@ -441,12 +441,12 @@ onBeforeUnmount(() => {
                  tiles it is drawn in; a tap on any of them is a tap on it. -->
             <div
               data-testid="message-text"
-              :class="['flex min-w-0 flex-initial flex-col items-start gap-1 rounded-tile', RING]"
+              :class="['flex min-w-0 flex-initial flex-col gap-1 rounded-tile', RING]"
               :aria-busy="entry.empty ? undefined : entry.streaming ? 'true' : 'false'"
               @click="tap($event, entry)"
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
-              <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
+              <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
               <ReplyText v-else :text="entry.text" :arriving="entry.streaming" />
               <!-- The typing indicator, once for the reply while it arrives,
                    after its last tile and in none, where its next words will
