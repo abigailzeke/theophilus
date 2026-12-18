@@ -63,7 +63,8 @@ const props = defineProps<{ noticed?: number }>()
 const C = W.connections
 
 type Refused = Exclude<Result<unknown>, { ok: true }>
-type Field = 'name' | 'command' | 'args' | 'env' | 'url'
+// A field of the add form, by the name its words are sent under.
+type FieldName = 'name' | 'command' | 'args' | 'env' | 'url'
 
 const state = ref<ConnectionsState | null>(null)
 const seen = ref<Seen | null>(null)
@@ -157,13 +158,13 @@ const command = ref('')
 const args = ref('')
 const env = ref('')
 const url = ref('')
-const errors = ref<Partial<Record<Field, string>>>({})
+const errors = ref<Partial<Record<FieldName, string>>>({})
 const adding = ref(false)
-const FIELDS: readonly Field[] = ['name', 'command', 'args', 'env', 'url']
-const inputOf = (field: Field) => `connection-new-${field}`
-const errorOf = (field: Field) => `${inputOf(field)}-error`
+const FIELDS: readonly FieldName[] = ['name', 'command', 'args', 'env', 'url']
+const inputOf = (field: FieldName) => `connection-new-${field}`
+const errorOf = (field: FieldName) => `${inputOf(field)}-error`
 
-function described(field: Field, says?: string): string | undefined {
+function described(field: FieldName, says?: string): string | undefined {
   const ids = [says, errors.value[field] ? errorOf(field) : null].filter(Boolean)
   return ids.length ? ids.join(' ') : undefined
 }
@@ -171,7 +172,7 @@ function described(field: Field, says?: string): string | undefined {
 // What each field of the form carries beside its words: its id, whether it
 // is in error and what describes it, no help from the browser with what is
 // typed, and the edit that clears its error.
-function fieldAttributes(field: Field, says?: string) {
+function fieldAttributes(field: FieldName, says?: string) {
   return {
     'id': inputOf(field),
     'autocomplete': 'off',
@@ -185,8 +186,8 @@ function fieldAttributes(field: Field, says?: string) {
 
 // The form's contents as the server takes them, or what is wrong with each
 // field.
-function given(): { server: NewConnection } | { wrong: Partial<Record<Field, string>> } {
-  const wrong: Partial<Record<Field, string>> = {}
+function given(): { server: NewConnection } | { wrong: Partial<Record<FieldName, string>> } {
+  const wrong: Partial<Record<FieldName, string>> = {}
   const problem = nameProblem(name.value, servers.value.map((server) => server.name))
   if (problem) wrong.name = C[problem]
   if (kind.value === 'url') {
@@ -225,7 +226,7 @@ async function add() {
   const result = await api.addConnection(form.server)
   adding.value = false
   if (!result.ok && result.kind === 'refused' && result.field && Object.hasOwn(C, result.error) && (FIELDS as readonly string[]).includes(result.field)) {
-    errors.value = { [result.field as Field]: C[result.error as keyof typeof C] as string }
+    errors.value = { [result.field as FieldName]: C[result.error as keyof typeof C] as string }
     focusFirstWrong()
     return
   }
@@ -235,7 +236,7 @@ async function add() {
   }
 }
 
-function edited(field: Field) {
+function edited(field: FieldName) {
   if (errors.value[field]) errors.value = { ...errors.value, [field]: undefined }
 }
 
