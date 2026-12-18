@@ -280,8 +280,8 @@ export default async function controls(kit) {
   await focusByKeyboard(`${state('textarea-error')} textarea`, 'textarea-error')
   await page.evaluate(() => document.activeElement?.blur())
   const heights = await page.$eval(section, textareaHeights)
-  check("the textarea rests at the board's 5.5rem, with no words and with two lines, and stops at eight lines with its padding and its edge, past which it scrolls",
-    heights.rest === heights.resting && heights.filled === heights.resting && heights.tall === heights.stop && heights.scrolls, JSON.stringify(heights))
+  check("the textarea rests at the board's 5.5rem, with no words and with two lines, and stops at eight lines with its padding and its edge, past which it scrolls; it has no grip",
+    heights.rest === heights.resting && heights.filled === heights.resting && heights.tall === heights.stop && heights.scrolls && heights.grip === 'none', JSON.stringify(heights))
 
   // The select: an option chosen by the keyboard, and after a press.
   const select = `${state('native-select-rest')} select`
@@ -640,6 +640,7 @@ function textareaHeights(root) {
     resting: Math.round(22 * step),
     stop: Math.round(stop),
     scrolls: tall.scrollHeight > tall.clientHeight,
+    grip: style.resize,
   }
 }
 

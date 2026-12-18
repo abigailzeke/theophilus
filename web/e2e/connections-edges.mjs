@@ -388,7 +388,7 @@ async function looks(name, size, theme) {
     await expect('each field in error: its edge doubled in red, its sentence red with its icon under it, and no alert', 'errors')
     await expect('the first field in error has the focus, and draws the theme\'s ring', 'focused', '#connection-new-name')
     await typed(page, '#connection-new-env', Array.from({ length: 12 }, (_, at) => `NAME_${at}=${at}`).join('\n'))
-    await expect('the textarea stopped at eight lines with its padding and its edge, the rest scrolled', 'stop')
+    await expect('the textarea stopped at eight lines with its padding and its edge, the rest scrolled with the caret\'s line in view, and no grip', 'stop')
 
     // A program added: held while it saves, then said.
     await typed(page, '#connection-new-name', 'recipes')
@@ -654,6 +654,11 @@ function looksOf(what, { focused, own }) {
     const stop = 8 * parseFloat(drawn.lineHeight) + parseFloat(drawn.paddingTop) + parseFloat(drawn.paddingBottom) + parseFloat(drawn.borderTopWidth) + parseFloat(drawn.borderBottomWidth)
     near('the textarea at its stop', box(control).height, stop)
     if (control.scrollHeight <= control.clientHeight) problems.push('the textarea does not scroll the rest')
+    // The last line, where the caret is, scrolled into view: its words,
+    // from the top of its line, inside the field's window.
+    const lastLine = control.scrollHeight - parseFloat(drawn.paddingBottom) - parseFloat(drawn.lineHeight)
+    if (lastLine < control.scrollTop || lastLine + parseFloat(drawn.fontSize) > control.scrollTop + control.clientHeight) problems.push(`the last line, where the caret is, at ${lastLine} out of the window ${control.scrollTop} to ${control.scrollTop + control.clientHeight}`)
+    want('the textarea\'s grip', drawn.resize, 'none')
   }
   if (what === 'held') {
     const add = one('#connection-add')
