@@ -39,9 +39,9 @@ import WordsText from './WordsText'
 // A label of the App's over what it names, close above it.
 const LABEL = '-mb-2 font-label text-label font-medium tracking-label text-muted-foreground'
 // A well: what the request acts on, in monospace on the sunken fill, cut at
-// eight lines of its words and its padding (46 of the spacing's steps), and
-// scrolled inside.
-const WELL = 'max-h-46 overflow-y-auto rounded-well border border-border-subtle bg-sunken p-3 font-mono text-sm whitespace-pre-wrap wrap-anywhere'
+// eight lines of its words (40 of the spacing's steps, at sm's leading of
+// five), its padding and its edge outside them, and scrolled inside.
+const WELL = 'box-content max-h-40 overflow-y-auto rounded-well border border-border-subtle bg-sunken p-3 font-mono text-sm whitespace-pre-wrap wrap-anywhere'
 // What opens to show more: its words, and the chevron that turns as it
 // opens.
 const SUMMARY = 'inline-flex min-h-target cursor-pointer items-center gap-2 text-sm font-medium'

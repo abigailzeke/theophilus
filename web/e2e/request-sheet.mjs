@@ -327,6 +327,24 @@ try {
       `the command's box shows ${seen.shown} of its ${seen.whole} pixels`)
     await close()
   }
+  // 10. A command of exactly eight lines, as many as its well shows: shown
+  // whole, with nothing to scroll, and Allow free once the answers are armed.
+  {
+    const { stub, page, close } = await fresh()
+    const command = Array.from({ length: 8 }, (_, i) => `make step-${i + 1}`).join(' &&\n')
+    stub.script(async (turn) => {
+      turn.record()
+      const request = turn.permission({ tool: 'Bash', input: { command, description: 'Build every step' }, grants: [], seconds_left: 570 })
+      await turn.answered(request.id)
+      turn.reply('Done.')
+    })
+    await send(page, 'Build every step.')
+    await page.waitForSelector('#request-thing')
+    await sleep(900)
+    const seen = await page.$eval('#request-thing', (box, free) => ({ shown: box.clientHeight, whole: box.scrollHeight, below: document.querySelector('[data-testid=thing-below]')?.textContent ?? null, allow: document.querySelector('[data-testid=answer-allow]').matches(free) }), FREE)
+    record('a command of exactly eight lines is shown whole in its well, with nothing to scroll and Allow free', seen.shown === seen.whole && seen.below === null && seen.allow, JSON.stringify(seen))
+    await close()
+  }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)

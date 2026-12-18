@@ -577,7 +577,7 @@ try {
   // safe area), over the top, and on a desktop 32 inside the window and at
   // 46 rem; the
   // panel scrolls, with its foot kept at its bottom, and the command's well
-  // stops at eight lines and scrolls inside. Allow and Always allow wait
+  // stops at eight lines, whole, and scrolls inside. Allow and Always allow wait
   // held by aria-disabled: they look held, the keyboard reaches them, and
   // Enter or Space on Allow answers nothing. The time's line and its words
   // are red.
@@ -696,8 +696,8 @@ function lookOf(what, phone, dark = false) {
     want("the foot at the panel's foot", Math.round(document.querySelector('[data-testid=request-foot]').getBoundingClientRect().bottom), Math.round(box.bottom))
     const well = document.querySelector('#request-thing')
     const wellStyle = getComputedStyle(well)
-    // Eight lines of its words and its padding: 46 of the spacing's steps.
-    want("the well's height", wellStyle.height, `${parseFloat(themed('height', '--spacing')) * 46}px`)
+    // Eight lines of its words, whole, its padding and its edge outside them.
+    want("the well's words", `${wellStyle.boxSizing} ${wellStyle.height}`, `content-box ${parseFloat(wellStyle.lineHeight) * 8}px`)
     want('the well scrolls', `${wellStyle.overflowY} ${well.scrollHeight > well.clientHeight}`, 'auto true')
     for (const name of ['allow', 'always']) {
       const answer = document.querySelector(`[data-testid=answer-${name}]`)
