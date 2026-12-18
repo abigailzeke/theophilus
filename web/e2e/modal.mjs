@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -91,7 +91,7 @@ const answers = (stub) => stub.log.filter((entry) => entry.method === 'POST' && 
 const isOpen = (page) => page.evaluate(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === true)
 const opened = (page) => page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === true, { timeout: 10000, polling: 20 })
 const closedDialog = (page) => page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === false, { timeout: 10000, polling: 20 })
-const armed = (page) => page.waitForFunction(() => document.querySelector('[data-testid=answer-deny]')?.disabled === false, { timeout: 10000, polling: 50 })
+const armed = (page) => page.waitForFunction((free) => document.querySelector('[data-testid=answer-deny]')?.matches(free), { timeout: 10000, polling: 50 }, FREE)
 // Where the focus is: the dialog, inside it, or the element behind.
 const focusIs = (page) =>
   page.evaluate(() => {

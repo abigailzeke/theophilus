@@ -87,6 +87,12 @@ export function openRefusals(page, what, under) {
   }
 }
 
+// What a press on a control would be taken by: neither disabled, as the
+// permission request's answers are while it is inert or an answer is on its
+// way, nor held by aria-disabled, as Allow and Always allow are while the
+// end of a tall thing waits to be seen. A selector, to be joined to one.
+export const FREE = ':not([disabled], [aria-disabled=true])'
+
 // The closing check's name, the same in every drive.
 export const QUIET = 'no page wrote to the console or broke its content security policy, and every refusal declared was logged'
 

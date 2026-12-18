@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -183,15 +183,15 @@ try {
     await send(page, 'Build it.')
     await page.waitForSelector('#request-thing')
     await sleep(200)
-    const seen = await page.evaluate(() => {
+    const seen = await page.evaluate((free) => {
       const box = document.querySelector('#request-thing')
       const allow = document.querySelector('[data-testid=answer-allow]')
       return {
         hidden: box.scrollHeight - box.clientHeight,
-        allowEnabled: allow.matches(':not([disabled], [aria-disabled=true])'),
+        allowEnabled: allow.matches(free),
         told: [...document.querySelectorAll('[data-testid=permission-request] p')].some((p) => /more below|scroll|end of the command/i.test(p.textContent)),
       }
-    })
+    }, FREE)
     await page.screenshot({ path: path.join(SHOTS, 'request-sheet-04-long-command.png') })
     record('the end of a long command is in view, or Allow waits until it has been', !(seen.hidden > 0 && seen.allowEnabled),
       `${seen.hidden} px of the command are hidden in its box, Allow is ${seen.allowEnabled ? 'enabled' : 'disabled'}, and nothing says more is below: ${!seen.told}`)

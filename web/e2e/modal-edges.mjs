@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -100,7 +100,7 @@ const keptOk = (seen) => seen.value === 'and then the trains to Pisa' && seen.ca
 const answers = (stub) => stub.log.filter((entry) => entry.method === 'POST' && entry.path.startsWith('/api/permissions/'))
 const opened = (page) => page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === true, { timeout: 10000, polling: 20 })
 const closedDialog = (page, timeout = 10000) => page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.open === false, { timeout, polling: 20 })
-const armed = (page) => page.waitForFunction(() => document.querySelector('[data-testid=answer-deny]')?.disabled === false, { timeout: 10000, polling: 50 })
+const armed = (page) => page.waitForFunction((free) => document.querySelector('[data-testid=answer-deny]')?.matches(free), { timeout: 10000, polling: 50 }, FREE)
 const focusIs = (page) =>
   page.evaluate(() => {
     const active = document.activeElement
@@ -309,16 +309,16 @@ try {
         await sleep(30)
         // The dialog's own animations alone, its backdrop's among them: the
         // reply's typing dots behind it run throughout.
-        const seen = await page.evaluate(() => {
+        const seen = await page.evaluate((free) => {
           const dialog = document.querySelector('dialog[data-testid=request-dialog]')
           return {
             open: dialog.open,
             opens: window.__opens,
             focusins: window.__focusins.length,
             animations: document.getAnimations().filter((a) => dialog.contains(a.effect?.target ?? null) && (a.playState === 'running' || a.currentTime < 200)).map((a) => a.animationName),
-            denyArmed: document.querySelector('[data-testid=answer-deny]').disabled === false,
+            denyArmed: document.querySelector('[data-testid=answer-deny]').matches(free),
           }
-        })
+        }, FREE)
         const label = touch ? 'phone' : 'desktop'
         record(`R6. ${label}: reopened at once, with the focus on the dialog`, seen.open && (await focusIs(page)) === 'the dialog', JSON.stringify(seen))
         // The one event of the close, in which the browser gives the

@@ -16,7 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
-import { heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { faceLook, failureLook, noteLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -347,14 +347,14 @@ async function run(variant) {
     await send(page, 'Build it.')
     await waitText(page, '[data-testid=thing-below]', 'more lines below. Scroll to the end to enable Allow and Always allow.')
     await sleep(800)
-    assert.deepEqual(await page.$$eval('[data-testid=request-answers] button', (buttons) => buttons.map((button) => button.disabled || button.getAttribute('aria-disabled') === 'true')), [false, true], 'Deny never waits, and Allow does')
+    assert.deepEqual(await page.$$eval('[data-testid=request-answers] button', (buttons, free) => buttons.map((button) => !button.matches(free)), FREE), [false, true], 'Deny never waits, and Allow does')
     await check(page, 'a long command')
     await shot(page, '05b-lines-below')
     await page.$eval('#request-thing', (box) => {
       box.scrollTop = box.scrollHeight
       box.scrollIntoView({ block: 'nearest' })
     })
-    await page.waitForFunction(() => !document.querySelector('[data-testid=thing-below]') && !document.querySelector('[data-testid=answer-allow]:is([disabled], [aria-disabled=true])'))
+    await page.waitForFunction((free) => !document.querySelector('[data-testid=thing-below]') && document.querySelector('[data-testid=answer-allow]').matches(free), {}, FREE)
     await answerWith(page, '[data-testid=answer-deny]')
     await waitText(page, '[data-testid=note-line]', 'You denied it: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I did not run the build.')
