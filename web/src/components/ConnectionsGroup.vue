@@ -236,6 +236,12 @@ async function add() {
   }
 }
 
+// Enter on a segment of the type sends the form, as Enter on a native
+// radio did: Reka's radio takes Enter for nothing.
+function sendOnEnter(event: KeyboardEvent) {
+  (event.target as HTMLButtonElement).form?.requestSubmit()
+}
+
 function edited(field: FieldName) {
   if (errors.value[field]) errors.value = { ...errors.value, [field]: undefined }
 }
@@ -358,7 +364,7 @@ watch(
         </Field>
         <FieldSet>
           <FieldLegend id="connection-type-legend" variant="label">{{ C.type }}</FieldLegend>
-          <RadioGroup v-model="kind" aria-labelledby="connection-type-legend">
+          <RadioGroup v-model="kind" aria-labelledby="connection-type-legend" @keydown.enter="sendOnEnter">
             <RadioGroupItem id="connection-new-program" value="program">{{ C.program }}</RadioGroupItem>
             <RadioGroupItem id="connection-new-kind-url" value="url">{{ C.url }}</RadioGroupItem>
           </RadioGroup>
