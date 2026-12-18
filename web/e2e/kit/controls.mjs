@@ -3,12 +3,13 @@
 // theme's own colours: a held control of every kind dashed or muted, its
 // face unshadowed, with grey words and no opacity under 1 anywhere on it; a
 // field in error edged twice in red, its sentence and its icon in red, the
-// icon at A's stroke; the words of every input and select at 16 points or
-// more; a switch on and a chosen segment drawn otherwise than off and
+// icon at A's stroke; the words of every input, textarea and select at 16
+// points or more; the textarea at rest at the board's height, and stopped
+// at eight lines; a switch on and a chosen segment drawn otherwise than off and
 // unchosen; and the focus ring, of the ring's colour and 3 to 1 against
 // what it is drawn on. Its parts are worked by the keyboard and by a press:
-// a button of each kind, the switch, the segments, the input, the select
-// and the menu, which opens on top of the page. A control held by disabled
+// a button of each kind, the switch, the segments, the input, the
+// textarea, the select and the menu, which opens on top of the page. A control held by disabled
 // takes no press, no input and no focus, and the keyboard passes over it;
 // one held by aria-disabled takes no press and no key, and keeps its focus.
 // Every switch is named by its words alone, as Chrome's accessibility tree
@@ -30,6 +31,7 @@ const HELD = [
   { state: 'button-round-outline-held', control: 'button', look: 'dashed face' },
   { state: 'field-held', control: 'input', look: 'edge' },
   { state: 'input-held', control: 'input', look: 'edge' },
+  { state: 'textarea-held', control: 'textarea', look: 'edge' },
   { state: 'native-select-held', control: 'select', look: 'edge' },
   { state: 'switch-held', control: '[role=switch]', look: 'track' },
   { state: 'switch-held-on', control: '[role=switch]', look: 'track' },
@@ -49,7 +51,7 @@ const ARIA_HELD = [
 const OPENED = '[data-testid=kit-dropdown-menu-opened]'
 
 // The fields in error.
-const ERRORS = [['input-error', 'input'], ['native-select-error', 'select'], ['field-error', 'input']]
+const ERRORS = [['input-error', 'input'], ['textarea-error', 'textarea'], ['native-select-error', 'select'], ['field-error', 'input']]
 
 export default async function controls(kit) {
   const { page, check, state, press, tabTo, settle, shoot, shootAround, section } = kit
@@ -95,9 +97,9 @@ export default async function controls(kit) {
   const chevron = await page.$eval(`${state('native-select-rest')} [data-slot=native-select-icon]`, (icon) => ({ grey: window.kit.token('muted-foreground'), colour: getComputedStyle(icon).color, stroke: getComputedStyle(icon).strokeWidth }))
   check("native-select-rest: its chevron in grey at A's stroke of 1.75", chevron.colour === chevron.grey && chevron.stroke === '1.75px', JSON.stringify(chevron))
 
-  // The words of every input and select: 16 points or more.
-  const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
-  check('the words of every input and select are 16 points or more', small.length === 0, small.join(' | '))
+  // The words of every input, textarea and select: 16 points or more.
+  const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, textarea, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
+  check('the words of every input, textarea and select are 16 points or more', small.length === 0, small.join(' | '))
 
   // Every switch is named by its words alone, as Chrome's accessibility
   // tree names it: its state word, drawn for the eye, is no part of it.
@@ -244,6 +246,27 @@ export default async function controls(kit) {
     afterPress.focused && afterPress.value === 'Pressed' && afterTab === 'Pressed and typed', `${JSON.stringify(afterPress)}, then "${afterTab}"`)
   await focusByKeyboard(`${state('field-rest')} input`, 'field-rest')
   await focusByKeyboard(`${state('field-error')} input`, 'field-error')
+
+  // The textarea: words typed after a press, and after the keyboard's Tab;
+  // at rest at the board's 5.5rem, with no words and with two lines; and
+  // with twelve, stopped at eight lines with its padding and its edge, the
+  // rest scrolled.
+  const textarea = `${state('textarea-rest')} textarea`
+  await press(textarea)
+  await page.keyboard.type('Pressed')
+  const pressedLines = await page.$eval(textarea, (field) => ({ value: field.value, focused: document.activeElement === field }))
+  await page.evaluate(() => document.activeElement?.blur())
+  await focusByKeyboard(textarea, 'textarea-rest')
+  await page.keyboard.press('End')
+  await page.keyboard.type(' and typed')
+  const tabbedLines = await page.$eval(textarea, (field) => field.value)
+  check('the textarea takes words after a press and after Tab',
+    pressedLines.focused && pressedLines.value === 'Pressed' && tabbedLines === 'Pressed and typed', `${JSON.stringify(pressedLines)}, then "${tabbedLines}"`)
+  await focusByKeyboard(`${state('textarea-error')} textarea`, 'textarea-error')
+  await page.evaluate(() => document.activeElement?.blur())
+  const heights = await page.$eval(section, textareaHeights)
+  check("the textarea rests at the board's 5.5rem, with no words and with two lines, and stops at eight lines with its padding and its edge, past which it scrolls",
+    heights.rest === heights.resting && heights.filled === heights.resting && heights.tall === heights.stop && heights.scrolls, JSON.stringify(heights))
 
   // The select: an option chosen by the keyboard, and after a press.
   const select = `${state('native-select-rest')} select`
@@ -583,6 +606,26 @@ function chosenOutsideCurve(group) {
     }
   }
   return found
+}
+
+// Runs in the page, on the controls' section: the height of each textarea
+// that the check of its heights reads, and the heights the theme gives, at
+// rest, 22 of its steps, and at its stop, eight lines of the field's words,
+// its padding and its edge.
+function textareaHeights(root) {
+  const field = (name) => root.querySelector(`[data-testid=kit-textarea-${name}] textarea`)
+  const step = parseFloat(window.e2e.themed('height', '--spacing'))
+  const tall = field('tall')
+  const style = getComputedStyle(tall)
+  const stop = 8 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+  return {
+    rest: field('rest').offsetHeight,
+    filled: field('filled').offsetHeight,
+    tall: tall.offsetHeight,
+    resting: Math.round(22 * step),
+    stop: Math.round(stop),
+    scrolls: tall.scrollHeight > tall.clientHeight,
+  }
 }
 
 // What a control says of itself: whether it has the focus, its value and

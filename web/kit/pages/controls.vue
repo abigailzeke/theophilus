@@ -29,6 +29,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import SettingsIndex from '@/components/SettingsIndex.vue'
+import { Textarea } from '@/components/ui/textarea'
 
 const CHOICES = ['One', 'Two', 'Three']
 
@@ -56,6 +57,10 @@ const INDEX = [
   { key: 'third', label: 'Third' },
 ] as const
 const atIndex = ref<(typeof INDEX)[number]['key']>('first')
+const lines = ref('')
+const twoLines = ref('A line\nAnother line')
+// More lines than the textarea grows to show.
+const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).join('\n'))
 </script>
 
 <template>
@@ -281,6 +286,32 @@ const atIndex = ref<(typeof INDEX)[number]['key']>('first')
         </div>
         <div data-testid="kit-input-held" class="flex flex-col gap-2 p-2">
           <Input aria-label="Sample" default-value="Words" disabled />
+          <p class="text-xs text-muted-foreground">held</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">textarea</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-textarea-rest" class="flex flex-col gap-2 p-2">
+          <Textarea v-model="lines" aria-label="Sample" placeholder="Placeholder" />
+          <p class="text-xs text-muted-foreground">rest</p>
+        </div>
+        <div data-testid="kit-textarea-filled" class="flex flex-col gap-2 p-2">
+          <Textarea v-model="twoLines" aria-label="Sample" class="font-mono" />
+          <p class="text-xs text-muted-foreground">two lines, in monospace</p>
+        </div>
+        <div data-testid="kit-textarea-tall" class="flex flex-col gap-2 p-2">
+          <Textarea v-model="manyLines" aria-label="Sample" />
+          <p class="text-xs text-muted-foreground">twelve lines, stopped at eight</p>
+        </div>
+        <div data-testid="kit-textarea-error" class="flex flex-col gap-2 p-2">
+          <Textarea aria-label="Sample" aria-invalid="true" default-value="Words" />
+          <p class="text-xs text-muted-foreground">with an error</p>
+        </div>
+        <div data-testid="kit-textarea-held" class="flex flex-col gap-2 p-2">
+          <Textarea aria-label="Sample" default-value="Words" disabled />
           <p class="text-xs text-muted-foreground">held</p>
         </div>
       </div>
