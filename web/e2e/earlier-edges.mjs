@@ -5,7 +5,9 @@
 // 1. "Earlier messages" pressed by keyboard, with pages still older: the
 //    focus stays on the control, so that the next press is one key away.
 // 2. A message sent while a page of earlier messages is arriving: the
-//    user’s own message stays on the page when the page arrives.
+//    user’s own message stays on the page when the page arrives; and
+//    "Earlier messages" is held while the page is on its way, as the kit
+//    draws a held control: no fill, a dashed edge and grey words.
 //
 // And it passes where earlier.mjs stops: Update now, after which the
 // App returns to the conversation by itself.
@@ -21,6 +23,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { faceLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -114,11 +117,15 @@ try {
     }
   })
 
-  await check('the user’s own message stays on the page when a page of earlier messages arrives after it was sent', async () => {
+  await check('the user’s own message stays on the page when a page of earlier messages arrives after it was sent, and "Earlier messages" is held while it is on its way', async () => {
     const { page, close } = await opened({ width: 390, theme: "light", delayPages: 2500 })
     try {
       await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
       await page.click('#earlier-messages')
+      await page.waitForSelector('#earlier-messages[aria-disabled=true]')
+      // The kit's transition of its fill and edge, over.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      assert.deepEqual(await page.evaluate(faceLook, '#earlier-messages', 'held'), [], 'held while the page is on its way')
       await page.type('#composer-text', 'Book the 9:10, please.')
       await page.click('[data-testid=composer-send]')
       await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=agent-message] [data-testid=message-text]')].some((bubble) => bubble.textContent.includes('That is all.')), { polling: 50 })

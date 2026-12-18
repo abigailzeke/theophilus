@@ -13,9 +13,12 @@
 // are on the page, and fails below 4.5 to 1, or a control under 44 by 44
 // points; it fails if anything runs past the side of the page, if the
 // newest message is not in view when the App opens, and on any message in
-// the browser's console. It writes a picture of each screen, named by the
-// screen and the theme, and an overview sheet for each theme, to
-// EARLIER_SHOTS, or to e2e/shots.
+// the browser's console. It holds the looks A draws: the earlier messages'
+// pale tiles beside the open session's, the notes where sessions ended,
+// and "Show earlier messages" and Retry at rest and with the keyboard's
+// focus. It writes a picture of each screen, named by the screen and the
+// theme, and an overview sheet for each theme, to EARLIER_SHOTS, or to
+// e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
@@ -27,6 +30,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { faceLook, noteLook, tilesLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -218,21 +222,12 @@ async function run(theme) {
     assert.equal(await page.$('[data-testid=conversation-none]'), null)
     assert.equal(stub.log.filter((entry) => entry.path === '/api/messages').length, 1, 'one request opens the conversation')
     await inView(page, 'the newest message of the open session is in view')
-    // Muted: the earlier messages' tiles are open, their words in the
-    // App's muted colour, where the open session's are filled and in ink.
-    const looks = await page.evaluate(() => {
-      const look = (element) => ({ ground: getComputedStyle(element).backgroundColor, ink: getComputedStyle(element).color })
-      return {
-        muted: getComputedStyle(document.querySelector('[data-testid=earlier] [data-testid=stamp]')).color,
-        earlier: [...document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]')].map(look),
-        open: [...document.querySelectorAll('[data-testid=message-text]')].filter((bubble) => !bubble.closest('[data-testid=earlier]')).map(look),
-      }
-    })
-    for (const each of looks.earlier) assert.deepEqual(each, { ground: 'rgba(0, 0, 0, 0)', ink: looks.muted }, 'an earlier message is muted')
-    for (const each of looks.open) {
-      assert.notEqual(each.ground, 'rgba(0, 0, 0, 0)', 'a message of the open session is in a filled tile')
-      assert.notEqual(each.ink, looks.muted, 'a message of the open session is not muted')
-    }
+    // Quieter: the earlier messages' tiles are the pale ones, hers green
+    // and his grey, with no portrait, where the open session's are her
+    // green and his white or night tile, each reply with its portrait; and
+    // the note where each session ended is the App's.
+    assert.deepEqual(await page.evaluate(tilesLook), [], `${theme}: the messages' looks`)
+    assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-says]', 'muted-foreground'), [], `${theme}: the notes where sessions ended`)
     // The plaque's sentence is one run, never broken round the agent's name.
     const lines = await page.$eval('[data-testid=session-says]', (plaque) => {
       const runs = [...plaque.children]
@@ -249,8 +244,13 @@ async function run(theme) {
     assert.equal(await page.$('[data-testid=message-menu]'), null, 'a tap on an earlier message shows nothing')
     assert.equal(await page.$$eval('[data-testid=earlier] button, [data-testid=earlier] [data-testid=message-more]', (each) => each.length), 0)
 
-    // At the top, "Earlier messages".
+    // At the top, "Earlier messages", A's plain pill, at rest and with the
+    // keyboard's focus.
     await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
+    assert.deepEqual(await page.evaluate(faceLook, '#earlier-messages', 'rest'), [], `${theme}: Show earlier messages at rest`)
+    await focusByKeyboard(page, '#earlier-messages')
+    assert.deepEqual(await page.evaluate(faceLook, '#earlier-messages', 'focused'), [], `${theme}: Show earlier messages focused`)
+    await page.$eval('#earlier-messages', (button) => button.blur())
     await screen('02-earlier-messages', 'the top, with Earlier messages')
 
     // The page before ends inside a session: thirty of the first session's
@@ -263,6 +263,12 @@ async function run(theme) {
     await scrollTo('[data-testid=session-unsaved]', 'center')
     assert.match(await page.$eval('[data-testid=session-unsaved] [data-testid=unsaved-says]', (line) => line.textContent.trim()), /^The memory update of \w+ \d+ \w+ at 21:00 failed\.$/)
     assert.equal(await page.$$eval('[data-testid=unsaved-says]', (each) => each.length), 1, 'it is said once')
+    // The App's note in its warning's amber, its Retry A's plain pill.
+    assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-unsaved]', 'warning'), [], `${theme}: the note of a session not saved`)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] button', 'rest'), [], `${theme}: Retry at rest`)
+    await focusByKeyboard(page, '[data-testid=session-unsaved] button')
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] button', 'focused'), [], `${theme}: Retry focused`)
+    await page.$eval('[data-testid=session-unsaved] button', (button) => button.blur())
     await screen('04-could-not-be-saved', 'a session that could not be saved')
 
     // The last page: the rest of the first session and the first words;
@@ -376,6 +382,17 @@ async function inView(page, what, selector = '[data-testid=conversation-view] [d
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+// Moves the keyboard's focus to a control by Tab, from the control before
+// it, and lets the kit's transition of its ring end.
+async function focusByKeyboard(page, selector) {
+  await page.$eval(selector, (control) => {
+    const all = [...document.querySelectorAll('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])')]
+    all[all.indexOf(control) - 1]?.focus()
+  })
+  await page.keyboard.press('Tab')
+  await sleep(300)
 }
 
 async function clickButton(page, text) {

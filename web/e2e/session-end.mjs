@@ -12,7 +12,8 @@
 // after a reply, when the server says it is saved and gives no time. At each
 // screen it fails if anything runs past the side of the page, if a line's text
 // is under 4.5 to 1 against what is behind it, and on any message in the
-// browser's console. It writes a picture of each screen to SESSION_END_SHOTS,
+// browser's console. It holds the notes' looks as A draws them, and Retry
+// held while its request is on its way. It writes a picture of each screen to SESSION_END_SHOTS,
 // or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
@@ -25,6 +26,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { faceLook, noteLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -130,13 +132,18 @@ async function run(theme) {
   await measure(page)
 
   // The App's readings of the messages, held while holding is on, so that
-  // the moment between a wrap-up and the next reading can be seen.
+  // the moment between a wrap-up and the next reading can be seen; and its
+  // retry of a memory update, held while holdingRetry is on, so that Retry
+  // can be seen held.
   let holding = false
+  let holdingRetry = false
   const held = []
+  const heldRetry = []
   await page.setRequestInterception(true)
   page.on('request', (request) => {
     const url = new URL(request.url())
     if (holding && request.method() === 'GET' && url.pathname === '/api/messages' && !url.searchParams.has('before')) held.push(request)
+    else if (holdingRetry && request.method() === 'POST' && url.pathname.endsWith('/retry')) heldRetry.push(request)
     else void request.continue()
   })
   const release = async () => {
@@ -188,6 +195,8 @@ async function run(theme) {
     const runs = await page.$$eval('[data-testid=earlier] [data-testid=session-says]', (each) => each.map((plaque) => ({ runs: [...plaque.children].map((child) => child.dataset.testid), name: plaque.querySelector('bdi')?.textContent ?? null })))
     for (const each of runs) assert.deepEqual(each, { runs: ['note-says'], name: null })
     await page.evaluate(() => document.querySelector('[data-testid=earlier] [data-testid=session-says]').scrollIntoView({ block: 'center' }))
+    assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-says]', 'muted-foreground'), [], `${theme}: the notes where sessions ended`)
+    assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-unsaved]', 'warning'), [], `${theme}: the note of a session not saved`)
     await screen('01-opened', 'opened')
 
     // Retried: in the moment before the next reading, its line says it is
@@ -196,8 +205,16 @@ async function run(theme) {
     stub.state.earlierSessions['s-4'] = { consolidation: 'pending', wrapped_up_at: null }
     await page.evaluate(() => document.querySelector('[data-testid=session-unsaved]').scrollIntoView({ block: 'center' }))
     holding = true
+    holdingRetry = true
     const before = reads()
     await clickButton(page, 'Retry')
+    // Held while its request is on its way, as the kit draws a held
+    // control, once the kit's transition is over.
+    await page.waitForSelector('[data-testid=session-unsaved] button[disabled]')
+    await sleep(300)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] button', 'held'), [], `${theme}: Retry held`)
+    holdingRetry = false
+    for (const request of heldRetry.splice(0)) await request.continue()
     const between = 'Updating memory… | 10:05'
     await waitPlaque(between)
     assert.equal(reads(), before, 'the reading after the retry is still held')

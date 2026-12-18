@@ -4,10 +4,13 @@
 // and the agent's first message is drawn as it is written, as any message
 // of the agent's is, with Send held as during any reply and the line for an
 // empty session gone; then the user writes, and the page loaded again
-// shows the first words first. A second user's first words fail, and the
-// conversation is empty and takes a message. At every step it fails if the
-// page is wider than its window, and on any message in the browser's
-// console. It writes a screenshot of each moment to E2E_SHOTS, or to
+// shows the first words first, and a reply cut into three tiles. A second
+// user's first words fail, and the conversation is empty and takes a
+// message. At every step it fails if the page is wider than its window,
+// and on any message in the browser's console. It holds the looks of the
+// messages as A draws them: the suggested answers, her tiles and his, a
+// reply's tiles and its one portrait, the room between them, and the
+// opening's portrait. It writes a screenshot of each moment to E2E_SHOTS, or to
 // e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
@@ -20,6 +23,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { answersLook, faceLook, tilesLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -39,6 +43,9 @@ const GREETING = 'Good evening, Sam. I am Theo. '
 const REST =
   'I keep our conversation in my memory, and I can search it, work with files in my Workspace and look things up on the web. How would you like me to be?'
 const WORDS = GREETING + REST
+// A reply of three tiles: a paragraph; a paragraph and its list; and a
+// paragraph.
+const TILED = 'I will keep it short.\n\nOne thing at a time:\n\n- what you ask for\n- nothing you cannot undo\n\nThat is how I will work.'
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-first-words-e2e-'))
 await mkdir(SHOTS, { recursive: true })
@@ -176,6 +183,22 @@ async function run(variant) {
     )
     assert.equal(await page.$('[data-testid=message-more]'), null, 'the first words belong to no message of the user’s, so have no menu')
     await check(page, 'the first words')
+    // The suggested answers, as A draws them, at rest and with the
+    // keyboard's focus; and the opening's portrait at its size.
+    assert.deepEqual(await page.evaluate(answersLook), [], `${variant.name}: the suggested answers`)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=suggested-answers] button:last-of-type', 'ground'), [], `${variant.name}: a suggested answer at rest`)
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    // The kit's transition of the ring's colour, over.
+    await sleep(300)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=suggested-answers] button:last-of-type', 'focused'), [], `${variant.name}: a suggested answer focused`)
+    await page.focus('#composer-text')
+    assert.deepEqual(
+      await page.$eval('[data-testid=opening] [data-testid=agent-portrait]', (portrait) => [portrait.getBoundingClientRect().width, window.e2e.themed('width', '--spacing-portrait-opening')]).then(([width, wanted]) => [`${width}px`, wanted]).then(([found, wanted]) => found === wanted),
+      true,
+      `${variant.name}: the opening's portrait at its size`,
+    )
     await shot(page, '02-written')
 
     // The user writes, and is answered after them.
@@ -196,6 +219,36 @@ async function run(variant) {
     assert.equal(stub.state.firstWordsStarts, 1)
     await check(page, 'the page loaded again')
     await shot(page, '03-loaded-again')
+
+    // A reply cut into three tiles, one message to every count and to a
+    // screen reader, with its portrait and its time once; and the looks of
+    // every message on the page.
+    stub.script(async (turn) => {
+      turn.record()
+      turn.reply(TILED, 14000, 200000)
+    })
+    await page.type('#composer-text', 'How will you work?')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=composer-send]').disabled)
+    await page.click('[data-testid=composer-send]')
+    await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'That is how I will work.')
+    const tiled = await page.$$eval('[data-testid=agent-message]', (replies) => {
+      const last = replies.at(-1)
+      return {
+        replies: replies.length,
+        tiles: [...last.querySelectorAll('[data-testid=reply-tile]')].map((tile) => tile.textContent.replace(/\s+/g, ' ').trim()),
+        stamps: last.querySelectorAll('[data-testid=stamp]').length,
+        said: last.querySelector('[data-testid=message-text]').textContent.replace(/\s+/g, ' ').trim(),
+      }
+    })
+    assert.deepEqual(tiled, {
+      replies: 3,
+      tiles: ['I will keep it short.', 'One thing at a time: what you ask for nothing you cannot undo', 'That is how I will work.'],
+      stamps: 1,
+      said: 'Theo: I will keep it short. One thing at a time: what you ask for nothing you cannot undo That is how I will work.',
+    })
+    assert.deepEqual(await page.evaluate(tilesLook), [], `${variant.name}: the messages' looks`)
+    await check(page, 'a reply in three tiles')
+    await shot(page, '05-reply-in-tiles')
   } finally {
     await page.close().catch(() => undefined)
     await context.close().catch(() => undefined)
