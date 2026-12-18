@@ -734,11 +734,17 @@ async function requestLong(context) {
 }
 
 // A request shown, and what it folds away opened: a write's whole content,
-// or an edit's changes.
+// or an edit's changes. The request hears the opening by its toggle event,
+// which comes as a task after the press, and hides a write's first lines
+// then: the state is reached once that event has come and been drawn.
 async function requestOpened(context) {
   await requestShown(context)
+  await context.page.$eval('[data-testid=thing-more]', (more) => more.addEventListener('toggle', () => (window.lookToggled = true), { once: true }))
   await context.page.click('[data-testid=thing-more] summary')
-  await context.page.waitForSelector('[data-testid=thing-more][open]')
+  await context.page.waitForFunction(() => {
+    const first = document.querySelector('[data-testid=thing-first]')
+    return window.lookToggled === true && (!first || first.checkVisibility() === false)
+  })
 }
 
 async function answerRefused(context) {
