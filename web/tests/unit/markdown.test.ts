@@ -158,3 +158,26 @@ describe('a reply cut into tiles', () => {
     expect(rendered(text).textContent?.replace(/\s+/g, ' ').trim()).toBe('Five days A plan: One code a 1 said The end, at the site (example.com).')
   })
 })
+
+describe('a reply cut as it arrives', () => {
+  // Each prefix of a reply, as the stream hands it over: no tile once drawn
+  // is taken away again, as a table's header row, an ordered list's number
+  // or a fence's first backticks would be while they are still a paragraph.
+  const never = (text: string) => {
+    const dropped: string[] = []
+    for (let end = 1, before = 0; end <= text.length; end += 1) {
+      const now = replyTiles(text.slice(0, end)).length
+      if (now < before) dropped.push(JSON.stringify(text.slice(0, end).slice(-8)))
+      before = now
+    }
+    return dropped
+  }
+
+  it('takes away no tile it has drawn while a table, an ordered list or a fence arrives', () => {
+    expect({
+      table: never('Fares:\n\n| Train | Fare |\n|:--|--:|\n| 9:10 | 9.90 |'),
+      list: never('Plan:\n\n1. Duomo\n2. Uffizi'),
+      fence: never('Run:\n\n```\nmake\n```'),
+    }).toEqual({ table: [], list: [], fence: [] })
+  })
+})
