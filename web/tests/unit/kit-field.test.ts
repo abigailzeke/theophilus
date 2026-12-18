@@ -36,7 +36,7 @@ describe('the kit’s field', () => {
     expect(Object.keys(field).sort()).toEqual(['Field', 'FieldDescription', 'FieldError', 'FieldGroup', 'FieldLabel', 'FieldLegend', 'FieldSeparator', 'FieldSet', 'fieldVariants'])
   })
 
-  it('renders a group of a label for its control, a description and the control, in a column with A’s gap', async () => {
+  it('renders a label for its control, a description and the control, in a column with A’s gap, with no role of a group', async () => {
     const find = await draw(() =>
       h(Field, null, () => [
         h(FieldLabel, { for: 'name' }, () => 'Name'),
@@ -52,7 +52,7 @@ describe('the kit’s field', () => {
       control: label.control?.id,
       says: find('[data-slot=field-description]')?.textContent,
       orientation: find('[data-slot=field]')?.getAttribute('data-orientation'),
-    }).toEqual({ role: 'group', label: 'Name', labelSlot: 'field-label', control: 'name', says: 'What the agent calls you.', orientation: 'vertical' })
+    }).toEqual({ role: null, label: 'Name', labelSlot: 'field-label', control: 'name', says: 'What the agent calls you.', orientation: 'vertical' })
     expect(classes(find('[data-slot=field]'))).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-1.5']))
     expect(classes(find('[data-slot=field-description]'))).toEqual(expect.arrayContaining(['text-sm', 'text-muted-foreground']))
     expect(classes(find('[data-slot=field]'))).not.toContain('data-[invalid=true]:text-destructive')

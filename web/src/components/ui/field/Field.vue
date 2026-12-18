@@ -13,8 +13,9 @@ const props = withDefaults(defineProps<{
 </script>
 
 <template>
+  <!-- No role, as the registry gives it one: a control with its label is
+       named by the label, and several controls are a FieldSet. -->
   <div
-    role="group"
     data-slot="field"
     :data-orientation="orientation"
     :class="cn(

@@ -12,9 +12,9 @@
 // takes no press, no input and no focus, and the keyboard passes over it;
 // one held by aria-disabled takes no press and no key, and keeps its focus.
 // Every switch is named by its words alone, as Chrome's accessibility tree
-// names it, and every radio group has a name. On a phone, at twice the text
-// size, no segment leaves its pill or the window, and no chosen segment's
-// fill crosses the pill's curved edge.
+// names it, every radio group has a name, and no field is a group. On a
+// phone, at twice the text size, no segment leaves its pill or the window,
+// and no chosen segment's fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
 const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
@@ -111,6 +111,16 @@ export default async function controls(kit) {
     return !(group.getAttribute('aria-label') ?? '').trim() && !by
   }).map((group) => group.closest('[data-testid]')?.dataset.testid))
   check('every radio group has a name', unnamed.length === 0, unnamed.join(', '))
+
+  // No field is a group: a control with its label is named by the label,
+  // and several controls are a FieldSet. Neither the markup nor Chrome's
+  // accessibility tree holds a group in any field's state.
+  for (const each of ['field-rest', 'field-error', 'field-held', 'field-horizontal', 'field-group']) {
+    const { result: held } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(state(each))})` })
+    const { nodes: groups } = await cdp.send('Accessibility.queryAXTree', { objectId: held.objectId, role: 'group' })
+    const roles = await page.$$eval(`${state(each)} [data-slot=field]`, (fields) => fields.map((field) => field.getAttribute('role')))
+    check(`${each}: no field is a group, in its markup or in Chrome's tree`, groups.length === 0 && roles.length > 0 && roles.every((role) => role === null), JSON.stringify({ groups: groups.length, roles }))
+  }
 
   // A control held by disabled: a press reaches nothing, gives it no focus,
   // and what is typed after does not reach it.
