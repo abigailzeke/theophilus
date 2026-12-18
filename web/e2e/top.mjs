@@ -191,8 +191,10 @@ async function walk(theme, viewport, name) {
     assert.deepEqual(stub.state.names, { confirmed: true, agent: 'Rowan', user: 'Ines' })
 
     // 2. The first message, with no suggestions while it is written, and
-    // under it, once written, the answers the App suggests.
-    await waitText(tab, '[data-testid=agent-message] [data-testid=message-text]', 'Good evening, Ines.')
+    // under it, once written, the answers the App suggests. While it is
+    // written, the typing indicator stands for its paragraph, which is drawn
+    // only once whole.
+    await tab.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     assert.equal(await tab.$('[data-testid=suggested-answers]'), null, 'no suggestion while the first message is being written')
     release()
     await waitText(tab, '[data-testid=suggest-says]', 'Answer in your own words, or start from one of these.')
