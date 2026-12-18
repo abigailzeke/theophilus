@@ -209,9 +209,13 @@ describe('a tap on a message', () => {
     message.click()
     await nextTick()
     expect(root.querySelector('[data-testid=message-menu]')).toBeNull()
-    // "What happened" opens the log of the message, from its control.
+    // "What happened" opens the log of the message, from its control,
+    // pressed a millisecond after it is drawn, as a person's press always
+    // comes: Vue lets an event pass the second of two listeners on one
+    // element only after the millisecond in which they were attached.
     message.click()
     await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 2))
     ;(root.querySelector('[data-testid=user-message] [data-testid=message-menu] button') as HTMLButtonElement).click()
     await nextTick()
     expect(opened).toEqual([[{ id: 'a1', time: at(-13), text: 'Plan my mornings.' }, 'more-s1']])

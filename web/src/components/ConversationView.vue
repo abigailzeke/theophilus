@@ -15,8 +15,17 @@
 // each message also has a focusable control, named by its time, that does
 // the same. The control is not drawn; its focus ring is drawn round the
 // message.
+//
+// Drawn as A draws a conversation: her messages in green tiles at the
+// right, the agent's replies in tiles at the left beside his portrait,
+// each reply cut into tiles by ReplyText, with its portrait and its time
+// once; the App's own words in its outlined notes, centred and sealed.
+import { CircleAlertIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Button } from '@/components/ui/button'
+import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
+import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun } from '../lib/conversation'
 import type { About } from '../lib/log'
 import { marksAcross, type Timed } from '../lib/timeline'
@@ -24,7 +33,9 @@ import type { Pending } from '../lib/store'
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
+import AppSeal from './AppSeal.vue'
 import NoteLine from './NoteLine.vue'
+import { NOTE } from './note'
 import ReplyText from './ReplyText.vue'
 import SuggestedAnswers from './SuggestedAnswers.vue'
 
@@ -35,10 +46,30 @@ const agent = computed(() => state.names?.agent ?? '')
 const entries = computed(() => buildEntries(state.server, state.pending, state.notes, state.firstWords, state.answering))
 const scroller = ref<HTMLElement | null>(null)
 
-// The current time for day headings and times. Updated every minute, so
-// "Today" becomes "Yesterday" at midnight.
-const now = ref(new Date())
-let ticking = 0
+// The current time for day headings and times, by the App's one clock,
+// so "Today" becomes "Yesterday" at midnight.
+const now = useNow()
+
+// A's dress for the conversation's parts, each used in more than one
+// place: a day's heading and its day; her tile, which an earlier
+// session's takes in pale green; the time under a message or a note; and
+// the ring drawn round a message while its control has the keyboard's
+// focus, from the row that holds them both.
+const DAY = 'mt-5 mb-2 self-center font-heading text-xs font-normal tracking-label text-muted-foreground'
+const DAY_NAME = 'font-semibold text-foreground'
+const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base whitespace-pre-wrap wrap-anywhere'
+const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
+const RING = 'group-has-[>button:focus-visible]/row:outline-3 group-has-[>button:focus-visible]/row:outline-offset-2 group-has-[>button:focus-visible]/row:outline-ring'
+// The typing indicator's dots: each rises and brightens in turn, and
+// stands still under reduced motion, fading from the first to the last.
+const DOTS = [
+  'motion-reduce:opacity-90',
+  'animation-delay-150 motion-reduce:opacity-60',
+  'animation-delay-300 motion-reduce:opacity-35',
+].map(
+  (each) =>
+    `size-1.5 rounded-full bg-muted-foreground animate-in fade-in-35 slide-in-from-bottom-0.5 animation-duration-600 direction-alternate repeat-infinite fill-mode-backwards ease-standard motion-reduce:animate-none ${each}`,
+)
 
 // A message's time: as shown, to the minute, and as ISO 8601 for its time
 // element.
@@ -119,9 +150,11 @@ const opening = computed(() => state.server.length < 1000 && !more.value)
 const none = computed(() => !state.server.length && !state.pending.length && !state.firstWords && !runs.value.length && !state.renewing)
 
 // "Show earlier messages": the older page is inserted above, and what the
-// reader is looking at stays where it is on screen. The anchor is measured
-// as the page is inserted, not when it was requested, so a message sent
-// meanwhile stays in view. While the page loads, the control is marked
+// reader is looking at stays where it is on screen. The anchor is the first
+// message or note in view, each of which carries data-place, and never a
+// day's heading, which moves when the page holds more of its day. It is
+// measured as the page is inserted, not when it was requested, so a
+// message sent meanwhile stays in view. While the page loads, the control is marked
 // busy and ignores presses. It uses aria-disabled rather than disabled, so
 // it keeps the focus.
 const earlierSection = ref<HTMLElement | null>(null)
@@ -133,7 +166,7 @@ async function readEarlier() {
   const placing = () => {
     if (!element) return
     const view = element.getBoundingClientRect()
-    anchor = [...element.querySelectorAll<HTMLElement>('.message, .note, .unsaved')].find((each) => each.getBoundingClientRect().bottom > view.top)
+    anchor = [...element.querySelectorAll<HTMLElement>('[data-place]')].find((each) => each.getBoundingClientRect().bottom > view.top)
     was = anchor?.getBoundingClientRect().top
   }
   await store.readEarlier(placing)
@@ -150,7 +183,7 @@ function messageWhen(time: string | null): string {
   const date = timeOf(time)
   if (!date) return W.log.anUnknownTime
   const seconds = clockTime(date)
-  if (dayKey(date) === dayKey(new Date())) return seconds
+  if (dayKey(date) === dayKey(now.value)) return seconds
   return `${sessionWhen(date.toISOString()).replace(/ at .*$/, '')} at ${seconds}`
 }
 
@@ -257,9 +290,6 @@ watch(
 // rotated, keep the end in view if it was.
 let resized: ResizeObserver | null = null
 onMounted(() => {
-  ticking = window.setInterval(() => {
-    now.value = new Date()
-  }, 60000)
   void nextTick(toEnd)
   if (scroller.value) {
     resized = new ResizeObserver(() => {
@@ -270,129 +300,160 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   resized?.disconnect()
-  window.clearInterval(ticking)
 })
 </script>
 
 <template>
-  <main ref="scroller" data-testid="conversation-view" class="conversation" :aria-label="W.conversation.label" @scroll.passive="onScroll">
-    <div class="conversation-inner">
-      <div v-if="opening" data-testid="opening" class="opening">
+  <main
+    ref="scroller"
+    data-testid="conversation-view"
+    class="flex min-h-0 flex-auto flex-col overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
+    :aria-label="W.conversation.label"
+    @scroll.passive="onScroll"
+  >
+    <!-- The column: at its foot while the conversation is short, so that
+         the newest message sits just above the box. -->
+    <div
+      class="mx-auto mt-auto flex w-full max-w-column flex-col gap-1 pt-4 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-2 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-6"
+    >
+      <div v-if="opening" data-testid="opening" class="mt-6 mb-2 flex flex-col items-center gap-3 text-center">
         <AgentPortrait :name="agent" size="opening" />
-        <p data-testid="opening-name" class="opening-name"><bdi>{{ agent }}</bdi></p>
+        <p data-testid="opening-name" class="max-w-full text-xl font-semibold wrap-anywhere"><bdi>{{ agent }}</bdi></p>
       </div>
-      <div v-if="more" data-testid="earlier-more" class="earlier-more">
-        <button
+      <div v-if="more" data-testid="earlier-more" class="mt-2 mb-1 flex flex-col items-center gap-2">
+        <Button
           id="earlier-messages"
-          data-variant="outline" class="button"
+          variant="outline"
           type="button"
           :aria-disabled="state.earlier?.loading ? 'true' : undefined"
           :aria-busy="state.earlier?.loading ? 'true' : 'false'"
           @click="readEarlier"
         >
           {{ W.earlier.more }}
-        </button>
-        <p v-if="state.earlier?.sentence" data-testid="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.earlier.sentence }}</p>
+        </Button>
+        <FieldError v-if="state.earlier?.sentence" data-testid="unsaved-sentence" class="justify-center text-center">{{ state.earlier.sentence }}</FieldError>
       </div>
-      <section v-if="runs.length" ref="earlierSection" data-testid="earlier" class="earlier" :aria-label="W.earlier.label" tabindex="-1">
+      <!-- The class earlier is the old stylesheet's, for the links of an
+           earlier reply's Markdown alone. -->
+      <section v-if="runs.length" ref="earlierSection" data-testid="earlier" class="earlier flex flex-col gap-1 focus:outline-none" :aria-label="W.earlier.label" tabindex="-1">
         <template v-for="run in runs" :key="run.key">
           <template v-for="entry in run.entries" :key="entry.key">
-            <h2 v-if="dayOf(entry.key)" data-testid="day" class="day">
-              <b>{{ dayOf(entry.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(entry.key)?.time }}</span>
+            <h2 v-if="dayOf(entry.key)" data-testid="day" :class="DAY">
+              <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
             </h2>
-            <div v-if="entry.type === 'user'" data-testid="user-message" class="message message-user">
-              <div data-testid="message-row" class="message-row">
-                <p data-testid="message-text" class="bubble bubble-user"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+            <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="flex min-w-0 flex-col items-end">
+              <div data-testid="message-row" class="flex min-w-0 max-w-[82%]">
+                <p data-testid="message-text" :class="[USER_TILE, 'bg-primary-subtle text-primary-text']"><span class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
-              <p v-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+              <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
-            <div v-else-if="entry.type === 'agent'" data-testid="agent-message" class="message message-agent">
-              <div data-testid="message-row" class="message-row">
-                <div data-testid="message-text" class="bubble bubble-agent">
-                  <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>
-                  <ReplyText v-if="entry.text" :text="entry.text" />
+            <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="flex min-w-0 flex-col items-start">
+              <div data-testid="message-row" class="flex min-w-0 max-w-9/10">
+                <div data-testid="message-text" class="min-w-0">
+                  <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
+                  <ReplyText :text="entry.text" quiet />
                 </div>
               </div>
-              <p v-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+              <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
           </template>
-          <div v-if="says(run)" data-testid="session-end" class="session-end">
-            <h2 v-if="dayOf(run.key)" data-testid="day" class="day">
-              <b>{{ dayOf(run.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(run.key)?.time }}</span>
+          <div v-if="says(run)" data-testid="session-end" class="flex flex-col items-center">
+            <h2 v-if="dayOf(run.key)" data-testid="day" :class="DAY">
+              <b :class="DAY_NAME">{{ dayOf(run.key)?.label }}</b>&ensp;<span>{{ dayOf(run.key)?.time }}</span>
             </h2>
-            <p data-testid="session-says" class="note session-says"><span data-testid="note-says" class="note-says">{{ says(run) }}</span></p>
-            <p v-if="stampOf(run.key)" data-testid="stamp" class="stamp"><time :datetime="plaqueIso(run)">{{ stampOf(run.key) }}</time></p>
+            <p data-testid="session-says" data-place :class="[NOTE.box, 'mt-3 mb-1 text-muted-foreground']">
+              <span data-testid="note-says" :class="NOTE.says"><AppSeal :class="NOTE.seal" />{{ says(run) }}</span>
+            </p>
+            <p v-if="stampOf(run.key)" data-testid="stamp" :class="STAMP"><time :datetime="plaqueIso(run)">{{ stampOf(run.key) }}</time></p>
           </div>
-          <div v-else-if="standing(run)?.consolidation === 'failed'" data-testid="session-unsaved" class="unsaved session-unsaved" role="status">
-            <p data-testid="unsaved-says" class="unsaved-says">{{ W.unsaved.line(failedWhen(run)) }}</p>
-            <p v-if="state.unsavedSentence[run.session]" data-testid="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[run.session] }}</p>
-            <button
-              data-variant="outline" class="button"
+          <div v-else-if="standing(run)?.consolidation === 'failed'" data-testid="session-unsaved" data-place :class="[NOTE.box, 'my-3 text-warning']" role="status">
+            <p data-testid="unsaved-says" :class="NOTE.says"><AppSeal :class="[NOTE.seal, 'text-warning']" />{{ W.unsaved.line(failedWhen(run)) }}</p>
+            <FieldError v-if="state.unsavedSentence[run.session]" data-testid="unsaved-sentence" class="justify-center text-center">{{ state.unsavedSentence[run.session] }}</FieldError>
+            <Button
+              variant="outline"
               type="button"
+              class="mt-2 text-foreground"
               :disabled="state.unsavedBusy[run.session]"
               @click="store.retryUnsaved({ id: run.session, wrapped_up_at: standing(run)?.wrappedUpAt ?? '' }, failedWhen(run))"
             >
               {{ state.unsavedBusy[run.session] ? W.unsaved.retrying : W.unsaved.retry }}
-            </button>
+            </Button>
           </div>
         </template>
       </section>
-      <p v-if="state.server.length >= 1000" data-testid="newest-note" class="note note-plain"><span data-testid="note-says" class="note-says">{{ W.conversation.newest }}</span></p>
-      <p v-if="none" data-testid="conversation-none" class="note conversation-none">{{ W.conversation.none }}</p>
+      <p v-if="state.server.length >= 1000" data-testid="newest-note" data-place :class="[NOTE.box, 'my-3 text-muted-foreground']">
+        <span data-testid="note-says" :class="NOTE.says"><AppSeal :class="NOTE.seal" />{{ W.conversation.newest }}</span>
+      </p>
+      <p v-if="none" data-testid="conversation-none" data-place :class="[NOTE.box, 'my-3 text-muted-foreground']">
+        <span :class="NOTE.says"><AppSeal :class="NOTE.seal" />{{ W.conversation.none }}</span>
+      </p>
       <template v-for="entry in entries" :key="entry.key">
-        <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" data-testid="day" class="day">
-          <b>{{ dayOf(entry.key)?.label }}</b>&ensp;<span class="day-time">{{ dayOf(entry.key)?.time }}</span>
+        <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" data-testid="day" :class="DAY">
+          <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
         </h2>
-        <div v-if="entry.type === 'user'" data-testid="user-message" class="message message-user" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
-          <div data-testid="message-row" class="message-row">
+        <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="mt-3 flex min-w-0 flex-col items-end" @keydown.esc="menu = null">
+          <div data-testid="message-row" class="group/row relative flex min-w-0 max-w-[82%]">
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"
-              data-testid="message-more" class="message-more"
+              data-testid="message-more"
+              class="sr-only top-0"
               type="button"
               :aria-label="W.log.moreAboutMessage(messageWhen(entry.about.time), firstWords(entry.about.text))"
               :aria-expanded="menu === entry.key ? 'true' : 'false'"
               :aria-controls="`menu-${entry.key}`"
               @click="toggleMenu(entry.key)"
             ></button>
-            <p data-testid="message-text" class="bubble bubble-user" @click="tap($event, entry)"><span class="visually-hidden">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
-          </div>
-          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" class="message-menu">
-            <time v-if="shownTime(entry)" data-testid="stamp" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
-            <button data-variant="ghost" class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
-          </div>
-          <p v-else-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
-          <p v-if="entry.status === 'sending'" data-testid="message-status" class="message-status" role="status">{{ W.conversation.sending }}</p>
-          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="message-failure" :class="{ 'message-waiting': entry.status === 'waiting' }" role="alert">
-            <p>{{ entry.failure.sentence }}</p>
-            <button
-              v-if="entry.failure.action && entry.status === 'failed'"
-              data-variant="outline" class="button"
-              type="button"
-              :disabled="state.streaming"
-              @click="act(entry.pending, entry.failure.action)"
+            <p
+              data-testid="message-text"
+              :class="[USER_TILE, 'rounded-tr-tile-tail bg-user-tile text-user-tile-foreground', RING]"
+              @click="tap($event, entry)"
             >
+              <span class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}
+            </p>
+          </div>
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" class="flex items-center gap-1">
+            <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
+            <Button variant="ghost" type="button" class="px-3 text-sm" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</Button>
+          </div>
+          <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']" role="status">{{ W.conversation.sending }}</p>
+          <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
+            <p class="text-right text-sm font-medium" :class="entry.status === 'waiting' ? 'text-warning' : 'text-destructive'">
+              <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" :stroke-width="1.75" aria-hidden="true" />{{ entry.failure.sentence }}
+            </p>
+            <Button v-if="entry.failure.action && entry.status === 'failed'" variant="outline" type="button" :disabled="state.streaming" @click="act(entry.pending, entry.failure.action)">
               {{ actionLabel(entry.failure.action) }}
-            </button>
+            </Button>
           </div>
         </div>
-        <div v-else-if="entry.type === 'agent'" data-testid="agent-message" class="message message-agent" :class="{ 'message-open': menu === entry.key }" @keydown.esc="menu = null">
-          <div data-testid="message-row" class="message-row">
-            <p v-if="entry.empty" data-testid="message-text" class="bubble bubble-agent bubble-empty" @click="tap($event, entry)">
-              <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>{{ W.conversation.emptyReply }}
-            </p>
-            <div v-else data-testid="message-text" class="bubble bubble-agent" :aria-busy="entry.streaming ? 'true' : 'false'" @click="tap($event, entry)">
-              <span class="visually-hidden"><bdi>{{ agent }}</bdi>: </span>
-              <ReplyText v-if="entry.text" :text="entry.text" />
-              <p v-if="entry.streaming" data-testid="replying" class="replying" role="status" :aria-label="W.conversation.typing(agent)">
-                <span data-testid="replying-says" class="visually-hidden">{{ W.conversation.typing(agent) }}</span>
-                <span data-testid="typing" class="typing" aria-hidden="true"><span data-testid="typing-dot" class="typing-dot"></span><span data-testid="typing-dot" class="typing-dot"></span><span data-testid="typing-dot" class="typing-dot"></span></span>
-              </p>
+        <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="mt-3 flex min-w-0 flex-col items-start" @keydown.esc="menu = null">
+          <div data-testid="message-row" class="group/row relative flex min-w-0 max-w-9/10 items-start gap-2">
+            <AgentPortrait :name="agent" size="message" />
+            <!-- One reply, one message to a screen reader, however many
+                 tiles it is drawn in; a tap on any of them is a tap on it. -->
+            <div
+              data-testid="message-text"
+              :class="['min-w-0 flex-initial rounded-tile', RING]"
+              :aria-busy="entry.empty ? undefined : entry.streaming ? 'true' : 'false'"
+              @click="tap($event, entry)"
+            >
+              <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
+              <ReplyText :text="entry.empty ? '' : entry.text">
+                <span v-if="entry.empty" class="font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</span>
+                <p v-if="entry.streaming" data-testid="replying" class="flex min-h-6 items-center" role="status" :aria-label="W.conversation.typing(agent)">
+                  <span data-testid="replying-says" class="sr-only">{{ W.conversation.typing(agent) }}</span>
+                  <span data-testid="typing" class="inline-flex h-6 items-center gap-1.25 px-1" aria-hidden="true"
+                    ><span v-for="dot in DOTS" :key="dot" data-testid="typing-dot" :class="dot"></span
+                  ></span>
+                </p>
+              </ReplyText>
             </div>
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"
-              data-testid="message-more" class="message-more"
+              data-testid="message-more"
+              class="sr-only top-0"
               type="button"
               :aria-label="W.log.moreAboutReply(messageWhen(entry.about.time), firstWords(entry.about.text))"
               :aria-expanded="menu === entry.key ? 'true' : 'false'"
@@ -400,26 +461,22 @@ onBeforeUnmount(() => {
               @click="toggleMenu(entry.key)"
             ></button>
           </div>
-          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" class="message-menu">
-            <time v-if="shownTime(entry)" data-testid="stamp" class="stamp" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
-            <button data-variant="ghost" class="button quiet message-action" type="button" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</button>
+          <!-- The time and the menu stand under the tiles, past the portrait. -->
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" class="flex items-center gap-1 pl-8">
+            <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
+            <Button variant="ghost" type="button" class="px-3 text-sm" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</Button>
           </div>
-          <p v-else-if="stampOf(entry.key)" data-testid="stamp" class="stamp"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1 pl-9']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
-        <NoteLine v-else :note="entry.note" />
+        <NoteLine v-else data-place :note="entry.note" />
       </template>
       <SuggestedAnswers v-if="suggesting" @answer-with="(words: string) => emit('answerWith', words)" />
-      <div v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" class="unsaved" role="status">
-        <p data-testid="unsaved-says" class="unsaved-says">{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</p>
-        <p v-if="state.unsavedSentence[session.id]" data-testid="unsaved-sentence" class="unsaved-sentence" role="alert">{{ state.unsavedSentence[session.id] }}</p>
-        <button
-          data-variant="outline" class="button"
-          type="button"
-          :disabled="state.unsavedBusy[session.id]"
-          @click="store.retryUnsaved(session, sessionWhen(session.wrapped_up_at))"
-        >
+      <div v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" data-place :class="[NOTE.box, 'my-3 text-warning']" role="status">
+        <p data-testid="unsaved-says" :class="NOTE.says"><AppSeal :class="[NOTE.seal, 'text-warning']" />{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</p>
+        <FieldError v-if="state.unsavedSentence[session.id]" data-testid="unsaved-sentence" class="justify-center text-center">{{ state.unsavedSentence[session.id] }}</FieldError>
+        <Button variant="outline" type="button" class="mt-2 text-foreground" :disabled="state.unsavedBusy[session.id]" @click="store.retryUnsaved(session, sessionWhen(session.wrapped_up_at))">
           {{ state.unsavedBusy[session.id] ? W.unsaved.retrying : W.unsaved.retry }}
-        </button>
+        </Button>
       </div>
     </div>
   </main>
