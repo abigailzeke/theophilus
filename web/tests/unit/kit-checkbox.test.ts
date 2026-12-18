@@ -17,7 +17,7 @@ afterEach(() => {
 async function row(props: Record<string, unknown> = {}) {
   const on = ref(Boolean(props.modelValue))
   made = await mount(() =>
-    h('label', [h(Checkbox, { ...props, modelValue: on.value, 'onUpdate:modelValue': (value: boolean) => (on.value = value) }), h('span', 'A choice')]),
+    h('label', [h(Checkbox, { ...props, modelValue: on.value, 'onUpdate:modelValue': (value: boolean | string) => (on.value = value === true) }), h('span', 'A choice')]),
   )
   const control = made.root.querySelector('[role=checkbox]') as HTMLButtonElement
   const words = made.root.querySelector('span') as HTMLSpanElement
