@@ -266,7 +266,7 @@ describe('the Connections group', () => {
     expect(text(root.querySelector('#connection-new-name-error'))).toBe(C.name_taken)
   })
 
-  it('asks before it removes one, and Cancel keeps it', async () => {
+  it('asks before it removes one, Cancel keeps it with the focus back on its Remove, and a removal sends the focus to the heading', async () => {
     served.data.servers = [program('recipes')]
     const { root } = await group()
     button(root, 'Remove').click()
@@ -277,6 +277,7 @@ describe('the Connections group', () => {
     button(root, 'Cancel').click()
     await flush()
     expect(root.querySelector('[data-testid=connection-ask]')).toBeNull()
+    expect(document.activeElement?.id).toBe('connection-0-remove')
     expect(served.sent).toEqual([])
     button(root, 'Remove').click()
     await flush()
@@ -285,6 +286,7 @@ describe('the Connections group', () => {
     expect(served.sent).toEqual([['remove', 'recipes']])
     expect(text(root.querySelector('[data-testid=connections-none]'))).toBe('No connections added.')
     expect(text(root.querySelector('[data-testid=connections-said]'))).toBe('Connection removed.')
+    expect(document.activeElement?.id).toBe('settings-connections')
   })
 
   it('offers what the user’s own Claude Code holds, and copies one with one tap', async () => {
