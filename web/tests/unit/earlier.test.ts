@@ -666,3 +666,38 @@ describe('its entry in the log', () => {
     expect(says({ wrapped: true })).toBe('Checked the memory update of a session.')
   })
 })
+
+describe('the App’s notes, as a screen reader hears them', () => {
+  // Each as it was at d3f8ef6: a note of one line alone is a paragraph, and
+  // its words, where they have a handle, a span in it; a request's note and
+  // an unsaved session's hold their line as a paragraph, with what stands
+  // under it.
+  const tags = (root: Element, note: string) => {
+    const element = root.querySelector(`[data-testid=${note}]`)
+    return element ? [element.localName, ...[...element.querySelectorAll('[data-testid$=-says]')].map((says) => `${says.getAttribute('data-testid')} ${says.localName}`)] : null
+  }
+
+  it('draws a session’s note, the newest messages’ note and the empty conversation’s as paragraphs, a request’s note and an unsaved session’s as groups', async () => {
+    const ended = await conversation(history([['s-1', 4, 0]]), TODAY)
+    const session = tags(ended.root, 'session-says')
+    ended.app.unmount()
+    const newest = Array.from({ length: 1000 }, (_, index): ServerMessage => ({ id: index % 2 ? null : `n${index}`, sender: index % 2 ? 'agent' : 'user', text: `Message ${index + 1}`, time: at(index) }))
+    const many = await conversation([], newest)
+    many.made.store.state.notes.push({ key: 'n-retried', after: null, code: 'retried', lead: 'Retried.', doing: [], thing: null, saved: [], request: null, refused: false })
+    many.made.store.state.unsaved = [{ id: 's-unsaved', wrapped_up_at: at(5) }]
+    await nextTick()
+    const seen = { session, newest: tags(many.root, 'newest-note'), request: tags(many.root, 'note-line'), unsaved: tags(many.root, 'unsaved') }
+    many.app.unmount()
+    many.made.store.state.unsaved = []
+    const empty = await conversation([])
+    const none = tags(empty.root, 'conversation-none')
+    empty.app.unmount()
+    expect({ ...seen, none }).toEqual({
+      session: ['p', 'note-says span'],
+      newest: ['p', 'note-says span'],
+      none: ['p'],
+      request: ['div', 'note-says p'],
+      unsaved: ['div', 'unsaved-says p'],
+    })
+  })
+})

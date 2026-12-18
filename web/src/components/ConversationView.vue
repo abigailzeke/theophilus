@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
             <h2 v-if="dayOf(run.key)" data-testid="day" :class="DAY">
               <b :class="DAY_NAME">{{ dayOf(run.key)?.label }}</b>&ensp;<span>{{ dayOf(run.key)?.time }}</span>
             </h2>
-            <AppNote data-testid="session-says" data-place class="mt-3 mb-1" says="note-says">{{ says(run) }}</AppNote>
+            <AppNote as="p" data-testid="session-says" data-place class="mt-3 mb-1" says="note-says">{{ says(run) }}</AppNote>
             <p v-if="stampOf(run.key)" data-testid="stamp" :class="STAMP"><time :datetime="plaqueIso(run)">{{ stampOf(run.key) }}</time></p>
           </div>
           <AppNote
@@ -398,8 +398,8 @@ onBeforeUnmount(() => {
           </AppNote>
         </template>
       </section>
-      <AppNote v-if="state.server.length >= 1000" data-testid="newest-note" data-place class="my-3" says="note-says">{{ W.conversation.newest }}</AppNote>
-      <AppNote v-if="none" data-testid="conversation-none" data-place class="my-3">{{ W.conversation.none }}</AppNote>
+      <AppNote v-if="state.server.length >= 1000" as="p" data-testid="newest-note" data-place class="my-3" says="note-says">{{ W.conversation.newest }}</AppNote>
+      <AppNote v-if="none" as="p" data-testid="conversation-none" data-place class="my-3">{{ W.conversation.none }}</AppNote>
       <template v-for="entry in entries" :key="entry.key">
         <h2 v-if="entry.type !== 'note' && dayOf(entry.key)" data-testid="day" :class="DAY">
           <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
