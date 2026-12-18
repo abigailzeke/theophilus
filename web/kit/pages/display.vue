@@ -56,6 +56,21 @@ const LONG = 'word '.repeat(801)
           </CardContent>
         </Card>
       </div>
+      <div data-testid="kit-card-sections" class="max-w-column">
+        <Card>
+          <CardContent as="section" aria-labelledby="kit-card-first-section">
+            <CardHeader>
+              <CardTitle id="kit-card-first-section" as="h3">A first section</CardTitle>
+              <CardDescription as="p">A line about the first section.</CardDescription>
+            </CardHeader>
+            <p>What the first section holds.</p>
+          </CardContent>
+          <CardContent as="section" aria-labelledby="kit-card-second-section">
+            <CardTitle id="kit-card-second-section" as="h3">A second section</CardTitle>
+            <p>What the second section holds.</p>
+          </CardContent>
+        </Card>
+      </div>
       <div data-testid="kit-card-groups" class="max-w-column">
         <Card>
           <CardContent>

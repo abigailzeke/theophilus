@@ -96,10 +96,12 @@ export default async function display(kit) {
   const { page, check, state, press, tabTo, settle, shoot, section } = kit
   const theme = await page.evaluate(themeValues)
 
-  for (const each of ['card-default', 'card-groups']) {
+  for (const each of ['card-default', 'card-groups', 'card-sections']) {
     const problems = await page.$eval(state(each), cardLook, theme)
     check(`${each}: the card's surface, a hairline on all four sides, A's corner, its groups padded and split by hairlines, each title over its grey line`, problems.length === 0, problems.join(' | '))
   }
+  const sections = await page.$eval(state('card-sections'), sectionsSay)
+  check('card-sections: each group a section named by its title, a heading of the third level, and its line a paragraph', sections.length === 0, sections.join(' | '))
 
   for (const badge of BADGES) {
     const problems = await page.$eval(state(badge.state), badgeLook, { ...badge, theme })
@@ -373,6 +375,18 @@ function cardLook(state, theme) {
     if (said.fontSize !== theme.line || said.color !== kit.token('muted-foreground')) problems.push(`a title's line ${said.fontSize} in ${said.color}`)
     if (getComputedStyle(header).rowGap !== '4px') problems.push(`a title and its line ${getComputedStyle(header).rowGap} apart`)
   }
+  return problems
+}
+
+// Runs in the page, on the state of a card's sections: each group that is
+// not a section named by its title, an h3, and each line not a paragraph.
+function sectionsSay(state) {
+  const problems = []
+  for (const group of state.querySelectorAll('[data-slot=card-content]')) {
+    const title = document.getElementById(group.getAttribute('aria-labelledby') ?? '')
+    if (group.tagName !== 'SECTION' || !title || !group.contains(title) || title.tagName !== 'H3' || title.dataset.slot !== 'card-title') problems.push(`a group ${group.tagName} named by ${title?.tagName ?? 'nothing'}`)
+  }
+  for (const line of state.querySelectorAll('[data-slot=card-description]')) if (line.tagName !== 'P') problems.push(`a line ${line.tagName}`)
   return problems
 }
 

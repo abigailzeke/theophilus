@@ -54,6 +54,25 @@ describe('the card', () => {
     expect(looks.size).toBe(false)
   })
 
+  it('draws a group, its title and its line as the elements they are given, a section named by its heading, each with its classes', () => {
+    const { root, app } = drawn(() =>
+      h(Card, null, () => [
+        h(CardContent, { as: 'section', 'aria-labelledby': 'models' }, () => [
+          h(CardHeader, null, () => [h(CardTitle, { as: 'h3', id: 'models' }, () => 'Models'), h(CardDescription, { as: 'p' }, () => 'What runs.')]),
+        ]),
+      ]),
+    )
+    const tagged = (slot: string) => [part(root, slot).tagName, classes(part(root, slot))]
+    const seen = { group: tagged('card-content'), named: part(root, 'card-content').getAttribute('aria-labelledby'), title: tagged('card-title'), line: tagged('card-description') }
+    app.unmount()
+    expect(seen).toEqual({
+      group: ['SECTION', expect.arrayContaining(['flex', 'flex-col', 'gap-4', 'px-4', 'py-5'])],
+      named: 'models',
+      title: ['H3', expect.arrayContaining(['text-base', 'font-semibold', 'font-heading'])],
+      line: ['P', expect.arrayContaining(['text-sm', 'text-muted-foreground'])],
+    })
+  })
+
   it('lets a caller’s class win over the part’s own', () => {
     const { root, app } = drawn(() => h(Card, { class: 'rounded-none border-border' }, () => [holding(CardContent, { class: 'p-0' }, 'x')]))
     const card = classes(part(root, 'card'))
