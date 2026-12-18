@@ -190,83 +190,6 @@ textarea {
   text-underline-offset: 4px;
 }
 
-/* The first start */
-
-.names {
-  flex: 1;
-  overflow-y: auto;
-  padding: calc(env(safe-area-inset-top) + 2.5rem) max(1.5rem, env(safe-area-inset-right)) 1.5rem max(1.5rem, env(safe-area-inset-left));
-}
-
-.names-form {
-  max-width: 28rem;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.1rem;
-}
-
-.names-figure {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-/* PhotoControl: under the portrait at the first start, and under the
-   agent's name in Settings. */
-.photo-control {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.photo-names {
-  align-items: center;
-  text-align: center;
-}
-
-.photo-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-}
-
-.photo-names .photo-buttons {
-  justify-content: center;
-}
-
-.photo-settings {
-  margin: 4px 0 0 -6px;
-}
-
-.photo-settings .photo-buttons {
-  gap: 0 6px;
-}
-
-.names-hint {
-  max-width: 18rem;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-.names-title {
-  margin-top: 0.4rem;
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: 1.75rem;
-  line-height: 1.18;
-  text-align: center;
-}
-
-.names-intro {
-  max-width: 22rem;
-  margin: -0.4rem auto 0;
-  color: var(--muted);
-  font-size: 0.95rem;
-  text-align: center;
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -294,12 +217,6 @@ textarea {
 
 .field input[aria-invalid='true'] {
   border-color: var(--danger);
-}
-
-.names .button.primary {
-  margin-top: 0.4rem;
-  min-height: 50px;
-  font-size: 1.04rem;
 }
 
 .field-error,
