@@ -390,11 +390,11 @@ async function run({ name, viewport, theme }) {
         // e2e/connections.mjs.
         sub: [...document.querySelectorAll('[data-testid=settings-subheading]:not([data-testid=connections-group] *)')].map((heading) => heading.textContent.trim()),
         agent: [document.querySelector('[data-testid=profile-label]')?.textContent, document.querySelector('[data-testid=settings-user] dt')?.textContent],
-        session: document.querySelector('#settings-section-session [data-testid=context-label]')?.textContent,
+        session: document.querySelector('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-label]')?.textContent,
         models: document.querySelector('#settings-models')?.nextElementSibling?.textContent,
         log: document.querySelector('#open-log')?.textContent.trim(),
         says: [...document.querySelectorAll(':is([data-testid=settings-says], [data-testid=models-takes-effect]):not([data-testid=connections-group] *)')].map((line) => line.textContent.trim()),
-        shell: document.querySelector('[data-testid=settings-permissions] [data-testid=switch-label]')?.textContent,
+        shell: document.querySelector('[data-testid=settings-permissions] [data-slot=switch-label]')?.textContent,
         warning: document.querySelector('#shell-warning')?.textContent,
         under: document.querySelector('#shell-change')?.textContent,
         below: document.querySelector('#shell-change').getBoundingClientRect().top >= document.querySelector('#shell-warning').getBoundingClientRect().bottom,
@@ -441,7 +441,7 @@ async function run({ name, viewport, theme }) {
     await permissions.screenshot({ path: path.join(SHOTS, `07-shell-off-${name}-${theme}.png`) })
     await page.click('[data-testid=every-shell-command]')
     await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]')?.getAttribute('aria-checked') === 'true')
-    assert.equal(await page.$eval('[data-testid=settings-permissions] [data-testid=switch-state]', (state) => state.textContent), 'On')
+    assert.equal(await page.$eval('[data-testid=settings-permissions] [data-slot=switch-state]', (state) => state.textContent), 'On')
     assert.deepEqual(
       await page.$$eval('#shell-warning, #shell-change', (lines) => lines.map((line) => line.textContent)),
       [WARNING, TAKES_EFFECT],

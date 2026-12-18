@@ -154,7 +154,7 @@ for (const width of [320, 390, 430]) {
         await page.click('#open-settings')
         await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
         await page.click('[data-testid=every-shell-command]')
-        await page.waitForFunction(() => document.querySelector('[data-testid=settings-permissions] [data-testid=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 }).catch(() => undefined)
+        await page.waitForFunction(() => document.querySelector('[data-testid=settings-permissions] [data-slot=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 }).catch(() => undefined)
         await look('Settings, the switch on')
         await page.$eval('[data-testid=settings-page]', (box) => { box.scrollTop = box.scrollHeight })
         await look('Settings, its end')

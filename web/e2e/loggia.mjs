@@ -315,8 +315,8 @@ async function run(theme) {
     // headings inside Agent and You, and Connections under Models.
     const headings = await page.$$eval('[data-testid=settings-section-title], [data-testid=settings-sub]', (each) => each.map((heading) => heading.textContent.trim()))
     assert.deepEqual(headings, ['Agent', 'Models', 'Connections', 'Session', 'You', 'Permissions', 'Log'])
-    assert.deepEqual(await page.$$eval('[data-testid=every-shell-command] > span', (spans) => spans.map((span) => span.dataset.testid)), ['switch-label', 'switch-state', 'switch-track'], 'the switch reads label, state, switch')
-    await waitText(page, '[data-testid=settings-panel] [data-testid=context-says]', '19%')
+    assert.deepEqual(await page.$$eval('[data-testid=every-shell-command] > span', (spans) => spans.map((span) => span.dataset.slot)), ['switch-label', 'switch-state', 'switch-track'], 'the switch reads label, state, switch')
+    await waitText(page, '[data-testid=settings-panel] [data-testid=context-bar] [data-testid=meter-bar-says]', '19%')
     await screen('07-settings', 'Settings')
     await page.$eval('[data-testid=settings-page]', (box) => {
       box.scrollTop = box.scrollHeight

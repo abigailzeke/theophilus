@@ -860,7 +860,7 @@ async function shellSaveFailed(context) {
 async function appearanceUnkept(context) {
   await settingsAt(context, '#settings-section-you')
   const shown = await context.page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
-  await context.page.click(`label:has(#appearance-${shown})`)
+  await context.page.click(`#appearance-${shown}`)
   await context.page.waitForSelector('#appearance-unkept')
 }
 
