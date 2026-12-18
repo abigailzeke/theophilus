@@ -1,6 +1,9 @@
 <script setup lang="ts">
 // ConnectionsGroup: the Connections group in Settings' Agent section,
 // under ModelsGroup: the programs and services the agent can use as tools.
+// It draws its four parts as a card's groups, each padded and split from
+// the next by a hairline, and asks nothing of what holds it but a place in
+// the card:
 //
 // - The user's own servers. Each shows its name, its type, its program's
 //   name and argument count or its URL's host, its environment variable
@@ -19,12 +22,12 @@
 //   disabled while it saves, so it keeps the focus: it is aria-busy and
 //   aria-disabled, and a second press is ignored.
 //
-// Under each connector and server the latest reply reported is its tool
-// count, which opens to the tool names as the server gives them. Claude
-// Code gives no tool descriptions, so none are shown. A change takes
-// effect from the agent's next message. The group is read each time it is
-// shown, and again on a settings notice or when the agent's next run
-// reports its servers; the store counts both in `noticed`.
+// Under each connector and server the latest reply reported is what that
+// reply found of it (ConnectionSeen). A change takes effect from the
+// agent's next message. The group is read each time it is shown, and again
+// on a settings notice or when the agent's next run reports its servers;
+// the store counts both in `noticed`.
+import { CheckIcon } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api } from '../app'
 import type { NewConnection, Result } from '../lib/api'
@@ -37,13 +40,23 @@ import {
   splitArguments,
   urlProblem,
   type ConnectionsState,
-  type FoundServer,
   type OwnServer,
   type Seen,
   type SeenServer,
 } from '../lib/connections'
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
 import { W } from '../lib/words'
+import { Button } from '@/components/ui/button'
+import { CardContent, CardHeader } from '@/components/ui/card'
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import ConnectionSeen from './ConnectionSeen.vue'
+import ConnectionSummary from './ConnectionSummary.vue'
+import Subject from './Subject'
 import VisibleText from './VisibleText'
 
 const props = defineProps<{ noticed?: number }>()
@@ -109,14 +122,6 @@ async function changed(result: Result<unknown>): Promise<boolean> {
 }
 
 const servers = computed(() => state.value?.servers ?? [])
-// What follows a server's type: its program's name and argument count, or
-// its URL's host. Null when there is neither.
-const thing = (server: OwnServer | FoundServer): { code: string; after: string } | null => {
-  if (server.kind === 'program' && server.command !== null) return { code: server.command, after: server.arguments ? C.argumentCount(server.arguments) : '' }
-  if (server.kind === 'url' && server.host !== null) return { code: server.host, after: '' }
-  return null
-}
-const kindWord = (kind: OwnServer['kind']) => (kind === 'program' ? C.program : kind === 'url' ? C.url : C.unknownKind)
 
 const asking = ref<string | null>(null)
 const removing = ref<string | null>(null)
@@ -156,10 +161,26 @@ const errors = ref<Partial<Record<Field, string>>>({})
 const adding = ref(false)
 const FIELDS: readonly Field[] = ['name', 'command', 'args', 'env', 'url']
 const inputOf = (field: Field) => `connection-new-${field}`
+const errorOf = (field: Field) => `${inputOf(field)}-error`
 
 function described(field: Field, says?: string): string | undefined {
-  const ids = [says, errors.value[field] ? `${inputOf(field)}-error` : null].filter(Boolean)
+  const ids = [says, errors.value[field] ? errorOf(field) : null].filter(Boolean)
   return ids.length ? ids.join(' ') : undefined
+}
+
+// What each field of the form carries beside its words: its id, whether it
+// is in error and what describes it, no help from the browser with what is
+// typed, and the edit that clears its error.
+function fieldAttributes(field: Field, says?: string) {
+  return {
+    'id': inputOf(field),
+    'autocomplete': 'off',
+    'autocapitalize': 'none',
+    'spellcheck': 'false',
+    'aria-invalid': errors.value[field] ? 'true' : undefined,
+    'aria-describedby': described(field, says),
+    'onInput': () => edited(field),
+  }
 }
 
 // The form's contents as the server takes them, or what is wrong with each
@@ -255,17 +276,8 @@ const seenWhen = computed(() => {
 })
 const seenOwn = (server: OwnServer): SeenServer | null => seen.value?.servers.find((each) => each.from === 'server_list' && each.name === server.name) ?? null
 
-const STATES: Record<string, string> = {
-  connected: C.connected,
-  pending: C.pending,
-  failed: C.failed,
-  'needs-auth': C.needsAuth,
-  disabled: C.disabled,
-}
-const stateWord = (status: string | null) => (status === null ? null : Object.hasOwn(STATES, status) ? STATES[status] : status)
-
+// Which servers' tools are open, by the server's name, kept across reads.
 const opened = ref<Record<string, boolean>>({})
-const toggleTools = (key: string) => (opened.value = { ...opened.value, [key]: !opened.value[key] })
 
 onMounted(() => {
   void read()
@@ -284,279 +296,164 @@ watch(
 </script>
 
 <template>
-  <section data-testid="connections-group" class="settings-group connections" aria-labelledby="settings-connections">
-    <h3 id="settings-connections" data-testid="settings-sub" class="settings-sub" tabindex="-1">{{ C.heading }}</h3>
-    <p data-testid="settings-says" class="settings-says">{{ C.says }}</p>
-    <p v-if="reading && !state" data-testid="settings-says" class="settings-says" role="status">{{ C.reading }}</p>
-    <p v-if="sentence" class="form-error" role="alert">{{ sentence }}</p>
-
-    <template v-if="state">
-      <ul v-if="servers.length" data-testid="connections-list" class="connections-list">
-        <li v-for="(server, index) in servers" :key="server.name" data-testid="connection" class="connection">
-          <div class="connection-row">
-            <div class="connection-text">
-              <p :id="`connection-${index}-name`" data-testid="connection-name" class="connection-name"><VisibleText :text="server.name" ascii /></p>
-              <p data-testid="connection-thing" class="connection-thing">
-                {{ kindWord(server.kind)
-                }}<template v-if="thing(server)"
-                  >{{ C.between }}<code class="subject"><VisibleText :text="thing(server)!.code" ascii /></code>{{ thing(server)!.after }}</template
-                >
-              </p>
-              <p v-if="server.env.length" data-testid="connection-names" class="connection-names">
-                {{ C.environment
-                }}<template v-for="(each, at) in server.env" :key="each"
-                  >{{ at ? ', ' : '' }}<code class="subject"><VisibleText :text="each" ascii /></code></template
-                >
-              </p>
-              <template v-if="seenOwn(server)">
-                <p data-testid="connection-state" class="connection-state" :class="{ 'connection-state-warn': seenOwn(server)!.status === 'needs-auth' || seenOwn(server)!.status === 'failed' }">
-                  {{ stateWord(seenOwn(server)!.status) }}
-                </p>
-                <p v-if="seenOwn(server)!.status === 'needs-auth'" data-testid="connection-own-sign-in" class="settings-says connection-own-sign-in">{{ C.ownSignIn }}</p>
-                <template v-if="seenOwn(server)!.tools?.length">
-                  <button
-                    :id="`connection-${index}-tools-toggle`"
-                    data-variant="ghost" class="button quiet connection-tools-toggle"
-                    type="button"
-                    :aria-expanded="opened[`own-${server.name}`] ? 'true' : 'false'"
-                    :aria-controls="`connection-${index}-tools`"
-                    :aria-describedby="`connection-${index}-name`"
-                    @click="toggleTools(`own-${server.name}`)"
-                  >
-                    {{ C.tools(seenOwn(server)!.tools!.length) }}
-                  </button>
-                  <ul v-show="opened[`own-${server.name}`]" :id="`connection-${index}-tools`" class="connection-tools">
-                    <li v-for="tool in seenOwn(server)!.tools" :key="tool"><code class="subject"><VisibleText :text="tool" ascii /></code></li>
-                  </ul>
-                </template>
-                <p v-else-if="seenOwn(server)!.status === 'connected'" data-testid="settings-says" class="settings-says">{{ C.noTools }}</p>
-              </template>
-            </div>
-            <button
-              :id="`connection-${index}-remove`"
-              data-variant="outline" class="button"
-              type="button"
-              :disabled="removing !== null"
-              :aria-expanded="asking === server.name ? 'true' : 'false'"
-              :aria-describedby="`connection-${index}-name`"
-              @click="asking === server.name ? cancelRemove(index) : askRemove(server, index)"
-            >
-              {{ removing === server.name ? C.removing : C.remove }}
-            </button>
-          </div>
-          <div v-if="asking === server.name" data-testid="connection-ask" class="connection-ask" role="group" :aria-labelledby="`connection-${index}-ask`">
-            <p :id="`connection-${index}-ask`" data-testid="connection-ask-words" class="connection-ask-words">
-              {{ C.removeAsk[0] }}<VisibleText :text="server.name" ascii />{{ C.removeAsk[1] }}
-            </p>
-            <p data-testid="settings-says" class="settings-says">{{ C.removeSays }}</p>
-            <div class="row-actions">
-              <button :id="`connection-${index}-confirm`" data-variant="default" class="button primary" type="button" :disabled="removing !== null" @click="remove(server)">
+  <section data-testid="connections-group" class="flex flex-col divide-y divide-border-subtle" aria-labelledby="settings-connections">
+    <CardContent data-testid="connections-own">
+      <CardHeader>
+        <h3 id="settings-connections" data-testid="settings-sub" class="font-heading text-base font-semibold" tabindex="-1">{{ C.heading }}</h3>
+        <FieldDescription data-testid="settings-says">{{ C.says }}</FieldDescription>
+      </CardHeader>
+      <FieldDescription v-if="reading && !state" data-testid="settings-says" role="status">{{ C.reading }}</FieldDescription>
+      <FieldError v-if="sentence">{{ sentence }}</FieldError>
+      <template v-if="state">
+        <ItemGroup v-if="servers.length" data-testid="connections-list">
+          <Item v-for="(server, index) in servers" :key="server.name" data-testid="connection">
+            <ItemContent>
+              <ConnectionSummary :server="server" :control="`connection-${index}`" />
+              <ItemDescription v-if="server.env.length" data-testid="connection-names">{{ C.environment }}<template v-for="(each, at) in server.env" :key="each">{{ at ? ', ' : '' }}<Subject :text="each" /></template></ItemDescription>
+              <ConnectionSeen v-if="seenOwn(server)" v-model:open="opened[`own-${server.name}`]" :server="seenOwn(server)!" :control="`connection-${index}`">
+                <ItemDescription v-if="seenOwn(server)!.status === 'needs-auth'" data-testid="connection-own-sign-in">{{ C.ownSignIn }}</ItemDescription>
+              </ConnectionSeen>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                :id="`connection-${index}-remove`"
+                variant="outline"
+                type="button"
+                :disabled="removing !== null"
+                :aria-expanded="asking === server.name ? 'true' : 'false'"
+                :aria-describedby="`connection-${index}-name`"
+                @click="asking === server.name ? cancelRemove(index) : askRemove(server, index)"
+              >
                 {{ removing === server.name ? C.removing : C.remove }}
-              </button>
-              <button data-variant="outline" class="button" type="button" :disabled="removing !== null" @click="cancelRemove(index)">{{ C.cancel }}</button>
+              </Button>
+            </ItemActions>
+            <!-- The question before a removal, on a line of its own under
+                 the row, on the sunken fill of the request's well. -->
+            <div v-if="asking === server.name" data-testid="connection-ask" class="flex basis-full flex-col gap-2 rounded-md border border-border-subtle bg-sunken p-3" role="group" :aria-labelledby="`connection-${index}-ask`">
+              <p :id="`connection-${index}-ask`" data-testid="connection-ask-words" class="font-semibold wrap-anywhere">{{ C.removeAsk[0] }}<VisibleText :text="server.name" ascii />{{ C.removeAsk[1] }}</p>
+              <FieldDescription data-testid="settings-says">{{ C.removeSays }}</FieldDescription>
+              <div class="flex flex-wrap gap-2">
+                <Button :id="`connection-${index}-confirm`" type="button" :disabled="removing !== null" @click="remove(server)">
+                  {{ removing === server.name ? C.removing : C.remove }}
+                </Button>
+                <Button variant="outline" type="button" :disabled="removing !== null" @click="cancelRemove(index)">{{ C.cancel }}</Button>
+              </div>
             </div>
-          </div>
-        </li>
-      </ul>
-      <p v-else data-testid="connections-none" class="settings-says connections-none">{{ C.none }}</p>
-      <p v-if="changeSentence" class="form-error" role="alert">{{ changeSentence }}</p>
-      <p data-testid="connections-said" class="connections-said settings-says" role="status">{{ said ?? '' }}</p>
+          </Item>
+        </ItemGroup>
+        <FieldDescription v-else data-testid="connections-none">{{ C.none }}</FieldDescription>
+        <FieldError v-if="changeSentence">{{ changeSentence }}</FieldError>
+        <p data-testid="connections-said" class="flex items-center gap-1 text-sm font-medium text-primary-text empty:hidden" role="status"><CheckIcon v-if="said" class="size-icon-sm shrink-0" :stroke-width="1.75" aria-hidden="true" />{{ said ?? '' }}</p>
+      </template>
+    </CardContent>
 
-      <form data-testid="connection-add-form" class="connection-add" novalidate aria-labelledby="connection-add-heading" @submit.prevent="add">
-        <h4 id="connection-add-heading" data-testid="settings-subheading" class="settings-subheading">{{ C.add }}</h4>
-        <div class="field">
-          <label :for="inputOf('name')">{{ C.name }}</label>
-          <input
-            :id="inputOf('name')"
-            v-model="name"
-            type="text"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            :placeholder="C.namePlaceholder"
-            :aria-invalid="errors.name ? 'true' : undefined"
-            :aria-describedby="described('name')"
-            @input="edited('name')"
-          />
-          <p v-if="errors.name" :id="`${inputOf('name')}-error`" class="field-error">{{ errors.name }}</p>
-        </div>
-        <fieldset class="field connection-type">
-          <legend>{{ C.type }}</legend>
-          <div class="connection-kinds">
-            <label class="connection-kind-choice" :class="{ chosen: kind === 'program' }">
-              <input id="connection-new-program" v-model="kind" type="radio" name="connection-kind" value="program" />
-              <span>{{ C.program }}</span>
-            </label>
-            <label class="connection-kind-choice" :class="{ chosen: kind === 'url' }">
-              <input id="connection-new-kind-url" v-model="kind" type="radio" name="connection-kind" value="url" />
-              <span>{{ C.url }}</span>
-            </label>
-          </div>
-        </fieldset>
+    <CardContent v-if="state">
+      <form data-testid="connection-add-form" class="flex flex-col gap-4" novalidate aria-labelledby="connection-add-heading" @submit.prevent="add">
+        <h4 id="connection-add-heading" data-testid="settings-subheading" class="font-heading text-base font-semibold">{{ C.add }}</h4>
+        <Field>
+          <FieldLabel :for="inputOf('name')">{{ C.name }}</FieldLabel>
+          <Input v-model="name" v-bind="fieldAttributes('name')" type="text" :placeholder="C.namePlaceholder" />
+          <FieldError v-if="errors.name" :id="errorOf('name')" :alert="false">{{ errors.name }}</FieldError>
+        </Field>
+        <FieldSet>
+          <FieldLegend id="connection-type-legend" variant="label">{{ C.type }}</FieldLegend>
+          <RadioGroup v-model="kind" aria-labelledby="connection-type-legend">
+            <RadioGroupItem id="connection-new-program" value="program">{{ C.program }}</RadioGroupItem>
+            <RadioGroupItem id="connection-new-kind-url" value="url">{{ C.url }}</RadioGroupItem>
+          </RadioGroup>
+        </FieldSet>
         <template v-if="kind === 'program'">
-          <div class="field">
-            <label :for="inputOf('command')">{{ C.command }}</label>
-            <input
-              :id="inputOf('command')"
-              v-model="command"
-              class="mono"
-              type="text"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              :placeholder="C.commandPlaceholder"
-              :aria-invalid="errors.command ? 'true' : undefined"
-              :aria-describedby="described('command')"
-              @input="edited('command')"
-            />
-            <p v-if="errors.command" :id="`${inputOf('command')}-error`" class="field-error">{{ errors.command }}</p>
-          </div>
-          <div class="field">
-            <label :for="inputOf('args')">{{ C.arguments }}</label>
-            <input
-              :id="inputOf('args')"
-              v-model="args"
-              class="mono"
-              type="text"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              :placeholder="C.argumentsPlaceholder"
-              :aria-invalid="errors.args ? 'true' : undefined"
-              :aria-describedby="described('args', 'connection-new-args-says')"
-              @input="edited('args')"
-            />
-            <p id="connection-new-args-says" data-testid="settings-says" class="settings-says">{{ C.argumentsSays }}</p>
-            <p v-if="errors.args" :id="`${inputOf('args')}-error`" class="field-error">{{ errors.args }}</p>
-          </div>
-          <div class="field">
-            <label :for="inputOf('env')">{{ C.variables }}</label>
-            <textarea
-              :id="inputOf('env')"
-              v-model="env"
-              class="mono"
-              rows="2"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              :aria-invalid="errors.env ? 'true' : undefined"
-              :aria-describedby="described('env', 'connection-new-env-says')"
-              @input="edited('env')"
-            ></textarea>
-            <p id="connection-new-env-says" data-testid="settings-says" class="settings-says">{{ C.variablesSays }}</p>
-            <p v-if="errors.env" :id="`${inputOf('env')}-error`" class="field-error">{{ errors.env }}</p>
-          </div>
+          <Field>
+            <FieldLabel :for="inputOf('command')">{{ C.command }}</FieldLabel>
+            <Input v-model="command" v-bind="fieldAttributes('command')" type="text" class="font-mono" :placeholder="C.commandPlaceholder" />
+            <FieldError v-if="errors.command" :id="errorOf('command')" :alert="false">{{ errors.command }}</FieldError>
+          </Field>
+          <Field>
+            <FieldLabel :for="inputOf('args')">{{ C.arguments }}</FieldLabel>
+            <Input v-model="args" v-bind="fieldAttributes('args', 'connection-new-args-says')" type="text" class="font-mono" :placeholder="C.argumentsPlaceholder" />
+            <FieldDescription id="connection-new-args-says" data-testid="settings-says">{{ C.argumentsSays }}</FieldDescription>
+            <FieldError v-if="errors.args" :id="errorOf('args')" :alert="false">{{ errors.args }}</FieldError>
+          </Field>
+          <Field>
+            <FieldLabel :for="inputOf('env')">{{ C.variables }}</FieldLabel>
+            <Textarea v-model="env" v-bind="fieldAttributes('env', 'connection-new-env-says')" class="font-mono" rows="2" />
+            <FieldDescription id="connection-new-env-says" data-testid="settings-says">{{ C.variablesSays }}</FieldDescription>
+            <FieldError v-if="errors.env" :id="errorOf('env')" :alert="false">{{ errors.env }}</FieldError>
+          </Field>
         </template>
-        <div v-else class="field">
-          <label :for="inputOf('url')">{{ C.address }}</label>
-          <input
-            :id="inputOf('url')"
-            v-model="url"
-            class="mono"
-            type="url"
-            inputmode="url"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            :placeholder="C.addressPlaceholder"
-            :aria-invalid="errors.url ? 'true' : undefined"
-            :aria-describedby="described('url')"
-            @input="edited('url')"
-          />
-          <p v-if="errors.url" :id="`${inputOf('url')}-error`" class="field-error">{{ errors.url }}</p>
-        </div>
-        <p data-testid="settings-says" class="settings-says">{{ C.nextMessage }}</p>
-        <div class="row-actions">
-          <button id="connection-add" data-variant="default" class="button primary" type="submit" :disabled="adding">{{ adding ? C.adding : C.addButton }}</button>
+        <Field v-else>
+          <FieldLabel :for="inputOf('url')">{{ C.address }}</FieldLabel>
+          <Input v-model="url" v-bind="fieldAttributes('url')" type="url" inputmode="url" class="font-mono" :placeholder="C.addressPlaceholder" />
+          <FieldError v-if="errors.url" :id="errorOf('url')" :alert="false">{{ errors.url }}</FieldError>
+        </Field>
+        <FieldDescription data-testid="settings-says">{{ C.nextMessage }}</FieldDescription>
+        <div class="flex flex-wrap gap-2">
+          <Button id="connection-add" type="submit" :disabled="adding">{{ adding ? C.adding : C.addButton }}</Button>
         </div>
       </form>
+    </CardContent>
 
-      <section v-if="found.length" data-testid="connections-found" class="connections-found" aria-labelledby="connections-found-heading">
-        <h4 id="connections-found-heading" data-testid="settings-subheading" class="settings-subheading">{{ C.foundHeading }}</h4>
-        <p data-testid="settings-says" class="settings-says">{{ C.foundSays }}</p>
-        <ul data-testid="connections-list" class="connections-list">
-          <li v-for="(server, index) in found" :key="server.name" data-testid="connection" class="connection">
-            <div class="connection-row">
-              <div class="connection-text">
-                <p :id="`connection-found-${index}-name`" data-testid="connection-name" class="connection-name"><VisibleText :text="server.name" ascii /></p>
-                <p data-testid="connection-thing" class="connection-thing">
-                  {{ kindWord(server.kind)
-                  }}<template v-if="thing(server)"
-                    >{{ C.between }}<code class="subject"><VisibleText :text="thing(server)!.code" ascii /></code>{{ thing(server)!.after }}</template
-                  >
-                </p>
-              </div>
-              <button
+    <CardContent v-if="state && found.length">
+      <section data-testid="connections-found" class="flex flex-col gap-4" aria-labelledby="connections-found-heading">
+        <CardHeader>
+          <h4 id="connections-found-heading" data-testid="settings-subheading" class="font-heading text-base font-semibold">{{ C.foundHeading }}</h4>
+          <FieldDescription data-testid="settings-says">{{ C.foundSays }}</FieldDescription>
+        </CardHeader>
+        <ItemGroup data-testid="connections-list">
+          <Item v-for="(server, index) in found" :key="server.name" data-testid="connection">
+            <ItemContent>
+              <ConnectionSummary :server="server" :control="`connection-found-${index}`" />
+            </ItemContent>
+            <ItemActions>
+              <Button
                 :id="`connection-found-${index}`"
-                data-variant="outline" class="button"
+                variant="outline"
                 type="button"
                 :disabled="copying !== null"
                 :aria-describedby="`connection-found-${index}-name`"
                 @click="copy(server.name)"
               >
                 {{ copying === server.name ? C.adding : C.addFound }}
-              </button>
-            </div>
-          </li>
-        </ul>
+              </Button>
+            </ItemActions>
+          </Item>
+        </ItemGroup>
       </section>
+    </CardContent>
 
-      <div data-testid="connections-account" class="connections-account">
-        <button
-          id="account-connectors"
-          class="switch switch-calm"
-          type="button"
-          role="switch"
-          :aria-checked="on ? 'true' : 'false'"
-          aria-describedby="account-connectors-says account-connectors-slow account-connectors-change"
-          :aria-disabled="switching ? 'true' : undefined"
-          :aria-busy="switching ? 'true' : undefined"
-          @click="toggle"
-        >
-          <span data-testid="switch-label" class="switch-label">{{ C.account }}</span>
-          <span data-testid="switch-state" class="switch-state">{{ on ? W.settings.on : W.settings.off }}</span>
-          <span data-testid="switch-track" class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-        </button>
-        <p id="account-connectors-says" data-testid="settings-says" class="settings-says">{{ C.accountSays }}</p>
-        <p id="account-connectors-slow" data-testid="settings-says" class="settings-says">{{ C.accountSlow }}</p>
-        <p id="account-connectors-change" data-testid="settings-says" class="settings-says">{{ C.accountChange }}</p>
-        <p v-if="!on" data-testid="connections-account-line" class="settings-says connections-account-line">{{ C.accountOff }}</p>
-        <p v-else-if="accountSeen === null" data-testid="connections-account-line" class="settings-says connections-account-line">{{ C.accountBefore }}</p>
+    <CardContent v-if="state" data-testid="connections-account">
+      <Switch
+        id="account-connectors"
+        :model-value="on"
+        aria-describedby="account-connectors-says account-connectors-slow account-connectors-change"
+        :aria-disabled="switching ? 'true' : undefined"
+        :aria-busy="switching ? 'true' : undefined"
+        @update:model-value="toggle"
+      >
+        <span data-testid="switch-label">{{ C.account }}</span>
+        <template #state><span data-testid="switch-state">{{ on ? W.settings.on : W.settings.off }}</span></template>
+      </Switch>
+      <div class="flex flex-col gap-1">
+        <FieldDescription id="account-connectors-says" data-testid="settings-says">{{ C.accountSays }}</FieldDescription>
+        <FieldDescription id="account-connectors-slow" data-testid="settings-says">{{ C.accountSlow }}</FieldDescription>
+        <FieldDescription id="account-connectors-change" data-testid="settings-says">{{ C.accountChange }}</FieldDescription>
+        <FieldDescription v-if="!on" data-testid="connections-account-line">{{ C.accountOff }}</FieldDescription>
+        <FieldDescription v-else-if="accountSeen === null" data-testid="connections-account-line">{{ C.accountBefore }}</FieldDescription>
         <template v-else>
-          <p data-testid="connections-account-line" class="settings-says connections-account-line">{{ seenWhen }}</p>
-          <p v-if="!accountSeen.length" data-testid="settings-says" class="settings-says">{{ C.accountNone }}</p>
-          <ul v-else data-testid="connections-account-list" class="connections-list connections-account-list">
-            <li v-for="(connector, index) in accountSeen" :key="connector.name" data-testid="connection" class="connection">
-              <div class="connection-text">
-                <p :id="`connector-${index}-name`" data-testid="connection-name" class="connection-name"><VisibleText :text="connector.name" ascii /></p>
-                <p data-testid="connection-state" class="connection-state" :class="{ 'connection-state-warn': connector.status === 'needs-auth' || connector.status === 'failed' }">
-                  {{ stateWord(connector.status) }}
-                </p>
-                <p v-if="connector.status === 'needs-auth'" data-testid="settings-says" class="settings-says">
-                  {{ C.signIn[0] }}<a :href="C.signInAddress" target="_blank" rel="noopener noreferrer">{{ C.signIn[1] }}</a>{{ C.signIn[2] }}
-                </p>
-                <template v-if="connector.tools?.length">
-                  <button
-                    :id="`connector-${index}-tools-toggle`"
-                    data-variant="ghost" class="button quiet connection-tools-toggle"
-                    type="button"
-                    :aria-expanded="opened[`account-${connector.name}`] ? 'true' : 'false'"
-                    :aria-controls="`connector-${index}-tools`"
-                    :aria-describedby="`connector-${index}-name`"
-                    @click="toggleTools(`account-${connector.name}`)"
-                  >
-                    {{ C.tools(connector.tools.length) }}
-                  </button>
-                  <ul v-show="opened[`account-${connector.name}`]" :id="`connector-${index}-tools`" class="connection-tools">
-                    <li v-for="tool in connector.tools" :key="tool"><code class="subject"><VisibleText :text="tool" ascii /></code></li>
-                  </ul>
-                </template>
-                <p v-else-if="connector.status === 'connected'" data-testid="settings-says" class="settings-says">{{ C.noTools }}</p>
-              </div>
-            </li>
-          </ul>
+          <FieldDescription data-testid="connections-account-line">{{ seenWhen }}</FieldDescription>
+          <FieldDescription v-if="!accountSeen.length" data-testid="settings-says">{{ C.accountNone }}</FieldDescription>
         </template>
       </div>
-    </template>
+      <ItemGroup v-if="on && accountSeen?.length" data-testid="connections-account-list">
+        <Item v-for="(connector, index) in accountSeen" :key="connector.name" data-testid="connection">
+          <ItemContent>
+            <ItemTitle :id="`connector-${index}-name`" data-testid="connection-name"><VisibleText :text="connector.name" ascii /></ItemTitle>
+            <ConnectionSeen v-model:open="opened[`account-${connector.name}`]" :server="connector" :control="`connector-${index}`">
+              <ItemDescription v-if="connector.status === 'needs-auth'" data-testid="settings-says">{{ C.signIn[0] }}<a :href="C.signInAddress" target="_blank" rel="noopener noreferrer">{{ C.signIn[1] }}</a>{{ C.signIn[2] }}</ItemDescription>
+            </ConnectionSeen>
+          </ItemContent>
+        </Item>
+      </ItemGroup>
+    </CardContent>
   </section>
 </template>
