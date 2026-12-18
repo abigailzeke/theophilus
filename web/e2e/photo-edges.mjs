@@ -12,8 +12,10 @@
 // than high, far higher than wide, smaller than the arch, and of forty
 // megapixels; a second picture chosen while the first is being sent; the
 // first start left without confirming the names; the initial standing when
-// the photo kept is gone; and the photo's own address opened as a page, and
-// put in a frame, an img, a script and an object from the App's own page.
+// the photo kept is gone; the photo's own address opened as a page, and
+// put in a frame, an img, a script and an object from the App's own page;
+// and the looks of the first start and of the photo's control that a user
+// would notice gone, read from computed style against the theme's tokens.
 
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises'
@@ -158,7 +160,7 @@ async function main() {
   // 3. A second picture chosen while the first is being sent.
   {
     const server = await startServer()
-    const { page, context, bodies } = await device(server, { width: 390, height: 844 }, 'light', { holdPut: true })
+    const { page, context, bodies } = await device(server, { width: 390, height: 844 }, 'light', { hold: '/api/agent-photo' })
     try {
       await firstStart(page)
       const field = await page.$('[data-testid=names-figure] input[type=file]')
@@ -320,6 +322,220 @@ async function main() {
       await server.stop()
     }
   }
+
+  // 6. The looks a user would notice gone.
+  await looks(drawn)
+}
+
+// The looks of the first start and of the photo's control that a user
+// would notice gone, on a phone and on a desktop, light and dark: each
+// field at rest, focused by the keyboard and in error; Continue at rest,
+// focused and held while the names are saved; the photo's frame, its
+// pills, and the sentence when a picture cannot be read; the card a
+// desktop draws round the form, or the column a phone keeps; and the
+// photo's pills in Settings, in line with the agent's name.
+async function looks(drawn) {
+  for (const [name, size, desktop] of [['phone', { width: 390, height: 844 }, false], ['desktop', { width: 1280, height: 800 }, true]]) {
+    for (const theme of ['light', 'dark']) {
+      const mode = `${name} ${theme}`
+      const server = await startServer()
+      const { page, context } = await device(server, size, theme, { desktop, hold: '/api/names' })
+      // The pointer off every control, and past the kit's transitions, the
+      // longest of which is the theme's base.
+      const look = async (what) => {
+        if (desktop) await page.mouse.move(1, 1)
+        await sleep(300)
+        return page.evaluate(looksOf, what)
+      }
+      const expect = async (label, what) => {
+        const problems = await look(what)
+        check(`${mode}: ${label}`, !problems.length, problems)
+      }
+      try {
+        await page.goto(server.url, { waitUntil: 'load' })
+        await page.waitForSelector('#name-user')
+        await sleep(300)
+        await expect(desktop ? 'the form a card in the middle, the name at the top left' : 'the form a column under the name, no card', desktop ? 'card' : 'column')
+        await expect('the photo\'s frame 112 across, round, with its hairline; Add photo an outline pill; the hint small and grey', 'figure')
+        await expect('each field at rest: its fill, its edge, its corner, its height and its words', 'fields')
+        await expect('Continue at rest: her green, a tall pill the form\'s width', 'continue')
+        // Every control in turn, focused by the keyboard.
+        const reached = []
+        for (let press = 0; press < 4; press += 1) {
+          await page.keyboard.press('Tab')
+          reached.push(await page.evaluate(() => document.activeElement?.id || document.activeElement?.dataset.testid || document.activeElement?.textContent.trim()))
+          const problems = await look('focused')
+          check(`${mode}: ${reached.at(-1)}, focused by the keyboard, draws the theme's ring`, !problems.length, problems)
+        }
+        check(`${mode}: the keyboard reaches Add photo, the two fields and Continue, in order`, JSON.stringify(reached) === JSON.stringify(['photo-choose', 'name-agent', 'name-user', 'Continue']), reached)
+        // Continue with both fields empty: each field in error.
+        await page.click('[data-testid=names-form] button[type=submit]')
+        await page.waitForSelector('#name-user-error')
+        await expect('each field in error: edged twice in red, its sentence red with its icon, after it', 'errors')
+        await expect('the field in error, focused, draws the theme\'s ring', 'focused')
+        // A file that is not a picture.
+        await page.type('#name-agent', 'Rowan')
+        await page.type('#name-user', 'Ines')
+        await (await page.$('[data-testid=names-figure] input[type=file]')).uploadFile(drawn.text.file)
+        await page.waitForSelector('[data-testid=names-figure] [role=alert]')
+        await expect('a picture that cannot be read: its sentence an alert, red with its icon, centred under the hint', 'unreadable')
+        // A photo: Change photo and Remove photo, side by side.
+        await (await page.$('[data-testid=names-figure] input[type=file]')).uploadFile(drawn.dawn.file)
+        await waitLoaded(page, '[data-testid=names-form] [data-testid=portrait-photo]')
+        await expect('with a photo: the photo in the round frame, Change photo and Remove photo outline pills side by side', 'photo')
+        // Continue pressed: held while the names are saved.
+        await page.click('[data-testid=names-form] button[type=submit]')
+        await page.waitForFunction(() => window.__held === 1)
+        await expect('Continue held while the names are saved: dashed, empty, its words grey', 'held')
+        await page.evaluate(() => window.__release())
+        await page.waitForSelector('#composer-text')
+        // The photo's pills in Settings.
+        await page.click('#open-settings')
+        await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
+        await expect('in Settings: Change photo and Remove photo outline pills, in line with the agent\'s name, 8 under it', 'settings')
+      } finally {
+        await context.close()
+        await server.stop()
+      }
+    }
+  }
+}
+
+// In the page: what differs from the look `what` names, read from computed
+// style against the theme's tokens.
+function looksOf(what) {
+  const { colour, themed, hairline } = window.e2e
+  const problems = []
+  const want = (label, found, meant) => {
+    if (found !== meant) problems.push(`${label}: ${found}, where the theme gives ${meant}`)
+  }
+  const near = (label, found, meant) => {
+    if (Math.abs(found - meant) > 0.5) problems.push(`${label}: ${found.toFixed(2)}, where A draws ${meant.toFixed(2)}`)
+  }
+  const one = (selector) => document.querySelector(selector)
+  const box = (element) => element.getBoundingClientRect()
+  const edge = (style) => `${style.borderTopStyle} ${style.borderTopWidth} ${style.borderTopColor}`
+  // Whether a shadow draws anything: a part of it in a colour not wholly
+  // clear.
+  const shadowed = (shadow) =>
+    shadow !== 'none' &&
+    shadow.split(/,(?![^(]*\))/).some((part) => {
+      const found = part.match(/rgba?\(([^)]*)\)/)
+      const parts = found ? found[1].split(/[ ,/]+/).filter(Boolean).map(Number) : []
+      return parts.length === 3 || parts[3] > 0
+    })
+  const pill = (button, variant, label) => {
+    const style = getComputedStyle(button)
+    const filled = variant === 'default'
+    want(`${label}'s variant`, button.dataset.variant, variant)
+    want(`${label}'s fill`, style.backgroundColor, colour(filled ? 'primary' : 'card'))
+    want(`${label}'s edge`, edge(style), `solid 1px ${colour(filled ? 'primary-edge' : 'input')}`)
+    want(`${label}'s words`, style.color, colour(filled ? 'primary-foreground' : 'foreground'))
+    want(`${label}'s corner`, style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-control'))
+  }
+  const sentence = (alert, label) => {
+    const style = getComputedStyle(alert)
+    const icon = alert.querySelector('svg')
+    const drawn = icon && getComputedStyle(icon)
+    want(`${label}'s role`, alert.getAttribute('role'), 'alert')
+    want(`${label}'s words`, `${style.color} ${style.fontSize} ${style.fontWeight}`, `${colour('destructive')} ${themed('font-size', '--text-sm')} 500`)
+    want(`${label}'s icon`, drawn && `${drawn.width} ${drawn.height} ${drawn.color} ${drawn.strokeWidth}`, `16px 16px ${colour('destructive')} 1.75px`)
+    if (icon && box(icon).right > box(alert.querySelector('span')).left) problems.push(`${label}'s icon is not before its words`)
+  }
+  const form = one('[data-testid=names-form] form')
+  const brand = one('[data-testid=names-brand]')
+  if (what === 'card' || what === 'column') {
+    const style = getComputedStyle(form)
+    want('the product\'s name', `${brand.textContent} ${getComputedStyle(brand).fontWeight} ${getComputedStyle(brand).fontSize}`, `Theophilus 600 ${themed('font-size', '--text-sm')}`)
+    want('the seal beside it', getComputedStyle(brand.querySelector('svg')).color, colour('app-mark'))
+    if (what === 'card') {
+      want('the card\'s fill', style.backgroundColor, colour('card'))
+      want('the card\'s edge', edge(style), `solid 1px ${colour('border-subtle')}`)
+      want('the card\'s corner', style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-xl'))
+      if (!style.boxShadow.includes(themed('box-shadow', '--elevation-md'))) problems.push(`the card's elevation: ${style.boxShadow}`)
+      want('the card\'s padding', style.paddingTop, `${parseFloat(themed('padding-top', '--spacing')) * 10}px`)
+      near('the card\'s middle across', box(form).left + box(form).width / 2, window.innerWidth / 2)
+      near('the name\'s top', box(brand).top, 24)
+      near('the name\'s left', box(brand).left, 32)
+    } else {
+      want('the column\'s fill', style.backgroundColor, 'rgba(0, 0, 0, 0)')
+      want('the column\'s edge', style.borderTopWidth, '0px')
+      near('the name\'s middle across', box(brand).left + box(brand).width / 2, window.innerWidth / 2)
+      if (box(brand).bottom > box(form).top) problems.push('the name is not above the form')
+    }
+    want('the title', `${getComputedStyle(one('[data-testid=names-title]')).fontSize} ${getComputedStyle(one('[data-testid=names-title]')).fontWeight}`, `${themed('font-size', '--text-2xl')} 600`)
+    want('the line under it', getComputedStyle(one('#names-intro')).color, colour('muted-foreground'))
+  }
+  if (what === 'figure' || what === 'photo') {
+    const frame = one('[data-testid=names-form] [data-testid=agent-portrait]')
+    const style = getComputedStyle(frame)
+    want('the frame', `${style.width} by ${style.height}`, `${themed('width', '--spacing-portrait-names')} by ${themed('width', '--spacing-portrait-names')}`)
+    want('the frame\'s corner', style.borderTopLeftRadius, '50%')
+    if (!hairline(frame)) problems.push('the frame has no hairline')
+    near('the frame\'s middle across', box(frame).left + box(frame).width / 2, box(form).left + box(form).width / 2)
+    const pills = [...document.querySelectorAll('[data-testid=names-figure] button')]
+    for (const button of pills) pill(button, 'outline', button.textContent.trim())
+    if (what === 'figure') {
+      const hint = getComputedStyle(one('[data-testid=names-hint]'))
+      want('the hint', `${hint.fontSize} ${hint.color} ${hint.textAlign}`, `${themed('font-size', '--text-xs')} ${colour('muted-foreground')} center`)
+    } else {
+      want('the pills', pills.map((button) => button.textContent.trim()).join(', '), 'Change photo, Remove photo')
+      if (pills.length === 2) near('the pills side by side', box(pills[1]).top, box(pills[0]).top)
+      if (!one('[data-testid=names-form] [data-testid=portrait-photo]')) problems.push('no photo in the frame')
+    }
+  }
+  if (what === 'fields' || what === 'errors') {
+    for (const id of ['name-agent', 'name-user']) {
+      const field = one(`#${id}`)
+      const style = getComputedStyle(field)
+      const error = what === 'errors'
+      want(`#${id}'s fill`, style.backgroundColor, colour('card'))
+      want(`#${id}'s edge`, edge(style), `solid 1px ${colour(error ? 'destructive' : 'input')}`)
+      if (error !== style.boxShadow.includes(`${colour('destructive')} 0px 0px 0px 1px`) || (!error && shadowed(style.boxShadow))) problems.push(`#${id}'s second edge: ${style.boxShadow}`)
+      want(`#${id}'s corner`, style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-field'))
+      want(`#${id}'s height`, style.height, themed('height', '--spacing-field'))
+      if (parseFloat(style.fontSize) < 16) problems.push(`#${id}'s words: ${style.fontSize}, under 16`)
+      const label = getComputedStyle(one(`label[for=${id}]`))
+      want(`#${id}'s label`, `${label.color} ${label.fontSize} ${label.fontWeight}`, `${colour('foreground')} ${themed('font-size', '--text-label')} 500`)
+      if (error) {
+        const said = one(`#${id}-error`)
+        sentence(said, `#${id}'s sentence`)
+        if (box(said).top < box(field).bottom) problems.push(`#${id}'s sentence is not under it`)
+      }
+    }
+  }
+  if (what === 'unreadable') {
+    const alert = one('[data-testid=names-figure] [role=alert]')
+    sentence(alert, 'the sentence')
+    near('the sentence\'s middle across', box(alert).left + box(alert).width / 2, box(form).left + box(form).width / 2)
+    if (box(alert).top < box(one('[data-testid=names-hint]')).bottom) problems.push('the sentence is not under the hint')
+  }
+  if (what === 'continue' || what === 'held') {
+    const button = one('[data-testid=names-form] button[type=submit]')
+    const style = getComputedStyle(button)
+    want('Continue\'s height', style.height, themed('height', '--spacing-field'))
+    near('Continue\'s width', box(button).width, form.clientWidth - parseFloat(getComputedStyle(form).paddingLeft) - parseFloat(getComputedStyle(form).paddingRight))
+    if (what === 'continue') pill(button, 'default', 'Continue')
+    else {
+      want('Continue held', `${button.disabled} ${button.textContent.trim()}`, 'true Saving…')
+      want('Continue\'s fill, held', style.backgroundColor, 'rgba(0, 0, 0, 0)')
+      want('Continue\'s edge, held', edge(style), `dashed 1px ${colour('input')}`)
+      want('Continue\'s words, held', style.color, colour('muted-foreground'))
+    }
+  }
+  if (what === 'focused') {
+    const style = getComputedStyle(document.activeElement)
+    want(`${document.activeElement.id || document.activeElement.textContent.trim()}'s ring`, `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} ${style.outlineOffset}`, `solid 3px ${colour('ring')} 2px`)
+  }
+  if (what === 'settings') {
+    const pills = [...document.querySelectorAll('[data-testid=profile] [data-testid=photo-control] button')]
+    want('the pills', pills.map((button) => button.textContent.trim()).join(', '), 'Change photo, Remove photo')
+    for (const button of pills) pill(button, 'outline', `Settings' ${button.textContent.trim()}`)
+    const name = one('[data-testid=profile] dl')
+    near('the pills\' left, against the name\'s', box(pills[0]).left, box(name).left)
+    near('the pills under the name', box(pills[0]).top, box(name).bottom + 8)
+  }
+  return problems
 }
 
 // The pictures, each drawn here, of nobody.
@@ -467,13 +683,16 @@ async function startServer() {
   }
 }
 
+// A device: a phone, or with `desktop` a window with a fine pointer, in
+// the theme. `hold` names a path whose writes wait for window.__release().
 async function device(server, size, theme, options = {}) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await listen(page)
   await measure(page)
   urls.set(page, server.url)
-  await page.emulate({ viewport: { ...size, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, userAgent: await browser.userAgent() })
+  const kind = options.desktop ? { deviceScaleFactor: 1, isMobile: false, hasTouch: false } : { deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  await page.emulate({ viewport: { ...size, ...kind }, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
   const bodies = []
   await page.evaluateOnNewDocument((hold) => {
@@ -481,7 +700,8 @@ async function device(server, size, theme, options = {}) {
     window.__held = 0
     const real = window.fetch
     window.fetch = async (input, init) => {
-      if (init && init.method === 'PUT' && String(input).startsWith('/api/agent-photo')) {
+      const put = init && init.method === 'PUT'
+      if (put && String(input).startsWith('/api/agent-photo')) {
         window.__puts += 1
         if (init.body instanceof Blob) {
           const bytes = new Uint8Array(await init.body.arrayBuffer())
@@ -490,14 +710,14 @@ async function device(server, size, theme, options = {}) {
           window.__sent = btoa(text)
           window.__sentType = init.body.type
         }
-        if (hold) {
-          window.__held += 1
-          await new Promise((resolve) => { window.__release = resolve })
-        }
+      }
+      if (put && hold && String(input).startsWith(hold)) {
+        window.__held += 1
+        await new Promise((resolve) => { window.__release = resolve })
       }
       return real(input, init)
     }
-  }, Boolean(options.holdPut))
+  }, options.hold ?? null)
   if (options.delayPhoto) {
     await page.setRequestInterception(true)
     page.on('request', (request) => {
