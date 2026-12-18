@@ -97,8 +97,8 @@ const SCENES = {
   'settings-unreadable': { before: settingsUnreadable, reach: settingsUnreadableShown },
   models: { before: ines, reach: (context) => settingsAt(context, '#settings-models') },
   'models-failed': { before: ines, reach: modelsRefused },
-  'models-saved': { before: ines, reach: modelSaved },
-  'models-not-saved': { before: modelSaveRefused, reach: modelNotSaved },
+  'models-saved': { before: ines, reach: settingsModelSaved },
+  'models-not-saved': { before: modelSaveRefused, reach: settingsModelNotSaved },
   connections: { before: withConnections, reach: (context) => settingsAt(context, '#settings-connections') },
   'connections-tools': { before: withConnections, reach: connectionTools },
   'connections-invalid': { before: withConnections, reach: connectionInvalid },
@@ -886,14 +886,14 @@ async function modelsRefused(context) {
 }
 
 // The memory's model chosen in Settings, and saved.
-async function modelSaved(context) {
+async function settingsModelSaved(context) {
   await settingsAt(context, '#settings-models')
   await context.page.select('#model-memory', 'fable')
   await waitText(context.page, '[data-testid=model-row]:has(#model-memory) [data-testid=model-state]', 'Saved.')
 }
 
 // The memory's model chosen in Settings, and not saved.
-async function modelNotSaved(context) {
+async function settingsModelNotSaved(context) {
   await settingsAt(context, '#settings-models')
   await context.page.select('#model-memory', 'fable')
   await context.page.waitForSelector('[data-testid=model-row]:has(#model-memory) [role=alert]')
