@@ -1,20 +1,20 @@
 // The kit's controls page, kit/pages/controls.vue, driven by e2e/kit.mjs in
 // each of its modes. Its looks are read from computed style against the
 // theme's own colours: a held control of every kind dashed or muted, its
-// face unshadowed, with grey words and no opacity under 1 anywhere on it;
-// a field in error edged twice in red, its sentence in red; the words of
-// every input and select at 16 points or more; a switch on and a chosen
-// segment drawn otherwise than off and unchosen; and the focus ring, of
-// the ring's colour and 3 to 1 against what it is drawn on. Its parts are
-// worked by the keyboard and by a press: a button of each kind, the
-// switch, the segments, the input, the select and the menu, which opens
-// on top of the page. A control held by disabled takes no press, no input
-// and no focus, and the keyboard passes over it; one held by aria-disabled
-// takes no press and no key, and keeps its focus. Every switch is named by
-// its words alone, as Chrome's accessibility tree names it, and every
-// radio group has a name. On a phone, at twice the text size, no segment
-// leaves its pill or the window, and no chosen segment's fill crosses the
-// pill's curved edge.
+// face unshadowed, with grey words and no opacity under 1 anywhere on it; a
+// field in error edged twice in red, its sentence and its icon in red, the
+// icon at A's stroke; the words of every input and select at 16 points or
+// more; a switch on and a chosen segment drawn otherwise than off and
+// unchosen; and the focus ring, of the ring's colour and 3 to 1 against
+// what it is drawn on. Its parts are worked by the keyboard and by a press:
+// a button of each kind, the switch, the segments, the input, the select
+// and the menu, which opens on top of the page. A control held by disabled
+// takes no press, no input and no focus, and the keyboard passes over it;
+// one held by aria-disabled takes no press and no key, and keeps its focus.
+// Every switch is named by its words alone, as Chrome's accessibility tree
+// names it, and every radio group has a name. On a phone, at twice the text
+// size, no segment leaves its pill or the window, and no chosen segment's
+// fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
 const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
@@ -86,8 +86,11 @@ export default async function controls(kit) {
     })
     check(`${each}: edged twice in red`, edge.edge === edge.red && edge.ring, JSON.stringify(edge))
   }
-  const said = await page.$eval(`${state('field-error')} [data-slot=field-error]`, (error) => ({ red: window.kit.token('destructive'), words: getComputedStyle(error).color }))
-  check('field-error: its sentence in red', said.words === said.red, JSON.stringify(said))
+  const said = await page.$eval(`${state('field-error')} [data-slot=field-error]`, (error) => {
+    const icon = getComputedStyle(error.querySelector('svg'))
+    return { red: window.kit.token('destructive'), words: getComputedStyle(error).color, icon: icon.color, stroke: icon.strokeWidth }
+  })
+  check("field-error: its sentence in red, after its icon in red at A's stroke of 1.75", said.words === said.red && said.icon === said.red && said.stroke === '1.75px', JSON.stringify(said))
 
   // The words of every input and select: 16 points or more.
   const small = await page.$eval(section, (root) => [...root.querySelectorAll('input, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).map((field) => `${field.closest('[data-testid]')?.dataset.testid}: ${getComputedStyle(field).fontSize}`))
