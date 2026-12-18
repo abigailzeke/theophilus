@@ -144,7 +144,7 @@ const SECTIONS: ReadonlyArray<{ key: SectionKey; label: string }> = [
   { key: 'you', label: W.settings.youHeading },
   { key: 'log', label: W.settings.logHeading },
 ]
-const settings = ref<HTMLElement | null>(null)
+const settings = useTemplateRef<HTMLElement>('settings')
 const index = useTemplateRef<ComponentPublicInstance>('index')
 const sections = useTemplateRef<HTMLElement>('sections')
 const current = ref<SectionKey>('agent')
