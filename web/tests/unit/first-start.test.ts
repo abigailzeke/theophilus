@@ -1,11 +1,13 @@
 // The first start: what the names are for and that they stay, word for
 // word; each field empty, with a dim example in its place
-// that is never sent; both required before Continue; and the portrait in a
+// that is never sent; both required before Continue; Continue held while
+// the names are saved, and a save that failed said; and the portrait in a
 // round frame, its photo cropped to the square the frame shows; the frame
 // itself is measured round in the browser, by e2e/top.mjs.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Names, Result } from '../../src/lib/api'
 import { cropOf } from '../../src/lib/photo'
 import { W } from '../../src/lib/words'
 
@@ -117,6 +119,24 @@ describe('the first start', () => {
     await submit(root)
     app.unmount()
     expect(asked).toEqual([['Ana', 'Lark']])
+  })
+
+  it('holds Continue, saying so, while the names are on their way, and says a save that failed in an alert of its own', async () => {
+    const { root, app, made } = await form()
+    let answer: (result: Result<Names>) => void = () => {}
+    made.api.confirmNames = () => new Promise((resolve) => (answer = resolve))
+    await type(field(root, 'name-agent'), 'Lark')
+    await type(field(root, 'name-user'), 'Ana')
+    await submit(root)
+    const button = root.querySelector('button[type=submit]') as HTMLButtonElement
+    const saving = [button.disabled, button.textContent?.trim()]
+    answer({ ok: false, kind: 'refused', status: 503, error: 'memory_unavailable', message: 'The memory is unavailable.' })
+    await flush()
+    const failure = root.querySelector('[data-testid=names-failure]')
+    const failed = [button.disabled, button.textContent?.trim(), failure?.getAttribute('role'), failure?.textContent]
+    app.unmount()
+    expect(saving).toEqual([true, 'Saving…'])
+    expect(failed).toEqual([false, 'Continue', 'alert', 'Could not save the names. The memory is unavailable.'])
   })
 
   it('the initial follows the agent’s name as it is typed', async () => {
