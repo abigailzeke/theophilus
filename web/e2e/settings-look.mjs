@@ -15,7 +15,13 @@
 //   which draws its own groups, is read by its own drives;
 // - the groups' headings in the base size, semibold;
 // - Appearance's pill edged in the control's edge, the chosen segment in
-//   her green with its words light, the others bare.
+//   her green with its words light, the others bare; each segment a target
+//   tall and 16 in at its sides, the pill round them by its edge;
+// - each model's select a field tall, as wide as its field, and no wider
+//   than a form's column from md on;
+// - the shell's switch a row a target tall, or as tall as its words where
+//   they wrap, the width of its group;
+// - Remove and View log, each a target tall and 20 in at its sides.
 
 export function settingsLook() {
   const { colour, themed } = window.e2e
@@ -24,6 +30,7 @@ export function settingsLook() {
     if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
   }
   const step = parseFloat(themed('width', '--spacing'))
+  const target = themed('height', '--spacing-target')
   const px = (steps) => `${steps * step}px`
   const md = matchMedia('(min-width: 48rem)').matches
   const fine = matchMedia('(min-width: 48rem) and (pointer: fine)').matches
@@ -69,9 +76,30 @@ export function settingsLook() {
       const style = getComputedStyle(segment)
       const chosen = segment.getAttribute('aria-checked') === 'true'
       const height = segment.getBoundingClientRect().height
-      want(`the segment ${segment.textContent.trim()}, ${chosen ? 'chosen' : 'not chosen'}`, [style.backgroundColor, style.color, height >= 44], chosen ? [colour('primary'), colour('primary-foreground'), true] : ['rgba(0, 0, 0, 0)', colour('foreground'), true])
+      want(`the segment ${segment.textContent.trim()}, ${chosen ? 'chosen' : 'not chosen'}`, [style.backgroundColor, style.color, `${height}px`, style.paddingLeft, style.paddingRight], chosen ? [colour('primary'), colour('primary-foreground'), target, px(4), px(4)] : ['rgba(0, 0, 0, 0)', colour('foreground'), target, px(4), px(4)])
     }
+    const segments = [...pill.querySelectorAll('[role=radio]')].map((segment) => segment.getBoundingClientRect())
+    const box = pill.getBoundingClientRect()
+    want("Appearance's pill round its segments, on one row", [Math.round(box.width), Math.round(box.height)], [Math.round(segments.reduce((sum, each) => sum + each.width, 0) + 2), Math.round(segments[0].height + 2)])
   }
 
+  for (const select of document.querySelectorAll('[data-testid=model-row] select')) {
+    const field = select.closest('[data-testid=model-row]').getBoundingClientRect().width
+    const widest = md ? parseFloat(themed('width', '--container-column-form')) : field
+    want(`${select.id}'s size`, [Math.round(select.getBoundingClientRect().width), select.getBoundingClientRect().height], [Math.round(Math.min(field, widest)), parseFloat(themed('height', '--spacing-field'))])
+  }
+
+  const row = document.querySelector('[data-testid=every-shell-command]')
+  if (row) {
+    const group = getComputedStyle(row.parentElement)
+    const room = row.parentElement.getBoundingClientRect().width - parseFloat(group.paddingLeft) - parseFloat(group.paddingRight)
+    const words = row.querySelector('[data-slot=switch-label]').getBoundingClientRect().height
+    want("the shell's switch's size", [Math.round(row.getBoundingClientRect().width), row.getBoundingClientRect().height], [Math.round(room), Math.max(parseFloat(target), words)])
+  }
+
+  for (const pill of document.querySelectorAll('[data-testid=grant] button, #open-log')) {
+    const style = getComputedStyle(pill)
+    want(`${pill.id || 'Remove'}'s size`, [`${pill.getBoundingClientRect().height}px`, style.paddingLeft, style.paddingRight], [target, px(5), px(5)])
+  }
   return problems
 }
