@@ -46,6 +46,7 @@ const BADGES = [
   { state: 'badge-default', fill: 'primary-subtle', words: 'primary-text' },
   { state: 'badge-warning', fill: 'warning-subtle', words: 'warning' },
   { state: 'badge-destructive', fill: 'destructive-subtle', words: 'destructive' },
+  { state: 'badge-quiet', fill: 'muted', words: 'muted-foreground' },
 ]
 
 // Each meter: its state, the percentage it reads out, or null for none,

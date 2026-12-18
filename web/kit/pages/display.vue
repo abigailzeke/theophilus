@@ -2,7 +2,7 @@
 // The kit's display parts, each under a heading of its name, and each
 // state of a part in an element named data-testid="kit-<part>-<state>".
 // Its words are placeholders, never the App's.
-import { CheckIcon, CircleAlertIcon, InfoIcon, TriangleAlertIcon } from '@lucide/vue'
+import { CheckIcon, CircleAlertIcon, ClockIcon, InfoIcon, TriangleAlertIcon } from '@lucide/vue'
 import AgentPortrait from '@/components/AgentPortrait.vue'
 import AppSeal from '@/components/AppSeal.vue'
 import LogText from '@/components/LogText'
@@ -100,6 +100,7 @@ const LONG = 'word '.repeat(801)
         <span data-testid="kit-badge-default"><Badge><CheckIcon aria-hidden="true" />Well</Badge></span>
         <span data-testid="kit-badge-warning"><Badge variant="warning"><TriangleAlertIcon aria-hidden="true" />Wanting</Badge></span>
         <span data-testid="kit-badge-destructive"><Badge variant="destructive"><CircleAlertIcon aria-hidden="true" />Failed</Badge></span>
+        <span data-testid="kit-badge-quiet"><Badge variant="quiet"><ClockIcon aria-hidden="true" />Waiting</Badge></span>
       </div>
     </section>
 

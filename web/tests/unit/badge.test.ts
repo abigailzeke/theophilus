@@ -1,5 +1,5 @@
 // The kit's Badge, as jsdom sees it: a span by default, its variant named
-// in data-variant, and the classes each of A's three variants carries.
+// in data-variant, and the classes each of A's four variants carries.
 
 import { createApp, h } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -30,6 +30,11 @@ describe('the badge', () => {
     expect(drawn({ variant: 'warning' }, 'Needs sign-in')).toMatchObject({ variant: 'warning', classes: expect.arrayContaining(['bg-warning-subtle', 'text-warning']) })
     expect(drawn({ variant: 'destructive' }, 'Error')).toMatchObject({ variant: 'destructive', classes: expect.arrayContaining(['bg-destructive-subtle', 'text-destructive']) })
     expect(drawn({ variant: 'warning' }).classes).not.toContain('bg-primary-subtle')
+  })
+
+  it('names the quiet variant, for a state neither well, wanting nor failed, and carries its classes alone', () => {
+    expect(drawn({ variant: 'quiet' }, 'Still connecting')).toMatchObject({ variant: 'quiet', classes: expect.arrayContaining(['bg-muted', 'text-muted-foreground']) })
+    expect(drawn({ variant: 'quiet' }).classes).not.toContain('bg-primary-subtle')
   })
 
   it('renders another element when asked', () => {
