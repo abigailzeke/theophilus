@@ -401,7 +401,7 @@ watch(() => request.value.id, changed)
     <div v-if="shown.offered" data-testid="always-says" class="order-2 mx-4 mb-4 flex flex-col gap-2 rounded-md border px-4 pt-3 pb-4 text-sm md:mx-6 md:pointer-fine:mb-5">
       <p class="text-muted-foreground">{{ W.request.alwaysSaves }}</p>
       <ul class="space-y-1.5">
-        <li v-for="(grant, index) in request.grants" :key="index"><WordsText data-testid="always-grant-words" :words="grantWords(grant)" capital />.</li>
+        <li v-for="(grant, index) in request.grants" :key="index" data-testid="always-grant-words"><WordsText :words="grantWords(grant)" capital />.</li>
       </ul>
       <!-- On Allow's side at its own width, never over Deny's column, so a
            slip from Deny never lands on it. -->
