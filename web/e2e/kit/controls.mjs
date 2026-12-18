@@ -93,6 +93,8 @@ export default async function controls(kit) {
   check("field-error: its sentence in red, after its icon in red at A's stroke of 1.75", said.length === 0, said.join(' | '))
   const selected = await page.$eval(`${state('native-select-rest')} select`, selectLook, 'rest')
   check("native-select-rest: the card's fill in the control's edge, a field's corner and height, its words 16 or more", selected.length === 0, selected.join(' | '))
+  const chevrons = await page.$$eval(`${section} [data-slot=native-select-icon]`, (icons) => icons.map((icon) => getComputedStyle(icon).strokeWidth))
+  check("every select's chevron is drawn at A's stroke of 1.75", chevrons.length > 0 && chevrons.every((stroke) => stroke === '1.75px'), JSON.stringify(chevrons))
 
   // The select's chevron, in grey at A's stroke of 1.75.
   const chevron = await page.$eval(`${state('native-select-rest')} [data-slot=native-select-icon]`, (icon) => ({ grey: window.kit.token('muted-foreground'), colour: getComputedStyle(icon).color, stroke: getComputedStyle(icon).strokeWidth }))
