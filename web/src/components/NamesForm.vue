@@ -7,10 +7,19 @@
 // as a dim placeholder, which is never a value. Continue sends only what
 // was typed. With a field left empty it sends nothing, says so beside that
 // field, and focuses it. A refusal is shown beside the field it is about.
+//
+// As A draws it: the product's name with the App's seal above the form; on
+// a phone the form in a column under it, and on a wide screen with a fine
+// pointer a card in the middle of the window, the name at its top left. A
+// phone on its side keeps the column, and its height.
 import { nextTick, ref } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { store } from '../app'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
+import AppSeal from './AppSeal.vue'
 import PhotoControl from './PhotoControl.vue'
 
 const state = store.state
@@ -43,17 +52,29 @@ function typed(field: 'agent' | 'user') {
 </script>
 
 <template>
-  <main data-testid="names-form" class="names">
-    <form class="names-form" novalidate @submit.prevent="confirm">
-      <div data-testid="names-figure" class="names-figure">
+  <main
+    data-testid="names-form"
+    class="flex flex-1 flex-col items-center gap-6 overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(4))] pr-[max(--spacing(6),env(safe-area-inset-right))] pb-[calc(env(safe-area-inset-bottom)+--spacing(6))] pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:p-10"
+  >
+    <p data-testid="names-brand" class="inline-flex items-center gap-2 font-heading text-sm font-semibold md:pointer-fine:fixed md:pointer-fine:top-6 md:pointer-fine:left-8">
+      <AppSeal />{{ W.product }}
+    </p>
+    <form
+      class="flex w-full max-w-column-form flex-col gap-5 md:pointer-fine:my-auto md:pointer-fine:rounded-xl md:pointer-fine:border md:pointer-fine:border-border-subtle md:pointer-fine:bg-card md:pointer-fine:p-10 md:pointer-fine:shadow-card"
+      novalidate
+      @submit.prevent="confirm"
+    >
+      <div data-testid="names-figure" class="flex flex-col items-center gap-3">
         <AgentPortrait :name="agent" size="names" />
         <PhotoControl :agent="agent.trim()" place="names" :photo="state.names?.photo ?? null" />
       </div>
-      <h1 data-testid="names-title" class="names-title">{{ W.names.title }}</h1>
-      <p id="names-intro" class="names-intro">{{ W.names.intro }}</p>
-      <div class="field">
-        <label for="name-agent">{{ W.names.agent }}</label>
-        <input
+      <div class="flex flex-col gap-2 text-center">
+        <h1 data-testid="names-title" class="font-heading text-2xl font-semibold">{{ W.names.title }}</h1>
+        <p id="names-intro" class="text-muted-foreground">{{ W.names.intro }}</p>
+      </div>
+      <Field>
+        <FieldLabel for="name-agent">{{ W.names.agent }}</FieldLabel>
+        <Input
           id="name-agent"
           v-model="agent"
           type="text"
@@ -67,11 +88,11 @@ function typed(field: 'agent' | 'user') {
           :aria-describedby="state.form.agent ? 'name-agent-error' : undefined"
           @input="typed('agent')"
         />
-        <p v-if="state.form.agent" id="name-agent-error" class="field-error" role="alert">{{ state.form.agent }}</p>
-      </div>
-      <div class="field">
-        <label for="name-user">{{ W.names.user }}</label>
-        <input
+        <FieldError v-if="state.form.agent" id="name-agent-error">{{ state.form.agent }}</FieldError>
+      </Field>
+      <Field>
+        <FieldLabel for="name-user">{{ W.names.user }}</FieldLabel>
+        <Input
           id="name-user"
           v-model="user"
           type="text"
@@ -85,12 +106,12 @@ function typed(field: 'agent' | 'user') {
           :aria-describedby="state.form.user ? 'name-user-error' : undefined"
           @input="typed('user')"
         />
-        <p v-if="state.form.user" id="name-user-error" class="field-error" role="alert">{{ state.form.user }}</p>
-      </div>
-      <p v-if="state.form.whole" class="form-error" role="alert">{{ state.form.whole }}</p>
-      <button data-variant="default" class="button primary" type="submit" :disabled="state.form.busy">
+        <FieldError v-if="state.form.user" id="name-user-error">{{ state.form.user }}</FieldError>
+      </Field>
+      <FieldError v-if="state.form.whole" data-testid="names-failure">{{ state.form.whole }}</FieldError>
+      <Button type="submit" size="tall" class="w-full" :disabled="state.form.busy">
         {{ state.form.busy ? W.names.confirming : W.names.confirm }}
-      </button>
+      </Button>
     </form>
   </main>
 </template>

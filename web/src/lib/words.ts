@@ -785,6 +785,8 @@ const CALLS: Record<string, Call> = {
 }
 
 export const W = {
+  // The product's name, beside the App's seal at the first start.
+  product: 'Theophilus',
   opening: 'Loading…',
   serverSilent: 'The server is not responding.',
   openHost: 'Theophilus does not accept this address. Open it at an address it is set up for.',
