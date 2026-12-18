@@ -93,7 +93,7 @@ const timeSays = computed(() => {
   const seconds = secondsLeft.value % 60
   return W.request.left(`${minutes}:${String(seconds).padStart(2, '0')}`)
 })
-// Under a minute, the time and its bar turn the App's danger red. The time
+// Under a minute, the time and its line turn the App's danger red. The time
 // is not a live region: screen readers are told once, politely, when a
 // minute is left, and at once when it has expired.
 const urgent = computed(() => secondsLeft.value < 60)
@@ -177,7 +177,7 @@ function pressedOn(event: MouseEvent, given: Answer) {
 
 // While the answers are inert, or an answer is on its way, every answer is
 // disabled.
-const inert = computed(() => !armed.value || props.shown.answering)
+const answersDisabled = computed(() => !armed.value || props.shown.answering)
 
 // When the thing it acts on is taller than its box, "Allow" and "Always
 // allow" wait until its end has been in view, and a line says how many
@@ -373,10 +373,10 @@ watch(() => request.value.id, changed)
             <span v-if="more" data-testid="request-more">{{ W.request.more(more) }}</span>
           </p>
           <div data-testid="request-answers" class="grid grid-cols-2 gap-2">
-            <Button data-testid="answer-deny" variant="outline" size="tall" class="md:min-w-30" type="button" :disabled="inert" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
+            <Button data-testid="answer-deny" variant="outline" size="tall" class="md:min-w-30" type="button" :disabled="answersDisabled" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
               {{ W.request.deny }}
             </Button>
-            <Button data-testid="answer-allow" variant="default" size="tall" class="md:min-w-30" type="button" :disabled="inert" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
+            <Button data-testid="answer-allow" variant="default" size="tall" class="md:min-w-30" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
               {{ W.request.allow }}
             </Button>
           </div>
@@ -391,7 +391,7 @@ watch(() => request.value.id, changed)
       <ul class="space-y-1.5">
         <li v-for="(grant, index) in request.grants" :key="index"><WordsText data-testid="always-grant-words" :words="grantWords(grant)" capital />.</li>
       </ul>
-      <Button data-testid="answer-always" variant="outline" type="button" :disabled="inert" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
+      <Button data-testid="answer-always" variant="outline" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
         {{ W.request.always }}
       </Button>
     </div>
