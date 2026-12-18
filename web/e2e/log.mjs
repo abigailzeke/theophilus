@@ -295,6 +295,17 @@ async function run(variant) {
     await shot('03a-parts')
     await clickButton(page, 'Done')
     await page.waitForFunction(() => !document.querySelector('#log-parts'))
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'log-parts-button', 'after Done, the focus is on Components')
+    // Escape, from inside the filter, closes it, and the focus goes back to
+    // Components as it does after Done.
+    await clickButton(page, 'Components')
+    await page.waitForSelector('#log-parts')
+    await page.focus('[data-testid=log-parts-button]')
+    await page.keyboard.press('Tab')
+    assert.ok(await page.evaluate(() => document.querySelector('#log-parts').contains(document.activeElement)), 'Tab from Components reaches the filter')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#log-parts'))
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'log-parts-button', 'after Escape, the focus is on Components')
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=log-entry-row]').length > 0)
     assert.deepEqual(lastTop().query, { level: 'warning', components: ['agent', 'provider', 'guardrails'], before: null, after: null, limit: null })
     assert.deepEqual(await chips(page), ['Warning', 'Agent', 'Permissions'])
