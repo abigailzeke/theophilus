@@ -5,8 +5,18 @@
 // the screen is in view. For one message, it shows that message's entries,
 // oldest first.
 // The screen is its own scroller, so it can keep the reader's place when
-// newer entries arrive above.
+// newer entries arrive above, and the browser's own anchoring is off.
+import { CircleAlertIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Chip, ChipRemove } from '@/components/ui/chip'
+import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { ItemGroup } from '@/components/ui/item'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { logStore } from '../app'
 import type { Level } from '../lib/api'
 import { LOG_POLL, PARTS, PART_KEYS, dayGroups, type About, type Near, type PartKey } from '../lib/log'
@@ -30,6 +40,9 @@ const AT_TOP = 4
 
 const LEVEL_ORDER: readonly Level[] = ['error', 'warning', 'info', 'debug']
 
+// A line the App says in place of the list or at its end.
+const SAYS = 'text-center text-sm text-muted-foreground'
+
 function open() {
   unseen.value = 0
   partsOpen.value = false
@@ -44,13 +57,12 @@ function open() {
 onMounted(open)
 watch(() => props.about, open)
 
-function chooseLevel(event: Event) {
-  void logStore.setLevel((event.target as HTMLSelectElement).value as Level)
+function chooseLevel(level: unknown) {
+  void logStore.setLevel(level as Level)
 }
 
-function togglePart(key: PartKey, event: Event) {
-  const on = (event.target as HTMLInputElement).checked
-  void logStore.setParts(on ? [...state.parts, key] : state.parts.filter((each) => each !== key))
+function togglePart(key: PartKey, on: boolean | 'indeterminate') {
+  void logStore.setParts(on === true ? [...state.parts, key] : state.parts.filter((each) => each !== key))
 }
 
 interface Chip {
@@ -164,80 +176,107 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="scroller" data-testid="log-screen" class="log-page" @scroll.passive="onScroll">
-    <section data-testid="log" class="log" aria-labelledby="log-title">
-      <div data-testid="log-head" class="log-head">
-        <h1 id="log-title" ref="title" class="log-title" tabindex="-1">{{ heading }}</h1>
+  <div ref="scroller" data-testid="log-screen" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]" @scroll.passive="onScroll">
+    <section
+      data-testid="log"
+      class="mx-auto w-full max-w-column min-w-0 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
+      aria-labelledby="log-title"
+    >
+      <div data-testid="log-head" class="flex flex-col gap-3">
+        <h1 id="log-title" ref="title" class="font-heading text-2xl font-semibold wrap-anywhere md:pointer-fine:text-3xl" tabindex="-1">{{ heading }}</h1>
         <template v-if="about">
-          <p data-testid="log-quote" class="log-quote"><bdi>{{ firstLine }}</bdi></p>
-          <button data-variant="outline" class="button log-whole" type="button" @click="emit('whole')">{{ W.log.wholeLog }}</button>
-          <p v-if="state.loaded && !state.complete" data-testid="log-older-left" class="log-dropped log-older-left" role="status">{{ W.log.olderNotShown }}</p>
+          <p data-testid="log-quote" class="line-clamp-2 border-l-2 border-border pl-3 text-muted-foreground wrap-anywhere"><bdi>{{ firstLine }}</bdi></p>
+          <Button variant="outline" type="button" class="self-start" @click="emit('whole')">{{ W.log.wholeLog }}</Button>
+          <Alert v-if="state.loaded && !state.complete" data-testid="log-older-left" variant="warning" role="status" class="mt-1">
+            <TriangleAlertIcon :stroke-width="1.75" />
+            <AlertDescription>{{ W.log.olderNotShown }}</AlertDescription>
+          </Alert>
         </template>
         <template v-else>
-          <div data-testid="log-filters" class="log-filters">
-            <label class="log-level-label" for="log-level">{{ W.log.level }}</label>
-            <select id="log-level" class="log-level" :value="state.level" @change="chooseLevel">
-              <option v-for="level in LEVEL_ORDER" :key="level" :value="level">{{ W.log.levels[level] }}</option>
-            </select>
-            <button
-              data-testid="log-parts-button"
-              data-variant="outline" class="button log-parts-button"
-              type="button"
-              aria-controls="log-parts"
-              :aria-expanded="partsOpen ? 'true' : 'false'"
-              @click="partsOpen = !partsOpen"
-            >
-              {{ W.log.partsButton }}
-            </button>
-          </div>
-          <fieldset v-if="partsOpen" id="log-parts" class="log-parts" @keydown.esc="partsOpen = false">
-            <legend class="log-parts-legend">{{ W.log.partsLegend }}</legend>
-            <div data-testid="log-parts-quick" class="log-parts-quick">
-              <button data-variant="outline" class="button" type="button" @click="logStore.setParts(PART_KEYS)">{{ W.log.everyPart }}</button>
-              <button data-variant="outline" class="button" type="button" @click="logStore.setParts([])">{{ W.log.noPart }}</button>
+          <!-- Components opens the filter of the parts under the row. -->
+          <Collapsible v-model:open="partsOpen" class="flex flex-col gap-3">
+            <div data-testid="log-filters" class="flex flex-wrap items-center gap-2">
+              <Field orientation="horizontal" class="min-w-0 grow basis-48 md:w-auto md:grow-0 md:basis-auto">
+                <FieldLabel for="log-level">{{ W.log.level }}</FieldLabel>
+                <NativeSelect id="log-level" size="sm" class="md:max-w-64" :model-value="state.level" @update:model-value="chooseLevel">
+                  <NativeSelectOption v-for="level in LEVEL_ORDER" :key="level" :value="level">{{ W.log.levels[level] }}</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <CollapsibleTrigger as-child>
+                <Button data-testid="log-parts-button" variant="outline" type="button">
+                  {{ W.log.partsButton }}
+                  <CollapsibleChevron :stroke-width="1.75" />
+                </Button>
+              </CollapsibleTrigger>
             </div>
-            <label v-for="part in PARTS" :key="part.key" data-testid="log-part" class="log-part">
-              <input type="checkbox" :checked="state.parts.includes(part.key)" @change="togglePart(part.key, $event)" />
-              <span>{{ W.log.parts[part.key] }}</span>
-            </label>
-            <button data-testid="log-parts-done" data-variant="default" class="button primary log-parts-done" type="button" @click="partsOpen = false">{{ W.log.done }}</button>
-          </fieldset>
-          <ul v-if="chips.length" data-testid="log-chips" class="log-chips" :aria-label="W.log.chips">
-            <li v-for="chip in chips" :key="chip.key" data-testid="chip" class="chip">
-              <span data-testid="chip-label" class="chip-label">{{ chip.label }}</span>
-              <button class="chip-remove" type="button" :aria-label="W.log.remove(chip.label)" @click="chip.remove()">×</button>
-            </li>
+            <CollapsibleContent id="log-parts" as-child>
+              <Card class="p-4" @keydown.esc="partsOpen = false">
+                <FieldSet class="gap-0">
+                  <FieldLegend>{{ W.log.partsLegend }}</FieldLegend>
+                  <div data-testid="log-parts-quick" class="flex flex-wrap gap-2">
+                    <Button variant="outline" type="button" @click="logStore.setParts(PART_KEYS)">{{ W.log.everyPart }}</Button>
+                    <Button variant="outline" type="button" @click="logStore.setParts([])">{{ W.log.noPart }}</Button>
+                  </div>
+                  <div class="mt-2 mb-3 grid gap-x-6 md:grid-cols-3">
+                    <label v-for="part in PARTS" :key="part.key" data-testid="log-part" class="flex min-h-target cursor-pointer items-center gap-3">
+                      <Checkbox :model-value="state.parts.includes(part.key)" @update:model-value="togglePart(part.key, $event)" />
+                      <span>{{ W.log.parts[part.key] }}</span>
+                    </label>
+                  </div>
+                  <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="partsOpen = false">{{ W.log.done }}</Button>
+                </FieldSet>
+              </Card>
+            </CollapsibleContent>
+          </Collapsible>
+          <ul v-if="chips.length" data-testid="log-chips" class="flex flex-wrap gap-2" :aria-label="W.log.chips">
+            <Chip v-for="chip in chips" :key="chip.key" as="li" data-testid="chip">
+              <span data-testid="chip-label">{{ chip.label }}</span>
+              <ChipRemove :aria-label="W.log.remove(chip.label)" @click="chip.remove()" />
+            </Chip>
           </ul>
         </template>
-        <p v-if="!about && state.dropped > 0" data-testid="log-dropped" class="log-dropped" role="status">{{ W.log.dropped(state.dropped) }}</p>
-        <div v-if="state.failure" data-testid="log-failure" class="log-failure" role="alert">
-          <p>{{ state.failure }}</p>
-          <button data-variant="outline" class="button" type="button" @click="tryAgain">{{ W.tryAgain }}</button>
-        </div>
+        <Alert v-if="!about && state.dropped > 0" data-testid="log-dropped" variant="warning" role="status" class="mt-1">
+          <TriangleAlertIcon :stroke-width="1.75" />
+          <AlertDescription>{{ W.log.dropped(state.dropped) }}</AlertDescription>
+        </Alert>
+        <Alert v-if="state.failure" data-testid="log-failure" variant="destructive" role="alert" class="mt-1">
+          <CircleAlertIcon :stroke-width="1.75" />
+          <AlertDescription>{{ state.failure }}</AlertDescription>
+          <AlertAction><Button variant="outline" type="button" @click="tryAgain">{{ W.tryAgain }}</Button></AlertAction>
+        </Alert>
       </div>
 
-      <div data-testid="log-list" class="log-list">
-        <div v-if="pill" class="log-pill-holder">
-          <button data-testid="log-pill" class="log-pill" type="button" @click="toTop">{{ pill }}</button>
+      <!-- Its own block formatting context, so that no margin inside
+           collapses through its top, and the pill appearing above the first
+           day moves nothing. -->
+      <div data-testid="log-list" class="relative flow-root min-w-0">
+        <!-- The pill sits over the list at the top of the screen and takes
+             no room, so its appearing moves nothing. -->
+        <div v-if="pill" class="sticky top-0 z-1 flex h-0 justify-center">
+          <Button data-testid="log-pill" variant="default" type="button" class="mt-2 shadow-card" @click="toTop">{{ pill }}</Button>
         </div>
-        <p v-if="state.reading && !state.loaded" data-testid="log-says" class="log-says" role="status">{{ W.log.reading }}</p>
-        <section v-for="day in days" :key="day.key" data-testid="log-day" class="log-day">
-          <h2 v-if="day.label" data-testid="log-day-title" class="log-day-title">{{ day.label }}</h2>
-          <ol data-testid="log-entries" class="entries">
-            <LogEntryRow v-for="entry in day.entries" :key="entry.id" :entry="entry" />
-          </ol>
+        <p v-if="state.reading && !state.loaded" data-testid="log-says" :class="['mt-6', SAYS]" role="status">{{ W.log.reading }}</p>
+        <section v-for="day in days" :key="day.key" data-testid="log-day" class="mt-6">
+          <h2 v-if="day.label" data-testid="log-day-title" class="mb-2 text-xs font-semibold">{{ day.label }}</h2>
+          <Card>
+            <ItemGroup as="ol" data-testid="log-entries">
+              <LogEntryRow v-for="entry in day.entries" :key="entry.id" :entry="entry" />
+            </ItemGroup>
+          </Card>
         </section>
         <template v-if="state.loaded">
           <template v-if="about">
-            <p v-if="!state.entries.length" data-testid="log-says" class="log-says">{{ W.log.messageNone }}</p>
+            <p v-if="!state.entries.length" data-testid="log-says" :class="['mt-6', SAYS]">{{ W.log.messageNone }}</p>
           </template>
           <template v-else>
-            <p v-if="!state.parts.length" data-testid="log-says" class="log-says">{{ W.log.noneChosen }}</p>
-            <p v-else-if="!state.entries.length" data-testid="log-says" class="log-says">{{ narrowedView ? W.log.emptyFiltered : W.log.empty }}</p>
-            <button v-else-if="state.before !== null" data-testid="log-older" data-variant="outline" class="button log-older" type="button" :disabled="state.olderBusy" @click="logStore.older()">
-              {{ state.olderBusy ? W.log.olderBusy : W.log.older }}
-            </button>
-            <p v-else data-testid="log-end" class="log-says log-end">{{ endSays }}</p>
+            <p v-if="!state.parts.length" data-testid="log-says" :class="['mt-6', SAYS]">{{ W.log.noneChosen }}</p>
+            <p v-else-if="!state.entries.length" data-testid="log-says" :class="['mt-6', SAYS]">{{ narrowedView ? W.log.emptyFiltered : W.log.empty }}</p>
+            <div v-else-if="state.before !== null" class="mt-4 flex justify-center">
+              <Button data-testid="log-older" variant="outline" type="button" :disabled="state.olderBusy" @click="logStore.older()">
+                {{ state.olderBusy ? W.log.olderBusy : W.log.older }}
+              </Button>
+            </div>
+            <p v-else data-testid="log-end" :class="['mt-4', SAYS]">{{ endSays }}</p>
           </template>
         </template>
       </div>
