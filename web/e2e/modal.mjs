@@ -551,17 +551,17 @@ try {
       requestTurn(stub, { delay: 300 })
       await send(page, 'List the folder.')
       await opened(page)
-      const inert = await page.evaluate(lookOf, 'inert', viewport === PHONE)
+      const inert = await page.evaluate(lookOf, 'inert', viewport === PHONE, scheme === 'dark')
       await armed(page)
       await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]').getAnimations().length === 0)
       if (!viewport.hasTouch) await page.mouse.move(1, 1)
       await sleep(300)
-      const rest = await page.evaluate(lookOf, 'rest', viewport === PHONE)
+      const rest = await page.evaluate(lookOf, 'rest', viewport === PHONE, scheme === 'dark')
       await page.keyboard.press('Tab')
       await page.keyboard.press('Tab')
       // Past the kit's transition, the theme's fast time.
       await sleep(300)
-      const focused = await page.evaluate(lookOf, 'focused', viewport === PHONE)
+      const focused = await page.evaluate(lookOf, 'focused', viewport === PHONE, scheme === 'dark')
       const problems = [...inert, ...rest, ...focused]
       await page.screenshot({ path: path.join(SHOTS, `modal-12-${viewport === PHONE ? 'phone' : 'desktop'}-${scheme}.png`) })
       record(`${label}, the request looks as A draws it: its panel, the scrim, the seal, the well, the agent's tile, what Always allow saves with Always allow clear of Deny's column, the time's line, and Deny and Allow held, at rest and focused`, problems.length === 0, problems.join(' | '))
@@ -633,8 +633,9 @@ process.exit(failedCount ? 1 : 0)
 
 // The request's looks, read in the page against the theme's tokens, as a
 // list of what differs: `what` is the state the request is in, inert, rest,
-// focused or long, and `phone` whether it is the sheet.
-function lookOf(what, phone) {
+// focused or long, `phone` whether it is the sheet, and `dark` whether the
+// page is dark.
+function lookOf(what, phone, dark = false) {
   const { themed } = window.e2e
   const problems = []
   const want = (label, found, meant) => {
@@ -730,7 +731,9 @@ function lookOf(what, phone) {
   want("the well's face", well.fontFamily, themed('font-family', '--font-mono'))
   const words = getComputedStyle(document.querySelector('[data-testid=agent-words]'))
   want("the agent's tile", words.backgroundColor, colour('agent-tile'))
-  want("the agent's tile's edge", edge(words), `solid 1px ${colour('agent-tile-edge')}`)
+  // In dark the tile's hairline is the control edge's, to be seen on the
+  // panel, which is about the tile's own colour.
+  want("the agent's tile's edge", edge(words), `solid 1px ${colour(dark ? 'input' : 'agent-tile-edge')}`)
   want("the agent's tile's corners", corners(words), [radius('tile-tail'), radius('tile'), radius('tile'), radius('tile')].join(' '))
   // What Always allow saves, in its box, and Always allow at its own width
   // at the box's right, on Allow's side: no part of it over Deny's column,
