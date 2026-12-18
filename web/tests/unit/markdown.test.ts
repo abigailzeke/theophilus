@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from '../../src/lib/markdown'
+import { replyTiles } from '../../src/lib/markdown'
 
-// A reply rendered into a fresh element, as the App puts it on the page.
-function rendered(text: string): HTMLElement {
+// HTML in a fresh element, as the App puts it on the page.
+function element(html: string): HTMLElement {
   const box = document.createElement('div')
-  box.innerHTML = renderMarkdown(text)
+  box.innerHTML = html
   return box
+}
+
+// A reply's tiles, together.
+const rendered = (text: string) => element(replyTiles(text).join(''))
+
+// The blocks each tile of a reply holds, by their tags.
+function tiles(text: string): string[][] {
+  return replyTiles(text).map((tile) => [...element(tile).children].map((block) => block.localName))
 }
 
 function attributes(box: HTMLElement): string[] {
@@ -97,5 +105,56 @@ describe('a reply’s Markdown', () => {
     expect(attributes(box)).not.toContain('style')
     expect(box.querySelector('[data-testid=reply-table] > table')).not.toBeNull()
     expect(box.querySelector('th')?.className).toBe('align-center')
+  })
+})
+
+describe('a reply cut into tiles', () => {
+  it('draws a paragraph as one tile', () => {
+    expect(tiles('Yes, from 8:15.')).toEqual([['p']])
+  })
+
+  it('draws two paragraphs as two tiles', () => {
+    expect(tiles('Yes, from 8:15.\n\nYours is booked for 8:30.')).toEqual([['p'], ['p']])
+  })
+
+  it('keeps a list whole in the tile of the paragraph before it, and the paragraph after it in a tile of its own', () => {
+    expect(tiles('Oldest first:\n\n1. The Baptistery\n2. The Duomo\n\nShall I book them?')).toEqual([['p', 'ol'], ['p']])
+  })
+
+  it('draws a list, a code block, a table or a quotation that opens a reply as a tile of its own', () => {
+    expect(tiles('- The Baptistery\n- The Duomo\n\nBoth open at 8:15.')).toEqual([['ul'], ['p']])
+    expect(tiles('```\nmake test\n```\n\nIt passes.')).toEqual([['pre'], ['p']])
+    expect(tiles('    make test\n\nIt passes.')).toEqual([['pre'], ['p']])
+    expect(tiles('| Day | Place |\n|-----|-------|\n| Friday | Baptistery |\n\nBoth booked.')).toEqual([['div'], ['p']])
+    expect(tiles('> Open daily from 8:15.\n\nThat is the Uffizi’s own page.')).toEqual([['blockquote'], ['p']])
+  })
+
+  it('keeps a code block whole across the blank lines inside it', () => {
+    const text = 'Run these:\n\n```\nmake\n\nmake test\n```'
+    expect(tiles(text)).toEqual([['p', 'pre']])
+    expect(rendered(text).querySelector('pre')?.textContent).toBe('make\n\nmake test\n')
+  })
+
+  it('cuts a reply in progress as it stands, its last block as Markdown makes it so far', () => {
+    expect(tiles('I’ll look it up now.\n\nThe 9:10 from Santa Maria')).toEqual([['p'], ['p']])
+    expect(tiles('Run these:\n\n```\nmake\n\nmake te')).toEqual([['p', 'pre']])
+    expect(tiles('Oldest first:\n\n1. The Baptistery\n2. The Du')).toEqual([['p', 'ol']])
+    expect(tiles('I’ll look it up now.\n\n')).toEqual([['p']])
+    expect(replyTiles('')).toEqual([])
+  })
+
+  it('begins a tile with a heading, and keeps the paragraph after it in that tile', () => {
+    expect(tiles('Here is the plan.\n\n## Friday\n\nThe Baptistery at 8:15.\n\nThen the Duomo.')).toEqual([['p'], ['h2', 'p'], ['p']])
+    expect(tiles('## Friday\n\n- The Baptistery\n- The Duomo')).toEqual([['h2', 'ul']])
+  })
+
+  it('keeps a rule in the tile before it', () => {
+    expect(tiles('Friday is booked.\n\n---\n\nSaturday is not.')).toEqual([['p', 'hr'], ['p']])
+  })
+
+  it('loses and reorders nothing: the tiles together hold every block of the reply, in order', () => {
+    const text = '## Five days\n\nA plan:\n\n1. One\n\n```\ncode\n```\n\n| a |\n|---|\n| 1 |\n\n> said\n\n---\n\nThe end, at [the site](https://example.com).'
+    expect(tiles(text).flat()).toEqual(['h2', 'p', 'ol', 'pre', 'div', 'blockquote', 'hr', 'p'])
+    expect(rendered(text).textContent?.replace(/\s+/g, ' ').trim()).toBe('Five days A plan: One code a 1 said The end, at the site (example.com).')
   })
 })

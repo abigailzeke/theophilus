@@ -1,5 +1,6 @@
-// Renders a reply as Markdown. A reply may have been written at the
-// instruction of a page the agent read, so it is treated as hostile:
+// Renders a reply as Markdown, cut into the tiles it is drawn in. A reply
+// may have been written at the instruction of a page the agent read, so it
+// is treated as hostile:
 // - HTML is off, so no tag of the reply's own reaches the page;
 // - only http, https and mailto links are links. Each opens in a new tab
 //   with no opener and no referrer;
@@ -115,6 +116,39 @@ for (const rule of ['th_open', 'td_open'] as const) {
   }
 }
 
-export function renderMarkdown(text: string): string {
-  return md.render(text)
+// A reply cut into the tiles it is drawn in, as an instant messenger draws
+// a run of messages, each tile as its HTML; the tiles together are the
+// whole reply. The cut is at the reply's top-level blocks:
+// - a paragraph begins a tile;
+// - a heading begins a tile, and the paragraph after it stays in its tile,
+//   so that no heading stands alone;
+// - any other block, a list, a code block, a table, a quotation or a rule,
+//   stays whole in the tile before it, and begins the first tile when the
+//   reply opens with it.
+// A reply still being written is cut as it stands: its last block is
+// whatever Markdown makes of it so far, as a code block whose fence is not
+// yet closed runs to the end.
+export function replyTiles(text: string): string[] {
+  const env = {}
+  const tokens = md.parse(text, env)
+  const tiles: Token[][] = []
+  let headed = false
+  for (let start = 0; start < tokens.length; ) {
+    const end = blockEnd(tokens, start)
+    const opens = tokens[start].type === 'heading_open' || (tokens[start].type === 'paragraph_open' && !headed)
+    if (opens || !tiles.length) tiles.push([])
+    tiles[tiles.length - 1].push(...tokens.slice(start, end))
+    headed = tokens[start].type === 'heading_open'
+    start = end
+  }
+  return tiles.map((tile) => md.renderer.render(tile, md.options, env))
+}
+
+// The index just past the top-level block that begins at `start`: its own
+// token, or the token that closes it.
+function blockEnd(tokens: Token[], start: number): number {
+  if (tokens[start].nesting !== 1) return start + 1
+  let end = start + 1
+  while (!(tokens[end].level === tokens[start].level && tokens[end].nesting === -1)) end += 1
+  return end + 1
 }
