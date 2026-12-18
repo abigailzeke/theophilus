@@ -186,6 +186,10 @@ async function run(variant) {
     // The suggested answers, as A draws them, at rest and with the
     // keyboard's focus; and the opening's portrait at its size.
     assert.deepEqual(await page.evaluate(answersLook), [], `${variant.name}: the suggested answers`)
+    // At rest: the pointer away from the answers, where the names' form had
+    // it, and the kit's transition over.
+    await page.mouse.move(0, 0)
+    await sleep(300)
     assert.deepEqual(await page.evaluate(faceLook, '[data-testid=suggested-answers] button:last-of-type', 'ground'), [], `${variant.name}: a suggested answer at rest`)
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
