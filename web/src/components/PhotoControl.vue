@@ -10,9 +10,10 @@
 //
 // As A draws it, in both places: outline pills side by side, wrapping
 // when they do not fit, and a failure in red with its icon under them.
-import { computed, nextTick, ref } from 'vue'
+import { unrefElement } from '@vueuse/core'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { Button } from '@/components/ui/button'
-import { FieldError } from '@/components/ui/field'
+import { FieldDescription, FieldError } from '@/components/ui/field'
 import { store } from '../app'
 import type { Refusal, Unreachable } from '../lib/api'
 import { preparePhoto, removePhoto, sendPhoto } from '../lib/photo'
@@ -35,7 +36,7 @@ const busy = ref<'setting' | 'removing' | null>(null)
 const sentence = ref<string | null>(null)
 const said = ref('')
 const field = ref<HTMLInputElement | null>(null)
-const chooser = ref<InstanceType<typeof Button> | null>(null)
+const chooser = useTemplateRef<InstanceType<typeof Button>>('chooser')
 
 function failure(result: Refusal | Unreachable): string {
   if (result.kind === 'unreachable') return W.photo.unreachable
@@ -89,8 +90,7 @@ async function remove() {
       // The Remove button is gone, so move the focus to the button that
       // chooses a photo.
       await nextTick()
-      const button = chooser.value?.$el as HTMLElement | undefined
-      button?.focus({ preventScroll: true })
+      unrefElement(chooser)?.focus({ preventScroll: true })
     } else {
       sentence.value = failure(result)
     }
@@ -125,7 +125,7 @@ async function remove() {
         {{ busy === 'removing' ? W.photo.removing : W.photo.remove }}
       </Button>
     </div>
-    <p v-if="props.place === 'names' && !has" data-testid="names-hint" class="text-xs text-muted-foreground">{{ W.photo.hint(props.agent) }}</p>
+    <FieldDescription v-if="props.place === 'names' && !has" data-testid="names-hint" class="text-center text-xs">{{ W.photo.hint(props.agent) }}</FieldDescription>
     <FieldError v-if="sentence">{{ sentence }}</FieldError>
     <p class="sr-only" role="status">{{ said }}</p>
   </div>
