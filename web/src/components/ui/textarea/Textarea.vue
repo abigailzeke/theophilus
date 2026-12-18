@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
-import { useVModel } from '@vueuse/core'
+import { useTyped } from '@/components/ui/typed'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{
@@ -13,10 +13,7 @@ const emits = defineEmits<{
   (e: 'update:modelValue', payload: string | number): void
 }>()
 
-const modelValue = useVModel(props, 'modelValue', emits, {
-  passive: true,
-  defaultValue: props.defaultValue,
-})
+const modelValue = useTyped(props, emits)
 </script>
 
 <template>

@@ -35,6 +35,20 @@ describe('the kit’s input', () => {
     expect(value.value).toBe('recipes')
   })
 
+  it('passes the words typed up in the task of the typing, and keeps its own words when it has no model', async () => {
+    const { value, field } = await input()
+    field.value = 'Typed'
+    field.dispatchEvent(new Event('input'))
+    const atOnce = value.value
+    made?.unmount()
+    made = await mount(() => h(Input, { 'aria-label': 'Name', 'defaultValue': 'Own' }))
+    const own = made.root.querySelector('input') as HTMLInputElement
+    own.value = 'Own words'
+    own.dispatchEvent(new Event('input'))
+    await settle()
+    expect({ atOnce, own: own.value }).toEqual({ atOnce: 'Typed', own: 'Own words' })
+  })
+
   it('in error, says so, and carries the classes of the doubled red edge', async () => {
     const { field } = await input({ 'aria-invalid': 'true' })
     expect(field.getAttribute('aria-invalid')).toBe('true')

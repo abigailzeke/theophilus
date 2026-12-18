@@ -59,6 +59,10 @@ const INDEX = [
 const atIndex = ref<(typeof INDEX)[number]['key']>('first')
 const lines = ref('')
 const twoLines = ref('A line\nAnother line')
+// What a form of an input and a textarea sent, as soon as it was sent.
+const formWords = ref('')
+const formLines = ref('')
+const sent = ref('')
 // More lines than the textarea grows to show.
 const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).join('\n'))
 </script>
@@ -321,6 +325,14 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
         <div data-testid="kit-textarea-held" class="flex flex-col gap-2 p-2">
           <Textarea aria-label="Sample" default-value="Words" disabled />
           <p class="text-xs text-muted-foreground">held</p>
+        </div>
+        <div data-testid="kit-textarea-form" class="flex flex-col gap-2 p-2">
+          <form class="flex flex-col gap-2" @submit.prevent="sent = `${formWords} | ${formLines}`">
+            <Input v-model="formWords" aria-label="Sample" />
+            <Textarea v-model="formLines" aria-label="Sample" />
+          </form>
+          <output class="text-sm">{{ sent }}</output>
+          <p class="text-xs text-muted-foreground">an input and a textarea in a form, sent in the task their words are set in</p>
         </div>
       </div>
     </section>

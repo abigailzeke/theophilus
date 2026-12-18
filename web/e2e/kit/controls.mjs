@@ -278,6 +278,20 @@ export default async function controls(kit) {
   check('the textarea takes words after a press and after Tab',
     pressedLines.focused && pressedLines.value === 'Pressed' && tabbedLines === 'Pressed and typed', `${JSON.stringify(pressedLines)}, then "${tabbedLines}"`)
   await focusByKeyboard(`${state('textarea-error')} textarea`, 'textarea-error')
+
+  // An input's and a textarea's words, set and their form sent in one
+  // task, reach the form's owner.
+  await page.$eval(state('textarea-form'), (form) => {
+    for (const [field, words] of [['input', 'Set'], ['textarea', 'Set too']]) {
+      const control = form.querySelector(field)
+      control.value = words
+      control.dispatchEvent(new Event('input'))
+    }
+    form.querySelector('form').requestSubmit()
+  })
+  await settle()
+  const sentWords = await page.$eval(`${state('textarea-form')} output`, (output) => output.textContent)
+  check('an input\'s and a textarea\'s words, set and their form sent in one task, reach the form\'s owner', sentWords === 'Set | Set too', `sent "${sentWords}"`)
   await page.evaluate(() => document.activeElement?.blur())
   const heights = await page.$eval(section, textareaHeights)
   check("the textarea rests at the board's 5.5rem, with no words and with two lines, and stops at eight lines with its padding and its edge, past which it scrolls; it has no grip",
