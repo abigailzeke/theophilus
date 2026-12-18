@@ -40,7 +40,8 @@ import PermissionRequest from './PermissionRequest.vue'
 // The browser's modal dialog sits in the middle of the window by its own
 // styles: on a phone it is moved to the bottom edge, and given the
 // window's width; the request inside bounds its own height and scrolls.
-const PLACE = 'inset-x-0 top-auto bottom-0 m-0 w-full max-w-full max-h-none overflow-visible bg-transparent text-popover-foreground outline-none backdrop:bg-scrim md:inset-0 md:m-auto md:h-fit md:w-dialog md:max-w-[calc(100%-var(--spacing)*16)]'
+// It transitions nothing: the time its entrance takes is its animation's.
+const PLACE = 'inset-x-0 top-auto bottom-0 m-0 w-full max-w-full max-h-none overflow-visible bg-transparent text-popover-foreground outline-none transition-none backdrop:bg-scrim md:inset-0 md:m-auto md:h-fit md:w-dialog md:max-w-[calc(100%-var(--spacing)*16)]'
 const ENTER = 'open:animate-in open:fade-in open:duration-slow open:ease-enter motion-safe:open:slide-in-from-bottom-3 motion-reduce:open:duration-fast backdrop:animate-in backdrop:fade-in backdrop:duration-slow backdrop:ease-enter motion-reduce:backdrop:duration-fast'
 const REENTER = 'animate-none backdrop:animate-none'
 
