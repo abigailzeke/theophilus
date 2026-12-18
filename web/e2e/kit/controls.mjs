@@ -267,6 +267,17 @@ export default async function controls(kit) {
   await page.evaluate(() => document.activeElement?.blur())
   check('native-select-refused: a choice its owner does not take is undone, and the select shows its owner\'s value', undone[0] === 'One' && undone[1] !== '0', JSON.stringify(undone))
 
+  // A select given no value is the system's own: at rest its first option,
+  // and a choice stays once the page draws it again.
+  const plain = `${state('native-select-uncontrolled')} select`
+  const atRest = await page.$eval(plain, (field) => field.value)
+  await tabTo(plain)
+  await page.keyboard.type('Th')
+  await settle()
+  const kept = await page.$eval(plain, (field) => [field.value, field.dataset.chosen])
+  await page.evaluate(() => document.activeElement?.blur())
+  check('native-select-uncontrolled: given no value, it shows its first option and keeps a choice once drawn again', atRest === 'One' && kept[0] === 'Three' && kept[1] !== '0', JSON.stringify({ atRest, kept }))
+
   // The menu: opened by a press, on top of the page, and a choice pressed;
   // then by Enter, and a choice made by the keys.
   const trigger = `${state('dropdown-menu-rest')} button`

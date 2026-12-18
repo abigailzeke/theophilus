@@ -43,6 +43,10 @@ const selected = ref('One')
 const errorSelected = ref('Two')
 const smallSelected = ref('One')
 const refused = ref(0)
+const horizontalSelected = ref('One')
+const groupSelected = ref('One')
+const heldSelected = ref('One')
+const uncontrolledChosen = ref(0)
 const chosen = ref('One')
 const fieldTyped = ref('')
 const INDEX = [
@@ -211,7 +215,7 @@ const atIndex = ref<(typeof INDEX)[number]['key']>('first')
         <div data-testid="kit-field-horizontal" class="flex flex-col gap-2 p-2">
           <Field orientation="horizontal">
             <FieldLabel for="kit-field-horizontal-select">Choice</FieldLabel>
-            <NativeSelect id="kit-field-horizontal-select" model-value="One" size="sm">
+            <NativeSelect id="kit-field-horizontal-select" v-model="horizontalSelected" size="sm">
               <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
             </NativeSelect>
           </Field>
@@ -226,7 +230,7 @@ const atIndex = ref<(typeof INDEX)[number]['key']>('first')
             <FieldSeparator />
             <Field>
               <FieldLabel for="kit-field-group-second">Second</FieldLabel>
-              <NativeSelect id="kit-field-group-second" model-value="One">
+              <NativeSelect id="kit-field-group-second" v-model="groupSelected">
                 <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
               </NativeSelect>
             </Field>
@@ -302,8 +306,14 @@ const atIndex = ref<(typeof INDEX)[number]['key']>('first')
           </NativeSelect>
           <p class="text-xs text-muted-foreground">its owner takes no choice</p>
         </div>
+        <div data-testid="kit-native-select-uncontrolled" class="flex flex-col gap-2 p-2">
+          <NativeSelect aria-label="Sample" :data-chosen="uncontrolledChosen" @change="uncontrolledChosen += 1">
+            <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+          </NativeSelect>
+          <p class="text-xs text-muted-foreground">given no value</p>
+        </div>
         <div data-testid="kit-native-select-held" class="flex flex-col gap-2 p-2">
-          <NativeSelect model-value="One" aria-label="Sample" disabled>
+          <NativeSelect v-model="heldSelected" aria-label="Sample" disabled>
             <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
           </NativeSelect>
           <p class="text-xs text-muted-foreground">held</p>

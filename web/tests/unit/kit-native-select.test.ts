@@ -67,6 +67,24 @@ describe('the kit’s system select', () => {
     expect([field.value, field.getAttribute('aria-describedby')]).toEqual(['opus', 'why'])
   })
 
+  it('given no value, is the system’s plain select: its first option at rest, and a choice kept once drawn again, and said', async () => {
+    const said = ref('')
+    const heard: AcceptableValue[] = []
+    made = await mount(() =>
+      h(NativeSelect, { 'aria-label': 'Model', 'aria-describedby': said.value || undefined, 'onUpdate:modelValue': (value: AcceptableValue) => heard.push(value) }, () =>
+        ['sonnet', 'opus', 'haiku'].map((choice) => h(NativeSelectOption, { key: choice, value: choice }, () => choice)),
+      ),
+    )
+    const field = made.root.querySelector('select') as HTMLSelectElement
+    const atRest = field.value
+    field.value = 'haiku'
+    field.dispatchEvent(new Event('change'))
+    await settle()
+    said.value = 'why'
+    await settle()
+    expect([atRest, field.value, heard]).toEqual(['sonnet', 'haiku', ['haiku']])
+  })
+
   it('is marked small, and carries the target’s height, in a row of filters', async () => {
     const { field } = await select({ size: 'sm' })
     expect(field.dataset.size).toBe('sm')
