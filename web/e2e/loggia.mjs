@@ -204,7 +204,7 @@ async function run(theme) {
     stub.state.context = { tokens: 34000, window: 200000 }
     await page.reload({ waitUntil: 'networkidle0' })
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Yours is booked for 8:30.')
-    // The user's own tile: bottle green with white words in the light; in
+    // The user's own tile: bottle green with A's near-white words in the light; in
     // the dark, the system's and the one chosen in Settings alike, a deep
     // bottle green with light words, while the green of Send and every
     // other control stays pale.
@@ -216,7 +216,7 @@ async function run(theme) {
       })
     const DEEP = { tile: 'rgb(29, 61, 48)', words: 'rgb(233, 242, 237)', green: '#a6cdb8' }
     if (theme === 'light') {
-      assert.deepEqual(await tile(), { tile: 'rgb(29, 61, 48)', words: 'rgb(255, 255, 255)', green: '#1d3d30' }, 'the user’s tile in the light')
+      assert.deepEqual(await tile(), { tile: 'rgb(29, 61, 48)', words: 'rgb(242, 247, 244)', green: '#1d3d30' }, 'the user’s tile in the light')
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
       assert.deepEqual(await tile(), DEEP, 'the user’s tile in the dark chosen in Settings')
       await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
