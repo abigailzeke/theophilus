@@ -109,6 +109,7 @@ const SCENES = {
   // The log.
   log: { before: withLog, reach: log },
   'log-filters': { before: withLog, reach: logFilters },
+  'log-narrowed': { before: withLog, reach: logNarrowed },
   'log-entry': { before: withLog, reach: logEntry },
   'log-message': { before: withLog, reach: logOfMessage },
   'log-unavailable': { before: logUnavailable, reach: logUnavailableShown },
@@ -930,6 +931,14 @@ async function logFilters(context) {
   await log(context)
   await context.page.click('[data-testid=log-parts-button]')
   await context.page.waitForSelector('#log-parts')
+}
+
+// The log narrowed to its warnings, which a chip says.
+async function logNarrowed(context) {
+  await log(context)
+  await context.page.select('#log-level', 'warning')
+  await context.page.waitForSelector('[data-testid=chip]')
+  await context.quiet()
 }
 
 async function logEntry(context) {
