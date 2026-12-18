@@ -76,12 +76,13 @@ async function send(page, text) {
 
 // A turn whose request comes after a moment, so that the user can be
 // elsewhere when it does, and that replies once it is answered.
-function requestTurn(stub, { command = 'ls ~/Workspace/Florence', description = 'List the Florence folder', grants = [{ tool: 'Bash', family: 'ls' }], delay = 1500 } = {}) {
+// `input` adds to the request's input, and `asked` to the request itself.
+function requestTurn(stub, { command = 'ls ~/Workspace/Florence', description = 'List the Florence folder', grants = [{ tool: 'Bash', family: 'ls' }], delay = 1500, input = {}, asked = {} } = {}) {
   stub.script(async (turn) => {
     turn.record()
     turn.piece('One moment. ')
     await turn.wait(delay)
-    const request = turn.permission({ tool: 'Bash', input: { command, description }, grants, seconds_left: 570 })
+    const request = turn.permission({ tool: 'Bash', input: { command, description, ...input }, grants, seconds_left: 570, ...asked })
     await turn.answered(request.id)
     turn.reply('Done.')
   })
@@ -540,15 +541,17 @@ try {
   }
   // 12. The request's looks, as A draws them, on a phone and a desktop, in
   // light and in dark: the panel's fill, edge, corners and elevation, and
-  // the scrim behind it; the seal's tile, the well, the agent's tile, what
-  // Always allow saves, with Always allow clear of Deny's column, and the
-  // line of the time left; Deny and Allow held while inert, at rest, and
-  // Allow focused by the keyboard.
+  // the scrim behind it; the seal's tile and the headline; the red band of
+  // a command outside the sandbox; the well, the agent's tile, what Always
+  // allow saves, with Always allow clear of Deny's column, and the line of
+  // the time left; Deny and Allow held while inert, at rest, and Allow
+  // focused by the keyboard. Then, in a run under "Allow all shell
+  // commands", the quiet band.
   for (const [viewport, scheme] of [[PHONE, 'light'], [PHONE, 'dark'], [DESKTOP, 'light'], [DESKTOP, 'dark']]) {
     const label = `on a ${viewport === PHONE ? 'phone' : 'desktop'}, in ${scheme}`
     const { stub, page, close } = await fresh(viewport, { scheme })
     try {
-      requestTurn(stub, { delay: 300 })
+      requestTurn(stub, { delay: 300, input: { dangerouslyDisableSandbox: true } })
       await send(page, 'List the folder.')
       await opened(page)
       const inert = await page.evaluate(lookOf, 'inert', viewport === PHONE, scheme === 'dark')
@@ -562,9 +565,16 @@ try {
       // Past the kit's transition, the theme's fast time.
       await sleep(300)
       const focused = await page.evaluate(lookOf, 'focused', viewport === PHONE, scheme === 'dark')
-      const problems = [...inert, ...rest, ...focused]
       await page.screenshot({ path: path.join(SHOTS, `modal-12-${viewport === PHONE ? 'phone' : 'desktop'}-${scheme}.png`) })
-      record(`${label}, the request looks as A draws it: its panel, the scrim, the seal, the well, the agent's tile, what Always allow saves with Always allow clear of Deny's column, the time's line, and Deny and Allow held, at rest and focused`, problems.length === 0, problems.join(' | '))
+      await page.click('[data-testid=answer-deny]')
+      await closedDialog(page)
+      requestTurn(stub, { delay: 300, grants: [], asked: { run_under_setting: true } })
+      await send(page, 'List it again.')
+      await opened(page)
+      await armed(page)
+      const quietly = await page.evaluate(lookOf, 'quiet', viewport === PHONE, scheme === 'dark')
+      const problems = [...inert, ...rest, ...focused, ...quietly]
+      record(`${label}, the request looks as A draws it: its panel, the scrim, the seal, the headline, the red band, the well, the agent's tile, what Always allow saves with Always allow clear of Deny's column, the time's line, Deny and Allow held, at rest and focused, and the quiet band`, problems.length === 0, problems.join(' | '))
     } catch (error) {
       record(`the request's looks ${label}, the walk`, false, error.message.split('\n')[0])
     } finally {
@@ -575,12 +585,12 @@ try {
   // 13. A long request, under a minute: a long command, and thirty other
   // fields. The panel stops 16 below the top of a phone's window (and its
   // safe area), over the top, and on a desktop 32 inside the window and at
-  // 46 rem; the
-  // panel scrolls, with its foot kept at its bottom, and the command's well
-  // stops at eight lines, whole, and scrolls inside. Allow and Always allow wait
-  // held by aria-disabled: they look held, the keyboard reaches them, and
-  // Enter or Space on Allow answers nothing. The time's line and its words
-  // are red.
+  // 46 rem; the panel scrolls, with its foot kept at its bottom, and the
+  // command's well stops at eight lines, whole, and scrolls inside. Allow
+  // and Always allow wait held by aria-disabled, described by the line
+  // under the well: they look held, the keyboard reaches Allow within four
+  // Tabs, and Enter or Space on Allow answers nothing. The time's line and
+  // its words are red.
   for (const viewport of [PHONE, DESKTOP]) {
     const label = viewport === PHONE ? 'on a phone' : 'on a desktop'
     const { stub, page, close } = await fresh(viewport)
@@ -601,18 +611,19 @@ try {
       if (!viewport.hasTouch) await page.mouse.move(1, 1)
       await sleep(300)
       const problems = await page.evaluate(lookOf, 'long', viewport === PHONE)
-      // The keyboard reaches Allow, past the well and Deny, and Enter or
-      // Space on it answers nothing.
+      // The keyboard reaches Allow within four Tabs, past the well, which a
+      // browser lets the keyboard scroll, and Deny; Enter or Space on it
+      // answers nothing.
       for (let i = 0; i < 4 && (await focusIs(page)) !== 'inside: Allow'; i += 1) await page.keyboard.press('Tab')
       const on = await focusIs(page)
       await page.keyboard.press('Enter')
       await page.keyboard.press('Space')
       await sleep(300)
-      if (on !== 'inside: Allow') problems.push(`the second Tab lands on ${on}, not on the held Allow`)
+      if (on !== 'inside: Allow') problems.push(`four Tabs leave the focus ${on}, not on the held Allow`)
       if (answers(stub).length) problems.push(`Enter and Space on the held Allow answered: ${answers(stub).length}`)
       if (!(await isOpen(page))) problems.push('the request closed')
       await page.screenshot({ path: path.join(SHOTS, `modal-13-${viewport === PHONE ? 'phone' : 'desktop'}.png`) })
-      record(`${label}, a long request stops where A draws it and scrolls, its foot kept and its well cut at eight lines, Allow held and reached, and its time red`, problems.length === 0, problems.join(' | '))
+      record(`${label}, a long request stops where A draws it and scrolls, its foot kept and its well cut at eight lines, Allow held and reached within four Tabs, and its time red`, problems.length === 0, problems.join(' | '))
     } catch (error) {
       record(`a long request ${label}, the walk`, false, error.message.split('\n')[0])
     } finally {
@@ -671,6 +682,17 @@ function lookOf(what, phone, dark = false) {
     for (const name of ['deny', 'allow']) face(name, held)
     return problems
   }
+  if (what === 'quiet') {
+    // The App's line that the run is under "Allow all shell commands", in
+    // the kit's quiet band.
+    const band = document.querySelector('[data-testid=request-under-setting]')
+    const style = getComputedStyle(band)
+    want("the quiet band's fill", style.backgroundColor, colour('sunken'))
+    want("the quiet band's edge", edge(style), `solid 1px ${colour('border-subtle')}`)
+    want("the quiet band's icon", getComputedStyle(band.querySelector('svg')).color, colour('muted-foreground'))
+    want("the quiet band's words", getComputedStyle(band.querySelector('[data-slot=alert-description]')).color, colour('foreground'))
+    return problems
+  }
   if (what === 'focused') {
     const allow = document.querySelector('[data-testid=answer-allow]')
     want('the focus', document.activeElement === allow ? 'on Allow' : document.activeElement?.textContent.trim(), 'on Allow')
@@ -718,6 +740,18 @@ function lookOf(what, phone, dark = false) {
   want("the panel's elevation", style.boxShadow.endsWith(themed('box-shadow', '--elevation-xl')) ? 'the dialog\'s' : style.boxShadow, 'the dialog\'s')
   want('the scrim behind it', getComputedStyle(dialog, '::backdrop').backgroundColor, colour('scrim'))
   want('the dialog itself', `${getComputedStyle(dialog).backgroundColor} ${getComputedStyle(dialog).outlineStyle}`, 'rgba(0, 0, 0, 0) none')
+  // The headline, at the size of A's dialog headlines.
+  token('--text-xl')
+  const headline = getComputedStyle(document.querySelector('#request-headline'))
+  want("the headline's size", `${headline.fontSize} ${headline.lineHeight} ${headline.fontWeight}`, `${themed('font-size', '--text-xl')} ${themed('line-height', '--text-xl--line-height')} 600`)
+  // The red band of a command outside the sandbox: the danger's soft fill,
+  // no edge, its icon in the danger's red, and words in the ink.
+  const band = document.querySelector('[data-testid=request-sandbox]')
+  const bandStyle = getComputedStyle(band)
+  want("the red band's fill", bandStyle.backgroundColor, colour('destructive-subtle'))
+  want("the red band's edge", bandStyle.borderTopColor, 'rgba(0, 0, 0, 0)')
+  want("the red band's icon", getComputedStyle(band.querySelector('svg')).color, colour('destructive'))
+  want("the red band's words", getComputedStyle(band.querySelector('[data-slot=alert-description]')).color, colour('foreground'))
   // The seal on its tile.
   const tile = getComputedStyle(dialog.querySelector('[data-testid=app-seal]'))
   want("the seal's tile", `${tile.width} by ${tile.height}`, '40px by 40px')
