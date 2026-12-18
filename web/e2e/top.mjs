@@ -46,7 +46,8 @@ const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: fals
 const ZONE = 'Asia/Singapore'
 const HOUR = 60 * 60 * 1000
 
-const FIRST = 'Good evening, Ines. I’m Rowan, and I’m at your service. I keep everything you tell me, so each day I begin where we left off. Hand me a task, a trip to plan, a document to draft, something to find, and I’ll see to it once you allow it. How would you like me to speak to you, and how far should I go before I check with you?'
+const GREETING = 'Good evening, Ines.\n\n'
+const FIRST = `${GREETING}I’m Rowan, and I’m at your service. I keep everything you tell me, so each day I begin where we left off. Hand me a task, a trip to plan, a document to draft, something to find, and I’ll see to it once you allow it. How would you like me to speak to you, and how far should I go before I check with you?`
 const LONG_AGENT = 'Bartholomew Fitzwilliam-Hughes'
 const LONG_MODEL = 'Claude Sonnet 5.5 1M'
 const HALF = 'Update memory to keep replies accurate and token usage low.'
@@ -136,7 +137,7 @@ async function walk(theme, viewport, name) {
   let release
   const gate = new Promise((resolve) => (release = resolve))
   stub.firstWords(async (words) => {
-    words.piece('Good evening, Ines. ')
+    words.piece(GREETING)
     await gate
     words.reply(FIRST, 2000, 200000)
   })
@@ -191,10 +192,13 @@ async function walk(theme, viewport, name) {
     assert.deepEqual(stub.state.names, { confirmed: true, agent: 'Rowan', user: 'Ines' })
 
     // 2. The first message, with no suggestions while it is written, and
-    // under it, once written, the answers the App suggests. While it is
-    // written, the typing indicator stands for its paragraph, which is drawn
-    // only once whole.
-    await tab.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    // under it, once written, the answers the App suggests. Its first
+    // paragraph, whole, is drawn while the typing indicator still stands
+    // for the rest.
+    await tab.waitForFunction(() => {
+      const message = document.querySelector('[data-testid=agent-message]')
+      return message?.querySelector('[data-testid=reply-tile]')?.textContent.trim() === 'Good evening, Ines.' && message.querySelector('[data-testid=replying]') !== null
+    })
     assert.equal(await tab.$('[data-testid=suggested-answers]'), null, 'no suggestion while the first message is being written')
     release()
     await waitText(tab, '[data-testid=suggest-says]', 'Answer in your own words, or start from one of these.')
