@@ -5,9 +5,10 @@
 // focus given back, is driven in Chrome by e2e/modal.mjs.
 
 import { createApp, h, nextTick, shallowRef } from 'vue'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PermissionDialog from '../../src/components/PermissionDialog.vue'
 import type { Answer, PermissionRequest } from '../../src/lib/api'
+import { INERT_MS } from '../../src/lib/requests'
 import type { Shown } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
@@ -109,6 +110,29 @@ describe('the permission request’s dialog', () => {
     expect(document.activeElement).toBe(dialog)
     expect(dialog.getAttribute('tabindex')).toBe('-1')
     app.unmount()
+  })
+
+  it('gives the focus to the dialog when the answer that has it is disabled again, as when the page is hidden', async () => {
+    let visibility: DocumentVisibilityState = 'visible'
+    const spy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    vi.useFakeTimers()
+    try {
+      const { dialog, app } = mount(shown(request('r1')))
+      await nextTick()
+      vi.advanceTimersByTime(INERT_MS + 20)
+      await nextTick()
+      const allow = dialog.querySelector('[data-testid=answer-allow]') as HTMLButtonElement
+      allow.focus()
+      expect([allow.disabled, document.activeElement]).toEqual([false, allow])
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      await nextTick()
+      expect([allow.disabled, document.activeElement]).toEqual([true, dialog])
+      app.unmount()
+    } finally {
+      vi.useRealTimers()
+      spy.mockRestore()
+    }
   })
 
   it('refuses Escape and a press outside it: closedby is none, and a cancel is prevented', async () => {

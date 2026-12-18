@@ -176,8 +176,14 @@ function pressedOn(event: MouseEvent, given: Answer) {
 }
 
 // While the answers are inert, or an answer is on its way, every answer is
-// disabled.
+// disabled. An answer that has the focus as it becomes disabled would let
+// the focus fall to the page; it goes to the dialog instead, where each
+// request puts it.
 const answersDisabled = computed(() => !armed.value || props.shown.answering)
+watch(answersDisabled, (disabled) => {
+  const focused = document.activeElement
+  if (disabled && focused instanceof HTMLButtonElement && root.value?.contains(focused)) root.value.closest('dialog')?.focus()
+})
 
 // When the thing it acts on is taller than its box, "Allow" and "Always
 // allow" wait until its end has been in view, and a line says how many
