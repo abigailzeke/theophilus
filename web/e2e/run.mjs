@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
 import { heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { faceLook, failureLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -440,6 +441,16 @@ async function run(variant) {
     await send(page, 'Sum the plan up.')
     await waitText(page, '[data-testid=message-failure]', 'The agent is unavailable, so this message has no reply.')
     await check(page, 'a failure')
+    // The App's sentence under her tile, and Resend A's plain pill, at rest
+    // and with the keyboard's focus, once the kit's transition is over.
+    assert.deepEqual(await page.evaluate(failureLook), [], `${variant.name}: a failure`)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=message-failure] button', 'rest'), [], `${variant.name}: Resend at rest`)
+    await page.focus('#composer-text')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    await sleep(300)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=message-failure] button', 'focused'), [], `${variant.name}: Resend focused`)
     await shot(page, '06a-failure')
     await clickButton(page, 'Resend')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Here is the plan, in short.')
