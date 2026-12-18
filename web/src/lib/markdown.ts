@@ -83,7 +83,7 @@ md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
 
 md.renderer.rules.link_close = (tokens, index, options, _env, self) => {
   const to = (tokens[index].meta as { to?: string } | null)?.to
-  return `${self.renderToken(tokens, index, options)}${to ? `<span data-testid="link-to" class="link-to"> (${escape(to)})</span>` : ''}`
+  return `${self.renderToken(tokens, index, options)}${to ? `<span data-testid="link-to" class="text-sm text-muted-foreground"> (${escape(to)})</span>` : ''}`
 }
 
 md.renderer.rules.image = (tokens, index, options, env, self) => {
@@ -92,16 +92,19 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   const alt = token.children ? self.renderInlineAsText(token.children, options, env) : token.content
   const label = escape(`Image: ${alt || src || 'no address'}`)
   if (src && LINK.test(src.trim())) {
-    return `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" class="image-link">${label}</a>`
+    return `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" class="italic">${label}</a>`
   }
-  return `<span class="image-link">${label}</span>`
+  return `<span class="italic">${label}</span>`
 }
 
-// A table scrolls inside its own box, so the page never has to.
-md.renderer.rules.table_open = () => '<div data-testid="reply-table" class="table-box"><table>\n'
+// A table scrolls inside its own box, so the page never has to, its words
+// kept whole in their cells.
+md.renderer.rules.table_open = () => '<div data-testid="reply-table" class="max-w-full overflow-x-auto wrap-normal"><table>\n'
 md.renderer.rules.table_close = () => '</table></div>\n'
 
-// A column's alignment becomes a class instead of markdown-it's inline
+const ALIGN: Record<string, string> = { left: 'text-left', center: 'text-center', right: 'text-right' }
+
+// A column's alignment becomes a utility instead of markdown-it's inline
 // style, which the page's Content Security Policy refuses.
 for (const rule of ['th_open', 'td_open'] as const) {
   md.renderer.rules[rule] = (tokens, index, options, _env, self) => {
@@ -110,38 +113,77 @@ for (const rule of ['th_open', 'td_open'] as const) {
     if (style) {
       const align = /text-align:\s*(left|center|right)/.exec(style)?.[1]
       token.attrs = (token.attrs ?? []).filter(([name]) => name !== 'style')
-      if (align) token.attrJoin('class', `align-${align}`)
+      if (align) token.attrJoin('class', ALIGN[align])
     }
     return self.renderToken(tokens, index, options)
   }
 }
 
 // A reply cut into the tiles it is drawn in, as an instant messenger draws
-// a run of messages, each tile as its HTML; the tiles together are the
-// whole reply. The cut is at the reply's top-level blocks:
+// a run of messages, each tile as its HTML. The cut is at the reply's
+// top-level blocks:
 // - a paragraph begins a tile;
-// - a heading begins a tile, and the paragraph after it stays in its tile,
-//   so that no heading stands alone;
-// - any other block, a list, a code block, a table, a quotation or a rule,
-//   stays whole in the tile before it, and begins the first tile when the
-//   reply opens with it.
-// A reply still being written is cut as it stands: its last block is
-// whatever Markdown makes of it so far, as a code block whose fence is not
-// yet closed runs to the end.
-export function replyTiles(text: string): string[] {
+// - a heading begins a tile, and keeps the block after it, a heading too,
+//   so that no heading stands alone; a heading at the reply's end joins the
+//   tile before it;
+// - a rule cuts, and is not drawn: the gap between two tiles is the break;
+// - any other block, a list, a code block, a table or a quotation, stays
+//   whole in the tile before it, and begins a tile where nothing stands
+//   before it, as at the reply's start or after a rule.
+// While the reply is arriving, and not yet `whole`, only what sureSoFar()
+// keeps of it is cut, so that no tile drawn is ever taken away.
+export function replyTiles(text: string, whole = false): string[] {
   const env = {}
-  const tokens = md.parse(text, env)
+  const tokens = md.parse(whole ? text : sureSoFar(text), env)
   const tiles: Token[][] = []
+  // Whether the last tile takes the block that comes next, and whether it
+  // holds headings alone so far.
+  let open = false
   let headed = false
+  for (const block of blocks(tokens)) {
+    const type = block[0].type
+    if (type === 'hr') {
+      open = false
+      headed = false
+      continue
+    }
+    const heading = type === 'heading_open'
+    if (!open || (!headed && (heading || type === 'paragraph_open'))) tiles.push([])
+    tiles[tiles.length - 1].push(...block)
+    open = true
+    headed = heading
+  }
+  if (headed && tiles.length > 1) tiles[tiles.length - 2].push(...tiles.pop()!)
+  return tiles.map((tile) => md.renderer.render(tile, md.options, env))
+}
+
+// The part of a reply still arriving whose every block is sure of its kind
+// and of its tile, so that what is drawn of it is never taken back: whole
+// lines alone; less its last paragraph until a blank line ends it, since a
+// line after it may yet make it a table's head or a heading, or prove it a
+// list's number or a fence's first marks; and less the headings at its
+// end, which wait for the block they keep.
+export function sureSoFar(text: string): string {
+  const sure = text.slice(0, text.lastIndexOf('\n') + 1)
+  const lines = sure.split('\n').length - 1
+  const top = blocks(md.parse(sure, {}))
+  let keep = top.length
+  if (keep && top[keep - 1][0].type === 'paragraph_open' && top[keep - 1][0].map![1] === lines) keep -= 1
+  while (keep && top[keep - 1][0].type === 'heading_open') keep -= 1
+  if (keep === top.length) return sure
+  const held = top[keep][0].map![0]
+  return sure.split('\n').slice(0, held).map((line) => `${line}\n`).join('')
+}
+
+// The reply's top-level blocks, each as its tokens.
+function blocks(tokens: Token[]): Token[][] {
+  const found: Token[][] = []
   for (let start = 0; start < tokens.length; ) {
     const end = blockEnd(tokens, start)
-    const opens = tokens[start].type === 'heading_open' || (tokens[start].type === 'paragraph_open' && !headed)
-    if (opens || !tiles.length) tiles.push([])
-    tiles[tiles.length - 1].push(...tokens.slice(start, end))
-    headed = tokens[start].type === 'heading_open'
+    found.push(tokens.slice(start, end))
     start = end
   }
-  return tiles.map((tile) => md.renderer.render(tile, md.options, env))
+  return found
 }
 
 // The index just past the top-level block that begins at `start`: its own

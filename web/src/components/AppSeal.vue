@@ -5,19 +5,27 @@
 // edge, as the question and the request show it. It is decoration: the
 // words beside it say whose they are.
 //
-// Bare, the mark fills its root, at the icon's size unless the caller's
-// class gives another, as a note's line of small words takes the small
-// icon; and the caller's class may give it a colour of the words' tone.
+// In a line of the App's small words, as a note and the suggested answers
+// draw it, it is the small icon, before the words and standing on their
+// foot. Bare, the mark fills its root, at the icon's size unless the
+// caller's class gives another; and the caller's class may give it a
+// colour of the words' tone.
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 
-const props = defineProps<{ tile?: boolean; class?: HTMLAttributes['class'] }>()
+const props = defineProps<{ tile?: boolean; line?: boolean; class?: HTMLAttributes['class'] }>()
+
+const shape = () => {
+  if (props.tile) return 'grid size-10 place-items-center rounded-md border border-app-edge'
+  if (props.line) return 'mr-1.5 inline-flex size-icon-sm align-text-bottom'
+  return 'inline-flex size-icon'
+}
 </script>
 
 <template>
   <span
     data-testid="app-seal"
-    :class="cn('shrink-0 text-app-mark', props.tile ? 'grid size-10 place-items-center rounded-md border border-app-edge' : 'inline-flex size-icon', props.class)"
+    :class="cn('shrink-0 text-app-mark', shape(), props.class)"
     aria-hidden="true"
   >
     <svg

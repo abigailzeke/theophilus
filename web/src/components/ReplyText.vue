@@ -2,40 +2,39 @@
 // ReplyText: a reply rendered as Markdown by lib/markdown.ts, which keeps
 // it from running, loading or drawing anything of its own, and drawn as an
 // instant messenger draws a run of messages: one tile to each part the
-// reply is cut into, the first with its corner toward the agent. What the
-// slot holds ends the last tile, as the typing indicator does while the
-// reply is written, and a reply with no words yet is one tile that holds
-// the slot alone. Quiet, an earlier session's reply, its tiles are the
-// pale ones, with no corner toward the agent, whose portrait is not drawn.
+// reply is cut into, its Markdown set by the typography plugin in A's
+// colours (the theme's prose-tile) and A's rhythm. While the reply is
+// `arriving`, only the blocks whose kind is sure are drawn, so no tile
+// drawn is taken away. Quiet, an earlier session's reply, its tiles are
+// the pale ones, and its words, links and marks take their grey.
 //
-// The tiles are for the eye alone: the reply is one message, named once
-// by whoever draws it, and nothing here speaks for a tile.
-//
-// The Markdown inside a tile keeps the old stylesheet's `.reply` rules
-// until the reply's typography is set by the framework.
+// The tiles are for the eye alone: the reply is one message, named once by
+// whoever draws it, and reply-text holds its words alone.
 import { computed } from 'vue'
 import { replyTiles } from '../lib/markdown'
-import { cn } from '@/lib/utils'
+import AgentTile from './AgentTile.vue'
 
-const props = defineProps<{ text: string; quiet?: boolean }>()
+const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean }>()
+
 const tiles = computed(() => {
-  const cut = replyTiles(props.text)
-  return cut.length ? cut : ['']
+  const cut = replyTiles(props.text, !props.arriving)
+  // A whole reply with no block to draw, as one of reference definitions
+  // alone, keeps one empty tile, as it kept one empty bubble.
+  return cut.length || props.arriving ? cut : ['']
 })
 
-const tile = (index: number) =>
-  cn(
-    'min-w-0 max-w-full rounded-tile border px-3.5 py-2.5 text-base wrap-anywhere',
-    props.quiet ? 'border-transparent bg-muted text-muted-foreground' : 'border-agent-tile-edge bg-agent-tile text-agent-tile-foreground',
-    !props.quiet && index === 0 && 'rounded-tl-tile-tail',
-  )
+// A's rhythm for a reply's Markdown inside a tile: the tile's own size and
+// leading; its blocks a column 8 apart, their own margins none, and a
+// list's items 4 apart; headings in A's weight and sizes; code in a sunken
+// pill with no backticks; and wells at A's corner.
+const PROSE =
+  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-headings:my-0 prose-headings:font-semibold prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-table:my-0 prose-a:font-normal prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
 </script>
 
 <template>
-  <div data-testid="reply-text" class="flex min-w-0 flex-col items-start gap-1">
-    <div v-for="(html, index) in tiles" :key="index" data-testid="reply-tile" :class="tile(index)">
-      <div v-if="html" class="reply" v-html="html"></div>
-      <slot v-if="index === tiles.length - 1" />
-    </div>
+  <div v-if="tiles.length" data-testid="reply-text" class="flex min-w-0 flex-col items-start gap-1">
+    <AgentTile v-for="(html, index) in tiles" :key="index" data-testid="reply-tile" :quiet="quiet" :first="index === 0">
+      <div v-if="html" :class="PROSE" v-html="html"></div>
+    </AgentTile>
   </div>
 </template>

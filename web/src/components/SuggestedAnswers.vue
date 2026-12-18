@@ -8,14 +8,13 @@
 import { Button } from '@/components/ui/button'
 import { W } from '../lib/words'
 import AppSeal from './AppSeal.vue'
-import { NOTE } from './note'
 
 const emit = defineEmits<{ answerWith: [words: string] }>()
 </script>
 
 <template>
-  <section data-testid="suggested-answers" class="mt-4 mb-2 flex w-full max-w-120 flex-col gap-2 self-center" :aria-label="W.suggest.label">
-    <p data-testid="suggest-says" class="mb-1 text-center font-heading text-sm text-muted-foreground"><AppSeal :class="NOTE.seal" />{{ W.suggest.says }}</p>
+  <section data-testid="suggested-answers" class="mt-4 mb-2 flex w-full max-w-note flex-col gap-2 self-center" :aria-label="W.suggest.label">
+    <p data-testid="suggest-says" class="mb-1 text-center font-heading text-sm text-muted-foreground"><AppSeal line />{{ W.suggest.says }}</p>
     <Button v-for="answer in W.suggest.answers" :key="answer" variant="outline" type="button" class="bg-transparent py-2.5 text-center whitespace-normal" @click="emit('answerWith', answer)">
       {{ answer }}
     </Button>

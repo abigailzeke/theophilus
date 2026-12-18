@@ -67,7 +67,7 @@ describe('a reply on its way', () => {
       }
     }
     const before = seen()
-    fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'streaming', 'From 8:15.')]
+    fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'streaming', 'From 8:15.\n\n')]
     await nextTick()
     const under = seen()
     const reply = root.querySelector('[data-testid=agent-message] [data-testid=reply-text]')?.textContent

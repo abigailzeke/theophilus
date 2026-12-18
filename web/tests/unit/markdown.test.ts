@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { replyTiles } from '../../src/lib/markdown'
+import { replyTiles, sureSoFar } from '../../src/lib/markdown'
 
 // HTML in a fresh element, as the App puts it on the page.
 function element(html: string): HTMLElement {
@@ -8,12 +8,12 @@ function element(html: string): HTMLElement {
   return box
 }
 
-// A reply's tiles, together.
-const rendered = (text: string) => element(replyTiles(text).join(''))
+// A whole reply's tiles, together.
+const rendered = (text: string) => element(replyTiles(text, true).join(''))
 
-// The blocks each tile of a reply holds, by their tags.
+// The blocks each tile of a whole reply holds, by their tags.
 function tiles(text: string): string[][] {
-  return replyTiles(text).map((tile) => [...element(tile).children].map((block) => block.localName))
+  return replyTiles(text, true).map((tile) => [...element(tile).children].map((block) => block.localName))
 }
 
 function attributes(box: HTMLElement): string[] {
@@ -104,7 +104,7 @@ describe('a reply’s Markdown', () => {
     const box = rendered('| a | b |\n|:-:|--:|\n| 1 | 2 |')
     expect(attributes(box)).not.toContain('style')
     expect(box.querySelector('[data-testid=reply-table] > table')).not.toBeNull()
-    expect(box.querySelector('th')?.className).toBe('align-center')
+    expect(box.querySelector('th')?.className).toBe('text-center')
   })
 })
 
@@ -135,26 +135,28 @@ describe('a reply cut into tiles', () => {
     expect(rendered(text).querySelector('pre')?.textContent).toBe('make\n\nmake test\n')
   })
 
-  it('cuts a reply in progress as it stands, its last block as Markdown makes it so far', () => {
+  it('cuts a reply that is whole as it stands, its last block whatever Markdown makes of it', () => {
     expect(tiles('I’ll look it up now.\n\nThe 9:10 from Santa Maria')).toEqual([['p'], ['p']])
     expect(tiles('Run these:\n\n```\nmake\n\nmake te')).toEqual([['p', 'pre']])
-    expect(tiles('Oldest first:\n\n1. The Baptistery\n2. The Du')).toEqual([['p', 'ol']])
-    expect(tiles('I’ll look it up now.\n\n')).toEqual([['p']])
-    expect(replyTiles('')).toEqual([])
+    expect(replyTiles('', true)).toEqual([])
   })
 
-  it('begins a tile with a heading, and keeps the paragraph after it in that tile', () => {
+  it('begins a tile with a heading, which keeps the block after it, a heading too, and joins the tile before at the reply’s end', () => {
     expect(tiles('Here is the plan.\n\n## Friday\n\nThe Baptistery at 8:15.\n\nThen the Duomo.')).toEqual([['p'], ['h2', 'p'], ['p']])
     expect(tiles('## Friday\n\n- The Baptistery\n- The Duomo')).toEqual([['h2', 'ul']])
+    expect(tiles('Two days.\n\n# Friday\n\n## Morning\n\nThe Baptistery.')).toEqual([['p'], ['h1', 'h2', 'p']])
+    expect(tiles('The Baptistery.\n\n## More to follow')).toEqual([['p', 'h2']])
   })
 
-  it('keeps a rule in the tile before it', () => {
-    expect(tiles('Friday is booked.\n\n---\n\nSaturday is not.')).toEqual([['p', 'hr'], ['p']])
+  it('cuts at a rule, which is not drawn, and opens a reply that opens with one with its next block', () => {
+    expect(tiles('Friday is booked.\n\n---\n\n- Saturday is not.')).toEqual([['p'], ['ul']])
+    expect(tiles('---\n\n> Open daily from 8:15.')).toEqual([['blockquote']])
+    expect(tiles('***')).toEqual([])
   })
 
-  it('loses and reorders nothing: the tiles together hold every block of the reply, in order', () => {
+  it('loses and reorders nothing but its rules: the tiles together hold every other block of the reply, in order', () => {
     const text = '## Five days\n\nA plan:\n\n1. One\n\n```\ncode\n```\n\n| a |\n|---|\n| 1 |\n\n> said\n\n---\n\nThe end, at [the site](https://example.com).'
-    expect(tiles(text).flat()).toEqual(['h2', 'p', 'ol', 'pre', 'div', 'blockquote', 'hr', 'p'])
+    expect(tiles(text).flat()).toEqual(['h2', 'p', 'ol', 'pre', 'div', 'blockquote', 'p'])
     expect(rendered(text).textContent?.replace(/\s+/g, ' ').trim()).toBe('Five days A plan: One code a 1 said The end, at the site (example.com).')
   })
 })
@@ -179,5 +181,32 @@ describe('a reply cut as it arrives', () => {
       list: never('Plan:\n\n1. Duomo\n2. Uffizi'),
       fence: never('Run:\n\n```\nmake\n```'),
     }).toEqual({ table: [], list: [], fence: [] })
+  })
+})
+
+describe('what is sure of a reply while it arrives', () => {
+  it('is whole lines alone', () => {
+    expect(sureSoFar('Yes, from 8')).toBe('')
+    expect(sureSoFar('Plan:\n\n1. Du')).toBe('Plan:\n\n')
+  })
+
+  it('holds its last paragraph until a blank line ends it, which may yet turn out a table’s head or a heading', () => {
+    expect(sureSoFar('Intro.\n\nThe Duomo\n')).toBe('Intro.\n\n')
+    expect(sureSoFar('Intro.\n\nThe Duomo\n\n')).toBe('Intro.\n\nThe Duomo\n\n')
+    expect(sureSoFar('| Train | Fare |\n')).toBe('')
+    expect(sureSoFar('| Train | Fare |\n|:--|--:|\n')).toBe('| Train | Fare |\n|:--|--:|\n')
+    expect(sureSoFar('Intro.\n\nFriday\n===\n')).toBe('Intro.\n\n')
+  })
+
+  it('holds the headings at its end until the block they keep is sure', () => {
+    expect(sureSoFar('# Friday\n\n## Morning\n\nThe Baptis')).toBe('')
+    expect(sureSoFar('# Friday\n\nThe Baptistery.\n\n')).toBe('# Friday\n\nThe Baptistery.\n\n')
+  })
+
+  it('lets a list, a code block, a table and a quotation grow once their kind is sure', () => {
+    expect(sureSoFar('Plan:\n\n1. Duomo\n2. Uff')).toBe('Plan:\n\n1. Duomo\n')
+    expect(sureSoFar('Run:\n\n```\nmake\nmake te')).toBe('Run:\n\n```\nmake\n')
+    expect(sureSoFar('> Open daily\n> from 8')).toBe('> Open daily\n')
+    expect(sureSoFar('| a |\n|---|\n| 1 |\n| 2')).toBe('| a |\n|---|\n| 1 |\n')
   })
 })

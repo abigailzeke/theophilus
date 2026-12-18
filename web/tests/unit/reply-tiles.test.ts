@@ -77,23 +77,34 @@ describe('a reply of several tiles', () => {
     })
   })
 
-  it('grows a tile as each block arrives, with the typing indicator at the end of the last', async () => {
+  it('draws a tile only once its kind is sure, and keeps one typing indicator after the last tile and in none', async () => {
     const { fake, root, app } = await conversation()
-    const grown: Array<{ tiles: number; dots: number | null }> = []
-    for (const text of ['', 'The Baptistery', 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The do', REPLY]) {
+    const grown: Array<{ tiles: number; after: boolean }> = []
+    const indicators = new Set<Element | null>()
+    for (const text of ['', 'The Baptistery', 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The do', 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The dome\n', REPLY]) {
       fake.store.state.pending = [pending('streaming', text)]
       await nextTick()
-      const tiles = [...root.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]')]
-      grown.push({ tiles: tiles.length, dots: tiles.findIndex((tile) => tile.querySelector('[data-testid=replying]')) })
+      const indicator = root.querySelector('[data-testid=agent-message] [data-testid=replying]')
+      indicators.add(indicator)
+      grown.push({
+        tiles: root.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]').length,
+        after: indicator?.closest('[data-testid=reply-tile], [data-testid=reply-text]') === null && indicator?.parentElement?.lastElementChild === indicator,
+      })
     }
+    fake.store.state.pending = [pending('answered', REPLY)]
+    await nextTick()
+    const whole = root.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]').length
     app.unmount()
     fake.store.state.pending = []
     expect(grown).toEqual([
-      { tiles: 1, dots: 0 },
-      { tiles: 1, dots: 0 },
-      { tiles: 2, dots: 1 },
-      { tiles: 3, dots: 2 },
+      { tiles: 0, after: true },
+      { tiles: 0, after: true },
+      { tiles: 2, after: true },
+      { tiles: 2, after: true },
+      { tiles: 2, after: true },
     ])
+    expect(indicators.size).toBe(1)
+    expect(whole).toBe(3)
   })
 
   it('opens the reply’s menu by a tap on any of its tiles, and the same tap closes it', async () => {
