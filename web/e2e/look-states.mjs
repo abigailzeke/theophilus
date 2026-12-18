@@ -88,6 +88,7 @@ const SCENES = {
   settings: { before: ines, reach: settings },
   'settings-photo': { before: inesWithPhoto, reach: settingsPhotoShown },
   'settings-session': { before: ines, reach: (context) => settingsAt(context, '#settings-section-session') },
+  'settings-no-usage': { before: withoutUsage, reach: (context) => settingsAt(context, '#settings-section-session') },
   'settings-you': { before: ines, reach: (context) => settingsAt(context, '#settings-section-you') },
   'settings-shell-on': { before: ines, reach: shellSwitchedOn },
   'settings-save-failed': { before: shellRefused, reach: shellSaveFailed },
@@ -96,6 +97,8 @@ const SCENES = {
   'settings-unreadable': { before: settingsUnreadable, reach: settingsUnreadableShown },
   models: { before: ines, reach: (context) => settingsAt(context, '#settings-models') },
   'models-failed': { before: ines, reach: modelsRefused },
+  'models-saved': { before: ines, reach: modelSaved },
+  'models-not-saved': { before: modelSaveRefused, reach: modelNotSaved },
   connections: { before: withConnections, reach: (context) => settingsAt(context, '#settings-connections') },
   'connections-tools': { before: withConnections, reach: connectionTools },
   'connections-invalid': { before: withConnections, reach: connectionInvalid },
@@ -547,6 +550,17 @@ function shellRefused(context) {
   )
 }
 
+// A model chosen in Settings whose save the server refuses, though it
+// reads the models.
+function modelSaveRefused(context) {
+  ines(context)
+  return answer(context.page, '/api/models', (request) =>
+    request.method() === 'PUT'
+      ? request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'failed', message: 'Something went wrong.' }) })
+      : request.continue(),
+  )
+}
+
 // A browser that refuses the page its storage, as one with site data
 // blocked does.
 function storageRefused(context) {
@@ -869,6 +883,20 @@ async function modelsRefused(context) {
   context.stub.state.models.refused = { status: 500, error: 'settings_unreadable', message: 'The settings file cannot be read.' }
   await settingsAt(context, '#settings-models')
   await context.page.waitForSelector('[data-testid=models-group] [role=alert]')
+}
+
+// The memory's model chosen in Settings, and saved.
+async function modelSaved(context) {
+  await settingsAt(context, '#settings-models')
+  await context.page.select('#model-memory', 'fable')
+  await waitText(context.page, '[data-testid=model-row]:has(#model-memory) [data-testid=model-state]', 'Saved.')
+}
+
+// The memory's model chosen in Settings, and not saved.
+async function modelNotSaved(context) {
+  await settingsAt(context, '#settings-models')
+  await context.page.select('#model-memory', 'fable')
+  await context.page.waitForSelector('[data-testid=model-row]:has(#model-memory) [role=alert]')
 }
 
 async function connectionTools(context) {
