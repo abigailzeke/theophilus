@@ -51,6 +51,22 @@ describe('the kit’s system select', () => {
     expect(chosen.value).toBe('haiku')
   })
 
+  it('shows the value it is given once drawn again, and not a choice its owner did not take', async () => {
+    const said = ref('')
+    made = await mount(() =>
+      h(NativeSelect, { 'aria-label': 'Model', 'aria-describedby': said.value || undefined, modelValue: 'opus' }, () =>
+        ['sonnet', 'opus', 'haiku'].map((choice) => h(NativeSelectOption, { key: choice, value: choice }, () => choice)),
+      ),
+    )
+    const field = made.root.querySelector('select') as HTMLSelectElement
+    field.value = 'haiku'
+    field.dispatchEvent(new Event('change'))
+    await settle()
+    said.value = 'why'
+    await settle()
+    expect([field.value, field.getAttribute('aria-describedby')]).toEqual(['opus', 'why'])
+  })
+
   it('is marked small, and carries the target’s height, in a row of filters', async () => {
     const { field } = await select({ size: 'sm' })
     expect(field.dataset.size).toBe('sm')

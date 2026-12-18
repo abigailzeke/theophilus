@@ -20,8 +20,10 @@ const emit = defineEmits<{
   'update:modelValue': [value: AcceptableValue]
 }>()
 
+// The select shows the value it is given: a choice its owner does not
+// take, by refusing it or by a save that fails, is undone when the select
+// is next drawn, and not kept as a value of its own.
 const modelValue = useVModel(props, 'modelValue', emit, {
-  passive: true,
   defaultValue: '',
 })
 

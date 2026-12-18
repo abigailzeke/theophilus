@@ -42,6 +42,7 @@ const filled = ref('Words')
 const selected = ref('One')
 const errorSelected = ref('Two')
 const smallSelected = ref('One')
+const refused = ref(0)
 const chosen = ref('One')
 const fieldTyped = ref('')
 const INDEX = [
@@ -294,6 +295,12 @@ const atIndex = ref<(typeof INDEX)[number]['key']>('first')
             <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
           </NativeSelect>
           <p class="text-xs text-muted-foreground">with an error</p>
+        </div>
+        <div data-testid="kit-native-select-refused" class="flex flex-col gap-2 p-2">
+          <NativeSelect model-value="One" aria-label="Sample" :data-refused="refused" @update:model-value="refused += 1">
+            <NativeSelectOption v-for="choice in CHOICES" :key="choice" :value="choice">{{ choice }}</NativeSelectOption>
+          </NativeSelect>
+          <p class="text-xs text-muted-foreground">its owner takes no choice</p>
         </div>
         <div data-testid="kit-native-select-held" class="flex flex-col gap-2 p-2">
           <NativeSelect model-value="One" aria-label="Sample" disabled>

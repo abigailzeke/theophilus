@@ -252,6 +252,15 @@ export default async function controls(kit) {
   check('an option is chosen in the select by the keyboard, and after a press',
     typedChoice === 'Three' && pressedFocus && pressedChoice === 'Two', `typed "${typedChoice}", focused by the press ${pressedFocus}, then "${pressedChoice}"`)
 
+  // A select whose owner takes no choice shows its owner's value again.
+  const refusing = `${state('native-select-refused')} select`
+  await tabTo(refusing)
+  await page.keyboard.type('Th')
+  await settle()
+  const undone = await page.$eval(refusing, (field) => [field.value, field.dataset.refused])
+  await page.evaluate(() => document.activeElement?.blur())
+  check('native-select-refused: a choice its owner does not take is undone, and the select shows its owner\'s value', undone[0] === 'One' && undone[1] !== '0', JSON.stringify(undone))
+
   // The menu: opened by a press, on top of the page, and a choice pressed;
   // then by Enter, and a choice made by the keys.
   const trigger = `${state('dropdown-menu-rest')} button`
