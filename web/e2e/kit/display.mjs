@@ -355,9 +355,13 @@ function cardLook(state, theme) {
   if (!sides) problems.push(`its edge ${style.borderWidth} ${style.borderStyle} ${style.borderColor}`)
   const corners = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius]
   if (corners.some((corner) => corner !== theme.cardCorner)) problems.push(`its corners ${corners.join(' ')}`)
-  // A group is padded 20 by 16 on a phone and 24 from md on, and every
-  // group but the last is closed by a hairline.
-  const padding = window.matchMedia('(min-width: 48rem)').matches ? '24px 24px 24px 24px' : '20px 16px 20px 16px'
+  // A group is padded 20 by 16 on a phone, 24 at its sides from md on, and
+  // 24 above and below from md on with a fine pointer alone, so that a
+  // phone on its side keeps its height; and every group but the last is
+  // closed by a hairline.
+  const side = window.matchMedia('(min-width: 48rem)').matches ? '24px' : '16px'
+  const end = window.matchMedia('(min-width: 48rem) and (pointer: fine)').matches ? '24px' : '20px'
+  const padding = `${end} ${side} ${end} ${side}`
   const groups = [...card.querySelectorAll(':scope > [data-slot=card-content]')]
   groups.forEach((group, at) => {
     const each = getComputedStyle(group)

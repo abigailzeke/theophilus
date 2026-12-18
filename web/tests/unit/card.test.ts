@@ -43,7 +43,7 @@ describe('the card', () => {
     expect(looks.card).toEqual(expect.arrayContaining(['bg-card', 'text-card-foreground', 'rounded-card', 'border', 'border-border-subtle', 'divide-y', 'divide-border-subtle', 'flex', 'flex-col']))
     expect(looks.card).not.toContain('overflow-hidden')
     expect(looks.groups).toEqual(['card-content', 'card-content'])
-    expect(looks.content).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-4', 'px-4', 'py-5', 'md:p-6']))
+    expect(looks.content).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-4', 'px-4', 'py-5', 'md:px-6', 'md:pointer-fine:py-6']))
     expect(looks.header).toEqual(expect.arrayContaining(['grid', 'gap-1', 'has-data-[slot=card-action]:grid-cols-[1fr_auto]']))
     expect(looks.header).not.toContain('px-6')
     expect(looks.title).toEqual(['Models', expect.arrayContaining(['text-base', 'font-semibold', 'font-heading'])])
