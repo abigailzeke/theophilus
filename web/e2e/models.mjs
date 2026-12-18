@@ -209,21 +209,21 @@ async function run({ name, viewport, theme }) {
     // A change, saved at once: saving, then saved.
     stub.state.models.delay = 800
     await page.select('#model-conversation', 'sonnet')
-    await waitText(page, '#model-conversation ~ [data-testid=model-state]', 'Saving…')
-    await waitText(page, '#model-conversation ~ [data-testid=model-state]', 'Saved.')
+    await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saving…')
+    await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saved.')
     assert.equal(stub.state.models.chosen.conversation, 'sonnet')
     const write = stub.log.filter((entry) => entry.method === 'PUT' && entry.path === '/api/models').at(-1)
     assert.deepEqual(write.body, { role: 'conversation', model: 'sonnet' })
     await screen(null, 'a model saved')
     await page.select('#model-memory', '')
-    await waitText(page, '#model-memory ~ [data-testid=model-state]', 'Saved.')
+    await waitText(page, '[data-testid=model-row]:has(#model-memory) [data-testid=model-state]', 'Saved.')
     assert.equal(Object.hasOwn(stub.state.models.chosen, 'memory'), false, 'Default is saved as no model')
     stub.state.models.delay = 0
 
     // Fable: the line under its row, by its choice, and under the memory's
     // by the Fable model it last ran on.
     await page.select('#model-conversation', 'fable')
-    await waitText(page, '#model-conversation ~ [data-testid=model-state]', 'Saved.')
+    await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saved.')
     stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-fable-5-2' }
     await back()
     await openSettings()

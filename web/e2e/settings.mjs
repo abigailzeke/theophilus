@@ -284,8 +284,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=model-row]')
-    await waitText(page, '#settings-section-session [data-testid=context-says]', '18%')
-    assert.equal(await page.$eval('#settings-section-session [data-testid=context-says]', (says) => window.e2e.unseen(says)), false, 'the context’s percentage is drawn')
+    await waitText(page, '#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', '18%')
+    assert.equal(await page.$eval('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', (says) => window.e2e.unseen(says)), false, 'the context’s percentage is drawn')
 
     // The four sections, in order, each with its heading and its line.
     const sections = await page.$$eval('[data-testid=settings-sections] > section', (each) =>
@@ -301,8 +301,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       const text = (element) => element?.textContent.replace(/\s+/g, ' ').trim() ?? null
       return {
         agent: [!!of('agent').querySelector('[data-testid=agent-portrait]'), text(of('agent').querySelector('[data-testid=profile-name]')), text(of('agent').querySelector('#settings-models')), [...of('agent').querySelectorAll('[data-testid=model-row] label')].map(text)],
-        session: [text(of('session').querySelector('[data-testid=context-label]')), text(of('session').querySelector('[data-testid=context-says]')), !!of('session').querySelector('[role=meter]')],
-        you: [text(of('you').querySelector('[data-testid=settings-user] dd')), text(of('you').querySelector('#appearance-label')), text(of('you').querySelector('#settings-permissions')), of('you').querySelectorAll('[data-testid=grant]').length, text(of('you').querySelector('[data-testid=switch-label]'))],
+        session: [text(of('session').querySelector('[data-testid=context-bar] [data-testid=meter-bar-label]')), text(of('session').querySelector('[data-testid=context-bar] [data-testid=meter-bar-says]')), !!of('session').querySelector('[data-testid=context-bar] [role=meter]')],
+        you: [text(of('you').querySelector('[data-testid=settings-user] dd')), text(of('you').querySelector('#appearance-label')), text(of('you').querySelector('#settings-permissions')), of('you').querySelectorAll('[data-testid=grant]').length, text(of('you').querySelector('[data-testid=every-shell-command] [data-slot=switch-label]'))],
         log: text(of('log').querySelector('#open-log')),
         sessions: document.querySelectorAll('[data-testid=settings-sections] > section').length,
       }
@@ -405,18 +405,18 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     // Appearance: the other theme, on a system in this one, applied at
     // once, kept, and measured.
     assert.deepEqual(await appearance(page), { checked: 'system', theme: null, kept: null, ground: GROUND[theme] })
-    await page.click(`label:has(#appearance-${other})`)
+    await page.click(`#appearance-${other}`)
     await page.waitForFunction((chosen) => document.documentElement.getAttribute('data-theme') === chosen, {}, other)
     assert.deepEqual(await appearance(page), { checked: other, theme: other, kept: other, ground: GROUND[other] })
     await page.$eval('#settings-section-you', (section) => section.scrollIntoView({ block: 'start' }))
     await screen(`06-appearance-${other}`, `Settings in ${other}, chosen on a system in ${theme}`)
     await throughSettings(page, screen, `07-whole-${other}`, `Settings in ${other}`, viewport)
     // The same theme as the system: the same ground.
-    await page.click(`label:has(#appearance-${theme})`)
+    await page.click(`#appearance-${theme}`)
     await page.waitForFunction((chosen) => document.documentElement.getAttribute('data-theme') === chosen, {}, theme)
     assert.deepEqual(await appearance(page), { checked: theme, theme, kept: theme, ground: GROUND[theme] })
     // System: forgotten, and the system followed, now and as it changes.
-    await page.click('label:has(#appearance-system)')
+    await page.click('#appearance-system')
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-theme'))
     assert.deepEqual(await appearance(page), { checked: 'system', theme: null, kept: null, ground: GROUND[theme] })
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: other }])
@@ -424,7 +424,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
     await page.waitForFunction((ground) => getComputedStyle(document.body).backgroundColor === ground, { polling: 50 }, GROUND[theme])
     // A choice holds while the system changes.
-    await page.click(`label:has(#appearance-${other})`)
+    await page.click(`#appearance-${other}`)
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: other }])
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
     await sleep(100)
@@ -433,9 +433,10 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.focus(`#appearance-${other}`)
     await page.keyboard.press(other === 'dark' ? 'ArrowLeft' : 'ArrowRight')
     await page.waitForFunction((chosen) => document.documentElement.getAttribute('data-theme') === chosen, {}, other === 'dark' ? 'light' : 'dark')
-    assert.ok(await page.evaluate(() => getComputedStyle(document.activeElement.closest('label')).outlineStyle === 'solid'), 'the choice with the keyboard’s focus is ringed')
+    await sleep(300)
+    assert.ok(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle === 'solid' && document.activeElement.getAttribute('role') === 'radio'), 'the choice with the keyboard’s focus is ringed')
     await screen('06b-appearance-by-keyboard', 'Appearance, by the keyboard', '[data-testid=appearance]')
-    await page.click('label:has(#appearance-system)')
+    await page.click('#appearance-system')
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-theme'))
 
     // The Log: the sentences of the memory's calls, in their words, with
@@ -516,7 +517,7 @@ async function waitCurrent(page, key) {
 
 function appearance(page) {
   return page.evaluate((key) => ({
-    checked: document.querySelector('[data-testid=appearance] input:checked')?.value ?? null,
+    checked: document.querySelector('[data-testid=appearance] [role=radio][aria-checked=true]')?.getAttribute('value') ?? null,
     theme: document.documentElement.getAttribute('data-theme'),
     kept: localStorage.getItem(key),
     ground: getComputedStyle(document.body).backgroundColor,
@@ -610,7 +611,7 @@ async function elsewhere(chosen) {
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
     // With no numbers yet, the context's sentence is for a screen reader alone.
-    assert.equal(await page.$eval('#settings-section-session [data-testid=context-says]', (says) => window.e2e.unseen(says)), true, 'with no numbers, the context’s sentence is kept from the eye')
+    assert.equal(await page.$eval('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', (says) => window.e2e.unseen(says)), true, 'with no numbers, the context’s sentence is kept from the eye')
     await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
     await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
@@ -644,7 +645,7 @@ async function unkept(theme) {
   const seen = () =>
     page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
-      checked: document.querySelector('[data-testid=appearance] input:checked')?.value ?? null,
+      checked: document.querySelector('[data-testid=appearance] [role=radio][aria-checked=true]')?.getAttribute('value') ?? null,
       line: document.getElementById('appearance-unkept')?.textContent ?? null,
     }))
   try {
@@ -663,7 +664,7 @@ async function unkept(theme) {
     assert.deepEqual(await seen(), { theme: null, checked: 'system', line: null })
     const toAppearance = () => page.$eval('#settings-section-you', (section) => section.scrollIntoView({ block: 'start' }))
     await toAppearance()
-    await page.click(`label:has(#appearance-${other})`)
+    await page.click(`#appearance-${other}`)
     await page.waitForSelector('#appearance-unkept')
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE })
     await screen('11-unkept', 'a choice not kept')
@@ -673,7 +674,7 @@ async function unkept(theme) {
     await page.waitForSelector('#appearance-unkept')
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE }, 'Settings opened again shows the look the page has, and the line')
     await toAppearance()
-    await page.click('label:has(#appearance-system)')
+    await page.click('#appearance-system')
     await page.waitForFunction(() => !document.getElementById('appearance-unkept'))
     assert.deepEqual(await seen(), { theme: null, checked: 'system', line: null })
     return lowest

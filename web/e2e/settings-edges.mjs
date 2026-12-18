@@ -96,7 +96,7 @@ async function open(context, stub, viewport, { refuseStorage = false, fontSize =
   return page
 }
 
-const checked = (page) => page.$eval('input[name=appearance]:checked', (input) => input.value)
+const checked = (page) => page.$eval('[data-testid=appearance] [role=radio][aria-checked=true]', (radio) => radio.getAttribute('value'))
 const theme = (page) => page.evaluate(() => document.documentElement.getAttribute('data-theme'))
 
 try {
@@ -104,7 +104,7 @@ try {
     const page = await open(context, stub, PHONE, { refuseStorage: true })
     await page.click('#open-settings')
     await page.waitForSelector('#appearance-dark')
-    await page.click('label:has(#appearance-dark)')
+    await page.click('#appearance-dark')
     assert.equal(await theme(page), 'dark', 'Dark is applied at once')
     await page.click('#back-to-conversation')
     await page.waitForSelector('#composer-text')
@@ -123,7 +123,7 @@ try {
     await first.bringToFront()
     await first.$eval('#open-settings', (button) => button.click())
     await first.waitForSelector('#appearance-dark')
-    await first.$eval('#appearance-dark', (input) => input.click())
+    await first.$eval('#appearance-dark', (radio) => radio.click())
     assert.equal(await theme(first), 'dark', 'Dark is applied in the first tab')
     await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
     assert.equal(await checked(second), 'dark')
@@ -135,7 +135,7 @@ try {
     await first.bringToFront()
     await first.$eval('#open-settings', (button) => button.click())
     await first.waitForSelector('#appearance-dark')
-    await first.$eval('#appearance-dark', (input) => input.click())
+    await first.$eval('#appearance-dark', (radio) => radio.click())
     await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
   })
 
