@@ -5,8 +5,10 @@
 // checks the group's two rows, the conversation and the memory, with
 // Default, with Default and what it means on this deployment, with a
 // choice and the model each last ran on; a change saved at once, saying
-// so; the line under a row on Fable; and the group read again each time
-// Settings is shown. In the conversation it checks a message refused for
+// so; the line under a row on Fable; a save that fails; and the group read
+// again each time Settings is shown. Each model's field is held to A's
+// look against the theme: at rest, focused by the keyboard, saved, and in
+// error. In the conversation it checks a message refused for
 // its model, and the same message sent again; and in the Log, the new
 // calls' sentences. At each screen it measures the contrast of every piece
 // of text against what is behind it, and fails below 4.5 to 1, the size of
@@ -24,7 +26,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { fieldLook, savedLook } from './settings-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -187,6 +190,15 @@ async function run({ name, viewport, theme }) {
       soon: false,
     })
     await screen('01-models-default', 'the Models group with Default', 'section[data-testid=models-group]')
+    // The field at rest, and focused by the keyboard.
+    await sleep(300)
+    assert.deepEqual(await page.evaluate(fieldLook, 'model-conversation', 'rest'), [], 'the field at rest')
+    await page.focus('[data-testid=photo-choose]')
+    await page.keyboard.press('Tab')
+    await sleep(300)
+    assert.deepEqual(await page.evaluate(fieldLook, 'model-conversation', 'focused'), [], 'the field focused by the keyboard')
+    await screen('01b-models-focused', 'the Models group, a select focused', 'section[data-testid=models-group]')
+    await page.evaluate(() => document.activeElement?.blur())
 
     // A choice and the model each last ran on, with Default saying what it
     // means on this deployment: read again as Settings is shown again.
@@ -212,6 +224,8 @@ async function run({ name, viewport, theme }) {
     await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saving…')
     await waitText(page, '[data-testid=model-row]:has(#model-conversation) [data-testid=model-state]', 'Saved.')
     assert.equal(stub.state.models.chosen.conversation, 'sonnet')
+    assert.deepEqual(await page.evaluate(savedLook, 'model-conversation'), [], 'saved, with its check in the green')
+    await screen('02b-models-saved', 'the Models group, a model saved', 'section[data-testid=models-group]')
     const write = stub.log.filter((entry) => entry.method === 'PUT' && entry.path === '/api/models').at(-1)
     assert.deepEqual(write.body, { role: 'conversation', model: 'sonnet' })
     await screen(null, 'a model saved')
@@ -234,6 +248,30 @@ async function run({ name, viewport, theme }) {
     ])
     await screen('03-models-fable', 'the Models group on Fable', 'section[data-testid=models-group]')
     await screen(null, 'Settings with the Models group')
+
+    // A save the server refuses: the App's sentence under the select, red
+    // with its icon, and the select showing again what the server holds,
+    // its edge plain.
+    const refuseSave = (request) => {
+      if (request.isInterceptResolutionHandled()) return
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/models') request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'failed', message: 'Something went wrong.' }) })
+      else request.continue()
+    }
+    await page.setRequestInterception(true)
+    page.on('request', refuseSave)
+    refuse(500, '/api/models')
+    await page.select('#model-conversation', 'haiku')
+    await page.waitForSelector('[data-testid=model-row]:has(#model-conversation) [role=alert]')
+    await sleep(300)
+    assert.deepEqual(
+      await page.$eval('[data-testid=model-row]:has(#model-conversation)', (row) => [row.querySelector('[role=alert]').textContent.trim(), row.querySelector('select').value]),
+      ['Could not save the model.', 'fable'],
+      'a save refused, said under the select, which shows what the server holds',
+    )
+    assert.deepEqual(await page.evaluate(fieldLook, 'model-conversation', 'error'), [], 'the field in error')
+    await screen('03b-models-not-saved', 'the Models group, a model not saved', 'section[data-testid=models-group]')
+    page.off('request', refuseSave)
+    await page.setRequestInterception(false)
 
     // A message refused for its model, and the same message sent again.
     await back()
