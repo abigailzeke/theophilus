@@ -156,6 +156,33 @@ describe('a hostile string in every field of an entry', () => {
     }
   })
 
+  // The row now draws svg, path, id and role of its own, which drawn()
+  // allows: a hostile string that carries exactly those, an svg with an id,
+  // a role and a style, in the sentence, the part, a field's name and a
+  // field's value, is still only text, and the only drawing is the chevron.
+  it('carries no svg, id or style of its own through the sentence, the part, a field’s name or a field’s value', async () => {
+    const SVG = '<svg id="theo-evil" role="img" style="position:fixed;inset:0"><path d="M0 0h9"/></svg>'
+    const { root, app } = mount({ ...hostile, time: '2026-12-11T14:13:05.123+08:00', level: 'info', component: SVG, name: SVG, message_id: null, session: null, outcome: null, repeated: 1, last_time: null, fields: [[SVG, SVG]] })
+    await nextTick()
+    const read = () => ({
+      drawings: [...root.querySelectorAll('svg')].filter((svg) => !svg.matches('[data-slot=collapsible-chevron][aria-hidden=true]')).length,
+      evil: root.querySelector('#theo-evil') !== null,
+      styled: [...root.querySelectorAll('[style]')].filter((element) => !(element.matches('[data-testid=entry-fields]') && MEASURED.test(element.getAttribute('style') ?? ''))).length,
+      asText: (root.textContent ?? '').split(SVG).length - 1,
+    })
+    const closed = read()
+    ;(root.querySelector('[data-testid=entry-head]') as HTMLButtonElement).click()
+    await settle()
+    const opened = read()
+    app.unmount()
+    // Closed: the part and the sentence, which says the entry by its name.
+    // Opened besides: the part, the name, and the field's name and value.
+    expect({ closed, opened }).toEqual({
+      closed: { drawings: 0, evil: false, styled: 0, asText: 2 },
+      opened: { drawings: 0, evil: false, styled: 0, asText: 6 },
+    })
+  })
+
   it('says a warning and an error by a word, not by colour alone', async () => {
     for (const [level, word] of [['warning', 'Warning'], ['error', 'Error']]) {
       const { root, app } = mount({ ...hostile, level, component: 'agent', name: 'model_call', time: '2026-12-11T14:13:05.123+08:00', fields: [] })
