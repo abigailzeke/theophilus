@@ -236,34 +236,8 @@ textarea {
   word-break: normal;
 }
 
-/* Settings, opened from the gear: its title, then its four sections
-   (Agent, Session, You and Log), each on its own panel. The sections, and
-   the index beside them on wide screens, are styled near the end of the
-   file. */
-
-.settings {
-  max-width: var(--column);
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.settings-title {
-  margin-top: 6px;
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: 1.75rem;
-  line-height: 1.18;
-}
-
-.settings-title:focus {
-  outline: none;
-}
-
-.settings-title:focus-visible {
-  outline: 3px solid var(--focus);
-}
+/* What Connections, in Settings' Agent section, still reads of Settings'
+   old look: its group, its headings, its lines and its actions. */
 
 .settings-group {
   display: flex;
@@ -275,37 +249,6 @@ textarea {
   margin: 4px 0 0;
   font-size: 0.97rem;
   font-weight: 600;
-}
-
-.profile {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 2px 6px;
-}
-
-.profile .portrait {
-  margin: 4px;
-}
-
-.profile-text {
-  min-width: 0;
-}
-
-.profile-label {
-  font-family: var(--display);
-  font-size: 0.72rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.profile-name {
-  margin-top: 1px;
-  overflow-wrap: anywhere;
-  font-family: var(--display);
-  font-size: 1.85rem;
-  line-height: 1.1;
 }
 
 .settings-heading {
@@ -333,81 +276,11 @@ textarea {
   font-size: 0.86rem;
 }
 
-/* ContextBar: its label, a rose bar and the percentage, in one row. */
-.context {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  min-width: 0;
-}
-
-.context-label {
-  flex: none;
-  white-space: nowrap;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.context-track {
-  flex: 1 1 auto;
-  min-width: 32px;
-  max-width: 12rem;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--rule);
-  box-shadow: inset 0 0 0 1px var(--edge);
-}
-
-.context-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--rose);
-}
-
-.context-says {
-  flex: none;
-  min-width: 2.4em;
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  color: var(--muted);
-}
-
 .row-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
-}
-
-.grants {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.grant {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.grant-words {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 0.92rem;
-  overflow-wrap: anywhere;
-}
-
-.grant .button {
-  flex: none;
-  font-size: 0.9rem;
-  padding: 0 12px;
 }
 
 /* The switch, laid out like a phone's own: label, state, then the
@@ -483,77 +356,6 @@ textarea {
 .switch:disabled .switch-track,
 .switch[aria-disabled='true'] .switch-track {
   border-style: dashed;
-}
-
-/* ModelsGroup: for each role, its label and line, its select, the model
-   it last ran on, and the Fable line. */
-.model-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 0 8px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.model-label {
-  font-size: 0.97rem;
-  font-weight: 600;
-}
-
-.model-select {
-  width: 100%;
-  max-width: 22rem;
-  min-height: 44px;
-  margin-top: 2px;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  background: var(--tile);
-  color: var(--ink);
-  font: inherit;
-  /* At least 16px, so a phone browser does not zoom into the control on focus. */
-  font-size: max(16px, 1rem);
-}
-
-.model-last,
-.model-state {
-  color: var(--muted);
-  font-size: 0.86rem;
-  overflow-wrap: anywhere;
-}
-
-.model-fable {
-  color: var(--warn);
-  font-size: 0.86rem;
-  font-weight: 600;
-}
-
-.models-takes-effect {
-  margin-top: 2px;
-}
-
-/* The shell warning, always shown in full, with when a change takes
-   effect under it. */
-.risk {
-  margin-top: 6px;
-}
-
-.risk-warning {
-  display: block;
-  padding: 9px 12px;
-  border-left: 3px solid var(--danger);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.risk-change {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 0.86rem;
 }
 
 /* The log: the App's own record. The App's words use its own typeface;
@@ -968,8 +770,7 @@ textarea {
 }
 
 /* ------------------------------------------------------------------ */
-/* The appearance chosen in Settings, and Settings' four sections, each on
-   its own panel, with an index beside them on wide screens. */
+/* The appearance chosen in Settings. */
 
 /* The user's appearance choice, which public/appearance.js sets on the
    root element before the first paint. Light keeps :root's light tokens
@@ -1020,52 +821,7 @@ textarea {
   --raise: 0 28px 70px rgba(0, 0, 0, 0.7), 0 3px 10px rgba(0, 0, 0, 0.5);
 }
 
-.settings-index {
-  display: none;
-}
-
-.settings-index ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.settings-section {
-  margin-top: 22px;
-  padding: 14px 16px 16px;
-  background: var(--plaque);
-  border: 1px solid var(--rule);
-  border-top: 3px double var(--plaque-rule);
-  scroll-margin-top: 16px;
-}
-
-.settings-section-head {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.settings-section-title {
-  font-family: var(--display);
-  font-size: 1.3rem;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.settings-section-title:focus {
-  outline: none;
-}
-
-.settings-section-title:focus-visible {
-  outline: 3px solid var(--focus);
-}
-
-.settings-section-says {
-  margin-top: 2px;
-  font-size: 0.86rem;
-  color: var(--muted);
-}
-
-/* A group heading inside a section, such as Models or Permissions. */
+/* A group heading inside a section, such as Connections. */
 .settings-sub {
   margin: 18px 0 2px;
   font-family: var(--display);
@@ -1074,199 +830,6 @@ textarea {
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--muted);
-}
-
-.settings-section .profile {
-  padding: 14px 2px 4px;
-}
-
-/* A row: its label, and its value or control, which wraps under the label
-   when they do not fit side by side. */
-.settings-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  min-height: 48px;
-  margin: 0;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.settings-row-label {
-  font-size: 0.97rem;
-  font-weight: 600;
-}
-
-.settings-row-value {
-  min-width: 0;
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.settings-permissions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.settings-permissions .settings-sub {
-  margin-top: 12px;
-}
-
-/* The context usage in the Session section: its label and percentage on
-   one line, and the bar the width of the section under them. */
-.settings-context {
-  padding-top: 12px;
-}
-
-.settings-context .context {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'label says' 'track track';
-  row-gap: 7px;
-}
-
-.settings-context .context-label {
-  grid-area: label;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.settings-context .context-says {
-  grid-area: says;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.settings-context .context-track {
-  grid-area: track;
-  max-width: none;
-  height: 8px;
-  border-radius: 4px;
-}
-
-.settings-context .context-fill {
-  border-radius: 4px;
-}
-
-.settings-context .settings-says {
-  margin-top: 5px;
-}
-
-/* Appearance: three choices in one control, each a radio button that
-   fills its segment. */
-.appearance {
-  display: inline-flex;
-  max-width: 100%;
-  border: 1px solid var(--edge-strong);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--tile);
-}
-
-.appearance-choice {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 64px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-left: 1px solid var(--edge-strong);
-  color: var(--ink);
-  font-size: 0.95rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.appearance-choice:first-child {
-  border-left: 0;
-}
-
-.appearance-choice input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.appearance-choice.chosen {
-  background: var(--green);
-  color: var(--on-green);
-  font-weight: 600;
-}
-
-.appearance-choice:has(input:focus-visible) {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
-}
-
-/* Under Appearance, while the last choice could not be stored. */
-.appearance-unkept {
-  margin: 0;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-/* On a wide screen: the index beside the sections, sticky as they scroll,
-   with the section in view marked. */
-@media (min-width: 900px) {
-  .settings {
-    display: grid;
-    grid-template-columns: 12rem minmax(0, var(--column));
-    column-gap: 48px;
-    justify-content: center;
-    align-items: start;
-    max-width: 64rem;
-  }
-
-  .settings-title {
-    grid-column: 1 / -1;
-  }
-
-  .settings-index {
-    display: block;
-    position: sticky;
-    top: 22px;
-    margin-top: 22px;
-    padding-top: 8px;
-    border-top: 3px double var(--plaque-rule);
-  }
-
-  .settings-index-item {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 0;
-    border-left: 3px solid transparent;
-    background: none;
-    color: var(--ink);
-    font-size: 1rem;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .settings-index-item[aria-current] {
-    border-left-color: var(--green);
-    background: var(--plaque);
-    font-weight: 600;
-  }
-
-  .settings-section {
-    padding: 18px 24px 20px;
-  }
-
 }
 
 /* ConnectionsGroup, in the Agent section under ModelsGroup: the user's own
