@@ -3,7 +3,8 @@
 // and in dark, and at a desktop's width. A new user confirms the two names,
 // and the agent's first message is drawn as it is written, as any message
 // of the agent's is, with Send held as during any reply and the line for an
-// empty session gone; then the user writes, and the page loaded again
+// empty session gone, and a paragraph drawn only once it is whole; then
+// the user writes, and the page loaded again
 // shows the first words first, and a reply cut into three tiles. A second
 // user's first words fail, and the conversation is empty and takes a
 // message. At every step it fails if the page is wider than its window,
@@ -23,7 +24,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
-import { answersLook, faceLook, tilesLook } from './messages-look.mjs'
+import { answersLook, faceLook, focusByKeyboard, marksLook, noteLook, replyRingLook, tilesLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -39,7 +40,9 @@ const VARIANTS = [
   { name: 'desktop', scheme: 'light', viewport: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false } },
 ]
 
-const GREETING = 'Good evening, Sam. I am Theo. '
+// The first words: a paragraph that arrives whole before the gate, and one
+// still being written after it.
+const GREETING = 'Good evening, Sam. I am Theo.\n\n'
 const REST =
   'I keep our conversation in my memory, and I can search it, work with files in my Workspace and look things up on the web. How would you like me to be?'
 const WORDS = GREETING + REST
@@ -172,8 +175,22 @@ async function run(variant) {
     await check(page, 'the first words being written')
     await shot(page, '01-writing')
 
+    // The paragraph still being written is drawn only once it is whole: no
+    // part of it is ever drawn alone.
+    const drawn = []
+    let watching = true
+    const sampling = (async () => {
+      while (watching) {
+        drawn.push(await page.$eval('[data-testid=agent-message] [data-testid=message-text]', (reply) => reply.textContent.replace(/\s+/g, ' ')).catch(() => ''))
+        await sleep(15)
+      }
+    })()
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'How would you like me to be?')
+    watching = false
+    await sampling
+    const parts = drawn.filter((text) => text.includes('I keep our') && !text.includes('How would you like me to be?'))
+    assert.deepEqual(parts, [], 'a paragraph is drawn only once it is whole')
     await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
     await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '6%')
     assert.equal(stub.state.firstWordsStarts, 1)
@@ -198,11 +215,12 @@ async function run(variant) {
     await sleep(300)
     assert.deepEqual(await page.evaluate(faceLook, '[data-testid=suggested-answers] button:last-of-type', 'focused'), [], `${variant.name}: a suggested answer focused`)
     await page.focus('#composer-text')
-    assert.deepEqual(
-      await page.$eval('[data-testid=opening] [data-testid=agent-portrait]', (portrait) => [portrait.getBoundingClientRect().width, window.e2e.themed('width', '--spacing-portrait-opening')]).then(([width, wanted]) => [`${width}px`, wanted]).then(([found, wanted]) => found === wanted),
-      true,
-      `${variant.name}: the opening's portrait at its size`,
-    )
+    const opening = await page.$eval('[data-testid=opening] [data-testid=agent-portrait]', (portrait) => {
+      const box = portrait.getBoundingClientRect()
+      const wanted = window.e2e.themed('width', '--spacing-portrait-opening')
+      return { found: [`${box.width}px`, `${box.height}px`], wanted: [wanted, wanted] }
+    })
+    assert.deepEqual(opening.found, opening.wanted, `${variant.name}: the opening's portrait at its size`)
     await shot(page, '02-written')
 
     // The user writes, and is answered after them.
@@ -251,6 +269,24 @@ async function run(variant) {
       said: 'Theo: I will keep it short. One thing at a time: what you ask for nothing you cannot undo That is how I will work.',
     })
     assert.deepEqual(await page.evaluate(tilesLook), [], `${variant.name}: the messages' looks`)
+    assert.deepEqual(await page.evaluate(marksLook), [], `${variant.name}: the days' headings and the times`)
+    // Its control reached by Tab draws the ring round all of its tiles.
+    const replies = await page.$$('[data-testid=agent-message]')
+    await focusByKeyboard(page, '[data-testid=agent-message]:last-child [data-testid=message-more]')
+    assert.deepEqual(await page.evaluate(replyRingLook, replies.length - 1), [], `${variant.name}: the ring round a reply's tiles`)
+    await page.$eval('[data-testid=agent-message]:last-child [data-testid=message-more]', (control) => control.blur())
+    // A tap on its last tile opens its menu, which moves nothing: it stands
+    // no taller than the time it takes the place of; and a second tap shuts
+    // it.
+    const tiles = await replies.at(-1).$$('[data-testid=reply-tile]')
+    const placed = () => replies.at(-1).evaluate((reply) => [reply.getBoundingClientRect().top, reply.getBoundingClientRect().height])
+    const shut = await placed()
+    await tiles.at(-1).click()
+    await replies.at(-1).waitForSelector('[data-testid=message-menu]')
+    const open = await placed()
+    assert.deepEqual(open, shut, `${variant.name}: the reply, its menu opened by a tap on its last tile, where it stood`)
+    await tiles.at(-1).click()
+    await page.waitForFunction(() => !document.querySelector('[data-testid=message-menu]'))
     await check(page, 'a reply in three tiles')
     await shot(page, '05-reply-in-tiles')
   } finally {
@@ -275,11 +311,14 @@ async function run(variant) {
     await second.page.type('#name-user', 'Ana')
     await second.page.click('[data-testid=names-form] button[type=submit]')
     await second.page.waitForSelector('#composer-text')
-    // Written, and then failed.
-    await waitText(second.page, '[data-testid=agent-message] [data-testid=message-text]', 'Good eve')
+    // Being written, and then failed: nothing of their unfinished paragraph
+    // is drawn, the typing indicator standing for it.
+    await second.page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    assert.equal(await second.page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
     await waitFor(() => failing.state.firstWordsStarts === 1 && failing.state.writing === null)
     await second.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [data-testid=message-text]'))
     await waitText(second.page, '[data-testid=conversation-none]', 'No messages yet.')
+    assert.deepEqual(await second.page.evaluate(noteLook, '[data-testid=conversation-none]', 'muted-foreground'), [], `${variant.name}: the note of an empty conversation`)
     assert.equal(await second.page.$('[data-testid=agent-message] [data-testid=message-text]'), null, 'nothing of the failed first words is shown')
     await second.page.type('#composer-text', 'Hello?')
     await second.page.waitForFunction(() => !document.querySelector('[data-testid=composer-send]').disabled)

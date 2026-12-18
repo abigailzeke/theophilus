@@ -1,7 +1,19 @@
 // The looks of the conversation's messages and notes, read in the page
 // against the theme's tokens through window.e2e, for the drives that reach
 // them. Each is passed to page.evaluate, and returns what differs from A's
-// drawing as lines, empty when nothing does.
+// drawing as lines, empty when nothing does; and focusByKeyboard, which
+// puts the keyboard's focus on a control before its look is read.
+
+// Moves the keyboard's focus to a control by Tab, from the control before
+// it, and lets the kit's transition of its ring end.
+export async function focusByKeyboard(page, selector) {
+  await page.$eval(selector, (control) => {
+    const all = [...document.querySelectorAll('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])')]
+    all[all.indexOf(control) - 1]?.focus()
+  })
+  await page.keyboard.press('Tab')
+  await new Promise((resolve) => setTimeout(resolve, 300))
+}
 
 // Her tiles and his, in the open session or in the earlier messages:
 // - his reply is one message drawn as its tiles, each A's white tile with
@@ -11,6 +23,7 @@
 //   tiles are pale grey with grey words, and no portrait;
 // - her tile is her green, its corner toward her; an earlier one's pale
 //   green with green words;
+// - every tile padded 10 above and below and 14 at its sides;
 // - two messages of the open session one after the other stand 16 apart,
 //   4 of the column's gap and 12 for a new speaker, and the earlier ones 4.
 export function tilesLook() {
@@ -21,6 +34,8 @@ export function tilesLook() {
   const tail = radius('--radius-tile-tail')
   const portrait = themed('width', '--spacing-portrait-message')
   const room = themed('width', '--spacing')
+  const padding = [2.5, 3.5, 2.5, 3.5].map((steps) => `${steps * parseFloat(room)}px`)
+  const padded = (style) => [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
   const corners = (style) => [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius]
   const edges = (style) => ['Top', 'Right', 'Bottom', 'Left'].map((side) => `${style[`border${side}Width`]} ${style[`border${side}Style`]} ${style[`border${side}Color`]}`)
   const want = (what, found, wanted) => {
@@ -34,7 +49,7 @@ export function tilesLook() {
   for (const message of document.querySelectorAll('[data-testid=agent-message]')) {
     const quiet = earlier(message)
     const where = `${quiet ? 'an earlier' : 'a'} reply`
-    const tiles = [...message.querySelectorAll('[data-testid=reply-tile]')]
+    const tiles = [...message.querySelectorAll('[data-testid=reply-tile], [data-testid=empty-reply]')]
     const portraits = message.querySelectorAll('[data-testid=agent-portrait]')
     if (!tiles.length) problems.push(`${where} with no tile`)
     tiles.forEach((each, index) => {
@@ -44,6 +59,7 @@ export function tilesLook() {
       const edge = `1px solid ${quiet ? 'rgba(0, 0, 0, 0)' : colour('agent-tile-edge')}`
       want(`${where}'s tile ${index + 1}, its edges`, edges(style), [edge, edge, edge, edge])
       want(`${where}'s tile ${index + 1}, its corners`, corners(style), [!quiet && index === 0 ? tail : tile, tile, tile, tile])
+      want(`${where}'s tile ${index + 1}, its padding`, padded(style), padding)
       if (index) {
         const before = tiles[index - 1].getBoundingClientRect()
         const box = each.getBoundingClientRect()
@@ -70,6 +86,7 @@ export function tilesLook() {
     want(`${where}, its fill`, style.backgroundColor, colour(quiet ? 'primary-subtle' : 'user-tile'))
     want(`${where}, its words`, style.color, colour(quiet ? 'primary-text' : 'user-tile-foreground'))
     want(`${where}, its corners`, corners(style), [tile, quiet ? tile : tail, tile, tile])
+    want(`${where}, its padding`, padded(style), padding)
   }
 
   // Each message after another, with nothing between them but the gap.
@@ -83,18 +100,45 @@ export function tilesLook() {
   return problems
 }
 
+// The day's headings and the times, as A draws them: a heading centred in
+// the App's small grey words, its day in the text's colour and weight; a
+// time in the small grey words, its figures of one width.
+export function marksLook() {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const small = themed('font-size', '--text-xs')
+  for (const day of document.querySelectorAll('[data-testid=day]')) {
+    const style = getComputedStyle(day)
+    const name = getComputedStyle(day.querySelector('b'))
+    const found = [style.fontSize, style.color, style.fontWeight, name.color, name.fontWeight]
+    const wanted = [small, colour('muted-foreground'), '400', colour('foreground'), '600']
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`the day "${day.textContent.trim()}": ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
+    const view = day.parentElement.getBoundingClientRect()
+    const box = day.getBoundingClientRect()
+    if (Math.abs(box.left - view.left - (view.right - box.right)) > 1) problems.push(`the day "${day.textContent.trim()}" is not centred`)
+  }
+  for (const stamp of document.querySelectorAll('[data-testid=stamp]')) {
+    const style = getComputedStyle(stamp)
+    const found = [style.fontSize, style.color, style.fontVariantNumeric]
+    const wanted = [small, colour('muted-foreground'), 'tabular-nums']
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`the time "${stamp.textContent.trim()}": ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
+  }
+  return problems
+}
+
 // The App's note, as A draws it: an outline in the App's edge at the
 // notice's corner, on no fill, centred in the column; its words in the
 // App's small words and in its tone, grey or the warning's amber, with the
 // seal before them at the small icon's size, in their tone, on their line.
-export function noteLook(selector, tone) {
+// The notes read are those at `selector` whose words hold `words`.
+export function noteLook(selector, tone, words = '') {
   const { colour, themed } = window.e2e
   const problems = []
   const want = (what, found, wanted) => {
     if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
   }
-  const notes = document.querySelectorAll(selector)
-  if (!notes.length) problems.push(`no note at ${selector}`)
+  const notes = [...document.querySelectorAll(selector)].filter((note) => note.textContent.includes(words))
+  if (!notes.length) problems.push(`no note at ${selector} that says "${words}"`)
   for (const note of notes) {
     const style = getComputedStyle(note)
     const edge = `1px solid ${colour('app-edge')}`
@@ -115,11 +159,14 @@ export function noteLook(selector, tone) {
     const small = themed('width', '--spacing-icon-sm')
     want(`${where}, its seal's size`, [`${mark.width}px`, `${mark.height}px`], [small, small])
     want(`${where}, its seal's ink`, getComputedStyle(seal).color, colour(tone === 'warning' ? 'warning' : 'app-mark'))
-    // On the line of the words after it, its foot at the foot of their
-    // letters.
+    // On the line of the first words after it, its foot at the foot of
+    // their letters.
+    const walker = document.createTreeWalker(seal.parentElement, NodeFilter.SHOW_TEXT)
+    let words = walker.nextNode()
+    while (words && (!words.textContent.trim() || !(seal.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING))) words = walker.nextNode()
     const range = document.createRange()
-    range.setStart(seal.nextSibling, 0)
-    range.setEnd(seal.nextSibling, 1)
+    range.setStart(words, words.textContent.search(/\S/))
+    range.setEnd(words, words.textContent.search(/\S/) + 1)
     const letter = range.getBoundingClientRect()
     if (Math.abs(mark.bottom - letter.bottom) > 1.5) problems.push(`${where}, its seal's foot ${mark.bottom.toFixed(1)} from its words' ${letter.bottom.toFixed(1)}`)
   }
@@ -202,6 +249,25 @@ export function failureLook() {
     if (Math.abs(right(sentence) - tile.right) > 0.5) problems.push(`the sentence ends at ${right(sentence)}, her tile at ${tile.right}`)
     const button = failure.querySelector('button')
     if (button && Math.abs(right(button) - tile.right) > 0.5) problems.push(`its button ends at ${right(button)}, her tile at ${tile.right}`)
+  }
+  return problems
+}
+
+// The ring round a reply while its control has the keyboard's focus: the
+// theme's ring, drawn round the reply's tiles, every one of them inside it.
+export function replyRingLook(index) {
+  const { colour } = window.e2e
+  const reply = document.querySelectorAll('[data-testid=agent-message]')[index]
+  const around = reply.querySelector('[data-testid=message-text]')
+  const style = getComputedStyle(around)
+  const problems = []
+  if (document.activeElement !== reply.querySelector('[data-testid=message-more]')) problems.push('its control has not the focus')
+  const ring = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`
+  if (ring !== `3px solid ${colour('ring')}`) problems.push(`its ring ${ring}`)
+  const box = around.getBoundingClientRect()
+  for (const tile of reply.querySelectorAll('[data-testid=reply-tile]')) {
+    const drawn = tile.getBoundingClientRect()
+    if (drawn.left < box.left - 0.5 || drawn.right > box.right + 0.5 || drawn.top < box.top - 0.5 || drawn.bottom > box.bottom + 0.5) problems.push(`a tile out of the ring: ${JSON.stringify([drawn.left, drawn.top, drawn.right, drawn.bottom])}`)
   }
   return problems
 }

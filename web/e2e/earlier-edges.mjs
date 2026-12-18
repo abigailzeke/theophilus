@@ -23,7 +23,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
-import { faceLook } from './messages-look.mjs'
+import { faceLook, noteLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -67,11 +67,11 @@ async function check(name, body) {
 }
 
 
-async function opened({ width, theme, delayPages = 0 }) {
+async function opened({ width, theme, delayPages = 0, messages = TODAY }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   stub.state.session = 'today'
-  stub.state.messages = TODAY.map((message) => ({ ...message }))
+  stub.state.messages = messages.map((message) => ({ ...message }))
   stub.state.earlier = structuredClone(EARLIER)
   stub.state.earlierSessions = structuredClone(SESSIONS)
   await stub.start()
@@ -168,6 +168,17 @@ try {
     }
   })
 
+  await check('with the newest thousand messages of the open session shown, the App says so in its note, as A draws it', async () => {
+    const thousand = Array.from({ length: 1000 }, (_, index) => ({ id: index % 2 ? null : `m-${index}`, sender: index % 2 ? 'agent' : 'user', text: `Message ${index + 1} of the day.`, time: at(index * 0.01) }))
+    const { page, close } = await opened({ width: 390, theme: 'light', messages: thousand })
+    try {
+      await page.waitForSelector('[data-testid=newest-note]')
+      assert.deepEqual(await page.evaluate(noteLook, '[data-testid=newest-note]', 'muted-foreground'), [])
+    } finally {
+      await close()
+    }
+  })
+
   for (const width of [320, 390, 430]) {
     for (const theme of ['light', 'dark']) {
       await check(`at ${width} in ${theme}: nothing past the side, the reader kept in place, and the earlier messages at 4.5 to 1 or more`, async () => {
@@ -203,7 +214,7 @@ try {
               return parse(getComputedStyle(document.body).backgroundColor)
             }
             let lowest = 99
-            for (const element of document.querySelectorAll('[data-testid=earlier] [data-testid=message-text] p, [data-testid=earlier] [data-testid=message-text], [data-testid=earlier] [data-testid=stamp], [data-testid=earlier] [data-testid=session-says], [data-testid=earlier] [data-testid=day]')) {
+            for (const element of document.querySelectorAll('[data-testid=earlier] [data-testid=reply-tile], [data-testid=earlier] [data-testid=reply-tile] *, [data-testid=earlier] [data-testid=user-message] [data-testid=message-text], [data-testid=earlier] [data-testid=stamp], [data-testid=earlier] [data-testid=session-says], [data-testid=earlier] [data-testid=day]')) {
               if (!element.textContent.trim()) continue
               const ink = parse(getComputedStyle(element).color)
               const under = ground(element)

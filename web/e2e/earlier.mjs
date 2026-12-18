@@ -30,7 +30,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
-import { faceLook, noteLook, tilesLook } from './messages-look.mjs'
+import { faceLook, focusByKeyboard, marksLook, noteLook, tilesLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -227,6 +227,7 @@ async function run(theme) {
     // green and his white or night tile, each reply with its portrait; and
     // the note where each session ended is the App's.
     assert.deepEqual(await page.evaluate(tilesLook), [], `${theme}: the messages' looks`)
+    assert.deepEqual(await page.evaluate(marksLook), [], `${theme}: the days' headings and the times`)
     assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-says]', 'muted-foreground'), [], `${theme}: the notes where sessions ended`)
     // The plaque's sentence is one run, never broken round the agent's name.
     const lines = await page.$eval('[data-testid=session-says]', (plaque) => {
@@ -382,17 +383,6 @@ async function inView(page, what, selector = '[data-testid=conversation-view] [d
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
-}
-
-// Moves the keyboard's focus to a control by Tab, from the control before
-// it, and lets the kit's transition of its ring end.
-async function focusByKeyboard(page, selector) {
-  await page.$eval(selector, (control) => {
-    const all = [...document.querySelectorAll('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])')]
-    all[all.indexOf(control) - 1]?.focus()
-  })
-  await page.keyboard.press('Tab')
-  await sleep(300)
 }
 
 async function clickButton(page, text) {
