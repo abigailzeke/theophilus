@@ -47,6 +47,22 @@ describe('a file write, in the request', () => {
     expect(whole).toBe(`${TWELVE.trimEnd().split('\n').join('↵')}↵`)
   })
 
+  it('hides its first lines while its whole content is open, and shows them again once it is closed', async () => {
+    const { root, app } = mount(shown(write(TWELVE)))
+    await nextTick()
+    const first = root.querySelector('[data-testid=thing-first]') as HTMLElement
+    const more = root.querySelector('[data-testid=thing-more]') as HTMLDetailsElement
+    const toggle = async (open: boolean) => {
+      more.open = open
+      more.dispatchEvent(new Event('toggle'))
+      await nextTick()
+      return first.style.display
+    }
+    const seen = [first.style.display, await toggle(true), await toggle(false)]
+    app.unmount()
+    expect(seen).toEqual(['', 'none', ''])
+  })
+
   it('shows a write of four lines or fewer whole, with nothing to open', async () => {
     const { root, app } = mount(shown(write('one\ntwo\nthree\nfour\n')))
     await nextTick()
