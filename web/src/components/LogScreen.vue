@@ -7,7 +7,8 @@
 // The screen is its own scroller, so it can keep the reader's place when
 // newer entries arrive above, and the browser's own anchoring is off.
 import { CircleAlertIcon, TriangleAlertIcon } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { unrefElement } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -31,6 +32,7 @@ const state = logStore.state
 const scroller = ref<HTMLElement | null>(null)
 const title = ref<HTMLElement | null>(null)
 const partsOpen = ref(false)
+const partsButton = useTemplateRef<InstanceType<typeof Button>>('partsButton')
 // Newer entries added above while the user was scrolled down.
 const unseen = ref(0)
 const now = ref(new Date())
@@ -59,6 +61,13 @@ watch(() => props.about, open)
 
 function chooseLevel(level: unknown) {
   void logStore.setLevel(level as Level)
+}
+
+// Closing the filter by Done or by Escape puts the focus back on
+// Components, which opened it, where it would otherwise fall to the page.
+function closeParts() {
+  partsOpen.value = false
+  unrefElement(partsButton)?.focus()
 }
 
 function togglePart(key: PartKey, on: boolean | 'indeterminate') {
@@ -203,14 +212,14 @@ onBeforeUnmount(() => {
                 </NativeSelect>
               </Field>
               <CollapsibleTrigger as-child>
-                <Button data-testid="log-parts-button" variant="outline" type="button">
+                <Button ref="partsButton" data-testid="log-parts-button" variant="outline" type="button">
                   {{ W.log.partsButton }}
                   <CollapsibleChevron :stroke-width="1.75" />
                 </Button>
               </CollapsibleTrigger>
             </div>
             <CollapsibleContent id="log-parts" as-child>
-              <Card class="p-4" @keydown.esc="partsOpen = false">
+              <Card class="p-4" @keydown.esc="closeParts">
                 <FieldSet class="gap-0">
                   <FieldLegend>{{ W.log.partsLegend }}</FieldLegend>
                   <div data-testid="log-parts-quick" class="flex flex-wrap gap-2">
@@ -223,7 +232,7 @@ onBeforeUnmount(() => {
                       <span data-testid="log-part-words">{{ W.log.parts[part.key] }}</span>
                     </label>
                   </div>
-                  <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="partsOpen = false">{{ W.log.done }}</Button>
+                  <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="closeParts">{{ W.log.done }}</Button>
                 </FieldSet>
               </Card>
             </CollapsibleContent>
