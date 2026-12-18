@@ -73,7 +73,7 @@ describe('the answers of a request', () => {
     app.unmount()
   })
 
-  it('wait, but for Deny, until the end of a thing taller than its box has been in view', async () => {
+  it('wait, but for Deny, described by the line under it, until the end of a thing taller than its box has been in view', async () => {
     // A box of 100 pixels holding 500, with lines of 20 pixels, in a sheet
     // that shows all of the box.
     let scrollTop = 0
@@ -105,6 +105,9 @@ describe('the answers of a request', () => {
       expect(waits(root, '[data-testid=answer-deny]')).toBe(false)
       expect([waits(root, '[data-testid=answer-allow]'), waits(root, '[data-testid=answer-always]')]).toEqual([true, true])
       expect((root.querySelector('[data-testid=answer-allow]') as HTMLButtonElement).disabled).toBe(false)
+      // What holds them describes them.
+      const described = (selector: string) => document.getElementById(root.querySelector(selector)?.getAttribute('aria-describedby') ?? '')
+      expect([described('[data-testid=answer-allow]'), described('[data-testid=answer-always]')]).toEqual([root.querySelector('[data-testid=thing-below]'), root.querySelector('[data-testid=thing-below]')])
       expect(root.querySelector('[data-testid=thing-below]')?.textContent).toBe(
         '20 more lines below. Scroll to the end to enable Allow and Always allow.',
       )
@@ -120,6 +123,7 @@ describe('the answers of a request', () => {
       await nextTick()
       expect(root.querySelector('[data-testid=thing-below]')).toBeNull()
       expect(waits(root, '[data-testid=answer-allow]')).toBe(false)
+      expect(root.querySelector('[data-testid=answer-allow]')?.hasAttribute('aria-describedby')).toBe(false)
       press(root, '[data-testid=answer-allow]')
       expect(answers).toEqual(['allow'])
       app.unmount()

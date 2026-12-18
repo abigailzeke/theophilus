@@ -192,7 +192,10 @@ watch(answersDisabled, (disabled) => {
 // Button refuses their press. The end counts as seen only while it is in
 // view: its box scrolled to the end, and its bottom between the sheet's
 // visible top and the answers. Jumping past it, with the End key, the
-// scroll bar or a fling, does not count. Once seen, it stays seen.
+// scroll bar or a fling, does not count. Once seen, it stays seen. While
+// they wait, the line under the thing describes them, so that what holds
+// them is said where they are.
+const BELOW_ID = 'request-below'
 const seen = ref(true)
 const below = ref(0)
 const past = ref(false)
@@ -272,7 +275,7 @@ watch(() => request.value.id, changed)
       <template v-if="described.kind === 'shell'">
         <p data-testid="field-label" :class="LABEL">{{ W.request.command }}</p>
         <pre :id="THING_ID" ref="thing" :class="WELL"><VisibleText :text="field('command') ?? json" ascii /></pre>
-        <ThingBelow v-if="!seen" :past="past" :says="belowSays" />
+        <ThingBelow v-if="!seen" :id="BELOW_ID" :past="past" :says="belowSays" />
         <AgentSays v-if="field('description')" :agent="agent" :label="W.request.agentsWords" :words="field('description') ?? ''" />
         <p v-if="value('run_in_background') === true" class="text-sm">{{ W.request.background }}</p>
         <p v-if="timeout !== null" class="text-sm">{{ W.request.timeout(timeout) }}</p>
@@ -281,7 +284,7 @@ watch(() => request.value.id, changed)
       <template v-else-if="described.kind === 'write' || described.kind === 'edit' || described.kind === 'read'">
         <p data-testid="field-label" :class="LABEL">{{ W.request.file }}</p>
         <pre :id="THING_ID" ref="thing" :class="WELL"><VisibleText :text="field('file_path') ?? json" ascii /></pre>
-        <ThingBelow v-if="!seen" :past="past" :says="belowSays" />
+        <ThingBelow v-if="!seen" :id="BELOW_ID" :past="past" :says="belowSays" />
         <template v-if="described.kind === 'write' && field('content') !== null">
           <p data-testid="field-label" :class="LABEL">{{ W.request.write }}</p>
           <pre v-show="!whole" data-testid="thing-first" :class="WELL"><VisibleText :text="written.first" /></pre>
@@ -326,14 +329,14 @@ watch(() => request.value.id, changed)
             class="text-muted-foreground"
           ><VisibleText :text="url.written.port + url.written.rest" ascii /></span></pre>
         <pre v-else :id="THING_ID" ref="thing" :class="WELL"><VisibleText :text="field('url') ?? json" ascii /></pre>
-        <ThingBelow v-if="!seen" :past="past" :says="belowSays" />
+        <ThingBelow v-if="!seen" :id="BELOW_ID" :past="past" :says="belowSays" />
         <AgentSays v-if="field('prompt')" :agent="agent" :label="W.request.pagePrompt" :words="field('prompt') ?? ''" />
       </template>
 
       <template v-else-if="described.kind === 'search'">
         <p data-testid="field-label" :class="LABEL">{{ W.request.query }}</p>
         <pre :id="THING_ID" ref="thing" :class="WELL"><VisibleText :text="field('query') ?? json" /></pre>
-        <ThingBelow v-if="!seen" :past="past" :says="belowSays" />
+        <ThingBelow v-if="!seen" :id="BELOW_ID" :past="past" :says="belowSays" />
         <template v-if="list('allowed_domains').length">
           <p data-testid="field-label" :class="LABEL">{{ W.request.onlySites }}</p>
           <ul class="space-y-1.5 text-sm">
@@ -351,7 +354,7 @@ watch(() => request.value.id, changed)
       <template v-else>
         <p data-testid="field-label" :class="LABEL">{{ W.request.input }}</p>
         <pre :id="THING_ID" ref="thing" :class="WELL"><VisibleText :text="json" /></pre>
-        <ThingBelow v-if="!seen" :past="past" :says="belowSays" />
+        <ThingBelow v-if="!seen" :id="BELOW_ID" :past="past" :says="belowSays" />
       </template>
 
       <template v-if="others.length">
@@ -385,7 +388,7 @@ watch(() => request.value.id, changed)
             <Button data-testid="answer-deny" variant="outline" size="tall" class="md:min-w-36" type="button" :disabled="answersDisabled" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
               {{ W.request.deny }}
             </Button>
-            <Button data-testid="answer-allow" variant="default" size="tall" class="md:min-w-36" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
+            <Button data-testid="answer-allow" variant="default" size="tall" class="md:min-w-36" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" :aria-describedby="seen ? undefined : BELOW_ID" @pointerdown="down('allow')" @click="pressedOn($event, 'allow')">
               {{ W.request.allow }}
             </Button>
           </div>
@@ -402,7 +405,7 @@ watch(() => request.value.id, changed)
       </ul>
       <!-- On Allow's side at its own width, never over Deny's column, so a
            slip from Deny never lands on it. -->
-      <Button data-testid="answer-always" variant="outline" class="self-end" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
+      <Button data-testid="answer-always" variant="outline" class="self-end" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" :aria-describedby="seen ? undefined : BELOW_ID" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
         {{ W.request.always }}
       </Button>
     </div>

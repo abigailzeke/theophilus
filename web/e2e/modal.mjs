@@ -702,6 +702,7 @@ function lookOf(what, phone, dark = false) {
     for (const name of ['allow', 'always']) {
       const answer = document.querySelector(`[data-testid=answer-${name}]`)
       want(`${name} held by aria-disabled`, `${answer.disabled} ${answer.getAttribute('aria-disabled')}`, 'false true')
+      want(`${name} described by what holds it`, document.getElementById(answer.getAttribute('aria-describedby'))?.getAttribute('data-testid'), 'thing-below')
       face(name, held)
     }
     want("the time's words", getComputedStyle(document.querySelector('[data-testid=request-time]')).color, colour('destructive'))
