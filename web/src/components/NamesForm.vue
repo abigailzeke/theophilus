@@ -109,7 +109,7 @@ function typed(field: 'agent' | 'user') {
         <FieldError v-if="state.form.user" id="name-user-error">{{ state.form.user }}</FieldError>
       </Field>
       <FieldError v-if="state.form.whole" data-testid="names-failure">{{ state.form.whole }}</FieldError>
-      <Button type="submit" size="tall" class="w-full" :disabled="state.form.busy">
+      <Button type="submit" variant="default" size="tall" class="w-full" :disabled="state.form.busy">
         {{ state.form.busy ? W.names.confirming : W.names.confirm }}
       </Button>
     </form>
