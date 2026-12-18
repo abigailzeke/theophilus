@@ -25,7 +25,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     v-slot="slotProps"
     data-slot="checkbox"
     v-bind="forwarded"
-    :class="cn('border-input bg-card text-primary-foreground data-checked:border-primary-edge data-checked:bg-primary disabled:border-dashed disabled:bg-transparent disabled:text-muted-foreground flex size-5 items-center justify-center rounded-xs border peer shrink-0 disabled:cursor-not-allowed', props.class)"
+    :class="cn('border-input bg-card text-primary-foreground data-checked:border-primary-edge data-checked:bg-primary disabled:border-dashed disabled:border-input disabled:bg-transparent disabled:text-muted-foreground flex size-5 items-center justify-center rounded-xs border peer shrink-0 disabled:cursor-not-allowed', props.class)"
   >
     <CheckboxIndicator
       data-slot="checkbox-indicator"
