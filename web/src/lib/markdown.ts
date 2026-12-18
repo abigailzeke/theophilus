@@ -125,7 +125,8 @@ for (const rule of ['th_open', 'td_open'] as const) {
 // - a paragraph begins a tile;
 // - a heading begins a tile, and keeps the block after it, a heading too,
 //   so that no heading stands alone; a heading at the reply's end joins the
-//   tile before it;
+//   tile before it, unless a rule cut the two apart, since a rule's cut is
+//   never undone;
 // - a rule cuts, and is not drawn: the gap between two tiles is the break;
 // - any other block, a list, a code block, a table or a quotation, stays
 //   whole in the tile before it, and begins a tile where nothing stands
@@ -136,10 +137,12 @@ export function replyTiles(text: string, whole = false): string[] {
   const env = {}
   const tokens = md.parse(whole ? text : sureSoFar(text), env)
   const tiles: Token[][] = []
-  // Whether the last tile takes the block that comes next, and whether it
-  // holds headings alone so far.
+  // Whether the last tile takes the block that comes next, whether it
+  // holds headings alone so far, and whether a rule cut it from the tile
+  // before it.
   let open = false
   let headed = false
+  let ruled = false
   for (const block of blocks(tokens)) {
     const type = block[0].type
     if (type === 'hr') {
@@ -148,12 +151,15 @@ export function replyTiles(text: string, whole = false): string[] {
       continue
     }
     const heading = type === 'heading_open'
-    if (!open || (!headed && (heading || type === 'paragraph_open'))) tiles.push([])
+    if (!open || (!headed && (heading || type === 'paragraph_open'))) {
+      ruled = !open && tiles.length > 0
+      tiles.push([])
+    }
     tiles[tiles.length - 1].push(...block)
     open = true
     headed = heading
   }
-  if (headed && tiles.length > 1) tiles[tiles.length - 2].push(...tiles.pop()!)
+  if (headed && !ruled && tiles.length > 1) tiles[tiles.length - 2].push(...tiles.pop()!)
   return tiles.map((tile) => md.renderer.render(tile, md.options, env))
 }
 

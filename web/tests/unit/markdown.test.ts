@@ -154,6 +154,11 @@ describe('a reply cut into tiles', () => {
     expect(tiles('***')).toEqual([])
   })
 
+  it('draws a heading at the reply’s end, after a rule, as a tile of its own, the rule’s cut kept', () => {
+    expect(tiles('Friday is booked.\n\n---\n\n## Saturday')).toEqual([['p'], ['h2']])
+    expect(tiles('Friday is booked.\n\n---\n\nSaturday is not.\n\n## Sunday')).toEqual([['p'], ['p', 'h2']])
+  })
+
   it('loses and reorders nothing but its rules: the tiles together hold every other block of the reply, in order', () => {
     const text = '## Five days\n\nA plan:\n\n1. One\n\n```\ncode\n```\n\n| a |\n|---|\n| 1 |\n\n> said\n\n---\n\nThe end, at [the site](https://example.com).'
     expect(tiles(text).flat()).toEqual(['h2', 'p', 'ol', 'pre', 'div', 'blockquote', 'p'])
