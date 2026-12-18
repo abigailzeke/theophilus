@@ -384,7 +384,7 @@ watch(() => request.value.id, changed)
           <!-- On a desktop each answer is at least 36 steps wide, past the 30
              A draws, so that Always allow, at its own width in its box
              above, stands wholly on Allow's side. -->
-        <div data-testid="request-answers" class="grid grid-cols-2 gap-2">
+          <div data-testid="request-answers" class="grid grid-cols-2 gap-2">
             <Button data-testid="answer-deny" variant="outline" size="tall" class="md:min-w-36" type="button" :disabled="answersDisabled" @pointerdown="down('deny')" @click="pressedOn($event, 'deny')">
               {{ W.request.deny }}
             </Button>
@@ -404,8 +404,11 @@ watch(() => request.value.id, changed)
         <li v-for="(grant, index) in request.grants" :key="index" data-testid="always-grant-words"><WordsText :words="grantWords(grant)" capital />.</li>
       </ul>
       <!-- On Allow's side at its own width, never over Deny's column, so a
-           slip from Deny never lands on it. -->
-      <Button data-testid="answer-always" variant="outline" class="self-end" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" :aria-describedby="seen ? undefined : BELOW_ID" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
+           slip from Deny never lands on it. It is never wider than the room
+           to the right of Deny's column, half its box and half the gap, and
+           its words wrap before it reaches Deny's side, at any width and any
+           size of text. -->
+      <Button data-testid="answer-always" variant="outline" class="max-w-[calc(50%+var(--spacing))] self-end whitespace-normal" type="button" :disabled="answersDisabled" :aria-disabled="seen ? undefined : 'true'" :aria-describedby="seen ? undefined : BELOW_ID" @pointerdown="down('always')" @click="pressedOn($event, 'always')">
         {{ W.request.always }}
       </Button>
     </div>
