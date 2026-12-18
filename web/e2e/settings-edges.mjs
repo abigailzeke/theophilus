@@ -14,6 +14,11 @@
 //    Settings, on a phone and on a laptop, and from the index's "Log" on a
 //    laptop, the top with its way back stays at the top of the window,
 //    and the App's frame is where it was and cannot be scrolled.
+// 6. Settings' looks at their edges, against the theme, in light and in
+//    dark: the context's bar with no numbers, in part, past half in amber
+//    and full; the shell's switch on, and held while the settings cannot
+//    be read; a Remove held while its permission has no id; and a phone on
+//    its side, which keeps a phone's room in height.
 //
 // Pictures go to E2E_SHOTS, or e2e/shots. Chrome opens no window.
 
@@ -24,7 +29,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { faceLook } from './messages-look.mjs'
+import { meterLook, settingsLook, switchLook } from './settings-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -68,12 +75,12 @@ async function check(name, body) {
 }
 
 
-async function open(context, stub, viewport, { refuseStorage = false, fontSize = null } = {}) {
+async function open(context, stub, viewport, { refuseStorage = false, fontSize = null, scheme = 'light' } = {}) {
   const page = await context.newPage()
   await listen(page)
   await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
-  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }])
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }])
   if (refuseStorage) {
     await page.evaluateOnNewDocument(() => {
       Object.defineProperty(window, 'localStorage', {
@@ -254,6 +261,69 @@ try {
       assert.equal(heading, true, `the heading of "${key}" is in the window`)
     }
   })
+  // Settings opened, the permissions read and the kit's transitions ended.
+  const settingsOpened = async (page) => {
+    await page.click('#open-settings')
+    await page.waitForSelector('[data-testid=every-shell-command]:not([aria-disabled])')
+    await page.waitForSelector('[data-testid=model-row]')
+    await sleep(300)
+  }
+  const looks = (found, what) => assert.deepEqual(found, [], what)
+
+  for (const scheme of ['light', 'dark']) {
+    await check(`the context's bar in ${scheme}: none, in part, past half in amber, and full`, async (stub, context) => {
+      for (const [numbers, filled, warn] of [
+        [{ tokens: null, window: null }, 0, false],
+        [{ tokens: 36000, window: 200000 }, 18, false],
+        [{ tokens: 120000, window: 200000 }, 60, true],
+        [{ tokens: 200000, window: 200000 }, 100, true],
+      ]) {
+        stub.state.context = numbers
+        const page = await open(context, stub, PHONE, { scheme })
+        await settingsOpened(page)
+        looks(await page.$eval('[data-testid=context-bar]', meterLook, { filled, warn }), `the context's bar at ${filled}`)
+        await page.$eval('#settings-section-session', (section) => section.scrollIntoView())
+        await page.screenshot({ path: path.join(SHOTS, `settings-edges-context-${filled}-${scheme}.png`) })
+        await page.close()
+      }
+    })
+
+    await check(`the switch in ${scheme}: on, and held while the settings cannot be read; a Remove held`, async (stub, context) => {
+      stub.state.grants = [{ tool: 'Bash', family: 'ls' }, ...stub.state.grants]
+      const page = await open(context, stub, PHONE, { scheme })
+      await settingsOpened(page)
+      looks(await page.evaluate(faceLook, '[data-testid=grant] button', 'held'), 'a Remove held, its permission with no id')
+      await page.click('[data-testid=every-shell-command]')
+      await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]').getAttribute('aria-checked') === 'true')
+      await sleep(300)
+      looks(await page.evaluate(switchLook, 'on'), 'the switch on')
+      await page.$eval('[data-testid=every-shell-command]', (row) => row.scrollIntoView({ block: 'center' }))
+      await page.screenshot({ path: path.join(SHOTS, `settings-edges-switch-on-${scheme}.png`) })
+      await page.click('[data-testid=every-shell-command]')
+      await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]').getAttribute('aria-checked') === 'false')
+      await page.click('#back-to-conversation')
+      await page.waitForSelector('#composer-text')
+      stub.state.settingsUnreadable = true
+      refuse(500, '/api/grants')
+      await page.click('#open-settings')
+      await page.waitForSelector('[data-testid=settings-permissions] [role=alert]')
+      await sleep(300)
+      looks(await page.evaluate(switchLook, 'held'), 'the switch held')
+      await page.$eval('[data-testid=every-shell-command]', (row) => row.scrollIntoView({ block: 'center' }))
+      await page.screenshot({ path: path.join(SHOTS, `settings-edges-switch-held-${scheme}.png`) })
+      stub.state.settingsUnreadable = false
+    })
+  }
+
+  await check("a phone on its side: a phone's room in height, the title 2xl and the groups 20 above and below", async (stub, context) => {
+    const page = await open(context, stub, { width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    await settingsOpened(page)
+    looks(await page.evaluate(settingsLook), 'Settings on a phone on its side')
+    const room = await page.$eval('[data-testid=settings-panel]', (panel) => [getComputedStyle(panel).paddingTop, getComputedStyle(panel).paddingBottom])
+    assert.deepEqual(room, ['24px', '32px'], 'the page padded as a phone is')
+    await page.screenshot({ path: path.join(SHOTS, 'settings-edges-on-its-side.png') })
+  })
+
   await check(QUIET, async () => assert.deepEqual(quiet(), []))
 } finally {
   await browser.close()
