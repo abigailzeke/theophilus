@@ -15,7 +15,7 @@ defineProps<{ note: Note }>()
 </script>
 
 <template>
-  <div data-testid="note-line" :class="[NOTE.box, note.refused ? 'text-warning' : 'text-muted-foreground']">
+  <div data-testid="note-line" :class="[NOTE.box, 'my-3', note.refused ? 'text-warning' : 'text-muted-foreground']">
     <p data-testid="note-says" :class="NOTE.says">
       <AppSeal :class="[NOTE.seal, note.refused && 'text-warning']" />{{ note.lead }}<template v-if="note.doing.length">: <WordsText :words="note.doing" />.</template>
       <template v-if="note.saved.length">{{ ` ${W.settled.saved}: ` }}<WordsText :words="joined(note.saved.map(grantWords))" />.</template>

@@ -5,7 +5,7 @@
 // ConversationView the notes of a session's end, of an unsaved session, of
 // an empty conversation and of the newest messages alone.
 export const NOTE = {
-  box: 'my-3 flex max-w-120 flex-col items-center gap-1 self-center rounded-notice border border-app-edge bg-app-fill px-4 py-2 text-center font-heading text-sm',
+  box: 'flex max-w-[min(100%,--spacing(120))] flex-col items-center gap-1 self-center rounded-notice border border-app-edge bg-app-fill px-4 py-2 text-center font-heading text-sm',
   says: 'max-w-full wrap-anywhere',
   seal: 'mr-1.5 size-icon-sm align-text-bottom',
 }
