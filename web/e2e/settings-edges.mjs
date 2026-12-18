@@ -6,8 +6,9 @@
 //    Settings and coming back, Settings says the look that is shown.
 // 2. A second tab: Dark chosen in one tab is followed by the other, and
 //    the other's Settings says Dark.
-// 3. Text raised by half: at 900 and 1024 points wide, where the index
-//    appears, and at 320, nothing goes past the window's side.
+// 3. Text raised by half: at 900 points wide, just under where the index
+//    appears, at 1024, where it does, and at 320, nothing goes past the
+//    window's side.
 // 4. Back from the Log to Settings, on a laptop: the focus is on "View
 //    log", and "View log" is in view.
 // 5. Moving to a section never moves the App itself: back from the Log to
