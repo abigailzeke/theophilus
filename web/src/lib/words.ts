@@ -865,6 +865,9 @@ export const W = {
     // Accessible name of the typing indicator, shown in the agent's place
     // while a reply is on its way.
     typing: (agent: string) => (agent ? `${agent} is typing` : 'The agent is typing'),
+    // Name of the round button with a down arrow that takes the
+    // conversation back to its latest message.
+    latest: 'Jump to latest',
   },
 
   composer: {
