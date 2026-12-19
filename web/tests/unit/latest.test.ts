@@ -8,17 +8,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eased, farFromEnd, travelTime, travelToEnd, useLatest } from '../../src/lib/latest'
 
 // A scroller `height` tall holding `content`, scrolled to `top`; grow()
-// adds to what it holds, as a reply arriving does.
+// adds to what it holds, as a reply arriving does, and reads() says how
+// often its height was read.
 function scroller(height: number, content: number, top = 0) {
   const element = document.createElement('main')
   let place = top
   let tall = content
+  let read = 0
   Object.defineProperties(element, {
     clientHeight: { get: () => height },
-    scrollHeight: { get: () => tall },
+    scrollHeight: {
+      get: () => {
+        read += 1
+        return tall
+      },
+    },
     scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - height, value))) },
   })
-  return { element, grow: (by: number) => (tall += by) }
+  return { element, grow: (by: number) => (tall += by), reads: () => read }
 }
 
 // Runs frames until `done` or `most` of them have run, and gives every
@@ -133,28 +140,48 @@ describe('the way back for a scroller', () => {
     return { ...made, scope, latest }
   }
 
-  it('is shown when the conversation does not follow its end and lies far from it, and not otherwise', () => {
+  it('is shown when the conversation does not follow its end and lies far from it, and not otherwise, from the frame after it is told', () => {
     const { latest, element, scope } = way(600, 5000, 0)
     const seen: boolean[] = []
+    const look = () => {
+      vi.advanceTimersToNextFrame()
+      seen.push(latest.shown.value)
+    }
     latest.see(false)
     seen.push(latest.shown.value)
+    look()
     latest.see(true)
-    seen.push(latest.shown.value)
+    look()
     element.scrollTop = 5000 - 600 - 500
     latest.see(false)
-    seen.push(latest.shown.value)
+    look()
     scope.stop()
-    expect(seen).toEqual([true, false, false])
+    expect(seen).toEqual([false, true, false, false])
+  })
+
+  it('reads the scroller once a frame, as it is on that frame, however often it is told', () => {
+    const { latest, element, reads, scope } = way(600, 5000, 4400)
+    latest.see(false)
+    element.scrollTop = 0
+    latest.see(true)
+    latest.see(false)
+    const before = reads()
+    vi.advanceTimersToNextFrame()
+    const read = { before, after: reads(), shown: latest.shown.value }
+    scope.stop()
+    expect(read).toEqual({ before: 0, after: 1, shown: true })
   })
 
   it('goes as its travel begins, is not shown again on the way, and calls back once the travel is over at the end', () => {
     const { latest, element, scope } = way(600, 5000, 0)
     latest.see(false)
+    vi.advanceTimersToNextFrame()
     const ended = vi.fn(() => latest.see(true))
     latest.travel(ended)
     const going = { shown: latest.shown.value, travelling: latest.travelling() }
     frames(element, () => false, 3)
     latest.see(false)
+    vi.advanceTimersToNextFrame()
     const onTheWay = latest.shown.value
     frames(element, () => ended.mock.calls.length > 0)
     const over = { shown: latest.shown.value, travelling: latest.travelling(), ended: ended.mock.calls.length, top: element.scrollTop }

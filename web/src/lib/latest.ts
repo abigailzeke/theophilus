@@ -64,14 +64,23 @@ const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce
 // after anything that may have moved the view or the end, with whether the
 // conversation follows its end; travel(ended) takes it, and calls `ended`
 // once the travel is over, at the end or where the user took over;
-// travelling() while it is on its way. A travel is stopped with the scope
-// that made it.
+// travelling() while it is on its way. What see() is told is read on the
+// next frame, as the browser lays the conversation out, so that it never
+// lays out a conversation caught between two of the App's renders, whose
+// clamping would move the view. A travel, and a reading to come, are
+// stopped with the scope that made them.
 export function useLatest(scroller: Ref<HTMLElement | null>) {
   const shown = ref(false)
   let stop: (() => void) | null = null
+  let follows = true
+  let reading = 0
   function see(following: boolean) {
-    const element = scroller.value
-    shown.value = !stop && !following && element !== null && farFromEnd(element)
+    follows = following
+    reading ||= requestAnimationFrame(() => {
+      reading = 0
+      const element = scroller.value
+      shown.value = !stop && !follows && element !== null && farFromEnd(element)
+    })
   }
   function travel(ended: () => void) {
     const element = scroller.value
@@ -86,6 +95,9 @@ export function useLatest(scroller: Ref<HTMLElement | null>) {
       reducedMotion(),
     )
   }
-  onScopeDispose(() => stop?.())
+  onScopeDispose(() => {
+    stop?.()
+    cancelAnimationFrame(reading)
+  })
   return { shown: readonly(shown), see, travel, travelling: () => stop !== null }
 }

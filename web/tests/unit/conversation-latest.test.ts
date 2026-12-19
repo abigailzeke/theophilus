@@ -56,15 +56,19 @@ async function conversation(content: number) {
     scrollHeight: { get: () => tall },
     scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - 600, value))) },
   })
+  // Each waits for the frame on which the way back reads the scroller.
   const scrollTo = async (top: number) => {
     scroller.scrollTop = top
     scroller.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersToNextFrame()
     await nextTick()
   }
   const arriving = async (reply: string, grows: number) => {
     tall += grows
     fake.store.state.pending = [pending(reply)]
     await nextTick()
+    await nextTick()
+    vi.advanceTimersToNextFrame()
     await nextTick()
   }
   return { fake, root, app, scroller, scrollTo, arriving, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
