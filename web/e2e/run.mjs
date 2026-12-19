@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
-import { faceLook, failureLook, noteLook } from './messages-look.mjs'
+import { faceLook, failureLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -197,6 +197,7 @@ async function run(variant) {
     await waitText(page, '[data-testid=message-status]', 'Sending…')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Five days in Florence')
     assert.ok(await page.$('[data-testid=replying]'), 'the reply is shown as being written while it streams')
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply streaming, where it stands`)
     await check(page, 'a reply streaming')
     await shot(page, '02a-streaming')
     release()
@@ -257,6 +258,7 @@ async function run(variant) {
       return { words: words?.textContent.trim() ?? null, drawn: Boolean(box?.width && box?.height), asking: Boolean(document.querySelector('[data-testid=permission-request]')) }
     })
     assert.deepEqual(said, { words: 'I will run the tests.', drawn: true, asking: true }, 'what the agent said before asking is drawn while the request waits')
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: what the agent said before asking, where it stands`)
     await waitText(page, '[data-testid=agent-words]', 'Stage, test')
     await waitText(page, '[data-testid=always-says]', 'Every command that runs git, with any arguments.')
     await waitText(page, '[data-testid=always-says]', 'Every command that runs npm, with any arguments.')
@@ -277,6 +279,7 @@ async function run(variant) {
     await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I ran the tests, and they pass.')
     assert.deepEqual(await page.evaluate(noteLook, '[data-testid=note-line]', 'muted-foreground', 'You allowed it once'), [], `${variant.name}: a request's note`)
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply after a request, where it stands`)
     assert.equal(await page.$('[data-testid=permission-request]'), null, 'the request leaves the screen once it is settled')
     assert.equal(stub.state.grants.length, grantsBefore, 'Allow saves nothing')
     await check(page, 'a shell request allowed')
@@ -454,6 +457,7 @@ async function run(variant) {
     // The App's sentence under her tile, and Resend A's plain pill, at rest
     // and with the keyboard's focus, once the kit's transition is over.
     assert.deepEqual(await page.evaluate(failureLook), [], `${variant.name}: a failure`)
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: the replies above a failure, where they stand`)
     assert.deepEqual(await page.evaluate(faceLook, '[data-testid=message-failure] button', 'rest'), [], `${variant.name}: Resend at rest`)
     await page.focus('#composer-text')
     await page.keyboard.down('Shift')
@@ -475,6 +479,7 @@ async function run(variant) {
     refuse(400, '/api/messages')
     await send(page, 'A message the server refuses.')
     await waitText(page, '[data-testid=message-failure]', "The server rejected this message: a message's text holds half of a surrogate pair, which is not text.")
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: the replies above a message refused, where they stand`)
     await check(page, 'a message refused')
 
     // already_sent in the stream: the App reads the reply from the messages.
