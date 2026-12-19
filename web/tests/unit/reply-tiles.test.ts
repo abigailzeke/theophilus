@@ -1,7 +1,8 @@
 // A reply drawn as several tiles, as an instant messenger draws a run of
 // messages, is still one message: one handle, one name to a screen reader
-// and no role of a tile's own, one portrait and one time, its tiles
-// appearing as its blocks arrive, and a tap on any of them a tap on it.
+// and no role of a tile's own, and one time, its tiles appearing as its
+// blocks arrive, and a tap on any of them a tap on it. No reply, in any
+// state, carries a portrait: the conversation's one is its opening's.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -49,7 +50,7 @@ const pending = (status: Pending['status'], reply: string): Pending => ({
 const REPLY = 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The dome\n2. The terraces\n\nShall I book the dome?'
 
 describe('a reply of several tiles', () => {
-  it('is one message, named once, with one portrait and one time, and no tile speaks for itself', async () => {
+  it('is one message, named once, with one time, and no tile speaks for itself', async () => {
     const { fake, root, app } = await conversation()
     fake.store.state.pending = [pending('answered', REPLY)]
     await nextTick()
@@ -60,7 +61,6 @@ describe('a reply of several tiles', () => {
       tiles: [...reply.querySelectorAll('[data-testid=reply-tile]')].map((tile) => tile.textContent?.replace(/\s+/g, ' ').trim()),
       names: reply.querySelector('[data-testid=message-text]')?.textContent?.match(/Rowan: /g)?.length,
       roles: [...reply.querySelectorAll('[data-testid=reply-tile], [data-testid=reply-tile] *')].filter((each) => each.hasAttribute('role') || each.hasAttribute('aria-label')).length,
-      portraits: reply.querySelectorAll('[data-testid=agent-portrait]').length,
       stamps: reply.querySelectorAll('[data-testid=stamp]').length,
       said: reply.querySelector('[data-testid=message-text]')?.textContent?.replace(/\s+/g, ' ').trim(),
     }
@@ -72,7 +72,6 @@ describe('a reply of several tiles', () => {
       tiles: ['The Baptistery opens at 8:15.', 'Then the Duomo: The dome The terraces', 'Shall I book the dome?'],
       names: 1,
       roles: 0,
-      portraits: 1,
       stamps: 1,
       said: 'Rowan: The Baptistery opens at 8:15. Then the Duomo: The dome The terraces Shall I book the dome?',
     })
@@ -128,6 +127,35 @@ describe('a reply of several tiles', () => {
     const closed = root.querySelector('[data-testid=message-menu]') === null
     app.unmount()
     expect({ opened, closed }).toEqual({ opened: true, closed: true })
+  })
+})
+
+describe('a reply, in every state', () => {
+  it('holds no portrait, whole, empty, arriving or read back from an earlier session, and the opening holds the conversation’s one', async () => {
+    const { fake, root, app } = await conversation()
+    fake.world.messages = {
+      session: 's2',
+      messages: [
+        { id: null, sender: 'agent', text: '', time: '2026-12-13T21:18:00+08:00' },
+        { id: 'a2', sender: 'user', text: 'And Saturday?', time: '2026-12-13T21:17:00+08:00' },
+        { id: null, sender: 'agent', text: REPLY, time: '2026-12-13T21:16:00+08:00' },
+        { id: 'a1', sender: 'user', text: 'Plan my Friday.', time: '2026-12-13T21:15:00+08:00' },
+      ],
+      earlier: { messages: [{ session: 's1', sender: 'agent', text: 'Good morning.', time: '2026-12-12T09:00:00+08:00' }], sessions: {}, before: null },
+    }
+    await fake.store.readMessages()
+    fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.\n\n')]
+    await nextTick()
+    const kind = (reply: Element) =>
+      reply.closest('[data-testid=earlier]') ? 'earlier' : reply.querySelector('[data-testid=empty-reply]') ? 'empty' : reply.querySelector('[data-testid=replying]') ? 'arriving' : 'whole'
+    const seen = {
+      replies: [...root.querySelectorAll('[data-testid=agent-message]')].map(kind),
+      portraits: root.querySelectorAll('[data-testid=agent-message] [data-testid=agent-portrait]').length,
+      opening: root.querySelectorAll('[data-testid=opening] [data-testid=agent-portrait]').length,
+    }
+    app.unmount()
+    fake.store.state.pending = []
+    expect(seen).toEqual({ replies: ['earlier', 'whole', 'empty', 'arriving'], portraits: 0, opening: 1 })
   })
 })
 

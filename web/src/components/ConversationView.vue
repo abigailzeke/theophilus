@@ -17,9 +17,10 @@
 // message.
 //
 // Drawn as A draws a conversation: her messages in green tiles at the
-// right, the agent's replies in tiles at the left beside his portrait,
-// each reply cut into tiles by ReplyText, with its portrait and its time
-// once; the App's own words in its outlined notes, centred and sealed.
+// right, the agent's replies in tiles at the left, from the column's edge
+// as hers are from the other, with no portrait, since the top's says whose
+// they are; each reply cut into tiles by ReplyText, with its time once;
+// the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -442,8 +443,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="mt-3 flex min-w-0 flex-col items-start" @keydown.esc="menu = null">
-          <div data-testid="message-row" class="group/message relative flex min-w-0 max-w-9/10 items-start gap-2">
-            <AgentPortrait :name="agent" size="message" />
+          <div data-testid="message-row" class="group/message relative flex min-w-0 max-w-9/10">
             <!-- One reply, one message to a screen reader, however many
                  tiles it is drawn in; a tap on any of them is a tap on it. -->
             <div
@@ -477,12 +477,11 @@ onBeforeUnmount(() => {
               @click="toggleMenu(entry.key)"
             ></button>
           </div>
-          <!-- The time and the menu stand under the tiles, past the portrait. -->
-          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" :class="[MENU, 'pl-8']">
+          <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" :class="MENU">
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
             <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</Button>
           </div>
-          <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1 pl-9']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
       </template>

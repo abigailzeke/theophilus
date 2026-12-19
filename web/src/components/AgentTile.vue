@@ -2,7 +2,7 @@
 // AgentTile: one tile of the agent's, as A draws it: white with its
 // hairline in light and the night's tile in dark, or, quiet, the pale grey
 // tile with grey words of an earlier session; the first of a reply with
-// its corner toward him, but for an earlier one, drawn with no portrait.
+// its corner toward his side, but for an earlier one.
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 
