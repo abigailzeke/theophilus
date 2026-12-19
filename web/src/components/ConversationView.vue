@@ -8,7 +8,8 @@
 // failure notes, and the typing indicator. The agent's portrait and name
 // appear once the start of the conversation is reached. Suggested answers
 // appear under the first agent message; they fill MessageComposer and send
-// nothing.
+// nothing. While the user has scrolled far up, the way back to the latest
+// message stands over the conversation's foot (JumpToLatest).
 //
 // A tap on a message shows its time and "View log", which opens the log of
 // the user message it belongs to. For keyboard and screen reader users,
@@ -28,6 +29,7 @@ import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun } from '../lib/conversation'
+import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
 import { marksAcross, type Timed } from '../lib/timeline'
 import type { Pending } from '../lib/store'
@@ -36,6 +38,7 @@ import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 import AgentTile from './AgentTile.vue'
 import AppNote from './AppNote.vue'
+import JumpToLatest from './JumpToLatest.vue'
 import NoteLine from './NoteLine.vue'
 import ReplyText from './ReplyText.vue'
 import SuggestedAnswers from './SuggestedAnswers.vue'
@@ -255,12 +258,16 @@ function actionLabel(action: string | null): string {
 }
 
 // Keeps the newest message in view as content arrives, unless the user has
-// scrolled up to read.
+// scrolled up to read; and offers the way back to it while the user is far
+// from it (lib/latest.ts), which, once taken, ends as a scroll of the
+// user's own would.
 let following = true
+const { shown: latestShown, see: seeLatest, travel: toLatest, travelling } = useLatest(scroller)
 function onScroll() {
   const element = scroller.value
-  if (!element) return
+  if (!element || travelling()) return
   following = element.scrollHeight - element.scrollTop - element.clientHeight < 96
+  seeLatest(following)
 }
 function toEnd() {
   const element = scroller.value
@@ -288,6 +295,7 @@ watch(last, async () => {
   const follow = following
   await nextTick()
   if (follow) toEnd()
+  else seeLatest(following)
 })
 // Sending a message scrolls to the end.
 watch(
@@ -300,13 +308,15 @@ watch(
   },
 )
 // When the view resizes, as when MessageComposer grows or the phone is
-// rotated, keep the end in view if it was.
+// rotated, keep the end in view if it was, and otherwise see whether the
+// way back is offered.
 let resized: ResizeObserver | null = null
 onMounted(() => {
   void nextTick(toEnd)
   if (scroller.value) {
     resized = new ResizeObserver(() => {
       if (following) toEnd()
+      else seeLatest(following)
     })
     resized.observe(scroller.value)
   }
@@ -496,5 +506,6 @@ onBeforeUnmount(() => {
         <template #default>{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</template>
       </AppNote>
     </div>
+    <JumpToLatest :shown="latestShown" @jump="toLatest(onScroll)" />
   </main>
 </template>
