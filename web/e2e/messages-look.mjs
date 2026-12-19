@@ -18,9 +18,8 @@ export async function focusByKeyboard(page, selector) {
 // Her tiles and his, in the open session or in the earlier messages:
 // - his reply is one message drawn as its tiles, each A's white tile with
 //   its hairline in light and the night's tile in dark, the first with its
-//   corner toward him, 4 apart and lined up at the left, with his portrait
-//   once, at its message size, level with the first; an earlier one's
-//   tiles are pale grey with grey words, and no portrait;
+//   corner toward him, 4 apart and lined up at the left; an earlier one's
+//   tiles are pale grey with grey words;
 // - her tile is her green, its corner toward her; an earlier one's pale
 //   green with green words;
 // - every tile padded 10 above and below and 14 at its sides;
@@ -32,7 +31,6 @@ export function tilesLook() {
   const radius = (token) => themed('border-top-left-radius', token)
   const tile = radius('--radius-tile')
   const tail = radius('--radius-tile-tail')
-  const portrait = themed('width', '--spacing-portrait-message')
   const room = themed('width', '--spacing')
   const padding = [2.5, 3.5, 2.5, 3.5].map((steps) => `${steps * parseFloat(room)}px`)
   const padded = (style) => [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
@@ -50,7 +48,6 @@ export function tilesLook() {
     const quiet = earlier(message)
     const where = `${quiet ? 'an earlier' : 'a'} reply`
     const tiles = [...message.querySelectorAll('[data-testid=reply-tile], [data-testid=empty-reply]')]
-    const portraits = message.querySelectorAll('[data-testid=agent-portrait]')
     if (!tiles.length) problems.push(`${where} with no tile`)
     tiles.forEach((each, index) => {
       const style = getComputedStyle(each)
@@ -67,16 +64,6 @@ export function tilesLook() {
         near(`${where}'s tile ${index + 1}, its left from the first's`, box.left - before.left, 0)
       }
     })
-    if (quiet) {
-      if (portraits.length) problems.push(`${where} with a portrait`)
-      continue
-    }
-    if (portraits.length !== 1) problems.push(`${where} with ${portraits.length} portraits`)
-    const face = portraits[0]?.getBoundingClientRect()
-    if (face && tiles[0]) {
-      want(`${where}'s portrait, its size`, [`${face.width}px`, `${face.height}px`], [portrait, portrait])
-      near(`${where}'s portrait, its top from the first tile's`, face.top - tiles[0].getBoundingClientRect().top, 0)
-    }
   }
 
   for (const message of document.querySelectorAll('[data-testid=user-message]')) {
@@ -96,6 +83,52 @@ export function tilesLook() {
     if (!before || before.nextElementSibling !== message) return
     const apart = message.getBoundingClientRect().top - before.getBoundingClientRect().bottom
     near(`${earlier(message) ? 'two earlier messages' : 'two messages'}, the room between them`, apart, parseFloat(room) * (earlier(message) ? 1 : 4))
+  })
+  return problems
+}
+
+// Where his replies stand, now that none carries a portrait, in every
+// state a reply is in, open or earlier: no portrait in it; each of its
+// tiles beginning where the column's room begins, the edge her messages
+// stand against on the other side; its typing indicator's dots 18 in, as
+// in a tile's padding, and the words of its time, at rest or in its menu,
+// 4 in, as hers are 4 in from her edge; no tile wider than a reply
+// reaches, 90% of that room, as A draws a reply's row; and a tile whose
+// paragraph its width breaks onto a second line reaching it.
+export function repliesLook() {
+  const step = parseFloat(window.e2e.themed('width', '--spacing'))
+  const problems = []
+  const near = (what, found, wanted) => {
+    if (Math.abs(found - wanted) > 0.5) problems.push(`${what}: ${found.toFixed(2)}, where A gives ${wanted.toFixed(2)}`)
+  }
+  const wordsLeft = (element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    return range.getBoundingClientRect().left
+  }
+  const replies = [...document.querySelectorAll('[data-testid=agent-message]')]
+  if (!replies.length) problems.push('no reply')
+  replies.forEach((message, index) => {
+    const where = `${message.closest('[data-testid=earlier]') ? 'earlier ' : ''}reply ${index + 1}`
+    if (message.querySelector('[data-testid=agent-portrait]')) problems.push(`${where} with a portrait`)
+    // The column's room: the box her messages and his stand in, inside
+    // its padding.
+    const column = message.parentElement
+    const style = getComputedStyle(column)
+    const left = column.getBoundingClientRect().left + column.clientLeft + parseFloat(style.paddingLeft)
+    const reach = 0.9 * (column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    const tiles = [...message.querySelectorAll('[data-testid=reply-tile], [data-testid=empty-reply]')]
+    const dot = message.querySelector('[data-testid=typing-dot]')
+    if (!tiles.length && !dot) problems.push(`${where} with nothing drawn`)
+    tiles.forEach((tile, at) => {
+      const box = tile.getBoundingClientRect()
+      near(`${where}'s tile ${at + 1}, its left from the column's room`, box.left - left, 0)
+      if (box.width > reach + 0.5) problems.push(`${where}'s tile ${at + 1} is ${box.width.toFixed(2)} wide, past a reply's reach of ${reach.toFixed(2)}`)
+      const broken = [...tile.querySelectorAll('p')].some((paragraph) => !paragraph.querySelector('br') && paragraph.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(paragraph).lineHeight))
+      if (broken) near(`${where}'s tile ${at + 1}, its words broken by its width, its width`, box.width, reach)
+    })
+    if (dot) near(`${where}'s typing indicator, its first dot from the column's room`, dot.getBoundingClientRect().left - left, 4.5 * step)
+    for (const time of message.querySelectorAll('time')) near(`${where}'s time, its words from the column's room`, wordsLeft(time) - left, step)
   })
   return problems
 }
