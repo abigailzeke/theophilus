@@ -14,7 +14,8 @@
 // points; it fails if anything runs past the side of the page, if the
 // newest message is not in view when the App opens, and on any message in
 // the browser's console. It holds the looks A draws: the earlier messages'
-// pale tiles beside the open session's, the notes where sessions ended,
+// pale tiles beside the open session's, every reply's tiles and time from
+// the column's edge with no portrait, the notes where sessions ended,
 // and "Show earlier messages" and Retry at rest and with the keyboard's
 // focus. It writes a picture of each screen, named by the screen and the
 // theme, and an overview sheet for each theme, to EARLIER_SHOTS, or to
@@ -30,7 +31,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
-import { faceLook, focusByKeyboard, marksLook, noteLook, tilesLook } from './messages-look.mjs'
+import { faceLook, focusByKeyboard, marksLook, noteLook, repliesLook, tilesLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -223,10 +224,12 @@ async function run(theme) {
     assert.equal(stub.log.filter((entry) => entry.path === '/api/messages').length, 1, 'one request opens the conversation')
     await inView(page, 'the newest message of the open session is in view')
     // Quieter: the earlier messages' tiles are the pale ones, hers green
-    // and his grey, with no portrait, where the open session's are her
-    // green and his white or night tile, each reply with its portrait; and
-    // the note where each session ended is the App's.
+    // and his grey, where the open session's are her green and his white
+    // or night tile; every reply, earlier or open, stands at the column's
+    // edge with no portrait; and the note where each session ended is the
+    // App's.
     assert.deepEqual(await page.evaluate(tilesLook), [], `${theme}: the messages' looks`)
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${theme}: the replies, where they stand`)
     assert.deepEqual(await page.evaluate(marksLook), [], `${theme}: the days' headings and the times`)
     assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-says]', 'muted-foreground'), [], `${theme}: the notes where sessions ended`)
     // The plaque's sentence is one run, never broken round the agent's name.
@@ -284,6 +287,7 @@ async function run(theme) {
     assert.deepEqual(stub.log.filter((entry) => entry.path === '/api/messages').length, 3)
     await page.$eval('[data-testid=conversation-view]', (view) => (view.scrollTop = 0))
     assert.equal(await page.$eval('[data-testid=opening] [data-testid=opening-name]', (name) => name.textContent.trim()), 'Rowan')
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${theme}: every reply read back, where it stands`)
     await screen('05-the-first-message', 'the conversation’s first message')
 
     // Tried again: the server answers, and the memory takes it in.
