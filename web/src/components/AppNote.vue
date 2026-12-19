@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // AppNote: the App's own note in the conversation, as A draws it: an
 // outline on the ground, centred, in the App's small words, its line
-// sealed and never beside a portrait, so that no message can take its form;
-// as wide as its words, up to the note's width. Its tone is the App's grey,
+// sealed, so that no message can take its form; as wide as its words, up
+// to the note's width. Its tone is the App's grey,
 // or the warning's amber for what failed or was refused. The default slot
 // is its line, after the seal, its handle given by `says`; the `after` slot
 // stands under the line: a command, a sentence, a control. A note of its
