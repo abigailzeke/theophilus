@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // JumpToLatest: the way back to the latest message, while `shown`. A round
-// button with a down arrow, on the raised surface with its hairline,
-// centred a small step above the conversation's foot. It stands in the
+// button with a down arrow, on the raised surface in a control's edge, the
+// edge the box wears, so that its circle reads over any tile, centred a
+// small step above the conversation's foot. It stands in the
 // conversation's scroller, after the messages, held to the scroller's foot
 // and taking no room, so it moves with the foot as the box grows or a
 // phone's keyboard opens. It fades and grows in and out as the kit's menu
@@ -41,7 +42,7 @@ function jump(event: MouseEvent) {
     leave-active-class="pointer-events-none animate-out fade-out-0 zoom-out-98 duration-base ease-standard motion-reduce:animate-none motion-reduce:duration-0"
   >
     <div v-if="shown" data-testid="jump-to-latest" class="sticky bottom-0 z-1 flex h-0 items-end justify-center">
-      <Button data-testid="jump-to-latest-button" variant="outline" size="round" type="button" class="mb-2 before:bg-popover before:shadow-card" :title="W.conversation.latest" @click="jump">
+      <Button data-testid="jump-to-latest-button" variant="outline" size="round" type="button" class="mb-2 before:border-input before:bg-popover before:shadow-card" :title="W.conversation.latest" @click="jump">
         <ArrowDownIcon :stroke-width="1.75" />
         <span class="sr-only">{{ W.conversation.latest }}</span>
       </Button>

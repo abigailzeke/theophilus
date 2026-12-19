@@ -56,6 +56,13 @@ describe('the way back to the latest message', () => {
     expect(seen).toEqual({ tag: 'BUTTON', type: 'button', name: 'Jump to latest', title: 'Jump to latest', arrow: true, stroke: '1.75' })
   })
 
+  it('carries the class of the control\'s edge on its circle, which cn keeps in place of the kit\'s hairline', () => {
+    const { app, button } = mounted()
+    const classes = [...(button()?.classList ?? [])]
+    app.unmount()
+    expect({ edge: classes.includes('before:border-input'), hairline: classes.includes('before:border-border') }).toEqual({ edge: true, hairline: false })
+  })
+
   it('emits jump on a press, and leaves the focus on the control before it when it had the focus', async () => {
     const { app, jump, button } = mounted()
     await pastTheMountingMillisecond()

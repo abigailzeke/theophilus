@@ -167,8 +167,8 @@ async function press(page, touch) {
 }
 
 // Runs in the page: what is not drawn as the brief draws the way back. A
-// target of 44 square, whose face of 36 is the raised surface with its
-// hairline and the card's elevation, round; the arrow at the App's stroke
+// target of 44 square, whose face of 36 is the raised surface in a
+// control's edge, the box's, with the card's elevation, round; the arrow at the App's stroke
 // and the icon's size, in the text's colour; centred over the box and
 // over the conversation, its face a small step, 12, above the
 // conversation's foot, and the whole of it above the box.
@@ -188,7 +188,7 @@ function latestLook() {
   want('its target', `${box.width} by ${box.height}`, '44 by 44')
   want('its face', `${face.width} by ${face.height}`, '36px by 36px')
   want('its face\'s fill', face.backgroundColor, colour('popover'))
-  want('its face\'s edge', `${face.borderTopWidth} ${face.borderTopStyle} ${face.borderTopColor}`, `1px solid ${colour('border')}`)
+  want('its face\'s edge', `${face.borderTopWidth} ${face.borderTopStyle} ${face.borderTopColor}`, `1px solid ${colour('input')}`)
   want('its face\'s corner', face.borderTopLeftRadius, themed('border-top-left-radius', '--radius-full'))
   if (!face.boxShadow.includes(themed('box-shadow', '--elevation-md'))) problems.push(`its face's elevation: ${face.boxShadow}`)
   const arrow = button.querySelector('svg')
@@ -271,7 +271,7 @@ try {
 
         await scrollTo(page, 3 * start.height)
         const look = await page.evaluate(latestLook)
-        record(`${mode}: the way back is a round button of 44, its face the raised surface with its hairline, its arrow at the App's stroke, centred a small step above the box`, look.length === 0, look.join('; '))
+        record(`${mode}: the way back is a round button of 44, its face the raised surface in a control's edge, its arrow at the App's stroke, centred a small step above the box`, look.length === 0, look.join('; '))
 
         const facts = await page.evaluate((selector) => {
           const button = document.querySelector(selector)
