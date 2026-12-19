@@ -10,9 +10,10 @@
 // message. At every step it fails if the page is wider than its window,
 // and on any message in the browser's console. It holds the looks of the
 // messages as A draws them: the suggested answers, her tiles and his, a
-// reply's tiles and its one portrait, the room between them, and the
-// opening's portrait. It writes a screenshot of each moment to E2E_SHOTS, or to
-// e2e/shots.
+// reply's tiles, with no portrait, where they begin and how wide they
+// reach, while it is written, whole and with its menu open, the room
+// between them, and the opening's portrait. It writes a screenshot of each
+// moment to E2E_SHOTS, or to e2e/shots.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
@@ -24,7 +25,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
-import { answersLook, faceLook, focusByKeyboard, marksLook, noteLook, replyRingLook, tilesLook } from './messages-look.mjs'
+import { answersLook, faceLook, focusByKeyboard, marksLook, noteLook, repliesLook, replyRingLook, tilesLook } from './messages-look.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -172,6 +173,7 @@ async function run(variant) {
       true,
       'Update now waits while they are written',
     )
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply being written, where it stands`)
     await check(page, 'the first words being written')
     await shot(page, '01-writing')
 
@@ -243,7 +245,7 @@ async function run(variant) {
     await shot(page, '03-loaded-again')
 
     // A reply cut into three tiles, one message to every count and to a
-    // screen reader, with its portrait and its time once; and the looks of
+    // screen reader, with its time once and no portrait; and the looks of
     // every message on the page.
     stub.script(async (turn) => {
       turn.record()
@@ -269,6 +271,7 @@ async function run(variant) {
       said: 'Theo: I will keep it short. One thing at a time: what you ask for nothing you cannot undo That is how I will work.',
     })
     assert.deepEqual(await page.evaluate(tilesLook), [], `${variant.name}: the messages' looks`)
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: the replies, where they stand`)
     assert.deepEqual(await page.evaluate(marksLook), [], `${variant.name}: the days' headings and the times`)
     // Its control reached by Tab draws the ring round all of its tiles.
     const replies = await page.$$('[data-testid=agent-message]')
@@ -285,6 +288,7 @@ async function run(variant) {
     await replies.at(-1).waitForSelector('[data-testid=message-menu]')
     const open = await placed()
     assert.deepEqual(open, shut, `${variant.name}: the reply, its menu opened by a tap on its last tile, where it stood`)
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply with its menu open, where it stands`)
     await tiles.at(-1).click()
     await page.waitForFunction(() => !document.querySelector('[data-testid=message-menu]'))
     await check(page, 'a reply in three tiles')
@@ -315,6 +319,7 @@ async function run(variant) {
     // is drawn, the typing indicator standing for it.
     await second.page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     assert.equal(await second.page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
+    assert.deepEqual(await second.page.evaluate(repliesLook), [], `${variant.name}: a reply of its dots alone, where it stands`)
     await waitFor(() => failing.state.firstWordsStarts === 1 && failing.state.writing === null)
     await second.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [data-testid=message-text]'))
     await waitText(second.page, '[data-testid=conversation-none]', 'No messages yet.')
