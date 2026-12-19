@@ -13,16 +13,16 @@ import { computed } from 'vue'
 import { store } from '../app'
 import { photoPath } from '../lib/photo'
 
-type Size = 'top' | 'message' | 'settings' | 'opening' | 'names' | 'request'
+type Size = 'top' | 'settings' | 'opening' | 'names' | 'request'
 
 // Each size's width, as A draws the portrait there: Settings and the
-// opening take the opening's, and the request the message's. The initial
-// is 0.42 of the portrait's own width at every size (42cqw), and a
-// hairline of ink at 8% lies over the photo's edge, in light and in dark
-// alike, as A draws it: no colour token is the ink in dark.
+// opening take the opening's, and the request the one A drew beside a
+// message, which only the request wears now. The initial is 0.42 of the
+// portrait's own width at every size (42cqw), and a hairline of ink at 8%
+// lies over the photo's edge, in light and in dark alike, as A draws it:
+// no colour token is the ink in dark.
 const WIDTH: Record<Size, string> = {
   top: 'w-portrait-top',
-  message: 'w-portrait-message',
   settings: 'w-portrait-opening',
   opening: 'w-portrait-opening',
   names: 'w-portrait-names',
@@ -31,9 +31,9 @@ const WIDTH: Record<Size, string> = {
 
 const props = defineProps<{
   name: string
-  // One of six sizes: ConversationTop, beside the agent's messages,
-  // Settings, the conversation's opening, the first start (NamesForm), and
-  // beside the agent's description in a permission request.
+  // One of five sizes: ConversationTop, Settings, the conversation's
+  // opening, the first start (NamesForm), and beside the agent's
+  // description in a permission request.
   size: Size
   // The photo version, or null for no photo. When omitted, the version
   // the names carry.

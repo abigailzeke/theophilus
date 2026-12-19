@@ -28,10 +28,9 @@ function drawn(size: string, photo: string | null = null) {
 
 describe('the portrait', () => {
   it('carries the width class of each size the App gives it', () => {
-    const widths = Object.fromEntries(['top', 'message', 'settings', 'opening', 'names', 'request'].map((size) => [size, drawn(size).frame.filter((name) => name.startsWith('w-'))]))
+    const widths = Object.fromEntries(['top', 'settings', 'opening', 'names', 'request'].map((size) => [size, drawn(size).frame.filter((name) => name.startsWith('w-'))]))
     expect(widths).toEqual({
       top: ['w-portrait-top'],
-      message: ['w-portrait-message'],
       settings: ['w-portrait-opening'],
       opening: ['w-portrait-opening'],
       names: ['w-portrait-names'],

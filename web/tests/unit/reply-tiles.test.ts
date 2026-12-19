@@ -159,7 +159,7 @@ describe('a reply, in every state', () => {
   })
 })
 
-describe('a reply’s portrait', () => {
+describe('a portrait drawn later', () => {
   it('drawn after the photo failed to load in another portrait, shows the initial and asks for the photo no more until the next refresh', async () => {
     const fake = await theFake()
     fake.world.photo = 'd'.repeat(32)
@@ -175,13 +175,13 @@ describe('a reply’s portrait', () => {
     const top = drawn('top')
     top.root.querySelector('img[data-testid=portrait-photo]')!.dispatchEvent(new Event('error'))
     await nextTick()
-    const reply = drawn('message')
-    const after = reply.root.querySelector('img[data-testid=portrait-photo]')
+    const request = drawn('request')
+    const after = request.root.querySelector('img[data-testid=portrait-photo]')
     await fake.store.refresh()
     await nextTick()
-    const refreshed = [top, reply].map(({ root }) => root.querySelector('img[data-testid=portrait-photo]')?.getAttribute('src'))
+    const refreshed = [top, request].map(({ root }) => root.querySelector('img[data-testid=portrait-photo]')?.getAttribute('src'))
     top.app.unmount()
-    reply.app.unmount()
+    request.app.unmount()
     expect(after).toBeNull()
     expect(refreshed).toEqual([`/api/agent-photo?v=${'d'.repeat(32)}`, `/api/agent-photo?v=${'d'.repeat(32)}`])
   })
