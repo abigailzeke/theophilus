@@ -1,0 +1,536 @@
+// The way back to the latest message: a round button with a down arrow,
+// centred a small step above the box, offered while more than one whole
+// screen of the conversation lies below what is shown. The built App,
+// against the stub, in headless Chrome, at a phone's size and a desktop's,
+// in light and in dark. It is not shown at the end, at the opening or in a
+// short conversation, nor while a reply streams in view; it is shown past
+// one screen from the end and not before, and goes once the user is back
+// within it. Its place, centred over the box and above it, its size, and
+// its faces at rest and focused against the theme; its place above the
+// box as the box grows and as a phone's keyboard takes the window's foot,
+// and inside a phone's safe areas on its side; the order the keyboard
+// reaches it in, its name, and no announcement. A reply arriving while the user is scrolled up
+// moves nothing. A press travels, through more than one place, to the
+// end, while a reply goes on arriving, and the conversation follows it
+// again; the button goes, and the focus is left on the latest message's
+// own control, never the body or the box. A scroll of the user's own
+// takes over a travel at once. Under reduced motion it comes, goes and
+// arrives at once. A conversation of 1,000 messages is crossed by a
+// travel too, and how long that takes is printed. Each check is named,
+// and a check that fails says what it found. Run after `npm run build`:
+// node e2e/jump-to-latest.mjs.
+
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { createStub } from './stub.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const APP = path.resolve(HERE, '../../src/theophilus/app_files')
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+const MODES = [
+  { size: 'phone', viewport: PHONE, theme: 'light' },
+  { size: 'phone', viewport: PHONE, theme: 'dark' },
+  { size: 'desktop', viewport: DESKTOP, theme: 'light' },
+  { size: 'desktop', viewport: DESKTOP, theme: 'dark' },
+]
+const BUTTON = '[data-testid=jump-to-latest-button]'
+const SCROLLER = 'main[data-testid=conversation-view]'
+// The kit's transition, and a little more.
+const SETTLED = 350
+
+const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-jump-to-latest-'))
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  userDataDir: profile,
+  protocolTimeout: 120000,
+  args: ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'],
+})
+
+const results = []
+function record(name, ok, detail) {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail && !ok ? ` (${detail})` : ''}`)
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const round = (value) => Math.round(value * 10) / 10
+
+// A conversation of `count` messages, hers and his in turn, each two or
+// three lines on a phone.
+function conversation(count) {
+  const t = Date.now()
+  return Array.from({ length: count }, (_, i) => ({
+    id: i ? `m${i}` : 'first_words',
+    sender: i % 2 ? 'user' : 'agent',
+    text: `Message number ${i}, long enough to take a line or two on a phone, so that the conversation scrolls a long way.`,
+    time: new Date(t - (count + 5 - i) * 60000).toISOString(),
+  }))
+}
+
+// The App on a conversation of `count` messages, at its end, with a note
+// in the page of whether the button was ever there since it opened.
+async function open({ viewport, theme, reduced = false, count = 60 }) {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.messages = conversation(count)
+  const url = await stub.start()
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  await listen(page)
+  await measure(page)
+  await page.emulate({ viewport, userAgent: await browser.userAgent() })
+  await page.emulateMediaFeatures([
+    { name: 'prefers-color-scheme', value: theme },
+    { name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' },
+  ])
+  await page.evaluateOnNewDocument((selector) => {
+    window.__everShown = false
+    new MutationObserver(() => {
+      if (document.querySelector(selector)) window.__everShown = true
+    }).observe(document, { childList: true, subtree: true })
+  }, BUTTON)
+  await page.goto(url, { waitUntil: 'networkidle0' })
+  await page.waitForSelector('#composer-text')
+  await page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length === wanted, {}, count)
+  await sleep(500)
+  return { page, stub, close: async () => { await context.close(); await stub.stop() } }
+}
+
+// How far the conversation is from its end, and its own height.
+const view = (page) => page.$eval(SCROLLER, (scroller) => ({ below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight, height: scroller.clientHeight, top: scroller.scrollTop }))
+// Scrolls the conversation to `below` from its end, as the user would,
+// and lets the button come or go.
+async function scrollTo(page, below) {
+  await page.$eval(SCROLLER, (scroller, below) => (scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below), below)
+  await sleep(SETTLED)
+}
+const shown = (page) => page.$(BUTTON).then((button) => button !== null)
+const everShown = (page) => page.evaluate(() => window.__everShown)
+const forgetShown = (page) => page.evaluate(() => (window.__everShown = false))
+
+// Every place the conversation is scrolled to from now on, with its time.
+const watchTravel = (page) =>
+  page.$eval(SCROLLER, (scroller) => {
+    window.__places = []
+    scroller.addEventListener('scroll', () => window.__places.push({ at: performance.now(), top: scroller.scrollTop, below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight }))
+    window.__pressedAt = null
+    document.addEventListener('click', () => (window.__pressedAt ??= performance.now()), { capture: true })
+  })
+const places = (page) => page.evaluate(() => ({ places: window.__places.splice(0), pressedAt: window.__pressedAt }))
+
+// What a travel did: how many places it passed through between where it
+// began and the end, whether it only ever went down, where it ended, and
+// how long it took from the press.
+function travelled({ places: seen, pressedAt }, from) {
+  const tops = seen.map((place) => place.top)
+  const last = seen.at(-1)
+  return {
+    between: new Set(tops.slice(0, -1).filter((top) => top > from + 1)).size,
+    down: tops.every((top, index) => index === 0 || top >= tops[index - 1] - 1),
+    endedBelow: last ? round(last.below) : null,
+    took: last && pressedAt !== null ? Math.round(last.at - pressedAt) : null,
+  }
+}
+// Waits until the conversation is at its end and has stayed there.
+async function arrived(page, within = 3000) {
+  await page.waitForFunction((selector) => {
+    const scroller = document.querySelector(selector)
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1
+  }, { timeout: within, polling: 'raf' }, SCROLLER)
+  await sleep(SETTLED)
+}
+
+// Moves the keyboard's focus to the button by Tab, from the control
+// before it, focused where it stands so that nothing scrolls, and lets the
+// kit's transition of its ring end.
+async function tabToButton(page) {
+  await page.$eval(BUTTON, (button) => {
+    const all = [...document.querySelectorAll('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])')]
+    all[all.indexOf(button) - 1]?.focus({ preventScroll: true })
+  })
+  await page.keyboard.press('Tab')
+  await sleep(SETTLED)
+}
+
+async function press(page, touch) {
+  if (touch) await page.tap(BUTTON)
+  else await page.click(BUTTON)
+}
+
+// Runs in the page: what is not drawn as the brief draws the way back. A
+// target of 44 square, whose face of 36 is the raised surface with its
+// hairline and the card's elevation, round; the arrow at the App's stroke
+// and the icon's size, in the text's colour; centred over the box and
+// over the conversation, its face a small step, 12, above the
+// conversation's foot, and the whole of it above the box.
+function latestLook() {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const want = (label, found, meant) => {
+    if (found !== meant) problems.push(`${label}: ${found}, where the brief gives ${meant}`)
+  }
+  const near = (label, found, meant) => {
+    if (Math.abs(found - meant) > 0.5) problems.push(`${label}: ${Math.round(found * 100) / 100}, where the brief gives ${meant}`)
+  }
+  const button = document.querySelector('[data-testid=jump-to-latest-button]')
+  const box = button.getBoundingClientRect()
+  const face = getComputedStyle(button, '::before')
+  const spacing = (steps) => steps * parseFloat(themed('width', '--spacing'))
+  want('its target', `${box.width} by ${box.height}`, '44 by 44')
+  want('its face', `${face.width} by ${face.height}`, '36px by 36px')
+  want('its face\'s fill', face.backgroundColor, colour('popover'))
+  want('its face\'s edge', `${face.borderTopWidth} ${face.borderTopStyle} ${face.borderTopColor}`, `1px solid ${colour('border')}`)
+  want('its face\'s corner', face.borderTopLeftRadius, themed('border-top-left-radius', '--radius-full'))
+  if (!face.boxShadow.includes(themed('box-shadow', '--elevation-md'))) problems.push(`its face's elevation: ${face.boxShadow}`)
+  const arrow = button.querySelector('svg')
+  const drawn = arrow.getBoundingClientRect()
+  want('its arrow\'s stroke', arrow.getAttribute('stroke-width'), '1.75')
+  want('its arrow\'s size', `${drawn.width} by ${drawn.height}`, `${themed('width', '--spacing-icon')} by ${themed('height', '--spacing-icon')}`.replace(/px/g, ''))
+  want('its arrow\'s colour', getComputedStyle(arrow).color, colour('foreground'))
+  want('its arrow, a down arrow', [...arrow.classList].some((name) => name.startsWith('lucide-arrow-down')), true)
+  const scroller = document.querySelector('main[data-testid=conversation-view]').getBoundingClientRect()
+  const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
+  near('its middle from the box\'s', (box.left + box.right) / 2 - (card.left + card.right) / 2, 0)
+  near('its middle from the conversation\'s', (box.left + box.right) / 2 - (scroller.left + scroller.right) / 2, 0)
+  near('its face\'s foot above the conversation\'s', scroller.bottom - (box.bottom - spacing(1)), spacing(3))
+  if (box.bottom > card.top) problems.push(`its foot at ${box.bottom}, past the box's top at ${card.top}`)
+  return problems
+}
+
+// Runs in the page: the ring round the button's face while it has the
+// keyboard's focus.
+function latestRing() {
+  const { colour } = window.e2e
+  const face = getComputedStyle(document.querySelector('[data-testid=jump-to-latest-button]'), '::before')
+  const ring = `${face.outlineWidth} ${face.outlineStyle} ${face.outlineColor} ${face.outlineOffset}`
+  return ring === `3px solid ${colour('ring')} 2px` ? [] : [`its ring: ${ring}`]
+}
+
+// The button's distance above the box's top, and its middle.
+const placeOverBox = (page) =>
+  page.evaluate((selector) => {
+    const box = document.querySelector(selector).getBoundingClientRect()
+    const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
+    return { above: Math.round((card.top - box.bottom) * 10) / 10, middle: Math.round(((box.left + box.right) / 2 - (card.left + card.right) / 2) * 10) / 10, top: card.top }
+  }, BUTTON)
+
+// A reply arriving piece by piece, a paragraph every `every`
+// milliseconds, until it is told to end. A paragraph is drawn once it is
+// whole.
+function slowReply(stub, { pieces = 60, every = 120 } = {}) {
+  const control = { ended: false }
+  stub.script(async (turn) => {
+    turn.record()
+    let text = ''
+    for (let piece = 0; piece < pieces && !control.ended; piece += 1) {
+      const words = `Piece ${piece} of the plan, with the trains and the times written out in full.\n\n`
+      text += words
+      turn.piece(words)
+      await turn.wait(every)
+    }
+    turn.reply(text)
+  })
+  return control
+}
+
+async function send(page, text) {
+  await page.click('#composer-text')
+  await page.keyboard.type(text)
+  await page.click('[data-testid=composer-send]')
+}
+
+try {
+  for (const { size, viewport, theme } of MODES) {
+    const mode = `${size}, ${theme}`
+    const touch = viewport.hasTouch
+
+    // 1. Not shown at the end, at the opening, or before one screen; shown
+    // past it; gone once back within it. Its look, its place, its name,
+    // its order and its ring.
+    {
+      const { page, close } = await open({ viewport, theme })
+      try {
+        const start = await view(page)
+        record(`${mode}: a long conversation opens at its end with no way back drawn, from the opening on`, start.below < 1 && !(await everShown(page)), JSON.stringify({ ...start, everShown: await everShown(page) }))
+        await scrollTo(page, start.height - 8)
+        const within = await shown(page)
+        await scrollTo(page, start.height + 8)
+        const past = await shown(page)
+        await scrollTo(page, start.height - 8)
+        const back = await shown(page)
+        record(`${mode}: the way back is shown past one screen from the end, and not within it, before or after`, !within && past && !back, JSON.stringify({ within, past, back, height: start.height }))
+
+        await scrollTo(page, 3 * start.height)
+        const look = await page.evaluate(latestLook)
+        record(`${mode}: the way back is a round button of 44, its face the raised surface with its hairline, its arrow at the App's stroke, centred a small step above the box`, look.length === 0, look.join('; '))
+
+        const facts = await page.evaluate((selector) => {
+          const button = document.querySelector(selector)
+          return {
+            title: button.title,
+            live: button.closest('[aria-live], [role=status], [role=alert], [role=log]') !== null,
+            hidden: button.closest('[aria-hidden=true], [inert]') !== null,
+          }
+        }, BUTTON)
+        const node = await page.accessibility.snapshot({ root: await page.$(BUTTON), interestingOnly: false })
+        record(`${mode}: the way back is a button named "Jump to latest", in no live region`,
+          node?.role === 'button' && node?.name === 'Jump to latest' && facts.title === 'Jump to latest' && !facts.live && !facts.hidden, JSON.stringify({ role: node?.role, name: node?.name, ...facts }))
+
+        const order = await page.evaluate((selector) => {
+          const all = [...document.querySelectorAll('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])')].filter((element) => element.tabIndex >= 0 && !element.disabled)
+          const at = all.indexOf(document.querySelector(selector))
+          const name = (element) => element?.dataset.testid ?? element?.id ?? element?.tagName
+          return { before: name(all[at - 1]), after: name(all[at + 1]), lastMessage: all[at - 1] === [...document.querySelectorAll('[data-testid=message-more]')].at(-1) }
+        }, BUTTON)
+        record(`${mode}: the keyboard reaches the way back after the latest message's control and before the box`, order.lastMessage && order.after === 'composer-text', JSON.stringify(order))
+
+        await tabToButton(page)
+        const ring = await page.evaluate(latestRing)
+        const focused = await page.$eval(BUTTON, (button) => button.matches(':focus-visible'))
+        record(`${mode}: the way back, reached by Tab, has the kit's ring round its face`, focused && ring.length === 0, `${focused} ${ring.join('; ')}`)
+        await page.$eval(BUTTON, (button) => button.blur())
+
+        // It keeps its place above the box as the box grows, and comes back
+        // with it as the box is emptied.
+        const before = await placeOverBox(page)
+        await page.click('#composer-text')
+        await page.keyboard.type('Ciao Rowan,')
+        for (const line of ['the trains to Pisa leave every half hour,', 'and the fast ones take fifty minutes,', 'so we could be at the tower by eleven.']) {
+          if (touch) await page.keyboard.press('Enter')
+          else {
+            await page.keyboard.down('Shift')
+            await page.keyboard.press('Enter')
+            await page.keyboard.up('Shift')
+          }
+          await page.keyboard.type(line)
+        }
+        await sleep(SETTLED)
+        const grown = await placeOverBox(page)
+        await page.$eval('#composer-text', (box) => box.select())
+        await page.keyboard.press('Backspace')
+        await sleep(SETTLED)
+        const emptied = await placeOverBox(page)
+        await page.$eval('#composer-text', (box) => box.blur())
+        record(`${mode}: the way back keeps its place over the box as the box grows and as it is emptied`,
+          grown.top < before.top - 40 && [grown, emptied].every((place) => place.above === before.above && Math.abs(place.middle) <= 0.5) && Math.abs(emptied.top - before.top) < 0.5,
+          JSON.stringify({ before, grown, emptied }))
+
+        // A phone's keyboard taking the window's foot: the App's frame
+        // fitted to what is left above it, as the App fits it.
+        const whole = await page.evaluate(() => document.documentElement.style.getPropertyValue('--app-height'))
+        await page.evaluate((whole) => document.documentElement.style.setProperty('--app-height', `${parseFloat(whole) - 300}px`), whole)
+        await sleep(SETTLED)
+        const keyboard = await placeOverBox(page)
+        await page.evaluate((whole) => document.documentElement.style.setProperty('--app-height', whole), whole)
+        await sleep(SETTLED)
+        record(`${mode}: the way back keeps its place over the box as a phone's keyboard takes the window's foot`,
+          Math.abs(keyboard.top - (before.top - 300)) < 0.5 && keyboard.above === before.above && Math.abs(keyboard.middle) <= 0.5,
+          JSON.stringify({ whole, before, keyboard }))
+
+        await scrollTo(page, 0)
+        record(`${mode}: the way back goes when the user scrolls back to the end`, !(await shown(page)), '')
+      } catch (error) {
+        record(`${mode}: the way back, shown and placed, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+
+    // 2. A reply streaming in view brings no way back. Scrolled up while it
+    // arrives, nothing moves and the way back is offered. A press travels
+    // to the end through more than one place while the reply goes on
+    // arriving, and the conversation follows it again; the button goes,
+    // and the focus does not fall to the body or the box.
+    {
+      const { page, stub, close } = await open({ viewport, theme })
+      try {
+        const reply = slowReply(stub)
+        await forgetShown(page)
+        await send(page, 'Could you write out the whole day?')
+        await page.waitForSelector('[data-testid=replying]')
+        await sleep(1200)
+        const streaming = await view(page)
+        record(`${mode}: while a reply streams in view, the conversation follows it and no way back is drawn`, streaming.below < 1 && !(await everShown(page)), JSON.stringify({ ...streaming, everShown: await everShown(page) }))
+
+        await page.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 0))
+        await sleep(SETTLED)
+        const up = await view(page)
+        await sleep(800)
+        const later = await view(page)
+        record(`${mode}: a reply arriving while the user is scrolled up moves nothing`, up.top === 0 && later.top === 0 && later.below > up.below, JSON.stringify({ up, later }))
+        record(`${mode}: scrolled up while a reply arrives, the way back is shown`, await shown(page), '')
+
+        await watchTravel(page)
+        await press(page, touch)
+        await arrived(page)
+        const travel = travelled(await places(page), 0)
+        const after = []
+        for (let look = 0; look < 4; look += 1) {
+          await sleep(250)
+          after.push(round((await view(page)).below))
+        }
+        const grew = await page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (replies) => replies.at(-1).textContent.length)
+        await sleep(400)
+        const grewMore = await page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (replies) => replies.at(-1).textContent.length)
+        const focus = await page.evaluate(() => ({ body: document.activeElement === document.body, box: document.activeElement?.id === 'composer-text' }))
+        record(`${mode}: a press travels through more than one place, only down, to the end, while the reply goes on arriving`,
+          travel.between > 1 && travel.down && travel.endedBelow !== null && travel.endedBelow < 1, JSON.stringify(travel))
+        record(`${mode}: after a press, the conversation follows the reply arriving, and the way back is gone`,
+          after.every((below) => below < 1) && grewMore > grew && !(await shown(page)), JSON.stringify({ after, grew, grewMore }))
+        record(`${mode}: after a press, the focus is on neither the body nor the box`, !focus.body && !focus.box, JSON.stringify(focus))
+        reply.ended = true
+        await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 5000 })
+      } catch (error) {
+        record(`${mode}: a press while a reply arrives, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+
+    // 3. A press by the keyboard leaves the focus on the latest message's
+    // control, its ring round the message; a scroll of the user's own
+    // during a travel takes it over at once.
+    {
+      const { page, close } = await open({ viewport, theme, count: 200 })
+      try {
+        await scrollTo(page, 1e6)
+        await tabToButton(page)
+        await page.keyboard.press('Enter')
+        await arrived(page)
+        const focus = await page.evaluate(() => {
+          const latest = [...document.querySelectorAll('[data-testid=message-more]')].at(-1)
+          return { latest: document.activeElement === latest, ring: latest.matches(':focus-visible'), gone: !document.querySelector('[data-testid=jump-to-latest-button]') }
+        })
+        record(`${mode}: a press by the keyboard leaves the focus on the latest message's own control, by the keyboard's ring`, focus.latest && focus.ring && focus.gone, JSON.stringify(focus))
+
+        await page.evaluate(() => document.activeElement?.blur())
+        await scrollTo(page, 1e6)
+        await watchTravel(page)
+        await press(page, touch)
+        await sleep(150)
+        const box = await page.$eval(SCROLLER, (scroller) => {
+          const drawn = scroller.getBoundingClientRect()
+          return { x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 3 }
+        })
+        await page.mouse.move(box.x, box.y)
+        await page.mouse.wheel({ deltaY: -400 })
+        await sleep(600)
+        const taken = await view(page)
+        await sleep(600)
+        const still = await view(page)
+        record(`${mode}: a scroll of the user's own during a travel takes it over, short of the end, and the way back is offered again`,
+          taken.below > taken.height && still.top === taken.top && (await shown(page)), JSON.stringify({ taken, still }))
+      } catch (error) {
+        record(`${mode}: the focus after a press, and a travel taken over, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+
+    // 4. Under reduced motion the way back comes and goes at once, and a
+    // press arrives at once.
+    {
+      const { page, close } = await open({ viewport, theme, reduced: true })
+      try {
+        await page.$eval(SCROLLER, (scroller) => (scroller.scrollTop = 0))
+        await page.waitForSelector(BUTTON)
+        const coming = await page.$eval('[data-testid=jump-to-latest]', (foot) => getComputedStyle(foot).animationName)
+        await watchTravel(page)
+        await press(page, touch)
+        // Three frames: Vue takes the button away on the second frame after
+        // the one it is told on, with no animation to wait for.
+        const atOnce = await page.evaluate((selector) => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+          const scroller = document.querySelector(selector)
+          resolve({ below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight, foot: document.querySelector('[data-testid=jump-to-latest]') !== null })
+        })))), SCROLLER)
+        await sleep(SETTLED)
+        const travel = travelled(await places(page), 0)
+        record(`${mode}, reduced motion: the way back comes with no animation, and a press arrives at the end at once and takes the button away at once`,
+          coming === 'none' && atOnce.below < 1 && !atOnce.foot && travel.between === 0, JSON.stringify({ coming, atOnce, travel }))
+      } catch (error) {
+        record(`${mode}, reduced motion: the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+
+    // 5. A short conversation never offers it, even at its top.
+    {
+      const { page, close } = await open({ viewport, theme, count: 4 })
+      try {
+        await scrollTo(page, 1e6)
+        const top = await view(page)
+        record(`${mode}: a short conversation draws no way back, at its end or its top`, top.top === 0 && !(await everShown(page)), JSON.stringify({ ...top, everShown: await everShown(page) }))
+      } catch (error) {
+        record(`${mode}: a short conversation, the walk`, false, error.message.split('\n')[0])
+      } finally {
+        await close()
+      }
+    }
+  }
+
+  // 6. A phone on its side, with the safe areas of a phone with a notch:
+  // the way back stands inside them, centred over the box and above it.
+  for (const theme of ['light', 'dark']) {
+    const { page, close } = await open({ viewport: { ...PHONE, width: 844, height: 390 }, theme })
+    try {
+      const cdp = await page.createCDPSession()
+      let given = 'given'
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 21, left: 47, right: 47 } }).catch((error) => (given = error.message))
+      await sleep(SETTLED)
+      await scrollTo(page, 1e6)
+      const look = await page.evaluate(latestLook)
+      const side = await page.$eval(BUTTON, (button) => {
+        const box = button.getBoundingClientRect()
+        return { left: box.left, right: box.right, width: innerWidth }
+      })
+      record(`phone on its side, ${theme}: the way back stands inside the safe areas, centred a small step above the box`,
+        given === 'given' && look.length === 0 && side.left >= 47 && side.right <= side.width - 47, JSON.stringify({ given, look, side }))
+    } catch (error) {
+      record(`phone on its side, ${theme}: the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  // 7. The longest conversation the server sends, 1,000 messages, crossed
+  // from its top: a travel still, arriving at the end.
+  for (const viewport of [PHONE, DESKTOP]) {
+    const size = viewport === PHONE ? 'phone' : 'desktop'
+    const { page, close } = await open({ viewport, theme: 'light', count: 1000 })
+    try {
+      await scrollTo(page, 1e6)
+      const from = await view(page)
+      await watchTravel(page)
+      await press(page, viewport.hasTouch)
+      await arrived(page)
+      const travel = travelled(await places(page), 0)
+      console.log(`  ${size}: 1,000 messages, ${Math.round(from.below / from.height)} screens, crossed in ${travel.took} ms through ${travel.between} places`)
+      record(`${size}: a conversation of 1,000 messages is crossed by a travel through more than one place, to the end, within a second`,
+        travel.between > 1 && travel.down && travel.endedBelow < 1 && travel.took !== null && travel.took < 1000, JSON.stringify({ screens: Math.round(from.below / from.height), ...travel }))
+    } catch (error) {
+      record(`${size}: 1,000 messages, the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
+} catch (error) {
+  console.error(error)
+  results.push({ name: 'the run itself', ok: false, detail: String(error) })
+} finally {
+  await browser.close()
+  await rm(profile, { recursive: true, force: true })
+}
+const failedCount = results.filter((result) => !result.ok).length
+console.log(`${results.length - failedCount} passed, ${failedCount} failed`)
+process.exit(failedCount ? 1 : 0)
