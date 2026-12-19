@@ -139,12 +139,13 @@ function travelled({ places: seen, pressedAt }, from) {
     took: last && pressedAt !== null ? Math.round(last.at - pressedAt) : null,
   }
 }
-// Waits until the conversation is at its end and has stayed there.
+// Waits until the conversation is at its end, for `within` at the most,
+// and lets it settle; where it ended is for the checks to read.
 async function arrived(page, within = 3000) {
   await page.waitForFunction((selector) => {
     const scroller = document.querySelector(selector)
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1
-  }, { timeout: within, polling: 'raf' }, SCROLLER)
+  }, { timeout: within, polling: 'raf' }, SCROLLER).catch(() => undefined)
   await sleep(SETTLED)
 }
 
@@ -407,9 +408,10 @@ try {
         await arrived(page)
         const focus = await page.evaluate(() => {
           const latest = [...document.querySelectorAll('[data-testid=message-more]')].at(-1)
-          return { latest: document.activeElement === latest, ring: latest.matches(':focus-visible'), gone: !document.querySelector('[data-testid=jump-to-latest-button]') }
+          const scroller = document.querySelector('main[data-testid=conversation-view]')
+          return { latest: document.activeElement === latest, ring: latest.matches(':focus-visible'), gone: !document.querySelector('[data-testid=jump-to-latest-button]'), below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight }
         })
-        record(`${mode}: a press by the keyboard leaves the focus on the latest message's own control, by the keyboard's ring`, focus.latest && focus.ring && focus.gone, JSON.stringify(focus))
+        record(`${mode}: a press by the keyboard takes the conversation to its end and leaves the focus on the latest message's own control, by the keyboard's ring`, focus.latest && focus.ring && focus.gone && focus.below < 1, JSON.stringify(focus))
 
         await page.evaluate(() => document.activeElement?.blur())
         await scrollTo(page, 1e6)
