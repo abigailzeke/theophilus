@@ -185,7 +185,11 @@ function underTheTop(selector, items, at) {
 }
 
 // Runs in the page: the top's own look, against the theme: its
-// translucent ground, its blur and its hairline under it.
+// translucent ground, its blur, what passes under it brightened by half in
+// dark alone, so that her tile shows through it there too, its hairline
+// under it, and its memory line, where it has one, in the ink, which the
+// thin ground asks for over a black photo in light and a white one in
+// dark.
 function topLook() {
   const { colour } = window.e2e
   const top = getComputedStyle(document.querySelector('[data-testid=top]'))
@@ -195,7 +199,10 @@ function topLook() {
   }
   want('the top\'s ground', top.backgroundColor, colour('background-translucent'))
   want('the top\'s blur', /blur\(16px\)/.test(top.backdropFilter) && /saturate\(1\.4\)/.test(top.backdropFilter) ? 'blurred' : top.backdropFilter, 'blurred')
+  want('the top\'s brightness in dark alone', /brightness\(1\.5\)/.test(top.backdropFilter), matchMedia('(prefers-color-scheme: dark)').matches)
   want('the top\'s hairline', `${top.borderBottomStyle} ${top.borderBottomWidth} ${top.borderBottomColor}`, `solid 1px ${colour('border-subtle')}`)
+  const line = document.querySelector('[data-testid=top] [data-testid=who-text] > p')
+  if (line) want('the memory line', getComputedStyle(line).color, colour('foreground'))
   return problems
 }
 
@@ -340,7 +347,7 @@ try {
       const hisLook = await page.evaluate(topLook)
       record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
-      record(`${mode}: over them, the top is the theme's translucent ground, blurred, over its hairline`, herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
+      record(`${mode}: over them, the top is the theme's translucent ground, blurred, brightened in dark alone, over its hairline, its memory line in the ink`, herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
 
       // The top grows by the banner while the conversation follows its end.
       await page.$eval('#composer-text', (box) => box.focus())
@@ -404,7 +411,7 @@ try {
         logStart.gap >= 0 && logStart.reach <= 0.5, JSON.stringify(logStart))
       const entry = await page.evaluate(underTheTop, LOG, '[data-testid=log-entry-row]', 8)
       const entryLook = await page.evaluate(topLook)
-      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there, which is still its translucent ground, blurred, over its hairline`,
+      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there, which is still its translucent ground, blurred, brightened in dark alone, over its hairline`,
         entry.crosses && entry.stacked && entryLook.length === 0, JSON.stringify({ ...entry, look: entryLook }))
       const logBack = await tabBack(page, LOG, '[data-testid=log-older]')
       console.log(`  ${mode}: the log, ${logBack.stops} stops by Shift+Tab, the nearest ${logBack.least} below the top, the last ${logBack.last}`)
