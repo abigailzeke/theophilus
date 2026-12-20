@@ -180,6 +180,13 @@ describe('a reply cut as it arrives', () => {
     return dropped
   }
 
+  it('draws a heading the stream has made sure before its block as the start of the tile its block joins, so that it moves to no other tile', () => {
+    const tags = (text: string, sure: number) => replyTiles(text, false, sure).map((tile) => [...element(tile).children].map((block) => block.localName))
+    const released = 'Here is the plan.\n\n## Friday'
+    expect(tags(released, released.length)).toEqual([['p'], ['h2']])
+    expect(tags(`${released}\n\nThe Baptistery at 8:15.\n\n`, released.length)).toEqual([['p'], ['h2', 'p']])
+  })
+
   it('takes away no tile it has drawn while a table, an ordered list or a fence arrives', () => {
     expect({
       table: never('Fares:\n\n| Train | Fare |\n|:--|--:|\n| 9:10 | 9.90 |'),

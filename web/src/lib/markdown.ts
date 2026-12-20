@@ -124,9 +124,12 @@ for (const rule of ['th_open', 'td_open'] as const) {
 // top-level blocks:
 // - a paragraph begins a tile;
 // - a heading begins a tile, and keeps the block after it, a heading too,
-//   so that no heading stands alone; a heading at the reply's end joins the
-//   tile before it, unless a rule cut the two apart, since a rule's cut is
-//   never undone;
+//   so that no heading stands alone; a heading at the end of a reply that
+//   is whole joins the tile before it, unless a rule cut the two apart,
+//   since a rule's cut is never undone; at the end of a reply still
+//   arriving, where the stream has made a heading sure before its block, it
+//   begins the tile its block will join, so that it never moves from one
+//   tile to the next;
 // - a rule cuts, and is not drawn: the gap between two tiles is the break;
 // - any other block, a list, a code block, a table or a quotation, stays
 //   whole in the tile before it, and begins a tile where nothing stands
@@ -160,7 +163,7 @@ export function replyTiles(text: string, whole = false, sure = 0): string[] {
     open = true
     headed = heading
   }
-  if (headed && !ruled && tiles.length > 1) tiles[tiles.length - 2].push(...tiles.pop()!)
+  if (whole && headed && !ruled && tiles.length > 1) tiles[tiles.length - 2].push(...tiles.pop()!)
   return tiles.map((tile) => md.renderer.render(tile, md.options, env))
 }
 
