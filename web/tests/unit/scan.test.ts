@@ -25,13 +25,16 @@ for (const index of files(UI).filter((file) => path.basename(file) === 'index.ts
 }
 
 // The parts a file imports: by name from a folder of the kit, or by its
-// own file.
+// own .vue file, through the alias or a relative path, in an import, an
+// export or a dynamic import.
 function partsOf(file: string): string[] {
   const text = read(file)
   const named = [...text.matchAll(/import \{([^}]*)\} from '@\/components\/ui\/([\w-]+)'/g)].flatMap(([, names, folder]) =>
     names.split(',').map((name) => exported.get(`${path.join(UI, folder)}:${name.trim().split(/\s+as\s+/)[0]}`)),
   )
-  const direct = [...text.matchAll(/import \w+ from '(\.\/\w+\.vue)'/g)].map(([, relative]) => path.resolve(path.dirname(file), relative))
+  const direct = [...text.matchAll(/(?:from|import\s*\()\s*['"]([^'"]+\.vue)['"]/g)].map(([, given]) =>
+    given.startsWith('@/') ? path.join(SRC, given.slice(2)) : path.resolve(path.dirname(file), given),
+  )
   return [...named, ...direct].filter((part): part is string => part !== undefined && part.startsWith(UI))
 }
 
