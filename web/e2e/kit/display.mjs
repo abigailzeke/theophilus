@@ -99,10 +99,16 @@ export default async function display(kit) {
   const { page, check, state, press, tabTo, settle, shoot, section } = kit
   const theme = await page.evaluate(themeValues)
 
-  for (const each of ['card-default', 'card-groups', 'card-sections']) {
+  for (const each of ['card-default', 'card-groups', 'card-sections', 'card-fieldset']) {
     const problems = await page.$eval(state(each), cardLook, theme)
     check(`${each}: the card's surface, a hairline on all four sides, A's corner, its groups padded and split by hairlines, each title over its grey line`, problems.length === 0, problems.join(' | '))
   }
+  const fieldset = await page.$eval(state('card-fieldset'), (holder) => {
+    const card = holder.querySelector('[data-slot=card]')
+    const split = [...card.children].filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
+    return { element: card.localName, split: split.map((child) => child.localName) }
+  })
+  check('card-fieldset: a card given an element is that element, here a fieldset, and what it holds of its own is split by no hairline', fieldset.element === 'fieldset' && fieldset.split.length === 0, JSON.stringify(fieldset))
   const sections = await page.$eval(state('card-sections'), sectionsSay)
   check('card-sections: each group a section named by its title, a heading of the third level, and its line a paragraph', sections.length === 0, sections.join(' | '))
 
@@ -431,8 +437,9 @@ function badgeLook(state, meant) {
 
 // Runs in the page, on an alert or what holds one, for the kit's page and
 // the App's screens alike: what is not drawn as A's band of that role,
-// fill, edge (none where null) and icon is; its words in the text's colour,
-// its corner, its room and its icon's size by the theme.
+// fill, edge (none where null) and icon is; its words in the text's colour
+// and the small size, its corner, its room, and its icon's size by the
+// theme, at A's stroke.
 export function alertLook(root, meant) {
   const { colour, themed } = window.e2e
   const problems = []
@@ -454,7 +461,9 @@ export function alertLook(root, meant) {
   if (padded !== '8px 8px 8px 14px') problems.push(`padded ${padded}`)
   if (Math.abs(iconBox.width - side) > 0.5 || Math.abs(iconBox.height - side) > 0.5) problems.push(`its icon ${iconBox.width} by ${iconBox.height}`)
   if (getComputedStyle(icon).color !== colour(meant.icon)) problems.push(`its icon ${getComputedStyle(icon).color}, not ${colour(meant.icon)}`)
+  if (getComputedStyle(icon).strokeWidth !== '1.75px') problems.push(`its icon's stroke ${getComputedStyle(icon).strokeWidth}`)
   if (getComputedStyle(words).color !== colour('foreground')) problems.push(`its words ${getComputedStyle(words).color}`)
+  if (getComputedStyle(words).fontSize !== themed('font-size', '--text-sm')) problems.push(`its words of ${getComputedStyle(words).fontSize}`)
   if (style.minHeight !== themed('min-height', '--spacing-target')) problems.push(`its least height ${style.minHeight}`)
   return problems
 }
