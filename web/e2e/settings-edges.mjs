@@ -150,13 +150,20 @@ try {
     await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
   })
 
-  for (const [width, viewport, fontSize, raised] of [
+  for (const [width, viewport, fontSize, raised, photo = false] of [
     [900, { ...LAPTOP, width: 900 }, '150%', 'raised by half'],
     [1024, { ...LAPTOP, width: 1024 }, '150%', 'raised by half'],
     [320, { ...PHONE, width: 320 }, '150%', 'raised by half'],
     [320, { ...PHONE, width: 320 }, '200%', 'at twice its size'],
+    [320, { ...PHONE, width: 320 }, '200%', 'at twice its size, with the agent\'s photo set', true],
   ]) {
     await check(`text ${raised} at ${width} points: nothing past the window's side, and Settings scrolls no way but down`, async (stub, context) => {
+      // The photo itself is the stub's to serve, which has none: the
+      // buttons beside it are what is read.
+      if (photo) {
+        stub.state.names.photo = 'look'
+        refuse(404, '/api/agent-photo')
+      }
       const page = await open(context, stub, viewport, { fontSize })
       await page.click('#open-settings')
       await page.waitForSelector('[data-testid=model-row]')
@@ -171,7 +178,7 @@ try {
           .slice(0, 8)
           .concat(scroller.scrollWidth > scroller.clientWidth ? [`Settings scrolls ${scroller.scrollWidth - scroller.clientWidth} sideways`] : [])
       })
-      await page.screenshot({ path: path.join(SHOTS, `settings-edges-raised-${width}-${fontSize.replace('%', '')}.png`), fullPage: true })
+      await page.screenshot({ path: path.join(SHOTS, `settings-edges-raised-${width}-${fontSize.replace('%', '')}${photo ? '-photo' : ''}.png`), fullPage: true })
       assert.deepEqual(past, [], `past the window's side at ${width}, the text at ${fontSize}`)
     })
   }
