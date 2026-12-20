@@ -155,6 +155,27 @@ describe('the way back to a message whose control is gone', () => {
     })
   })
 
+  it('lets the focus go when it moves to another element of the page, though the page still names the conversation as its focus', async () => {
+    const { fake, app, view, scroller } = await shown()
+    view.backTo('more-gone', { message: { about: 'gone', reply: false } })
+    await nextTick()
+    await nextTick()
+    await nextTick()
+    const held = { focus: document.activeElement === scroller, tabindex: scroller.getAttribute('tabindex') }
+    // A blur toward a control of the page, dispatched while the
+    // conversation still holds the focus, as a browser that names it
+    // during the blur would report it.
+    const control = document.createElement('button')
+    document.body.append(control)
+    scroller.dispatchEvent(new FocusEvent('blur', { relatedTarget: control }))
+    const named = document.activeElement === scroller
+    await nextTick()
+    const after = scroller.getAttribute('tabindex')
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ held, named, after }).toEqual({ held: { focus: true, tabindex: '-1' }, named: true, after: null })
+  })
+
   it('finds a message sent on this device by its id and its side, once it has taken the server’s key', async () => {
     const { fake, root, app, view } = await shown()
     const sent = root.querySelector('[data-testid=user-message] [data-testid=message-more]')?.id

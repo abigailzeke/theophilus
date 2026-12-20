@@ -293,12 +293,15 @@ function controlOf(control: string, message?: Omit<OpenedFrom, 'control'>): HTML
 // pointer, so that a press on a message leaves the focus where it was, in
 // the box to type in among others. A request's dialog, or another window,
 // taking the focus meanwhile is no move on: the conversation stays able
-// to take it back when either gives it back.
+// to take it back when either gives it back. The focus has moved on when
+// it went to an element outside a dialog, whatever the page then names as
+// its focus; with no element to go to, when the page no longer names the
+// conversation, since the window losing the focus leaves it named.
 const holding = ref(false)
 function letGo(event: FocusEvent) {
   const to = event.relatedTarget
-  if (document.activeElement === scroller.value || (to instanceof Element && to.closest('dialog'))) return
-  holding.value = false
+  const kept = to instanceof Element ? to.closest('dialog') !== null : document.activeElement === scroller.value
+  if (!kept) holding.value = false
 }
 function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
   void nextTick(() => {
