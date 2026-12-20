@@ -261,6 +261,8 @@ async function whole() {
     await through(page, screen, 'at first')
     await screen('first', 'at first')
     pass('at first: none of the user’s own, two offered by Claude Code, the switch on, and the connectors listed after the next reply')
+    assert.deepEqual(await page.evaluate(headingsLook), [], 'its headings and its line, as A draws them')
+    pass('its three headings in the display face, at the base size, semibold, in the ink, and the line under its heading in the small grey words')
 
     // One tap copies a server Claude Code holds, its variables by name.
     await page.click('#connection-found-0')
@@ -413,6 +415,24 @@ async function measured(name, viewport, theme) {
   }
 }
 
+
+// Runs in the page: what differs from A's drawing of Connections' three
+// headings, each in the display face at the base size, semibold, in the
+// card's ink, and of the line under its heading, in the small grey words.
+function headingsLook() {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const want = (what, found, meant) => {
+    if (JSON.stringify(found) !== JSON.stringify(meant)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(meant)}`)
+  }
+  for (const id of ['settings-connections', 'connection-add-heading', 'connections-found-heading']) {
+    const style = getComputedStyle(document.getElementById(id))
+    want(`#${id}`, [style.fontFamily, style.fontSize, style.fontWeight, style.color], [themed('font-family', '--font-heading'), themed('font-size', '--text-base'), '600', colour('card-foreground')])
+  }
+  const line = getComputedStyle(document.querySelector('#settings-connections + [data-testid=settings-says]'))
+  want('the line under Connections', [line.fontSize, line.fontWeight, line.color], [themed('font-size', '--text-sm'), '400', colour('muted-foreground')])
+  return problems
+}
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
