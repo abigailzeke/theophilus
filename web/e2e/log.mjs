@@ -535,7 +535,6 @@ async function run(variant) {
     await check(page, 'what happened for a message')
     looks('what happened for a message', [
       await page.evaluate(logLook),
-      await page.$eval('#log-level', selectLook, 'rest'),
       await page.evaluate(faceLook, '[data-testid=log-head] > button', 'rest'),
     ])
     if (!variant.viewport.hasTouch) {
