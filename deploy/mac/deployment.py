@@ -1244,6 +1244,10 @@ class Install(Mac):
         hold them, since npm ci would empty the folder it links to."""
         locked = packages_of(web / LOCKFILE)
         if locked is None:
+            if os.path.lexists(web / LOCKFILE):
+                raise Stop("web/package-lock.json cannot be read as npm "
+                           "wrote it. Restore it from the repository, then "
+                           "run this again.")
             raise Stop("This copy of the repository has no "
                        "web/package-lock.json that the install can read. "
                        "Run the install from a full copy.")

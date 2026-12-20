@@ -420,18 +420,38 @@ def stops(home, repo, rec) -> str:
     return rec.warned[0]
 
 
-@pytest.mark.parametrize("text", [None, "{\"packages\": ", "{}"],
-                         ids=["missing", "cut short", "no packages"])
-def test_a_lockfile_it_cannot_read_stops_it(home, tmp_path, recorder, text):
+def test_a_missing_lockfile_stops_it(home, tmp_path, recorder):
     repo = to_build(tmp_path)
-    lockfile = repo / "web" / "package-lock.json"
-    if text is None:
-        lockfile.unlink()
-    else:
-        lockfile.write_text(text)
+    (repo / "web" / "package-lock.json").unlink()
     assert stops(home, repo, recorder(path=with_npm(home))) == (
         "This copy of the repository has no web/package-lock.json that the "
         "install can read. Run the install from a full copy.")
+
+
+def merge_left(text: str) -> str:
+    """The lockfile as a merge that stopped on a conflict leaves it, with
+    its markers in it."""
+    lines = text.splitlines()
+    at = next(number for number, line in enumerate(lines)
+              if line.strip().startswith('"version": "8.4.2"'))
+    return "\n".join(lines[:at] + [
+        "<<<<<<< HEAD", lines[at], "=======",
+        lines[at].replace("8.4.2", "8.4.3"), ">>>>>>> origin/v0.1.5"] +
+        lines[at + 1:]) + "\n"
+
+
+@pytest.mark.parametrize("change", [
+    merge_left, lambda text: text[:len(text) // 2], lambda text: "{}",
+    lambda text: "[]"],
+    ids=["a merge's markers", "cut short", "no packages", "a list"])
+def test_a_lockfile_that_cannot_be_read_stops_it(home, tmp_path, recorder,
+                                                 change):
+    repo = to_build(tmp_path)
+    lockfile = repo / "web" / "package-lock.json"
+    lockfile.write_text(change(lockfile.read_text()))
+    assert stops(home, repo, recorder(path=with_npm(home))) == (
+        "web/package-lock.json cannot be read as npm wrote it. Restore it "
+        "from the repository, then run this again.")
 
 
 def test_a_node_modules_that_is_a_link_and_not_as_locked_stops_it(
