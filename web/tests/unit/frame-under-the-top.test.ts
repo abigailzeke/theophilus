@@ -1,17 +1,23 @@
 // The App's frame: each view's scroller passes under the top, by the top's
 // height, which the frame holds in --top-height, on itself, from what a
-// ResizeObserver reports of the top's border box. jsdom lays nothing out, so this holds
-// the classes each scroller is given and the height the frame keeps; the
-// drive e2e/under-the-top.mjs holds what a browser draws of them.
+// ResizeObserver reports of the top's border box. jsdom lays nothing out,
+// so this holds the classes each scroller is given, in the conversation,
+// Settings and the log, and the height the frame keeps; the drive
+// e2e/under-the-top.mjs holds what a browser draws of them.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
+// The log's store reads from a server that never answers, so the log
+// stands with its failure, which is enough to draw its scroller.
 vi.mock('../../src/app', async () => {
   const { fake } = await import('./fake')
+  const { createLogApi } = await import('../../src/lib/api')
+  const { createLogStore } = await import('../../src/lib/log')
   held.fake = fake()
-  return { store: held.fake.store, api: held.fake.api, logStore: null }
+  const logStore = createLogStore({ api: createLogApi(async () => Promise.reject(new Error('no server'))) })
+  return { store: held.fake.store, api: held.fake.api, logStore }
 })
 
 const flush = async () => {
@@ -77,18 +83,29 @@ async function app() {
 
 const UNDER_TOP = ['-mt-[var(--top-height,0px)]', 'pt-[var(--top-height,0px)]', 'scroll-pt-[var(--top-height,0px)]']
 
+// Every element of the App that wears any of the classes, by its handle,
+// and whether the one that does wears all three.
+function wearers(root: Element) {
+  const found = [...root.querySelectorAll('*')].filter((element) => UNDER_TOP.some((name) => element.classList.contains(name)))
+  return { who: found.map((element) => element.getAttribute('data-testid') ?? element.localName), whole: found.every((element) => UNDER_TOP.every((name) => element.classList.contains(name))) }
+}
+
 describe('the frame', () => {
-  it('passes the conversation’s scroller and Settings’ under the top, and nothing else', async () => {
+  it('passes the scroller of the conversation, of Settings and of the log under the top, and no other part of the App', async () => {
     const { root, mounted } = await app()
-    const conversation = [...root.querySelector('[data-testid=conversation-view]')!.classList]
-    const outside = ['[data-testid=top]', '[data-testid=foot]'].map((where) => UNDER_TOP.filter((name) => root.querySelector(where)!.classList.contains(name)))
+    const conversation = wearers(root)
     ;(root.querySelector('#open-settings') as HTMLButtonElement).click()
     await flush()
-    const settings = [...root.querySelector('[data-testid=settings-page]')!.classList]
+    const settings = wearers(root)
+    ;(root.querySelector('#open-log') as HTMLButtonElement).click()
+    await flush()
+    const log = wearers(root)
     mounted.unmount()
-    expect(UNDER_TOP.every((name) => conversation.includes(name))).toBe(true)
-    expect(UNDER_TOP.every((name) => settings.includes(name))).toBe(true)
-    expect(outside).toEqual([[], []])
+    expect({ conversation, settings, log }).toEqual({
+      conversation: { who: ['conversation-view'], whole: true },
+      settings: { who: ['settings-page'], whole: true },
+      log: { who: ['log-screen'], whole: true },
+    })
   })
 
   it('holds the top’s height as its border box is reported, in --top-height on the frame, as it changes', async () => {
