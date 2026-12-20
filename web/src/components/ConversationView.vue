@@ -288,11 +288,18 @@ function controlOf(control: string, message?: Omit<OpenedFrom, 'control'>): HTML
 // the focus goes to the message's control, and whether the conversation
 // follows its end is read from the place reached, as a scroll would read
 // it. Where the message has left the page, the view stays where it is and
-// the focus goes to the conversation itself, which takes it only for that
-// moment, with no ring: it is no focus target for a pointer, so that a
-// press on a message leaves the focus where it was, in the box to type in
-// among others.
+// the focus goes to the conversation itself, which holds it with no ring
+// until the focus moves on in the page: it is no focus target for a
+// pointer, so that a press on a message leaves the focus where it was, in
+// the box to type in among others. A request's dialog, or another window,
+// taking the focus meanwhile is no move on: the conversation stays able
+// to take it back when either gives it back.
 const holding = ref(false)
+function letGo(event: FocusEvent) {
+  const to = event.relatedTarget
+  if (document.activeElement === scroller.value || (to instanceof Element && to.closest('dialog'))) return
+  holding.value = false
+}
 function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
   void nextTick(() => {
     const element = scroller.value
@@ -372,7 +379,7 @@ onBeforeUnmount(() => {
     :class="{ 'outline-none': holding }"
     :aria-label="W.conversation.label"
     @scroll.passive="onScroll"
-    @blur="holding = false"
+    @blur="letGo"
   >
     <!-- The column: at its foot while the conversation is short, so that
          the newest message sits just above the box. -->

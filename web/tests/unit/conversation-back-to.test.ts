@@ -6,7 +6,8 @@
 // message is found by what it is before its control's id, which may be
 // gone or have come to name another message; and where the message has
 // left the page, the view stays and the focus goes to the conversation
-// itself.
+// itself, which can take it back from a request's dialog or another
+// window until the focus moves on in the page.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -116,6 +117,42 @@ describe('the way back to a message whose control is gone', () => {
     app.unmount()
     fake.store.state.pending = []
     expect({ rest, held, after }).toEqual({ rest: null, held: { focus: true, tabindex: '-1', place: 1000 }, after: null })
+  })
+
+  it('holds the focus’s place through a request’s dialog and another window taking the focus, and lets it go once the focus moves on in the page', async () => {
+    const { fake, app, view, scroller } = await shown()
+    view.backTo('more-gone', { message: { about: 'gone', reply: false } })
+    await nextTick()
+    await nextTick()
+    await nextTick()
+    // A request arrives: its dialog takes the focus, and closing gives it
+    // back, as the browser and PermissionDialog's own account both do.
+    const dialog = document.createElement('dialog')
+    dialog.tabIndex = -1
+    document.body.append(dialog)
+    dialog.focus()
+    await nextTick()
+    dialog.remove()
+    scroller.focus()
+    const afterRequest = { focus: document.activeElement === scroller, tabindex: scroller.getAttribute('tabindex') }
+    // Another window takes the focus: the conversation is blurred, and the
+    // page still names it as its focus.
+    scroller.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }))
+    await nextTick()
+    const afterWindow = { focus: document.activeElement === scroller, tabindex: scroller.getAttribute('tabindex') }
+    // The focus moves on, to a control of the page.
+    const control = document.createElement('button')
+    document.body.append(control)
+    control.focus()
+    await nextTick()
+    const movedOn = scroller.getAttribute('tabindex')
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ afterRequest, afterWindow, movedOn }).toEqual({
+      afterRequest: { focus: true, tabindex: '-1' },
+      afterWindow: { focus: true, tabindex: '-1' },
+      movedOn: null,
+    })
   })
 
   it('finds a message sent on this device by its id and its side, once it has taken the server’s key', async () => {
