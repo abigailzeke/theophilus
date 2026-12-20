@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import deployment
 from mac_support import (
     LAUNCHER,
     DryRecorder,
@@ -34,8 +35,12 @@ HELD = ("web/node_modules already holds the App's dependencies as "
         "again.")
 LINES = (MISSING, NO_RECORD, OTHER, HELD)
 
-# A lockfile of the App, in small: two packages, one for this Mac that is
-# optional, and one for another platform, which npm leaves out.
+# A lockfile of the App, in small: two packages, and three optional ones
+# of a platform each, one for each kind of Mac and one for Linux, which npm
+# installs only on its own platform.
+ARM64 = "node_modules/@rolldown/binding-darwin-arm64"
+INTEL = "node_modules/@rolldown/binding-darwin-x64"
+LINUX = "node_modules/@rolldown/binding-linux-x64-gnu"
 LOCKED = {
     "": {"name": "theophilus-app", "version": "0.1.5",
          "devDependencies": {"vite": "8.4.2", "reka-ui": "2.12.0"}},
@@ -43,14 +48,16 @@ LOCKED = {
                           "dev": True},
     "node_modules/reka-ui": {"version": "2.12.0",
                              "integrity": "sha512-reka2120"},
-    "node_modules/@rolldown/binding-darwin-arm64": {
-        "version": "1.0.0", "integrity": "sha512-darwin", "dev": True,
-        "optional": True, "os": ["darwin"], "cpu": ["arm64"]},
-    "node_modules/@rolldown/binding-linux-x64-gnu": {
-        "version": "1.0.0", "integrity": "sha512-linux", "dev": True,
-        "optional": True, "os": ["linux"], "cpu": ["x64"]},
+    ARM64: {"version": "1.0.0", "integrity": "sha512-darwin-arm64",
+            "dev": True, "optional": True, "os": ["darwin"],
+            "cpu": ["arm64"]},
+    INTEL: {"version": "1.0.0", "integrity": "sha512-darwin-x64",
+            "dev": True, "optional": True, "os": ["darwin"], "cpu": ["x64"]},
+    LINUX: {"version": "1.0.0", "integrity": "sha512-linux", "dev": True,
+            "optional": True, "os": ["linux"], "cpu": ["x64"]},
 }
-OTHER_PLATFORM = "node_modules/@rolldown/binding-linux-x64-gnu"
+# What npm leaves out on each kind of Mac, by platform.machine()'s name.
+LEFT_OUT = {"arm64": {INTEL, LINUX}, "x86_64": {ARM64, LINUX}}
 
 # The lockfile of an earlier App: an earlier vite, no reka-ui, and a
 # package the App no longer needs.
@@ -84,18 +91,20 @@ def lock(repo: Path, packages: dict) -> None:
         indent=2))
 
 
-def installed(web: Path, packages: dict, record: str = "npm 11") -> None:
+def installed(web: Path, packages: dict, record: str = "npm 11",
+              machine: str = "arm64") -> None:
     """web/node_modules as npm leaves it once it has installed the packages
-    a lockfile lists: a folder for each, but the one for another platform,
-    and npm's record of them. npm 11 lists that one in its record as left
-    out (ideallyInert), and npm 10 leaves it out of its record."""
+    a lockfile lists on the kind of Mac machine names: a folder for each,
+    but those of other platforms, and npm's record of them. npm 11 lists
+    those in its record as left out (ideallyInert), and npm 10 leaves them
+    out of its record."""
     modules = web / "node_modules"
     modules.mkdir(exist_ok=True)
     recorded = {}
     for place, entry in packages.items():
         if not place:
             continue
-        if place == OTHER_PLATFORM:
+        if place in LEFT_OUT[machine]:
             if record == "npm 11":
                 recorded[place] = {**entry, "ideallyInert": True}
             continue
@@ -243,12 +252,26 @@ def folder_gone(web: Path) -> None:
     (web / "node_modules" / "reka-ui").rmdir()
 
 
+def binding_never_installed(web: Path) -> None:
+    """The record and the folders of a lockfile that did not yet list this
+    Mac's optional binding, which a later lockfile lists with nothing else
+    changed."""
+    record = web / "node_modules" / ".package-lock.json"
+    content = json.loads(record.read_text())
+    del content["packages"][ARM64]
+    record.write_text(json.dumps(content))
+    (web / ARM64 / "package.json").unlink()
+    (web / ARM64).rmdir()
+
+
 @pytest.mark.parametrize("change", [other_version, other_integrity, one_more,
-                                    one_fewer, folder_gone],
+                                    one_fewer, folder_gone,
+                                    binding_never_installed],
                          ids=["another version", "another integrity",
                               "a package the lockfile does not list",
                               "a package the record does not hold",
-                              "a package's folder gone"])
+                              "a package's folder gone",
+                              "this Mac's optional package never installed"])
 def test_packages_that_are_not_as_locked_are_installed(
         home, tmp_path, recorder, change):
     repo = to_build(tmp_path)
@@ -258,6 +281,62 @@ def test_packages_that_are_not_as_locked_are_installed(
     assert install(rec, repo) == 0, rec.warned
     assert said_of_packages(rec) == [OTHER]
     assert npm(rec) == ["npm ci", "npm run build"]
+
+
+# The other kind of Mac.
+
+
+@pytest.mark.parametrize("record", ["npm 11", "npm 10"])
+@pytest.mark.parametrize("wrote, reads, held", [
+    ("x86_64", "arm64", False), ("arm64", "x86_64", False),
+    ("x86_64", "x86_64", True), ("arm64", "arm64", True)],
+    ids=["an Intel Mac's, on Apple silicon",
+         "Apple silicon's, on an Intel Mac",
+         "an Intel Mac's, on it", "Apple silicon's, on it"])
+def test_packages_installed_on_the_other_kind_of_mac_are_installed_again(
+        home, tmp_path, recorder, record, wrote, reads, held):
+    """npm leaves out the packages of another processor on the Mac that
+    runs it: npm 11 marks them left out in its record, and npm 10 leaves
+    them out of it. A web/node_modules carried to the other kind of Mac,
+    as Migration Assistant carries a copy of the repository, lacks the
+    packages that Mac needs, and is installed again."""
+    repo = to_build(tmp_path)
+    installed(repo / "web", LOCKED, record, wrote)
+    rec = recorder(path=with_npm(home), machine=reads)
+    assert install(rec, repo) == 0, rec.warned
+    if held:
+        assert said_of_packages(rec) == [HELD]
+        assert npm(rec) == ["npm run build"]
+    else:
+        assert said_of_packages(rec) == [OTHER]
+        assert npm(rec) == ["npm ci", "npm run build"]
+
+
+@pytest.mark.parametrize("entry, arm64, intel", [
+    ({"os": ["darwin"], "cpu": ["arm64"]}, True, False),
+    ({"os": ["darwin"], "cpu": ["x64"]}, False, True),
+    ({"os": ["darwin"]}, True, True),
+    ({"os": ["linux"], "cpu": ["x64"]}, False, False),
+    ({"os": ["win32"], "cpu": ["arm64"]}, False, False),
+    ({"cpu": ["wasm32"]}, False, False),
+    ({"cpu": ["arm64", "x64"]}, True, True),
+    ({"os": ["!win32"]}, True, True),
+    ({"os": ["!darwin"]}, False, False),
+    ({"os": ["!win32", "!linux"], "cpu": ["!arm64"]}, False, True),
+    ({"os": ["darwin", "!darwin"]}, False, False),
+    ({"os": "darwin", "cpu": "arm64"}, True, False),
+    ({"os": ["any"], "cpu": ["any"]}, True, True),
+    ({"os": [], "cpu": []}, True, True),
+    ({"version": "1.0.0", "optional": True}, False, False),
+], ids=["darwin arm64", "darwin x64", "darwin, any processor",
+        "linux x64", "win32 arm64", "wasm32", "arm64 or x64",
+        "not win32", "not darwin", "not win32 nor linux, not arm64",
+        "darwin and not darwin", "a name, not a list", "any", "empty lists",
+        "names neither"])
+def test_a_package_is_for_this_mac_as_npm_reads_its_os_and_cpu(
+        entry, arm64, intel):
+    assert deployment.for_this_mac(entry, "arm64") is arm64
+    assert deployment.for_this_mac(entry, "x86_64") is intel
 
 
 def test_once_installed_the_packages_are_not_installed_again(

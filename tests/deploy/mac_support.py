@@ -103,7 +103,7 @@ class Recorder(deployment.System):
                  fail: dict | None = None, consents: dict | None = None,
                  wheel: Path | None = None, real_wheel: bool = False,
                  shell_extra: tuple = (), locales: tuple = LOCALES,
-                 other_folders: tuple = ()):
+                 other_folders: tuple = (), machine: str = "arm64"):
         super().__init__(home=home, environ=dict(os.environ))
         self.commands: list[Command] = []
         self.said: list[str] = []
@@ -128,6 +128,7 @@ class Recorder(deployment.System):
         self.shell_extra = list(shell_extra)
         self.locales = list(locales)
         self.other_folders = [Path(folder) for folder in other_folders]
+        self.processor = machine
         # A clock of its own, which goes forward only when the install
         # sleeps, so that a wait that never ends ends at once.
         self.clock = 0.0
@@ -139,6 +140,9 @@ class Recorder(deployment.System):
 
     def macos_version(self):
         return self.macos
+
+    def machine(self):
+        return self.processor
 
     def python_version(self):
         return self.version

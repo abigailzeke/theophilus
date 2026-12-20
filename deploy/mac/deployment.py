@@ -309,6 +309,11 @@ class System:
     def macos_version(self) -> str:
         return platform.mac_ver()[0]
 
+    def machine(self) -> str:
+        """This Mac's processor, as platform.machine() names it: arm64 or
+        x86_64."""
+        return platform.machine()
+
     def python_version(self) -> tuple[int, ...]:
         return tuple(sys.version_info[:3])
 
@@ -599,7 +604,44 @@ def same_package(locked, recorded) -> bool:
                 locked["integrity"] != recorded["integrity"])
 
 
-def installed_as_locked(web: Path, locked: dict) -> bool | None:
+# How npm names a Mac's processor, by what platform.machine() gives.
+NPM_CPU = {"x86_64": "x64", "arm64": "arm64"}
+
+
+def admits(value: str, names) -> bool:
+    """Whether a package's os or cpu field admits value, read as npm reads
+    it: "any" alone admits every value; a name with a leading ! refuses
+    that value; and one of the other names must be value, unless every
+    name has a !."""
+    if isinstance(names, str):
+        names = [names]
+    if not isinstance(names, list):
+        return True
+    names = [name for name in names if isinstance(name, str)]
+    if names == ["any"]:
+        return True
+    plain = [name for name in names if not name.startswith("!")]
+    if value in [name[1:] for name in names if name.startswith("!")]:
+        return False
+    return value in plain or not plain
+
+
+def for_this_mac(entry, machine: str) -> bool:
+    """Whether a package of the lockfile that names an os or a cpu is one
+    npm installs on this Mac: its os admits darwin, and its cpu the
+    processor that machine, platform.machine()'s answer, names, each read
+    as npm reads it. False for a package that names neither."""
+    if not isinstance(entry, dict) or ("os" not in entry and
+                                       "cpu" not in entry):
+        return False
+    cpu = NPM_CPU.get(machine, machine)
+    return all(admits(value, entry[name])
+               for name, value in (("os", "darwin"), ("cpu", cpu))
+               if entry.get(name))
+
+
+def installed_as_locked(web: Path, locked: dict,
+                        machine: str) -> bool | None:
     """Whether web/node_modules holds the packages that locked, the
     lockfile's, lists, by npm's record of what it installed there; None
     when there is no record to read. Each package of the record is the one
@@ -607,20 +649,28 @@ def installed_as_locked(web: Path, locked: dict) -> bool | None:
     marks it as one it left out (ideallyInert), as npm 11 does for a
     package of another platform; and each package of the lockfile is in the
     record, unless the lockfile marks it optional, as one npm 10 leaves out
-    of its record when it is of another platform. The root, "", is the
-    App's own entry, which a record does not hold."""
+    of its record when it is of another platform. Both are decided on the
+    machine that ran npm, so a package whose os and cpu are this Mac's, by
+    machine, must be in the record and in its folder, optional or not,
+    inert or not: a web/node_modules carried from the other kind of Mac
+    holds that kind's packages. The root, "", is the App's own entry, which
+    a record does not hold."""
     recorded = packages_of(web / RECORD)
     if recorded is None:
         return None
+    here = {place for place, entry in locked.items()
+            if place and for_this_mac(entry, machine)}
     for place, entry in recorded.items():
         if place == "":
             continue
         if not same_package(locked.get(place), entry):
             return False
-        if not entry.get("ideallyInert") and not (web / place).is_dir():
+        if (place in here or not entry.get("ideallyInert")) and \
+                not (web / place).is_dir():
             return False
     return all(place == "" or place in recorded or
-               (isinstance(entry, dict) and entry.get("optional"))
+               (place not in here and isinstance(entry, dict) and
+                entry.get("optional"))
                for place, entry in locked.items())
 
 
@@ -1202,7 +1252,7 @@ class Install(Mac):
             self.say("web/node_modules is missing, so npm will install the "
                      "App's dependencies.")
             return True
-        held = installed_as_locked(web, locked)
+        held = installed_as_locked(web, locked, self.system.machine())
         if held:
             self.say("web/node_modules already holds the App's dependencies "
                      "as web/package-lock.json lists them, so npm will not "
