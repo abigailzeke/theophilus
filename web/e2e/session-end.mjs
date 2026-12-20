@@ -273,8 +273,8 @@ async function run(theme) {
   }
 }
 
-// Fails unless the last element that selector finds lies whole within the
-// conversation's own box.
+// Fails unless the last element that selector finds lies whole within what
+// is seen of the conversation, below the top it passes under.
 async function inView(page, what, selector) {
   await sleep(200)
   const placed = await page.evaluate((where) => {
@@ -283,7 +283,7 @@ async function inView(page, what, selector) {
     const last = all[all.length - 1]
     if (!last) return null
     const box = last.getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, viewTop: view.top, viewBottom: view.bottom }
+    return { top: box.top, bottom: box.bottom, viewTop: document.querySelector('[data-testid=top]').getBoundingClientRect().bottom, viewBottom: view.bottom }
   }, selector)
   assert.ok(placed && placed.top >= placed.viewTop - 0.5 && placed.bottom <= placed.viewBottom + 0.5, `${what}: ${JSON.stringify(placed)}`)
 }

@@ -369,8 +369,9 @@ async function overview(theme) {
   }
 }
 
-// Fails unless the last element that selector finds lies whole within the
-// conversation's own box, as the view that follows the newest shows it.
+// Fails unless the last element that selector finds lies whole within what
+// is seen of the conversation, below the top it passes under, as the view
+// that follows the newest shows it.
 async function inView(page, what, selector = '[data-testid=conversation-view] [data-testid=message-text]') {
   await sleep(200)
   const placed = await page.evaluate((where) => {
@@ -379,7 +380,7 @@ async function inView(page, what, selector = '[data-testid=conversation-view] [d
     const last = all[all.length - 1]
     if (!last) return null
     const box = last.getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, viewTop: view.top, viewBottom: view.bottom }
+    return { top: box.top, bottom: box.bottom, viewTop: document.querySelector('[data-testid=top]').getBoundingClientRect().bottom, viewBottom: view.bottom }
   }, selector)
   assert.ok(placed && placed.top >= placed.viewTop - 0.5 && placed.bottom <= placed.viewBottom + 0.5, `${what}: ${JSON.stringify(placed)}`)
 }

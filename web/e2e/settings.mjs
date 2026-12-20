@@ -447,7 +447,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       // Halfway: the section whose top has passed the top of what is shown.
       await page.$eval('[data-testid=settings-page]', (scroller) => {
         const section = document.getElementById('settings-section-session')
-        scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16)
+        scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom - 16)
       })
       await waitCurrent(page, 'session')
     }
@@ -523,7 +523,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await page.evaluate(() => {
         const button = document.getElementById('open-log').getBoundingClientRect()
         const box = document.querySelector('[data-testid=settings-page]').getBoundingClientRect()
-        return { focus: document.activeElement?.id, inView: button.top >= box.top && button.bottom <= box.bottom, marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id }
+        return { focus: document.activeElement?.id, inView: button.top >= document.querySelector('[data-testid=top]').getBoundingClientRect().bottom && button.bottom <= box.bottom, marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id }
       }),
       { focus: 'open-log', inView: true, marked: 'settings-index-log' },
       'back from the Log, Settings is where the user was',
@@ -544,14 +544,16 @@ function reached(page, key) {
   return page.evaluate((key) => {
     const scroller = document.querySelector('[data-testid=settings-page]')
     const box = scroller.getBoundingClientRect()
+    // What is seen of Settings begins below the top, which it passes under.
+    const seen = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
     const heading = document.getElementById(`settings-${key}`).getBoundingClientRect()
     const section = document.getElementById(`settings-section-${key}`).getBoundingClientRect()
     const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
     return {
       focus: document.activeElement?.id,
       current: [...document.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id),
-      inView: heading.top >= box.top && heading.bottom <= box.bottom,
-      atTop: atEnd || Math.abs(section.top - box.top - 16) <= 2,
+      inView: heading.top >= seen && heading.bottom <= box.bottom,
+      atTop: atEnd || Math.abs(section.top - seen - 16) <= 2,
     }
   }, key)
 }

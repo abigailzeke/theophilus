@@ -188,7 +188,7 @@ try {
       const scroller = document.querySelector('[data-testid=settings-page]').getBoundingClientRect()
       return {
         focus: document.activeElement?.id ?? null,
-        inView: button.top >= scroller.top && button.bottom <= scroller.bottom,
+        inView: button.top >= document.querySelector('[data-testid=top]').getBoundingClientRect().bottom && button.bottom <= scroller.bottom,
         marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id ?? null,
       }
     })

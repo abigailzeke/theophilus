@@ -135,7 +135,7 @@ try {
         const view = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
         const mine = [...document.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].filter((bubble) => !bubble.closest('[data-testid=earlier]')).at(-1)
         const box = mine.getBoundingClientRect()
-        return { top: Math.round(box.top), bottom: Math.round(box.bottom), viewTop: Math.round(view.top), viewBottom: Math.round(view.bottom) }
+        return { top: Math.round(box.top), bottom: Math.round(box.bottom), viewTop: Math.round(document.querySelector('[data-testid=top]').getBoundingClientRect().bottom), viewBottom: Math.round(view.bottom) }
       })
       assert.ok(placed.bottom > placed.viewTop && placed.top < placed.viewBottom, `the user’s message is off the page: ${JSON.stringify(placed)}`)    } finally {
       await close()
