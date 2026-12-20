@@ -3,8 +3,8 @@
 // dark, and at the browser's text size raised by half, in states the
 // walk of loggia.mjs does not reach; names long and short; a tap that selects
 // a word; View log's ring, by the keyboard; Update now tapped twice and
-// pressed with Enter; the arc against
-// the context's sentence; and the first words when they fail. Each check
+// pressed with Enter; the context's ring against its sentence; and the
+// first words when they fail. Each check
 // asserts what the App should do, and a check that fails says what it found.
 // Run after `npm run build`: node e2e/loggia-edges.mjs. Pictures go to
 // E2E_SHOTS, or to e2e/shots.
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries } from './log-entries.mjs'
 import { focusByKeyboard } from './messages-look.mjs'
@@ -90,6 +90,12 @@ async function send(page, text) {
   await page.click('[data-testid=composer-send]')
 }
 
+// Once the request has risen into place: it fades in as it rises, and is
+// measured once its entrance is over.
+function risen(page) {
+  return page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 20 })
+}
+
 async function waitText(page, selector, text, timeout = 10000) {
   await page.waitForFunction(
     (where, wanted) => [...document.querySelectorAll(where)].some((element) => element.textContent.replace(/\s+/g, ' ').includes(wanted)),
@@ -142,7 +148,7 @@ for (const width of [320, 390, 430]) {
         stub.script(async (turn) => { turn.refuse(503, 'memory_unavailable', 'The memory is unavailable.') })
         refuse(503, '/api/messages')
         await send(page, 'Again.')
-        await page.waitForSelector('[data-testid=message-failure]', { timeout: 10000 }).catch(() => undefined)
+        await page.waitForSelector('[data-testid=message-failure]', { timeout: 10000 })
         await look('a message refused')
         // "Update now" asked, at the top.
         await page.click('#update-now')
@@ -154,7 +160,7 @@ for (const width of [320, 390, 430]) {
         await page.click('#open-settings')
         await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
         await page.click('[data-testid=every-shell-command]')
-        await page.waitForFunction(() => document.querySelector('[data-testid=settings-permissions] [data-slot=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 }).catch(() => undefined)
+        await page.waitForFunction(() => document.querySelector('[data-testid=settings-permissions] [data-slot=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 })
         await look('Settings, the switch on')
         await page.$eval('[data-testid=settings-page]', (box) => { box.scrollTop = box.scrollHeight })
         await look('Settings, its end')
@@ -166,6 +172,7 @@ for (const width of [320, 390, 430]) {
         await sleep(200)
         await look('the log, its parts open')
         await page.click('#back-to-conversation')
+        await page.waitForSelector('[data-testid=settings-panel]')
         await page.click('#back-to-conversation')
         await page.waitForSelector('[data-testid=conversation-top]')
         // A request with marks, the sandbox off, a long command, the
@@ -183,14 +190,14 @@ for (const width of [320, 390, 430]) {
         })
         await send(page, 'Install it.')
         await page.waitForSelector('[data-testid=permission-request]')
-        // The request fades in as it rises, over 200
-        // ms, and is measured once it has.
-        await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 20 })
+        // The request fades in as it rises, over the theme's slow time, and
+        // is measured once it has.
+        await risen(page)
         await look('a request, inert')
-        await page.waitForFunction(() => !document.querySelector('[data-testid=answer-deny]').disabled, { polling: 50 })
+        await page.waitForSelector(`[data-testid=answer-deny]${FREE}`)
         await look('a request')
         // An expired request says "Expired", in red.
-        await page.waitForFunction(() => document.querySelector('[data-testid=request-foot][data-state=urgent] [data-testid=request-time]')?.textContent === 'Expired', { timeout: 15000 }).catch(() => undefined)
+        await page.waitForFunction(() => document.querySelector('[data-testid=request-foot][data-state=urgent] [data-testid=request-time]')?.textContent === 'Expired', { timeout: 15000 })
         await look('a request, out of time')
         if (width === 320 && big) await page.screenshot({ path: path.join(SHOTS, `loggia-edges-320-150-request-${theme}.png`) })
         if (heard.length) failures.push(`${tag}: ${heard.join('; ')}`)
@@ -246,7 +253,8 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     })
     await send(page, 'List.')
     await page.waitForSelector('[data-testid=permission-request]')
-    await sleep(900)
+    await risen(page)
+    await page.waitForSelector(`[data-testid=answer-deny]${FREE}`)
     seen.push(...(await page.evaluate(() => window.e2e.audit())).problems.map((p) => `a request: ${p}`))
     await page.click('[data-testid=answer-deny]')
   } catch (error) {
@@ -272,8 +280,8 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     const state = await page.evaluate(() => ({ selected: String(window.getSelection()), menu: Boolean(document.querySelector('[data-testid=agent-message] [data-testid=message-menu]')) }))
     record('a double click that selects a word in a reply opens nothing', state.selected.trim() !== '' && !state.menu, `selected “${state.selected}”, the time and “What happened” ${state.menu ? 'shown' : 'not shown'}`)
 
-    // With a keyboard: the portrait comes first, and a message's control
-    // draws its focus round the message.
+    // With a keyboard: the top's controls come first, and a message's
+    // control draws its focus round the message.
     await page.reload({ waitUntil: 'networkidle0' })
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Duomo')
     await page.keyboard.press('Tab')
@@ -399,7 +407,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
   }
 }
 
-// 5. The arc against the context's sentence, at none, a little, nearly
+// 5. The context's ring against its sentence, at none, a little, nearly
 // full, full and over.
 {
   const cases = [
@@ -418,18 +426,18 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     try {
       await page.waitForSelector('[data-testid=composer] [data-testid=context-ring]')
       const seen = await page.evaluate(() => ({
-        arc: Number(document.querySelector('[data-testid=context-ring] circle[stroke-dasharray]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
+        ring: Number(document.querySelector('[data-testid=context-ring] circle[stroke-dasharray]')?.getAttribute('stroke-dasharray').split(' ')[0] ?? 0),
         says: document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuetext'),
         now: Number(document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow')),
       }))
       const number = /(\d+)%/.exec(seen.says ?? '')
       const expected = number ? Number(number[1]) : /<1%/.test(seen.says ?? '') ? 1 : 0
-      if (seen.arc !== expected) wrong.push(`${JSON.stringify(context)}: arc ${seen.arc}, sentence “${seen.says}”`)
+      if (seen.ring !== expected) wrong.push(`${JSON.stringify(context)}: the ring filled ${seen.ring}, sentence “${seen.says}”`)
     } finally {
       await close()
     }
   }
-  record('the arc says what the context’s sentence says, from none to over full', wrong.length === 0, wrong.join(' | '))
+  record('the context’s ring fills as far as its sentence says, from none to over full', wrong.length === 0, wrong.join(' | '))
 }
 
 // 6. The first words, when they fail: the page is the opening and the App's
