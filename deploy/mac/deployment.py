@@ -19,7 +19,9 @@ done, and each step that is already done said so and not done twice:
      not the repository's, a folder it cannot write, a launch agent of one
      of its labels that it did not write, a login shell that does not
      answer, Claude Code not found, an App that is not built where Node is
-     not found, and a control character in a path it would write;
+     not found, an App to be built from a lockfile it cannot read or into a
+     web/node_modules that is a link and does not hold what the lockfile
+     lists, and a control character in a path it would write;
   2. asks its questions, each with a default and a flag: the Workspace,
      the Mac kept awake on power, the addresses other devices open the
      App at, and, at the first install or when asked for, four of macOS's
@@ -28,7 +30,10 @@ done, and each step that is already done said so and not done twice:
   3. makes Theophilus's folders, each readable by the user alone, and the
      Workspace;
   4. builds the App from web/ with npm, when this copy does not hold it,
-     or holds one built before its source last changed;
+     or holds one built before its source last changed; first, npm ci
+     installs the App's dependencies whenever web/node_modules does not
+     hold the ones web/package-lock.json lists, by npm's own record of what
+     it installed there, and the check says which, and why;
   5. runs Claude Code's own sign-in with Theophilus's own configuration
      directory, when that directory holds no sign-in;
   6. writes the launch agents in a folder of its own, and checks them with
@@ -561,6 +566,64 @@ def newer(folder: Path, than: Path) -> bool:
     return False
 
 
+# The App's lockfile in web/, and npm's own record of what it installed in
+# web/node_modules, which npm ci and npm install write there as they finish.
+LOCKFILE = "package-lock.json"
+RECORD = os.path.join("node_modules", ".package-lock.json")
+
+
+def packages_of(path: Path) -> dict | None:
+    """The packages a lockfile, or npm's record, lists by their places in
+    web/; None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            content = json.load(file)
+    except (OSError, ValueError):
+        return None
+    packages = content.get("packages") if isinstance(content, dict) else None
+    return packages if isinstance(packages, dict) else None
+
+
+def same_package(locked, recorded) -> bool:
+    """Whether npm's record of a package is the package the lockfile lists
+    at that place: the same link, or the same version, with the same
+    integrity where both give one."""
+    if not isinstance(locked, dict) or not isinstance(recorded, dict):
+        return False
+    if locked.get("link") or recorded.get("link"):
+        return bool(locked.get("link")) == bool(recorded.get("link")) and \
+            locked.get("resolved") == recorded.get("resolved")
+    if locked.get("version") != recorded.get("version"):
+        return False
+    return not (locked.get("integrity") and recorded.get("integrity") and
+                locked["integrity"] != recorded["integrity"])
+
+
+def installed_as_locked(web: Path, locked: dict) -> bool | None:
+    """Whether web/node_modules holds the packages that locked, the
+    lockfile's, lists, by npm's record of what it installed there; None
+    when there is no record to read. Each package of the record is the one
+    the lockfile lists at its place, and its folder is there, unless npm
+    marks it as one it left out (ideallyInert), as npm 11 does for a
+    package of another platform; and each package of the lockfile is in the
+    record, unless the lockfile marks it optional, as one npm 10 leaves out
+    of its record when it is of another platform. The root, "", is the
+    App's own entry, which a record does not hold."""
+    recorded = packages_of(web / RECORD)
+    if recorded is None:
+        return None
+    for place, entry in recorded.items():
+        if place == "":
+            continue
+        if not same_package(locked.get(place), entry):
+            return False
+        if not entry.get("ideallyInert") and not (web / place).is_dir():
+            return False
+    return all(place == "" or place in recorded or
+               (isinstance(entry, dict) and entry.get("optional"))
+               for place, entry in locked.items())
+
+
 @dataclass
 class Found:
     shell: str
@@ -571,6 +634,9 @@ class Found:
     built: bool
     # The App's built files are there, and older than its source.
     stale: bool = False
+    # npm ci is to install the App's dependencies before the App is built,
+    # since web/node_modules does not hold those its lockfile lists.
+    packages: bool = False
     loaded: set[str] = field(default_factory=set)
     installed: dict | None = None
     awake: bool = False
@@ -1066,6 +1132,7 @@ class Install(Mac):
             newer(self.repo / "web", page)
         built = page.is_file() and not stale
         npm = None
+        packages = False
         if not built:
             if not source:
                 raise Stop("This copy of the repository has neither the "
@@ -1079,14 +1146,15 @@ class Install(Mac):
                            ", and npm was not found on your login shell's "
                            "PATH. Install Node 20.19, or 22.12 or later, "
                            "then run this again.")
+            packages = self.check_packages(self.repo / "web")
         installed = None
         if own(self.paths.plist(LABEL), LABEL):
             installed = read_plist(self.paths.plist(LABEL))
         found = Found(
             shell=self.system.login_shell(), path=shell["PATH"],
             lang=self.locale(shell.get("LANG") or ""), provider=provider,
-            npm=npm, built=built, stale=stale, loaded=loaded,
-            installed=installed,
+            npm=npm, built=built, stale=stale, packages=packages,
+            loaded=loaded, installed=installed,
             awake=bool(own(self.paths.plist(AWAKE_LABEL), AWAKE_LABEL)))
         self.check_carried(found)
         return found
@@ -1116,6 +1184,43 @@ class Install(Mac):
                 raise Stop(f"In {plist}, {PORT} is {value!r}, and a port is "
                            f"a whole number from 0 to 65535. Correct it, "
                            f"then run this again.")
+
+    def check_packages(self, web: Path) -> bool:
+        """Whether npm ci is to install the App's dependencies before the
+        App is built, said in a line with the reason: whenever
+        web/node_modules does not hold the ones web/package-lock.json
+        lists. Only reads. Stops for a lockfile it cannot read, which npm ci
+        needs, and for a web/node_modules that is a link and does not hold
+        them, since npm ci would empty the folder it links to."""
+        locked = packages_of(web / LOCKFILE)
+        if locked is None:
+            raise Stop("This copy of the repository has no "
+                       "web/package-lock.json that the install can read. "
+                       "Run the install from a full copy.")
+        modules = web / "node_modules"
+        if not os.path.lexists(modules):
+            self.say("web/node_modules is missing, so npm will install the "
+                     "App's dependencies.")
+            return True
+        held = installed_as_locked(web, locked)
+        if held:
+            self.say("web/node_modules already holds the App's dependencies "
+                     "as web/package-lock.json lists them, so npm will not "
+                     "install them again.")
+            return False
+        if modules.is_symlink():
+            raise Stop("web/node_modules is a link to another folder, and "
+                       "does not hold the App's dependencies as "
+                       "web/package-lock.json lists them. Remove the link, "
+                       "then run this again.")
+        if held is None:
+            self.say("web/node_modules has no record of what npm installed "
+                     "in it, so npm will install the App's dependencies.")
+        else:
+            self.say("web/node_modules does not hold the App's dependencies "
+                     "as web/package-lock.json lists them, so npm will "
+                     "install them.")
+        return True
 
     def locale(self, lang: str) -> str:
         """The LANG of Theophilus's runs: the login shell's, when this Mac
@@ -1268,7 +1373,7 @@ class Install(Mac):
         self.say("Building the App with npm, which takes a minute.")
         web = self.repo / "web"
         env = {**self.system.environ, "PATH": found.path}
-        if not (web / "node_modules").is_dir():
+        if found.packages:
             if self.system.run([found.npm, "ci"], env=env, cwd=web,
                                capture=False).code != 0:
                 raise Stop("Downloading the App's dependencies failed (see "

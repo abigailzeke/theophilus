@@ -215,7 +215,10 @@ class Recorder(deployment.System):
             self.signed = False
             return deployment.Done(0)
         if what == "npm ci":
-            (Path(cwd) / "node_modules").mkdir()
+            if not npm_ci(Path(cwd)):
+                return deployment.Done(1, "", "npm error The `npm ci` "
+                                       "command can only install with an "
+                                       "existing package-lock.json")
             return deployment.Done(0)
         if what == "npm run build":
             built = Path(cwd).parent / "src" / "theophilus" / "app_files"
@@ -329,7 +332,8 @@ def make_home(tmp_path: Path) -> Path:
 
 def copy_repository(into: Path, built: bool) -> Path:
     """A copy of the repository as a user has one: the project, its
-    sources and the App's source, with the App's built files when built."""
+    sources and the App's source with its lockfile, with the App's built
+    files when built."""
     copy = into / "copy of theophilus"
     copy.mkdir()
     for name in ("pyproject.toml", "README.md", ".gitignore"):
@@ -337,14 +341,42 @@ def copy_repository(into: Path, built: bool) -> Path:
     ignore = shutil.ignore_patterns("__pycache__", "app_files")
     shutil.copytree(REPO / "src", copy / "src", ignore=ignore)
     (copy / "web").mkdir()
-    shutil.copyfile(REPO / "web" / "package.json",
-                    copy / "web" / "package.json")
+    for name in ("package.json", "package-lock.json"):
+        shutil.copyfile(REPO / "web" / name, copy / "web" / name)
     if built:
         app = copy / "src" / "theophilus" / "app_files"
         (app / "assets").mkdir(parents=True)
         (app / "index.html").write_text("<!doctype html><title>App</title>")
         (app / "assets" / "index.js").write_text("console.log(1)")
     return copy
+
+
+def npm_ci(web: Path) -> bool:
+    """What npm ci leaves in web/: node_modules emptied, then a folder for
+    each package the lockfile lists, and npm's record of them, which lists
+    the lockfile's packages without its root entry. False, with nothing
+    changed, when there is no lockfile to read, where npm ci fails."""
+    try:
+        with open(web / "package-lock.json", encoding="utf-8") as file:
+            packages = json.load(file)["packages"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    modules = web / "node_modules"
+    if modules.is_dir():
+        for entry in modules.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+    modules.mkdir(exist_ok=True)
+    for place in packages:
+        if place:
+            (web / place).mkdir(parents=True, exist_ok=True)
+    (modules / ".package-lock.json").write_text(json.dumps(
+        {"name": "theophilus-app", "lockfileVersion": 3,
+         "packages": {place: entry for place, entry in packages.items()
+                      if place}}))
+    return True
 
 
 def build_wheel(root: Path) -> Path | None:

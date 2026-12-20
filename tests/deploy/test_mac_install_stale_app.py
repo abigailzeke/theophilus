@@ -73,6 +73,7 @@ def test_built_files_newer_than_the_apps_source_are_kept(
     repo = copy_repository(tmp_path, built=True)
     changed(source(repo, "src", "lib", "words.ts"), -3600)
     changed(repo / "web" / "package.json", -3600)
+    changed(repo / "web" / "package-lock.json", -3600)
     rec = recorder(path=with_npm(home))
     assert install(rec, repo) == 0, rec.warned
     assert not [kind for kind in rec.kinds() if kind.startswith("npm")]
@@ -95,6 +96,7 @@ def test_what_npm_and_a_build_leave_in_web_is_not_the_apps_source(
         home, tmp_path, recorder):
     repo = copy_repository(tmp_path, built=True)
     changed(repo / "web" / "package.json", -3600)
+    changed(repo / "web" / "package-lock.json", -3600)
     changed(page_of(repo), -1800)
     source(repo, "node_modules", "vite", "index.js")
     source(repo, "dist", "index.html")
@@ -108,6 +110,7 @@ def test_a_copy_with_built_files_and_no_source_keeps_them(
         home, tmp_path, recorder):
     repo = copy_repository(tmp_path, built=True)
     (repo / "web" / "package.json").unlink()
+    (repo / "web" / "package-lock.json").unlink()
     (repo / "web").rmdir()
     rec = recorder()
     assert install(rec, repo) == 0, rec.warned
