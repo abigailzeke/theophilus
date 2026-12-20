@@ -422,6 +422,42 @@ try {
       await sleep(SETTLED)
       const pill = await page.evaluate(() => Math.round((document.querySelector('[data-testid=log-pill]').getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
       record(`${mode}: the log's pill of newer entries stands clear below the top`, pill >= 0, `${pill} below it`)
+      // 4. Back from the log opened from a message far up the
+      // conversation: that message is in view again, its start at the top's
+      // lower edge, with the focus on its control.
+      await page.click('#back-to-conversation')
+      await page.waitForSelector('[data-testid=settings-panel]')
+      await page.click('#back-to-conversation')
+      await page.waitForSelector('#composer-text')
+      await sleep(SETTLED)
+      // The message's control, by its id, which outlives the view.
+      const asked = await page.$eval(CONVERSATION, (scroller) => {
+        scroller.scrollTop = scroller.scrollHeight / 2
+        const edge = window.e2e.topEdge()
+        const tile = [...scroller.querySelectorAll('[data-testid=agent-message] [data-testid=reply-tile]')].find((each) => each.getBoundingClientRect().top > edge + 40)
+        tile.dataset.asked = 'yes'
+        return tile.closest('[data-place]').querySelector('[data-testid=message-more]').id
+      })
+      await page.click('[data-asked=yes]')
+      await page.waitForSelector('[data-testid=message-menu] button')
+      await page.click('[data-testid=message-menu] button')
+      await page.waitForSelector('[data-testid=log-screen]')
+      await sleep(SETTLED)
+      await page.click('#back-to-conversation')
+      await page.waitForSelector(CONVERSATION)
+      await sleep(SETTLED)
+      const cameBack = await page.evaluate((id) => {
+        const control = document.getElementById(id)
+        const tile = control?.closest('[data-place]')?.querySelector('[data-testid=reply-tile]')
+        const edge = window.e2e.topEdge()
+        return {
+          focus: document.activeElement === control,
+          tile: tile ? Math.round((tile.getBoundingClientRect().top - edge) * 10) / 10 : null,
+          view: Math.round(document.querySelector('main[data-testid=conversation-view]').getBoundingClientRect().bottom - edge),
+        }
+      }, asked)
+      record(`${mode}: back from the log opened from a message far up the conversation, that message is in view again, its start at the top's lower edge, with the focus on its control`,
+        cameBack.focus && cameBack.tile !== null && cameBack.tile >= -0.5 && cameBack.tile <= 1 && cameBack.tile < cameBack.view, JSON.stringify(cameBack))
       const loops = await page.evaluate(() => window.__loops)
       record(`${mode}: no change of the top's height, the banner's among them, left a ResizeObserver's notice for a later frame`, loops === 0, `${loops} left`)
     } catch (error) {

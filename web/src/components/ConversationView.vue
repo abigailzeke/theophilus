@@ -273,6 +273,21 @@ function toEnd() {
   const element = scroller.value
   if (element) element.scrollTop = element.scrollHeight
 }
+// Brings back into view the message whose control is `id`, its start
+// below the top, with the focus on that control, as when the log opened
+// from it is left: from there the conversation no longer follows its end.
+// It is placed after the end is first scrolled to, as the view mounts.
+function backTo(id: string) {
+  const control = document.getElementById(id)
+  const message = control?.closest<HTMLElement>('[data-place]')
+  if (!control || !message) return
+  following = false
+  void nextTick(() => {
+    message.scrollIntoView({ block: 'start' })
+    control.focus({ preventScroll: true })
+  })
+}
+defineExpose({ backTo })
 const last = computed(() => {
   const entry = entries.value[entries.value.length - 1]
   const said = !entry

@@ -48,8 +48,9 @@ const about = ref<About | null>(null)
 const logFrom = ref<'conversation' | 'settings'>('conversation')
 
 // ID of the conversation control the log was opened from. Going back
-// focuses it.
+// brings its message into view and focuses it.
 let cameFrom: string | null = null
+const conversation = ref<InstanceType<typeof ConversationView> | null>(null)
 
 const focusOn = (id: string | null) =>
   void nextTick(() => {
@@ -83,7 +84,8 @@ function back() {
   const from = view.value === 'settings' ? 'open-settings' : cameFrom
   cameFrom = null
   view.value = 'conversation'
-  focusOn(from)
+  if (from === 'open-settings') focusOn(from)
+  else if (from) void nextTick(() => conversation.value?.backTo(from))
 }
 // From a log opened in Settings, back goes to Settings, and its label
 // says so.
@@ -298,7 +300,7 @@ onBeforeUnmount(() => {
         </Button>
       </header>
 
-      <ConversationView v-if="view === 'conversation'" :class="UNDER_TOP" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
+      <ConversationView v-if="view === 'conversation'" ref="conversation" :class="UNDER_TOP" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
       <LogScreen v-else-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
