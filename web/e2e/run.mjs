@@ -272,7 +272,7 @@ async function run(variant) {
     await risen(page)
     const allowWithGrants = await place(page, '[data-testid=answer-allow]')
     await check(page, 'a shell request')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-allow]').disabled, { polling: 50 })
+    await page.waitForSelector(`[data-testid=answer-allow]${FREE}`)
     await shot(page, '03-request')
     const grantsBefore = stub.state.grants.length
     await answerWith(page, '[data-testid=answer-allow]')
@@ -660,10 +660,7 @@ function sleep(milliseconds) {
 // Presses an answer once it is armed: the answers are inert for a moment
 // after a request is shown, and Allow waits for the end of a tall thing.
 async function answerWith(page, selector) {
-  await page.waitForFunction((which) => {
-    const button = document.querySelector(which)
-    return button && !button.disabled
-  }, { polling: 50 }, selector)
+  await page.waitForSelector(`${selector}${FREE}`)
   await page.click(selector)
 }
 

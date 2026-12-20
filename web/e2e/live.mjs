@@ -23,7 +23,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { listen, measure, openRefusals, quiet } from './drive.mjs'
+import { FREE, listen, measure, openRefusals, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -280,7 +280,7 @@ try {
     const late = Date.now() - raised
     await waitText(b.page, '#request-thing', 'git add . && npm test')
     await b.page.screenshot({ path: path.join(SHOTS, 'live-02-request-on-the-phone.png') })
-    await b.page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 5000 })
+    await b.page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 5000 })
     await b.page.click('[data-testid=answer-allow]')
     await a.page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'), { timeout: 3000 })
     await b.page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'), { timeout: 3000 })
@@ -290,7 +290,7 @@ try {
     // And the other way: answered on the Mac, it leaves the phone.
     await send(a.page, 'Run the tests again.')
     await b.page.waitForSelector('[data-testid=permission-request]', { timeout: 3000 })
-    await a.page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 5000 })
+    await a.page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 5000 })
     await a.page.click('[data-testid=answer-allow]')
     await b.page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'), { timeout: 3000 })
     await waitText(b.page, '[data-testid=agent-message] [data-testid=message-text]', 'The tests call was answered: allow.', 3000)

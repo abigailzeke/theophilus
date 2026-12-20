@@ -14,7 +14,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -135,7 +135,7 @@ try {
     await page.waitForSelector('[data-testid=permission-request]', { timeout: 10000 })
     await waitText(page, '#request-thing', 'git add . && npm test')
     await waitText(page, '[data-testid=always-says]', 'Every command that runs git, with any arguments.')
-    await page.waitForSelector('[data-testid=answer-allow]:not([disabled])', { timeout: 5000 })
+    await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 5000 })
     await page.screenshot({ path: path.join(SHOTS, 'real-01-request.png') })
     await page.click('[data-testid=answer-allow]')
     await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
@@ -148,7 +148,7 @@ try {
     await send(page, 'Check the train fare.')
     await page.waitForSelector('[data-testid=permission-request]', { timeout: 10000 })
     await waitText(page, '[data-testid=permission-request] [data-testid=host]', 'fares.example.com')
-    await page.waitForSelector('[data-testid=answer-always]:not([disabled])', { timeout: 5000 })
+    await page.waitForSelector(`[data-testid=answer-always]${FREE}`, { timeout: 5000 })
     await page.click('[data-testid=answer-always]')
     await waitText(page, '[data-testid=note-line]', 'You always allowed it: fetching a page.')
     await waitText(page, '[data-testid=note-line]', 'Saved: fetching any page from fares.example.com.')

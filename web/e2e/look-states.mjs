@@ -9,6 +9,7 @@
 // request for a moment. Where a drive in e2e reaches a state, its scene
 // reaches it the same way. A new state is one more line in SCENES.
 
+import { FREE } from './drive.mjs'
 import { logEntries, ODD_ID } from './log-entries.mjs'
 
 // Every clock the look tool holds is held here: a Wednesday noon in London.
@@ -804,7 +805,7 @@ async function requestOpened(context) {
 async function answerRefused(context) {
   await requestShown(context)
   context.stub.state.settingsUnreadable = true
-  await context.page.click('[data-testid=answer-allow]')
+  await answerWith(context.page, '[data-testid=answer-allow]')
   await context.page.waitForSelector('[data-testid=request-sentence]')
 }
 
@@ -812,7 +813,7 @@ async function answerRefused(context) {
 // saves covers both.
 async function alwaysAllowed(context) {
   await requestShown(context)
-  await context.page.click('[data-testid=answer-always]')
+  await answerWith(context.page, '[data-testid=answer-always]')
   await waitText(context.page, '[data-testid=note-line]', 'Allowed by a saved permission')
   await waitText(context.page, '[data-testid=agent-message] [data-testid=message-text]', 'Done, as far as you let me.')
 }
@@ -999,9 +1000,17 @@ async function answer(page, pathname, respond) {
   })
 }
 
-// A request on the screen, its answers armed.
+// A request on the screen, its answers armed: Deny, which never waits for
+// more than the inert time, is free.
 async function armed(page) {
-  await page.waitForFunction(() => document.querySelector('[data-testid=permission-request] [data-testid=answer-deny]')?.disabled === false)
+  await page.waitForSelector(`[data-testid=permission-request] [data-testid=answer-deny]${FREE}`)
+}
+
+// Presses an answer once it is free: past the inert time, and for Allow and
+// Always allow, past the end of a tall thing.
+async function answerWith(page, selector) {
+  await page.waitForSelector(`${selector}${FREE}`)
+  await page.click(selector)
 }
 
 async function send(page, text) {
