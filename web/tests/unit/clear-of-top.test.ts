@@ -1,8 +1,9 @@
 // A control the keyboard's Tab brings into a view, kept clear of the top
 // (lib/clear-of-top.ts): the scroll it asks for, and when it asks for one.
 // jsdom lays nothing out, so the frame's boxes are the test's own: a top
-// whose lower edge is at 61, a view reaching up beneath it from 0, and a
-// control whose box begins where the test puts it.
+// whose lower edge is at 61, a view reaching up beneath it from 0, or the
+// permission request's dialog over the App, and a control whose box begins
+// where the test puts it.
 
 import { effectScope, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,10 +11,10 @@ import { clearOfTop, useTabClearOfTop } from '../../src/lib/clear-of-top'
 
 const box = (top: number, height = 40) => ({ top, bottom: top + height, left: 0, right: 390, width: 390, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
 
-function frame(controlTop: number, viewTop = 0) {
+function frame(controlTop: number, viewTop = 0, part: 'main' | 'dialog' = 'main') {
   const shell = document.createElement('div')
   const header = document.createElement('header')
-  const view = document.createElement('main')
+  const view = document.createElement(part)
   const control = document.createElement('button')
   view.append(control)
   shell.append(header, view)
@@ -102,5 +103,15 @@ describe('a move of the focus into a view', () => {
     const gone = left.place()
     left.stop()
     expect({ none, late, below, outside, gone }).toEqual({ none: 500, late: 500, below: 500, outside: 500, gone: 500 })
+  })
+
+  it('leaves alone a control of the permission request, whose dialog over the App reaches above the top’s lower edge', () => {
+    const request = frame(20, 16, 'dialog')
+    press('keydown', 'Tab', true)
+    request.control.focus()
+    vi.advanceTimersToNextFrame()
+    const place = request.place()
+    request.stop()
+    expect(place).toBe(500)
   })
 })
