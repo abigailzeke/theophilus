@@ -18,7 +18,8 @@
 // drawn while the top grows by the banner. The log's pill stands clear
 // below the top. On a desktop Settings' index sticks below the top, and a
 // move by it brings its section's heading to the top's edge, less the
-// section's margin, with the focus on it. Each check is named, and a
+// section's margin, with the focus on it. No ResizeObserver's notice is
+// left for a later frame on the way. Each check is named, and a
 // check that fails says what it found. Run after `npm run build`:
 // node e2e/under-the-top.mjs.
 
@@ -106,6 +107,15 @@ async function open({ viewport, theme }) {
   await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+  // A ResizeObserver whose notices a change of the top's height would
+  // leave for the next frame says so by an error event, which reaches no
+  // console: each is counted.
+  await page.evaluateOnNewDocument(() => {
+    window.__loops = 0
+    window.addEventListener('error', (event) => {
+      if (/ResizeObserver loop/.test(event.message)) window.__loops += 1
+    })
+  })
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= 60)
@@ -326,6 +336,8 @@ try {
       await sleep(SETTLED)
       const pill = await page.evaluate(() => Math.round((document.querySelector('[data-testid=log-pill]').getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
       record(`${mode}: the log's pill of newer entries stands clear below the top`, pill >= 0, `${pill} below it`)
+      const loops = await page.evaluate(() => window.__loops)
+      record(`${mode}: no change of the top's height, the banner's among them, left a ResizeObserver's notice for a later frame`, loops === 0, `${loops} left`)
     } catch (error) {
       record(`${mode}: the walk`, false, error.message.split('\n')[0])
     } finally {
