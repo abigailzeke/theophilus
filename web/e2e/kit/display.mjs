@@ -99,16 +99,22 @@ export default async function display(kit) {
   const { page, check, state, press, tabTo, settle, shoot, section } = kit
   const theme = await page.evaluate(themeValues)
 
-  for (const each of ['card-default', 'card-groups', 'card-sections', 'card-fieldset']) {
+  for (const each of ['card-default', 'card-groups', 'card-sections']) {
     const problems = await page.$eval(state(each), cardLook, theme)
     check(`${each}: the card's surface, a hairline on all four sides, A's corner, its groups padded and split by hairlines, each title over its grey line`, problems.length === 0, problems.join(' | '))
   }
+  // A card drawn as a fieldset, as the content a collapsible opens, whose
+  // slot is the collapsible's there: read by its element, its look and its
+  // role.
+  const fieldsetLook = await page.$eval(state('card-fieldset'), cardLook, theme, 'fieldset')
   const fieldset = await page.$eval(state('card-fieldset'), (holder) => {
-    const card = holder.querySelector('[data-slot=card]')
+    const card = holder.querySelector('fieldset')
     const split = [...card.children].slice(0, -1).filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
-    return { element: card.localName, split: split.map((child) => child.localName) }
+    return { split: split.map((child) => child.localName) }
   })
-  check('card-fieldset: a card given an element is that element, here a fieldset, and what it holds of its own is split by no hairline', fieldset.element === 'fieldset' && fieldset.split.length === 0, JSON.stringify(fieldset))
+  const spoken = await page.accessibility.snapshot({ root: await page.$(`${state('card-fieldset')} fieldset`), interestingOnly: false })
+  check('card-fieldset: a card drawn as a fieldset under a collapsible\'s content has the card\'s surface, a hairline on all four sides and A\'s corner, is a group named by its legend, and what it holds of its own is split by no hairline',
+    fieldsetLook.length === 0 && fieldset.split.length === 0 && spoken?.role === 'group' && spoken?.name === 'A group of choices', JSON.stringify({ look: fieldsetLook, ...fieldset, role: spoken?.role, name: spoken?.name }))
   const sections = await page.$eval(state('card-sections'), sectionsSay)
   check('card-sections: each group a section named by its title, a heading of the third level, and its line a paragraph', sections.length === 0, sections.join(' | '))
 
@@ -366,11 +372,12 @@ function ringClear(state) {
   return found
 }
 
-// Runs in the page, on a card's state: what is not drawn as A's card is.
-function cardLook(state, theme) {
+// Runs in the page, on a card's state, the card found by its slot or by
+// the element given: what is not drawn as A's card is.
+function cardLook(state, theme, element = '[data-slot=card]') {
   const kit = window.kit
   const problems = []
-  const card = state.querySelector('[data-slot=card]')
+  const card = state.querySelector(element)
   const style = getComputedStyle(card)
   const subtle = kit.token('border-subtle')
   const sides = ['Top', 'Right', 'Bottom', 'Left'].every((side) => style[`border${side}Width`] === '1px' && style[`border${side}Style`] === 'solid' && style[`border${side}Color`] === subtle)

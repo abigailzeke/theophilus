@@ -71,12 +71,18 @@ const LONG = 'word '.repeat(801)
           </CardContent>
         </Card>
       </div>
+      <!-- A card drawn as a fieldset, as the content a collapsible opens,
+           as the log's filter is drawn. -->
       <div data-testid="kit-card-fieldset" class="max-w-column">
-        <Card as="fieldset" class="min-w-0 divide-y-0 p-4">
-          <legend class="font-semibold">A group of choices</legend>
-          <p>Its choices, with nothing between them.</p>
-          <p>Its last choice.</p>
-        </Card>
+        <Collapsible default-open>
+          <CollapsibleContent as-child>
+            <Card as="fieldset" class="min-w-0 divide-y-0 p-4">
+              <legend class="font-semibold">A group of choices</legend>
+              <p>Its choices, with nothing between them.</p>
+              <p>Its last choice.</p>
+            </Card>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
       <div data-testid="kit-card-groups" class="max-w-column">
         <Card>
