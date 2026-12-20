@@ -9,7 +9,8 @@
 // goes to store.photoChanged(), and every portrait then shows it.
 //
 // As A draws it, in both places: outline pills side by side, wrapping
-// when they do not fit, and a failure in red with its icon under them.
+// when they do not fit, each wrapping its own words within the row where
+// the text is large, and a failure in red with its icon under them.
 import { unrefElement } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -109,6 +110,7 @@ async function remove() {
         data-testid="photo-choose"
         variant="outline"
         type="button"
+        class="max-w-full whitespace-normal"
         :aria-busy="busy === 'setting' ? 'true' : undefined"
         @click="choose"
       >
@@ -119,6 +121,7 @@ async function remove() {
         data-testid="photo-remove"
         variant="outline"
         type="button"
+        class="max-w-full whitespace-normal"
         :aria-busy="busy === 'removing' ? 'true' : undefined"
         @click="remove"
       >
