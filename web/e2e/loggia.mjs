@@ -10,9 +10,9 @@
 // control that cannot be pressed among them, and the size of every
 // control, and fails below 4.5 to 1 or 44 by 44 points; it fails if the
 // page is wider than its window, and on any message in the browser's
-// console. On the way it checks what is new: the arc's value, a tap that
-// shows a message's time and "What happened", the confirmation, and the
-// day's labels. It writes a picture of each screen, named by the screen
+// console. On the way it checks what is new: the context's ring in the box
+// to type in, a tap that shows a message's time and View log, Update now's
+// question, and the day's labels. It writes a picture of each screen, named by the screen
 // and the theme, and an overview sheet for each theme, to LOGGIA_SHOTS, or
 // to e2e/shots.
 //
@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -75,7 +75,7 @@ const measured = {}
 try {
   for (const theme of THEMES) {
     measured[theme] = await run(theme)
-    console.log(`passed: Loggia, ${theme}; lowest contrast ${measured[theme].contrast.toFixed(2)} (${measured[theme].contrastWhere}); smallest control ${measured[theme].control}; the agent's tile's edge on the request's plaque ${measured[theme].agentEdge.toFixed(2)}`)
+    console.log(`passed: Loggia, ${theme}; lowest contrast ${measured[theme].contrast.toFixed(2)} (${measured[theme].contrastWhere}); smallest control ${measured[theme].control}; the agent's tile's edge on the request's panel ${measured[theme].agentEdge.toFixed(2)}`)
   }
   await longName()
   for (const theme of THEMES) await overview(theme)
@@ -164,7 +164,8 @@ async function run(theme) {
     assert.equal(await page.$eval('#composer-text', (box) => box.placeholder), 'Message Rowan')
     assert.equal(await page.$eval('#open-settings', (button) => button.getAttribute('aria-label')), 'Settings')
     assert.equal(await page.$eval('[data-testid=top] [data-testid=who-name]', (name) => name.textContent.trim()), 'Rowan')
-    // The top holds the portrait and the name alone.
+    // With no message of the user's yet to update the memory from, the
+    // top's one control is the gear.
     assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-settings'])
     // Before any reply the context's ring, in the box to type in, has no
     // numbers: nothing of it filled, and no measure that could say a
@@ -176,8 +177,8 @@ async function run(theme) {
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'How would you like me to be?')
     await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
-    // The ring's value: 2,000 of 200,000 tokens is 1%. The context's ring
-    // in the box to type in carries what the arc carried.
+    // The value of the context's ring, in the box to type in: 2,000 of
+    // 200,000 tokens is 1%.
     await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
     assert.equal(await page.$eval('[data-testid=context-ring] [role=meter]', (meter) => meter.getAttribute('aria-valuetext')), '1%')
     assert.equal(await page.$eval('[data-testid=context-ring] circle[stroke-dasharray]', (fill) => fill.getAttribute('stroke-dasharray')), '1 100')
@@ -244,25 +245,25 @@ async function run(theme) {
     })
     await send(page, 'Could you check the train fare to Siena each morning until I’ve booked?')
     await page.waitForSelector('[data-testid=permission-request]')
-    // The request fades in as it rises, over 200 ms, and is
+    // The request fades in as it rises, over the theme's slow time, and is
     // measured once it has.
     await page.waitForFunction(() => document.querySelector('dialog[data-testid=request-dialog]')?.getAnimations().length === 0, { polling: 20 })
     // Its answers, inert for a moment, and looking it, as readable as any.
     assert.deepEqual(await page.$$eval('[data-testid=permission-request] button', (buttons) => buttons.map((button) => button.disabled)), [true, true, true])
     await screen(null, 'a permission request, its answers inert')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-deny]').disabled, { polling: 50 })
+    await page.waitForSelector(`[data-testid=answer-deny]${FREE}`)
     assert.deepEqual(await page.$$eval('[data-testid=request-answers] button', (buttons) => buttons.map((button) => button.textContent.trim())), ['Deny', 'Allow'])
     assert.equal(await page.$eval('[data-testid=permission-request] [data-testid=agent-words]', (words) => words.textContent), 'Agent’s description: Look up today’s train fare from Florence to Siena')
     const line = await page.$eval('[data-testid=permission-request] [data-testid=time-indicator]', (fill) => fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width)
     assert.ok(line > 0.9 && line <= 1, `the line beside the time starts full: ${line}`)
-    // The edge of the agent's tile against the request's plaque: at least
-    // 3 to 1 in the dark, where the tile's own colour is about the plaque's.
-    lowest.agentEdge = await page.evaluate(edgeOnPlaque)
-    if (theme === 'dark') assert.ok(lowest.agentEdge >= 3, `the agent's tile has an edge of ${lowest.agentEdge.toFixed(2)} to 1 on the plaque`)
+    // The edge of the agent's tile against the request's panel: at least
+    // 3 to 1 in the dark, where the tile's own colour is about the panel's.
+    lowest.agentEdge = await page.evaluate(edgeOnPanel)
+    if (theme === 'dark') assert.ok(lowest.agentEdge >= 3, `the agent's tile has an edge of ${lowest.agentEdge.toFixed(2)} to 1 on the panel`)
     await screen('04-request', 'a permission request')
     // Whose words they are is said to a screen reader, and kept from the eye.
     assert.equal(await page.$eval('[data-testid=agent-words-label]', (label) => window.e2e.unseen(label)), true, 'the label of the agent’s words is kept from the eye')
-    await page.click('[data-testid=answer-allow]')
+    await answerWith(page, '[data-testid=answer-allow]')
     await waitText(page, '[data-testid=note-line]', 'You allowed it once: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Today the 9:10 from Santa Maria Novella is €9.90')
     await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '18')
@@ -297,13 +298,13 @@ async function run(theme) {
     })
     await send(page, 'Check it again, please.')
     await page.waitForSelector('[data-testid=request-under-setting]')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-allow]').disabled, { polling: 50 })
+    await page.waitForSelector(`[data-testid=answer-allow]${FREE}`)
     assert.equal(await page.$('[data-testid=answer-always]'), null)
     await screen('06-request-under-setting', 'a request under the setting')
-    await page.click('[data-testid=answer-deny]')
+    await answerWith(page, '[data-testid=answer-deny]')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'I left the fare as it was.')
 
-    // Settings, from the portrait, with the focus on its title.
+    // Settings, from the gear, with the focus on its title.
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
     await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
@@ -341,7 +342,7 @@ async function run(theme) {
     await page.waitForSelector('[data-testid=settings-panel]')
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'open-log', 'back from the log, the focus is where it was')
 
-    // Back from Settings, the focus is on the portrait.
+    // Back from Settings, the focus is on the gear.
     await page.click('#back-to-conversation')
     await page.waitForFunction(() => document.activeElement?.id === 'open-settings')
 
@@ -495,8 +496,8 @@ function logEntries() {
 }
 
 // The contrast of the agent's tile's edge in a request against the
-// request's plaque, run in the page.
-function edgeOnPlaque() {
+// request's panel, run in the page.
+function edgeOnPanel() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
     const f = (v) => {
@@ -506,10 +507,9 @@ function edgeOnPlaque() {
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
   }
   const edge = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request] [data-testid=agent-words]')).borderTopColor))
-  const plaque = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request]')).backgroundColor))
-  return (Math.max(edge, plaque) + 0.05) / (Math.min(edge, plaque) + 0.05)
+  const panel = lum(parse(getComputedStyle(document.querySelector('[data-testid=permission-request]')).backgroundColor))
+  return (Math.max(edge, panel) + 0.05) / (Math.min(edge, panel) + 0.05)
 }
-
 
 function sleep(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
@@ -519,6 +519,13 @@ async function send(page, text) {
   await page.click('#composer-text')
   await page.type('#composer-text', text)
   await page.click('[data-testid=composer-send]')
+}
+
+// Presses an answer once it is free: past the inert time, and for Allow and
+// Always allow, past the end of a tall thing.
+async function answerWith(page, selector) {
+  await page.waitForSelector(`${selector}${FREE}`)
+  await page.click(selector)
 }
 
 async function waitText(page, selector, text, timeout = 10000) {
