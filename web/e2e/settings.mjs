@@ -68,8 +68,8 @@ const VARIANTS = [
   { name: 'laptop', viewport: LAPTOP, theme: 'dark' },
 ]
 
-// The ground of each theme, as the theme gives it: --color-background,
-// the page's own since the old stylesheet gave up html and body.
+// The ground of each theme, as the theme gives the page:
+// --color-background.
 const GROUND = { light: 'rgb(243, 245, 244)', dark: 'rgb(14, 19, 17)' }
 const KEY = 'theophilus.appearance'
 const MINUTE = 60 * 1000

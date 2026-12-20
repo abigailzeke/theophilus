@@ -22,7 +22,8 @@ import puppeteer from 'puppeteer-core'
 const OUT = fileURLToPath(new URL('../public/', import.meta.url))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
-// Loggia's bottle green, and its niche, from the stylesheet's light theme.
+// Loggia's bottle green, and the rose niche the icons were drawn with, as
+// the App's stylesheet before direction A gave them in light.
 const GREEN = '#1d3d30'
 const NICHE_TOP = '#f8eef0'
 const NICHE_BOTTOM = '#ead6da'

@@ -1,12 +1,8 @@
 /* The App's theme: Direction A's tokens (round two's tokens.css) under the
    names Tailwind and the kit (shadcn-vue, style reka-maia) read, in light
-   and in dark; the kit's custom variants; and the page's own rules.
+   and in dark; the kit's custom variants; and the page's own rules. */
 
-   The screens not yet rebuilt keep src/styles.css, in a layer of its own
-   between Tailwind's base and its utilities: it overrides the base where
-   it sets anything, and every utility overrides it. */
-
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 
 /* Tailwind reads the App's source alone for classes, and not lib/utils.ts,
    whose names for cn are words and not classes: a word in a test or a
@@ -14,7 +10,6 @@
 @import 'tailwindcss' source('.');
 @source not './lib/utils.ts';
 @import 'tw-animate-css';
-@import './styles.css' layer(legacy);
 /* A reply's Markdown is set by the typography plugin (ReplyText). */
 @plugin '@tailwindcss/typography';
 
@@ -109,8 +104,7 @@
    kit's where the kit has one: A's accent is the kit's primary, its
    surface the card, its hover fill the kit's accent. The colours are
    Tailwind's variables, each naming the step of A's palette that
-   tokens.css names: the old stylesheet has variables of the kit's bare
-   names, such as --muted, for other things. */
+   tokens.css names. */
 @theme {
   --color-*: initial;
   --color-background: var(--stone-50);
@@ -415,8 +409,7 @@
   --tw-prose-td-borders: var(--color-border-subtle);
 }
 
-/* The page's own rules, and the one the kit's setup gives every element.
-   Each sits under the old stylesheet's, which wins until it is removed. */
+/* The page's own rules, and the one the kit's setup gives every element. */
 @layer base {
   /* As shadcn-vue's setup writes it: a part's bare border takes the
      theme's border colour, and an outline drawn without a colour the
@@ -425,12 +418,19 @@
     @apply border-border outline-ring/50;
   }
 
+  /* The page's color-scheme, as its meta says it: both, so that the
+     system's holds, unless the user chose one in Settings
+     (public/appearance.js). */
   html {
-    color-scheme: light;
+    color-scheme: light dark;
     /* Tailwind's base gives only the -webkit- name. */
     text-size-adjust: 100%;
 
-    @variant dark {
+    &[data-theme='light'] {
+      color-scheme: light;
+    }
+
+    &[data-theme='dark'] {
       color-scheme: dark;
     }
   }

@@ -25,7 +25,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/unit/**/*.test.ts'],
     setupFiles: ['tests/unit/setup.ts'],
-    // The stylesheet, which a unit test reads whole as text.
-    css: { include: [/\/src\/(styles|theme)\.css/] },
+    // The theme, which a unit test reads whole as text: Vitest gives every
+    // stylesheet it does not include as empty.
+    css: { include: [/\/src\/theme\.css/] },
   },
 })

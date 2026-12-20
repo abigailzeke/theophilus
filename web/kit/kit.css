@@ -1,5 +1,5 @@
 /* The kit page's stylesheet: the App's theme, imported as the App imports
-   it, with the old stylesheet, and this folder added to Tailwind's scan,
-   which the App's own scan leaves out. */
+   it, and this folder added to Tailwind's scan, which the App's own scan
+   leaves out. */
 @import '../src/theme.css';
 @source '.';

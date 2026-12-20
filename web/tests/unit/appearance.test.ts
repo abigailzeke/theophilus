@@ -1,16 +1,14 @@
 // The appearance chosen on this device. The module that keeps
 // and applies it; the script that applies it before the first paint, held
 // to the module; the page, which runs that script before anything else is
-// drawn; the theme, whose Dark is the system's dark, and the old
-// stylesheet, which draws the screens not yet rebuilt until X1 takes it
-// out; and the theme colours of the page and the manifest, held to the
-// theme's ground.
+// drawn; the theme, whose Dark is the system's dark, and whose
+// color-scheme is the page's; and the theme colours of the page and the
+// manifest, held to the theme's ground.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PAGE from '../../index.html?raw'
 import MANIFEST from '../../public/manifest.webmanifest?raw'
 import SCRIPT from '../../public/appearance.js?raw'
-import STYLES from '../../src/styles.css?raw'
 import THEME_CSS from '../../src/theme.css?raw'
 import { APPEARANCE_KEY, appearanceKept, appliedAppearance, applyAppearance, chooseAppearance, followAppearance, readAppearance, type Appearance } from '../../src/lib/appearance'
 
@@ -62,11 +60,6 @@ function resolved(name: string, dark = false): string | undefined {
 }
 const GROUND = resolved('--color-background')
 const DARK_GROUND = resolved('--color-background', true)
-
-// The old stylesheet's tokens: the light ones of :root, and the system's
-// dark.
-const STYLES_DARK_BLOCK = /@media \(prefers-color-scheme: dark\) \{\s*([^{]+)\{([^}]*)\}\s*\}/.exec(STYLES)
-const STYLES_DARK = declarations(STYLES_DARK_BLOCK?.[2] ?? '')
 
 // The page's own head, as index.html gives it, without its scripts.
 function pageHead() {
@@ -281,30 +274,19 @@ describe('the theme', () => {
     expect(THEME.match(/prefers-color-scheme/g)?.length).toBe(1)
   })
 
-  it('gives Dark the same tokens as the system’s dark, each one a token of light, and each choice its color-scheme', () => {
-    // One set of dark tokens, and the page's color-scheme: the variant
-    // gives each to both ways of being dark.
-    expect(THEME.match(/@variant dark/g)?.length).toBe(2)
+  it('gives Dark the same tokens as the system’s dark, each one a token of light', () => {
+    // One set of dark tokens: the variant gives them to both ways of being
+    // dark.
+    expect(THEME.match(/@variant dark/g)?.length).toBe(1)
     expect(Object.keys(DARK).length).toBeGreaterThan(20)
     expect(Object.keys(DARK).filter((name) => !(name in LIGHT))).toEqual([])
-    expect(declarations(HTML)['color-scheme']).toBe('light')
-    expect(declarations(body(HTML, '@variant dark'))).toEqual({ 'color-scheme': 'dark' })
-  })
-})
-
-describe('the old stylesheet, until X1 takes it out', () => {
-  const dark = /:root\[data-theme='dark'\] \{([^}]*)\}/.exec(STYLES)
-  const light = /:root\[data-theme='light'\] \{([^}]*)\}/.exec(STYLES)
-
-  it('follows the system’s dark unless Light is chosen', () => {
-    expect(STYLES_DARK_BLOCK?.[1].trim()).toBe(":root:not([data-theme='light'])")
-    expect(STYLES.match(/prefers-color-scheme/g)?.length).toBe(1)
   })
 
-  it('gives Dark the same tokens as the system’s dark, and each choice its color-scheme', () => {
-    expect(Object.keys(STYLES_DARK).length).toBeGreaterThan(20)
-    expect(declarations(dark?.[1] ?? '')).toEqual({ 'color-scheme': 'dark', ...STYLES_DARK })
-    expect(declarations(light?.[1] ?? '')).toEqual({ 'color-scheme': 'light' })
+  it('gives the page the color-scheme its meta says: both under System, and each choice its own', () => {
+    const meta = new DOMParser().parseFromString(PAGE, 'text/html').querySelector('meta[name="color-scheme"]')?.getAttribute('content')
+    expect([declarations(HTML)['color-scheme'], meta]).toEqual(['light dark', 'light dark'])
+    expect(declarations(body(HTML, "&[data-theme='light']"))).toEqual({ 'color-scheme': 'light' })
+    expect(declarations(body(HTML, "&[data-theme='dark']"))).toEqual({ 'color-scheme': 'dark' })
   })
 })
 
