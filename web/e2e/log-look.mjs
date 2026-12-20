@@ -156,7 +156,9 @@ export function partsLook() {
     corner: themed('border-top-left-radius', '--radius-card'),
     padding: `${4 * room}px`,
   }])
-  const split = [...parts.children].filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
+  // The card's hairlines would close each part it holds but the last,
+  // which is Done, with its own edge.
+  const split = [...parts.children].slice(0, -1).filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
   if (split.length) readings.push(`${split.length} of what it holds split by a hairline`)
   const legend = getComputedStyle(parts.querySelector('legend'))
   readings.push(['its legend', [legend.fontSize, legend.fontWeight], [themed('font-size', '--text-base'), '600']])

@@ -105,7 +105,7 @@ export default async function display(kit) {
   }
   const fieldset = await page.$eval(state('card-fieldset'), (holder) => {
     const card = holder.querySelector('[data-slot=card]')
-    const split = [...card.children].filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
+    const split = [...card.children].slice(0, -1).filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
     return { element: card.localName, split: split.map((child) => child.localName) }
   })
   check('card-fieldset: a card given an element is that element, here a fieldset, and what it holds of its own is split by no hairline', fieldset.element === 'fieldset' && fieldset.split.length === 0, JSON.stringify(fieldset))
