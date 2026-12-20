@@ -1,3 +1,4 @@
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
 // @vitest-environment node
 //
 // The App's scan for Tailwind, read from the files: the App's stylesheet,
@@ -10,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const SRC = path.join(process.cwd(), 'src')
+const SRC = path.resolve(__dirname, '../../src')
 const UI = path.join(SRC, 'components/ui')
 
 const files = (folder: string): string[] =>
@@ -56,6 +57,6 @@ describe('the App’s scan', () => {
 
   it('is the theme’s, which the kit page’s stylesheet imports without them', () => {
     expect(read(path.join(SRC, 'main.css'))).toMatch(/^@import '\.\/theme\.css';$/m)
-    expect(read(path.join(process.cwd(), 'kit/kit.css'))).not.toMatch(/@source not/)
+    expect(read(path.resolve(__dirname, '../../kit/kit.css'))).not.toMatch(/@source not/)
   })
 })
