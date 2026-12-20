@@ -1,0 +1,345 @@
+// What scrolls under the top: the conversation, the log and Settings each
+// pass beneath the App's translucent top, and nothing is hidden by it at
+// rest or by the focus. The built App, against the stub, in headless
+// Chrome, at a phone's size and a desktop's, in light and in dark, over a
+// long conversation with earlier messages above it, a long log and
+// Settings.
+//
+// At each scroller's start its first content stands wholly below the top,
+// and the scroller itself reaches up beneath the top. Scrolled, her tile
+// and his, a log entry and a card of Settings each cross the top's lower
+// edge and are drawn beneath it, the top first at a point of each, while
+// the top is still the theme's translucent ground with its blur over its
+// hairline. Tab backwards from the foot to the start of the conversation,
+// and from the end of the log and of Settings to theirs, leaves every
+// focused control wholly below the top. The earlier messages, loaded from
+// the start, keep the reading place to the pixel, and their control
+// stands clear of the top. The conversation keeps its end in every frame
+// drawn while the top grows by the banner. The log's pill stands clear
+// below the top. On a desktop Settings' index sticks below the top, and a
+// move by it brings its section's heading to the top's edge, less the
+// section's margin, with the focus on it. Each check is named, and a
+// check that fails says what it found. Run after `npm run build`:
+// node e2e/under-the-top.mjs.
+
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { logEntries } from './log-entries.mjs'
+import { createStub } from './stub.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const APP = path.resolve(HERE, '../../src/theophilus/app_files')
+const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
+const MODES = [
+  { size: 'phone', viewport: PHONE, theme: 'light' },
+  { size: 'phone', viewport: PHONE, theme: 'dark' },
+  { size: 'desktop', viewport: DESKTOP, theme: 'light' },
+  { size: 'desktop', viewport: DESKTOP, theme: 'dark' },
+]
+const CONVERSATION = 'main[data-testid=conversation-view]'
+const LOG = '[data-testid=log-screen]'
+const SETTINGS = '[data-testid=settings-page]'
+// Past the kit's transitions, the longest of which is the theme's base.
+const SETTLED = 350
+
+const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-'))
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  userDataDir: profile,
+  protocolTimeout: 120000,
+  args: ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'],
+})
+
+const results = []
+function record(name, ok, detail) {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail && !ok ? ` (${detail})` : ''}`)
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// The open session: `count` messages, hers and his in turn, his every
+// fifth with a link in it, which the keyboard reaches.
+function conversation(count) {
+  const t = Date.now()
+  return Array.from({ length: count }, (_, i) => ({
+    id: i ? `m${i}` : 'first_words',
+    sender: i % 2 ? 'user' : 'agent',
+    text: i % 2 === 0 && i % 5 === 0
+      ? `Reply ${i}: the trains are on [the timetable](https://example.com/timetable-${i}), and the first leaves at 8:15.`
+      : `Message number ${i}, long enough to take a line or two on a phone, so that the conversation scrolls a long way.`,
+    time: new Date(t - (count + 5 - i) * 60000).toISOString(),
+  }))
+}
+
+// Two earlier sessions of thirty messages each, newest first, as the
+// stub gives them a page of thirty at a time.
+function earlier() {
+  const t = Date.now() - 2 * 24 * 3600000
+  return Array.from({ length: 60 }, (_, i) => ({
+    session: i < 30 ? 's-2' : 's-1',
+    sender: i % 2 ? 'agent' : 'user',
+    text: `Earlier message ${i}, from a session before this one, kept as it was said.`,
+    time: new Date(t - i * 60000).toISOString(),
+  }))
+}
+
+async function open({ viewport, theme }) {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.messages = conversation(60)
+  stub.state.earlier = earlier()
+  stub.state.earlierSessions = { 's-1': { consolidation: 'done', wrapped_up_at: null }, 's-2': { consolidation: 'done', wrapped_up_at: null } }
+  stub.keepEntries(logEntries(Date.now()))
+  const url = await stub.start()
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  await listen(page)
+  await measure(page)
+  await page.emulate({ viewport, userAgent: await browser.userAgent() })
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+  await page.goto(url, { waitUntil: 'networkidle0' })
+  await page.waitForSelector('#composer-text')
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= 60)
+  await sleep(SETTLED)
+  return { page, stub, close: async () => { await context.close(); await stub.stop() } }
+}
+
+// Runs in the page: the scroller at its start, how far up beneath the top
+// it reaches, and where its first drawn content stands from the top's
+// lower edge.
+function atStart(selector) {
+  const scroller = document.querySelector(selector)
+  scroller.scrollTop = 0
+  const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
+  let first = { gap: Infinity, name: null }
+  for (const element of scroller.querySelectorAll('*')) {
+    if (window.e2e.unseen(element)) continue
+    const box = element.getBoundingClientRect()
+    if (!box.width || !box.height) continue
+    if (box.top - top.bottom < first.gap) first = { gap: box.top - top.bottom, name: element.dataset.testid || element.id || element.localName }
+  }
+  return { reach: Math.round((scroller.getBoundingClientRect().top - top.top) * 10) / 10, gap: Math.round(first.gap * 10) / 10, first: first.name }
+}
+
+// Runs in the page: scrolls the `at`th of the `items` in the scroller, from
+// its end where `at` is below 0, so that it crosses the top's lower edge,
+// half above it and half below, and says whether it does, and whether it
+// is drawn beneath the top: at a point of it under the top, the top comes
+// first and the item after it, as the browser hits them.
+function underTheTop(selector, items, at) {
+  const scroller = document.querySelector(selector)
+  const header = document.querySelector('[data-testid=top]')
+  const element = [...scroller.querySelectorAll(items)].at(at)
+  const edge = header.getBoundingClientRect()
+  let box = element.getBoundingClientRect()
+  scroller.scrollTop += box.top - (edge.bottom - Math.min(box.height, edge.height) / 2)
+  box = element.getBoundingClientRect()
+  const x = box.left + Math.min(box.width / 2, 24)
+  const y = (Math.max(box.top, edge.top) + edge.bottom) / 2
+  const stack = document.elementsFromPoint(x, y)
+  const topAt = stack.findIndex((each) => header.contains(each))
+  const itemAt = stack.findIndex((each) => element.contains(each))
+  return { crosses: box.top < edge.bottom - 1 && box.bottom > edge.bottom + 1, beneath: topAt >= 0 && itemAt > topAt, topAt, itemAt, box: [Math.round(box.top), Math.round(box.bottom)], edge: Math.round(edge.bottom) }
+}
+
+// Runs in the page: the top's own look, against the theme: its
+// translucent ground, its blur and its hairline under it.
+function topLook() {
+  const { colour } = window.e2e
+  const top = getComputedStyle(document.querySelector('[data-testid=top]'))
+  const problems = []
+  const want = (label, found, meant) => {
+    if (found !== meant) problems.push(`${label}: ${found}, where the theme gives ${meant}`)
+  }
+  want('the top\'s ground', top.backgroundColor, colour('background-translucent'))
+  want('the top\'s blur', /blur\(16px\)/.test(top.backdropFilter) && /saturate\(1\.4\)/.test(top.backdropFilter) ? 'blurred' : top.backdropFilter, 'blurred')
+  want('the top\'s hairline', `${top.borderBottomStyle} ${top.borderBottomWidth} ${top.borderBottomColor}`, `solid 1px ${colour('border-subtle')}`)
+  return problems
+}
+
+// Presses Shift+Tab from `from` until the focus leaves `selector` past
+// its start, and gives each stop inside it: the focused control's box
+// from the top's lower edge, and from the scroller's foot.
+async function tabBack(page, selector, from) {
+  await page.$eval(from, (element) => element.focus())
+  const stops = []
+  for (let press = 0; press < 600; press += 1) {
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    const stop = await page.evaluate((selector) => {
+      const focused = document.activeElement
+      const scroller = document.querySelector(selector)
+      if (!focused || !scroller.contains(focused)) return null
+      const box = focused.getBoundingClientRect()
+      const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+      return { name: focused.id || focused.dataset.testid || focused.textContent.trim().slice(0, 24), below: Math.round((box.top - edge) * 10) / 10, foot: Math.round((scroller.getBoundingClientRect().bottom - box.bottom) * 10) / 10 }
+    }, selector)
+    if (!stop) {
+      if (stops.length) break
+      continue
+    }
+    stops.push(stop)
+  }
+  const hidden = stops.filter((stop) => stop.below < -0.5 || stop.foot < -0.5)
+  const least = stops.reduce((low, stop) => Math.min(low, stop.below), Infinity)
+  return { stops: stops.length, hidden, least, last: stops.at(-1)?.name }
+}
+
+// How far the conversation stands from its end, after every frame drawn
+// from now until `stop()`: read in a task after each frame's paint.
+const watchEnd = (page) =>
+  page.$eval(CONVERSATION, (scroller) => {
+    window.__ends = []
+    window.__watching = true
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      window.__ends.push(Math.round((scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) * 10) / 10)
+      if (window.__watching) requestAnimationFrame(() => channel.port2.postMessage(null))
+    }
+    requestAnimationFrame(() => channel.port2.postMessage(null))
+  })
+const endsWatched = (page) => page.evaluate(() => ((window.__watching = false), window.__ends.splice(0)))
+
+try {
+  for (const { size, viewport, theme } of MODES) {
+    const mode = `${size}, ${theme}`
+    const { page, stub, close } = await open({ viewport, theme })
+    try {
+      // 1. The conversation.
+      const start = await page.evaluate(atStart, CONVERSATION)
+      record(`${mode}: at the conversation's start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
+        start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
+      const control = await page.$eval('#earlier-messages', (button) => Math.round((button.getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
+      record(`${mode}: at the start, Show earlier messages stands clear of the top`, control >= 0, `${control} below it`)
+
+      const back = await tabBack(page, CONVERSATION, '#composer-text')
+      console.log(`  ${mode}: the conversation, ${back.stops} stops by Shift+Tab, the nearest ${back.least} below the top, the last ${back.last}`)
+      record(`${mode}: Tab backwards from the box to the conversation's start leaves every focused control wholly below the top`,
+        back.stops > 30 && back.hidden.length === 0 && back.last === 'earlier-messages', JSON.stringify({ stops: back.stops, hidden: back.hidden.slice(0, 4), last: back.last }))
+
+      // The earlier messages, loaded from the start, keep the reading place.
+      await page.$eval(CONVERSATION, (scroller) => (scroller.scrollTop = 0))
+      await sleep(100)
+      const watched = await page.evaluate(() => {
+        const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+        const seen = [...document.querySelectorAll('[data-testid=message-text]')].find((tile) => tile.getBoundingClientRect().top >= edge)
+        seen.dataset.watched = 'yes'
+        return seen.getBoundingClientRect().top
+      })
+      await page.click('#earlier-messages')
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid=earlier] [data-testid=message-text]').length === 60, { polling: 50 })
+      await sleep(200)
+      const after = await page.$eval('[data-watched="yes"]', (seen) => seen.getBoundingClientRect().top)
+      record(`${mode}: the earlier messages, loaded from the start, keep the reading place to the pixel`, Math.abs(after - watched) <= 1, `${watched} to ${after}`)
+
+      const hers = await page.evaluate(underTheTop, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)
+      const herLook = await page.evaluate(topLook)
+      const his = await page.evaluate(underTheTop, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9)
+      const hisLook = await page.evaluate(topLook)
+      record(`${mode}: scrolled, her tile crosses the top's lower edge and is drawn beneath the top`, hers.crosses && hers.beneath, JSON.stringify(hers))
+      record(`${mode}: scrolled, his tile crosses the top's lower edge and is drawn beneath the top`, his.crosses && his.beneath, JSON.stringify(his))
+      record(`${mode}: over them, the top is the theme's translucent ground, blurred, over its hairline`, herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
+
+      // The top grows by the banner while the conversation follows its end.
+      await page.$eval('#composer-text', (box) => box.focus())
+      await page.$eval(CONVERSATION, (scroller) => (scroller.scrollTop = scroller.scrollHeight))
+      await sleep(SETTLED)
+      const grownFrom = await page.$eval('[data-testid=top]', (top) => top.getBoundingClientRect().height)
+      await page.setRequestInterception(true)
+      const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
+      page.on('request', silence)
+      refuse('net::ERR_FAILED', '/api/messages')
+      await watchEnd(page)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await page.waitForSelector('[data-testid=top] [data-testid=banner]')
+      await sleep(400)
+      const ends = await endsWatched(page)
+      const grownTo = await page.$eval('[data-testid=top]', (top) => top.getBoundingClientRect().height)
+      page.off('request', silence)
+      await page.setRequestInterception(false)
+      record(`${mode}: while the top grows by the banner, the conversation stands at its end in every frame drawn`,
+        grownTo > grownFrom + 20 && ends.length > 3 && ends.every((below) => below < 1), JSON.stringify({ grownFrom, grownTo, frames: ends.length, worst: Math.max(...ends) }))
+
+      // 2. Settings, on its way to the log.
+      await page.click('#open-settings')
+      await page.waitForSelector('#open-log')
+      await sleep(SETTLED)
+      const settingsStart = await page.evaluate(atStart, SETTINGS)
+      record(`${mode}: at Settings' start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
+        settingsStart.gap >= 0 && settingsStart.reach <= 0.5, JSON.stringify(settingsStart))
+      const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session [data-slot=card]', 0)
+      record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is drawn beneath the top`, card.crosses && card.beneath, JSON.stringify(card))
+      if (size === 'desktop') {
+        await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
+        await sleep(100)
+        const stuck = await page.evaluate(() => Math.round((document.querySelector('[data-testid=settings-index]').getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
+        record(`${mode}: scrolled, Settings' index sticks below the top, a step clear of it`, stuck >= 15.5 && stuck <= 16.5, `${stuck} below it`)
+        await page.$eval('#settings-index-you', (button) => button.focus())
+        await page.keyboard.press('Enter')
+        await sleep(SETTLED)
+        const moved = await page.evaluate(() => {
+          const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+          return {
+            section: Math.round((document.getElementById('settings-section-you').getBoundingClientRect().top - edge) * 10) / 10,
+            focus: document.activeElement?.id,
+            heading: document.getElementById('settings-you').getBoundingClientRect().top - edge >= 0,
+            marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id,
+          }
+        })
+        record(`${mode}: a move by the index brings its section to a step below the top, its heading focused and clear of the top, and marks it`,
+          Math.abs(moved.section - 16) <= 1 && moved.focus === 'settings-you' && moved.heading && moved.marked === 'settings-index-you', JSON.stringify(moved))
+      }
+      const settingsBack = await tabBack(page, SETTINGS, '#open-log')
+      record(`${mode}: Tab backwards from the end of Settings to its start leaves every focused control wholly below the top`,
+        settingsBack.stops > 10 && settingsBack.hidden.length === 0, JSON.stringify({ stops: settingsBack.stops, hidden: settingsBack.hidden.slice(0, 4), last: settingsBack.last }))
+
+      // 3. The log.
+      await page.click('#open-log')
+      await page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
+      await sleep(SETTLED)
+      const logStart = await page.evaluate(atStart, LOG)
+      record(`${mode}: at the log's start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
+        logStart.gap >= 0 && logStart.reach <= 0.5, JSON.stringify(logStart))
+      const entry = await page.evaluate(underTheTop, LOG, '[data-testid=log-entry-row]', 8)
+      const entryLook = await page.evaluate(topLook)
+      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is drawn beneath the top, which is still its translucent ground, blurred, over its hairline`,
+        entry.crosses && entry.beneath && entryLook.length === 0, JSON.stringify({ ...entry, look: entryLook }))
+      const logBack = await tabBack(page, LOG, '[data-testid=log-older]')
+      console.log(`  ${mode}: the log, ${logBack.stops} stops by Shift+Tab, the nearest ${logBack.least} below the top, the last ${logBack.last}`)
+      record(`${mode}: Tab backwards from the log's end to its start leaves every focused control wholly below the top`,
+        logBack.stops > 30 && logBack.hidden.length === 0 && logBack.last === 'log-level', JSON.stringify({ stops: logBack.stops, hidden: logBack.hidden.slice(0, 4), last: logBack.last }))
+
+      // The pill of newer entries, while the reader is down the log.
+      await page.$eval(LOG, (scroller) => (scroller.scrollTop = 1200))
+      stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: 'newer' } })
+      await page.waitForSelector('[data-testid=log-pill]', { timeout: 12000 })
+      await sleep(SETTLED)
+      const pill = await page.evaluate(() => Math.round((document.querySelector('[data-testid=log-pill]').getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
+      record(`${mode}: the log's pill of newer entries stands clear below the top`, pill >= 0, `${pill} below it`)
+    } catch (error) {
+      record(`${mode}: the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+  record(QUIET, quiet().length === 0, quiet().join(' | '))
+} catch (error) {
+  console.error(error)
+  results.push({ name: 'the run itself', ok: false, detail: String(error) })
+} finally {
+  await browser.close()
+  await rm(profile, { recursive: true, force: true })
+}
+const failedCount = results.filter((result) => !result.ok).length
+console.log(`${results.length - failedCount} passed, ${failedCount} failed`)
+process.exit(failedCount ? 1 : 0)
