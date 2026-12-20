@@ -15,7 +15,7 @@ import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Chip, ChipRemove } from '@/components/ui/chip'
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Field, FieldLabel, FieldLegend } from '@/components/ui/field'
 import { ItemGroup } from '@/components/ui/item'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { logStore } from '../app'
@@ -223,11 +223,12 @@ onBeforeUnmount(() => {
               </CollapsibleTrigger>
             </div>
             <!-- What Components opens is the group of the parts itself, a
-                 fieldset named by its legend, drawn as a card. Its legend
-                 is floated, so that it stands inside the card's edge as the
-                 board draws it, not across it. -->
+                 fieldset named by its legend, drawn by the card, with no
+                 hairline between what it holds. Its legend is floated, so
+                 that it stands inside the card's edge as the board draws
+                 it, not across it. -->
             <CollapsibleContent id="log-parts" as-child>
-              <FieldSet class="gap-0 rounded-card border border-border-subtle bg-card p-4" @keydown.esc="closeParts">
+              <Card as="fieldset" class="min-w-0 divide-y-0 p-4" @keydown.esc="closeParts">
                 <FieldLegend class="float-left w-full">{{ W.log.partsLegend }}</FieldLegend>
                 <div data-testid="log-parts-quick" class="flex flex-wrap gap-2">
                   <Button variant="outline" type="button" @click="logStore.setParts(PART_KEYS)">{{ W.log.everyPart }}</Button>
@@ -240,7 +241,7 @@ onBeforeUnmount(() => {
                   </label>
                 </div>
                 <Button data-testid="log-parts-done" variant="default" type="button" class="self-end" @click="closeParts">{{ W.log.done }}</Button>
-              </FieldSet>
+              </Card>
             </CollapsibleContent>
           </Collapsible>
           <ul v-if="chips.length" data-testid="log-chips" class="flex flex-wrap gap-2" :aria-label="W.log.chips">

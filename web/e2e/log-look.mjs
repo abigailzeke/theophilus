@@ -4,8 +4,9 @@
 // gives, as [what, found, wanted], or a line of its own where something is
 // amiss; want() turns them into the lines that differ from A's drawing,
 // empty when nothing does. A pill's faces at rest, held and focused are
-// messages-look.mjs's faceLook, and the checkbox's and the chip's are the
-// kit's, in kit/filters.mjs.
+// messages-look.mjs's faceLook; the checkbox's and the chip's are the
+// kit's, in kit/filters.mjs, and so are a band's and the level's select's,
+// kit/display.mjs's alertLook and kit/controls.mjs's selectLook.
 
 // What differs from A's drawing, as lines: each line a look wrote itself,
 // and each reading whose found is not what A gives.
@@ -19,8 +20,8 @@ export function want(readings) {
 
 // The log at rest, as A draws it: its title in the App's display face at
 // the page title's size; the level a label of small medium words beside
-// the system's select, its face the field's edge on the card at the
-// target's height and its words at 16 or more; each day's heading in the
+// the system's select, level with it, on one row with Components; each
+// day's heading in the
 // small words, semibold, in the text's colour; each day's entries a card,
 // the card's fill in a subtle edge at the card's corner, its rows split by
 // that edge and with no fill of their own; and in each row's head, padded
@@ -42,14 +43,6 @@ export function logLook() {
   if (label) {
     const style = getComputedStyle(label)
     readings.push(['the level\'s label', [style.fontSize, style.fontWeight, style.color], [themed('font-size', '--text-label'), '500', colour('foreground')]])
-    const select = getComputedStyle(document.querySelector('#log-level'))
-    readings.push(['the level\'s select', { edges: edges(select), fill: select.backgroundColor, corner: select.borderTopLeftRadius, height: select.height }, {
-      edges: Array(4).fill(`1px solid ${colour('input')}`),
-      fill: colour('card'),
-      corner: themed('border-top-left-radius', '--radius-field'),
-      height: themed('height', '--spacing-target'),
-    }])
-    if (parseFloat(select.fontSize) < 16) readings.push(`the level's select in words of ${select.fontSize}`)
     const field = label.parentElement.getBoundingClientRect()
     const box = document.querySelector('#log-level').getBoundingClientRect()
     if (Math.abs(label.getBoundingClientRect().top + label.getBoundingClientRect().height / 2 - (box.top + box.height / 2)) > 1 || box.left < label.getBoundingClientRect().right) readings.push('the level\'s label is not beside its select, level with it')
@@ -147,8 +140,9 @@ export function headRingLook() {
 }
 
 // The filter of the parts, open, as A draws it: a card of the card's fill
-// in its subtle edge at its corner, padded 16, its legend semibold in the
-// body's words, and its rows each a target's height.
+// in its subtle edge at its corner, padded 16, with no hairline between
+// what it holds, its legend semibold in the body's words, and its rows each
+// a target's height.
 export function partsLook() {
   const { colour, themed } = window.e2e
   const readings = []
@@ -162,43 +156,14 @@ export function partsLook() {
     corner: themed('border-top-left-radius', '--radius-card'),
     padding: `${4 * room}px`,
   }])
+  const split = [...parts.children].filter((child) => ['Top', 'Bottom'].some((side) => getComputedStyle(child)[`border${side}Width`] !== '0px'))
+  if (split.length) readings.push(`${split.length} of what it holds split by a hairline`)
   const legend = getComputedStyle(parts.querySelector('legend'))
   readings.push(['its legend', [legend.fontSize, legend.fontWeight], [themed('font-size', '--text-base'), '600']])
   const target = parseFloat(themed('height', '--spacing-target'))
   const short = [...parts.querySelectorAll('[data-testid=log-part]')].filter((row) => row.getBoundingClientRect().height < target - 0.5)
   if (short.length) readings.push(`${short.length} rows under the target's height`)
   return readings
-}
-
-// A band of the App's news, as the kit's Alert draws it in a tone: the
-// tone's soft fill and no edge to be seen, at the medium corner; its icon
-// of the small size in the tone; its words in the small words of the
-// text's colour; and its role.
-export function bandLook(selector, tone, role) {
-  const { colour, themed } = window.e2e
-  const band = document.querySelector(selector)
-  if (!band) return [`no band at ${selector}`]
-  const style = getComputedStyle(band)
-  const icon = band.querySelector(':scope > svg')
-  const words = getComputedStyle(band.querySelector('[data-slot=alert-description]'))
-  const small = parseFloat(themed('width', '--spacing-icon-sm'))
-  const found = {
-    role: band.getAttribute('role'),
-    fill: style.backgroundColor,
-    edge: style.borderTopColor,
-    corner: style.borderTopLeftRadius,
-    icon: icon ? [icon.getBoundingClientRect().width, getComputedStyle(icon).color, getComputedStyle(icon).strokeWidth] : null,
-    words: [words.color, words.fontSize],
-  }
-  const wanted = {
-    role,
-    fill: colour(`${tone}-subtle`),
-    edge: 'rgba(0, 0, 0, 0)',
-    corner: themed('border-top-left-radius', '--radius-md'),
-    icon: [small, colour(tone), '1.75px'],
-    words: [colour('foreground'), themed('font-size', '--text-sm')],
-  }
-  return [[selector, found, wanted]]
 }
 
 // The pill of newer entries, raised over the list by the card's

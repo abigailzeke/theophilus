@@ -31,8 +31,10 @@ import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { HOSTILE, ODD_ID, logEntries, serverTime } from './log-entries.mjs'
+import { selectLook } from './kit/controls.mjs'
+import { alertLook } from './kit/display.mjs'
 import { checkboxLook, chipLook } from './kit/filters.mjs'
-import { bandLook, headRingLook, logLook, openedLook, partsLook, pillLook, want } from './log-look.mjs'
+import { headRingLook, logLook, openedLook, partsLook, pillLook, want } from './log-look.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -216,7 +218,8 @@ async function run(variant) {
     await check(page, 'the log opened')
     looks('the log opened', [
       await page.evaluate(logLook),
-      await page.evaluate(bandLook, '[data-testid=log-dropped]', 'warning', 'status'),
+      await page.$eval('#log-level', selectLook, 'rest'),
+      await band(page, '[data-testid=log-dropped]', 'warning', 'status'),
       await page.evaluate(faceLook, '[data-testid=log-parts-button]', 'rest'),
     ])
     await shot('01-open')
@@ -495,7 +498,7 @@ async function run(variant) {
     await waitText(page, '[data-testid=log-failure]', 'The log is unavailable.')
     await check(page, 'the log unavailable')
     looks('the log unavailable', [
-      await page.evaluate(bandLook, '[data-testid=log-failure]', 'destructive', 'alert'),
+      await band(page, '[data-testid=log-failure]', 'destructive', 'alert'),
       await page.evaluate(faceLook, '[data-testid=log-failure] button', 'rest'),
     ])
     if (!variant.viewport.hasTouch) {
@@ -532,6 +535,7 @@ async function run(variant) {
     await check(page, 'what happened for a message')
     looks('what happened for a message', [
       await page.evaluate(logLook),
+      await page.$eval('#log-level', selectLook, 'rest'),
       await page.evaluate(faceLook, '[data-testid=log-head] > button', 'rest'),
     ])
     if (!variant.viewport.hasTouch) {
@@ -560,7 +564,7 @@ async function run(variant) {
     assert.equal(newest.count, 1000)
     assert.notEqual(newest.first, 'Started replying to your message.', 'the oldest are the ones left out')
     await check(page, 'what happened, with older entries left out')
-    looks('what happened, with older entries left out', [await page.evaluate(bandLook, '[data-testid=log-older-left]', 'warning', 'status')])
+    looks('what happened, with older entries left out', [await band(page, '[data-testid=log-older-left]', 'warning', 'status')])
     await page.$eval('[data-testid=log-screen]', (box) => {
       box.scrollTop = 0
     })
@@ -768,6 +772,13 @@ async function heardAtComponents(page) {
 // Asserts that what each look read differs in nothing from A's drawing.
 function looks(step, found) {
   assert.deepEqual(want(found.flat()), [], `${step}: drawn otherwise than A draws it`)
+}
+
+// A band of the App's news, as the kit's Alert draws it in a tone and a
+// role: what differs from A's drawing, each line naming the band.
+async function band(page, selector, tone, role) {
+  const problems = await page.$eval(selector, alertLook, { role, fill: `${tone}-subtle`, edge: null, icon: tone })
+  return problems.map((problem) => `${selector}: ${problem}`)
 }
 
 function sleep(milliseconds) {
