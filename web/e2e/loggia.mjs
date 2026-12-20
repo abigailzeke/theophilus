@@ -208,13 +208,13 @@ async function run(theme) {
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Yours is booked for 8:30.')
     // The user's own tile: bottle green with A's near-white words in the light; in
     // the dark, the system's and the one chosen in Settings alike, a deep
-    // bottle green with light words, while the green of Send and every
-    // other control stays pale.
+    // bottle green with light words, while A's green for the words of links
+    // and chosen marks stays pale.
     const tile = () =>
       page.evaluate(() => {
         const bubble = [...document.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].find((each) => !each.closest('[data-testid=earlier]'))
         const style = getComputedStyle(bubble)
-        return { tile: style.backgroundColor, words: style.color, green: getComputedStyle(document.documentElement).getPropertyValue('--green').trim() }
+        return { tile: style.backgroundColor, words: style.color, green: getComputedStyle(document.documentElement).getPropertyValue('--color-primary-text').trim() }
       })
     const DEEP = { tile: 'rgb(29, 61, 48)', words: 'rgb(233, 242, 237)', green: '#a6cdb8' }
     if (theme === 'light') {
