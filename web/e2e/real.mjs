@@ -76,10 +76,6 @@ async function send(page, text) {
   await page.type('#composer-text', text)
   await page.click('[data-testid=composer-send]')
 }
-async function clickButton(page, text) {
-  const button = await page.waitForSelector(`::-p-xpath(//button[normalize-space(.)="${text}"])`, { visible: true, timeout: 10000 })
-  await button.click()
-}
 
 try {
   const page = await browser.newPage()
@@ -158,8 +154,9 @@ try {
     await page.click('#open-settings')
     await waitText(page, '[data-testid=grants]', 'Fetching any page from fares.example.com.')
     await page.screenshot({ path: path.join(SHOTS, 'real-02-settings.png') })
-    const remove = await page.waitForSelector('::-p-xpath(//li[contains(., "fares.example.com")]//button)')
-    await remove.click()
+    // The saved permission's own Remove, found by its handle and its words.
+    const remove = await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=grant]')].find((grant) => grant.textContent.includes('fares.example.com'))?.querySelector('button'))
+    await remove.asElement().click()
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=grant]').length === 0)
     const after = (await api('GET', '/api/grants')).body.grants
     if (after.length) throw new Error(`the server still holds ${JSON.stringify(after)}`)
@@ -178,7 +175,7 @@ try {
     await page.waitForSelector('#composer-text')
   })
 
-  await step('the context bar shows after a reload', async () => {
+  await step('the context\'s ring shows its share after a reload', async () => {
     const before = await page.$eval('[data-testid=context-ring] [data-testid=meter-ring-says]', (element) => element.textContent.trim())
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('#composer-text')
@@ -203,9 +200,9 @@ try {
     if (said !== 1) throw new Error(`the session is said to be unsaved ${said} times`)
     const line = await page.$eval('[data-testid=session-unsaved] [data-testid=unsaved-says]', (element) => element.textContent.trim())
     await page.screenshot({ path: path.join(SHOTS, 'real-03-unsaved.png') })
-    await clickButton(page, 'Retry')
-    // Tried again, its plaque says that the memory is being updated, or
-    // was, by the user, and the time its line said stands under it.
+    await page.click('[data-testid=session-unsaved] button')
+    // Tried again, its note says that the memory is being updated, or was,
+    // by the user, and the time its line said stands under it.
     const when = /^The memory update of (.+) failed\.$/.exec(line)?.[1]
     if (!when) throw new Error(`the line says "${line}"`)
     const clock = when.replace(/^.* at /, '')
@@ -217,8 +214,8 @@ try {
     await page.waitForFunction(() => !document.querySelector(':is([data-testid=unsaved], [data-testid=session-unsaved])'), { timeout: 10000 })
     const listed = (await api('GET', '/api/unsaved-sessions')).body.sessions
     if (listed.length) throw new Error(`still listed: ${JSON.stringify(listed)}`)
-    const plaque = await page.$eval('[data-testid=session-says]', (element) => element.textContent.replace(/\s+/g, ' ').trim())
-    return `${line} Under ${earlier} earlier messages. Tried again: "${plaque}"`
+    const note = await page.$eval('[data-testid=session-says]', (element) => element.textContent.replace(/\s+/g, ' ').trim())
+    return `${line} Under ${earlier} earlier messages. Tried again: "${note}"`
   })
 
   await step(QUIET, async () => {
