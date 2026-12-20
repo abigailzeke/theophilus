@@ -101,15 +101,20 @@ describe('the way back to a message whose control is gone', () => {
     return { fake, root, app, view, scroller, place: () => place }
   }
 
-  it('leaves the view where it is and gives the focus to the conversation itself, where the message has left the page', async () => {
+  it('takes no focus at rest, and where the message has left the page leaves the view where it is and gives the focus to the conversation itself, for that moment alone', async () => {
     const { fake, app, view, scroller, place } = await shown()
+    const rest = scroller.getAttribute('tabindex')
     view.backTo('more-gone', { message: { about: 'gone', reply: false } })
     await nextTick()
     await nextTick()
-    const seen = { focus: document.activeElement === scroller, tabindex: scroller.getAttribute('tabindex'), place: place() }
+    await nextTick()
+    const held = { focus: document.activeElement === scroller, tabindex: scroller.getAttribute('tabindex'), place: place() }
+    scroller.blur()
+    await nextTick()
+    const after = scroller.getAttribute('tabindex')
     app.unmount()
     fake.store.state.pending = []
-    expect(seen).toEqual({ focus: true, tabindex: '-1', place: 1000 })
+    expect({ rest, held, after }).toEqual({ rest: null, held: { focus: true, tabindex: '-1', place: 1000 }, after: null })
   })
 
   it('finds a message sent on this device by its id and its side, once it has taken the server’s key', async () => {

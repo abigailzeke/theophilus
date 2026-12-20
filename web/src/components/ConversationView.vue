@@ -288,7 +288,11 @@ function controlOf(control: string, message?: Omit<OpenedFrom, 'control'>): HTML
 // the focus goes to the message's control, and whether the conversation
 // follows its end is read from the place reached, as a scroll would read
 // it. Where the message has left the page, the view stays where it is and
-// the focus goes to the conversation itself.
+// the focus goes to the conversation itself, which takes it only for that
+// moment, with no ring: it is no focus target for a pointer, so that a
+// press on a message leaves the focus where it was, in the box to type in
+// among others.
+const holding = ref(false)
 function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
   void nextTick(() => {
     const element = scroller.value
@@ -296,7 +300,8 @@ function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom,
     const found = controlOf(control, message)
     const place = found?.closest<HTMLElement>('[data-place]')
     if (!found || !place) {
-      element.focus({ preventScroll: true })
+      holding.value = true
+      void nextTick(() => element.focus({ preventScroll: true }))
       return
     }
     element.scrollTop += place.getBoundingClientRect().top - (edge ? edge() : element.getBoundingClientRect().top)
@@ -362,10 +367,12 @@ onBeforeUnmount(() => {
   <main
     ref="scroller"
     data-testid="conversation-view"
-    tabindex="-1"
-    class="flex min-h-0 flex-auto flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-none [overflow-anchor:none]"
+    :tabindex="holding ? -1 : undefined"
+    class="flex min-h-0 flex-auto flex-col overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
+    :class="{ 'outline-none': holding }"
     :aria-label="W.conversation.label"
     @scroll.passive="onScroll"
+    @blur="holding = false"
   >
     <!-- The column: at its foot while the conversation is short, so that
          the newest message sits just above the box. -->
