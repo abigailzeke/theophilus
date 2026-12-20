@@ -8,8 +8,11 @@
 // was typed. With a field left empty it sends nothing, says so beside that
 // field, and focuses it. A refusal is shown beside the field it is about.
 // A field's sentence is its description: a field left empty is said as the
-// focus comes to it, and so is no alert, which would say it twice; a name
-// the server refuses leaves the focus where it was, and is an alert.
+// focus comes to it, and so is no alert, which would say it twice; but
+// where the focus is already in that field, as when Enter or the
+// keyboard's Go is pressed there, no focus comes, and its sentence is an
+// alert. A name the server refuses leaves the focus where it was, and is
+// an alert.
 //
 // As A draws it: the product's name with the App's seal above the form; on
 // a phone the form in a column under it, and on a wide screen with a fine
@@ -28,6 +31,9 @@ import PhotoControl from './PhotoControl.vue'
 const state = store.state
 const user = ref('')
 const agent = ref('')
+// The empty field that already held the focus when Continue found it
+// empty, whose sentence is then an alert.
+const alerted = ref<'agent' | 'user' | null>(null)
 
 function confirm() {
   if (state.form.busy) return
@@ -40,7 +46,9 @@ function confirm() {
       whole: null,
       missing,
     }
-    void nextTick(() => document.getElementById(missing.agent ? 'name-agent' : 'name-user')?.focus())
+    const empty = missing.agent ? 'agent' : 'user'
+    alerted.value = document.activeElement?.id === `name-${empty}` ? empty : null
+    void nextTick(() => document.getElementById(`name-${empty}`)?.focus())
     return
   }
   void store.confirmNames(user.value, agent.value)
@@ -91,7 +99,7 @@ function typed(field: 'agent' | 'user') {
           :aria-describedby="state.form.agent ? 'name-agent-error' : undefined"
           @input="typed('agent')"
         />
-        <FieldError v-if="state.form.agent" id="name-agent-error" :alert="!state.form.missing.agent">{{ state.form.agent }}</FieldError>
+        <FieldError v-if="state.form.agent" id="name-agent-error" :alert="!state.form.missing.agent || alerted === 'agent'">{{ state.form.agent }}</FieldError>
       </Field>
       <Field>
         <FieldLabel for="name-user">{{ W.names.user }}</FieldLabel>
@@ -109,7 +117,7 @@ function typed(field: 'agent' | 'user') {
           :aria-describedby="state.form.user ? 'name-user-error' : undefined"
           @input="typed('user')"
         />
-        <FieldError v-if="state.form.user" id="name-user-error" :alert="!state.form.missing.user">{{ state.form.user }}</FieldError>
+        <FieldError v-if="state.form.user" id="name-user-error" :alert="!state.form.missing.user || alerted === 'user'">{{ state.form.user }}</FieldError>
       </Field>
       <FieldError v-if="state.form.whole" data-testid="names-failure">{{ state.form.whole }}</FieldError>
       <Button type="submit" variant="default" size="tall" class="w-full" :disabled="state.form.busy">

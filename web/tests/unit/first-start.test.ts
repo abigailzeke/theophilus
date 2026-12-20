@@ -111,11 +111,17 @@ describe('the first start', () => {
     expect([W.names.agentMissing, W.names.userMissing]).toEqual(['Enter a name for your agent.', 'Enter your name.'])
   })
 
-  it('says a field left empty once, as its description when the focus comes to it, and a name refused, with the focus left where it was, as an alert', async () => {
+  it('gives an empty field\'s sentence no role where the focus moves to that field, an alert\'s where the focus is already there, and a refused name\'s an alert\'s with the focus left where it was, each named by its field\'s aria-describedby', async () => {
     const { root, app, made } = await form()
     await submit(root)
     const error = (id: string) => root.querySelector(`#${id}-error`)
     const empty = [error('name-agent')?.getAttribute('role'), field(root, 'name-agent').getAttribute('aria-describedby'), error('name-user')?.getAttribute('role'), document.activeElement?.id]
+    // Her own name left empty, with the focus already in its field, as
+    // when Go is pressed there.
+    type(field(root, 'name-agent'), 'Lark')
+    field(root, 'name-user').focus()
+    await submit(root)
+    const there = [error('name-user')?.getAttribute('role'), field(root, 'name-user').getAttribute('aria-describedby'), document.activeElement?.id]
     made.api.confirmNames = async () => ({ ok: false, kind: 'refused', status: 409, error: 'name_taken', message: 'The name is taken.', field: 'agent' })
     type(field(root, 'name-agent'), 'Lark')
     type(field(root, 'name-user'), 'Ana')
@@ -125,6 +131,7 @@ describe('the first start', () => {
     const refused = [error('name-agent')?.getAttribute('role'), error('name-agent')?.textContent, document.activeElement === button]
     app.unmount()
     expect(empty).toEqual([null, 'name-agent-error', null, 'name-agent'])
+    expect(there).toEqual(['alert', 'name-user-error', 'name-user'])
     expect(refused).toEqual(['alert', W.names.takenOne, true])
   })
 
