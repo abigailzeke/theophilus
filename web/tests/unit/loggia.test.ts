@@ -219,7 +219,7 @@ describe('a tap on a message', () => {
     await pastTheMountingMillisecond()
     ;(root.querySelector('[data-testid=user-message] [data-testid=message-menu] button') as HTMLButtonElement).click()
     await nextTick()
-    expect(opened).toEqual([[{ id: 'a1', time: at(-13), text: 'Plan my mornings.' }, 'more-s1']])
+    expect(opened).toEqual([[{ id: 'a1', time: at(-13), text: 'Plan my mornings.' }, { control: 'more-s1', about: 'a1', reply: false }]])
     expect(root.querySelector('[data-testid=message-menu]')).toBeNull()
     app.unmount()
   })

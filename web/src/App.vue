@@ -23,6 +23,7 @@ import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { store } from './app'
 import type { Answer } from './lib/api'
+import type { OpenedFrom } from './lib/conversation'
 import type { About } from './lib/log'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
@@ -49,9 +50,9 @@ const about = ref<About | null>(null)
 // The view the log was opened from; going back returns to it.
 const logFrom = ref<'conversation' | 'settings'>('conversation')
 
-// ID of the conversation control the log was opened from. Going back
-// brings its message into view and focuses it.
-let cameFrom: string | null = null
+// The message the log was opened from in the conversation. Going back
+// brings it into view and focuses its control.
+let cameFrom: OpenedFrom | null = null
 const conversation = ref<InstanceType<typeof ConversationView> | null>(null)
 
 const focusOn = (id: string | null) =>
@@ -59,7 +60,7 @@ const focusOn = (id: string | null) =>
     if (id) document.getElementById(id)?.focus({ preventScroll: true })
   })
 
-function openLog(message: About | null, from?: string) {
+function openLog(message: About | null, from?: OpenedFrom) {
   if (from !== undefined) cameFrom = from
   if (view.value !== 'log') logFrom.value = view.value === 'settings' ? 'settings' : 'conversation'
   about.value = message
@@ -87,7 +88,7 @@ function back() {
   cameFrom = null
   view.value = 'conversation'
   if (from === 'open-settings') focusOn(from)
-  else if (from) void nextTick(() => conversation.value?.backTo(from))
+  else if (from) void nextTick(() => conversation.value?.backTo(from.control, { message: from, edge: () => header.value?.getBoundingClientRect().bottom ?? 0 }))
 }
 // From a log opened in Settings, back goes to Settings, and its label
 // says so.

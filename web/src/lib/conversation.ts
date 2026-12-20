@@ -21,6 +21,17 @@ import type { About } from './log'
 import { toRaw } from 'vue'
 import type { Failure, FirstWords, Note, Pending } from './store'
 
+// The message a log was opened from, for the way back to it: its control,
+// by its id, and the message by what outlives the key that id is made of,
+// since a message sent on this device takes the server's key once the
+// server holds it: the id of the user's message it is about, and whether
+// it is the reply to that message.
+export interface OpenedFrom {
+  control: string
+  about: string
+  reply: boolean
+}
+
 export type Entry =
   | { type: 'user'; key: string; text: string; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
   | { type: 'agent'; key: string; text: string; streaming: boolean; empty: boolean; about: About | null; sure?: number }

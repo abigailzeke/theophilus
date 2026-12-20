@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
-import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun } from '../lib/conversation'
+import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
 import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
 import { marksAcross, type Timed } from '../lib/timeline'
@@ -43,7 +43,7 @@ import NoteLine from './NoteLine.vue'
 import ReplyText from './ReplyText.vue'
 import SuggestedAnswers from './SuggestedAnswers.vue'
 
-const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: string]; answerWith: [words: string] }>()
+const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: OpenedFrom]; answerWith: [words: string] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
@@ -217,9 +217,9 @@ const menu = ref<string | null>(null)
 function toggleMenu(key: string) {
   menu.value = menu.value === key ? null : key
 }
-function whatHappened(about: About, key: string) {
+function whatHappened(about: About, key: string, reply: boolean) {
   menu.value = null
-  emit('whatHappened', about, `more-${key}`)
+  emit('whatHappened', about, { control: `more-${key}`, about: about.id, reply })
 }
 // Toggles a message's menu on a tap, except on a link or button in it, or
 // at the end of a text selection. A double click selects a word and undoes
@@ -273,18 +273,35 @@ function toEnd() {
   const element = scroller.value
   if (element) element.scrollTop = element.scrollHeight
 }
-// Brings back into view the message whose control is `id`, its start
-// below the top, with the focus on that control, as when the log opened
-// from it is left: from there the conversation no longer follows its end.
-// It is placed after the end is first scrolled to, as the view mounts.
-function backTo(id: string) {
-  const control = document.getElementById(id)
-  const message = control?.closest<HTMLElement>('[data-place]')
-  if (!control || !message) return
-  following = false
+// The control of the message a log was opened from: by its id, or, where
+// that key has given way to the server's, by the message it names.
+function controlOf(control: string, message?: Omit<OpenedFrom, 'control'>): HTMLElement | null {
+  const kept = document.getElementById(control)
+  if (kept || !message) return kept
+  const entry = entries.value.find((each) => each.type === (message.reply ? 'agent' : 'user') && each.about?.id === message.about)
+  return entry ? document.getElementById(`more-${entry.key}`) : null
+}
+// The way back from the log to the message it was opened from: once the
+// view, as it mounts, has first scrolled to its end, the conversation's
+// scroller alone is moved so that the message's start stands at `edge`,
+// the top's lower edge, or where none is given the scroller's own top;
+// the focus goes to the message's control, and whether the conversation
+// follows its end is read from the place reached, as a scroll would read
+// it. Where the message has left the page, the view stays where it is and
+// the focus goes to the conversation itself.
+function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
   void nextTick(() => {
-    message.scrollIntoView({ block: 'start' })
-    control.focus({ preventScroll: true })
+    const element = scroller.value
+    if (!element) return
+    const found = controlOf(control, message)
+    const place = found?.closest<HTMLElement>('[data-place]')
+    if (!found || !place) {
+      element.focus({ preventScroll: true })
+      return
+    }
+    element.scrollTop += place.getBoundingClientRect().top - (edge ? edge() : element.getBoundingClientRect().top)
+    found.focus({ preventScroll: true })
+    onScroll()
   })
 }
 defineExpose({ backTo })
@@ -345,7 +362,8 @@ onBeforeUnmount(() => {
   <main
     ref="scroller"
     data-testid="conversation-view"
-    class="flex min-h-0 flex-auto flex-col overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none]"
+    tabindex="-1"
+    class="flex min-h-0 flex-auto flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-none [overflow-anchor:none]"
     :aria-label="W.conversation.label"
     @scroll.passive="onScroll"
   >
@@ -454,7 +472,7 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" :class="MENU">
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
-            <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</Button>
+            <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key, false)">{{ W.log.whatHappened }}</Button>
           </div>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
           <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']" role="status">{{ W.conversation.sending }}</p>
@@ -504,7 +522,7 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" :class="MENU">
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
-            <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key)">{{ W.log.whatHappened }}</Button>
+            <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key, true)">{{ W.log.whatHappened }}</Button>
           </div>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
