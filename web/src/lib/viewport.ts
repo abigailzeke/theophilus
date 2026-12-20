@@ -58,3 +58,8 @@ export function takesText(element: Element | null): boolean {
   if (element instanceof HTMLInputElement) return !NO_KEYBOARD.has(element.type)
   return element instanceof HTMLElement && element.isContentEditable === true
 }
+
+// How much of a scroller's height lies under the App's top: its scroll
+// padding at the top, which the frame sets to the top's height for a
+// scroller that passes under the top (App.vue), and 0 for any other.
+export const underTop = (scroller: Element) => parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0
