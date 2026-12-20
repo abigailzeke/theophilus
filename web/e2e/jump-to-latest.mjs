@@ -104,8 +104,14 @@ async function open({ viewport, theme, reduced = false, count = 60 }) {
   return { page, stub, close: async () => { await context.close(); await stub.stop() } }
 }
 
-// How far the conversation is from its end, and its own height.
-const view = (page) => page.$eval(SCROLLER, (scroller) => ({ below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight, height: scroller.clientHeight, top: scroller.scrollTop }))
+// How far the conversation is from its end, and the height of a screen of
+// it: what it shows below the App's top, which it passes under.
+const view = (page) =>
+  page.$eval(SCROLLER, (scroller) => ({
+    below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+    height: scroller.clientHeight - (document.querySelector('[data-testid=top]').getBoundingClientRect().bottom - scroller.getBoundingClientRect().top),
+    top: scroller.scrollTop,
+  }))
 // Scrolls the conversation to `below` from its end, as the user would,
 // and lets the button come or go.
 async function scrollTo(page, below) {

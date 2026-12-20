@@ -438,7 +438,8 @@ async function walk(theme, viewport, name) {
 
 // 4, at 320 points: a name of thirty characters, a model's of twenty and
 // the half-full line, the name cut with an ellipsis, nothing past the side,
-// and the top covering no message.
+// and the conversation reaching up beneath the top with no message under
+// it.
 async function narrow(theme) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: LONG_AGENT, user: 'Ines' }
@@ -472,6 +473,7 @@ async function narrow(theme) {
         cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
         model: model.textContent.trim(),
         modelWhole: model.scrollWidth <= model.clientWidth,
+        topTop: Math.round(top.top),
         topBottom: Math.round(top.bottom),
         conversationTop: Math.round(conversation.top),
         firstTop: Math.round(first.top),
@@ -482,7 +484,7 @@ async function narrow(theme) {
     assert.equal(measured.cut, true, 'a long name is cut with an ellipsis')
     assert.equal(measured.model, LONG_MODEL)
     assert.equal(measured.modelWhole, true, 'a model of twenty characters stands whole')
-    assert.ok(measured.topBottom <= measured.conversationTop + 1, `the top ends at ${measured.topBottom}, above the conversation at ${measured.conversationTop}`)
+    assert.ok(measured.conversationTop <= measured.topTop + 1, `the conversation begins at ${measured.conversationTop}, below the top's upper edge at ${measured.topTop}, where it reaches up beneath the top`)
     assert.ok(measured.firstTop >= measured.topBottom, 'the top covers no message')
     await tab.screenshot({ path: path.join(SHOTS, `top-10-narrow-${theme}.png`) })
     return `320 points, ${theme}: a name of thirty characters cut, a model of twenty whole, the half-full line on ${measured.lines} line${measured.lines === 1 ? '' : 's'}, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`

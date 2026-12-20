@@ -12,8 +12,11 @@
 //   replaces MessageComposer, with the model and the context under it.
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
+// - Each view's scroller passes under the top, whose translucent ground
+//   lies over what scrolls beneath it (UNDER_TOP).
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { store } from './app'
@@ -187,6 +190,31 @@ function fit() {
   root.style.setProperty('--app-covered', `${covered}px`)
 }
 
+// A view's scroller passes under the top. The top stays in the frame's
+// flow, where it was, and the scroller reaches up beneath it by the top's
+// height and is padded by as much: its content starts where the top ends,
+// as it did, and scrolls on under the top. The scroll padding keeps what
+// the focus or a scroll into view brings up clear of the top, and a part
+// inside that sticks to the scroller's top sticks below it, inside the
+// padding. With no height yet, the scroller stands below the top.
+const UNDER_TOP = '-mt-[var(--top-height,0px)] pt-[var(--top-height,0px)] scroll-pt-[var(--top-height,0px)]'
+
+// The top's height as it is drawn, held on the frame for UNDER_TOP. A change
+// of the top's height resizes the scroller in the same layout, as it did;
+// the height held here then moves only the scroller's upper edge and its
+// padding, together, which moves none of its content and changes no size
+// its own observers read.
+const shell = useTemplateRef<HTMLElement>('shell')
+const header = useTemplateRef<HTMLElement>('header')
+useResizeObserver(
+  header,
+  ([entry]) => {
+    const height = entry?.borderBoxSize[0]?.blockSize
+    if (height !== undefined) shell.value?.style.setProperty('--top-height', `${height}px`)
+  },
+  { box: 'border-box' },
+)
+
 onMounted(() => {
   fit()
   window.visualViewport?.addEventListener('resize', fit)
@@ -217,7 +245,7 @@ onBeforeUnmount(() => {
 <template>
   <!-- The frame: fixed to what is seen of the window, so the page itself
        never scrolls and each view scrolls in its own part. -->
-  <div data-testid="app" class="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] flex-col overflow-clip">
+  <div ref="shell" data-testid="app" class="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] flex-col overflow-clip">
     <main v-if="state.phase === 'opening'" data-testid="phase" class="flex flex-1 flex-col items-center justify-center p-6">
       <p role="status" class="text-sm text-muted-foreground">{{ W.opening }}</p>
     </main>
@@ -237,6 +265,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <header
+        ref="header"
         data-testid="top"
         class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto border-b border-border-subtle bg-background-translucent pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-2 backdrop-blur-lg backdrop-saturate-140 md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
         :class="
@@ -265,11 +294,11 @@ onBeforeUnmount(() => {
         </Button>
       </header>
 
-      <ConversationView v-if="view === 'conversation'" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
-      <LogScreen v-else-if="view === 'log'" :about="about" @whole="openLog(null)" />
+      <ConversationView v-if="view === 'conversation'" :class="UNDER_TOP" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
+      <LogScreen v-else-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
-      <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto">
+      <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">
         <SettingsPanel ref="settingsPanel" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
 
