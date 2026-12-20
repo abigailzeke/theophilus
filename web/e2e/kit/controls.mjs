@@ -33,6 +33,7 @@ const HELD = [
   { state: 'field-held', control: 'input', look: 'edge' },
   { state: 'input-held', control: 'input', look: 'edge' },
   { state: 'textarea-held', control: 'textarea', look: 'edge' },
+  { state: 'textarea-held-tall', control: 'textarea', look: 'edge' },
   { state: 'native-select-held', control: 'select', look: 'edge' },
   { state: 'switch-held', control: '[role=switch]', look: 'track' },
   { state: 'switch-held-on', control: '[role=switch]', look: 'track' },
@@ -297,6 +298,21 @@ export default async function controls(kit) {
   const heights = await page.$eval(section, textareaHeights)
   check("the textarea rests at the board's 5.5rem, with no words and with two lines, and stops at eight lines with its padding and its edge, past which it scrolls; it has no grip",
     heights.rest === heights.resting && heights.filled === heights.resting && heights.tall === heights.stop && heights.scrolls && heights.grip === 'none', JSON.stringify(heights))
+
+  // A held textarea of more lines than it shows still takes the pointer's
+  // wheel, so that its lines can be read to their end.
+  const heldTall = `${state('textarea-held-tall')} textarea`
+  const middle = await page.$eval(heldTall, (field) => {
+    field.scrollIntoView({ block: 'center' })
+    field.scrollTop = 0
+    const box = field.getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+  })
+  await page.mouse.move(middle.x, middle.y)
+  await page.mouse.wheel({ deltaY: 120 })
+  await page.waitForFunction((selector) => document.querySelector(selector).scrollTop > 0, { timeout: 2000 }, heldTall).catch(() => undefined)
+  const wheeled = await page.$eval(heldTall, (field) => ({ held: field.disabled, below: field.scrollHeight - field.clientHeight, scrolled: field.scrollTop }))
+  check('a held textarea of more lines than it shows scrolls them under the wheel', wheeled.held && wheeled.below > 0 && wheeled.scrolled > 0, JSON.stringify(wheeled))
 
   // The select: an option chosen by the keyboard, and after a press.
   const select = `${state('native-select-rest')} select`

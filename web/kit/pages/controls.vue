@@ -326,6 +326,10 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           <Textarea aria-label="Sample" default-value="Words" disabled />
           <p class="text-xs text-muted-foreground">held</p>
         </div>
+        <div data-testid="kit-textarea-held-tall" class="flex flex-col gap-2 p-2">
+          <Textarea aria-label="Sample" :default-value="manyLines" disabled />
+          <p class="text-xs text-muted-foreground">held, with more lines than it shows</p>
+        </div>
         <div data-testid="kit-textarea-form" class="flex flex-col gap-2 p-2">
           <form class="flex flex-col gap-2" @submit.prevent="sent = `${formWords} | ${formLines}`">
             <Input v-model="formWords" aria-label="Sample" />
