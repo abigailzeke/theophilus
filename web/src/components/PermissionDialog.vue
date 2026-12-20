@@ -7,7 +7,9 @@
 // request waits. When it closes, the browser returns the focus to where it was,
 // such as MessageComposer, with its text and caret. Requests that wait one
 // after another are shown in the same dialog, which stays open, backdrop
-// and all, while its content changes.
+// and all, while its content changes. The App keeps its own account of
+// where the focus was as the dialog opens: where a browser leaves it on
+// the page once the dialog has closed, the App gives it back there.
 //
 // Only an answer, given here or on another device, or the request's end
 // closes it. closedby="none" refuses Escape and a press outside it, and
@@ -53,12 +55,18 @@ const said = ref('')
 // True after the browser closed the dialog while its request waited,
 // until it closes because none waits.
 const reopened = ref(false)
+// The element that held the focus as the dialog opened, outside it.
+let before: HTMLElement | null = null
 
 // Shows the request, as it arrives or as the next replaces it.
 function present(next: boolean) {
   const element = dialog.value
   if (!element || !props.shown) return
-  if (!element.open) element.showModal()
+  if (!element.open) {
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused !== document.body && !element.contains(focused)) before = focused
+    element.showModal()
+  }
   said.value = ''
   if (next && document.activeElement === element) {
     const headline = `${props.agent} ${W.request.asks} ${plain(describe(props.shown.request).asks)}.`
@@ -68,15 +76,25 @@ function present(next: boolean) {
 
 watch(
   () => props.shown?.request.id ?? null,
-  (id, before) => {
+  (id, earlier) => {
     if (id === null) {
       reopened.value = false
       dialog.value?.close()
-    } else present(before !== null)
+      giveFocusBack()
+    } else present(earlier !== null)
   },
   { flush: 'post' },
 )
 onMounted(() => present(false))
+
+// Once the dialog has closed for good: where the browser has given the
+// focus back, nothing; where it has left it on the page, the App gives it
+// to the element that held it, if that is still on the page.
+function giveFocusBack() {
+  const kept = before
+  before = null
+  if (document.activeElement === document.body && kept?.isConnected) kept.focus({ preventScroll: true })
+}
 
 // The browser closed the dialog while the request still waits: reopen it
 // at once, marked as a reopen. The mark is set in the same task as the

@@ -182,4 +182,39 @@ describe('the permission request’s dialog', () => {
     expect([said(), document.activeElement]).toEqual(['', dialog])
     app.unmount()
   })
+
+  it('gives the focus back to what held it as it opened, where a browser leaves it on the page once it has closed, and leaves it where a browser has put it', async () => {
+    const outside = document.createElement('button')
+    const elsewhere = document.createElement('button')
+    document.body.append(outside, elsewhere)
+    // A browser that gives nothing back: the focus falls to the page.
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute('open')
+      ;(document.activeElement as HTMLElement | null)?.blur()
+    }
+    outside.focus()
+    const left = mount(null)
+    left.current.value = shown(request('r1'))
+    await nextTick()
+    const opened = document.activeElement === left.dialog
+    left.current.value = null
+    await nextTick()
+    const back = document.activeElement
+    left.app.unmount()
+    // A browser that gives it back, here to another element: the App
+    // leaves it there.
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute('open')
+      elsewhere.focus()
+    }
+    outside.focus()
+    const put = mount(null)
+    put.current.value = shown(request('r2'))
+    await nextTick()
+    put.current.value = null
+    await nextTick()
+    const left2 = document.activeElement
+    put.app.unmount()
+    expect({ opened, back: back === outside, put: left2 === elsewhere }).toEqual({ opened: true, back: true, put: true })
+  })
 })
