@@ -397,7 +397,7 @@ watch(
         </Field>
         <CardDescription as="p" data-testid="settings-says">{{ C.nextMessage }}</CardDescription>
         <div class="flex flex-wrap gap-2">
-          <Button id="connection-add" type="submit" :disabled="adding">{{ adding ? C.adding : C.addButton }}</Button>
+          <Button id="connection-add" type="submit" class="max-w-full whitespace-normal" :disabled="adding">{{ adding ? C.adding : C.addButton }}</Button>
         </div>
       </form>
     </CardContent>

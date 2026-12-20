@@ -8,7 +8,8 @@
 //    the other's Settings says Dark.
 // 3. Text raised by half: at 900 points wide, just under where the index
 //    appears, at 1024, where it does, and at 320, nothing goes past the
-//    window's side.
+//    window's side; and at 320 with the text at twice its size, nothing
+//    goes past it either, and Settings scrolls no way but down.
 // 4. Back from the Log to Settings, on a laptop: the focus is on "View
 //    log", and "View log" is in view.
 // 5. Moving to a section never moves the App itself: back from the Log to
@@ -149,25 +150,29 @@ try {
     await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
   })
 
-  for (const [width, viewport] of [
-    [900, { ...LAPTOP, width: 900 }],
-    [1024, { ...LAPTOP, width: 1024 }],
-    [320, { ...PHONE, width: 320 }],
+  for (const [width, viewport, fontSize, raised] of [
+    [900, { ...LAPTOP, width: 900 }, '150%', 'raised by half'],
+    [1024, { ...LAPTOP, width: 1024 }, '150%', 'raised by half'],
+    [320, { ...PHONE, width: 320 }, '150%', 'raised by half'],
+    [320, { ...PHONE, width: 320 }, '200%', 'at twice its size'],
   ]) {
-    await check(`text raised by half at ${width} points: nothing past the window's side`, async (stub, context) => {
-      const page = await open(context, stub, viewport, { fontSize: '150%' })
+    await check(`text ${raised} at ${width} points: nothing past the window's side, and Settings scrolls no way but down`, async (stub, context) => {
+      const page = await open(context, stub, viewport, { fontSize })
       await page.click('#open-settings')
       await page.waitForSelector('[data-testid=model-row]')
+      await page.waitForSelector('[data-testid=connection-add-form]')
       await sleep(200)
       const past = await page.evaluate(() => {
         const width = document.documentElement.clientWidth
+        const scroller = document.querySelector('[data-testid=settings-page]')
         return [...document.querySelectorAll('[data-testid=settings-panel] *')]
           .filter((element) => element.getClientRects().length && element.getBoundingClientRect().right > width + 1)
           .map((element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')} ${Math.round(element.getBoundingClientRect().right)}`)
           .slice(0, 8)
+          .concat(scroller.scrollWidth > scroller.clientWidth ? [`Settings scrolls ${scroller.scrollWidth - scroller.clientWidth} sideways`] : [])
       })
-      await page.screenshot({ path: path.join(SHOTS, `settings-edges-raised-${width}.png`), fullPage: true })
-      assert.deepEqual(past, [], `past the window's side at ${width}`)
+      await page.screenshot({ path: path.join(SHOTS, `settings-edges-raised-${width}-${fontSize.replace('%', '')}.png`), fullPage: true })
+      assert.deepEqual(past, [], `past the window's side at ${width}, the text at ${fontSize}`)
     })
   }
 
