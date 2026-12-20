@@ -114,7 +114,7 @@
 @theme {
   --color-*: initial;
   --color-background: var(--stone-50);
-  --color-background-translucent: rgb(243 245 244 / 0.86);
+  --color-background-translucent: rgb(243 245 244 / 0.68);
   --color-foreground: var(--stone-ink);
   --color-card: var(--stone-0);
   --color-card-foreground: var(--color-foreground);
@@ -346,7 +346,7 @@
   :root {
     @variant dark {
       --color-background: var(--night-950);
-      --color-background-translucent: rgb(14 19 17 / 0.86);
+      --color-background-translucent: rgb(14 19 17 / 0.68);
       --color-foreground: var(--night-ink);
       --color-card: var(--night-900);
       --color-popover: var(--night-raised);

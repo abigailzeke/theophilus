@@ -13,7 +13,9 @@
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
 // - Each view's scroller passes under the top, whose translucent ground
-//   lies over what scrolls beneath it (UNDER_TOP).
+//   lies over what scrolls beneath it (UNDER_TOP), thin enough that what
+//   passes is seen at a glance, and in dark brightened, so that her tile
+//   shows through it there too.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -273,7 +275,7 @@ onBeforeUnmount(() => {
       <header
         ref="header"
         data-testid="top"
-        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto border-b border-border-subtle bg-background-translucent pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-2 backdrop-blur-lg backdrop-saturate-140 md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
+        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto border-b border-border-subtle bg-background-translucent pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-2 backdrop-blur-lg backdrop-saturate-140 dark:backdrop-brightness-150 md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
         :class="
           view === 'conversation'
             ? 'pl-[max(--spacing(4),env(safe-area-inset-left))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]'
