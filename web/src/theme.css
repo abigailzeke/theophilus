@@ -1,12 +1,14 @@
 /* The App's theme: Direction A's tokens (round two's tokens.css) under the
    names Tailwind and the kit (shadcn-vue, style reka-maia) read, in light
-   and in dark; the kit's custom variants; and the page's own rules. */
+   and in dark; the kit's custom variants; and the page's own rules. The
+   App's stylesheet, main.css, and the kit page's, kit/kit.css, import it. */
 
 @layer theme, base, components, utilities;
 
 /* Tailwind reads the App's source alone for classes, and not lib/utils.ts,
    whose names for cn are words and not classes: a word in a test or a
-   drive would otherwise make a rule. */
+   drive would otherwise make a rule. Each stylesheet that imports the
+   theme adds or leaves out its own. */
 @import 'tailwindcss' source('.');
 @source not './lib/utils.ts';
 @import 'tw-animate-css';

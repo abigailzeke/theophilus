@@ -1,0 +1,14 @@
+/* The App's stylesheet: the theme, with the kit's parts that no screen of
+   the App draws left out of Tailwind's scan, so that the App's CSS holds
+   no rule only they make. The kit page's stylesheet, kit/kit.css, reads
+   them. scan.test.ts holds the list to the parts the App imports. */
+@import './theme.css';
+@source not './components/ui/alert/AlertTitle.vue';
+@source not './components/ui/card/CardAction.vue';
+@source not './components/ui/card/CardFooter.vue';
+@source not './components/ui/field/FieldGroup.vue';
+@source not './components/ui/field/FieldSeparator.vue';
+@source not './components/ui/field/FieldSet.vue';
+@source not './components/ui/item/ItemFooter.vue';
+@source not './components/ui/item/ItemHeader.vue';
+@source not './components/ui/separator/Separator.vue';
