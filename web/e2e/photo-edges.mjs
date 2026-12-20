@@ -443,11 +443,14 @@ function looksOf(what) {
     want(`${label}'s words`, style.color, colour(filled ? 'primary-foreground' : 'foreground'))
     want(`${label}'s corner`, style.borderTopLeftRadius, themed('border-top-left-radius', '--radius-control'))
   }
-  const sentence = (alert, label) => {
+  // A sentence of the App's in red, with its role: an alert, or none for
+  // the sentence of a field left empty, which the field names as its
+  // description as the focus comes to it.
+  const sentence = (alert, label, role = 'alert') => {
     const style = getComputedStyle(alert)
     const icon = alert.querySelector('svg')
     const drawn = icon && getComputedStyle(icon)
-    want(`${label}'s role`, alert.getAttribute('role'), 'alert')
+    want(`${label}'s role`, alert.getAttribute('role'), role)
     want(`${label}'s words`, `${style.color} ${style.fontSize} ${style.fontWeight}`, `${colour('destructive')} ${themed('font-size', '--text-sm')} 500`)
     want(`${label}'s icon`, drawn && `${drawn.width} ${drawn.height} ${drawn.color} ${drawn.strokeWidth}`, `16px 16px ${colour('destructive')} 1.75px`)
     if (icon && box(icon).right > box(alert.querySelector('span')).left) problems.push(`${label}'s icon is not before its words`)
@@ -512,7 +515,8 @@ function looksOf(what) {
       want(`#${id}'s label`, `${label.color} ${label.fontSize} ${label.fontWeight}`, `${colour('foreground')} ${themed('font-size', '--text-label')} 500`)
       if (error) {
         const said = one(`#${id}-error`)
-        sentence(said, `#${id}'s sentence`)
+        sentence(said, `#${id}'s sentence`, null)
+        want(`#${id}'s description`, field.getAttribute('aria-describedby'), `${id}-error`)
         if (box(said).top < box(field).bottom) problems.push(`#${id}'s sentence is not under it`)
       }
     }
