@@ -10,7 +10,8 @@
 // and his, a log entry and a card of Settings each cross the top's lower
 // edge and are stacked beneath it: at a point of each under the top, the
 // browser hits the top first. The top is still the theme's translucent
-// ground with its blur over its hairline. Tab backwards from the foot to
+// ground with its blur over its hairline, with what passes under it
+// brightened by half in dark alone and its memory line in the ink. Tab backwards from the foot to
 // the start of the conversation, and from the end of the log and of
 // Settings to theirs, leaves every focused control wholly below the top,
 // and so does Shift+Tab onto a link that lies across the top's edge, which
@@ -22,8 +23,12 @@
 // banner, read as each frame is about to be painted. The log's pill stands
 // clear below the top. On a desktop Settings' index sticks below the top,
 // and a move by it brings its section's heading to the top's edge, less
-// the section's margin, with the focus on it. No ResizeObserver's notice
-// is left for a later frame on the way. Each check is named, and a check
+// the section's margin, with the focus on it. Back from the log opened
+// from a message far up the conversation, that message stands in view
+// again, its start at the top's lower edge, with the focus on its control;
+// and in a conversation shown whole, a reply that grows past the screen
+// after the way back from a message's log is followed to its end. No
+// ResizeObserver's notice is left for a later frame on the way. Each check is named, and a check
 // that fails says what it found. Run after `npm run build`:
 // node e2e/under-the-top.mjs.
 
@@ -97,12 +102,16 @@ function earlier() {
   }))
 }
 
-async function open({ viewport, theme }) {
+// The App over a conversation, of 60 messages unless others are given,
+// with the earlier sessions above it, or none.
+async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.messages = conversation(60)
-  stub.state.earlier = earlier()
-  stub.state.earlierSessions = { 's-1': { consolidation: 'done', wrapped_up_at: null }, 's-2': { consolidation: 'done', wrapped_up_at: null } }
+  stub.state.messages = messages
+  if (withEarlier) {
+    stub.state.earlier = earlier()
+    stub.state.earlierSessions = { 's-1': { consolidation: 'done', wrapped_up_at: null }, 's-2': { consolidation: 'done', wrapped_up_at: null } }
+  }
   stub.keepEntries(logEntries(Date.now()))
   const url = await stub.start()
   const context = await browser.createBrowserContext()
@@ -140,7 +149,7 @@ async function open({ viewport, theme }) {
   })
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= 60)
+  await page.waitForFunction((count) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= count, {}, messages.length)
   await sleep(SETTLED)
   return { page, stub, close: async () => { await context.close(); await stub.stop() } }
 }
@@ -304,6 +313,54 @@ const watchEnd = (page) =>
       holder.remove()
     }
   })
+// 5. A conversation shown whole, a reply on its way, and the log of her
+// message visited and left while it arrives: the reply, growing past the
+// screen afterwards, is followed to its end, as it would be had she not
+// gone.
+async function followsAfterTheWayBack({ size, viewport, theme }) {
+  const mode = `${size}, ${theme}`
+  const { page, stub, close } = await open({ viewport, theme }, { messages: [{ id: 'm1', sender: 'user', text: 'Plan the week, please.', time: new Date(Date.now() - 60000).toISOString() }], withEarlier: false })
+  try {
+    let release
+    const gate = new Promise((resolve) => (release = resolve))
+    const parts = Array.from({ length: 24 }, (_, i) => `Part ${i + 1} of the plan for the week, long enough to take a line or two on a phone.`)
+    stub.script(async (turn) => {
+      turn.record()
+      turn.piece('Here is the plan.\n\n')
+      await gate
+      for (const part of parts) {
+        turn.piece(`${part}\n\n`)
+        await turn.wait(20)
+      }
+      turn.reply(['Here is the plan.', ...parts].join('\n\n'), 3000, 200000)
+    })
+    await page.click('#composer-text')
+    await page.type('#composer-text', 'Plan the week.')
+    await page.click('[data-testid=composer-send]')
+    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await sleep(SETTLED)
+    const shownWhole = await page.$eval(CONVERSATION, (scroller) => scroller.scrollHeight <= scroller.clientHeight + 1)
+    await page.click('[data-testid=user-message]:has([data-testid=message-more]) [data-testid=message-text]')
+    await page.waitForSelector('[data-testid=message-menu] button')
+    await page.click('[data-testid=message-menu] button')
+    await page.waitForSelector('[data-testid=log-screen]')
+    await sleep(SETTLED)
+    await page.click('#back-to-conversation')
+    await page.waitForSelector(CONVERSATION)
+    await sleep(SETTLED)
+    release()
+    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
+    await sleep(SETTLED)
+    const end = await page.$eval(CONVERSATION, (scroller) => ({ below: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight), past: Math.round(scroller.scrollHeight - scroller.clientHeight) }))
+    record(`${mode}: in a conversation shown whole, a reply that grows past the screen after the way back from her message's log is followed to its end`,
+      shownWhole && end.past > 200 && end.below < 1, JSON.stringify({ shownWhole, ...end }))
+  } catch (error) {
+    record(`${mode}: the way back in a conversation shown whole, the walk`, false, error.message.split('\n')[0])
+  } finally {
+    await close()
+  }
+}
+
 const endsWatched = (page) => page.evaluate(() => (window.__unwatch(), window.__ends.splice(0)))
 
 try {
@@ -472,6 +529,7 @@ try {
     } finally {
       await close()
     }
+    await followsAfterTheWayBack({ size, viewport, theme })
   }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
