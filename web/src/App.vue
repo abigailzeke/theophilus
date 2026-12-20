@@ -25,6 +25,7 @@ import type { About } from './lib/log'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
+import { useTabClearOfTop } from './lib/clear-of-top'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
@@ -214,6 +215,9 @@ useResizeObserver(
   },
   { box: 'border-box' },
 )
+// What Tab brings into a view stands clear of the top, in a browser that
+// does not honour the scroll padding for it too.
+useTabClearOfTop(shell, header)
 
 onMounted(() => {
   fit()
