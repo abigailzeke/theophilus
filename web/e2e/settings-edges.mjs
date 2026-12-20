@@ -309,7 +309,7 @@ try {
       stub.state.grants = [{ tool: 'Bash', family: 'ls' }, ...stub.state.grants]
       const page = await open(context, stub, PHONE, { scheme })
       await settingsOpened(page)
-      looks(await page.evaluate(faceLook, '[data-testid=grant] button', 'held'), 'a Remove held, its permission with no id')
+      looks(await page.evaluate(faceLook, '[data-testid=grant-remove]', 'held'), 'a Remove held, its permission with no id')
       await page.click('[data-testid=every-shell-command]')
       await page.waitForFunction(() => document.querySelector('[data-testid=every-shell-command]').getAttribute('aria-checked') === 'true')
       await sleep(300)

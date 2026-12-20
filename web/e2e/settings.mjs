@@ -384,7 +384,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await page.$eval('[data-testid=usage-bar]', barLook, { filled: 24 }), [], `${label}: the week's bar`)
     for (const select of ['#model-conversation', '#model-memory']) assert.deepEqual(await page.$eval(select, selectLook, 'rest'), [], `${label}: ${select} at rest`)
     assert.deepEqual(await page.$eval('[data-testid=shell-risk]', alertLook, { role: 'note', fill: 'destructive-subtle', edge: null, icon: 'destructive' }), [], `${label}: the shell's warning, a soft red band`)
-    for (const pill of ['[data-testid=grant] button', '#open-log']) assert.deepEqual(await page.evaluate(faceLook, pill, 'rest'), [], `${label}: ${pill} at rest`)
+    for (const pill of ['[data-testid=grant-remove]', '#open-log']) assert.deepEqual(await page.evaluate(faceLook, pill, 'rest'), [], `${label}: ${pill} at rest`)
     assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'off'), [], `${label}: the switch off`)
     if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
     // Each control focused by the keyboard, ringed by the theme's ring.
@@ -393,7 +393,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await sleep(300)
     assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the photo to the first model')
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], `${label}: the model's select, focused`)
-    for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant] button', '#open-log']) {
+    for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant-remove]', '#open-log']) {
       await focusByKeyboard(page, control)
       assert.deepEqual(await page.evaluate(faceLook, control, 'focused'), [], `${label}: ${control}, focused`)
     }

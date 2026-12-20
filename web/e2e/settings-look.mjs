@@ -108,7 +108,7 @@ export function settingsLook() {
     want("the shell's switch's size", [Math.round(row.getBoundingClientRect().width), row.getBoundingClientRect().height], [Math.round(room), Math.max(parseFloat(target), words)])
   }
 
-  for (const pill of document.querySelectorAll('[data-testid=grant] button, #open-log')) {
+  for (const pill of document.querySelectorAll('[data-testid=grant-remove], #open-log')) {
     const style = getComputedStyle(pill)
     want(`${pill.id || 'Remove'}'s size`, [`${pill.getBoundingClientRect().height}px`, style.paddingLeft, style.paddingRight], [target, px(5), px(5)])
   }

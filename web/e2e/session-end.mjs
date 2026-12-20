@@ -210,9 +210,9 @@ async function run(theme) {
     await clickButton(page, 'Retry')
     // Held while its request is on its way, as the kit draws a held
     // control, once the kit's transition is over.
-    await page.waitForSelector('[data-testid=session-unsaved] button[disabled]')
+    await page.waitForSelector('[data-testid=session-unsaved] [data-testid=unsaved-retry][disabled]')
     await sleep(300)
-    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] button', 'held'), [], `${theme}: Retry held`)
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] [data-testid=unsaved-retry]', 'held'), [], `${theme}: Retry held`)
     holdingRetry = false
     for (const request of heldRetry.splice(0)) await request.continue()
     const between = 'Updating memory… | 10:05'

@@ -154,8 +154,9 @@ try {
     await page.click('#open-settings')
     await waitText(page, '[data-testid=grants]', 'Fetching any page from fares.example.com.')
     await page.screenshot({ path: path.join(SHOTS, 'real-02-settings.png') })
-    // The saved permission's own Remove, found by its handle and its words.
-    const remove = await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=grant]')].find((grant) => grant.textContent.includes('fares.example.com'))?.querySelector('button'))
+    // The saved permission's own Remove, found by its handle, in the
+    // permission found by its words.
+    const remove = await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=grant]')].find((grant) => grant.textContent.includes('fares.example.com'))?.querySelector('[data-testid=grant-remove]'))
     await remove.asElement().click()
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=grant]').length === 0)
     const after = (await api('GET', '/api/grants')).body.grants
@@ -200,7 +201,7 @@ try {
     if (said !== 1) throw new Error(`the session is said to be unsaved ${said} times`)
     const line = await page.$eval('[data-testid=session-unsaved] [data-testid=unsaved-says]', (element) => element.textContent.trim())
     await page.screenshot({ path: path.join(SHOTS, 'real-03-unsaved.png') })
-    await page.click('[data-testid=session-unsaved] button')
+    await page.click('[data-testid=session-unsaved] [data-testid=unsaved-retry]')
     // Tried again, its note says that the memory is being updated, or was,
     // by the user, and the time its line said stands under it.
     const when = /^The memory update of (.+) failed\.$/.exec(line)?.[1]

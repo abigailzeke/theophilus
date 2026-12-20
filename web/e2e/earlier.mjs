@@ -269,10 +269,10 @@ async function run(theme) {
     assert.equal(await page.$$eval('[data-testid=unsaved-says]', (each) => each.length), 1, 'it is said once')
     // The App's note in its warning's amber, its Retry A's plain pill.
     assert.deepEqual(await page.evaluate(noteLook, '[data-testid=session-unsaved]', 'warning'), [], `${theme}: the note of a session not saved`)
-    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] button', 'rest'), [], `${theme}: Retry at rest`)
-    await focusByKeyboard(page, '[data-testid=session-unsaved] button')
-    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] button', 'focused'), [], `${theme}: Retry focused`)
-    await page.$eval('[data-testid=session-unsaved] button', (button) => button.blur())
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] [data-testid=unsaved-retry]', 'rest'), [], `${theme}: Retry at rest`)
+    await focusByKeyboard(page, '[data-testid=session-unsaved] [data-testid=unsaved-retry]')
+    assert.deepEqual(await page.evaluate(faceLook, '[data-testid=session-unsaved] [data-testid=unsaved-retry]', 'focused'), [], `${theme}: Retry focused`)
+    await page.$eval('[data-testid=session-unsaved] [data-testid=unsaved-retry]', (button) => button.blur())
     await screen('04-could-not-be-saved', 'a session that could not be saved')
 
     // The last page: the rest of the first session and the first words;

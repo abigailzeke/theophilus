@@ -430,6 +430,7 @@ onBeforeUnmount(() => {
             <template #after>
               <FieldError v-if="state.unsavedSentence[run.session]" data-testid="unsaved-sentence" class="justify-center text-center">{{ state.unsavedSentence[run.session] }}</FieldError>
               <Button
+                data-testid="unsaved-retry"
                 variant="outline"
                 type="button"
                 class="mt-2 text-foreground"
@@ -532,7 +533,7 @@ onBeforeUnmount(() => {
       <AppNote v-for="session in unsavedAtEnd" :key="session.id" data-testid="unsaved" data-place class="my-3" tone="warning" says="unsaved-says" role="status">
         <template #after>
           <FieldError v-if="state.unsavedSentence[session.id]" data-testid="unsaved-sentence" class="justify-center text-center">{{ state.unsavedSentence[session.id] }}</FieldError>
-          <Button variant="outline" type="button" class="mt-2 text-foreground" :disabled="state.unsavedBusy[session.id]" @click="store.retryUnsaved(session, sessionWhen(session.wrapped_up_at))">
+          <Button data-testid="unsaved-retry" variant="outline" type="button" class="mt-2 text-foreground" :disabled="state.unsavedBusy[session.id]" @click="store.retryUnsaved(session, sessionWhen(session.wrapped_up_at))">
             {{ state.unsavedBusy[session.id] ? W.unsaved.retrying : W.unsaved.retry }}
           </Button>
         </template>

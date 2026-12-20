@@ -768,7 +768,7 @@ async function unsavedShown({ page }) {
 async function unsavedRetryRefused({ page, stub }) {
   await unsavedShown({ page })
   stub.state.memoryDown = true
-  await page.click(':is([data-testid=unsaved], [data-testid=session-unsaved]) button')
+  await page.click(':is([data-testid=unsaved], [data-testid=session-unsaved]) [data-testid=unsaved-retry]')
   await page.waitForSelector('[data-testid=unsaved-sentence]')
 }
 

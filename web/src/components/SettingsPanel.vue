@@ -370,7 +370,7 @@ const agent = computed(() => props.names?.agent ?? '')
               <Item v-for="grant in grants" :key="grant.id ?? JSON.stringify(grant)" data-testid="grant" align="center">
                 <ItemText data-testid="grant-words"><WordsText :words="grantWords(grant)" capital />.</ItemText>
                 <ItemActions>
-                  <Button variant="outline" type="button" :disabled="!grant.id || removing[grant.id]" @click="remove(grant)">
+                  <Button data-testid="grant-remove" variant="outline" type="button" :disabled="!grant.id || removing[grant.id]" @click="remove(grant)">
                     {{ grant.id && removing[grant.id] ? W.settings.removing : W.settings.remove }}
                   </Button>
                 </ItemActions>
