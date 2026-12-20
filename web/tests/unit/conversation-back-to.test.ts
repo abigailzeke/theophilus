@@ -2,10 +2,11 @@
 // it, over a scroller whose heights the test sets: where the conversation
 // is short enough to show whole, so that nothing scrolls and no scroll is
 // heard, it still follows a reply that arrives afterwards and grows past
-// what it shows, as it did before the way back placed the message; where
-// the message's control is gone, it is found by the message it names, or,
-// where the message has left the page, the view stays and the focus goes
-// to the conversation itself.
+// what it shows, as it did before the way back placed the message; the
+// message is found by what it is before its control's id, which may be
+// gone or have come to name another message; and where the message has
+// left the page, the view stays and the focus goes to the conversation
+// itself.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -131,5 +132,30 @@ describe('the way back to a message whose control is gone', () => {
     fake.store.state.pending = []
     fake.store.state.server = []
     expect({ sent, now, focused }).toEqual({ sent: 'more-k-p1', now: 'more-s0', focused: 'more-s0' })
+  })
+
+  it('finds a reply by its message before its id, where the id has come to name another message’s reply', async () => {
+    const { fake, app, view } = await shown()
+    fake.store.state.pending = []
+    // Her first message's reply was being answered on another device as
+    // she opened its log, under the control `more-answering`. Now the
+    // server holds that reply, and her next message is being answered.
+    const time = new Date().toISOString()
+    fake.store.state.server = [
+      { id: 'm1', sender: 'user', text: 'Book the train.', time },
+      { id: null, sender: 'agent', text: 'Booked.', time },
+      { id: 'm2', sender: 'user', text: 'And a seat.', time },
+    ]
+    fake.store.state.answering = 'm2'
+    await nextTick()
+    const answering = document.getElementById('more-answering')?.getAttribute('aria-label')
+    view.backTo('more-answering', { message: { about: 'm1', reply: true } })
+    await nextTick()
+    await nextTick()
+    const focused = document.activeElement?.id
+    app.unmount()
+    fake.store.state.server = []
+    fake.store.state.answering = null
+    expect({ answering: answering?.includes('And a seat.'), focused }).toEqual({ answering: true, focused: 'more-s1' })
   })
 })

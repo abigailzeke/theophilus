@@ -273,13 +273,13 @@ function toEnd() {
   const element = scroller.value
   if (element) element.scrollTop = element.scrollHeight
 }
-// The control of the message a log was opened from: by its id, or, where
-// that key has given way to the server's, by the message it names.
+// The control of the message a log was opened from: by the message it
+// names, and by its id only where no such message is drawn, since a key
+// can come to name another message, as `answering` does for the next
+// reply from another device, or `s<index>` once the server's window moves.
 function controlOf(control: string, message?: Omit<OpenedFrom, 'control'>): HTMLElement | null {
-  const kept = document.getElementById(control)
-  if (kept || !message) return kept
-  const entry = entries.value.find((each) => each.type === (message.reply ? 'agent' : 'user') && each.about?.id === message.about)
-  return entry ? document.getElementById(`more-${entry.key}`) : null
+  const entry = message && entries.value.find((each) => each.type === (message.reply ? 'agent' : 'user') && each.about?.id === message.about)
+  return (entry && document.getElementById(`more-${entry.key}`)) || document.getElementById(control)
 }
 // The way back from the log to the message it was opened from: once the
 // view, as it mounts, has first scrolled to its end, the conversation's
