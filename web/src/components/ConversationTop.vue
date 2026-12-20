@@ -98,17 +98,17 @@ function update() {
         aria-controls="update-question"
         @click="update"
       >
-        <RotateCwIcon :stroke-width="1.75" />
+        <RotateCwIcon />
         <span class="sr-only">{{ W.top.updateNow }}</span>
       </Button>
       <Button id="open-settings" variant="outline" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
-        <SettingsIcon :stroke-width="1.75" />
+        <SettingsIcon />
       </Button>
     </div>
     <p class="sr-only" role="status">{{ working ? W.top.updating : '' }}</p>
     <div v-if="state.newSessionSentence" class="basis-full">
       <Alert data-testid="memory-sentence" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
-        <CircleAlertIcon :stroke-width="1.75" />
+        <CircleAlertIcon />
         <AlertDescription>{{ state.newSessionSentence }}</AlertDescription>
       </Alert>
     </div>

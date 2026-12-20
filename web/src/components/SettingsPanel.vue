@@ -392,7 +392,7 @@ const agent = computed(() => props.names?.agent ?? '')
                  takes effect. -->
             <div data-testid="shell-risk" class="flex flex-col gap-4">
               <Alert variant="destructive" role="note">
-                <TriangleAlertIcon :stroke-width="1.75" />
+                <TriangleAlertIcon />
                 <AlertDescription><span id="shell-warning">{{ W.settings.risk }} {{ W.settings.checks }}</span></AlertDescription>
               </Alert>
               <p id="shell-change" class="text-sm text-muted-foreground">{{ W.settings.change }}</p>

@@ -48,7 +48,7 @@ function choose(value: unknown) {
       >
         <span class="sr-only">{{ W.top.model }}: </span>
         <bdi class="truncate">{{ props.model }}</bdi>
-        <ChevronDownIcon :stroke-width="1.75" />
+        <ChevronDownIcon />
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent side="top" align="start" :side-offset="8" :reference="props.reference ?? undefined" :aria-describedby="footId" class="w-70">

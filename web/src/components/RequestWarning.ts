@@ -9,6 +9,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 export default defineComponent({
   name: 'RequestWarning',
   setup(_, { slots }) {
-    return () => h(Alert, { variant: 'destructive', role: 'note' }, () => [h(CircleAlertIcon, { strokeWidth: 1.75 }), h(AlertDescription, null, slots.default)])
+    return () => h(Alert, { variant: 'destructive', role: 'note' }, () => [h(CircleAlertIcon), h(AlertDescription, null, slots.default)])
   },
 })

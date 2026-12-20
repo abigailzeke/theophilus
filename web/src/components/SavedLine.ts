@@ -14,7 +14,7 @@ export default defineComponent({
   setup(props) {
     return () =>
       h('p', { class: 'flex items-center gap-1 text-sm font-medium text-primary-text empty:hidden', role: 'status' }, props.says
-        ? [h(CheckIcon, { strokeWidth: 1.75, class: 'size-icon-sm shrink-0', 'aria-hidden': 'true' }), props.says]
+        ? [h(CheckIcon, { class: 'size-icon-sm shrink-0', 'aria-hidden': 'true' }), props.says]
         : [])
   },
 })

@@ -44,14 +44,14 @@ const tone = computed((): Tone | null => {
 </script>
 
 <template>
-  <Badge v-if="tone" data-testid="connection-state" :variant="tone.variant"><component :is="tone.icon" :stroke-width="1.75" aria-hidden="true" />{{ tone.words }}</Badge>
+  <Badge v-if="tone" data-testid="connection-state" :variant="tone.variant"><component :is="tone.icon" aria-hidden="true" />{{ tone.words }}</Badge>
   <slot />
   <!-- The count stands in a line of words: the ghost pulled back by its
        padding, so its words line up with theirs, and 4 under it for its
        focus ring before the names it opens to. -->
   <Collapsible v-if="server.tools?.length" v-model:open="open" class="flex flex-col items-start">
     <CollapsibleTrigger as-child>
-      <Button :id="`${control}-tools-toggle`" variant="ghost" type="button" class="-ml-3 px-3" :aria-describedby="`${control}-name`">{{ C.tools(server.tools.length) }}<CollapsibleChevron :stroke-width="1.75" /></Button>
+      <Button :id="`${control}-tools-toggle`" variant="ghost" type="button" class="-ml-3 px-3" :aria-describedby="`${control}-name`">{{ C.tools(server.tools.length) }}<CollapsibleChevron /></Button>
     </CollapsibleTrigger>
     <CollapsibleContent :id="`${control}-tools`" as="ul" class="my-1 flex flex-wrap gap-1.5 text-sm">
       <li v-for="tool in server.tools" :key="tool" class="min-w-0"><Subject :text="tool" /></li>

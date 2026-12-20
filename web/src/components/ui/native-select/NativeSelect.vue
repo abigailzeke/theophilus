@@ -50,6 +50,6 @@ const FIELD = 'border-input bg-card placeholder:text-muted-foreground selection:
     <select v-else v-bind="{ ...$attrs, ...delegatedProps }" data-slot="native-select" :class="FIELD" :data-size="props.size ?? 'default'" @change="chosen">
       <slot />
     </select>
-    <ChevronDownIcon class="text-muted-foreground top-1/2 right-3.5 size-icon-sm -translate-y-1/2 pointer-events-none absolute select-none" :stroke-width="1.75" aria-hidden="true" data-slot="native-select-icon" />
+    <ChevronDownIcon class="text-muted-foreground top-1/2 right-3.5 size-icon-sm -translate-y-1/2 pointer-events-none absolute select-none" aria-hidden="true" data-slot="native-select-icon" />
   </div>
 </template>

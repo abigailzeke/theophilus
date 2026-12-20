@@ -16,7 +16,7 @@ export default defineComponent({
   setup(props) {
     return () =>
       h('p', { id: props.id, 'data-testid': 'thing-below', class: '-mt-1 flex items-start gap-1.5 text-sm font-medium', role: 'status' }, [
-        h(props.past ? ArrowUpIcon : ArrowDownIcon, { strokeWidth: 1.75, class: 'mt-0.5 size-icon-sm shrink-0 text-muted-foreground' }),
+        h(props.past ? ArrowUpIcon : ArrowDownIcon, { class: 'mt-0.5 size-icon-sm shrink-0 text-muted-foreground' }),
         h('span', props.says),
       ])
   },

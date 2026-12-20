@@ -8,6 +8,7 @@
 import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import JumpToLatest from '../../src/components/JumpToLatest.vue'
+import { icons } from '../../src/lib/icons'
 import { pastTheMountingMillisecond } from './kit-mount'
 
 afterEach(() => {
@@ -15,7 +16,8 @@ afterEach(() => {
 })
 
 // The button at the foot of a scroller, after a message's control, with a
-// box to type in after the scroller.
+// box to type in after the scroller, in an app that gives its icons A's
+// stroke, as the App does.
 function mounted(shown = true) {
   const showing = ref(shown)
   const jump = vi.fn()
@@ -27,7 +29,7 @@ function mounted(shown = true) {
       h('textarea', { id: 'composer-text' }),
     ],
   })
-  app.mount(root)
+  app.use(icons).mount(root)
   return { root, app, showing, jump, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
 }
 
@@ -42,7 +44,7 @@ describe('the way back to the latest message', () => {
     expect({ hidden, come }).toEqual({ hidden: null, come: true })
   })
 
-  it('is a button named "Jump to latest", with Lucide\'s down arrow at the App\'s stroke', () => {
+  it('is a button named "Jump to latest", with Lucide\'s down arrow at the stroke the App gives its icons', () => {
     const { app, button } = mounted()
     const seen = {
       tag: button()?.tagName,

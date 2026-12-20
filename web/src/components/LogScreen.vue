@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
           <p data-testid="log-quote" class="line-clamp-2 border-l-2 border-border pl-3 text-muted-foreground wrap-anywhere"><bdi>{{ firstLine }}</bdi></p>
           <Button variant="outline" type="button" class="self-start" @click="emit('whole')">{{ W.log.wholeLog }}</Button>
           <Alert v-if="state.loaded && !state.complete" data-testid="log-older-left" variant="warning" role="status" class="mt-1">
-            <TriangleAlertIcon :stroke-width="1.75" />
+            <TriangleAlertIcon />
             <AlertDescription>{{ W.log.olderNotShown }}</AlertDescription>
           </Alert>
         </template>
@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
               <CollapsibleTrigger as-child>
                 <Button ref="partsButton" data-testid="log-parts-button" variant="outline" type="button">
                   {{ W.log.partsButton }}
-                  <CollapsibleChevron :stroke-width="1.75" />
+                  <CollapsibleChevron />
                 </Button>
               </CollapsibleTrigger>
             </div>
@@ -251,11 +251,11 @@ onBeforeUnmount(() => {
           </ul>
         </template>
         <Alert v-if="!about && state.dropped > 0" data-testid="log-dropped" variant="warning" role="status" class="mt-1">
-          <TriangleAlertIcon :stroke-width="1.75" />
+          <TriangleAlertIcon />
           <AlertDescription>{{ W.log.dropped(state.dropped) }}</AlertDescription>
         </Alert>
         <Alert v-if="state.failure" data-testid="log-failure" variant="destructive" role="alert" class="mt-1">
-          <CircleAlertIcon :stroke-width="1.75" />
+          <CircleAlertIcon />
           <AlertDescription>{{ state.failure }}</AlertDescription>
           <AlertAction><Button variant="outline" type="button" @click="tryAgain">{{ W.tryAgain }}</Button></AlertAction>
         </Alert>

@@ -43,7 +43,7 @@ function jump(event: MouseEvent) {
   >
     <div v-if="shown" data-testid="jump-to-latest" class="sticky bottom-0 z-1 flex h-0 items-end justify-center">
       <Button data-testid="jump-to-latest-button" variant="outline" size="round" type="button" class="mb-2 before:border-input before:bg-popover before:shadow-card" :title="W.conversation.latest" @click="jump">
-        <ArrowDownIcon :stroke-width="1.75" />
+        <ArrowDownIcon />
         <span class="sr-only">{{ W.conversation.latest }}</span>
       </Button>
     </div>

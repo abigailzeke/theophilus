@@ -86,14 +86,14 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
         </div>
         <div data-testid="kit-button-round" class="flex flex-col items-start gap-2 p-2">
           <Button size="round" title="Send">
-            <ArrowUpIcon :stroke-width="1.75" />
+            <ArrowUpIcon />
             <span class="sr-only">Send</span>
           </Button>
           <p class="text-xs text-muted-foreground">round</p>
         </div>
         <div data-testid="kit-button-round-outline" class="flex flex-col items-start gap-2 p-2">
           <Button variant="outline" size="round" title="Settings">
-            <SettingsIcon :stroke-width="1.75" />
+            <SettingsIcon />
             <span class="sr-only">Settings</span>
           </Button>
           <p class="text-xs text-muted-foreground">round outline</p>
@@ -114,14 +114,14 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
         </div>
         <div data-testid="kit-button-round-held" class="flex flex-col items-start gap-2 p-2">
           <Button size="round" title="Send" disabled>
-            <ArrowUpIcon :stroke-width="1.75" />
+            <ArrowUpIcon />
             <span class="sr-only">Send</span>
           </Button>
           <p class="text-xs text-muted-foreground">round, held</p>
         </div>
         <div data-testid="kit-button-round-outline-held" class="flex flex-col items-start gap-2 p-2">
           <Button variant="outline" size="round" title="Settings" disabled>
-            <SettingsIcon :stroke-width="1.75" />
+            <SettingsIcon />
             <span class="sr-only">Settings</span>
           </Button>
           <p class="text-xs text-muted-foreground">round outline, held</p>
@@ -142,14 +142,14 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
         </div>
         <div data-testid="kit-button-round-aria-held" class="flex flex-col items-start gap-2 p-2">
           <Button size="round" title="Send" aria-disabled="true">
-            <ArrowUpIcon :stroke-width="1.75" />
+            <ArrowUpIcon />
             <span class="sr-only">Send</span>
           </Button>
           <p class="text-xs text-muted-foreground">round, held by aria-disabled</p>
         </div>
         <div data-testid="kit-button-round-outline-aria-held" class="flex flex-col items-start gap-2 p-2">
           <Button variant="outline" size="round" title="Settings" aria-disabled="true">
-            <SettingsIcon :stroke-width="1.75" />
+            <SettingsIcon />
             <span class="sr-only">Settings</span>
           </Button>
           <p class="text-xs text-muted-foreground">round outline, held by aria-disabled</p>
@@ -178,7 +178,7 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           <DropdownMenuTrigger as-child>
             <Button variant="ghost" class="gap-1 pr-2 pl-3 text-muted-foreground">
               <bdi>{{ chosen }}</bdi>
-              <ChevronDownIcon :stroke-width="1.75" />
+              <ChevronDownIcon />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent data-testid="kit-dropdown-menu-opened" class="w-70">

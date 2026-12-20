@@ -14,6 +14,6 @@ const props = defineProps<{
 
 <template>
   <Button variant="ghost" type="button" :class="cn('shrink-0 p-0 text-muted-foreground', props.class)">
-    <XIcon class="size-icon-sm" :stroke-width="1.75" aria-hidden="true" />
+    <XIcon class="size-icon-sm" aria-hidden="true" />
   </Button>
 </template>

@@ -445,7 +445,7 @@ onBeforeUnmount(() => {
           <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']" role="status">{{ W.conversation.sending }}</p>
           <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
             <p class="text-right text-sm font-medium" :class="entry.status === 'waiting' ? 'text-warning' : 'text-destructive'">
-              <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" :stroke-width="1.75" aria-hidden="true" />{{ entry.failure.sentence }}
+              <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />{{ entry.failure.sentence }}
             </p>
             <Button v-if="entry.failure.action && entry.status === 'failed'" variant="outline" type="button" :disabled="state.streaming" @click="act(entry.pending, entry.failure.action)">
               {{ actionLabel(entry.failure.action) }}

@@ -268,7 +268,7 @@ watch(() => request.value.id, changed)
       </div>
       <RequestWarning v-if="value('dangerouslyDisableSandbox') === true" data-testid="request-sandbox">{{ W.request.sandbox }}</RequestWarning>
       <Alert v-if="request.run_under_setting === true" data-testid="request-under-setting" variant="quiet" role="note">
-        <InfoIcon :stroke-width="1.75" /><AlertDescription>{{ W.request.underSetting }}</AlertDescription>
+        <InfoIcon /><AlertDescription>{{ W.request.underSetting }}</AlertDescription>
       </Alert>
       <RequestWarning v-if="marks" data-testid="request-warning">{{ W.request.marked(marks) }}</RequestWarning>
 
@@ -289,12 +289,12 @@ watch(() => request.value.id, changed)
           <p data-testid="field-label" :class="LABEL">{{ W.request.write }}</p>
           <pre v-show="!whole" data-testid="thing-first" :class="WELL"><VisibleText :text="written.first" /></pre>
           <details v-if="written.lines > PREVIEW_LINES" data-testid="thing-more" class="group/more -mt-1" @toggle="toggled">
-            <summary :class="SUMMARY">{{ W.request.showAll(written.lines) }}<ChevronDownIcon :stroke-width="1.75" :class="CHEVRON" /></summary>
+            <summary :class="SUMMARY">{{ W.request.showAll(written.lines) }}<ChevronDownIcon :class="CHEVRON" /></summary>
             <pre :class="WELL"><VisibleText :text="field('content') ?? ''" /></pre>
           </details>
         </template>
         <details v-if="described.kind === 'edit'" data-testid="thing-more" class="group/more -mt-1 space-y-3">
-          <summary :class="SUMMARY">{{ W.request.replace }}<ChevronDownIcon :stroke-width="1.75" :class="CHEVRON" /></summary>
+          <summary :class="SUMMARY">{{ W.request.replace }}<ChevronDownIcon :class="CHEVRON" /></summary>
           <p data-testid="field-label" :class="LABEL">{{ W.request.replaceOld }}</p>
           <pre :class="WELL"><VisibleText :text="field('old_string') ?? ''" /></pre>
           <p data-testid="field-label" :class="LABEL">{{ W.request.replaceNew }}</p>

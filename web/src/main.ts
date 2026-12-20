@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import { followAppearance } from './lib/appearance'
+import { icons } from './lib/icons'
 import './theme.css'
 
 // public/appearance.js applied the stored appearance before the first
@@ -8,4 +9,4 @@ import './theme.css'
 // App.
 followAppearance()
 
-createApp(App).mount('#app')
+createApp(App).use(icons).mount('#app')

@@ -102,7 +102,7 @@ const rows = computed<Row[]>(() => {
             <span v-if="entry.repeated > 1" data-testid="entry-repeated" class="font-semibold">{{ W.log.repeated(entry.repeated, null) }}</span>
           </span>
           <span data-testid="entry-says" class="col-start-1 text-sm wrap-anywhere" :class="{ 'line-clamp-3': !open }"><WordsText :words="sentence" /></span>
-          <CollapsibleChevron class="col-start-2 row-span-2 row-start-1 self-center text-muted-foreground" :stroke-width="1.75" />
+          <CollapsibleChevron class="col-start-2 row-span-2 row-start-1 self-center text-muted-foreground" />
         </button>
       </CollapsibleTrigger>
       <CollapsibleContent as-child>

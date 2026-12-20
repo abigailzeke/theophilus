@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
       <!-- The words alone are the alert a screen reader hears; Retry is
            not read out with them. -->
       <Alert variant="destructive" role="note" class="max-w-column-form">
-        <CircleAlertIcon :stroke-width="1.75" />
+        <CircleAlertIcon />
         <AlertDescription v-if="state.phase === 'unreachable'" role="alert">{{ W.serverSilent }}</AlertDescription>
         <AlertDescription v-else data-testid="open-refused" role="alert">{{ state.refusedSentence }}</AlertDescription>
         <AlertAction><Button variant="outline" @click="store.start()">{{ W.tryAgain }}</Button></AlertAction>
@@ -281,7 +281,7 @@ onBeforeUnmount(() => {
         <template v-if="view === 'conversation'">
           <ConversationTop @open-settings="openSettings" @update="askUpdate" />
           <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
-            <CircleAlertIcon :stroke-width="1.75" />
+            <CircleAlertIcon />
             <AlertDescription>{{ state.banner }}</AlertDescription>
             <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
           </Alert>
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
           :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
           @click="back"
         >
-          <ChevronLeftIcon class="size-icon" :stroke-width="1.75" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
+          <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
         </Button>
       </header>
 
