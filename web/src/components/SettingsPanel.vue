@@ -36,6 +36,7 @@ import { APPEARANCES, appearanceKept, appliedAppearance, chooseAppearance, follo
 import { useNow } from '../lib/clock'
 import { contextHalf, contextReading, type ContextNumbers } from '../lib/context'
 import { grantWords } from '../lib/grants'
+import { underTop } from '../lib/viewport'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 import ConnectionsGroup from './ConnectionsGroup.vue'
@@ -167,10 +168,12 @@ function scrollerOf(element: HTMLElement | null): HTMLElement | null {
 }
 
 // The section in view: the last whose top has passed a line near the top
-// of the viewport. At the end of the scroll range, the last section.
+// of what is seen, below the App's top. At the end of the scroll range,
+// the last section.
 function inView(): SectionKey {
-  const top = scroller ? scroller.getBoundingClientRect().top : 0
-  const height = scroller ? scroller.clientHeight : window.innerHeight
+  const under = scroller ? underTop(scroller) : 0
+  const top = scroller ? scroller.getBoundingClientRect().top + under : 0
+  const height = scroller ? scroller.clientHeight - under : window.innerHeight
   if (scroller && scroller.scrollHeight > scroller.clientHeight + 2 && scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
     return SECTIONS[SECTIONS.length - 1].key
   }
@@ -198,16 +201,17 @@ function onOwnScroll(event: Event) {
   moved = null
 }
 
-// Scrolls a section's top to the top of the scroller, less the section's
-// scroll-margin-top, and scrolls nothing else. scrollIntoView would also
-// scroll every scrollable ancestor, the App's frame among them, moving the
-// top bar and its back control out of the window.
+// Scrolls a section's top to the top of what is seen of the scroller, below
+// the App's top, less the section's scroll-margin-top, and scrolls nothing
+// else. scrollIntoView would also scroll every scrollable ancestor, the
+// App's frame among them, moving the top bar and its back control out of
+// the window.
 function toTop(key: SectionKey) {
   const section = document.getElementById(`settings-section-${key}`)
   if (!section) return
   const within = scroller ?? scrollerOf(settings.value)
   const margin = parseFloat(getComputedStyle(section).scrollMarginTop) || 0
-  const by = section.getBoundingClientRect().top - (within ? within.getBoundingClientRect().top : 0) - margin
+  const by = section.getBoundingClientRect().top - (within ? within.getBoundingClientRect().top + underTop(within) : 0) - margin
   if (within) within.scrollTop += by
   else window.scrollBy(0, by)
 }
