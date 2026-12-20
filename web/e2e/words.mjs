@@ -1,11 +1,11 @@
 // The end-to-end test of the App's words: the built App, served
 // by the stub, driven in headless Chrome at a phone's size, 390 by 844
 // points at a scale of 2, and at a laptop's, 1280 by 800, in light and in
-// dark. It checks the gear named Settings, the context
-// usage under the agent's name, empty and at 1% and 60%, in view at all
-// times and at 320 points wide; the typing indicator in the agent's place,
-// with its name, moving and still when less motion is asked for, at the
-// first start too; Settings under its title in its five groups; the shell
+// dark. It checks the gear named Settings; the context's ring in the box
+// to type in, empty and at 1% and 60%, in view at all times and at 320
+// points wide; the typing indicator in the agent's place, with its name,
+// moving and still when less motion is asked for, at the first start too;
+// Settings under its title, below the top, in its four sections; the shell
 // setting's warning and the line under it; a permission request; the
 // Log's labels with its filters open; and the icons a phone asks for at
 // the site's root. At each screen it measures the
@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -225,7 +225,7 @@ async function run({ name, viewport, theme }) {
       assert.deepEqual(rounds[words], { role: 'button', name: words, title: words, icon: true, target: [44, 44], face: [36, 36], round: true, off: [0, 0] }, `${words}, round and named`)
     }
 
-    // With no numbers: the label and an empty bar, and no sentence shown.
+    // With no numbers: the label and an empty ring, and no sentence shown.
     assert.deepEqual(await contextInBox(), {
       label: 'Context',
       percent: '0',
@@ -355,7 +355,7 @@ async function run({ name, viewport, theme }) {
     })
     await send(page, 'Check the fare to Siena.')
     await page.waitForSelector('[data-testid=permission-request]')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=answer-deny]').disabled, { polling: 50 })
+    await page.waitForSelector(`[data-testid=answer-deny]${FREE}`)
     const request = await page.evaluate(() => ({
       headline: document.querySelector('#request-headline')?.textContent.replace(/\s+/g, ' ').trim(),
       labels: [...document.querySelectorAll('[data-testid=permission-request] [data-testid=field-label]')].map((label) => label.textContent.trim()),
@@ -375,7 +375,8 @@ async function run({ name, viewport, theme }) {
     await waitText(page, '[data-testid=note-line]', 'You denied it: running a shell command.')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The 9:10 is €9.90.')
 
-    // Settings, under its title, in its four sections.
+    // Settings, under its title, in its four sections. Its title is in view
+    // below the top, which Settings passes under.
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
     await page.waitForSelector('[data-testid=model-row]')
@@ -384,7 +385,7 @@ async function run({ name, viewport, theme }) {
       const title = document.querySelector('#settings-title')
       const rect = title.getBoundingClientRect()
       return {
-        title: [title.textContent, window.e2e.unseen(title), rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight],
+        title: [title.textContent, window.e2e.unseen(title), rect.height > 0 && rect.top >= window.e2e.topEdge() && rect.bottom <= window.innerHeight],
         headings: [...document.querySelectorAll('[data-testid=settings-section-title], [data-testid=settings-sub]')].map((heading) => heading.textContent.trim()),
         // The Connections group's own lines and headings are read by
         // e2e/connections.mjs.
