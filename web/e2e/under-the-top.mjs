@@ -8,19 +8,23 @@
 // At each scroller's start its first content stands wholly below the top,
 // and the scroller itself reaches up beneath the top. Scrolled, her tile
 // and his, a log entry and a card of Settings each cross the top's lower
-// edge and are drawn beneath it, the top first at a point of each, while
-// the top is still the theme's translucent ground with its blur over its
-// hairline. Tab backwards from the foot to the start of the conversation,
-// and from the end of the log and of Settings to theirs, leaves every
-// focused control wholly below the top. The earlier messages, loaded from
-// the start, keep the reading place to the pixel, and their control
-// stands clear of the top. The conversation keeps its end in every frame
-// drawn while the top grows by the banner. The log's pill stands clear
-// below the top. On a desktop Settings' index sticks below the top, and a
-// move by it brings its section's heading to the top's edge, less the
-// section's margin, with the focus on it. No ResizeObserver's notice is
-// left for a later frame on the way. Each check is named, and a
-// check that fails says what it found. Run after `npm run build`:
+// edge and are stacked beneath it: at a point of each under the top, the
+// browser hits the top first. The top is still the theme's translucent
+// ground with its blur over its hairline. Tab backwards from the foot to
+// the start of the conversation, and from the end of the log and of
+// Settings to theirs, leaves every focused control wholly below the top,
+// and so does Shift+Tab onto a link that lies across the top's edge, which
+// the browser brings just below it; and on every stop it is the browser
+// that placed the control, from the scroll padding, with no view moved by
+// the App. The earlier messages, loaded from the start, keep the reading
+// place to the pixel, and their control stands clear of the top. The
+// conversation keeps its end in every frame while the top grows by the
+// banner, read as each frame is about to be painted. The log's pill stands
+// clear below the top. On a desktop Settings' index sticks below the top,
+// and a move by it brings its section's heading to the top's edge, less
+// the section's margin, with the focus on it. No ResizeObserver's notice
+// is left for a later frame on the way. Each check is named, and a check
+// that fails says what it found. Run after `npm run build`:
 // node e2e/under-the-top.mjs.
 
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -110,6 +114,24 @@ async function open({ viewport, theme }) {
   // A ResizeObserver whose notices a change of the top's height would
   // leave for the next frame says so by an error event, which reaches no
   // console: each is counted.
+  // Every scroll position the page's scripts set is counted, so that a
+  // Tab walk can say whether the App moved a view itself to bring a stop
+  // clear of the top, which it must never need to where the browser
+  // honours the scroll padding.
+  await page.evaluateOnNewDocument(() => {
+    window.__scrolled = 0
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get() {
+        return native.get.call(this)
+      },
+      set(value) {
+        window.__scrolled += 1
+        native.set.call(this, value)
+      },
+    })
+  })
   await page.evaluateOnNewDocument(() => {
     window.__loops = 0
     window.addEventListener('error', (event) => {
@@ -143,8 +165,9 @@ function atStart(selector) {
 // Runs in the page: scrolls the `at`th of the `items` in the scroller, from
 // its end where `at` is below 0, so that it crosses the top's lower edge,
 // half above it and half below, and says whether it does, and whether it
-// is drawn beneath the top: at a point of it under the top, the top comes
-// first and the item after it, as the browser hits them.
+// is stacked beneath the top there: at a point of it under the top, the
+// top comes first and the item after it, as the browser hits them. That
+// the top lets it show through is topLook's, from the top's ground.
 function underTheTop(selector, items, at) {
   const scroller = document.querySelector(selector)
   const header = document.querySelector('[data-testid=top]')
@@ -158,7 +181,7 @@ function underTheTop(selector, items, at) {
   const stack = document.elementsFromPoint(x, y)
   const topAt = stack.findIndex((each) => header.contains(each))
   const itemAt = stack.findIndex((each) => element.contains(each))
-  return { crosses: box.top < edge.bottom - 1 && box.bottom > edge.bottom + 1, beneath: topAt >= 0 && itemAt > topAt, topAt, itemAt, box: [Math.round(box.top), Math.round(box.bottom)], edge: Math.round(edge.bottom) }
+  return { crosses: box.top < edge.bottom - 1 && box.bottom > edge.bottom + 1, stacked: topAt >= 0 && itemAt > topAt, topAt, itemAt, box: [Math.round(box.top), Math.round(box.bottom)], edge: Math.round(edge.bottom) }
 }
 
 // Runs in the page: the top's own look, against the theme: its
@@ -176,16 +199,25 @@ function topLook() {
   return problems
 }
 
+// Two frames, so that what follows a move of the focus by a frame has run.
+const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+// How many scroll positions the page's scripts have set so far.
+const scrolled = (page) => page.evaluate(() => window.__scrolled)
+
 // Presses Shift+Tab from `from` until the focus leaves `selector` past
-// its start, and gives each stop inside it: the focused control's box
-// from the top's lower edge, and from the scroller's foot.
+// its start, and gives each stop inside it, two frames after the press:
+// the focused control's box from the top's lower edge, and from the
+// scroller's foot; and how many scroll positions the App set on the way.
 async function tabBack(page, selector, from) {
   await page.$eval(from, (element) => element.focus())
+  await frames(page)
+  const before = await scrolled(page)
   const stops = []
   for (let press = 0; press < 600; press += 1) {
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
     await page.keyboard.up('Shift')
+    await frames(page)
     const stop = await page.evaluate((selector) => {
       const focused = document.activeElement
       const scroller = document.querySelector(selector)
@@ -202,23 +234,70 @@ async function tabBack(page, selector, from) {
   }
   const hidden = stops.filter((stop) => stop.below < -0.5 || stop.foot < -0.5)
   const least = stops.reduce((low, stop) => Math.min(low, stop.below), Infinity)
-  return { stops: stops.length, hidden, least, last: stops.at(-1)?.name }
+  return { stops: stops.length, hidden, least, last: stops.at(-1)?.name, moved: (await scrolled(page)) - before }
 }
 
-// How far the conversation stands from its end, after every frame drawn
-// from now until `stop()`: read in a task after each frame's paint.
+// Shift+Tab onto a link of a reply that lies across the top's lower edge,
+// half under it, from its message's own control, which follows it: whether
+// the link took the focus, and where its box then begins from the top's
+// lower edge. The browser brings a control it finds partly hidden just
+// into view, so this stop falls at the edge itself, where a scroll padding
+// short of the top's height would leave it under the top.
+async function tabOntoEdge(page) {
+  await page.$eval(CONVERSATION, (scroller) => {
+    const link = [...scroller.querySelectorAll('[data-testid=agent-message] [data-testid=message-text] a[href]')].at(-3)
+    const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+    const box = link.getBoundingClientRect()
+    scroller.scrollTop += box.top - (edge - box.height / 2)
+    link.dataset.edge = 'yes'
+    link.closest('[data-testid=agent-message]').querySelector('[data-testid=message-more]').focus({ preventScroll: true })
+  })
+  await frames(page)
+  const before = await scrolled(page)
+  await page.keyboard.down('Shift')
+  await page.keyboard.press('Tab')
+  await page.keyboard.up('Shift')
+  await frames(page)
+  const stop = await page.evaluate(() => {
+    const focused = document.activeElement
+    const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+    return { link: focused?.dataset.edge === 'yes', below: Math.round((focused.getBoundingClientRect().top - edge) * 10) / 10 }
+  })
+  return { ...stop, moved: (await scrolled(page)) - before }
+}
+
+// How far the conversation stands from its end in every frame from now
+// until endsWatched(), as the frame is about to be painted. It is read in
+// a ResizeObserver of the drive's own, which runs after the frame's layout
+// and after the App's own observers, created before it, and before the
+// frame is painted; a probe outside the App is resized on each frame to
+// call it. The probe stands deeper than the App's scrollers, so that the
+// depth at which the browser delivers the App's own notices is as it would
+// be without it.
 const watchEnd = (page) =>
   page.$eval(CONVERSATION, (scroller) => {
     window.__ends = []
-    window.__watching = true
-    const channel = new MessageChannel()
-    channel.port1.onmessage = () => {
-      window.__ends.push(Math.round((scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) * 10) / 10)
-      if (window.__watching) requestAnimationFrame(() => channel.port2.postMessage(null))
+    const holder = document.body.appendChild(document.createElement('div'))
+    let probe = holder
+    for (let depth = 0; depth < 3; depth += 1) probe = probe.appendChild(document.createElement('div'))
+    probe.style.height = '1px'
+    const observer = new ResizeObserver(() => window.__ends.push(Math.round((scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) * 10) / 10))
+    observer.observe(probe)
+    let frames = 0
+    let id = 0
+    const step = () => {
+      frames += 1
+      probe.style.width = `${frames % 2 ? 1 : 2}px`
+      id = requestAnimationFrame(step)
     }
-    requestAnimationFrame(() => channel.port2.postMessage(null))
+    id = requestAnimationFrame(step)
+    window.__unwatch = () => {
+      cancelAnimationFrame(id)
+      observer.disconnect()
+      holder.remove()
+    }
   })
-const endsWatched = (page) => page.evaluate(() => ((window.__watching = false), window.__ends.splice(0)))
+const endsWatched = (page) => page.evaluate(() => (window.__unwatch(), window.__ends.splice(0)))
 
 try {
   for (const { size, viewport, theme } of MODES) {
@@ -233,9 +312,12 @@ try {
       record(`${mode}: at the start, Show earlier messages stands clear of the top`, control >= 0, `${control} below it`)
 
       const back = await tabBack(page, CONVERSATION, '#composer-text')
-      console.log(`  ${mode}: the conversation, ${back.stops} stops by Shift+Tab, the nearest ${back.least} below the top, the last ${back.last}`)
-      record(`${mode}: Tab backwards from the box to the conversation's start leaves every focused control wholly below the top`,
-        back.stops > 30 && back.hidden.length === 0 && back.last === 'earlier-messages', JSON.stringify({ stops: back.stops, hidden: back.hidden.slice(0, 4), last: back.last }))
+      const atEdge = await tabOntoEdge(page)
+      console.log(`  ${mode}: the conversation, ${back.stops} stops by Shift+Tab, the nearest ${back.least} below the top, the last ${back.last}; onto a link across the edge, ${atEdge.below} below it`)
+      record(`${mode}: Tab backwards from the box to the conversation's start, and onto a link across the top's edge, leaves every focused control wholly below the top, the link at the edge itself`,
+        back.stops > 30 && back.hidden.length === 0 && back.last === 'earlier-messages' && atEdge.link && atEdge.below >= -0.5 && atEdge.below <= 1,
+        JSON.stringify({ stops: back.stops, hidden: back.hidden.slice(0, 4), last: back.last, atEdge }))
+      const walks = { conversation: back.moved + atEdge.moved }
 
       // The earlier messages, loaded from the start, keep the reading place.
       await page.$eval(CONVERSATION, (scroller) => (scroller.scrollTop = 0))
@@ -256,8 +338,8 @@ try {
       const herLook = await page.evaluate(topLook)
       const his = await page.evaluate(underTheTop, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9)
       const hisLook = await page.evaluate(topLook)
-      record(`${mode}: scrolled, her tile crosses the top's lower edge and is drawn beneath the top`, hers.crosses && hers.beneath, JSON.stringify(hers))
-      record(`${mode}: scrolled, his tile crosses the top's lower edge and is drawn beneath the top`, his.crosses && his.beneath, JSON.stringify(his))
+      record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
+      record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
       record(`${mode}: over them, the top is the theme's translucent ground, blurred, over its hairline`, herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
 
       // The top grows by the banner while the conversation follows its end.
@@ -277,7 +359,7 @@ try {
       const grownTo = await page.$eval('[data-testid=top]', (top) => top.getBoundingClientRect().height)
       page.off('request', silence)
       await page.setRequestInterception(false)
-      record(`${mode}: while the top grows by the banner, the conversation stands at its end in every frame drawn`,
+      record(`${mode}: while the top grows by the banner, the conversation stands at its end in every frame, as it is about to be painted`,
         grownTo > grownFrom + 20 && ends.length > 3 && ends.every((below) => below < 1), JSON.stringify({ grownFrom, grownTo, frames: ends.length, worst: Math.max(...ends) }))
 
       // 2. Settings, on its way to the log.
@@ -288,7 +370,7 @@ try {
       record(`${mode}: at Settings' start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         settingsStart.gap >= 0 && settingsStart.reach <= 0.5, JSON.stringify(settingsStart))
       const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session [data-slot=card]', 0)
-      record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is drawn beneath the top`, card.crosses && card.beneath, JSON.stringify(card))
+      record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is stacked beneath the top there`, card.crosses && card.stacked, JSON.stringify(card))
       if (size === 'desktop') {
         await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
         await sleep(100)
@@ -322,12 +404,16 @@ try {
         logStart.gap >= 0 && logStart.reach <= 0.5, JSON.stringify(logStart))
       const entry = await page.evaluate(underTheTop, LOG, '[data-testid=log-entry-row]', 8)
       const entryLook = await page.evaluate(topLook)
-      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is drawn beneath the top, which is still its translucent ground, blurred, over its hairline`,
-        entry.crosses && entry.beneath && entryLook.length === 0, JSON.stringify({ ...entry, look: entryLook }))
+      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there, which is still its translucent ground, blurred, over its hairline`,
+        entry.crosses && entry.stacked && entryLook.length === 0, JSON.stringify({ ...entry, look: entryLook }))
       const logBack = await tabBack(page, LOG, '[data-testid=log-older]')
       console.log(`  ${mode}: the log, ${logBack.stops} stops by Shift+Tab, the nearest ${logBack.least} below the top, the last ${logBack.last}`)
       record(`${mode}: Tab backwards from the log's end to its start leaves every focused control wholly below the top`,
         logBack.stops > 30 && logBack.hidden.length === 0 && logBack.last === 'log-level', JSON.stringify({ stops: logBack.stops, hidden: logBack.hidden.slice(0, 4), last: logBack.last }))
+      walks.settings = settingsBack.moved
+      walks.log = logBack.moved
+      record(`${mode}: on every Tab stop of the three walks, the browser's own scroll padding placed the control, and the App moved no view to bring it clear of the top`,
+        Object.values(walks).every((moved) => moved === 0), JSON.stringify(walks))
 
       // The pill of newer entries, while the reader is down the log.
       await page.$eval(LOG, (scroller) => (scroller.scrollTop = 1200))
