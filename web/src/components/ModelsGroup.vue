@@ -15,7 +15,6 @@
 //
 // As A draws it: a group of Settings' card, each role a field with its
 // label above the system's select, and "Saved." with a check in the green.
-import { CheckIcon } from '@lucide/vue'
 import { onMounted, ref, watch } from 'vue'
 import { CardContent, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -24,6 +23,7 @@ import { api } from '../app'
 import type { ModelRole, Result } from '../lib/api'
 import { defaultLabel, onFable, shapeModels } from '../lib/models'
 import { W } from '../lib/words'
+import SavedLine from './SavedLine'
 
 const props = defineProps<{ noticed?: number }>()
 
@@ -150,9 +150,7 @@ watch(
       <p v-if="role.last_used !== null" :id="`model-${role.role}-last`" data-testid="model-last" class="text-xs text-muted-foreground wrap-anywhere">{{ W.settings.modelsLastUsed(role.last_used) }}</p>
       <p v-if="onFable(role)" :id="`model-${role.role}-fable`" data-testid="model-fable" class="text-xs text-muted-foreground">{{ W.settings.modelsFable }}</p>
       <p v-if="saving === role.role" data-testid="model-state" class="text-sm text-muted-foreground" role="status">{{ W.settings.modelsSaving }}</p>
-      <p v-else-if="saved === role.role" data-testid="model-state" class="flex items-center gap-1 text-sm font-medium text-primary-text" role="status">
-        <CheckIcon class="size-icon-sm shrink-0" :stroke-width="1.75" aria-hidden="true" />{{ W.settings.modelsSaved }}
-      </p>
+      <SavedLine v-else-if="saved === role.role" data-testid="model-state" :says="W.settings.modelsSaved" />
       <FieldError v-if="failed[role.role]">{{ failed[role.role] }}</FieldError>
     </Field>
     <p v-if="roles.length" data-testid="models-takes-effect" class="text-sm text-muted-foreground">{{ W.settings.modelsTakesEffect }}</p>

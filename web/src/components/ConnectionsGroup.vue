@@ -27,7 +27,6 @@
 // agent's next message. The group is read each time it is shown, and again
 // on a settings notice or when the agent's next run reports its servers;
 // the store counts both in `noticed`.
-import { CheckIcon } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api } from '../app'
 import type { NewConnection, Result } from '../lib/api'
@@ -47,7 +46,7 @@ import {
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
 import { W } from '../lib/words'
 import { Button } from '@/components/ui/button'
-import { CardContent, CardHeader } from '@/components/ui/card'
+import { CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item'
@@ -56,6 +55,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import ConnectionSeen from './ConnectionSeen.vue'
 import ConnectionSummary from './ConnectionSummary.vue'
+import SavedLine from './SavedLine'
 import Subject from './Subject'
 import VisibleText from './VisibleText'
 
@@ -306,10 +306,10 @@ watch(
   <section data-testid="connections-group" class="flex flex-col divide-y divide-border-subtle" aria-labelledby="settings-connections">
     <CardContent data-testid="connections-own">
       <CardHeader>
-        <h3 id="settings-connections" data-testid="settings-sub" class="font-heading text-base font-semibold" tabindex="-1">{{ C.heading }}</h3>
-        <FieldDescription data-testid="settings-says">{{ C.says }}</FieldDescription>
+        <CardTitle id="settings-connections" as="h3" data-testid="settings-sub" tabindex="-1">{{ C.heading }}</CardTitle>
+        <CardDescription as="p" data-testid="settings-says">{{ C.says }}</CardDescription>
       </CardHeader>
-      <FieldDescription v-if="reading && !state" data-testid="settings-says" role="status">{{ C.reading }}</FieldDescription>
+      <CardDescription v-if="reading && !state" as="p" data-testid="settings-says" role="status">{{ C.reading }}</CardDescription>
       <FieldError v-if="sentence">{{ sentence }}</FieldError>
       <template v-if="state">
         <ItemGroup v-if="servers.length" data-testid="connections-list">
@@ -338,7 +338,7 @@ watch(
                  the row, on the sunken fill of the request's well. -->
             <div v-if="asking === server.name" data-testid="connection-ask" class="flex basis-full flex-col gap-2 rounded-md border border-border-subtle bg-sunken p-3" role="group" :aria-labelledby="`connection-${index}-ask`">
               <p :id="`connection-${index}-ask`" data-testid="connection-ask-words" class="font-semibold wrap-anywhere">{{ C.removeAsk[0] }}<VisibleText :text="server.name" ascii />{{ C.removeAsk[1] }}</p>
-              <FieldDescription data-testid="settings-says">{{ C.removeSays }}</FieldDescription>
+              <CardDescription as="p" data-testid="settings-says">{{ C.removeSays }}</CardDescription>
               <div class="flex flex-wrap gap-2">
                 <Button :id="`connection-${index}-confirm`" type="button" :disabled="removing !== null" @click="remove(server)">
                   {{ removing === server.name ? C.removing : C.remove }}
@@ -348,15 +348,15 @@ watch(
             </div>
           </Item>
         </ItemGroup>
-        <FieldDescription v-else data-testid="connections-none">{{ C.none }}</FieldDescription>
+        <CardDescription v-else as="p" data-testid="connections-none">{{ C.none }}</CardDescription>
         <FieldError v-if="changeSentence">{{ changeSentence }}</FieldError>
-        <p data-testid="connections-said" class="flex items-center gap-1 text-sm font-medium text-primary-text empty:hidden" role="status"><CheckIcon v-if="said" class="size-icon-sm shrink-0" :stroke-width="1.75" aria-hidden="true" />{{ said ?? '' }}</p>
+        <SavedLine data-testid="connections-said" :says="said" />
       </template>
     </CardContent>
 
     <CardContent v-if="state">
       <form data-testid="connection-add-form" class="flex flex-col gap-4" novalidate aria-labelledby="connection-add-heading" @submit.prevent="add">
-        <h4 id="connection-add-heading" data-testid="settings-subheading" class="font-heading text-base font-semibold">{{ C.add }}</h4>
+        <CardTitle id="connection-add-heading" as="h4" data-testid="settings-subheading">{{ C.add }}</CardTitle>
         <Field>
           <FieldLabel :for="inputOf('name')">{{ C.name }}</FieldLabel>
           <Input v-model="name" v-bind="fieldAttributes('name')" type="text" :placeholder="C.namePlaceholder" />
@@ -395,7 +395,7 @@ watch(
           <Input v-model="url" v-bind="fieldAttributes('url')" type="url" inputmode="url" class="font-mono" :placeholder="C.addressPlaceholder" />
           <FieldError v-if="errors.url" :id="errorOf('url')" :alert="false">{{ errors.url }}</FieldError>
         </Field>
-        <FieldDescription data-testid="settings-says">{{ C.nextMessage }}</FieldDescription>
+        <CardDescription as="p" data-testid="settings-says">{{ C.nextMessage }}</CardDescription>
         <div class="flex flex-wrap gap-2">
           <Button id="connection-add" type="submit" :disabled="adding">{{ adding ? C.adding : C.addButton }}</Button>
         </div>
@@ -405,8 +405,8 @@ watch(
     <CardContent v-if="state && found.length">
       <section data-testid="connections-found" class="flex flex-col gap-4" aria-labelledby="connections-found-heading">
         <CardHeader>
-          <h4 id="connections-found-heading" data-testid="settings-subheading" class="font-heading text-base font-semibold">{{ C.foundHeading }}</h4>
-          <FieldDescription data-testid="settings-says">{{ C.foundSays }}</FieldDescription>
+          <CardTitle id="connections-found-heading" as="h4" data-testid="settings-subheading">{{ C.foundHeading }}</CardTitle>
+          <CardDescription as="p" data-testid="settings-says">{{ C.foundSays }}</CardDescription>
         </CardHeader>
         <ItemGroup data-testid="connections-list">
           <Item v-for="(server, index) in found" :key="server.name" data-testid="connection">
@@ -443,14 +443,14 @@ watch(
         <template #state><span data-testid="switch-state">{{ on ? W.settings.on : W.settings.off }}</span></template>
       </Switch>
       <div class="flex flex-col gap-1">
-        <FieldDescription id="account-connectors-says" data-testid="settings-says">{{ C.accountSays }}</FieldDescription>
-        <FieldDescription id="account-connectors-slow" data-testid="settings-says">{{ C.accountSlow }}</FieldDescription>
-        <FieldDescription id="account-connectors-change" data-testid="settings-says">{{ C.accountChange }}</FieldDescription>
-        <FieldDescription v-if="!on" data-testid="connections-account-line">{{ C.accountOff }}</FieldDescription>
-        <FieldDescription v-else-if="accountSeen === null" data-testid="connections-account-line">{{ C.accountBefore }}</FieldDescription>
+        <CardDescription as="p" id="account-connectors-says" data-testid="settings-says">{{ C.accountSays }}</CardDescription>
+        <CardDescription as="p" id="account-connectors-slow" data-testid="settings-says">{{ C.accountSlow }}</CardDescription>
+        <CardDescription as="p" id="account-connectors-change" data-testid="settings-says">{{ C.accountChange }}</CardDescription>
+        <CardDescription v-if="!on" as="p" data-testid="connections-account-line">{{ C.accountOff }}</CardDescription>
+        <CardDescription v-else-if="accountSeen === null" as="p" data-testid="connections-account-line">{{ C.accountBefore }}</CardDescription>
         <template v-else>
-          <FieldDescription data-testid="connections-account-line">{{ seenWhen }}</FieldDescription>
-          <FieldDescription v-if="!accountSeen.length" data-testid="settings-says">{{ C.accountNone }}</FieldDescription>
+          <CardDescription as="p" data-testid="connections-account-line">{{ seenWhen }}</CardDescription>
+          <CardDescription v-if="!accountSeen.length" as="p" data-testid="settings-says">{{ C.accountNone }}</CardDescription>
         </template>
       </div>
       <ItemGroup v-if="on && accountSeen?.length" data-testid="connections-account-list">
