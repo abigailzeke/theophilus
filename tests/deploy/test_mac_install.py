@@ -663,6 +663,24 @@ def test_an_app_not_built_is_built_with_npm_in_web(home, tmp_path,
     assert "Building the App with npm, which takes a minute." in rec.said
 
 
+def test_a_failed_build_says_only_what_the_install_knows(home, tmp_path,
+                                                         recorder):
+    """The install finds npm on the login shell's PATH and reads no version
+    of Node, so the line of a failed build names none."""
+    repo = copy_repository(tmp_path, built=False)
+    npm = home / "node" / "bin" / "npm"
+    npm.parent.mkdir(parents=True)
+    npm.write_text("#!/bin/sh\nexit 99\n")
+    npm.chmod(0o755)
+    path = f"{npm.parent}:{home / LAUNCHER.parent}:/usr/bin:/bin"
+    rec = recorder(path=path, fail={"npm run build": 1})
+    assert install(rec, repo) == 1
+    assert rec.warned == ["Building the App failed (see npm's output "
+                          "above). Fix what it reports, then run this "
+                          "again."]
+    assert "pip wheel" not in rec.kinds()
+
+
 # The dry run.
 
 

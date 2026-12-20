@@ -1274,11 +1274,12 @@ class Install(Mac):
                 raise Stop("Downloading the App's dependencies failed (see "
                            "npm's output above). Check your network "
                            "connection, then run this again.")
+        # The install finds npm on the login shell's PATH and reads no
+        # version of Node, so a failed build names no cause of its own.
         if self.system.run([found.npm, "run", "build"], env=env, cwd=web,
                            capture=False).code != 0:
             raise Stop("Building the App failed (see npm's output above). "
-                       "Check that you have Node 20.19, or 22.12 or later, "
-                       "then run this again.")
+                       "Fix what it reports, then run this again.")
         if not self.system.dry_run and not (
                 self.repo / "src" / "theophilus" / "app_files" /
                 "index.html").is_file():
