@@ -451,6 +451,29 @@ def test_a_node_modules_that_is_a_link_and_not_as_locked_stops_it(
     assert snapshot(shared) == before
 
 
+@pytest.mark.parametrize("record", [None, "{\"packages\": "],
+                         ids=["none", "cut short"])
+def test_a_node_modules_that_is_a_link_with_no_record_stops_it(
+        home, tmp_path, recorder, record):
+    """With no record to read, what the folder it links to holds is not
+    known, and npm ci would empty it."""
+    repo = to_build(tmp_path)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    installed(shared, LOCKED)
+    kept = shared / "node_modules" / ".package-lock.json"
+    if record is None:
+        kept.unlink()
+    else:
+        kept.write_text(record)
+    (repo / "web" / "node_modules").symlink_to(shared / "node_modules")
+    before = snapshot(shared)
+    assert stops(home, repo, recorder(path=with_npm(home))) == (
+        "web/node_modules is a link to another folder with no record of what "
+        "npm installed in it. Remove the link, then run this again.")
+    assert snapshot(shared) == before
+
+
 def test_a_node_modules_that_is_a_link_and_as_locked_is_used_as_it_is(
         home, tmp_path, recorder):
     repo = to_build(tmp_path)

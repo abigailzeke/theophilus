@@ -20,8 +20,8 @@ done, and each step that is already done said so and not done twice:
      of its labels that it did not write, a login shell that does not
      answer, Claude Code not found, an App that is not built where Node is
      not found, an App to be built from a lockfile it cannot read or into a
-     web/node_modules that is a link and does not hold what the lockfile
-     lists, and a control character in a path it would write;
+     web/node_modules that is a link and is not known to hold what the
+     lockfile lists, and a control character in a path it would write;
   2. asks its questions, each with a default and a flag: the Workspace,
      the Mac kept awake on power, the addresses other devices open the
      App at, and, at the first install or when asked for, four of macOS's
@@ -1240,8 +1240,8 @@ class Install(Mac):
         App is built, said in a line with the reason: whenever
         web/node_modules does not hold the ones web/package-lock.json
         lists. Only reads. Stops for a lockfile it cannot read, which npm ci
-        needs, and for a web/node_modules that is a link and does not hold
-        them, since npm ci would empty the folder it links to."""
+        needs, and for a web/node_modules that is a link and is not known to
+        hold them, since npm ci would empty the folder it links to."""
         locked = packages_of(web / LOCKFILE)
         if locked is None:
             raise Stop("This copy of the repository has no "
@@ -1259,6 +1259,10 @@ class Install(Mac):
                      "install them again.")
             return False
         if modules.is_symlink():
+            if held is None:
+                raise Stop("web/node_modules is a link to another folder "
+                           "with no record of what npm installed in it. "
+                           "Remove the link, then run this again.")
             raise Stop("web/node_modules is a link to another folder, and "
                        "does not hold the App's dependencies as "
                        "web/package-lock.json lists them. Remove the link, "
