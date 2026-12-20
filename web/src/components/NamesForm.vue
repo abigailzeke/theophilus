@@ -7,6 +7,9 @@
 // as a dim placeholder, which is never a value. Continue sends only what
 // was typed. With a field left empty it sends nothing, says so beside that
 // field, and focuses it. A refusal is shown beside the field it is about.
+// A field's sentence is its description: a field left empty is said as the
+// focus comes to it, and so is no alert, which would say it twice; a name
+// the server refuses leaves the focus where it was, and is an alert.
 //
 // As A draws it: the product's name with the App's seal above the form; on
 // a phone the form in a column under it, and on a wide screen with a fine
@@ -88,7 +91,7 @@ function typed(field: 'agent' | 'user') {
           :aria-describedby="state.form.agent ? 'name-agent-error' : undefined"
           @input="typed('agent')"
         />
-        <FieldError v-if="state.form.agent" id="name-agent-error">{{ state.form.agent }}</FieldError>
+        <FieldError v-if="state.form.agent" id="name-agent-error" :alert="!state.form.missing.agent">{{ state.form.agent }}</FieldError>
       </Field>
       <Field>
         <FieldLabel for="name-user">{{ W.names.user }}</FieldLabel>
@@ -106,7 +109,7 @@ function typed(field: 'agent' | 'user') {
           :aria-describedby="state.form.user ? 'name-user-error' : undefined"
           @input="typed('user')"
         />
-        <FieldError v-if="state.form.user" id="name-user-error">{{ state.form.user }}</FieldError>
+        <FieldError v-if="state.form.user" id="name-user-error" :alert="!state.form.missing.user">{{ state.form.user }}</FieldError>
       </Field>
       <FieldError v-if="state.form.whole" data-testid="names-failure">{{ state.form.whole }}</FieldError>
       <Button type="submit" variant="default" size="tall" class="w-full" :disabled="state.form.busy">

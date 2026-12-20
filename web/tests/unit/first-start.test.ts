@@ -111,6 +111,23 @@ describe('the first start', () => {
     expect([W.names.agentMissing, W.names.userMissing]).toEqual(['Enter a name for your agent.', 'Enter your name.'])
   })
 
+  it('says a field left empty once, as its description when the focus comes to it, and a name refused, with the focus left where it was, as an alert', async () => {
+    const { root, app, made } = await form()
+    await submit(root)
+    const error = (id: string) => root.querySelector(`#${id}-error`)
+    const empty = [error('name-agent')?.getAttribute('role'), field(root, 'name-agent').getAttribute('aria-describedby'), error('name-user')?.getAttribute('role'), document.activeElement?.id]
+    made.api.confirmNames = async () => ({ ok: false, kind: 'refused', status: 409, error: 'name_taken', message: 'The name is taken.', field: 'agent' })
+    type(field(root, 'name-agent'), 'Lark')
+    type(field(root, 'name-user'), 'Ana')
+    const button = root.querySelector('button[type=submit]') as HTMLButtonElement
+    button.focus()
+    await submit(root)
+    const refused = [error('name-agent')?.getAttribute('role'), error('name-agent')?.textContent, document.activeElement === button]
+    app.unmount()
+    expect(empty).toEqual([null, 'name-agent-error', null, 'name-agent'])
+    expect(refused).toEqual(['alert', W.names.takenOne, true])
+  })
+
   it('sends what was typed, both names, once both are given', async () => {
     const { root, app, asked } = await form()
     type(field(root, 'name-agent'), 'Lark')
