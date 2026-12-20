@@ -60,6 +60,11 @@ describe('when the way back is offered', () => {
   it('is never, in a conversation shorter than its scroller', () => {
     expect(farFromEnd({ clientHeight: 600, scrollHeight: 400, scrollTop: 0 })).toBe(false)
   })
+
+  it('counts a screen as what the scroller shows below the App\'s top, where it passes under it', () => {
+    const view = (below: number) => ({ clientHeight: 670, scrollHeight: 5000, scrollTop: 5000 - 670 - below })
+    expect([599, 600, 601].map((below) => farFromEnd(view(below), 70))).toEqual([false, false, true])
+  })
 })
 
 describe('how long a travel takes', () => {
@@ -88,6 +93,18 @@ describe('a travel to the end', () => {
       ended: ended.mock.calls.length,
       took: performance.now() - begun >= travelTime(9400 / 600) && performance.now() - begun < travelTime(9400 / 600) + 20,
     }).toEqual({ places: true, onward: true, last: 9400, ended: 1, took: true })
+  })
+
+  it('takes the time of its distance in screens below the App\'s top, where the scroller passes under it', () => {
+    // 2,400 from the end: four screens of the 600 seen below a top of 70.
+    const { element } = scroller(670, 3070)
+    element.style.setProperty('scroll-padding-top', '70px')
+    const ended = vi.fn()
+    const begun = performance.now()
+    travelToEnd(element, ended)
+    frames(element, () => ended.mock.calls.length > 0)
+    const took = performance.now() - begun
+    expect(took >= travelTime(4) && took < travelTime(4) + 20).toBe(true)
   })
 
   it('arrives at the end as it is on the travel\'s last frame, when a reply grows the conversation on the way', () => {

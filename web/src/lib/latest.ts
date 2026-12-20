@@ -3,13 +3,15 @@
 // end once it is taken.
 //
 // It is offered while more than one whole screen of the conversation lies
-// below what is shown, and never while the conversation follows its end or
-// travels there. The travel is a smooth scroll that reads the end afresh on
-// every frame, so that a reply arriving, or anything else that changes the
+// below what is shown, a screen being what the scroller shows below the
+// App's top, and never while the conversation follows its end or travels
+// there. The travel is a smooth scroll that reads the end afresh on every
+// frame, so that a reply arriving, or anything else that changes the
 // conversation's height, never leaves it short of the end; a scroll of the
 // user's own takes over at once; and under reduced motion it arrives on its
 // first frame.
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
+import { underTop } from './viewport'
 
 // What the way back reads of a scroller.
 export interface Scrolled {
@@ -19,13 +21,13 @@ export interface Scrolled {
 }
 
 // Whether more than one whole screen of the conversation lies below what
-// is shown.
-export const farFromEnd = (view: Scrolled) => view.scrollHeight - view.scrollTop - view.clientHeight > view.clientHeight
+// is shown, when `under` of the scroller's height lies under the App's top.
+export const farFromEnd = (view: Scrolled, under = 0) => view.scrollHeight - view.scrollTop - view.clientHeight > view.clientHeight - under
 
-// How long a travel takes, in milliseconds, for a distance measured in the
-// scroller's own heights: 300 for one, growing with the distance's square
-// root, and 800 from about seven on, however long the conversation, so
-// that a long one is crossed quickly and still seen to move.
+// How long a travel takes, in milliseconds, for a distance measured in
+// screens: 300 for one, growing with the distance's square root, and 800
+// from about seven on, however long the conversation, so that a long one
+// is crossed quickly and still seen to move.
 const FIRST = 300
 const LONGEST = 800
 export const travelTime = (screens: number) => Math.min(LONGEST, FIRST * Math.sqrt(Math.max(1, screens)))
@@ -43,7 +45,7 @@ export function travelToEnd(element: HTMLElement, ended: () => void, reduced = f
   const end = () => element.scrollHeight - element.clientHeight
   const from = element.scrollTop
   const begun = performance.now()
-  const duration = reduced ? 0 : travelTime((end() - from) / element.clientHeight)
+  const duration = reduced ? 0 : travelTime((end() - from) / (element.clientHeight - underTop(element)))
   let placed = from
   let id = 0
   const step = () => {
@@ -79,7 +81,7 @@ export function useLatest(scroller: Ref<HTMLElement | null>) {
     reading ||= requestAnimationFrame(() => {
       reading = 0
       const element = scroller.value
-      shown.value = !stop && !follows && element !== null && farFromEnd(element)
+      shown.value = !stop && !follows && element !== null && farFromEnd(element, underTop(element))
     })
   }
   function travel(ended: () => void) {
