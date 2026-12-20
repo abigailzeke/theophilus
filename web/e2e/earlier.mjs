@@ -380,7 +380,7 @@ async function inView(page, what, selector = '[data-testid=conversation-view] [d
     const last = all[all.length - 1]
     if (!last) return null
     const box = last.getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, viewTop: document.querySelector('[data-testid=top]').getBoundingClientRect().bottom, viewBottom: view.bottom }
+    return { top: box.top, bottom: box.bottom, viewTop: window.e2e.topEdge(), viewBottom: view.bottom }
   }, selector)
   assert.ok(placed && placed.top >= placed.viewTop - 0.5 && placed.bottom <= placed.viewBottom + 0.5, `${what}: ${JSON.stringify(placed)}`)
 }

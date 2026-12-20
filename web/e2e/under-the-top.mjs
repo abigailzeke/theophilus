@@ -223,7 +223,7 @@ async function tabBack(page, selector, from) {
       const scroller = document.querySelector(selector)
       if (!focused || !scroller.contains(focused)) return null
       const box = focused.getBoundingClientRect()
-      const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+      const edge = window.e2e.topEdge()
       return { name: focused.id || focused.dataset.testid || focused.textContent.trim().slice(0, 24), below: Math.round((box.top - edge) * 10) / 10, foot: Math.round((scroller.getBoundingClientRect().bottom - box.bottom) * 10) / 10 }
     }, selector)
     if (!stop) {
@@ -246,7 +246,7 @@ async function tabBack(page, selector, from) {
 async function tabOntoEdge(page) {
   await page.$eval(CONVERSATION, (scroller) => {
     const link = [...scroller.querySelectorAll('[data-testid=agent-message] [data-testid=message-text] a[href]')].at(-3)
-    const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+    const edge = window.e2e.topEdge()
     const box = link.getBoundingClientRect()
     scroller.scrollTop += box.top - (edge - box.height / 2)
     link.dataset.edge = 'yes'
@@ -260,7 +260,7 @@ async function tabOntoEdge(page) {
   await frames(page)
   const stop = await page.evaluate(() => {
     const focused = document.activeElement
-    const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+    const edge = window.e2e.topEdge()
     return { link: focused?.dataset.edge === 'yes', below: Math.round((focused.getBoundingClientRect().top - edge) * 10) / 10 }
   })
   return { ...stop, moved: (await scrolled(page)) - before }
@@ -308,7 +308,7 @@ try {
       const start = await page.evaluate(atStart, CONVERSATION)
       record(`${mode}: at the conversation's start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
-      const control = await page.$eval('#earlier-messages', (button) => Math.round((button.getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
+      const control = await page.$eval('#earlier-messages', (button) => Math.round((button.getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
       record(`${mode}: at the start, Show earlier messages stands clear of the top`, control >= 0, `${control} below it`)
 
       const back = await tabBack(page, CONVERSATION, '#composer-text')
@@ -323,7 +323,7 @@ try {
       await page.$eval(CONVERSATION, (scroller) => (scroller.scrollTop = 0))
       await sleep(100)
       const watched = await page.evaluate(() => {
-        const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+        const edge = window.e2e.topEdge()
         const seen = [...document.querySelectorAll('[data-testid=message-text]')].find((tile) => tile.getBoundingClientRect().top >= edge)
         seen.dataset.watched = 'yes'
         return seen.getBoundingClientRect().top
@@ -374,13 +374,13 @@ try {
       if (size === 'desktop') {
         await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
         await sleep(100)
-        const stuck = await page.evaluate(() => Math.round((document.querySelector('[data-testid=settings-index]').getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
+        const stuck = await page.evaluate(() => Math.round((document.querySelector('[data-testid=settings-index]').getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
         record(`${mode}: scrolled, Settings' index sticks below the top, a step clear of it`, stuck >= 15.5 && stuck <= 16.5, `${stuck} below it`)
         await page.$eval('#settings-index-you', (button) => button.focus())
         await page.keyboard.press('Enter')
         await sleep(SETTLED)
         const moved = await page.evaluate(() => {
-          const edge = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+          const edge = window.e2e.topEdge()
           return {
             section: Math.round((document.getElementById('settings-section-you').getBoundingClientRect().top - edge) * 10) / 10,
             focus: document.activeElement?.id,
@@ -420,7 +420,7 @@ try {
       stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: 'newer' } })
       await page.waitForSelector('[data-testid=log-pill]', { timeout: 12000 })
       await sleep(SETTLED)
-      const pill = await page.evaluate(() => Math.round((document.querySelector('[data-testid=log-pill]').getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom) * 10) / 10)
+      const pill = await page.evaluate(() => Math.round((document.querySelector('[data-testid=log-pill]').getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
       record(`${mode}: the log's pill of newer entries stands clear below the top`, pill >= 0, `${pill} below it`)
       const loops = await page.evaluate(() => window.__loops)
       record(`${mode}: no change of the top's height, the banner's among them, left a ResizeObserver's notice for a later frame`, loops === 0, `${loops} left`)

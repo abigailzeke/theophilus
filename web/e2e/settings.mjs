@@ -447,7 +447,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       // Halfway: the section whose top has passed the top of what is shown.
       await page.$eval('[data-testid=settings-page]', (scroller) => {
         const section = document.getElementById('settings-section-session')
-        scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - document.querySelector('[data-testid=top]').getBoundingClientRect().bottom - 16)
+        scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - window.e2e.topEdge() - 16)
       })
       await waitCurrent(page, 'session')
     }
@@ -523,7 +523,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await page.evaluate(() => {
         const button = document.getElementById('open-log').getBoundingClientRect()
         const box = document.querySelector('[data-testid=settings-page]').getBoundingClientRect()
-        return { focus: document.activeElement?.id, inView: button.top >= document.querySelector('[data-testid=top]').getBoundingClientRect().bottom && button.bottom <= box.bottom, marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id }
+        return { focus: document.activeElement?.id, inView: button.top >= window.e2e.topEdge() && button.bottom <= box.bottom, marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id }
       }),
       { focus: 'open-log', inView: true, marked: 'settings-index-log' },
       'back from the Log, Settings is where the user was',
@@ -545,7 +545,7 @@ function reached(page, key) {
     const scroller = document.querySelector('[data-testid=settings-page]')
     const box = scroller.getBoundingClientRect()
     // What is seen of Settings begins below the top, which it passes under.
-    const seen = document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+    const seen = window.e2e.topEdge()
     const heading = document.getElementById(`settings-${key}`).getBoundingClientRect()
     const section = document.getElementById(`settings-section-${key}`).getBoundingClientRect()
     const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2

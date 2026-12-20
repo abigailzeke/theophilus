@@ -292,7 +292,7 @@ try {
         allowBottom: Math.round(document.querySelector('[data-testid=answer-allow]').getBoundingClientRect().bottom),
         composerTop: Math.round(document.querySelector('[data-testid=composer]').getBoundingClientRect().top),
         sheetTop: Math.round(document.querySelector('[data-testid=permission-request]').getBoundingClientRect().top),
-        headerBottom: Math.round(document.querySelector('[data-testid=top]').getBoundingClientRect().bottom),
+        headerBottom: Math.round(window.e2e.topEdge()),
         clipped: [...document.querySelectorAll('[data-testid=top] *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).map((e) => e.className).slice(0, 4),
         height: window.innerHeight,
       }

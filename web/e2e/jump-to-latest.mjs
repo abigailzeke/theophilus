@@ -109,7 +109,7 @@ async function open({ viewport, theme, reduced = false, count = 60 }) {
 const view = (page) =>
   page.$eval(SCROLLER, (scroller) => ({
     below: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
-    height: scroller.clientHeight - (document.querySelector('[data-testid=top]').getBoundingClientRect().bottom - scroller.getBoundingClientRect().top),
+    height: scroller.clientHeight - (window.e2e.topEdge() - scroller.getBoundingClientRect().top),
     top: scroller.scrollTop,
   }))
 // Scrolls the conversation to `below` from its end, as the user would,

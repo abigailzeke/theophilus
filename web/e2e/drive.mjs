@@ -350,6 +350,11 @@ function measures() {
   }
   const colour = (name) => themed('color', `--color-${name}`)
 
+  // Where what a view shows begins: the top's lower edge. Each view's
+  // scroller reaches up beneath the top, so that what lies above this line
+  // is under the top, and a part is in view only below it.
+  const topEdge = () => document.querySelector('[data-testid=top]').getBoundingClientRect().bottom
+
   // The screen as it stands: the page's width, the contrast of its text
   // and of its placeholders, the size of its controls, and what runs past
   // its side.
@@ -364,5 +369,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, themed, colour, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, themed, colour, topEdge, audit }) })
 }
