@@ -62,7 +62,7 @@ const DISC = 'flex size-6 items-center justify-center rounded-full bg-card shado
               </span>
             </span>
           </template>
-          <FileCard v-else :name="item.name" :type="item.type" :bytes="item.bytes" tone="tray" class="h-16 w-48 rounded-well py-2 pr-9">
+          <FileCard v-else :name="item.name" :type="item.type" :bytes="item.bytes" tone="tray" short class="h-16 w-48 rounded-well py-2 pr-9">
             <template v-if="item.status !== 'arrived'" #mark>
               <Spinner v-if="item.status === 'preparing'" />
               <Progress v-else-if="item.status === 'uploading'" data-testid="tray-progress" :model-value="item.sent" :label="W.files.uploading" />

@@ -175,7 +175,7 @@ async function makeSamples() {
     await writeFile(files['archive.zip'], Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81]))
     files.notes = []
     for (let index = 1; index <= 11; index += 1) {
-      const name = at(`note-${index}.txt`)
+      const name = at(index === 10 ? 'note-10, with a name long enough to run past its card in the tray.txt' : `note-${index}.txt`)
       await writeFile(name, `Note ${index}.\n`)
       files.notes.push(name)
     }
@@ -375,8 +375,9 @@ function attachLook() {
 // theme: in the box's card above the box to type in; a picture a square of
 // 64 at the well's corner on the sunken fill, its mark on a card's disc;
 // a document a card of 64 tall at the well's corner on the sunken fill;
-// each remove control a target of 44 whose face is the kit's round outline
-// of 24 on the item's upper right corner; a progress the meter's ring; a
+// each card's words inside it, a long name cut on its one line; each
+// remove control a target of 44 whose face is the kit's round outline of
+// 24 on the item's upper right corner; a progress the meter's ring; a
 // failure's mark in red, and the sentences under the tray in red in the
 // small words.
 function trayLook() {
@@ -395,6 +396,10 @@ function trayLook() {
     const drawn = face.getBoundingClientRect()
     if (style.borderTopLeftRadius !== well || style.backgroundColor !== colour('sunken')) problems.push(`${name}: its face ${style.borderTopLeftRadius} on ${style.backgroundColor}`)
     if (Math.abs(drawn.height - 64) > 0.5 || (picture && Math.abs(drawn.width - 64) > 0.5)) problems.push(`${name}: its face ${drawn.width} by ${drawn.height}`)
+    for (const words of face.querySelectorAll('[data-testid=file-name], [data-testid=file-facts]')) {
+      const held = words.getBoundingClientRect()
+      if (held.bottom > drawn.bottom + 0.5 || held.right > drawn.right + 0.5 || words.scrollWidth > words.clientWidth + 1 && getComputedStyle(words).textOverflow !== 'ellipsis') problems.push(`${name}: its words "${words.textContent.slice(0, 20)}" run past its card`)
+    }
     const remove = item.querySelector('[data-testid=tray-remove]')
     const target = remove.getBoundingClientRect()
     const disc = getComputedStyle(remove, '::before')
