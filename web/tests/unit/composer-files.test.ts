@@ -1,0 +1,182 @@
+// The box's files, as jsdom sees them: the control in the box's row that
+// opens the one file input, which takes several files of any type; files
+// pasted into the box; the tray above the box, each item with its state,
+// its remove control and its retry, and its sentences; Send held until
+// every file has arrived, and allowed for files with no words; and a
+// message given back, its words before what was typed since. The look and
+// a real picker are the drive's, e2e/files.mjs.
+
+import { createApp, h, nextTick } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Result } from '../../src/lib/api'
+import type { AttachedFile } from '../../src/lib/files'
+import { W } from '../../src/lib/words'
+import { pastTheMountingMillisecond } from './kit-mount'
+
+const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
+vi.mock('../../src/app', async () => {
+  const { fake } = await import('./fake')
+  held.fake = fake()
+  return { store: held.fake.store, api: held.fake.api }
+})
+
+const flush = async () => {
+  for (let round = 0; round < 6; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+  }
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  const tray = held.fake?.store.tray
+  for (const item of [...(tray?.state.items ?? [])]) tray?.remove(item.key)
+  held.fake?.world.uploads.splice(0)
+})
+
+async function composer() {
+  await import('../../src/app')
+  const { default: MessageComposer } = await import('../../src/components/MessageComposer.vue')
+  const root = document.createElement('div')
+  document.body.append(root)
+  const app = createApp({ render: () => h(MessageComposer, { agent: 'Rowan' }) })
+  app.mount(root)
+  await nextTick()
+  await pastTheMountingMillisecond()
+  const box = root.querySelector('textarea') as HTMLTextAreaElement
+  const type = async (words: string) => {
+    box.value = words
+    box.dispatchEvent(new Event('input'))
+    await nextTick()
+  }
+  return { root, box, type, made: held.fake!, unmount: () => app.unmount() }
+}
+
+const send = (root: Element) => root.querySelector('[data-testid=composer-send]') as HTMLButtonElement
+const pdf = () => new File(['%PDF-1.4'], 'itinerary.pdf', { type: 'application/pdf' })
+
+describe('the control that chooses files', () => {
+  it('is named, stands in the box’s row before Send, and opens the one input, which takes several files of any type', async () => {
+    const { root, unmount } = await composer()
+    const control = root.querySelector('[data-testid=composer-attach]') as HTMLButtonElement
+    const input = root.querySelector('[data-testid=composer-files]') as HTMLInputElement
+    let opened = 0
+    input.addEventListener('click', () => (opened += 1))
+    control.click()
+    const row = root.querySelector('[data-testid=composer-row]')!
+    const seen = {
+      name: control.textContent?.trim(),
+      inRow: row.contains(control) && control.compareDocumentPosition(send(root)) === Node.DOCUMENT_POSITION_FOLLOWING,
+      opened,
+      input: [input.type, input.multiple, input.hasAttribute('accept'), input.tabIndex, input.getAttribute('aria-hidden')],
+    }
+    unmount()
+    expect(seen).toEqual({ name: W.composer.attach, inRow: true, opened: 1, input: ['file', true, false, -1, 'true'] })
+  })
+
+  it('gives what the input chose to the tray, and empties the input, so that the same file can be chosen again', async () => {
+    const { root, made, unmount } = await composer()
+    const input = root.querySelector('[data-testid=composer-files]') as HTMLInputElement
+    Object.defineProperty(input, 'files', { configurable: true, value: [pdf(), new File(['# Notes'], 'notes.md', { type: 'text/markdown' })] })
+    input.dispatchEvent(new Event('change'))
+    await flush()
+    const items = [...root.querySelectorAll('[data-testid=tray-item]')].map((item) => [item.getAttribute('data-state'), item.querySelector('[data-testid=file-name]')?.textContent])
+    unmount()
+    expect(items).toEqual([
+      ['arrived', 'itinerary.pdf'],
+      ['arrived', 'notes.md'],
+    ])
+    expect(made.uploaded.slice(-2)).toEqual(['itinerary.pdf', 'notes.md'])
+  })
+})
+
+describe('a paste into the box', () => {
+  it('of files gives them to the tray and writes nothing in the box; of text alone is the box’s own', async () => {
+    const { root, box, unmount } = await composer()
+    const paste = (files: File[]) => {
+      const event = new Event('paste', { cancelable: true }) as ClipboardEvent
+      Object.defineProperty(event, 'clipboardData', { value: { files } })
+      box.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const withFiles = paste([pdf()])
+    const withText = paste([])
+    await flush()
+    const items = root.querySelectorAll('[data-testid=tray-item]').length
+    unmount()
+    expect({ withFiles, withText, items }).toEqual({ withFiles: true, withText: false, items: 1 })
+  })
+})
+
+describe('Send', () => {
+  it('is held while a file is on its way, and sends files with no words once all have arrived', async () => {
+    const { root, made, unmount } = await composer()
+    let arrive: () => void = () => {}
+    made.world.uploads.push(
+      (_file, name) =>
+        new Promise<Result<AttachedFile>>(
+          (resolve) => (arrive = () => resolve({ ok: true, data: { id: 'f9', name, media_type: 'application/pdf', bytes: 8, width: null, height: null, direction: 'sent' } })),
+        ),
+    )
+    made.store.tray.add([pdf()])
+    await flush()
+    const before = send(root).disabled
+    const progress = root.querySelector('[data-testid=tray-progress]')?.getAttribute('role')
+    arrive()
+    await flush()
+    const after = send(root).disabled
+    send(root).click()
+    await flush()
+    const sent = made.sent.at(-1)
+    const emptied = root.querySelectorAll('[data-testid=tray-item]').length
+    unmount()
+    expect({ before, progress, after, sent, emptied }).toEqual({ before: true, progress: 'progressbar', after: false, sent: { id: expect.any(String), text: '', files: ['f9'] }, emptied: 0 })
+  })
+})
+
+describe('the tray', () => {
+  it('marks a failed item, which a tap retries, and says why under it', async () => {
+    const { root, made, unmount } = await composer()
+    made.world.uploads.push(() => ({ ok: false, kind: 'unreachable' }))
+    made.store.tray.add([pdf()])
+    await flush()
+    const face = root.querySelector('[data-testid=tray-item] [data-testid=tray-face]') as HTMLElement
+    const failed = {
+      state: root.querySelector('[data-testid=tray-item]')?.getAttribute('data-state'),
+      face: [face.localName, face.getAttribute('aria-label')],
+      said: root.querySelector('[data-testid=tray-sentences]')?.textContent?.trim(),
+      held: send(root).disabled,
+    }
+    face.click()
+    await flush()
+    const after = root.querySelector('[data-testid=tray-item]')?.getAttribute('data-state')
+    unmount()
+    expect(failed).toEqual({ state: 'failed', face: ['button', W.files.retry('itinerary.pdf')], said: W.files.unreachable('itinerary.pdf'), held: true })
+    expect(after).toBe('arrived')
+  })
+
+  it('removes an item by its control, named by the item', async () => {
+    const { root, made, unmount } = await composer()
+    made.store.tray.add([pdf()])
+    await flush()
+    const remove = root.querySelector('[data-testid=tray-remove]') as HTMLButtonElement
+    const name = remove.getAttribute('aria-label')
+    remove.click()
+    await flush()
+    const left = root.querySelectorAll('[data-testid=tray-item]').length
+    unmount()
+    expect({ name, left }).toEqual({ name: W.files.remove('itinerary.pdf'), left: 0 })
+  })
+})
+
+describe('a message given back', () => {
+  it('puts its words in the box, before any typed since', async () => {
+    const { box, type, made, unmount } = await composer()
+    await type('And the trains.')
+    made.store.tray.giveBack('The itinerary.', [])
+    await flush()
+    const words = box.value
+    unmount()
+    expect(words).toBe('The itinerary.\nAnd the trains.')
+  })
+})
