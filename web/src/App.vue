@@ -12,6 +12,8 @@
 //   replaces MessageComposer, with the model and the context under it.
 // - The waiting permission request is shown by PermissionDialog, over
 //   whatever view is shown; no view knows of it.
+// - A picture of the conversation opens full screen in PictureViewer,
+//   over the App, until it is closed.
 // - Each view's scroller passes under the top (UNDER_TOP), whose ground is
 //   the page's own at its upper edge, one surface with the phone's status
 //   area, and thins toward its foot, blurring what passes; it fades out
@@ -26,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { store } from './app'
 import type { Answer } from './lib/api'
 import type { OpenedFrom } from './lib/conversation'
+import type { AttachedFile } from './lib/files'
 import type { About } from './lib/log'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
@@ -38,6 +41,7 @@ import LogScreen from './components/LogScreen.vue'
 import MessageComposer from './components/MessageComposer.vue'
 import NamesForm from './components/NamesForm.vue'
 import PermissionDialog from './components/PermissionDialog.vue'
+import PictureViewer from './components/PictureViewer.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import UpdateQuestion from './components/UpdateQuestion.vue'
 
@@ -147,6 +151,9 @@ watch(
     if (inQuestion) focusOn('update-now')
   },
 )
+// The picture open in the viewer, or null.
+const viewing = ref<AttachedFile | null>(null)
+
 // Puts a suggested answer in MessageComposer.
 function answerWith(words: string) {
   composer.value?.fill(words)
@@ -312,7 +319,15 @@ onBeforeUnmount(() => {
         </Button>
       </header>
 
-      <ConversationView v-if="view === 'conversation'" ref="conversation" :class="UNDER_TOP" @confirm-names="confirmNames" @what-happened="openLog" @answer-with="answerWith" />
+      <ConversationView
+        v-if="view === 'conversation'"
+        ref="conversation"
+        :class="UNDER_TOP"
+        @confirm-names="confirmNames"
+        @what-happened="openLog"
+        @answer-with="answerWith"
+        @view="(file) => (viewing = file)"
+      />
       <LogScreen v-else-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
@@ -342,6 +357,7 @@ onBeforeUnmount(() => {
       </footer>
 
       <PermissionDialog :shown="shown" :more="state.requests.length - 1" :agent="agent" :now="now" @answer="answer" />
+      <PictureViewer :file="viewing" @close="viewing = null" />
     </template>
   </div>
 </template>

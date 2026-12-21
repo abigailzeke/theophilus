@@ -11,6 +11,11 @@
 // nothing. While the user has scrolled far up, the way back to the latest
 // message stands over the conversation's foot (JumpToLatest).
 //
+// A message's files are drawn with it, in either direction (MessageFiles):
+// hers above her words, and his after his. A picture opens in the viewer,
+// which App.vue holds (`view`). Files dropped on the conversation go to
+// the tray of the box to type in.
+//
 // A tap on a message shows its time and "View log", which opens the log of
 // the user message it belongs to. For keyboard and screen reader users,
 // each message also has a focusable control, named by its time, that does
@@ -29,6 +34,7 @@ import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
+import type { AttachedFile } from '../lib/files'
 import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
 import { marksAcross, type Timed } from '../lib/timeline'
@@ -39,11 +45,12 @@ import AgentPortrait from './AgentPortrait.vue'
 import AgentTile from './AgentTile.vue'
 import AppNote from './AppNote.vue'
 import JumpToLatest from './JumpToLatest.vue'
+import MessageFiles from './MessageFiles.vue'
 import NoteLine from './NoteLine.vue'
 import ReplyText from './ReplyText.vue'
 import SuggestedAnswers from './SuggestedAnswers.vue'
 
-const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: OpenedFrom]; answerWith: [words: string] }>()
+const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: OpenedFrom]; answerWith: [words: string]; view: [file: AttachedFile] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
@@ -205,10 +212,34 @@ function messageWhen(time: string | null): string {
 
 // A message's first line, cut at 40 characters. It follows the time in the
 // controls' names, so two messages sent in the same second can be told
-// apart.
-function firstWords(text: string): string {
-  const line = [...(text.split('\n')[0] ?? '').trim()]
+// apart. A message of files and no words is named by its files' names.
+function firstWords(text: string, files: readonly AttachedFile[] = []): string {
+  const said = text.trim() ? text : files.map((file) => file.name).join(', ')
+  const line = [...(said.split('\n')[0] ?? '').trim()]
   return line.length > 40 ? `${line.slice(0, 40).join('')}…` : line.join('')
+}
+// The files of her message a reply is about, which name the reply's
+// control when her message has no words.
+function aboutFiles(id: string): AttachedFile[] {
+  const message = entries.value.find((each) => each.type === 'user' && each.about?.id === id)
+  return message?.type === 'user' ? (message.files ?? []) : []
+}
+// Whether a message has words to draw in a tile of their own: a message of
+// files alone has none.
+const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text.trim() !== '' || !entry.files
+
+// Files dragged over the conversation are taken, and dropped go to the
+// tray of the box to type in.
+function dragging(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'copy'
+}
+function dropped(event: DragEvent) {
+  const given = [...(event.dataTransfer?.files ?? [])]
+  if (!given.length) return
+  event.preventDefault()
+  store.tray.add(given)
 }
 
 // Key of the message whose menu (its time and "View log") is open. One at
@@ -383,6 +414,8 @@ onBeforeUnmount(() => {
     :aria-label="W.conversation.label"
     @scroll.passive="onScroll"
     @blur="letGo"
+    @dragover="dragging"
+    @drop="dropped"
   >
     <!-- The column: at its foot while the conversation is short, so that
          the newest message sits just above the box. -->
@@ -413,16 +446,19 @@ onBeforeUnmount(() => {
               <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
             </h2>
             <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="flex min-w-0 flex-col items-end">
-              <div data-testid="message-row" class="flex min-w-0 max-w-[82%]">
-                <p data-testid="message-text" :class="[USER_TILE, 'bg-primary-subtle text-primary-text']"><span class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+              <div data-testid="message-row" class="flex min-w-0 max-w-[82%] flex-col items-end gap-1">
+                <span v-if="entry.files" class="sr-only">{{ W.conversation.you }}: </span>
+                <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" />
+                <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, 'bg-primary-subtle text-primary-text']"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
             <div v-else-if="entry.type === 'agent'" data-testid="agent-message" data-place class="flex min-w-0 flex-col items-start">
               <div data-testid="message-row" class="flex min-w-0 max-w-9/10">
-                <div data-testid="message-text" class="min-w-0">
+                <div data-testid="message-text" class="flex min-w-0 flex-col gap-1">
                   <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
-                  <ReplyText :text="entry.text" quiet />
+                  <ReplyText v-if="worded(entry)" :text="entry.text" quiet />
+                  <MessageFiles v-if="entry.files" :files="entry.files" side="agent" quiet @view="(file) => emit('view', file)" />
                 </div>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
@@ -468,24 +504,27 @@ onBeforeUnmount(() => {
           <b :class="DAY_NAME">{{ dayOf(entry.key)?.label }}</b>&ensp;<span>{{ dayOf(entry.key)?.time }}</span>
         </h2>
         <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="mt-3 flex min-w-0 flex-col items-end" @keydown.esc="menu = null">
-          <div data-testid="message-row" class="group/message relative flex min-w-0 max-w-[82%]">
+          <div data-testid="message-row" class="group/message relative flex min-w-0 max-w-[82%] flex-col items-end gap-1">
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"
               data-testid="message-more"
               class="sr-only top-0"
               type="button"
-              :aria-label="W.log.moreAboutMessage(messageWhen(entry.about.time), firstWords(entry.about.text))"
+              :aria-label="W.log.moreAboutMessage(messageWhen(entry.about.time), firstWords(entry.about.text, entry.files))"
               :aria-expanded="menu === entry.key ? 'true' : 'false'"
               :aria-controls="`menu-${entry.key}`"
               @click="toggleMenu(entry.key)"
             ></button>
+            <span v-if="entry.files" class="sr-only">{{ W.conversation.you }}: </span>
+            <MessageFiles v-if="entry.files" :files="entry.files" side="user" ring @view="(file) => emit('view', file)" />
             <p
+              v-if="worded(entry)"
               data-testid="message-text"
               :class="[USER_TILE, 'rounded-tr-tile-tail bg-user-tile text-user-tile-foreground', RING]"
               @click="tap($event, entry)"
             >
-              <span class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}
+              <span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}
             </p>
           </div>
           <div v-if="entry.about && menu === entry.key" :id="`menu-${entry.key}`" data-testid="message-menu" :class="MENU">
@@ -515,7 +554,8 @@ onBeforeUnmount(() => {
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" />
+              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" />
+              <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" />
               <!-- The typing indicator, once for the reply while it arrives,
                    after its last tile and in none, where its next words will
                    stand. -->
@@ -532,7 +572,7 @@ onBeforeUnmount(() => {
               data-testid="message-more"
               class="sr-only top-0"
               type="button"
-              :aria-label="W.log.moreAboutReply(messageWhen(entry.about.time), firstWords(entry.about.text))"
+              :aria-label="W.log.moreAboutReply(messageWhen(entry.about.time), firstWords(entry.about.text, aboutFiles(entry.about.id)))"
               :aria-expanded="menu === entry.key ? 'true' : 'false'"
               :aria-controls="`menu-${entry.key}`"
               @click="toggleMenu(entry.key)"
