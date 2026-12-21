@@ -327,6 +327,28 @@ def test_none_are_listed_with_no_uploads_yet(files):
     assert files.uploads() == () and files.clear_unfinished() == 0
 
 
+def test_a_folder_swapped_for_a_link_once_listed_costs_nothing_outside(
+        files, workspace, tmp_path, monkeypatch):
+    # What is cleared is removed by remove's own rule, by its real path:
+    # never by the path as it was listed.
+    files.store(iter([b"x"]), ID, "txt", DAY)
+    folder = workspace / UPLOADS / "2026-12-12"
+    (folder / f".{ID}.k3j2.part").write_bytes(b"half")
+    (tmp_path / "elsewhere").mkdir()
+    outside = tmp_path / "elsewhere" / f".{ID}.k3j2.part"
+    outside.write_bytes(b"not the Workspace's")
+    listed = files._listed
+
+    def swapped():
+        found = listed()
+        os.rename(folder, workspace / UPLOADS / "was")
+        folder.symlink_to(tmp_path / "elsewhere")
+        return found
+    monkeypatch.setattr(files, "_listed", swapped)
+    assert files.clear_unfinished() == 0
+    assert outside.read_bytes() == b"not the Workspace's"
+
+
 def test_what_a_store_cut_off_left_is_cleared_and_nothing_else(files,
                                                                workspace):
     kept = files.store(iter([b"kept"]), ID, "txt", DAY)

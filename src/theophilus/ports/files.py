@@ -107,6 +107,7 @@ class Files(Protocol):
         ...
 
     def clear_unfinished(self) -> int:
-        """Remove the temporary file of every store that was cut off, and
-        return how many. Called at start, before any file is stored."""
+        """Remove the temporary file of every store that was cut off, each
+        as remove removes a file, and return how many. Called at start,
+        before any file is stored."""
         ...

@@ -8,7 +8,8 @@ checked to be the one resolved, by its device and inode, so that a link
 put in its place meanwhile is never followed. A store writes a
 temporary file in the day's folder, UNFINISHED by its name, syncs it,
 moves it to its name and syncs the folder. Each folder it makes is
-readable, writable and searchable by its owner only.
+readable, writable and searchable by its owner only. A file is removed,
+a temporary one among them, only by remove's own rule.
 
 A known limit: a folder swapped for a link between the resolving and the
 removing of a file under it. Doing so needs rights in the Workspace that
@@ -112,14 +113,11 @@ class WorkspaceFiles:
             for relative, found in self._listed())
 
     def clear_unfinished(self) -> int:
-        cleared = 0
-        root = self._root()
-        for relative, _ in self._listed():
-            if fnmatch.fnmatchcase(PurePosixPath(relative).name, UNFINISHED):
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(os.path.join(root, relative))
-                    cleared += 1
-        return cleared
+        # Each by remove's own rule, so that a folder swapped for a link
+        # once listed costs nothing outside UPLOADS.
+        return sum(self.remove(relative) for relative, _ in self._listed()
+                   if fnmatch.fnmatchcase(PurePosixPath(relative).name,
+                                          UNFINISHED))
 
     # Resolving.
 
