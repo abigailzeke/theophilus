@@ -193,10 +193,12 @@ class MindPalaceMemory:
             except WriteRefusedError as refused:
                 # The refusal and the reads are separate calls, so a message
                 # with the same ID recorded between them would make a
-                # closed session read as a taken ID. That cannot happen
-                # while one message is answered at a time, as the API server
-                # ensures: nothing else records a message with an ID, and
-                # the Chat turn and First words each hold the turn.
+                # closed session read as a taken ID, and a wrap-up between
+                # them a refused attachment as a closed session. Neither can
+                # happen while one message is answered at a time, as the API
+                # server ensures: nothing else records a message with an ID,
+                # and the Chat turn, First words and every wrap-up each hold
+                # the turn.
                 if message.conversation_id is not None and \
                         _holds(palace, message.conversation_id):
                     raise ConversationIdTaken(str(refused)) from refused

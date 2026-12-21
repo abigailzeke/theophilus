@@ -69,10 +69,6 @@ ID_LENGTH = 200
 # A party's name and a message job's name, each at most this long.
 NAME_LENGTH = 200
 
-# Who an attachment is from: the user, who sent it, or the agent, who
-# presented it.
-DIRECTIONS = ("sent", "presented")
-
 # A file's name and a media type, each at most this long, and the
 # characters that part a path, which a file's name never holds.
 FILE_TEXT_LENGTH = 255
@@ -239,7 +235,7 @@ class MindPalace:
         _check_id(id, "an attachment's id")
         if not isinstance(direction, str):
             raise TypeError("a direction is a string")
-        if direction not in DIRECTIONS:
+        if direction not in conversation.DIRECTIONS.values():
             raise ValueError('a direction is "sent" or "presented"')
         if direction == "presented":
             if turn is None:

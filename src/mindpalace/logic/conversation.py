@@ -40,7 +40,8 @@ from ..store.port import Unit
 # The most messages one page gives.
 LIMIT = 1_000
 
-# The direction of the attachments a message of each sender names.
+# The direction of the attachments a message of each sender names: the
+# user's sent and the agent's presented.
 DIRECTIONS = {"user": "sent", "agent": "presented"}
 
 
