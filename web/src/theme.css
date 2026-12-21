@@ -217,9 +217,9 @@
   --spacing-portrait-message: 28px;
   --spacing-portrait-opening: 96px;
   --spacing-portrait-names: 112px;
-  /* The room under what the top holds, in which its ground and its blur
-     fade out: the 8 points of its padding and the 1 of the hairline it no
-     longer draws, so that its height is as it was. */
+  /* The room under what the top holds, in which its ground and its
+     blurring fade out: the 8 points of its padding and the 1 of the
+     hairline it no longer draws, so that its height is as it was. */
   --spacing-top-fade: 9px;
   --aspect-portrait: 1;
 

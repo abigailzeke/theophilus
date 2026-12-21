@@ -14,10 +14,10 @@
 //   whatever view is shown; no view knows of it.
 // - Each view's scroller passes under the top (UNDER_TOP), whose ground is
 //   the page's own at its upper edge, one surface with the phone's status
-//   area, and thins over a blur toward its foot, where it fades out below
-//   the words with no line, so that what passes is seen there as it is. It
-//   stays strong enough behind the words that they hold 4.5 to 1 over any
-//   content, a photo black or white among it.
+//   area, and thins toward its foot, blurring what passes; it fades out
+//   below the words with no line, so that what passes is seen there as it
+//   is. It stays strong enough behind the words that they hold 4.5 to 1
+//   over any content, a photo black or white among it.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -287,9 +287,10 @@ onBeforeUnmount(() => {
       >
         <!-- The top's ground, a layer of its own beneath what the top holds,
              so that its fade masks no word: the page's ground at full
-             strength at its upper edge, falling to 60% at its foot, over a
-             blur; and below what the top holds, in its last 9 points, the
-             ground and the blur fade out together, with no line. -->
+             strength at its upper edge, falling to 60% toward its foot, and
+             blurring what passes under it; below what the top holds, in its
+             last 9 points, the ground and the blurring fade out together,
+             with no line. -->
         <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background to-background/60 mask-b-from-[calc(100%-var(--spacing-top-fade))] backdrop-blur-lg backdrop-saturate-140" />
         <template v-if="view === 'conversation'">
           <ConversationTop @open-settings="openSettings" @update="askUpdate" />
