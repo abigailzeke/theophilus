@@ -21,6 +21,7 @@ import re
 from datetime import date, datetime
 
 from ...errors import SchemaVersionError, WriteRefusedError
+from ..port import INTEGERS
 
 # "MIND", in the header of every database of this schema.
 APPLICATION_ID = 0x4D494E44
@@ -1328,10 +1329,6 @@ def stored_texts(values) -> str:
     return json.dumps(found, ensure_ascii=False, separators=(",", ":"))
 
 
-# The integers SQLite stores: an id beyond them names no row.
-_INTEGERS = range(-2**63, 2**63)
-
-
 def an_id(value) -> int | None:
     """An id as a statement takes it, to find a row by: an int, and never
     a bool or a text that SQLite would read as a number. An id beyond the
@@ -1339,7 +1336,7 @@ def an_id(value) -> int | None:
     row's id equals."""
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError("an id is an int")
-    return value if value in _INTEGERS else None
+    return value if value in INTEGERS else None
 
 
 def a_reference(value) -> int:

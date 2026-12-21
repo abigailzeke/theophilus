@@ -21,6 +21,7 @@ not refuse it at all."""
 from ...errors import WriteRefusedError
 from ...interface import Attachment, Message, Part
 from ..port import (
+    INTEGERS,
     Entity,
     Episode,
     Event,
@@ -213,10 +214,6 @@ _FINEST_FIRST = ("CASE kind WHEN 'day' THEN 0 WHEN 'week' THEN 1 "
 # owner names.
 _OWNERS = {"entity": ("entities", "entity"),
            "relationship": ("relationships", "relationship")}
-
-# The integers SQLite stores.
-_LOWEST, _HIGHEST = -2**63, 2**63 - 1
-
 
 class Record:
     """The record's operations, for SqliteUnit."""
@@ -742,7 +739,7 @@ def _bound(value):
     when it is lower still."""
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError("an id is an int")
-    return None if value > _HIGHEST else max(value, _LOWEST)
+    return None if value > INTEGERS[-1] else max(value, INTEGERS[0])
 
 
 def _day_or_none(day):

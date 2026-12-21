@@ -16,6 +16,8 @@ What crosses the port:
 - An id is an int. A row's id is given by the adapter when the row is
   written, and is larger than every id of its kind before it. An
   attachment's id alone is a string, which the caller gives.
+- A whole number a store keeps, an id or a count, is one of INTEGERS: 64
+  bits, signed. An id beyond them names no row.
 - A time is an aware datetime, to the millisecond, given back with the UTC
   offset it was written with. Times are ordered by the instant they name.
 - A day is a date.
@@ -61,6 +63,9 @@ from typing import Any
 from ..interface import Attachment, Message, Part
 
 # What crosses the port.
+
+# The whole numbers a store keeps.
+INTEGERS = range(-2**63, 2**63)
 
 
 @dataclass(frozen=True)

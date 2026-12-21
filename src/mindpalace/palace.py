@@ -40,7 +40,7 @@ from .logic.pattern import Pattern
 from .logic.selection import Select
 from .logic.times import checked_time
 from .logic.update import Update
-from .store.port import StatementError
+from .store.port import INTEGERS, StatementError
 
 # The kinds of consolidation, each registered once, when the door is
 # loaded.
@@ -73,9 +73,6 @@ NAME_LENGTH = 200
 # characters that part a path, which a file's name never holds.
 FILE_TEXT_LENGTH = 255
 SEPARATORS = "/\\"
-
-# The largest whole number the memory keeps.
-LARGEST = 2 ** 63 - 1
 
 # Half of a surrogate pair: a code point that is no character.
 _HALF_PAIR = re.compile("[\ud800-\udfff]")
@@ -651,8 +648,8 @@ def _check_count(value, name, least):
     """A whole number of least or more, as the memory keeps one."""
     if not isinstance(value, int) or isinstance(value, bool):
         raise TypeError(f"{name} is an int")
-    if not least <= value <= LARGEST:
-        raise ValueError(f"{name} is from {least} to {LARGEST:,}")
+    if value < least or value not in INTEGERS:
+        raise ValueError(f"{name} is from {least} to {INTEGERS[-1]:,}")
 
 
 def _check_row_id(id):
