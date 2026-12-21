@@ -1,71 +1,62 @@
-// Draws the App's icons from Loggia's own look: the portrait's arch, lit
-// as its niche is, on the App's bottle green, with no letter and no logo
-// of anyone's. One SVG is the source, and headless Chrome renders it to
-// each PNG. It writes into public/: the SVG the page uses as its icon; the
-// PNG files the manifest names; the Apple touch icon under both names iOS
-// Safari asks for at the site's root, apple-touch-icon.png and
+// Draws the App's icons from its seal, AppSeal.vue: the seal's paths, read
+// from the component, stroked at its own weight in the App's light ink on
+// the bottle green, centred, the seal's box of 24 half the icon's width.
+// One SVG is the source, with rounded corners or none, and headless Chrome
+// renders it to each PNG. It writes into public/: the SVG the page uses as
+// its icon; the PNG files the manifest names, the maskable one full bleed
+// with the seal inside its middle 60%; the Apple touch icon under both
+// names iOS Safari asks for at the site's root, apple-touch-icon.png and
 // apple-touch-icon-precomposed.png, square and opaque, since iOS rounds
-// the corners itself and draws a transparent pixel black; and
-// favicon.ico, which a browser asks for by itself, with a 16 and a 32
-// pixel PNG in it. Run with `npm run icons`; the files it writes are
-// committed.
+// the corners itself and draws a transparent pixel black; and favicon.ico,
+// which a browser asks for by itself, with a 16 and a 32 pixel PNG in it.
+// Run with `npm run icons`; the files it writes are committed.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
 // profile of its own in a temporary folder; it opens no window.
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 
 const OUT = fileURLToPath(new URL('../public/', import.meta.url))
+const SEAL = fileURLToPath(new URL('../src/components/AppSeal.vue', import.meta.url))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
-// Loggia's bottle green, and the rose niche the icons were drawn with, as
-// the App's stylesheet before direction A gave them in light.
-const GREEN = '#1d3d30'
-const NICHE_TOP = '#f8eef0'
-const NICHE_BOTTOM = '#ead6da'
+// The seal as AppSeal.vue draws it: in a box of 24, its three paths, and
+// its weight.
+const seal = await readFile(SEAL, 'utf8')
+const PATHS = [...seal.matchAll(/<path d="([^"]+)" \/>/g)].map((found) => found[1])
+const WEIGHT = Number(/stroke-width="([\d.]+)"/.exec(seal)?.[1])
+assert.ok(seal.includes('viewBox="0 0 24 24"'), 'AppSeal.vue draws the seal in a box of 24')
+assert.equal(PATHS.length, 3, 'AppSeal.vue draws the seal in three paths')
 
-// The icon in a square of 512: the ground, with rounded corners or none,
-// and the arch, as wide as the share of the square given, in the
-// portrait's proportions, 36 by 44, its foot's corners as the portrait's.
-function iconSvg({ corner, width }) {
-  const size = 512
-  const w = size * width
-  const h = (w * 44) / 36
-  const half = w / 2
-  const foot = (w * 3) / 36
-  const left = (size - w) / 2
-  const right = left + w
-  const top = (size - h) / 2
-  const shoulder = top + half
-  const bottom = top + h
-  const f = (n) => n.toFixed(2)
-  const arch = [
-    `M${f(left)} ${f(shoulder)}`,
-    `A${f(half)} ${f(half)} 0 0 1 ${f(right)} ${f(shoulder)}`,
-    `V${f(bottom - foot)}`,
-    `A${f(foot)} ${f(foot)} 0 0 1 ${f(right - foot)} ${f(bottom)}`,
-    `H${f(left + foot)}`,
-    `A${f(foot)} ${f(foot)} 0 0 1 ${f(left)} ${f(bottom - foot)}`,
-    'Z',
-  ].join(' ')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">
-<defs><linearGradient id="niche" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${NICHE_TOP}"/><stop offset="1" stop-color="${NICHE_BOTTOM}"/></linearGradient></defs>
-<rect width="${size}" height="${size}"${corner ? ` rx="${f(size * corner)}"` : ''} fill="${GREEN}"/>
-<path d="${arch}" fill="url(#niche)"/>
+// The ground the icons have always had, and the App's light ink.
+const GREEN = '#1d3d30'
+const INK = '#f3f5f4'
+const SIZE = 512
+
+// The icon in a box of 512: the ground, with rounded corners or none, and
+// the seal's paths in a box of 256 at its middle, at the weight given in
+// the seal's units.
+function iconSvg({ corner, paths = PATHS, weight = WEIGHT }) {
+  const mark = SIZE / 2
+  const at = (SIZE - mark) / 2
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}">
+<rect width="${SIZE}" height="${SIZE}"${corner ? ` rx="${(SIZE * corner).toFixed(2)}"` : ''} fill="${GREEN}"/>
+<svg x="${at}" y="${at}" width="${mark}" height="${mark}" viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">
+${paths.map((d) => `<path d="${d}"/>`).join('\n')}
+</svg>
 </svg>
 `
 }
 
 // The page's own icon and the manifest's, with rounded corners; the
-// maskable one full bleed, with the arch inside the safe circle; and the
-// Apple touch icon square and opaque.
-const ROUNDED = { corner: 0.22, width: 0.42 }
-const SQUARE = { corner: 0, width: 0.42 }
-const MASKABLE = { corner: 0, width: 0.34 }
+// maskable one and the Apple touch icon square, full bleed and opaque.
+const ROUNDED = { corner: 0.22 }
+const SQUARE = { corner: 0 }
 
 // An ICO file that holds PNG images, each with its size.
 function ico(images) {
@@ -108,7 +99,7 @@ try {
   await writeFile(path.join(OUT, 'icon.svg'), iconSvg(ROUNDED))
   await writeFile(path.join(OUT, 'icon-192.png'), await render(ROUNDED, 192))
   await writeFile(path.join(OUT, 'icon-512.png'), await render(ROUNDED, 512))
-  await writeFile(path.join(OUT, 'icon-maskable-512.png'), await render(MASKABLE, 512))
+  await writeFile(path.join(OUT, 'icon-maskable-512.png'), await render(SQUARE, 512))
   const touch = await render(SQUARE, 180)
   await writeFile(path.join(OUT, 'apple-touch-icon.png'), touch)
   await writeFile(path.join(OUT, 'apple-touch-icon-precomposed.png'), touch)
