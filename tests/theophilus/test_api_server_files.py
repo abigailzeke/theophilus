@@ -378,12 +378,14 @@ def test_a_sent_picture_is_served_as_it_is_under_the_sandbox(world):
     assert len(headers.get_all("X-Content-Type-Options")) == 1
 
 
-def test_a_pdf_is_served_as_itself_with_no_sandbox(world):
+def test_a_pdf_is_served_as_itself_framed_by_nothing_and_unsandboxed(
+        world):
     made = world.uploaded(PDF, "fares.pdf")
     status, headers, body = world.fetch(made["id"])
     assert (status, body, headers["Content-Type"]) == \
         (200, PDF, "application/pdf")
-    assert "Content-Security-Policy" not in headers
+    assert headers.get_all("Content-Security-Policy") == \
+        ["frame-ancestors 'none'"]
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Cross-Origin-Resource-Policy"] == "same-origin"
 

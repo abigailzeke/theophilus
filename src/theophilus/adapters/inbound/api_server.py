@@ -291,12 +291,16 @@ TOLD_FILE = {"not_found": "No file has that ID.",
              "gone": "This file is no longer kept."}
 
 # How a file is served, by its media type: the type it is served as, and
-# whether it goes under the photo's sandbox. A PDF goes with none, since a
-# sandbox can stop a browser's own viewer; every text as plain text.
-SERVED_AS = {JPEG: (JPEG, True), PNG: (PNG, True), WEBP: (WEBP, True),
-             file_types.PDF: (file_types.PDF, False)}
-SERVED_TEXT = ("text/plain; charset=utf-8", True)
-SERVED_OTHER = ("application/octet-stream", True)
+# its Content-Security-Policy. Every one but a PDF goes under the photo's
+# sandbox; a PDF is framed by nothing, and its viewer is not sandboxed,
+# since a sandbox can stop a browser's own viewer. Every text goes as
+# plain text.
+PDF_POLICY = "frame-ancestors 'none'"
+SERVED_AS = {JPEG: (JPEG, PHOTO_POLICY), PNG: (PNG, PHOTO_POLICY),
+             WEBP: (WEBP, PHOTO_POLICY),
+             file_types.PDF: (file_types.PDF, PDF_POLICY)}
+SERVED_TEXT = ("text/plain; charset=utf-8", PHOTO_POLICY)
+SERVED_OTHER = ("application/octet-stream", PHOTO_POLICY)
 # Cache-Control of a sent file, which never changes, and of a presented
 # one, which the agent may change, revalidated by its ETag.
 SENT_KEPT = "private, max-age=31536000, immutable"
@@ -1892,9 +1896,9 @@ class _Handler(BaseHTTPRequestHandler):
 
         Content-Type is the media type recorded, never one from the
         request: a picture's own, under PHOTO_POLICY; a PDF as
-        application/pdf with no policy, since a sandbox can stop a
-        browser's own viewer; and every text as text/plain; charset=utf-8,
-        under PHOTO_POLICY. Every answer carries X-Content-Type-Options
+        application/pdf under PDF_POLICY alone, framed by nothing and not
+        sandboxed, since a sandbox can stop a browser's own viewer; and
+        every text as text/plain; charset=utf-8, under PHOTO_POLICY. Every answer carries X-Content-Type-Options
         nosniff, Cross-Origin-Resource-Policy same-origin and
         Referrer-Policy no-referrer, as the photo does, and
         Content-Disposition inline, with the file's name as
@@ -1917,10 +1921,9 @@ class _Handler(BaseHTTPRequestHandler):
         if opened is None:
             return self._refuse(410, "gone", TOLD_FILE["gone"])
         with opened.stream as stream:
-            served, sandboxed = _served_as(held.media_type)
-            headers = {"Content-Type": served,
-                       **{name: value for name, value in PHOTO_HEADERS.items()
-                          if sandboxed or name != "Content-Security-Policy"},
+            served, policy = _served_as(held.media_type)
+            headers = {"Content-Type": served, **PHOTO_HEADERS,
+                       "Content-Security-Policy": policy,
                        "Content-Disposition": "inline; filename*=UTF-8''" +
                        quote(held.name, safe="!")}
             fresh = False
@@ -2631,9 +2634,9 @@ def _file_name(headers: Any) -> str | None:
     return name if is_name(name) else None
 
 
-def _served_as(media_type: str) -> tuple[str, bool]:
-    """The type a file of media_type is served as, and whether it goes
-    under the photo's sandbox."""
+def _served_as(media_type: str) -> tuple[str, str]:
+    """The type a file of media_type is served as, and its
+    Content-Security-Policy."""
     if media_type in SERVED_AS:
         return SERVED_AS[media_type]
     return SERVED_TEXT if media_type.startswith("text/") else SERVED_OTHER
