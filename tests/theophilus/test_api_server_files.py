@@ -22,6 +22,7 @@ from fakes import FakeLog, FakeMemory
 from files_support import CSV, MARKDOWN, PDF, photo, png_of
 from log_support import requests_logged
 from test_api_server import AT, REPLY, World, events
+from theophilus.adapters.inbound import api_server
 from theophilus.adapters.inbound.api_server import (
     FILE_REFUSED,
     PHOTO_POLICY,
@@ -293,6 +294,35 @@ def test_a_file_the_memory_does_not_record_is_removed(world):
     status, _, body = world.upload(MARKDOWN, "plan.md")
     assert (status, body["error"]) == (503, "memory_unavailable")
     assert world.stored() == {}
+
+
+def test_a_file_whose_name_is_held_is_never_replaced(world, monkeypatch):
+    first = world.uploaded(MARKDOWN, "plan.md")
+    # An ID made twice, as two in 2**64 could be.
+    monkeypatch.setattr(api_server, "new_id", lambda: first["id"])
+    status, _, body = world.upload(b"Other words.", "other.md")
+    assert (status, body["error"]) == (500, "failed")
+    path = world.workspace / world.memory.attachment(first["id"]).path
+    assert path.read_bytes() == MARKDOWN
+    assert len(world.memory.attachments) == 1 and len(world.stored()) == 1
+
+
+class Unremovable(WorkspaceFiles):
+    """The Workspace's files, of which none can be removed."""
+
+    def remove(self, path):
+        raise OSError("no removing here")
+
+
+def test_a_removal_that_fails_never_hides_the_memorys_error(workspace):
+    world = Files(workspace)
+    try:
+        world.server.files = Unremovable(workspace)
+        world.memory.close()
+        status, _, body = world.upload(MARKDOWN, "plan.md")
+        assert (status, body["error"]) == (503, "memory_unavailable")
+    finally:
+        world.server.stop()
 
 
 def test_each_refusal_has_its_status_and_a_message_of_its_own():

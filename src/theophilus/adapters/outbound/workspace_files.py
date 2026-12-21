@@ -7,13 +7,15 @@ to. A file is opened without following a link, and the file opened is
 checked to be the one resolved, by its device and inode, so that a link
 put in its place meanwhile is never followed. A store writes a
 temporary file in the day's folder, UNFINISHED by its name, syncs it,
-moves it to its name and syncs the folder. Each folder it makes is
-readable, writable and searchable by its owner only. A file is removed,
-a temporary one among them, only by remove's own rule.
+links it to its name, which fails when a file already holds that name,
+removes it and syncs the folder. Each folder it makes is readable,
+writable and searchable by its owner only. A file is removed, a
+temporary one among them, only by remove's own rule.
 
 A known limit: a folder swapped for a link between the resolving and the
-removing of a file under it. Doing so needs rights in the Workspace that
-already reach every file the account can."""
+removing of a file under it, or between the checking of the day's folder
+and the storing of a file in it. Doing so needs rights in the Workspace
+that already reach every file the account can."""
 
 import contextlib
 import fnmatch
@@ -59,11 +61,13 @@ class WorkspaceFiles:
                     file.write(piece)
                 file.flush()
                 os.fsync(file.fileno())
-            os.replace(temporary, os.path.join(folder, f"{id}.{extension}"))
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
+            # Linked to its name, never replacing a file that holds it.
+            os.link(temporary, os.path.join(folder, f"{id}.{extension}"))
+        finally:
+            # A temporary file left only by a failed unlink is cleared at
+            # the next start.
+            with contextlib.suppress(OSError):
                 os.unlink(temporary)
-            raise
         _sync(folder)
         return f"{UPLOADS}/{day.isoformat()}/{id}.{extension}"
 

@@ -5,10 +5,10 @@ A sent file, one the user sends with a message, is stored by Theophilus
 under UPLOADS in the Workspace, as uploads/<yyyy-mm-dd>/<id>.<extension>:
 the day it was received, its ID, ID_DIGITS hexadecimal digits that new_id
 makes, and the extension of the type its bytes were found to be. It is
-written as its bytes arrive, to a temporary file in its folder, and moved
-to its name once whole, readable and writable by its owner only. A
-presented file, one the agent makes, stays where the agent wrote it,
-anywhere in the Workspace.
+written as its bytes arrive, to a temporary file in its folder, and given
+its name once whole, never in place of another file, readable and
+writable by its owner only. A presented file, one the agent makes, stays
+where the agent wrote it, anywhere in the Workspace.
 
 Every path the port takes and gives is relative to the Workspace, with "/"
 between its parts; a path it takes may also be absolute. A path names a
@@ -77,8 +77,10 @@ class Files(Protocol):
 
         pieces are its bytes, in order, written as they come. When reading
         them raises, the temporary file is removed and what was raised is
-        raised again, so nothing is stored. Raises ValueError for an ID not
-        of new_id's form or an extension that is not 1 to 10 lower-case
+        raised again, so nothing is stored. A stored file never replaces
+        another: FileExistsError is raised, and nothing stored, when a file
+        already holds its name. Raises ValueError for an ID not of
+        new_id's form or an extension that is not 1 to 10 lower-case
         letters and digits, and OSError when the folder cannot be written,
         or when UPLOADS or the day's folder is a link or not a folder of
         the Workspace's own."""

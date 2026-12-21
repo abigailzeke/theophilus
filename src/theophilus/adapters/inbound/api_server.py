@@ -42,6 +42,7 @@ gives its request and response.
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
+import contextlib
 import itertools
 import json
 import os
@@ -1848,7 +1849,8 @@ class _Handler(BaseHTTPRequestHandler):
         """Store a file's body as it arrives, checking it, and record it.
 
         Raises FileRefused or BodyRefused, storing nothing. A file the
-        memory does not record is removed."""
+        memory does not record is removed, and what the memory raised is
+        raised, whatever the removal does."""
         name = _file_name(self.headers)
         if name is None:
             raise FileRefused(file_types.BAD_NAME)
@@ -1873,7 +1875,10 @@ class _Handler(BaseHTTPRequestHandler):
                 id, "sent", path, name, found.media_type, found.bytes, when,
                 width=found.width, height=found.height))
         except BaseException:
-            api.files.remove(path)
+            # The proxy logs a removal that fails; the memory's error is
+            # the one the caller is told.
+            with contextlib.suppress(Exception):
+                api.files.remove(path)
             raise
 
     def _send_file(self, api: ApiServer, ident: str) -> None:

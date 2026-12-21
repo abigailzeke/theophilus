@@ -1026,13 +1026,13 @@ class FakeFiles:
     gives as it is kept, a fixed time unless a test sets another.
 
     store keeps a sent file under uploads/ as the port names it, or
-    nothing when reading its pieces raises; put keeps any other file a
-    test arranges, under uploads/ or not. A path names a file the fake
-    holds, as it was given; resolve gives it back, and open gives its
-    bytes. remove removes one under uploads/ alone. unfinished holds the
-    temporary files a test says a store cut off left, which
-    clear_unfinished removes. Kept for a test to read: the files, and each
-    path removed, in order."""
+    nothing when reading its pieces raises or a file holds its name; put
+    keeps any other file a test arranges, under uploads/ or not. A path
+    names a file the fake holds, as it was given; resolve gives it back,
+    and open gives its bytes. remove removes one under uploads/ alone.
+    unfinished holds the temporary files a test says a store cut off
+    left, which clear_unfinished removes. Kept for a test to read: the
+    files, and each path removed, in order."""
 
     def __init__(self) -> None:
         self.files: dict[str, tuple[bytes, datetime]] = {}
@@ -1055,8 +1055,10 @@ class FakeFiles:
             raise ValueError("an extension is 1 to 10 lower-case letters "
                              "and digits")
         data = b"".join(pieces)
-        return self.put(f"{UPLOADS}/{day.isoformat()}/{id}.{extension}",
-                        data)
+        path = f"{UPLOADS}/{day.isoformat()}/{id}.{extension}"
+        if path in self.files:
+            raise FileExistsError("a file holds that name")
+        return self.put(path, data)
 
     def resolve(self, path: str) -> str | None:
         return path if path in self.files else None

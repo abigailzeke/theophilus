@@ -106,6 +106,26 @@ def test_a_store_writes_each_piece_as_it_comes(files, workspace):
                held == 0o600 for name, held in seen)
 
 
+def test_a_stored_file_never_replaces_one_that_holds_its_name(files,
+                                                              workspace):
+    path = files.store(iter([b"first"]), ID, "txt", DAY)
+    with pytest.raises(FileExistsError):
+        files.store(iter([b"second"]), ID, "txt", DAY)
+    assert (workspace / path).read_bytes() == b"first"
+    assert os.listdir(workspace / UPLOADS / "2026-12-12") == [f"{ID}.txt"]
+    # Of another extension, it is another name.
+    assert files.store(iter([b"x"]), ID, "md", DAY) == \
+        f"uploads/2026-12-12/{ID}.md"
+
+
+def test_the_fake_never_replaces_one_either():
+    fake = FakeFiles()
+    path = fake.store(iter([b"first"]), ID, "txt", DAY)
+    with pytest.raises(FileExistsError):
+        fake.store(iter([b"second"]), ID, "txt", DAY)
+    assert fake.files[path][0] == b"first"
+
+
 @pytest.mark.parametrize("id, extension", [
     ("0123456789ABCDEF", "txt"), ("../escape0123456", "txt"), (ID, ""),
     (ID, "TXT"), (ID, "t/x"), (ID, "toolongforanextension")])
