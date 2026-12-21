@@ -3,10 +3,11 @@
 // A picture opens in the App's own viewer (PictureViewer). Any other file
 // is a link to its bytes that opens in a new tab, in the browser's own
 // viewer, but where openingOf() says otherwise:
-// - a PDF goes to the device's share sheet, where the browser can share a
-//   file, so that a phone shows it in its own viewer and the App stays
-//   where it was, as a phone's home-screen app would not, its one view
-//   replaced by the PDF with no way back;
+// - a PDF goes to the device's share sheet on a coarse pointer, a phone's
+//   or a tablet's, where the browser can share a file, so that the device
+//   shows it in its own viewer and the App stays where it was, as a
+//   home-screen app would not, its one view replaced by the PDF with no
+//   way back; on a fine pointer it opens in a new tab, as any other;
 // - Markdown and text open in a new tab, until the reader, a later slice,
 //   draws them in the App: this is where it will be called from.
 //
@@ -31,9 +32,12 @@ export function sharesType(name: string, type: string, nav: Navigator = navigato
   }
 }
 
-export function openingOf(file: AttachedFile, nav: Navigator = navigator): Opening {
+// Whether the device's pointer is coarse, a finger's.
+const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
+export function openingOf(file: AttachedFile, nav: Navigator = navigator, touch: boolean = coarse()): Opening {
   if (isPicture(file)) return 'viewer'
-  if (file.media_type === 'application/pdf' && sharesType(file.name, file.media_type, nav)) return 'share'
+  if (file.media_type === 'application/pdf' && touch && sharesType(file.name, file.media_type, nav)) return 'share'
   return 'tab'
 }
 
