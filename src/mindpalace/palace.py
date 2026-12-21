@@ -20,13 +20,15 @@ comes out of the door as a StorageError."""
 
 import re
 import threading
+import unicodedata
+from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 from . import store as _stores
 from .errors import ClosedError, ReentryError, StorageError
-from .interface import Message, Part, Recorded, Row, Task
+from .interface import Attachment, Message, Part, Recorded, Row, Task
 from .keys import check_key
 from .logic import consolidation, context, conversation, kinds, parties, \
     retrieval, rollups, settings, tasks
@@ -66,6 +68,18 @@ ID_LENGTH = 200
 
 # A party's name and a message job's name, each at most this long.
 NAME_LENGTH = 200
+
+# Who an attachment is from: the user, who sent it, or the agent, who
+# presented it.
+DIRECTIONS = ("sent", "presented")
+
+# A file's name and a media type, each at most this long, and the
+# characters that part a path, which a file's name never holds.
+FILE_TEXT_LENGTH = 255
+SEPARATORS = "/\\"
+
+# The largest whole number the memory keeps.
+LARGEST = 2 ** 63 - 1
 
 # Half of a surrogate pair: a code point that is no character.
 _HALF_PAIR = re.compile("[\ud800-\udfff]")
@@ -141,22 +155,34 @@ class MindPalace:
 
     def record_message(self, session: str, time: datetime, sender: str,
                        text: str, job: str | None = None,
-                       conversation_id: str | None = None) -> Recorded:
-        """Appends one message of the conversation and gives its id, its
-        session and its time, with created true. The message is on disk
+                       conversation_id: str | None = None,
+                       attachments: Sequence[str] = ()) -> Recorded:
+        """Appends one message of the conversation, with the attachments
+        it names, and gives its id, its session, its time, its text as
+        kept and its attachments, with created true. The message is on disk
         when this returns.
 
         session names the conversation's session; time is an aware
         datetime, kept to the millisecond with its UTC offset; sender is
         "user" or "agent"; text is the message exactly as written, holding
-        more than white space. job is the message job whose delivered
-        words these are, at most 200 characters with no NUL, and only the
-        agent's words carry one.
+        more than white space, or, for a message with attachments, white
+        space alone or nothing, which is kept as the empty text. job is
+        the message job whose delivered words these are, at most 200
+        characters with no NUL, and only the agent's words carry one.
         conversation_id is the conversation's own ID of the message: when
-        the record holds it with the same sender, text and job, in
-        whatever session, nothing is written and the message held comes
-        back, with created false; with another, the write is refused. A
-        session whose consolidation has begun takes no more messages."""
+        the record holds it with the same sender, text, job and
+        attachments, in whatever session, nothing is written and the
+        message held comes back, with created false; with another, the
+        write is refused. A session whose consolidation has begun takes no
+        more messages.
+
+        attachments are the ids of the attachments it names, each once,
+        attached in this order in the same transaction: the user's message
+        names sent attachments and the agent's presented ones, each
+        unattached, or, sent again, the ones it holds already, in the same
+        order. One attached elsewhere, or of the other direction, is
+        refused with WriteRefusedError, and one no attachment has is
+        NotFoundError; nothing is written."""
         _check_id(session, "a session")
         time = checked_time(time)
         if not isinstance(sender, str):
@@ -165,8 +191,10 @@ class MindPalace:
             raise ValueError('a sender is "user" or "agent"')
         if not isinstance(text, str):
             raise TypeError("a message's text is a string")
-        if not text.strip():
-            raise ValueError("a message's text holds more than white space")
+        attachments = _checked_ids(attachments)
+        if not text.strip() and not attachments:
+            raise ValueError("a message's text holds more than white space, "
+                             "unless the message has an attachment")
         _check_whole(text, "a message's text")
         if job is not None:
             if not isinstance(job, str):
@@ -181,7 +209,98 @@ class MindPalace:
             _check_id(conversation_id, "a conversation ID")
         with self._writing() as unit:
             return conversation.record_message(
-                unit, session, time, sender, text, job, conversation_id)
+                unit, session, time, sender, text, job, conversation_id,
+                attachments)
+
+    def record_attachment(self, id: str, direction: str, path: str,
+                          name: str, media_type: str, bytes: int,
+                          time: datetime, turn: str | None = None,
+                          width: int | None = None,
+                          height: int | None = None) -> Attachment:
+        """Records an attachment before its message, unattached, and gives
+        it as the memory holds it. It is on disk when this returns.
+
+        id is the caller's, checked as a conversation ID is. direction is
+        "sent", for a file the user sent, which waits for the message that
+        names it, or "presented", for one the agent presented, which
+        carries its turn, the conversation ID of the user's message being
+        answered, and waits for that turn's reply; a sent one carries no
+        turn. path is where its bytes lie, a string that is not empty and
+        holds no NUL, which the memory never reads; name, 1 to 255
+        characters with no control character, "/" or "\\"; media_type, 1
+        to 255 characters with no control character; bytes, its size, from
+        0; width and height, a picture's, each from 1, or neither; time,
+        an aware datetime, kept as a message's is.
+
+        A presented attachment whose turn already holds an unattached one
+        at the same path is that one: nothing is written, and it comes
+        back with its own id. An id another attachment holds is refused
+        with WriteRefusedError."""
+        _check_id(id, "an attachment's id")
+        if not isinstance(direction, str):
+            raise TypeError("a direction is a string")
+        if direction not in DIRECTIONS:
+            raise ValueError('a direction is "sent" or "presented"')
+        if direction == "presented":
+            if turn is None:
+                raise ValueError("a presented attachment carries its turn")
+            _check_id(turn, "a turn")
+        elif turn is not None:
+            raise ValueError("a sent attachment carries no turn")
+        if not isinstance(path, str):
+            raise TypeError("a path is a string")
+        if not path or "\x00" in path:
+            raise ValueError("a path is not empty, and holds no NUL")
+        _check_whole(path, "a path")
+        _check_text(name, "a file's name", FILE_TEXT_LENGTH, SEPARATORS)
+        _check_text(media_type, "a media type", FILE_TEXT_LENGTH)
+        _check_count(bytes, "a size", 0)
+        if (width is None) != (height is None):
+            raise ValueError("a width and a height are given together")
+        if width is not None:
+            _check_count(width, "a width", 1)
+            _check_count(height, "a height", 1)
+        time = checked_time(time)
+        with self._writing() as unit:
+            return conversation.record_attachment(
+                unit, id, direction, turn, path, name, media_type, bytes,
+                width, height, time)
+
+    def attachment(self, id: str) -> Attachment | None:
+        """The attachment with this id, attached or not, or None. Nothing
+        is written. id is checked as record_attachment checks it."""
+        _check_id(id, "an attachment's id")
+        with self._reading() as unit:
+            return unit.attachment(id)
+
+    def turn_attachments(self, turn: str) -> list[Attachment]:
+        """The unattached presented attachments of a turn, by the
+        conversation ID of its user's message, in the order they were
+        recorded: those its reply will name. Nothing is written. turn is
+        checked as a conversation ID is."""
+        _check_id(turn, "a turn")
+        with self._reading() as unit:
+            return list(unit.turn_attachments(turn))
+
+    def unattached_attachments(self,
+                               older_than: datetime) -> list[Attachment]:
+        """The unattached attachments, sent and presented, recorded before
+        the instant older_than names, oldest first: those no message has
+        named in time. Nothing is written. older_than is an aware datetime,
+        checked as a message's time is."""
+        older_than = checked_time(older_than)
+        with self._reading() as unit:
+            return list(unit.unattached_attachments(older_than))
+
+    def forget_attachment(self, id: str) -> bool:
+        """Forgets an unattached attachment, and gives True. Gives False,
+        and writes nothing, when no attachment has this id or it is
+        attached, since an attached one is kept with its message. The
+        memory removes no file. id is checked as record_attachment checks
+        it."""
+        _check_id(id, "an attachment's id")
+        with self._writing() as unit:
+            return conversation.forget_attachment(unit, id)
 
     def begin_consolidation(self, session: str,
                             requested_by: str | None = None) -> int | None:
@@ -502,6 +621,42 @@ def _check_whole(value, name):
     if _HALF_PAIR.search(value):
         raise ValueError(f"{name} holds half of a surrogate pair, which is "
                          "not text")
+
+
+def _checked_ids(ids):
+    """The attachments a message names, as a tuple of their ids: a
+    sequence of strings, each an ID as _check_id takes it, and none
+    twice."""
+    if isinstance(ids, (str, bytes)) or not isinstance(ids, Sequence):
+        raise TypeError("attachments are a sequence of attachments' ids")
+    ids = tuple(ids)
+    for id in ids:
+        _check_id(id, "an attachment's id")
+    if len(set(ids)) < len(ids):
+        raise ValueError("a message names each attachment once")
+    return ids
+
+
+def _check_text(value, name, longest, also=""):
+    """A file's name or a media type: a string of 1 to longest
+    characters, with no control character, none of also, and whole."""
+    if not isinstance(value, str):
+        raise TypeError(f"{name} is a string")
+    if not 1 <= len(value) <= longest:
+        raise ValueError(f"{name} is 1 to {longest} characters long")
+    if any(unicodedata.category(character) == "Cc" or character in also
+           for character in value):
+        raise ValueError(f"{name} holds no control character"
+                         + "".join(f", nor {each!r}" for each in also))
+    _check_whole(value, name)
+
+
+def _check_count(value, name, least):
+    """A whole number of least or more, as the memory keeps one."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{name} is an int")
+    if not least <= value <= LARGEST:
+        raise ValueError(f"{name} is from {least} to {LARGEST:,}")
 
 
 def _check_row_id(id):

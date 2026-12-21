@@ -26,7 +26,8 @@ TYPES = {
                  "name": str, "media_type": str, "bytes": int,
                  "width": int | None, "height": int | None,
                  "time": datetime},
-    Recorded: {"id": int, "created": bool, "session": str, "time": datetime},
+    Recorded: {"id": int, "created": bool, "session": str, "time": datetime,
+               "text": str, "attachments": tuple[Attachment, ...]},
     Message: {"id": int, "conversation_id": str | None, "session": str,
               "time": datetime, "sender": str, "text": str,
               "job": str | None, "attachments": tuple[Attachment, ...]},
@@ -42,7 +43,8 @@ SENT = Attachment("f-1", "sent", None, 12, 1, "uploads/2026-12-04/f-1.jpg",
 
 EXAMPLES = {
     Attachment: tuple(getattr(SENT, name) for name in TYPES[Attachment]),
-    Recorded: (12, True, "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc)),
+    Recorded: (12, True, "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc),
+               "", (SENT,)),
     Message: (12, "m-1", "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc),
               "user", "Hello.", None, (SENT,)),
     Task: (3, "extract", "Read these messages.", {"type": "object"}, 1),
@@ -81,8 +83,22 @@ SIGNATURES = {
     "set_parties": ("(agent_name: str, user_name: str) -> None"),
     "record_message": (
         "(session: str, time: datetime.datetime, sender: str, text: str, "
-        "job: str | None = None, conversation_id: str | None = None) "
+        "job: str | None = None, conversation_id: str | None = None, "
+        "attachments: collections.abc.Sequence[str] = ()) "
         "-> mindpalace.interface.Recorded"),
+    # Attachments, before their message and until it.
+    "record_attachment": (
+        "(id: str, direction: str, path: str, name: str, media_type: str, "
+        "bytes: int, time: datetime.datetime, turn: str | None = None, "
+        "width: int | None = None, height: int | None = None) "
+        "-> mindpalace.interface.Attachment"),
+    "attachment": "(id: str) -> mindpalace.interface.Attachment | None",
+    "turn_attachments": (
+        "(turn: str) -> list[mindpalace.interface.Attachment]"),
+    "unattached_attachments": (
+        "(older_than: datetime.datetime) "
+        "-> list[mindpalace.interface.Attachment]"),
+    "forget_attachment": "(id: str) -> bool",
     "begin_consolidation": (
         "(session: str, requested_by: str | None = None) -> int | None"),
     "consolidation": "(id: int) -> dict",

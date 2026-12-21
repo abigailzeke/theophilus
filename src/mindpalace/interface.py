@@ -38,13 +38,16 @@ class Attachment:
 @dataclass(frozen=True)
 class Recorded:
     """What record_message did: the message's id; created, false when the
-    memory already held its conversation ID and wrote nothing; and the
-    session and time the message is recorded under, those of the message
-    already held when it was held."""
+    memory already held its conversation ID and wrote nothing; the session
+    and time the message is recorded under, those of the message already
+    held when it was held; its text as kept, the empty text for a message
+    with no words; and its attachments, in their order."""
     id: int
     created: bool
     session: str
     time: datetime
+    text: str
+    attachments: tuple[Attachment, ...]
 
 
 @dataclass(frozen=True)

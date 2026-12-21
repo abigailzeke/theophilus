@@ -41,7 +41,8 @@ def test_an_unknown_id_is_shown_without_quotes():
 
 
 VALUES = {
-    Recorded: (12, True, "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc)),
+    Recorded: (12, True, "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc),
+               "Hello.", ()),
     Message: (12, "m-1", "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc),
               "user", "Hello.", None),
     Task: (3, "extract", "Read these messages.", {"type": "object"}, 1),

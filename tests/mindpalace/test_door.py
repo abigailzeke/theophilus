@@ -94,6 +94,14 @@ CALLS = {
     "set_parties": lambda palace: palace.set_parties("Orrin", "Ana"),
     "record_message": lambda palace: palace.record_message(
         "s-1", at(9), "user", "Too late."),
+    "record_attachment": lambda palace: palace.record_attachment(
+        "f-1", "sent", "uploads/f-1.jpg", "Quay.jpg", "image/jpeg", 10,
+        at(9)),
+    "attachment": lambda palace: palace.attachment("f-1"),
+    "turn_attachments": lambda palace: palace.turn_attachments("c-1"),
+    "unattached_attachments": lambda palace: palace.unattached_attachments(
+        at(9)),
+    "forget_attachment": lambda palace: palace.forget_attachment("f-1"),
     "begin_consolidation": lambda palace: palace.begin_consolidation("s-1"),
     "consolidation": lambda palace: palace.consolidation(1),
     "recover_tasks": lambda palace: palace.recover_tasks(),

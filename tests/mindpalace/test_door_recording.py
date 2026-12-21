@@ -24,10 +24,10 @@ def everything(palace):
 
 def test_a_message_is_recorded_with_its_id_session_and_time(palace):
     assert palace.record_message("s-1", at(9), "user", "Good morning.") == \
-        Recorded(1, True, "s-1", at(9))
+        Recorded(1, True, "s-1", at(9), "Good morning.", ())
     assert palace.record_message("s-1", at(9, 1), "agent", "Morning.",
                                  job="wake-up", conversation_id="m-2") == \
-        Recorded(2, True, "s-1", at(9, 1))
+        Recorded(2, True, "s-1", at(9, 1), "Morning.", ())
     [first, second] = reversed(palace.read_messages())
     assert (second.sender, second.job, second.conversation_id) == (
         "agent", "wake-up", "m-2")
@@ -111,7 +111,8 @@ def test_the_same_conversation_id_with_the_same_message_writes_nothing(
                                   "Good morning.", job="wake-up",
                                   conversation_id="m-1")
     # The message held comes back: its session and time, not the call's.
-    assert again == Recorded(first.id, False, "s-1", at(9))
+    assert again == Recorded(first.id, False, "s-1", at(9), "Good morning.",
+                             ())
     assert again.time.utcoffset() == timedelta(hours=8)
     assert everything(palace) == before
 
@@ -149,7 +150,7 @@ def test_a_session_whose_consolidation_has_begun_takes_no_more_messages(
                                  conversation_id="m-1").created is False
     assert palace.record_message(
         "s-2", at(10), "user", "Still there?", conversation_id="m-2") == \
-        Recorded(2, True, "s-2", at(10))
+        Recorded(2, True, "s-2", at(10), "Still there?", ())
 
 
 def test_logic_refuses_a_message_for_a_begun_session_before_the_store_is_asked(
