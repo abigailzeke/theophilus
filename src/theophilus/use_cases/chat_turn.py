@@ -20,6 +20,19 @@ reply is recorded, and the pieces already passed to on_text are void. A
 wrap-up may begin between two steps; if the session is closed as a
 message is recorded, the message is recorded once, in a new session.
 
+A message may carry files: the IDs of attachments the memory holds, each
+recorded before the message and named once, in order. Its text may then
+be empty or white space alone, and is recorded as the empty text. The
+message is recorded with its attachments, which the memory attaches in
+the same write, and submitted with them: their paths, names, media types
+and sizes. A file the memory holds no attachment for, or one it will not
+attach to this message, raises the memory's AttachmentRefused before
+anything is submitted. A turn begins by forgetting the presented
+attachments of its own conversation ID that no reply holds, left by a
+turn of the same message that failed, so a turn sent again starts clean.
+The reply is recorded with the presented attachments of its turn, with
+or without words; a reply with neither is not recorded.
+
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
 provider failed it and nothing has come after it. The Chat turn knows
@@ -43,9 +56,9 @@ What the provider's own conversation then holds:
   holds it once.
 
 MessageRefused is raised before any port is called for a message refused
-for its form: a text of only white space, a conversation ID the memory
-would not take, or the conversation ID FIRST_WORDS, which the agent's
-first words hold.
+for its form: a text of only white space with no files, files that are
+not IDs each given once, a conversation ID the memory would not take, or
+the conversation ID FIRST_WORDS, which the agent's first words hold.
 
 Each change is announced through the Notices port once made: the user's
 message and the reply, each once recorded, as a message; and, as the
@@ -58,12 +71,14 @@ package and is only read. It comes ahead of the memory's parts in every
 session, so the agent knows itself in each."""
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from importlib import resources
 
 from theophilus.ports.memory import (
+    Attachment,
+    AttachmentRefused,
     Memory,
     Message,
     Parties,
@@ -76,7 +91,7 @@ from theophilus.ports.notices import (
     UNHEARD,
     Notices,
 )
-from theophilus.ports.provider import Provider, Reply, Submission
+from theophilus.ports.provider import Attached, Provider, Reply, Submission
 
 # The most characters a conversation ID may hold, as the memory takes it.
 ID_LENGTH = 200
@@ -122,8 +137,8 @@ class AlreadySent(Exception):
         self.session = session
 
 
-def chat_turn(text: str, conversation_id: str, *,
-              on_text: Callable[[str], None] | None = None,
+def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
+              *, on_text: Callable[[str], None] | None = None,
               memory: Memory, provider: Provider,
               names: Callable[[], Parties | None],
               new_session: Callable[[], str],
@@ -132,20 +147,25 @@ def chat_turn(text: str, conversation_id: str, *,
     """Answer the user's message in the open session or a new one, and
     return the reply.
 
-    conversation_id is the message's conversation ID. names returns the
-    confirmed names, or None; new_session returns a new session's ID; clock
-    returns the time, an aware datetime; notices is the Notices port, which
-    hears each change."""
+    conversation_id is the message's conversation ID, and files the IDs of
+    the attachments it carries, in order. names returns the confirmed
+    names, or None; new_session returns a new session's ID; clock returns
+    the time, an aware datetime; notices is the Notices port, which hears
+    each change."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
-    _check(text, conversation_id)
+    files = _check(text, conversation_id, files)
+    if not text.strip():
+        text = ""
     description = self_description()
+    attachments = _named(memory, files)
     session = memory.open_session()
     if session is None:
         session = new_session()
     context = memory.build_context(session)
-    message = Message(session, clock(), "user", text, conversation_id)
+    message = Message(session, clock(), "user", text, conversation_id,
+                      attachments=attachments)
     try:
         recorded = memory.record_message(message)
     except SessionClosed:
@@ -156,14 +176,43 @@ def chat_turn(text: str, conversation_id: str, *,
         notices.announce(MESSAGE)
     elif not _unanswered(memory, recorded.message):
         raise AlreadySent(recorded.message.session)
+    for left in memory.turn_attachments(conversation_id):
+        memory.forget_attachment(left.id)
     notices.announce(REPLY_BEGUN)
     reply = provider.submit(
-        Submission(session, _joined(description, context), text), on_text)
-    if reply.text.strip():
-        _record_reply(memory, Message(session, clock(), "agent", reply.text),
-                      new_session)
+        Submission(session, _joined(description, context), text,
+                   attachments=_attached(recorded.message.attachments)),
+        on_text)
+    presented = memory.turn_attachments(conversation_id)
+    if reply.text.strip() or presented:
+        _record_reply(memory, Message(
+            session, clock(), "agent",
+            reply.text if reply.text.strip() else "",
+            attachments=presented), new_session)
         notices.announce(MESSAGE)
     return reply
+
+
+def _named(memory: Memory, files: tuple[str, ...]
+           ) -> tuple[Attachment, ...]:
+    """The attachments a message names, read from the memory, in order.
+    Raises AttachmentRefused for an ID no attachment the memory holds has,
+    or can have."""
+    named = []
+    for id in files:
+        held = memory.attachment(id) if _an_id(id) else None
+        if held is None:
+            raise AttachmentRefused("a message names a file the memory "
+                                    "holds no attachment for")
+        named.append(held)
+    return tuple(named)
+
+
+def _attached(attachments: tuple[Attachment, ...]) -> tuple[Attached, ...]:
+    """The files a message carries, as it is submitted with them."""
+    return tuple(Attached(attachment.path, attachment.name,
+                          attachment.media_type, attachment.bytes)
+                 for attachment in attachments)
 
 
 def _unanswered(memory: Memory, held: Message) -> bool:
@@ -206,12 +255,20 @@ def _joined(description: str, context: SessionContext) -> str:
                                *(part.text for part in context.parts)])
 
 
-def _check(text: object, conversation_id: object) -> None:
-    """Raise MessageRefused for a message the memory would not take."""
+def _check(text: object, conversation_id: object,
+           files: object) -> tuple[str, ...]:
+    """Raise MessageRefused for a message the memory would not take; else
+    return its files' IDs."""
     if not isinstance(text, str):
         raise MessageRefused("a message's text is a string")
-    if not text.strip():
-        raise MessageRefused("a message's text holds more than white space")
+    if not isinstance(files, (tuple, list)) or \
+            not all(isinstance(id, str) for id in files) or \
+            len(set(files)) < len(files):
+        raise MessageRefused("a message names its files by their IDs, each "
+                             "once")
+    if not text.strip() and not files:
+        raise MessageRefused("a message's text holds more than white space, "
+                             "or the message has files")
     if not isinstance(conversation_id, str):
         raise MessageRefused("a message's ID is a string")
     if not 1 <= len(conversation_id) <= ID_LENGTH:
@@ -224,7 +281,19 @@ def _check(text: object, conversation_id: object) -> None:
                              f"the agent's first words hold")
     for value, what in ((text, "a message's text"),
                         (conversation_id, "a message's ID")):
-        if any("\ud800" <= character <= "\udfff" for character in value):
+        if _half_pair(value):
             raise MessageRefused(f"{what} holds half of a surrogate pair, "
                                  f"which is not text",
                                  kind="invalid_character")
+    return tuple(files)
+
+
+def _an_id(value: str) -> bool:
+    """Whether value can be an ID the memory takes: 1 to ID_LENGTH
+    characters, with no NUL and no half of a surrogate pair."""
+    return 1 <= len(value) <= ID_LENGTH and "\x00" not in value and \
+        not _half_pair(value)
+
+
+def _half_pair(value: str) -> bool:
+    return any("\ud800" <= character <= "\udfff" for character in value)

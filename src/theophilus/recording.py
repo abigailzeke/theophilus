@@ -868,7 +868,7 @@ class Recorder:
                         _set_session(error.session, held)
                     refused = isinstance(error, (
                         NoNames, MessageRefused, AlreadySent,
-                        ConversationIdTaken))
+                        ConversationIdTaken, AttachmentRefused))
                     self.record(CHAT_TURN_PART, "ended",
                                 "warning" if refused else "error",
                                 duration_ms=_milliseconds(began),

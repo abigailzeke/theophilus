@@ -46,18 +46,33 @@ class ModelChoice:
 
 
 @dataclass(frozen=True)
+class Attached:
+    """A file a submitted message carries: its path, relative to the
+    Workspace; its name, as the user gave it; its media type; and its size,
+    in bytes."""
+    path: str
+    name: str
+    media_type: str
+    bytes: int
+
+
+@dataclass(frozen=True)
 class Submission:
     """A message submitted to the agent.
 
     session is the session it belongs to; context the session context it
     starts from, one text with the stable parts first; text the message's
-    text. tools is whether the agent has its tools for it: False for an
-    instruction of Theophilus's own that the agent answers in words only,
-    such as its first words."""
+    text, the empty text for a message of files alone. tools is whether
+    the agent has its tools for it: False for an instruction of
+    Theophilus's own that the agent answers in words only, such as its
+    first words. attachments are the files the message carries, in their
+    order, none unless given; how they reach the agent is the adapter's
+    own."""
     session: str
     context: str
     text: str
     tools: bool = True
+    attachments: tuple[Attached, ...] = ()
 
 
 @dataclass(frozen=True)

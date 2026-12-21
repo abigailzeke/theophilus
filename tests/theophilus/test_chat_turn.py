@@ -109,7 +109,8 @@ def test_it_requests_the_context_records_submits_and_records_the_reply(
                                                        log))(
         "Book the train to Florence.", "m-1")
     assert log == ["memory.open_session", "memory.build_context",
-                   "memory.record_message", "provider.submit",
+                   "memory.record_message", "memory.turn_attachments",
+                   "provider.submit", "memory.turn_attachments",
                    "memory.record_message"]
     assert reply == REPLY
     assert memory.messages == [
