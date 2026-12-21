@@ -717,11 +717,15 @@ async function looks(tab, what, where = '') {
         // How the ground fades, and the words over it, under-the-top.mjs
         // reads from pixels.
         const top = getComputedStyle(document.querySelector('[data-testid=top]'))
-        const ground = getComputedStyle(document.querySelector('[data-testid=top] > [data-testid=top-ground]'))
         want('the top\'s own ground', `${top.backgroundColor} ${top.backgroundImage}`, 'rgba(0, 0, 0, 0) none')
         want('the top\'s edges', [top.borderTopWidth, top.borderRightWidth, top.borderBottomWidth, top.borderLeftWidth].join(' '), '0px 0px 0px 0px')
-        want('the top\'s ground', /^linear-gradient\(/.test(ground.backgroundImage) && ground.backgroundImage.includes(`${colour('background')} 0%`) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
-        want('the top\'s blur', /blur\(16px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
+        const layer = document.querySelector('[data-testid=top] > [data-testid=top-ground]')
+        if (!layer) problems.push('the top has no ground of its own')
+        else {
+          const ground = getComputedStyle(layer)
+          want('the top\'s ground', /^linear-gradient\(/.test(ground.backgroundImage) && ground.backgroundImage.includes(`${colour('background')} 0%`) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
+          want('the top\'s blur', /blur\(16px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
+        }
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
         want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')
         want('the foot\'s edges', [foot.borderTopWidth, foot.borderBottomWidth, foot.borderLeftWidth, foot.borderRightWidth].join(' '), '0px 0px 0px 0px')
