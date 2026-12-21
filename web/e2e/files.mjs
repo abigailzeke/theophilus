@@ -703,8 +703,10 @@ async function pickerToViewer(mode, samples) {
     record(`${where}: a message of one picture alone shows its time, and a ${mode.size === 'phone' ? 'tap' : 'click'} on its time opens its time and its menu`,
       /^\d\d:\d\d$/.test(stamp ?? '') && menu?.time === stamp && menu?.log === 'View log', JSON.stringify({ stamp, menu }))
     await audited(page, mode, 'a message of files alone, its menu open')
-    await page.$eval('[data-testid=message-menu] button', (control) => control.focus())
-    await page.keyboard.press('Escape')
+    if (menu) {
+      await page.$eval('[data-testid=message-menu] button', (control) => control.focus())
+      await page.keyboard.press('Escape')
+    }
 
     const four = [samples['hill.png'], samples['sea.jpg'], samples['fields.png'], samples['dawn.jpg']]
     // Prepared, each is named as a JPEG.
