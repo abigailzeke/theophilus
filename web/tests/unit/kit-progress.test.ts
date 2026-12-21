@@ -1,7 +1,7 @@
 // The kit's Progress, as jsdom sees it: a progress bar of 0 to 100, named
 // by its caller, at its value in whole percent, held within 0 and 100,
-// its ring hidden from a screen reader and filled to its value, with no
-// fill at none. How it looks is e2e/kit.mjs's to hold.
+// its ring hidden from a screen reader and its fill's dash at its value,
+// with no circle of fill at none. How it looks is e2e/kit.mjs's to hold.
 
 import { h } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -28,11 +28,11 @@ async function seen(value: number) {
 }
 
 describe('the kit’s progress', () => {
-  it('is a progress bar named by its caller, at its value, its ring filled to it and hidden from a screen reader', async () => {
+  it('is a progress bar named by its caller, at its value, its ring\'s dash at that value and its ring hidden from a screen reader', async () => {
     expect(await seen(42.4)).toEqual({ role: 'progressbar', name: 'Uploading', values: ['0', '100', '42'], ring: 'true', fill: '42 100' })
   })
 
-  it('draws no fill at none, and holds its value within 0 and 100', async () => {
+  it('has no circle of fill at none, and holds its value within 0 and 100', async () => {
     expect((await seen(0)).fill).toBeNull()
     expect((await seen(-5)).values).toEqual(['0', '100', '0'])
     expect((await seen(130)).values).toEqual(['0', '100', '100'])

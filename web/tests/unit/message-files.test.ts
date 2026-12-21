@@ -147,7 +147,7 @@ describe('his reply with files', () => {
 })
 
 describe('an earlier message’s files', () => {
-  it('are drawn as the open session’s, with no tile of words where there are none', async () => {
+  it('are their buttons and cards, as the open session’s are, with no element of words where there are none', async () => {
     await import('../../src/app')
     held.fake!.store.state.earlier = {
       messages: [

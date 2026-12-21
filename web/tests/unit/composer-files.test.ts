@@ -135,7 +135,7 @@ describe('Send', () => {
 })
 
 describe('the tray', () => {
-  it('marks a failed item, which a tap retries, and says why under it', async () => {
+  it('marks a failed item by its state, its face a button named to retry it, which a click does, and says why under it', async () => {
     const { root, made, unmount } = await composer()
     made.world.uploads.push(() => ({ ok: false, kind: 'unreachable' }))
     made.store.tray.add([pdf()])
