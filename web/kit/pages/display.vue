@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemText, ItemTitle } from '@/components/ui/item'
+import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '@/app'
 
@@ -35,6 +36,12 @@ const SHARES = [
   { state: 'full', value: 100 },
 ]
 const TOOLS = ['first_tool', 'second_tool', 'third_tool']
+// How much of a thing has gone, in percent, as the progress takes it.
+const PROGRESS = [
+  { state: '0', value: 0 },
+  { state: 'half', value: 50 },
+  { state: 'full', value: 100 },
+]
 // A hidden character, a foreign one and a line feed; then a text past the
 // most a log entry shows, which LogText cuts and says so.
 const CHARACTERS = 'A hidden\u202eone, a foreign \u0430 and a line\nfeed.'
@@ -309,6 +316,14 @@ const LONG = 'word '.repeat(801)
       <div class="flex flex-wrap items-center gap-6">
         <span data-testid="kit-spinner-default" class="inline-flex p-1"><Spinner /></span>
         <p data-testid="kit-spinner-words" class="p-1 text-xs text-muted-foreground"><Spinner class="mr-1 inline align-text-bottom" />Something happening…</p>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-4">
+      <h2 class="text-2xl font-semibold">Progress</h2>
+      <!-- Room round each state, as round the spinner's. -->
+      <div class="flex flex-wrap items-center gap-6">
+        <span v-for="{ state, value } in PROGRESS" :key="state" :data-testid="`kit-progress-${state}`" class="inline-flex p-1"><Progress :model-value="value" label="A thing on its way" /></span>
       </div>
     </section>
 

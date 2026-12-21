@@ -68,6 +68,14 @@ const BARS = [
   { state: 'meter-bar-under-one', value: 0, says: 'Under 1%', filled: 1 },
   { state: 'meter-bar-none', value: null, says: 'Nothing yet', filled: 0 },
 ]
+// Each progress: its state, and how much of it has gone, in percent.
+const PROGRESS = [
+  { state: 'progress-0', value: 0 },
+  { state: 'progress-half', value: 50 },
+  { state: 'progress-full', value: 100 },
+]
+const PROGRESS_LABEL = 'A thing on its way'
+
 // Each spinner: its state, and whether words follow it in its line.
 const SPINNERS = [
   { state: 'spinner-default', words: false },
@@ -263,6 +271,21 @@ export default async function display(kit) {
   await shoot(state('spinner-default'), 'kit-spinner-default-reduced-motion')
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: kit.mode.scheme }])
   await settle()
+
+  // The progress: a progress bar named by its label in Chrome's
+  // accessibility tree, at its value, and a ring of the spinner's size and
+  // stroke, filled to its value in the meter's colour from the top.
+  const progressTree = await page.createCDPSession()
+  const progressRoot = await progressTree.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
+  const { nodes: bars } = await progressTree.send('Accessibility.queryAXTree', { objectId: progressRoot.result.objectId, role: 'progressbar' })
+  await progressTree.detach()
+  const barsSaid = bars.map((node) => [node.name?.value ?? '', node.properties?.find((each) => each.name === 'valuetext')?.value?.value ?? null])
+  check('every progress is a progress bar named by its label', JSON.stringify(barsSaid.map(([name]) => name)) === JSON.stringify(PROGRESS.map(() => PROGRESS_LABEL)), JSON.stringify(barsSaid))
+  for (const each of PROGRESS) {
+    const problems = await page.$eval(state(each.state), progressLook, each)
+    check(`${each.state}: a progress bar at ${each.value} of 100, a ring 14 wide from the top on its track, its stroke 2.5 with round ends, filled to ${each.value} in the meter's colour`,
+      problems.length === 0, problems.join(' | '))
+  }
 
   const marks = await page.$eval(section, marksLook, theme)
   check('the marks: each pill\'s fill, face, corner and size against the words round it, a subject\'s among them', marks.length === 0, marks.join(' | '))
@@ -636,6 +659,36 @@ function ringLook(state, meant) {
     const colour = kit.token(meant.warn ? 'warning' : 'meter')
     const style = fill ? getComputedStyle(fill) : null
     if (!style || parseFloat(style.strokeDasharray) !== meant.filled || style.stroke !== colour) problems.push(`its fill ${style ? `${style.strokeDasharray} in ${style.stroke}` : 'none'}, not ${meant.filled} in ${colour}`)
+  }
+  return problems
+}
+
+// Runs in the page, on a progress's state: what is not drawn as A's
+// progress is, a ring of the spinner's size and stroke, starting at the
+// top, its track the meter's and its fill the meter's colour to its
+// value, or none at none; and what it does not say of itself, as a
+// progress bar of 0 to 100 at its value.
+function progressLook(state, meant) {
+  const kit = window.kit
+  const problems = []
+  const bar = state.querySelector('[role=progressbar]')
+  const values = bar ? ['aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((name) => bar.getAttribute(name)) : null
+  if (JSON.stringify(values) !== JSON.stringify(['0', '100', String(meant.value)])) problems.push(`its values ${JSON.stringify(values)}`)
+  const svg = state.querySelector('svg')
+  const box = svg.getBoundingClientRect()
+  if (Math.abs(box.width - 14) > 0.5 || Math.abs(box.height - 14) > 0.5) problems.push(`a ring ${box.width} by ${box.height}`)
+  if (getComputedStyle(svg).rotate !== '-90deg') problems.push(`turned ${getComputedStyle(svg).rotate}, where it starts at the top at -90deg`)
+  if (svg.getAttribute('aria-hidden') !== 'true') problems.push('its ring heard by a screen reader')
+  const [track, fill] = svg.querySelectorAll('circle')
+  for (const circle of [track, fill].filter(Boolean)) {
+    const style = getComputedStyle(circle)
+    if (style.strokeWidth !== '2.5px' || style.strokeLinecap !== 'round' || style.fill !== 'none') problems.push(`a stroke of ${style.strokeWidth}, ${style.strokeLinecap} ends, filled ${style.fill}`)
+  }
+  if (getComputedStyle(track).stroke !== kit.token('meter-track')) problems.push(`its track ${getComputedStyle(track).stroke}`)
+  if (!meant.value && fill) problems.push('a fill, where none is drawn')
+  if (meant.value) {
+    const style = fill ? getComputedStyle(fill) : null
+    if (!style || parseFloat(style.strokeDasharray) !== meant.value || style.stroke !== kit.token('meter')) problems.push(`its fill ${style ? `${style.strokeDasharray} in ${style.stroke}` : 'none'}`)
   }
   return problems
 }
