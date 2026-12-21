@@ -53,10 +53,41 @@
 // aside, to the file's type and where it is on disk, {type, path}, and a
 // GET of that path answers it, before any route of the API. The App's own
 // fixtures give none.
+//
+// A message's files, as the baseline of 0.2.0 has them (its HTTP section):
+// - POST /api/files takes a file's bytes as the raw body, its length
+//   required, its name percent-encoded as UTF-8 in X-File-Name, and no
+//   type of the request's: the type is the bytes' own. It answers 201 with
+//   the file object, its direction "sent", and keeps the bytes on disk, in
+//   a folder of the stub's own, served at /api/files/<id> as a test's
+//   file is. It refuses bad_name 400, too_large 413, unsupported_type 415,
+//   and unreadable and too_many_pixels 422, each as the server decides
+//   them from the bytes. What each upload does is scripted by the test, one
+//   upload at a time, as a turn is: a script may hold it, refuse it or
+//   fail it; with none, its bytes decide. Every upload that reached the
+//   stub is kept in `uploads`.
+// - POST /api/messages takes {id, text} or {id, text, files}, files a list
+//   of one to ten distinct IDs, and refuses any other body as malformed;
+//   text of white space alone only with files. A file it names must be
+//   unattached, or attached at the same place to the message of this ID,
+//   or the message is refused before its stream: 400 unknown_file.
+//   Recording the message attaches its files. forget() forgets an
+//   unattached file, as the server does after 24 hours.
+// - Every message of GET /api/messages and of its earlier pages carries
+//   `files`, empty when it has none. A reply may be recorded with files,
+//   and with no words.
+// - GET /api/files/<id>, GET alone: a test's file or an upload, by its
+//   path in the files the stub serves, with the route's headers: nosniff,
+//   same-origin, its length; a picture by its type and a text as
+//   text/plain in UTF-8, both under the agent photo's sandbox, and a PDF
+//   as itself with none; a sent file kept for a year, a presented one
+//   revalidated by its ETag, its size and its time, with 304 on a match.
+//   404 not_found for no such file, 410 gone for one whose bytes are gone.
 
 import http from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { serverTime } from './log-entries.mjs'
 
@@ -87,7 +118,103 @@ const ROUTES = [
   [/^\/api\/connections$/, ['GET']],
   [/^\/api\/mcp-servers$/, ['GET']],
   [/^\/api\/usage$/, ['GET']],
+  [/^\/api\/files$/, ['POST']],
+  [/^\/api\/files\/([^/]*)$/, ['GET']],
 ]
+
+// The most a file holds, and a picture; the most pixels on a picture's
+// side; and the most files a message carries.
+const FILE_MOST = 20 * 1024 * 1024
+const PICTURE_MOST = 8 * 1024 * 1024
+const SIDE_MOST = 4096
+const FILES_MOST = 10
+
+// Each refusal of a file: its status, and what the stub says of it.
+const FILE_REFUSED = {
+  bad_name: [400, 'A file’s name is 1 to 255 characters, with no control character, / or \\.'],
+  too_large: [413, 'A file holds at most 20 MiB, and a picture at most 8 MiB.'],
+  unsupported_type: [415, 'A file is a JPEG, a PNG or a WebP picture, a PDF, or text.'],
+  unreadable: [422, 'This file cannot be read whole as its type.'],
+  too_many_pixels: [422, 'A picture is at most 4,096 pixels wide and 4,096 high.'],
+}
+
+// The sandbox a picture and a text are served under: the agent photo's.
+const FILE_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'"
+const PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+// A file's name from X-File-Name, or null when it is not one: missing,
+// not percent-encoded UTF-8, empty, over 255 characters, or holding a
+// control character, / or \.
+export function nameOf(header) {
+  if (typeof header !== 'string') return null
+  let name
+  try {
+    name = decodeURIComponent(header)
+  } catch {
+    return null
+  }
+  const length = [...name].length
+  if (length < 1 || length > 255 || /[\p{Cc}/\\]/u.test(name)) return null
+  return name
+}
+
+// A picture's width and height from its bytes, by its type, or null when
+// they cannot be read whole: a PNG from its header to its end, a JPEG from
+// its frame to its end, a WebP by its RIFF's length.
+function sidesOf(type, data) {
+  if (type === 'image/png') {
+    if (data.length < 24 || data.toString('latin1', 12, 16) !== 'IHDR' || data.toString('latin1', data.length - 8, data.length - 4) !== 'IEND') return null
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+  }
+  if (type === 'image/jpeg') {
+    if (data[data.length - 2] !== 0xff || data[data.length - 1] !== 0xd9) return null
+    for (let at = 2; at + 9 < data.length; ) {
+      if (data[at] !== 0xff) return null
+      const marker = data[at + 1]
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: data.readUInt16BE(at + 5), width: data.readUInt16BE(at + 7) }
+      at += 2 + data.readUInt16BE(at + 2)
+    }
+    return null
+  }
+  if (data.readUInt32LE(4) + 8 !== data.length || data.length < 30) return null
+  const chunk = data.toString('latin1', 12, 16)
+  if (chunk === 'VP8 ') return { width: data.readUInt16LE(26) & 0x3fff, height: data.readUInt16LE(28) & 0x3fff }
+  if (chunk === 'VP8L') {
+    const bits = data.readUInt32LE(21)
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }
+  }
+  if (chunk === 'VP8X') return { width: data.readUIntLE(24, 3) + 1, height: data.readUIntLE(27, 3) + 1 }
+  return null
+}
+
+// What the server keeps a file's bytes as: its media type, and a
+// picture's sides; or the refusal of them.
+export function typeOf(data, name) {
+  const picture =
+    data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff
+      ? 'image/jpeg'
+      : data.length >= 8 && data.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n'
+        ? 'image/png'
+        : data.length >= 12 && data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP'
+          ? 'image/webp'
+          : null
+  if (picture) {
+    if (data.length > PICTURE_MOST) return { refused: 'too_large' }
+    const sides = sidesOf(picture, data)
+    if (!sides || !sides.width || !sides.height) return { refused: 'unreadable' }
+    if (sides.width > SIDE_MOST || sides.height > SIDE_MOST) return { refused: 'too_many_pixels' }
+    return { type: picture, ...sides }
+  }
+  if (data.toString('latin1', 0, 5) === '%PDF-') return { type: 'application/pdf', width: null, height: null }
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(data)
+  } catch {
+    return { refused: 'unsupported_type' }
+  }
+  if (data.includes(0)) return { refused: 'unsupported_type' }
+  const kind = /\.(md|markdown)$/i.test(name) ? 'text/markdown' : /\.csv$/i.test(name) ? 'text/csv' : 'text/plain'
+  return { type: kind, width: null, height: null }
+}
 
 // The models' roles, and the choices of each, as the server gives them.
 const MODEL_ROLES = ['conversation', 'memory', 'subagents']
@@ -165,6 +292,18 @@ export function createStub({ root, fixtures }) {
     // The account's usage, or null for none.
     usage: null,
   }
+  // The files the stub serves, by path: the test's, and each upload's.
+  const served = new Map(Object.entries(fixtures.files ?? {}))
+  // Each file uploaded, by its ID: its object, and the message it is
+  // attached to, and where, once it is.
+  const held = new Map()
+  // Every upload that reached the stub, in order: its name, its bytes and
+  // how it was answered.
+  const uploads = []
+  // The scripts of the next uploads, each run once, in order.
+  const uploadScripts = []
+  // The folder the uploads are kept in, made at the first.
+  let folder = null
   const turns = []
   // The scripts of the agent's first words, each run once, in order.
   const words = []
@@ -185,11 +324,21 @@ export function createStub({ root, fixtures }) {
     return { ...request.shown, seconds_left: Math.max(0, Math.floor((request.deadline - Date.now()) / 1000)) }
   }
 
-  function record(sender, text, id) {
+  // Records a message with its files, objects, attaching each of the
+  // stub's own to it in its place.
+  function record(sender, text, id, files = []) {
     if (state.session === null) state.session = hex()
     if (id !== null && state.messages.some((message) => message.id === id)) return
-    state.messages.push({ id, sender, text, time: new Date().toISOString() })
+    state.messages.push({ id, sender, text, time: new Date().toISOString(), files })
+    files.forEach((file, position) => {
+      const upload = held.get(file.id)
+      if (upload && id !== null) Object.assign(upload, { message: id, position })
+    })
   }
+
+  // A message as the server gives it: with its files, none where it has
+  // none.
+  const withFiles = (message) => ({ ...message, files: message.files ?? [] })
 
   // Settles a waiting request, and puts its event on the stream.
   function settle(id, settled) {
@@ -247,7 +396,8 @@ export function createStub({ root, fixtures }) {
     const turn = {
       id: body.id,
       text: body.text,
-      record: () => record('user', body.text, body.id),
+      files: body.files ?? [],
+      record: () => record('user', body.text, body.id, (body.files ?? []).map((id) => held.get(id).object)),
       event(name, data) {
         write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
       },
@@ -271,9 +421,11 @@ export function createStub({ root, fixtures }) {
       settled: (id, settled) => settle(id, settled),
       answered: (id) => state.waiting.get(id)?.done ?? Promise.resolve(null),
       wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-      reply(text, tokens = null, window = null) {
+      // The reply, recorded with the files given, each a file object of
+      // the direction "presented", which the reply event does not carry.
+      reply(text, tokens = null, window = null, files = []) {
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
-        if (text.trim()) record('agent', text, null)
+        if (text.trim() || files.length) record('agent', text, null, files)
         state.context = { tokens, window }
         turn.event('reply', { text, context_tokens: tokens, context_window: window })
         turn.end()
@@ -305,9 +457,31 @@ export function createStub({ root, fixtures }) {
     return turn
   }
 
+  // Whether a message's body is of its shape: {id, text}, each a string, or
+  // {id, text, files}, files a list of one to ten distinct strings.
+  function shaped(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.id !== 'string' || typeof body.text !== 'string') return false
+    const keys = Object.keys(body)
+    if (!keys.every((key) => ['id', 'text', 'files'].includes(key)) || keys.length !== (Object.hasOwn(body, 'files') ? 3 : 2)) return false
+    if (!Object.hasOwn(body, 'files')) return true
+    const { files } = body
+    return Array.isArray(files) && files.length >= 1 && files.length <= FILES_MOST && files.every((id) => typeof id === 'string') && new Set(files).size === files.length
+  }
+
+  // Whether a file can be named by the message of `id` at `position`:
+  // unattached, or attached there to that message already, as a resend.
+  function nameable(file, id, position) {
+    const upload = held.get(file)
+    return upload !== undefined && (upload.message === null || (upload.message === id && upload.position === position))
+  }
+
   async function sendMessage(req, res, body) {
-    if (!body || typeof body.id !== 'string' || typeof body.text !== 'string' || Object.keys(body).length !== 2) {
-      return refuse(res, 400, 'bad_request', 'The body is a JSON object with exactly id and text, each a string.')
+    if (!shaped(body)) {
+      return refuse(res, 400, 'bad_request', 'The body is a JSON object with id and text, each a string, and files where it has any, a list of one to ten distinct file IDs.')
+    }
+    if (!body.text.trim() && !body.files) return refuse(res, 400, 'message_refused', "a message's text holds more than white space, or the message has files")
+    if ((body.files ?? []).some((file, position) => !nameable(file, body.id, position))) {
+      return refuse(res, 400, 'unknown_file', 'A file this message names is not one the server holds for it.')
     }
     if (state.turn || state.writing) return refuse(res, 409, 'busy', fixtures.told.busy)
     const script = turns.shift() ?? defaultTurn
@@ -380,10 +554,90 @@ export function createStub({ root, fixtures }) {
     writing.watchers.add(watcher)
   }
 
+  // An upload: its body read by its length, then its script, the test's
+  // or the bytes' own, which answers it.
+  async function uploadFile(req, res) {
+    const length = req.headers['content-length']
+    if (length === undefined || req.headers['transfer-encoding'] !== undefined) return refuse(res, 411, 'length_required', 'The file is sent with its length.')
+    if (!/^[0-9]+$/.test(length)) return refuse(res, 400, 'bad_request', "The body's length is not a number.")
+    if (Number(length) > FILE_MOST) return refuse(res, ...refused('too_large'))
+    const name = nameOf(req.headers['x-file-name'])
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const data = Buffer.concat(chunks)
+    const upload = { name, bytes: data.length, answered: null }
+    uploads.push(upload)
+    const script = uploadScripts.shift() ?? ((given) => given.answer())
+    const given = {
+      name,
+      data,
+      wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      // Answers as the server would, from the bytes.
+      answer: async () => {
+        if (name === null) return given.refuse('bad_name')
+        const found = typeOf(data, name)
+        return found.refused ? given.refuse(found.refused) : given.accept(found)
+      },
+      accept: async ({ type, width, height }) => {
+        const object = { id: randomBytes(8).toString('hex'), name, media_type: type, bytes: data.length, width, height, direction: 'sent' }
+        folder ??= mkdtemp(path.join(tmpdir(), 'theophilus-stub-files-'))
+        const where = path.join(await folder, object.id)
+        await writeFile(where, data)
+        served.set(`/api/files/${object.id}`, { type, path: where, direction: 'sent' })
+        held.set(object.id, { object, message: null, position: null })
+        upload.answered = object.id
+        json(res, 201, object)
+      },
+      refuse: (kind) => {
+        upload.answered = kind
+        refuse(res, ...refused(kind))
+      },
+      fail: () => {
+        upload.answered = 'failed'
+        refuse(res, 500, 'failed', 'Something went wrong.')
+      },
+    }
+    await script(given, stub)
+  }
+  const refused = (kind) => [FILE_REFUSED[kind][0], kind, FILE_REFUSED[kind][1]]
+
+  // GET /api/files/<id>: a file's bytes, with the route's headers.
+  async function fileBytes(req, res, pathname) {
+    const file = served.get(pathname)
+    if (!file) return refuse(res, 404, 'not_found', 'No file has that ID.')
+    let data
+    let at
+    try {
+      data = await readFile(file.path)
+      at = (await stat(file.path)).mtimeMs
+    } catch {
+      return refuse(res, 410, 'gone', 'This file is no longer kept.')
+    }
+    const text = file.type.startsWith('text/')
+    const headers = {
+      'Content-Type': text ? 'text/plain; charset=utf-8' : file.type,
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Content-Length': data.length,
+      ...(text || PICTURE_TYPES.has(file.type) ? { 'Content-Security-Policy': FILE_POLICY } : {}),
+    }
+    if ((file.direction ?? 'sent') === 'sent') {
+      res.writeHead(200, { ...headers, 'Cache-Control': 'private, max-age=31536000, immutable' })
+      return res.end(data)
+    }
+    const tag = `"${data.length}-${Math.floor(at)}"`
+    if (req.headers['if-none-match'] === tag) {
+      res.writeHead(304, { 'Cache-Control': 'private, no-cache', ETag: tag })
+      return res.end()
+    }
+    res.writeHead(200, { ...headers, 'Cache-Control': 'private, no-cache', ETag: tag })
+    res.end(data)
+  }
+
   // The page of earlier messages from the one at from, newest first, with
   // where each of its sessions stands.
   function earlierPage(from) {
-    const messages = state.earlier.slice(from, from + 30)
+    const messages = state.earlier.slice(from, from + 30).map(withFiles)
     const sessions = {}
     for (const message of messages) sessions[message.session] = { consolidation: null, wrapped_up_at: null, wrapped_up_by: null, ...state.earlierSessions[message.session] }
     return { messages, sessions, before: from + 30 < state.earlier.length ? `p${from + 30}` : null }
@@ -539,7 +793,7 @@ export function createStub({ root, fixtures }) {
         startFirstWords()
         return json(res, 200, {
           session: state.session,
-          messages: [...state.messages].reverse(),
+          messages: [...state.messages].reverse().map(withFiles),
           context_tokens: state.context.tokens,
           context_window: state.context.window,
           earlier: earlierPage(0),
@@ -625,6 +879,10 @@ export function createStub({ root, fixtures }) {
         return json(res, 200, state.mcpServers)
       case `GET ${ROUTES[15][0].source}`:
         return json(res, 200, { usage: state.usage })
+      case `POST ${ROUTES[16][0].source}`:
+        return uploadFile(req, res)
+      case `GET ${ROUTES[17][0].source}`:
+        return fileBytes(req, res, pathname)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -656,7 +914,7 @@ export function createStub({ root, fixtures }) {
     res.end(req.method === 'HEAD' ? undefined : data)
   }
 
-  async function served(req, res, { type, path: where }) {
+  async function serve(req, res, { type, path: where }) {
     const data = await readFile(where)
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'no-store' })
     res.end(req.method === 'HEAD' ? undefined : data)
@@ -669,7 +927,9 @@ export function createStub({ root, fixtures }) {
       return refuse(res, 403, 'origin_refused', 'A request from that origin is refused.')
     }
     let body = null
-    if (['PUT', 'POST'].includes(req.method)) {
+    // An upload's body is the file's bytes, read by its own route.
+    const upload = req.method === 'POST' && pathname === '/api/files'
+    if (['PUT', 'POST'].includes(req.method) && !upload) {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       if (chunks.length || pathname.startsWith('/api/')) {
@@ -685,8 +945,8 @@ export function createStub({ root, fixtures }) {
     }
     log.push({ method: req.method, path: pathname, body })
     try {
-      const given = fixtures.files?.[pathname]
-      if (given && (req.method === 'GET' || req.method === 'HEAD')) await served(req, res, given)
+      const given = served.get(pathname)
+      if (given && (req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/api/files/')) await serve(req, res, given)
       else if (pathname.startsWith('/api/')) await api(req, res, pathname, body)
       else await file(req, res, pathname)
     } catch (error) {
@@ -712,6 +972,16 @@ export function createStub({ root, fixtures }) {
     script(turn) {
       turns.push(turn)
     },
+    // Every upload that reached the stub, and the next upload's script.
+    uploads,
+    upload(script) {
+      uploadScripts.push(script)
+    },
+    // Forgets a file not yet attached, as the server does after 24 hours,
+    // so that a message naming it is refused.
+    forget(id) {
+      if (held.get(id)?.message === null) held.delete(id)
+    },
     // The agent's first words, the next time they are due.
     firstWords(script) {
       words.push(script)
@@ -730,7 +1000,7 @@ export function createStub({ root, fixtures }) {
       new Promise((resolve) => {
         server.closeAllConnections()
         server.close(() => resolve())
-      }),
+      }).then(async () => (folder ? rm(await folder, { recursive: true, force: true }) : undefined)),
   }
   return stub
 }
