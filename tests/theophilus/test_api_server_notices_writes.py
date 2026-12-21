@@ -111,72 +111,72 @@ def granted(world):
     world.asking("always")
 
 
-# Every write the server takes: what is made ready first, the write, and
-# the kinds an open App hears of it, in order.
+# Every write the server takes: what is made ready first, the write, the
+# status it answers, and the kinds an open App hears of it, in order.
 WRITES = {
     ("PUT", "/api/names"): (
         None, lambda w: w.http("PUT", "/api/names",
                                {"agent": "Lark", "user": "Ana"})[0],
-        ["names"]),
+        200, ["names"]),
     ("POST", "/api/messages"): (
         named, lambda w: w.http("POST", "/api/messages",
                                 {"id": "m-1", "text": "Plan."})[0],
-        ["message", "reply_begun", "message", "reply_ended"]),
+        200, ["message", "reply_begun", "message", "reply_ended"]),
     ("POST", "/api/new-session"): (
         answered, lambda w: w.http("POST", "/api/new-session", {})[0],
-        ["session"]),
+        200, ["session"]),
     ("POST", "/api/permissions/<id>"): (
         named, lambda w: w.asking("allow"),
-        ["message", "reply_begun", "permission", "permission"]),
+        200, ["message", "reply_begun", "permission", "permission"]),
     ("DELETE", "/api/grants/<id>"): (
         granted, lambda w: w.http(
             "DELETE",
             f"/api/grants/{w.http('GET', '/api/grants')[2]['grants'][0]['id']}"
         )[0],
-        ["settings"]),
+        200, ["settings"]),
     ("PUT", "/api/every-shell-command"): (
         None, lambda w: w.http("PUT", "/api/every-shell-command",
                                {"on": True})[0],
-        ["settings"]),
+        200, ["settings"]),
     ("POST", "/api/unsaved-sessions/<id>/retry"): (
         None, lambda w: w.http(
             "POST", "/api/unsaved-sessions/failed-session/retry", {})[0],
-        ["memory"]),
+        200, ["memory"]),
     ("PUT", "/api/models"): (
         None, lambda w: w.http("PUT", "/api/models",
                                {"role": ROLES[0], "model": "haiku"})[0],
-        ["settings"]),
+        200, ["settings"]),
     ("PUT", "/api/agent-photo"): (
         None, lambda w: w.http("PUT", "/api/agent-photo",
                                raw=PHOTO.read_bytes(),
                                headers={"Content-Type": "image/jpeg"})[0],
-        ["names"]),
+        200, ["names"]),
     ("DELETE", "/api/agent-photo"): (
         photo, lambda w: w.http("DELETE", "/api/agent-photo")[0],
-        ["names"]),
+        200, ["names"]),
     ("POST", "/api/connections"): (
         None, lambda w: w.http("POST", "/api/connections",
                                {"name": "weather",
                                 "url": "https://w.example/mcp"})[0],
-        ["settings"]),
+        200, ["settings"]),
     ("DELETE", "/api/connections/<name>"): (
         lambda w: w.http("POST", "/api/connections",
                          {"name": "weather", "url": "https://w.example/mcp"}),
         lambda w: w.http("DELETE", "/api/connections/weather")[0],
-        ["settings"]),
+        200, ["settings"]),
     ("POST", "/api/found-connections"): (
         None, lambda w: w.http("POST", "/api/found-connections",
                                {"name": "board"})[0],
-        ["settings"]),
+        200, ["settings"]),
     ("PUT", "/api/account-connectors"): (
         None, lambda w: w.http("PUT", "/api/account-connectors",
                                {"on": False})[0],
-        ["settings"]),
+        200, ["settings"]),
     # A file no message names yet is in no read of the App's.
     ("POST", "/api/files"): (
         None, lambda w: w.http("POST", "/api/files", raw=b"Plan.",
                                headers={"X-File-Name": "plan.txt"})[0],
-        []),
+        201, []),
 }
 
 
@@ -217,12 +217,12 @@ def test_a_write_added_later_is_found_undecided():
 
 @pytest.mark.parametrize("write", sorted(WRITES), ids=" ".join)
 def test_each_write_is_announced_as_it_is_made(world, write):
-    ready, made, wanted = WRITES[write]
+    ready, made, expected, wanted = WRITES[write]
     if ready is not None:
         ready(world)
     before = world.board.number()
     status, told = heard(world, made, len(wanted))
-    assert 200 <= status < 300
+    assert status == expected
     if not wanted:
         assert world.board.number() == before
     # The notices of a request settled come on Guardrails' watcher's
