@@ -19,7 +19,7 @@
 // the window, and no chosen segment's fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
-const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-tall', 'button-tall-outline']
+const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-small', 'button-tall', 'button-tall-outline']
 
 // Each held control: its state, what it is in that state, and how it is
 // drawn held, an edge dashed, a face muted or dashed, or a track dashed.
@@ -199,6 +199,11 @@ export default async function controls(kit) {
     const pressed = await presses()
     check(`the ${each.replace(/-/g, ' ')} takes a press, Enter and Space`, pressed === 3, `pressed ${pressed} times`)
   }
+
+  // The small round button: the target of 44, its face the round outline's
+  // at 24 in its middle, and its icon at 14.
+  const smallRound = await page.$eval(`${state('button-round-small')} button`, smallRoundLook)
+  check('button-round-small: a target of 44 whose face is the round outline\'s, the card under the theme\'s edge, 24 across in its middle, its icon 14', smallRound.length === 0, smallRound.join(' | '))
 
   // The switch: drawn otherwise when on, and turned on and off.
   const off = await switchState(page, state('switch-off'))
@@ -734,4 +739,19 @@ async function chosenSegment(page, radios) {
     chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
     focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
   }))
+}
+
+// Runs in the page, on the small round button: what is not drawn as its
+// target of 44 and its face of 24, the round outline's, in its middle.
+function smallRoundLook(button) {
+  const kit = window.kit
+  const problems = []
+  const box = button.getBoundingClientRect()
+  const face = getComputedStyle(button, '::before')
+  const icon = button.querySelector('svg').getBoundingClientRect()
+  if (Math.abs(box.width - 44) > 0.5 || Math.abs(box.height - 44) > 0.5) problems.push(`its target ${box.width} by ${box.height}`)
+  if (Math.abs(parseFloat(face.width) - 24) > 0.5 || Math.abs(parseFloat(face.height) - 24) > 0.5 || face.top !== '10px' || face.left !== '10px') problems.push(`its face ${face.width} by ${face.height} at ${face.left}, ${face.top}`)
+  if (face.backgroundColor !== kit.token('card') || face.borderTopColor !== kit.token('border')) problems.push(`its face ${face.backgroundColor} under ${face.borderTopColor}`)
+  if (Math.abs(icon.width - 14) > 0.5) problems.push(`its icon ${icon.width} across`)
+  return problems
 }

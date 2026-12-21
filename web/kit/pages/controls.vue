@@ -2,7 +2,7 @@
 // The kit's controls, each under a heading of its name, each state in an
 // element named kit-<part>-<state>. Its words are placeholders. A focused
 // control and the open menu are reached by e2e/kit.mjs, which drives it.
-import { ArrowUpIcon, ChevronDownIcon, SettingsIcon } from '@lucide/vue'
+import { ArrowUpIcon, ChevronDownIcon, SettingsIcon, XIcon } from '@lucide/vue'
 import { ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -97,6 +97,13 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
             <span class="sr-only">Settings</span>
           </Button>
           <p class="text-xs text-muted-foreground">round outline</p>
+        </div>
+        <div data-testid="kit-button-round-small" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" size="round-small" title="Remove">
+            <XIcon />
+            <span class="sr-only">Remove</span>
+          </Button>
+          <p class="text-xs text-muted-foreground">round small</p>
         </div>
       </div>
       <div class="flex flex-wrap items-start gap-4">
