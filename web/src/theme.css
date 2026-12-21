@@ -110,7 +110,6 @@
 @theme {
   --color-*: initial;
   --color-background: var(--stone-50);
-  --color-background-translucent: rgb(243 245 244 / 0.68);
   --color-foreground: var(--stone-ink);
   --color-card: var(--stone-0);
   --color-card-foreground: var(--color-foreground);
@@ -218,6 +217,10 @@
   --spacing-portrait-message: 28px;
   --spacing-portrait-opening: 96px;
   --spacing-portrait-names: 112px;
+  /* The room under what the top holds, in which its ground and its blur
+     fade out: the 8 points of its padding and the 1 of the hairline it no
+     longer draws, so that its height is as it was. */
+  --spacing-top-fade: 9px;
   --aspect-portrait: 1;
 
   --container-column: 46rem;
@@ -342,7 +345,6 @@
   :root {
     @variant dark {
       --color-background: var(--night-950);
-      --color-background-translucent: rgb(14 19 17 / 0.68);
       --color-foreground: var(--night-ink);
       --color-card: var(--night-900);
       --color-popover: var(--night-raised);

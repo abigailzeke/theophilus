@@ -647,8 +647,9 @@ function plaque(tab) {
 }
 
 // The amber of half the context: the context's ring in the box against
-// its track, Update now's icon against the top, and whether the ring, the
-// icon and the round face's edge are one colour.
+// its track, Update now's icon against the top's ground, which is the
+// page's own, and whether the ring, the icon and the round face's edge are
+// one colour.
 function amberMeasure() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
@@ -666,14 +667,15 @@ function amberMeasure() {
   const track = getComputedStyle(document.querySelector('[data-testid=context-ring] circle:not([stroke-dasharray])')).stroke
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
-  const ground = getComputedStyle(document.querySelector('[data-testid=top]')).backgroundColor
+  const ground = window.e2e.colour('background')
   return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
 }
 
 
 // The looks of the top and the foot a user would notice gone, read from
 // computed style against the theme's tokens, as `what` names them: the
-// top's translucent ground over its hairline and the foot with neither;
+// top with no ground or edge of its own, its ground a layer of the page's
+// own in a gradient, blurred, and the foot with neither ground nor edge;
 // each round button's face, at rest, held, or amber past half; a band's
 // fill and role; the question's card; and the spinner, turning or still.
 async function looks(tab, what, where = '') {
@@ -712,11 +714,14 @@ async function looks(tab, what, where = '') {
       }
       const rest = { fill: colour('card'), edge: colour('border'), style: 'solid', ink: colour('foreground'), shadow: elevation('xs') }
       if (what === 'rest') {
+        // How the ground fades, and the words over it, under-the-top.mjs
+        // reads from pixels.
         const top = getComputedStyle(document.querySelector('[data-testid=top]'))
-        want('the top\'s ground', top.backgroundColor, colour('background-translucent'))
-        want('the top\'s blur', /blur\(16px\)/.test(top.backdropFilter) ? 'blurred' : top.backdropFilter, 'blurred')
-        want('the top\'s edge', `${top.borderBottomStyle} ${top.borderBottomWidth} ${top.borderBottomColor}`, `solid 1px ${colour('border-subtle')}`)
-        want('the top\'s other edges', [top.borderTopWidth, top.borderLeftWidth, top.borderRightWidth].join(' '), '0px 0px 0px')
+        const ground = getComputedStyle(document.querySelector('[data-testid=top] > [data-testid=top-ground]'))
+        want('the top\'s own ground', `${top.backgroundColor} ${top.backgroundImage}`, 'rgba(0, 0, 0, 0) none')
+        want('the top\'s edges', [top.borderTopWidth, top.borderRightWidth, top.borderBottomWidth, top.borderLeftWidth].join(' '), '0px 0px 0px 0px')
+        want('the top\'s ground', /^linear-gradient\(/.test(ground.backgroundImage) && ground.backgroundImage.includes(`${colour('background')} 0%`) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
+        want('the top\'s blur', /blur\(16px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
         want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')
         want('the foot\'s edges', [foot.borderTopWidth, foot.borderBottomWidth, foot.borderLeftWidth, foot.borderRightWidth].join(' '), '0px 0px 0px 0px')

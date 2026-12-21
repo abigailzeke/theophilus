@@ -9,9 +9,13 @@
 // and the scroller itself reaches up beneath the top. Scrolled, her tile
 // and his, a log entry and a card of Settings each cross the top's lower
 // edge and are stacked beneath it: at a point of each under the top, the
-// browser hits the top first. The top is still the theme's translucent
-// ground with its blur over its hairline, with what passes under it
-// brightened by half in dark alone and its memory line in the ink. Tab backwards from the foot to
+// browser hits the top first. Over each view, the top draws no ground and
+// no edge of its own: its ground is a layer of its own beneath its words,
+// blurred and brightened in neither theme, and no mask lies on the words.
+// Read from pixels over a view made black in light and white in dark, that
+// ground is the page's own at full strength at the top's upper edge, the
+// theme-color, falls without a step, and at its foot, where no line is
+// drawn, is at most 0.08; the memory line is in the ink. Tab backwards from the foot to
 // the start of the conversation, and from the end of the log and of
 // Settings to theirs, leaves every focused control wholly below the top,
 // and so does Shift+Tab onto a link that lies across the top's edge, which
@@ -193,25 +197,107 @@ function underTheTop(selector, items, at) {
   return { crosses: box.top < edge.bottom - 1 && box.bottom > edge.bottom + 1, stacked: topAt >= 0 && itemAt > topAt, topAt, itemAt, box: [Math.round(box.top), Math.round(box.bottom)], edge: Math.round(edge.bottom) }
 }
 
-// Runs in the page: the top's own look, against the theme: its
-// translucent ground, its blur, what passes under it brightened by half in
-// dark alone, so that her tile shows through it there too, its hairline
-// under it, and its memory line, where it has one, in the ink, which the
-// thin ground asks for over a black photo in light and a white one in
-// dark.
-function topLook() {
+// Runs in the page: the top's look from computed style, against the theme.
+// The top draws no ground, no edge and no filter of its own, and no mask
+// lies on its words or on what holds them, so that no fade reaches them.
+// Its ground is a layer of its own over the whole of the top and beneath
+// its words, as the browser stacks them at the first of them, blurred as
+// the theme's glass and brightened in neither theme. Its memory line,
+// where it has one, is in the ink.
+function topStyle() {
   const { colour } = window.e2e
-  const top = getComputedStyle(document.querySelector('[data-testid=top]'))
+  const header = document.querySelector('[data-testid=top]')
+  const top = getComputedStyle(header)
   const problems = []
   const want = (label, found, meant) => {
     if (found !== meant) problems.push(`${label}: ${found}, where the theme gives ${meant}`)
   }
-  want('the top\'s ground', top.backgroundColor, colour('background-translucent'))
-  want('the top\'s blur', /blur\(16px\)/.test(top.backdropFilter) && /saturate\(1\.4\)/.test(top.backdropFilter) ? 'blurred' : top.backdropFilter, 'blurred')
-  want('the top\'s brightness in dark alone', /brightness\(1\.5\)/.test(top.backdropFilter), matchMedia('(prefers-color-scheme: dark)').matches)
-  want('the top\'s hairline', `${top.borderBottomStyle} ${top.borderBottomWidth} ${top.borderBottomColor}`, `solid 1px ${colour('border-subtle')}`)
-  const line = document.querySelector('[data-testid=top] [data-testid=who-text] > p')
+  want('the top\'s own ground', `${top.backgroundColor} ${top.backgroundImage}`, 'rgba(0, 0, 0, 0) none')
+  want('the top\'s edges', [top.borderTopWidth, top.borderRightWidth, top.borderBottomWidth, top.borderLeftWidth].join(' '), '0px 0px 0px 0px')
+  want('the top\'s own filter', top.backdropFilter, 'none')
+  // The first of the words: the agent's name, or the way back.
+  const words = header.querySelector('[data-testid=who-name], #back-to-conversation')
+  for (let at = words; at && at !== header.parentElement; at = at.parentElement) want(`the mask on ${at.dataset.testid || at.localName}`, getComputedStyle(at).maskImage, 'none')
+  const ground = header.querySelector(':scope > [data-testid=top-ground]')
+  if (!ground) return [...problems, 'the top has no ground of its own']
+  const box = (element) => {
+    const { top, left, width, height } = element.getBoundingClientRect()
+    return [top, left, width, height].map((each) => Math.round(each * 10) / 10).join(' ')
+  }
+  want('the ground\'s box', box(ground), box(header))
+  const middle = words.getBoundingClientRect()
+  const stack = document.elementsFromPoint(middle.left + Math.min(middle.width / 2, 12), middle.top + middle.height / 2)
+  const wordsAt = stack.findIndex((each) => words.contains(each))
+  want('the ground beneath the words', wordsAt >= 0 && stack.indexOf(ground) > wordsAt, true)
+  want('the ground\'s blur', getComputedStyle(ground).backdropFilter, 'blur(16px) saturate(1.4)')
+  const line = header.querySelector('[data-testid=who-text] > p')
   if (line) want('the memory line', getComputedStyle(line).color, colour('foreground'))
+  return problems
+}
+
+// Runs in the page: each row of a picture given as a PNG in base64, as the
+// mean of its pixels' red, green and blue.
+async function rowsOf(picture) {
+  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+  const g = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+  g.drawImage(image, 0, 0)
+  const { data } = g.getImageData(0, 0, image.width, image.height)
+  return Array.from({ length: image.height }, (_, y) => [0, 1, 2].map((channel) => {
+    let sum = 0
+    for (let x = 0; x < image.width; x += 1) sum += data[(y * image.width + x) * 4 + channel]
+    return sum / image.width
+  }))
+}
+
+// The top's ground as it is drawn, read from pixels. The view under the
+// top is made one colour, black in light and white in dark, its content
+// hidden, and a column of the top at its left edge, where it holds
+// nothing, is read a row for each of the device's pixels: the share of the
+// page's ground in each row, and the first row's colour, with the
+// theme-color for the scheme. The view is then given back as it was.
+async function groundDrawn(page, scroller) {
+  const given = await page.$eval(scroller, (view) => {
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches
+    view.style.backgroundColor = dark ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'
+    for (const child of view.children) child.style.visibility = 'hidden'
+    const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
+    const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
+    return { dark, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
+  })
+  await frames(page)
+  const picture = await page.screenshot({ clip: { x: 1, y: given.y, width: 4, height: given.height }, encoding: 'base64' })
+  await page.$eval(scroller, (view) => {
+    view.style.removeProperty('background-color')
+    for (const child of view.children) child.style.removeProperty('visibility')
+  })
+  const rows = await page.evaluate(rowsOf, picture)
+  const mean = (colour) => (colour[0] + colour[1] + colour[2]) / 3
+  const ground = mean(given.ground.match(/\d+/g).map(Number))
+  // Over black a row is its share of the ground; over white, it is as far
+  // from white as its share of the ground's own distance from it.
+  const alpha = rows.map((row) => (given.dark ? (255 - mean(row)) / (255 - ground) : mean(row) / ground))
+  const themeColour = given.themeColour.match(/^#(..)(..)(..)$/)?.slice(1).map((each) => parseInt(each, 16)) ?? null
+  return { alpha, edge: rows[0], themeColour }
+}
+
+// The top's look over `scroller`, a line for each thing found wrong: its
+// style, as topStyle reads it, and its ground as drawn. At the top's upper
+// edge the ground is at full strength, to within 0.02, in the theme-color
+// to within 2 in each channel, so that a phone's status area, which the
+// system paints in it, and the top read as one surface. Down the top it
+// falls without a step, rising by no more than 0.02 from one row to the
+// next and falling by no more than 0.1; at the foot it is at most 0.08,
+// with no line there.
+async function topLook(page, scroller) {
+  const problems = await page.evaluate(topStyle)
+  const { alpha, edge, themeColour } = await groundDrawn(page, scroller)
+  const at = (value) => Math.round(value * 1000) / 1000
+  if (alpha[0] < 0.98) problems.push(`the ground at the top's upper edge is ${at(alpha[0])} of its strength`)
+  if (!themeColour || edge.some((value, index) => Math.abs(value - themeColour[index]) > 2)) problems.push(`the top's upper edge is ${edge.map(Math.round).join(', ')}, where the theme-color is ${themeColour}`)
+  const step = alpha.findIndex((value, row) => row > 0 && (value > alpha[row - 1] + 0.02 || alpha[row - 1] - value > 0.1))
+  if (step > 0) problems.push(`the ground steps at row ${step} of ${alpha.length}, from ${at(alpha[step - 1])} to ${at(alpha[step])}`)
+  if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
   return problems
 }
 
@@ -399,12 +485,13 @@ try {
       record(`${mode}: the earlier messages, loaded from the start, keep the reading place to the pixel`, Math.abs(after - watched) <= 1, `${watched} to ${after}`)
 
       const hers = await page.evaluate(underTheTop, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)
-      const herLook = await page.evaluate(topLook)
+      const herLook = await topLook(page, CONVERSATION)
       const his = await page.evaluate(underTheTop, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9)
-      const hisLook = await page.evaluate(topLook)
+      const hisLook = await topLook(page, CONVERSATION)
       record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
-      record(`${mode}: over them, the top is the theme's translucent ground, blurred, brightened in dark alone, over its hairline, its memory line in the ink`, herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
+      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, blurred and brightened in neither theme, is the page's at full strength at its upper edge, the theme-color, falls without a step, and is at most 0.08 at its foot, with no line; its memory line is in the ink`,
+        herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
 
       // The top grows by the banner while the conversation follows its end.
       await page.$eval('#composer-text', (box) => box.focus())
@@ -434,7 +521,9 @@ try {
       record(`${mode}: at Settings' start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         settingsStart.gap >= 0 && settingsStart.reach <= 0.5, JSON.stringify(settingsStart))
       const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session [data-slot=card]', 0)
+      const cardLook = await topLook(page, SETTINGS)
       record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is stacked beneath the top there`, card.crosses && card.stacked, JSON.stringify(card))
+      record(`${mode}: over Settings, the top's ground is as over the conversation`, cardLook.length === 0, cardLook.join('; '))
       if (size === 'desktop') {
         await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
         await sleep(100)
@@ -467,9 +556,9 @@ try {
       record(`${mode}: at the log's start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         logStart.gap >= 0 && logStart.reach <= 0.5, JSON.stringify(logStart))
       const entry = await page.evaluate(underTheTop, LOG, '[data-testid=log-entry-row]', 8)
-      const entryLook = await page.evaluate(topLook)
-      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there, which is still its translucent ground, blurred, brightened in dark alone, over its hairline`,
-        entry.crosses && entry.stacked && entryLook.length === 0, JSON.stringify({ ...entry, look: entryLook }))
+      const entryLook = await topLook(page, LOG)
+      record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there`, entry.crosses && entry.stacked, JSON.stringify(entry))
+      record(`${mode}: over the log, the top's ground is as over the conversation`, entryLook.length === 0, entryLook.join('; '))
       const logBack = await tabBack(page, LOG, '[data-testid=log-older]')
       console.log(`  ${mode}: the log, ${logBack.stops} stops by Shift+Tab, the nearest ${logBack.least} below the top, the last ${logBack.last}`)
       record(`${mode}: Tab backwards from the log's end to its start leaves every focused control wholly below the top`,
