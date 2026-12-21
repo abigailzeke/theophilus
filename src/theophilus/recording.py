@@ -58,7 +58,9 @@ from theophilus.claude_code_tools import (
     GREP,
     WEB_FETCH,
 )
+from theophilus.file_types import FileRefused
 from theophilus.guardrails import Decided, Settled, Waiting
+from theophilus.http_guard import BodyRefused
 from theophilus.ports.files import Files
 from theophilus.ports.log import WORD, Entry, Log, Value, fits
 from theophilus.ports.memory import (
@@ -533,8 +535,9 @@ NOTICES = Table(Notices, "notices", (), {
 
 # A message's files by their presence and their counts alone: never a
 # name, a path, an ID or a byte. Storing and removing change the Workspace,
-# at info; the reads are debug.
-FILES = Table(Files, "files", (), {
+# at info; the reads are debug. A store whose pieces raise, as a file
+# refused for its bytes or a body that stopped coming does, is a warning.
+FILES = Table(Files, "files", (FileRefused, BodyRefused), {
     "store": Member("info"),
     "resolve": Member(
         "debug", lambda call: {"present": call.result is not None}

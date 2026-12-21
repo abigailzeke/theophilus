@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from first_words_support import WordsRefused
 from files_support import MARKDOWN, photo
+from log_support import eventually
 from test_api_server import events
 from test_claude_code import FakeRunner, recorded
 from test_composition import placed, started  # noqa: F401
@@ -119,8 +120,33 @@ def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
     status, body = send(again, {"id": "m-2", "text": "And this one.",
                                 "files": [waiting["id"]]})
     assert (status, body["error"]) == (400, "unknown_file")
-    entries = [kept_entry.entry for kept_entry in again.log.read(
-        level="debug", components=frozenset({"scheduler"}),
-        limit=200).entries]
-    assert [(entry.name, entry.fields) for entry in entries
-            if entry.name == "forgot"] == [("forgot", {"count": 3})]
+    assert eventually(lambda: [
+        (kept_entry.entry.name, kept_entry.entry.fields)
+        for kept_entry in again.log.read(
+            level="debug", components=frozenset({"scheduler"}),
+            limit=200).entries
+        if kept_entry.entry.name == "forgot"]) == [("forgot", {"count": 3})]
+
+
+def test_the_files_calls_are_logged_with_no_name_and_a_refusal_as_a_warning(
+        tmp_path, started):
+    theophilus = started(placed(tmp_path), runner=WordsRefused(FakeRunner()))
+    made = upload(theophilus, MARKDOWN, "Kestrel plan.md")
+    status, _, _ = call(theophilus, "POST", "/api/files", b"\x00",
+                        {"X-File-Name": "Kestrel.txt"})
+    assert status == 415
+    assert call(theophilus, "GET", f"/api/files/{made['id']}")[0] == 200
+
+    def entries():
+        return [kept.entry for kept in reversed(theophilus.log.read(
+            level="debug", components=frozenset({"api_server"}),
+            limit=200).entries) if kept.entry.name.startswith("files.")]
+    assert eventually(lambda: len(entries()) == 3)
+    assert [(entry.name, entry.level, entry.outcome, dict(entry.fields))
+            for entry in entries()] == [
+        ("files.store", "info", "ok", {}),
+        ("files.store", "warning", "FileRefused", {}),
+        ("files.open", "debug", "ok", {"present": True})]
+    for kept in theophilus.log.read(level="debug", limit=200).entries:
+        assert "Kestrel" not in repr(kept.entry)
+        assert made["id"] not in repr(kept.entry)
