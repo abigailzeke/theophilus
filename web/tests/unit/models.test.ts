@@ -5,7 +5,7 @@ import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { plain } from '../../src/lib/grants'
 import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
-import { refusedModel, shapeModels } from '../../src/lib/models'
+import { modelLabel, refusedModel, shapeModels } from '../../src/lib/models'
 import { failureFor } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 
@@ -240,18 +240,57 @@ describe('the models’ answer, shaped', () => {
   })
 })
 
+// The conversation's row of the models, as the server gives it.
+const CONVERSATION = {
+  role: 'conversation' as const,
+  choices: [
+    { name: null, label: 'Default' },
+    { name: 'fable', label: 'Fable' },
+    { name: 'opus', label: 'Opus' },
+  ],
+  chosen: 'opus',
+  default: null,
+  last_used: null,
+}
+
 describe('a message refused for its model', () => {
-  it('names the model, says what to do, and may be sent again', () => {
-    expect(failureFor({ kind: 'error', error: 'model_unavailable', message: 'The model opus is not available.' })).toEqual({
-      sentence: 'The model opus is not available. Choose another model in Settings, then resend.',
+  it('names the model as the menu writes it, says what to do, and may be sent again', () => {
+    expect(failureFor({ kind: 'error', error: 'model_unavailable', message: 'The model opus is not available.' }, CONVERSATION)).toEqual({
+      sentence: 'Opus is not available. Choose another model, then resend.',
       action: 'send_again',
     })
-    expect(failureFor({ kind: 'error', error: 'model_unavailable', message: 'The model is not available.' })).toEqual({
-      sentence: 'The model is not available. Choose another model in Settings, then resend.',
+    expect(failureFor({ kind: 'error', error: 'model_unavailable', message: 'The model is not available.' }, CONVERSATION)).toEqual({
+      sentence: 'The model is not available. Choose another model, then resend.',
       action: 'send_again',
     })
     expect(refusedModel('The model claude-opus-9 is not available.')).toBe('claude-opus-9')
     expect(refusedModel('The model a b is not available.')).toBeNull()
+  })
+
+  it('names a model no choice has, or any model while the models are not known, as the server does', () => {
+    expect(failureFor({ kind: 'error', error: 'model_unavailable', message: 'The model claude-opus-9 is not available.' }, CONVERSATION).sentence).toBe(
+      'claude-opus-9 is not available. Choose another model, then resend.',
+    )
+    expect(failureFor({ kind: 'error', error: 'model_unavailable', message: 'The model opus is not available.' }).sentence).toBe('opus is not available. Choose another model, then resend.')
+  })
+
+  it('is named by the store as the menu under the box names it', async () => {
+    const { fake, settle } = await import('./fake')
+    const { store, world } = fake()
+    store.state.models = structuredClone(CONVERSATION)
+    world.steps.push(() => ({ kind: 'error', error: 'model_unavailable', message: 'The model opus is not available.' }))
+    store.send('When does the Uffizi open?')
+    await settle()
+    expect(store.state.pending[0].failure).toEqual({ sentence: 'Opus is not available. Choose another model, then resend.', action: 'send_again' })
+  })
+})
+
+describe('a model’s name as the menu writes it', () => {
+  it('is the label of the choice with that name, else the name itself', () => {
+    expect(modelLabel('opus', CONVERSATION)).toBe('Opus')
+    expect(modelLabel('fable', CONVERSATION)).toBe('Fable')
+    expect(modelLabel('claude-opus-9', CONVERSATION)).toBe('claude-opus-9')
+    expect(modelLabel('opus', null)).toBe('opus')
   })
 })
 

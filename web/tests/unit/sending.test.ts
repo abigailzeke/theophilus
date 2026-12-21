@@ -9,7 +9,7 @@ describe('the sentence of each failure', () => {
     const errors = ['no_names', 'provider_unavailable', 'call_failed', 'memory_unavailable', 'already_sent', 'id_taken', 'failed']
     const refusals = [
       'bad_request', 'not_json', 'message_refused', 'origin_refused', 'not_found', 'method_not_allowed', 'request_timeout',
-      'busy', 'wrapping_up', 'length_required', 'too_large', 'unsupported_media_type', 'host_refused', 'memory_unavailable', 'unreadable',
+      'busy', 'wrapping_up', 'length_required', 'too_large', 'unsupported_media_type', 'host_refused', 'memory_unavailable', 'unreadable', 'invalid_character',
     ]
     const said = [
       ...errors.map((error) => failureFor({ kind: 'error', error, message: '' }).sentence),
@@ -21,6 +21,25 @@ describe('the sentence of each failure', () => {
     ]
     expect(new Set(said).size).toBe(said.length)
     for (const sentence of said) expect(sentence).toMatch(/^[A-Z].*\.$/)
+  })
+
+  it('says a message refused for an invalid character in the App’s words, whatever the server’s, and offers nothing', () => {
+    for (const outcome of [
+      { kind: 'refused' as const, status: 400, error: 'invalid_character', message: "a message's text holds half of a surrogate pair, which is not text" },
+      { kind: 'error' as const, error: 'invalid_character', message: '' },
+    ]) {
+      expect(failureFor(outcome)).toEqual({ sentence: 'The server rejected this message: it contains an invalid character.', action: null })
+    }
+    expect(failureFor({ kind: 'refused', status: 400, error: 'message_refused', message: "a message's text holds more than white space" }).sentence).toBe(
+      "The server rejected this message: a message's text holds more than white space.",
+    )
+  })
+
+  it('says a message whose ID is taken was not sent', () => {
+    expect(failureFor({ kind: 'error', error: 'id_taken', message: 'Another message holds this message’s ID.' })).toEqual({
+      sentence: 'This message’s ID is already in use, so it was not sent.',
+      action: 'send_as_new',
+    })
   })
 })
 

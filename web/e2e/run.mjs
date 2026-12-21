@@ -474,11 +474,12 @@ async function run(variant) {
     await check(page, 'the same message sent again')
     await shot(page, '06-sent-again')
 
-    // Refused before any event, for its form.
-    stub.script(async (turn) => turn.refuse(400, 'message_refused', "a message's text holds half of a surrogate pair, which is not text"))
+    // Refused before any event, for an invalid character: said in the
+    // App's words, not the server's.
+    stub.script(async (turn) => turn.refuse(400, 'invalid_character', "a message's text holds half of a surrogate pair, which is not text"))
     refuse(400, '/api/messages')
     await send(page, 'A message the server refuses.')
-    await waitText(page, '[data-testid=message-failure]', "The server rejected this message: a message's text holds half of a surrogate pair, which is not text.")
+    await waitText(page, '[data-testid=message-failure]', 'The server rejected this message: it contains an invalid character.')
     assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: the replies above a message refused, where they stand`)
     await check(page, 'a message refused')
 
@@ -505,7 +506,7 @@ async function run(variant) {
       turn.reply('Sent under a new ID.', 262000, 1000000)
     })
     await send(page, 'Send me under a new ID.')
-    await waitText(page, '[data-testid=message-failure]', 'Another message already has this message’s ID.')
+    await waitText(page, '[data-testid=message-failure]', 'This message’s ID is already in use, so it was not sent.')
     await clickButton(page, 'Send as new message')
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Sent under a new ID.')
     await check(page, 'a message sent under a new ID')

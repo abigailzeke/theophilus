@@ -891,7 +891,7 @@ export const W = {
     call_failed: 'The agent failed before replying, so this message has no reply.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     already_sent: 'This message was already sent, so it is not sent again.',
-    id_taken: 'Another message already has this message’s ID.',
+    id_taken: 'This message’s ID is already in use, so it was not sent.',
     failed: 'Something went wrong. This message has no reply.',
     busy: 'Another reply is in progress. Send this message after it finishes.',
     wrapping_up: 'Updating memory. This message is sent again shortly.',
@@ -909,10 +909,12 @@ export const W = {
     unreachable: 'The server is not responding. Resend the message once you are back online.',
     broken: 'The connection dropped before the reply arrived. Resend to get the reply, or to send the message again.',
     refusedBecause: (why: string) => `The server rejected this message: ${why}.`,
-    // A message refused for its model: with the model the server named,
-    // or without a name.
-    modelUnavailable: (model: string) => `The model ${model} is not available. Choose another model in Settings, then resend.`,
-    model_unavailable: 'The model is not available. Choose another model in Settings, then resend.',
+    // A message whose text or ID holds half of a surrogate pair.
+    invalid_character: 'The server rejected this message: it contains an invalid character.',
+    // A message refused for its model: with the model's name as the
+    // model menu writes it, or without a name.
+    modelUnavailable: (model: string) => `${model} is not available. Choose another model, then resend.`,
+    model_unavailable: 'The model is not available. Choose another model, then resend.',
   },
 
   request: {

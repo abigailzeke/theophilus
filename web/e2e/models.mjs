@@ -47,7 +47,7 @@ const VARIANTS = [
 
 const OPTIONS = ['Default', 'Fable', 'Sonnet', 'Opus', 'Haiku']
 const FABLE = 'Fable may be billed to usage credits, depending on your plan.'
-const REFUSED = 'The model opus is not available. Choose another model in Settings, then resend.'
+const REFUSED = 'Opus is not available. Choose another model, then resend.'
 const MINUTE = 60 * 1000
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-models-e2e-'))

@@ -7,7 +7,7 @@
 // starts, or on "Update now".
 
 import type { ModelRole } from './api'
-import { defaultLabel } from './models'
+import { defaultLabel, modelLabel } from './models'
 import { clockTime, dayLabel, timeOf } from './when'
 import { W } from './words'
 
@@ -107,7 +107,7 @@ export function conversationModel(roles: ModelRole[]): string | null {
   const role = roles.find((each) => each.role === 'conversation')
   if (!role) return null
   if (role.chosen === null) return defaultLabel(role)
-  return role.choices.find((choice) => choice.name === role.chosen)?.label ?? role.chosen
+  return modelLabel(role.chosen, role)
 }
 
 // Whether "Update now" is held: while a reply is being written on any

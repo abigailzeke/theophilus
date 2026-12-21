@@ -41,7 +41,7 @@ import {
 } from './api'
 import type { Words } from './grants'
 import { createLive, type Read } from './live'
-import { refusedModel, shapeModels } from './models'
+import { modelLabel, refusedModel, shapeModels } from './models'
 import { describe } from './requests'
 import { conversationModel, memoryOf, type MemoryUpdates } from './top'
 import { timeOf } from './when'
@@ -270,7 +270,9 @@ export function newMessageId(): string {
 }
 
 // Maps a send's outcome to the sentence shown and the action offered.
-export function failureFor(outcome: Outcome): Failure {
+// `models`, the conversation's row of the models while it is known, names
+// a model refused as the composer's menu does.
+export function failureFor(outcome: Outcome, models: ModelRole | null = null): Failure {
   if (outcome.kind === 'unreachable') return { sentence: W.failure.unreachable, action: 'send_again' }
   if (outcome.kind === 'broken') return { sentence: W.failure.broken, action: 'send_again' }
   if (outcome.kind === 'reply') return { sentence: '', action: null }
@@ -302,14 +304,15 @@ export function failureFor(outcome: Outcome): Failure {
     case 'origin_refused':
     case 'not_found':
     case 'method_not_allowed':
+    case 'invalid_character':
       return { sentence: W.failure[kind], action: null }
     case 'message_refused':
       return { sentence: outcome.message ? W.failure.refusedBecause(outcome.message.replace(/[.\s]+$/, '')) : W.failure.bad_request, action: null }
-    // The sentence names the model the server refused. The message can be
-    // sent again.
+    // The sentence names the model the server refused, as the composer's
+    // menu writes it. The message can be sent again.
     case 'model_unavailable': {
       const model = refusedModel(outcome.message)
-      return { sentence: model !== null ? W.failure.modelUnavailable(model) : W.failure.model_unavailable, action: 'send_again' }
+      return { sentence: model !== null ? W.failure.modelUnavailable(modelLabel(model, models)) : W.failure.model_unavailable, action: 'send_again' }
     }
     default:
       return { sentence: W.failure.failed, action: 'send_again' }
@@ -1136,7 +1139,7 @@ export function createStore(deps: Deps) {
       return
     }
     pending.status = 'failed'
-    pending.failure = failureFor(outcome)
+    pending.failure = failureFor(outcome, state.models)
     pending.waits = 0
     if (outcome.kind === 'error' && outcome.error === 'already_sent') {
       pending.afterWrapUp = false

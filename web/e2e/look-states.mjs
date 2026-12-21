@@ -476,7 +476,7 @@ function failedTurn(context, kind, message) {
 
 function refusedMessage(context) {
   ines(context)
-  context.stub.script(async (turn) => turn.refuse(400, 'message_refused', "a message's text holds half of a surrogate pair, which is not text"))
+  context.stub.script(async (turn) => turn.refuse(400, 'invalid_character', "a message's text holds half of a surrogate pair, which is not text"))
 }
 
 function unsaved(context) {

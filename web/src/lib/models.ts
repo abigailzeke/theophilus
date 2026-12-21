@@ -1,8 +1,9 @@
 // The models as Settings and the composer's menu show them. shapeModels()
 // shapes the untrusted JSON of GET or PUT /api/models into the shown
 // roles, onFable() says whether a row runs on Fable, menuChoices() gives a
-// role's models as the menu lists them, and refusedModel() reads the model
-// a message refusal names.
+// role's models as the menu lists them, modelLabel() writes a model's name
+// as the menu does, and refusedModel() reads the model a message refusal
+// names.
 
 import type { ModelChoice, ModelRole } from './api'
 import { W } from './words'
@@ -76,6 +77,13 @@ export function menuChoices(role: ModelRole): MenuChoice[] {
     label: choice.name === null ? defaultLabel(role) : choice.label,
     line: choice.name !== null && /fable/i.test(choice.name) ? W.composer.fable : null,
   }))
+}
+
+// A model's name as the composer's menu and its pill write it: the label of
+// the choice that has the name, or the name itself when no choice has it,
+// or while the models are not known.
+export function modelLabel(name: string, role: ModelRole | null): string {
+  return role?.choices.find((choice) => choice.name === name)?.label ?? name
 }
 
 // The model named in a model_unavailable refusal. The server writes "The
