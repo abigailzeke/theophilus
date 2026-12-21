@@ -1,0 +1,112 @@
+"""The Files port: the interface that keeps the bytes of the files messages
+carry, with the Workspace behind it.
+
+A sent file, one the user sends with a message, is stored by Theophilus
+under UPLOADS in the Workspace, as uploads/<yyyy-mm-dd>/<id>.<extension>:
+the day it was received, its ID, ID_DIGITS hexadecimal digits that new_id
+makes, and the extension of the type its bytes were found to be. It is
+written as its bytes arrive, to a temporary file in its folder, and moved
+to its name once whole, readable and writable by its owner only. A
+presented file, one the agent makes, stays where the agent wrote it,
+anywhere in the Workspace.
+
+Every path the port takes and gives is relative to the Workspace, with "/"
+between its parts; a path it takes may also be absolute. A path names a
+file only when it is a regular file, not a link, whose real path lies
+inside the Workspace's real path. A link, a folder, anything else that is
+not a regular file, a path that leads outside the Workspace and one that
+is missing name none, and are never opened or removed. Only a file under
+UPLOADS is ever removed: a presented file is the agent's own.
+
+A store cut off, by a crash among other causes, can leave its temporary
+file behind; clear_unfinished removes every one, and is called at start,
+before any file is stored. The port reads no file's content but to give
+it, and keeps nothing of it."""
+
+import re
+import secrets
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import BinaryIO, Protocol, runtime_checkable
+
+# The folder of the sent files, in the Workspace.
+UPLOADS = "uploads"
+
+# A file's ID: so many hexadecimal digits, which new_id makes at random.
+ID_DIGITS = 16
+_ID = re.compile(f"[0-9a-f]{{{ID_DIGITS}}}")
+
+
+def new_id() -> str:
+    """Return a new file's ID: ID_DIGITS hexadecimal digits, at random."""
+    return secrets.token_hex(ID_DIGITS // 2)
+
+
+def is_id(value: object) -> bool:
+    """Whether value has the form of a file's ID that new_id makes."""
+    return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
+@dataclass(frozen=True)
+class Opened:
+    """A file opened for reading: its bytes, as a stream its caller reads
+    and closes; its size, in bytes; and when it was last changed, in
+    nanoseconds since 1970, as its folder holds it."""
+    stream: BinaryIO
+    bytes: int
+    changed: int
+
+
+@dataclass(frozen=True)
+class Stored:
+    """A file under UPLOADS: its path, relative to the Workspace, and when
+    it was last changed, an aware datetime."""
+    path: str
+    changed: datetime
+
+
+@runtime_checkable
+class Files(Protocol):
+    """The Files port."""
+
+    def store(self, pieces: Iterable[bytes], id: str, extension: str,
+              day: date) -> str:
+        """Store a sent file and return its path, uploads/<day>/<id>.<
+        extension>.
+
+        pieces are its bytes, in order, written as they come. When reading
+        them raises, the temporary file is removed and what was raised is
+        raised again, so nothing is stored. Raises ValueError for an ID not
+        of new_id's form or an extension that is not 1 to 10 lower-case
+        letters and digits, and OSError when the folder cannot be written,
+        or when UPLOADS or the day's folder is a link or not a folder of
+        the Workspace's own."""
+        ...
+
+    def resolve(self, path: str) -> str | None:
+        """Return the path of the regular file a path names, relative to
+        the Workspace, from its real path; or None when it names none."""
+        ...
+
+    def open(self, path: str) -> Opened | None:
+        """Open the regular file a path names, for reading, or return None
+        when it names none or cannot be opened. The file opened is the one
+        resolved: a link put in its place meanwhile is never followed."""
+        ...
+
+    def remove(self, path: str) -> bool:
+        """Remove the file a path names, and return True; return False
+        when it names none, or names a file outside UPLOADS."""
+        ...
+
+    def uploads(self) -> tuple[Stored, ...]:
+        """Return every regular file under UPLOADS, in the order of their
+        paths: none when UPLOADS is missing, a link, or not a folder of the
+        Workspace's own. A link under it is never followed."""
+        ...
+
+    def clear_unfinished(self) -> int:
+        """Remove the temporary file of every store that was cut off, and
+        return how many. Called at start, before any file is stored."""
+        ...

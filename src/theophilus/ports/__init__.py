@@ -5,6 +5,7 @@ behind them, each replaceable.
   provider      the Provider port: a provider
   secret_store  the Secret store port: the Memory key
   log           the Log port: the log
+  files         the Files port: the bytes of the files messages carry
   notices       the Notices port: every open App, told that something it
                 reads has changed
 """

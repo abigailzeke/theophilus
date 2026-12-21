@@ -181,7 +181,7 @@ def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
                                               "PushNotification", "Agent"))
     port_modules = {path.stem for path in
                     Path(ports.__file__).parent.glob("*.py")}
-    assert port_modules == {"__init__", "log", "memory", "notices",
+    assert port_modules == {"__init__", "files", "log", "memory", "notices",
                             "provider", "secret_store"}
 
 

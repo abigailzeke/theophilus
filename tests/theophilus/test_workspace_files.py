@@ -1,0 +1,332 @@
+"""The Files port's adapter over a Workspace of a test's own: a sent file
+stored whole, atomically and readable by its owner alone, under
+uploads/<day>/<id>.<extension>; a path resolved by its real path, a link,
+a folder and anything outside refused; a file opened, removed and listed;
+and what a store cut off left, cleared. The fake of the port is held to
+the same members."""
+
+import inspect
+import os
+import stat
+from datetime import date, datetime, timezone
+
+import pytest
+
+from fakes import FakeFiles
+from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.ports.files import (
+    ID_DIGITS,
+    UPLOADS,
+    Files,
+    Opened,
+    Stored,
+    is_id,
+    new_id,
+)
+
+ID = "0123456789abcdef"
+DAY = date(2026, 12, 12)
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    made = tmp_path / "Workspace"
+    made.mkdir(mode=0o700)
+    return made
+
+
+@pytest.fixture
+def files(workspace):
+    return WorkspaceFiles(workspace)
+
+
+def mode(path):
+    return stat.S_IMODE(os.lstat(path).st_mode)
+
+
+# The port.
+
+
+def test_the_adapter_and_the_fake_are_the_port():
+    for made in (WorkspaceFiles("/nowhere"), FakeFiles()):
+        assert isinstance(made, Files)
+        for name in ("store", "resolve", "open", "remove", "uploads",
+                     "clear_unfinished"):
+            assert inspect.signature(getattr(type(made), name)) == \
+                inspect.signature(getattr(Files, name)), name
+
+
+def test_an_id_is_sixteen_hexadecimal_digits_made_at_random():
+    made = {new_id() for _ in range(64)}
+    assert len(made) == 64 and all(is_id(id) for id in made)
+    assert ID_DIGITS == 16 and is_id(ID)
+    for not_one in ("0123456789ABCDEF", ID[:-1], ID + "0", f"{ID[:-1]}g",
+                    "", None, 7, f"../{ID[3:]}"):
+        assert not is_id(not_one)
+
+
+# Storing.
+
+
+def test_a_file_is_stored_whole_under_its_day_by_its_id(files, workspace):
+    path = files.store(iter([b"Walk to ", b"the end."]), ID, "txt", DAY)
+    assert path == f"uploads/2026-12-12/{ID}.txt"
+    stored = workspace / path
+    assert stored.read_bytes() == b"Walk to the end."
+    assert mode(stored) == 0o600
+    assert mode(workspace / UPLOADS) == 0o700
+    assert mode(workspace / UPLOADS / "2026-12-12") == 0o700
+    # Nothing else is left beside it.
+    assert os.listdir(stored.parent) == [stored.name]
+
+
+def test_a_store_whose_bytes_fail_stores_nothing(files, workspace):
+    def failing():
+        yield b"Walk to "
+        raise ValueError("refused as they came")
+
+    with pytest.raises(ValueError, match="as they came"):
+        files.store(failing(), ID, "txt", DAY)
+    assert os.listdir(workspace / UPLOADS / "2026-12-12") == []
+    assert files.uploads() == ()
+
+
+def test_a_store_writes_each_piece_as_it_comes(files, workspace):
+    seen = []
+
+    def watched():
+        for piece in (b"one ", b"two"):
+            yield piece
+            [temporary] = os.listdir(workspace / UPLOADS / "2026-12-12")
+            seen.append((temporary, mode(workspace / UPLOADS / "2026-12-12" /
+                                         temporary)))
+
+    files.store(watched(), ID, "txt", DAY)
+    assert all(name.startswith(f".{ID}.") and name.endswith(".part") and
+               held == 0o600 for name, held in seen)
+
+
+@pytest.mark.parametrize("id, extension", [
+    ("0123456789ABCDEF", "txt"), ("../escape0123456", "txt"), (ID, ""),
+    (ID, "TXT"), (ID, "t/x"), (ID, "toolongforanextension")])
+def test_an_id_or_an_extension_not_of_its_form_is_refused(files, workspace,
+                                                          id, extension):
+    with pytest.raises(ValueError):
+        files.store(iter([b"x"]), id, extension, DAY)
+    assert not (workspace / UPLOADS).exists()
+
+
+@pytest.mark.parametrize("made", ["a link out", "a link in", "a file"])
+def test_uploads_that_is_not_a_folder_of_the_workspaces_own_takes_none(
+        files, workspace, tmp_path, made):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (workspace / "outputs").mkdir()
+    if made == "a link out":
+        (workspace / UPLOADS).symlink_to(elsewhere)
+    elif made == "a link in":
+        (workspace / UPLOADS).symlink_to(workspace / "outputs")
+    else:
+        (workspace / UPLOADS).write_bytes(b"")
+    with pytest.raises(OSError):
+        files.store(iter([b"x"]), ID, "txt", DAY)
+    assert os.listdir(elsewhere) == [] and \
+        os.listdir(workspace / "outputs") == []
+    assert files.uploads() == () and files.clear_unfinished() == 0
+
+
+def test_a_days_folder_that_is_a_link_takes_none(files, workspace, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (workspace / UPLOADS).mkdir()
+    (workspace / UPLOADS / "2026-12-12").symlink_to(elsewhere)
+    with pytest.raises(OSError):
+        files.store(iter([b"x"]), ID, "txt", DAY)
+    assert os.listdir(elsewhere) == []
+
+
+def test_a_workspace_reached_through_a_link_is_the_folder_it_leads_to(
+        workspace, tmp_path):
+    linked = tmp_path / "Linked"
+    linked.symlink_to(workspace)
+    files = WorkspaceFiles(linked)
+    path = files.store(iter([b"x"]), ID, "txt", DAY)
+    assert (workspace / path).read_bytes() == b"x"
+    assert files.resolve(path) == path
+
+
+# Resolving.
+
+
+def test_a_regular_file_inside_resolves_to_its_path(files, workspace):
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    assert files.resolve("outputs/plan.md") == "outputs/plan.md"
+    assert files.resolve("./outputs/../outputs/plan.md") == "outputs/plan.md"
+    assert files.resolve(str(workspace / "outputs" / "plan.md")) == \
+        "outputs/plan.md"
+
+
+def test_a_file_through_a_folder_linked_inside_resolves_to_its_real_path(
+        files, workspace):
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    (workspace / "latest").symlink_to(workspace / "outputs")
+    assert files.resolve("latest/plan.md") == "outputs/plan.md"
+
+
+@pytest.mark.parametrize("given", [
+    "missing.md", "outputs", "link.md", "outside.md", "../secret.md",
+    "elsewhere/secret.md", "", "a\x00b", None, 7])
+def test_anything_but_a_regular_file_inside_resolves_to_none(
+        files, workspace, tmp_path, given):
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    (tmp_path / "secret.md").write_text("the key")
+    (workspace / "link.md").symlink_to(workspace / "outputs" / "plan.md")
+    (workspace / "outside.md").symlink_to(tmp_path / "secret.md")
+    (workspace / "elsewhere").symlink_to(tmp_path)
+    assert files.resolve(given) is None
+    assert files.open(given) is None
+    assert files.remove(given) is False
+    assert (tmp_path / "secret.md").read_text() == "the key"
+
+
+def test_an_absolute_path_outside_resolves_to_none(files, tmp_path):
+    (tmp_path / "secret.md").write_text("the key")
+    assert files.resolve(str(tmp_path / "secret.md")) is None
+
+
+def test_a_fifo_resolves_to_none_and_is_never_waited_on(files, workspace):
+    os.mkfifo(workspace / "pipe")
+    assert files.resolve("pipe") is None and files.open("pipe") is None
+
+
+# Opening.
+
+
+def test_a_file_opens_with_its_size_and_its_changed_time(files, workspace):
+    path = files.store(iter([b"Walk to the end."]), ID, "txt", DAY)
+    os.utime(workspace / path, ns=(1_765_500_000_123_456_789,
+                                   1_765_500_000_123_456_789))
+    opened = files.open(path)
+    assert isinstance(opened, Opened)
+    with opened.stream as stream:
+        assert stream.read() == b"Walk to the end."
+    assert (opened.bytes, opened.changed) == (16, 1_765_500_000_123_456_789)
+
+
+def test_a_file_swapped_for_a_link_once_resolved_is_never_opened(
+        files, workspace, tmp_path, monkeypatch):
+    (tmp_path / "secret.md").write_text("the key")
+    (workspace / "plan.md").write_text("# Plan")
+    found = files._found
+
+    def swapped(path):
+        held = found(path)
+        if held is not None:
+            os.unlink(workspace / "plan.md")
+            (workspace / "plan.md").symlink_to(tmp_path / "secret.md")
+        return held
+    monkeypatch.setattr(files, "_found", swapped)
+    assert files.open("plan.md") is None
+
+
+def test_a_folder_swapped_for_a_link_once_resolved_is_never_read_through(
+        files, workspace, tmp_path, monkeypatch):
+    # O_NOFOLLOW guards the last part of a path alone: the file opened is
+    # resolved again, so that one reached through a folder swapped
+    # meanwhile for a link outside is never given.
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "plan.md").write_text("the key")
+    found = files._found
+    calls = []
+
+    def swapped(path):
+        held = found(path)
+        calls.append(path)
+        if len(calls) == 1:
+            os.rename(workspace / "outputs", workspace / "was-outputs")
+            (workspace / "outputs").symlink_to(tmp_path / "elsewhere")
+        return held
+    monkeypatch.setattr(files, "_found", swapped)
+    assert files.open("outputs/plan.md") is None
+    assert len(calls) == 2
+
+
+# Removing.
+
+
+def test_a_sent_file_is_removed(files, workspace):
+    path = files.store(iter([b"x"]), ID, "txt", DAY)
+    assert files.remove(path) is True
+    assert not (workspace / path).exists()
+    assert files.remove(path) is False
+
+
+def test_a_file_outside_uploads_is_never_removed(files, workspace):
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    (workspace / UPLOADS).write_text("a file named for the folder")
+    assert files.remove("outputs/plan.md") is False
+    assert files.remove(UPLOADS) is False
+    assert (workspace / "outputs" / "plan.md").exists()
+    assert (workspace / UPLOADS).exists()
+
+
+def test_a_link_under_uploads_is_never_removed_nor_what_it_names(
+        files, workspace):
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    path = files.store(iter([b"x"]), ID, "txt", DAY)
+    link = workspace / UPLOADS / "2026-12-12" / "plan.md"
+    link.symlink_to(workspace / "outputs" / "plan.md")
+    assert files.remove(f"{UPLOADS}/2026-12-12/plan.md") is False
+    assert link.is_symlink() and (workspace / "outputs" / "plan.md").exists()
+    assert [stored.path for stored in files.uploads()] == [path]
+
+
+# Listing, and what a store cut off left.
+
+
+def test_the_files_under_uploads_are_listed_with_when_each_changed(
+        files, workspace):
+    second = files.store(iter([b"b"]), "1123456789abcdef", "png",
+                         date(2026, 12, 13))
+    first = files.store(iter([b"a"]), ID, "txt", DAY)
+    (workspace / UPLOADS / "loose.txt").write_text("put by hand")
+    (workspace / UPLOADS / "2026-12-13" / "inner").mkdir()
+    os.utime(workspace / first, (1_765_500_000, 1_765_500_000))
+    listed = files.uploads()
+    assert [stored.path for stored in listed] == [
+        first, second, f"{UPLOADS}/loose.txt"]
+    assert listed[0] == Stored(first, datetime.fromtimestamp(
+        1_765_500_000, timezone.utc))
+    assert all(stored.changed.utcoffset() is not None for stored in listed)
+
+
+def test_a_folder_linked_under_uploads_is_never_walked(files, workspace,
+                                                       tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "secret.md").write_text("the key")
+    (workspace / UPLOADS).mkdir()
+    (workspace / UPLOADS / "2026-12-14").symlink_to(tmp_path / "elsewhere")
+    assert files.uploads() == ()
+
+
+def test_none_are_listed_with_no_uploads_yet(files):
+    assert files.uploads() == () and files.clear_unfinished() == 0
+
+
+def test_what_a_store_cut_off_left_is_cleared_and_nothing_else(files,
+                                                               workspace):
+    kept = files.store(iter([b"kept"]), ID, "txt", DAY)
+    folder = workspace / UPLOADS / "2026-12-12"
+    (folder / f".{ID}.k3j2.part").write_bytes(b"half")
+    (folder / ".1123456789abcdef.x.part").write_bytes(b"half")
+    (folder / "notes.part").write_bytes(b"a file of its own")
+    assert files.clear_unfinished() == 2
+    assert sorted(os.listdir(folder)) == [f"{ID}.txt", "notes.part"]
+    assert (workspace / kept).read_bytes() == b"kept"

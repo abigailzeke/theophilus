@@ -59,6 +59,7 @@ from theophilus.claude_code_tools import (
     WEB_FETCH,
 )
 from theophilus.guardrails import Decided, Settled, Waiting
+from theophilus.ports.files import Files
 from theophilus.ports.log import WORD, Entry, Log, Value, fits
 from theophilus.ports.memory import (
     AttachmentRefused,
@@ -530,9 +531,30 @@ NOTICES = Table(Notices, "notices", (), {
         if _is_word(call.arg(0, "kind")) else {}),
 })
 
+# A message's files by their presence and their counts alone: never a
+# name, a path, an ID or a byte. Storing and removing change the Workspace,
+# at info; the reads are debug.
+FILES = Table(Files, "files", (), {
+    "store": Member("info"),
+    "resolve": Member(
+        "debug", lambda call: {"present": call.result is not None}
+        if _ok(call) else {}),
+    "open": Member(
+        "debug", lambda call: {"present": call.result is not None}
+        if _ok(call) else {}),
+    "remove": Member(
+        "info", lambda call: {"removed": call.result} if _ok(call) else {}),
+    "uploads": Member(
+        "debug", lambda call: {"count": len(call.result)} if _ok(call)
+        else {}),
+    "clear_unfinished": Member(
+        "info", lambda call: {"deleted": call.result} if _ok(call) else {}),
+})
+
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
-    MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, NOTICES)}
+    MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, NOTICES,
+    FILES)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its

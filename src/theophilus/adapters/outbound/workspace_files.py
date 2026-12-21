@@ -1,0 +1,217 @@
+"""The Files port's adapter over the Workspace, the folder the
+configuration names.
+
+Paths are resolved against the Workspace's real path, read again at each
+call, so that a Workspace reached through a link is the folder it leads
+to. A file is opened without following a link, and the file opened is
+checked to be the one resolved, by its device and inode, so that a link
+put in its place meanwhile is never followed. A store writes a
+temporary file in the day's folder, UNFINISHED by its name, syncs it,
+moves it to its name and syncs the folder. Each folder it makes is
+readable, writable and searchable by its owner only.
+
+A known limit: a folder swapped for a link between the resolving and the
+removing of a file under it. Doing so needs rights in the Workspace that
+already reach every file the account can."""
+
+import contextlib
+import fnmatch
+import os
+import re
+import stat
+import tempfile
+from collections.abc import Iterable
+from datetime import date, datetime, timezone
+from pathlib import Path, PurePosixPath
+
+from theophilus.ports.files import UPLOADS, Opened, Stored, is_id
+
+# The name of a store's temporary file, until it is moved to its own.
+UNFINISHED = ".*.part"
+_SUFFIX = ".part"
+
+# An extension: lower-case letters and digits.
+_EXTENSION = re.compile(r"[a-z0-9]{1,10}")
+
+
+class WorkspaceFiles:
+    """The files messages carry, in workspace (see the module)."""
+
+    def __init__(self, workspace: Path) -> None:
+        self.workspace = Path(workspace)
+
+    def store(self, pieces: Iterable[bytes], id: str, extension: str,
+              day: date) -> str:
+        if not is_id(id):
+            raise ValueError("a file's ID is of new_id's form")
+        if not isinstance(extension, str) or \
+                not _EXTENSION.fullmatch(extension):
+            raise ValueError("an extension is 1 to 10 lower-case letters "
+                             "and digits")
+        folder = self._folder(day.isoformat())
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=f".{id}.", suffix=_SUFFIX, dir=folder)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as file:
+                for piece in pieces:
+                    file.write(piece)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, os.path.join(folder, f"{id}.{extension}"))
+        except BaseException:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary)
+            raise
+        _sync(folder)
+        return f"{UPLOADS}/{day.isoformat()}/{id}.{extension}"
+
+    def resolve(self, path: str) -> str | None:
+        found = self._found(path)
+        return None if found is None else found[1]
+
+    def open(self, path: str) -> Opened | None:
+        found = self._found(path)
+        if found is None:
+            return None
+        real, relative = found
+        try:
+            descriptor = os.open(real, os.O_RDONLY | os.O_NOFOLLOW |
+                                 os.O_CLOEXEC | os.O_NONBLOCK)
+        except OSError:
+            return None
+        try:
+            opened = os.fstat(descriptor)
+            # Resolved again, now that it is open: the file opened is the
+            # one the path names, or none is given.
+            again = self._found(relative)
+            if again is None or not stat.S_ISREG(opened.st_mode) or \
+                    not _same(os.lstat(again[0]), opened):
+                os.close(descriptor)
+                return None
+        except OSError:
+            os.close(descriptor)
+            return None
+        return Opened(os.fdopen(descriptor, "rb"), opened.st_size,
+                      opened.st_mtime_ns)
+
+    def remove(self, path: str) -> bool:
+        found = self._found(path)
+        if found is None or not _under_uploads(found[1]):
+            return False
+        try:
+            os.unlink(found[0])
+        except FileNotFoundError:
+            return False
+        _sync(os.path.dirname(found[0]))
+        return True
+
+    def uploads(self) -> tuple[Stored, ...]:
+        return tuple(Stored(relative, datetime.fromtimestamp(
+            found.st_mtime, timezone.utc))
+            for relative, found in self._listed())
+
+    def clear_unfinished(self) -> int:
+        cleared = 0
+        root = self._root()
+        for relative, _ in self._listed():
+            if fnmatch.fnmatchcase(PurePosixPath(relative).name, UNFINISHED):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(os.path.join(root, relative))
+                    cleared += 1
+        return cleared
+
+    # Resolving.
+
+    def _root(self) -> str:
+        """The Workspace's real path."""
+        return os.path.realpath(self.workspace)
+
+    def _found(self, path: object) -> tuple[str, str] | None:
+        """The real path of the regular file path names, and its path
+        relative to the Workspace; or None when it names none."""
+        if not isinstance(path, str) or not path or "\x00" in path:
+            return None
+        root = self._root()
+        given = os.path.join(root, path)
+        try:
+            if not stat.S_ISREG(os.lstat(given).st_mode):
+                return None
+            real = os.path.realpath(given, strict=True)
+        except (OSError, ValueError):
+            return None
+        if not real.startswith(root.rstrip(os.sep) + os.sep):
+            return None
+        relative = Path(os.path.relpath(real, root)).as_posix()
+        return real, relative
+
+    def _uploads(self) -> str | None:
+        """UPLOADS's path, when it is a folder of the Workspace's own: not
+        a link, and its real path the one it has in the Workspace."""
+        top = os.path.join(self._root(), UPLOADS)
+        try:
+            if not stat.S_ISDIR(os.lstat(top).st_mode):
+                return None
+        except OSError:
+            return None
+        return top if os.path.realpath(top) == top else None
+
+    def _listed(self) -> list[tuple[str, os.stat_result]]:
+        """Each regular file under UPLOADS, by its path relative to the
+        Workspace, with what its folder holds of it, in the order of their
+        paths. No link is followed."""
+        top = self._uploads()
+        if top is None:
+            return []
+        root = self._root()
+        found = []
+        for folder, _, names in os.walk(top, followlinks=False):
+            for name in names:
+                each = os.path.join(folder, name)
+                try:
+                    held = os.lstat(each)
+                except OSError:
+                    continue
+                if stat.S_ISREG(held.st_mode):
+                    found.append((Path(os.path.relpath(each, root))
+                                  .as_posix(), held))
+        return sorted(found, key=lambda pair: pair[0])
+
+    def _folder(self, day: str) -> str:
+        """The day's folder under UPLOADS, made with UPLOADS when missing;
+        OSError when either is a link or not a folder of the Workspace's
+        own."""
+        root = self._root()
+        folder = root
+        for part in (UPLOADS, day):
+            folder = os.path.join(folder, part)
+            try:
+                os.mkdir(folder, 0o700)
+            except FileExistsError:
+                pass
+            if not stat.S_ISDIR(os.lstat(folder).st_mode) or \
+                    os.path.realpath(folder) != folder:
+                raise OSError(f"{UPLOADS} is not a folder of the "
+                              f"Workspace's own")
+        return folder
+
+
+def _under_uploads(relative: str) -> bool:
+    """Whether a path relative to the Workspace lies under UPLOADS."""
+    parts = PurePosixPath(relative).parts
+    return len(parts) > 1 and parts[0] == UPLOADS
+
+
+def _same(resolved: os.stat_result, opened: os.stat_result) -> bool:
+    """Whether a file opened is the one resolved."""
+    return (resolved.st_dev, resolved.st_ino) == (opened.st_dev,
+                                                  opened.st_ino)
+
+
+def _sync(folder: str) -> None:
+    """Flush a folder's entries, as just changed, to disk."""
+    descriptor = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)

@@ -1,8 +1,9 @@
-"""Fakes of the four ports, for testing a use case against: in memory, and
-the same on every run. Each keeps what it is given, for a test to read
-back, and answers from what the test arranged. Task IDs count from 1, and
+"""Fakes of the ports, for testing a use case against: in memory, and the
+same on every run. Each keeps what it is given, for a test to read back,
+and answers from what the test arranged. Task IDs count from 1, and
 nothing depends on the clock."""
 
+import io
 import json
 import re
 import unicodedata
@@ -12,6 +13,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
+from theophilus.ports.files import UPLOADS, Opened, Stored
+from theophilus.ports.files import is_id as is_file_id
 from theophilus.ports.log import LEVELS, Entry, Kept, Page, refused
 from theophilus.ports.memory import (
     Attachment,
@@ -52,6 +55,9 @@ DAY_START = 4
 # another clock.
 WRAPPED_UP_AT = datetime(2026, 12, 10, 21, 40, 3,
                          tzinfo=timezone(timedelta(hours=8)))
+
+# The time a fake file is kept at, unless a test sets another clock.
+CHANGED_AT = WRAPPED_UP_AT
 
 # What the memory takes: a session's ID and a party's name of at most so
 # many characters, a message from either sender, and a search's words of
@@ -1012,6 +1018,72 @@ def _is_json(text):
     except ValueError:
         return False
     return True
+
+
+class FakeFiles:
+    """The Files port, in memory: each file by its path, relative to the
+    Workspace, with its bytes and when it was changed, the time clock
+    gives as it is kept, a fixed time unless a test sets another.
+
+    store keeps a sent file under uploads/ as the port names it, or
+    nothing when reading its pieces raises; put keeps any other file a
+    test arranges, under uploads/ or not. A path names a file the fake
+    holds, as it was given; resolve gives it back, and open gives its
+    bytes. remove removes one under uploads/ alone. unfinished holds the
+    temporary files a test says a store cut off left, which
+    clear_unfinished removes. Kept for a test to read: the files, and each
+    path removed, in order."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, tuple[bytes, datetime]] = {}
+        self.unfinished: list[str] = []
+        self.removed: list[str] = []
+        self.clock: Callable[[], datetime] = lambda: CHANGED_AT
+
+    def put(self, path: str, data: bytes = b"",
+            changed: datetime | None = None) -> str:
+        """Keep a file a test arranges, and give its path."""
+        self.files[path] = (data, self.clock() if changed is None
+                            else changed)
+        return path
+
+    def store(self, pieces: Iterable[bytes], id: str, extension: str,
+              day: date) -> str:
+        if not is_file_id(id):
+            raise ValueError("a file's ID is of new_id's form")
+        if not re.fullmatch(r"[a-z0-9]{1,10}", extension):
+            raise ValueError("an extension is 1 to 10 lower-case letters "
+                             "and digits")
+        data = b"".join(pieces)
+        return self.put(f"{UPLOADS}/{day.isoformat()}/{id}.{extension}",
+                        data)
+
+    def resolve(self, path: str) -> str | None:
+        return path if path in self.files else None
+
+    def open(self, path: str) -> Opened | None:
+        if path not in self.files:
+            return None
+        data, changed = self.files[path]
+        return Opened(io.BytesIO(data), len(data),
+                      int(changed.timestamp()) * 10 ** 9)
+
+    def remove(self, path: str) -> bool:
+        if path not in self.files or not path.startswith(f"{UPLOADS}/"):
+            return False
+        del self.files[path]
+        self.removed.append(path)
+        return True
+
+    def uploads(self) -> tuple[Stored, ...]:
+        return tuple(Stored(path, changed)
+                     for path, (_, changed) in sorted(self.files.items())
+                     if path.startswith(f"{UPLOADS}/"))
+
+    def clear_unfinished(self) -> int:
+        cleared = len(self.unfinished)
+        self.unfinished.clear()
+        return cleared
 
 
 class FakeNotices:

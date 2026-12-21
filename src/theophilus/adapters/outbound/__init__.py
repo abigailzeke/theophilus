@@ -8,6 +8,7 @@ file's MCP servers.
   claude_code          the Provider port: Claude Code
   key_file             the Secret store port: the Memory key's file
   sqlite_log           the Log port: the log database
+  workspace_files      the Files port: the Workspace
   claude_code_servers  the servers a Claude Code configuration file
                        offers to Connections
 """
