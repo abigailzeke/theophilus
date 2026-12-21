@@ -17,7 +17,9 @@
 // the tray of the box to type in.
 //
 // A tap on a message shows its time and "View log", which opens the log of
-// the user message it belongs to. For keyboard and screen reader users,
+// the user message it belongs to. A message of files alone shows its time
+// always, and a tap on its time does the same, since a tap on a file opens
+// the file. For keyboard and screen reader users,
 // each message also has a focusable control, named by its time, that does
 // the same. The control is not drawn; its focus ring is drawn round the
 // message.
@@ -35,12 +37,13 @@ import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
 import type { AttachedFile } from '../lib/files'
+import { RING, toneClasses, toneOf } from '../lib/tiles'
 import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
 import { marksAcross, type Timed } from '../lib/timeline'
 import type { Pending } from '../lib/store'
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
-import { W } from '../lib/words'
+import { isolated, W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 import AgentTile from './AgentTile.vue'
 import AppNote from './AppNote.vue'
@@ -68,21 +71,23 @@ const sureOf = (entry: Extract<Entry, { type: 'agent' }>) => (state.requests.len
 const now = useNow()
 
 // A's dress for the conversation's parts, each used in more than one
-// place: a day's heading and its day; her tile, which an earlier
-// session's takes in pale green; the time under a message or a note; a
-// message's menu, its time and View log, which stands no taller than the
-// time it takes the place of, View log's target of 44 reaching past its
-// line, so that nothing moves when a tap opens it, and drawn above the
-// tiles its target reaches over while it has the keyboard's focus, so that
-// its ring shows whole; and the ring drawn round a message while its
-// control has the keyboard's focus (the theme's message-focus).
+// place: a day's heading and its day; her tile's shape, its tone, and an
+// earlier session's pale green, and the ring drawn round a message while
+// its control has the keyboard's focus, being the tiles' own
+// (lib/tiles.ts); the time under a message or a note, and the time of a
+// message of files alone, a tap's target, its room under it reaching into
+// the gap below; a message's menu, its time and View log, which stands no
+// taller than the time it takes the place of, View log's target of 44
+// reaching past its line, so that nothing moves when a tap opens it, and
+// drawn above the tiles its target reaches over while it has the
+// keyboard's focus, so that its ring shows whole.
 const DAY = 'mt-5 mb-2 self-center font-heading text-xs font-normal tracking-label text-muted-foreground'
 const DAY_NAME = 'font-semibold text-foreground'
 const USER_TILE = 'min-w-0 max-w-full rounded-tile px-3.5 py-2.5 text-base whitespace-pre-wrap wrap-anywhere'
 const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
+const TAPPED_STAMP = '-mb-3 pt-1 pb-3'
 const MENU = 'flex items-center gap-1 pt-1'
 const VIEW_LOG = '-my-3.5 px-3 text-sm focus-visible:relative focus-visible:z-1'
-const RING = 'message-focus:outline-3 message-focus:outline-offset-2 message-focus:outline-ring'
 // The typing indicator's dots: each rises and brightens in turn, and
 // stands still under reduced motion, fading from the first to the last.
 const DOTS = [
@@ -212,11 +217,24 @@ function messageWhen(time: string | null): string {
 
 // A message's first line, cut at 40 characters. It follows the time in the
 // controls' names, so two messages sent in the same second can be told
-// apart. A message of files and no words is named by its files' names.
+// apart. A message of files and no words is named by its files' names,
+// each isolated, as many of their characters as the 40 hold.
+const FIRST = 40
 function firstWords(text: string, files: readonly AttachedFile[] = []): string {
-  const said = text.trim() ? text : files.map((file) => file.name).join(', ')
-  const line = [...(said.split('\n')[0] ?? '').trim()]
-  return line.length > 40 ? `${line.slice(0, 40).join('')}…` : line.join('')
+  if (!text.trim() && files.length) return firstNames(files)
+  const line = [...(text.split('\n')[0] ?? '').trim()]
+  return line.length > FIRST ? `${line.slice(0, FIRST).join('')}…` : line.join('')
+}
+function firstNames(files: readonly AttachedFile[]): string {
+  const said: string[] = []
+  let left = FIRST
+  for (const file of files) {
+    const name = [...file.name]
+    if (left <= 0 || name.length > left) return `${[...said, ...(left > 0 ? [isolated(name.slice(0, left).join(''))] : [])].join(', ')}…`
+    said.push(isolated(file.name))
+    left -= name.length + 2
+  }
+  return said.join(', ')
 }
 // The files of her message a reply is about, which name the reply's
 // control when her message has no words.
@@ -449,7 +467,7 @@ onBeforeUnmount(() => {
               <div data-testid="message-row" class="flex min-w-0 max-w-[82%] flex-col items-end gap-1">
                 <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
                 <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" />
-                <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, 'bg-primary-subtle text-primary-text']"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
+                <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, toneClasses(toneOf('user', true))]"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
             </div>
@@ -521,7 +539,7 @@ onBeforeUnmount(() => {
             <p
               v-if="worded(entry)"
               data-testid="message-text"
-              :class="[USER_TILE, 'rounded-tr-tile-tail bg-user-tile text-user-tile-foreground', RING]"
+              :class="[USER_TILE, 'rounded-tr-tile-tail', toneClasses('user'), RING]"
               @click="tap($event, entry)"
             >
               <span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}
@@ -531,6 +549,11 @@ onBeforeUnmount(() => {
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
             <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key, false)">{{ W.log.whatHappened }}</Button>
           </div>
+          <!-- A message of files alone: its time always, which a tap opens
+               as a tap on words would, since a tap on its files opens them. -->
+          <p v-else-if="entry.about && !worded(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
+            <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
+          </p>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
           <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']" role="status">{{ W.conversation.sending }}</p>
           <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
@@ -582,6 +605,11 @@ onBeforeUnmount(() => {
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
             <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key, true)">{{ W.log.whatHappened }}</Button>
           </div>
+          <!-- A message of files alone: its time always, which a tap opens
+               as a tap on words would, since a tap on its files opens them. -->
+          <p v-else-if="entry.about && !worded(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
+            <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
+          </p>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />

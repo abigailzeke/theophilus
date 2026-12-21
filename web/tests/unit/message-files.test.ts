@@ -1,17 +1,20 @@
-// A message's files in the conversation, as jsdom sees them: a picture as
-// a tile, several as a grid, a document as a card with its name, type and
-// size, in her messages and his, open and earlier; a message of files and
-// no words with no tile of words, and a reply of files with no empty tile;
-// a picture's button that opens the viewer; and how a document opens: a
-// PDF through the share sheet where the browser can share a file, in a new
-// tab otherwise, and Markdown and text in a new tab. The look is held in a
-// browser, by e2e/files.mjs.
+// A message's files in the conversation, as jsdom sees them: a picture's
+// button with its width and height, several in one grid element, a
+// document as a card with its name, isolated, its type and size, in her
+// messages and his, open and earlier; a message of files and no words with
+// no tile of words, its time shown, which a click opens as its menu, and a
+// reply of files with no empty tile; a picture's button that opens the
+// viewer; a message's control named by its files' names, isolated; and how
+// a document opens: a PDF through the share sheet on a coarse pointer
+// where the browser can share a file, in a new tab otherwise, and Markdown
+// and text in a new tab. The look is held in a browser, by e2e/files.mjs.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerMessage } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { openingOf, share } from '../../src/lib/open'
+import { isolated } from '../../src/lib/words'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -51,7 +54,7 @@ async function conversation(server: ServerMessage[]) {
 const message = (root: Element, testid: string, index: number) => root.querySelectorAll(`[data-testid=${testid}]`)[index]
 
 describe('her message with files', () => {
-  it('draws one picture as a tile at its own proportions, then her words', async () => {
+  it('draws one picture\'s button, its picture given the width and height it is drawn at, then her words', async () => {
     const { root, unmount } = await conversation([{ id: 'm1', sender: 'user', text: 'The hill.', time: at(0), files: [picture('hill')] }])
     const hers = message(root, 'user-message', 0)
     const tile = hers.querySelector('[data-testid=file-picture] img') as HTMLImageElement
@@ -65,17 +68,17 @@ describe('her message with files', () => {
       first: hers.querySelector('[data-testid=message-files]')?.compareDocumentPosition(hers.querySelector('[data-testid=message-text]')!) === Node.DOCUMENT_POSITION_FOLLOWING,
     }
     unmount()
-    expect(seen).toEqual({ pictures: 1, src: '/api/files/hill', sides: ['1600', '1000'], name: 'View hill.jpg', said: 'You: ', words: 'The hill.', first: true })
+    expect(seen).toEqual({ pictures: 1, src: '/api/files/hill', sides: ['256', '160'], name: `View ${isolated('hill.jpg')}`, said: 'You: ', words: 'The hill.', first: true })
   })
 
-  it('draws several pictures as one grid, and a document as a card with its name, type and size, and no tile of words when it has none', async () => {
+  it('draws several pictures in one grid element, and a document as a card with its name, isolated, its type and size, and no tile of words when it has none', async () => {
     const files = [picture('one'), picture('two'), picture('three'), picture('four'), DOCUMENT]
     const { root, unmount } = await conversation([{ id: 'm1', sender: 'user', text: '', time: at(0), files }])
     const hers = message(root, 'user-message', 0)
     const seen = {
       grids: hers.querySelectorAll('[data-testid=file-pictures]').length,
       pictures: [...hers.querySelectorAll('[data-testid=file-picture]')].map((each) => each.getAttribute('aria-label')),
-      card: [hers.querySelector('[data-testid=file-document]')?.getAttribute('href'), hers.querySelector('[data-testid=file-name]')?.textContent, hers.querySelector('[data-testid=file-facts]')?.textContent],
+      card: [hers.querySelector('[data-testid=file-document]')?.getAttribute('href'), hers.querySelector('[data-testid=file-name] > bdi')?.textContent, hers.querySelector('[data-testid=file-facts]')?.textContent],
       target: [hers.querySelector('[data-testid=file-document]')?.getAttribute('target'), hers.querySelector('[data-testid=file-document]')?.getAttribute('rel')],
       words: hers.querySelectorAll('[data-testid=message-text]').length,
       said: hers.textContent?.includes('You:'),
@@ -84,13 +87,26 @@ describe('her message with files', () => {
     unmount()
     expect(seen).toEqual({
       grids: 1,
-      pictures: ['View one.jpg', 'View two.jpg', 'View three.jpg', 'View four.jpg'],
+      pictures: ['one', 'two', 'three', 'four'].map((name) => `View ${isolated(`${name}.jpg`)}`),
       card: ['/api/files/d1', 'itinerary.pdf', 'PDF · 1.2 MB'],
       target: ['_blank', 'noopener noreferrer'],
       words: 0,
       said: true,
-      control: expect.stringMatching(/: one\.jpg, two\.jpg, three\.jpg, four\.jpg, i…$/),
+      control: expect.stringMatching(new RegExp(`: ${[isolated('one.jpg'), isolated('two.jpg'), isolated('three.jpg'), isolated('four.jpg'), isolated('i')].join(', ')}…$`)),
     })
+  })
+
+  it('shows its time when it has no words, and a click on its time opens its time and its menu', async () => {
+    const { root, unmount } = await conversation([{ id: 'm1', sender: 'user', text: '', time: at(0), files: [picture('hill')] }])
+    const hers = message(root, 'user-message', 0)
+    const stamp = hers.querySelector('[data-testid=stamp]') as HTMLElement
+    const shown = stamp?.textContent?.trim()
+    stamp.click()
+    await nextTick()
+    const menu = hers.querySelector('[data-testid=message-menu]')
+    const seen = { shown, menu: Boolean(menu), time: menu?.querySelector('time')?.textContent, log: menu?.querySelector('button')?.textContent?.trim() }
+    unmount()
+    expect(seen).toEqual({ shown: '09:00', menu: true, time: '09:00', log: 'View log' })
   })
 
   it('opens a picture in the viewer by its button', async () => {
@@ -160,12 +176,13 @@ describe('a document opened', () => {
   const navigatorThat = (shares: boolean, shared: unknown[] = []) =>
     ({ canShare: () => shares, share: async (data: unknown) => void shared.push(data) }) as unknown as Navigator
 
-  it('is a PDF through the share sheet where the browser can share it, and otherwise in a new tab, as Markdown and text are', () => {
-    expect(openingOf(DOCUMENT, navigatorThat(true))).toBe('share')
-    expect(openingOf(DOCUMENT, navigatorThat(false))).toBe('tab')
-    expect(openingOf(DOCUMENT, {} as Navigator)).toBe('tab')
-    expect(openingOf(PRESENTED, navigatorThat(true))).toBe('tab')
-    expect(openingOf(picture('hill'), navigatorThat(true))).toBe('viewer')
+  it('is a PDF through the share sheet on a coarse pointer where the browser can share it, and otherwise in a new tab, as Markdown and text are', () => {
+    expect(openingOf(DOCUMENT, navigatorThat(true), true)).toBe('share')
+    expect(openingOf(DOCUMENT, navigatorThat(true), false)).toBe('tab')
+    expect(openingOf(DOCUMENT, navigatorThat(false), true)).toBe('tab')
+    expect(openingOf(DOCUMENT, {} as Navigator, true)).toBe('tab')
+    expect(openingOf(PRESENTED, navigatorThat(true), true)).toBe('tab')
+    expect(openingOf(picture('hill'), navigatorThat(true), true)).toBe('viewer')
   })
 
   it('to share is read by its bytes, and handed on as a file of its name and type', async () => {
