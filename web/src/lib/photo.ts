@@ -1,10 +1,14 @@
-// The agent's photo, as the App prepares and sends it.
+// The agent's photo, as the App prepares and sends it, and the
+// preparation a picture sent with a message shares with it.
 //
-// preparePhoto() draws the chosen picture on a canvas, cropped about its
-// centre to a square (the round frame's proportions). It scales it to at
-// most LONGEST pixels a side and encodes it as a JPEG. What reaches the
-// server is small and holds only pixels: no location, camera or date. The
-// chosen file itself is never sent.
+// preparePhoto() draws the chosen picture on a canvas, by default as the
+// photo's preparation says: cropped about its centre to a square (the
+// round frame's proportions), scaled to at most LONGEST pixels a side and
+// encoded as a JPEG at QUALITY. Given another preparation, it draws the
+// picture whole, uncropped, its long edge at most that preparation's, at
+// that quality, as a picture sent with a message is (PICTURE). What
+// reaches the server is a JPEG that holds only pixels: no location, camera
+// or date. The chosen file itself is never sent.
 //
 // The server checks the bytes, stores the photo with a version, which the
 // names carry, and serves it by that version; every portrait requests it
@@ -18,6 +22,18 @@ import type { Result } from './api'
 export const LONGEST = 768
 export const QUALITY = 0.85
 
+// How a picture is prepared: the most pixels on its long edge, the JPEG's
+// quality, and whether it is cropped to the square about its centre.
+export interface Preparation {
+  longest: number
+  quality: number
+  square: boolean
+}
+
+// The agent's photo, and a picture sent with a message.
+export const PHOTO: Preparation = { longest: LONGEST, quality: QUALITY, square: true }
+export const PICTURE: Preparation = { longest: 2576, quality: 0.9, square: false }
+
 // The source rectangle the canvas takes from the picture (sx, sy, sw, sh),
 // and the size it draws it at.
 export interface Crop {
@@ -30,11 +46,12 @@ export interface Crop {
 }
 
 // The largest centred square of a width × height picture, which the round
-// frame shows whole, and its drawn size: at most LONGEST pixels a side,
-// never scaled up. Both sides are whole pixels, at least 1.
-export function cropOf(width: number, height: number): Crop {
+// frame shows whole, and its drawn size: at most `longest` pixels a side,
+// LONGEST unless given, never scaled up. Both sides are whole pixels, at
+// least 1.
+export function cropOf(width: number, height: number, longest = LONGEST): Crop {
   const side = Math.min(width, height)
-  const drawn = Math.min(side, LONGEST)
+  const drawn = Math.min(side, longest)
   return {
     sx: Math.floor((width - side) / 2),
     sy: Math.floor((height - side) / 2),
@@ -42,6 +59,21 @@ export function cropOf(width: number, height: number): Crop {
     sh: side,
     width: drawn,
     height: drawn,
+  }
+}
+
+// The whole of a width × height picture, and its drawn size: its long edge
+// at most `longest` pixels, never scaled up, its proportions kept. Both
+// sides are whole pixels, at least 1.
+export function wholeOf(width: number, height: number, longest: number): Crop {
+  const scale = Math.min(1, longest / Math.max(width, height))
+  return {
+    sx: 0,
+    sy: 0,
+    sw: width,
+    sh: height,
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
   }
 }
 
@@ -53,11 +85,12 @@ export class PhotoUnreadable extends Error {
   }
 }
 
-// Returns a JPEG of the chosen file, cropped as cropOf() says and drawn
-// over white, so a transparent picture gets a background. The file is
-// decoded with createImageBitmap, which the page's policy allows, and
-// turned upright by its own orientation.
-export async function preparePhoto(file: Blob): Promise<Blob> {
+// Returns a JPEG of the chosen file, cropped as cropOf() says, or whole as
+// wholeOf() says, by the preparation given, the photo's unless another is,
+// and drawn over white, so a transparent picture gets a background. The
+// file is decoded with createImageBitmap, which the page's policy allows,
+// and turned upright by its own orientation.
+export async function preparePhoto(file: Blob, preparation: Preparation = PHOTO): Promise<Blob> {
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -66,7 +99,7 @@ export async function preparePhoto(file: Blob): Promise<Blob> {
   }
   try {
     if (!bitmap.width || !bitmap.height) throw new PhotoUnreadable()
-    const crop = cropOf(bitmap.width, bitmap.height)
+    const crop = preparation.square ? cropOf(bitmap.width, bitmap.height, preparation.longest) : wholeOf(bitmap.width, bitmap.height, preparation.longest)
     const canvas = document.createElement('canvas')
     canvas.width = crop.width
     canvas.height = crop.height
@@ -77,7 +110,7 @@ export async function preparePhoto(file: Blob): Promise<Blob> {
     context.imageSmoothingEnabled = true
     context.imageSmoothingQuality = 'high'
     context.drawImage(bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.width, crop.height)
-    const made = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
+    const made = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', preparation.quality))
     if (!made || made.type !== 'image/jpeg') throw new PhotoUnreadable()
     return made
   } finally {
