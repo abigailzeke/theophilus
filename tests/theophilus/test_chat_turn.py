@@ -468,21 +468,26 @@ def test_a_reply_with_no_text_is_given_back_and_not_recorded(memory):
 # A message refused for its form.
 
 
-@pytest.mark.parametrize("text, conversation_id", [
-    ("", "m-1"), (" \n\t", "m-1"), (5, "m-1"), ("Good \ud800morning.", "m-1"),
-    ("Good morning.", ""), ("Good morning.", "m" * 201),
-    ("Good morning.", "m-\x001"), ("Good morning.", "m-\udc00"),
-    ("Good morning.", None)],
+@pytest.mark.parametrize("text, conversation_id, kind", [
+    ("", "m-1", "message_refused"), (" \n\t", "m-1", "message_refused"),
+    (5, "m-1", "message_refused"),
+    ("Good \ud800morning.", "m-1", "invalid_character"),
+    ("Good morning.", "", "message_refused"),
+    ("Good morning.", "m" * 201, "message_refused"),
+    ("Good morning.", "m-\x001", "message_refused"),
+    ("Good morning.", "m-\udc00", "invalid_character"),
+    ("Good morning.", None, "message_refused")],
     ids=["empty", "white space", "not a string", "half a pair", "no id",
          "a long id", "nul", "half a pair in the id", "an id not a string"])
 def test_a_message_refused_for_its_form_calls_no_port(memory, text,
-                                                      conversation_id):
+                                                      conversation_id, kind):
     log = []
     provider = FakeProvider([REPLY])
     with pytest.raises(MessageRefused) as refused:
         turn(Logged(memory, "memory", log),
              Logged(provider, "provider", log))(text, conversation_id)
     assert log == []
+    assert refused.value.kind == kind
     if isinstance(text, str) and text.strip():
         assert text not in str(refused.value)
 

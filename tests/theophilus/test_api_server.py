@@ -393,12 +393,14 @@ def test_a_providers_failure_is_logged_by_its_kind_and_exit_code_alone(
     assert "/home" not in entries and "Traceback" not in entries
 
 
-@pytest.mark.parametrize("text", ["", "   \n", "Good \ud800morning."],
-                         ids=["empty", "white space", "half a pair"])
+@pytest.mark.parametrize("text, kind", [
+    ("", "message_refused"), ("   \n", "message_refused"),
+    ("Good \ud800morning.", "invalid_character")],
+    ids=["empty", "white space", "half a pair"])
 def test_a_message_the_chat_turn_refuses_is_400_and_nothing_is_recorded(
-        world, text):
+        world, text, kind):
     status, data = world.send(text)
-    assert (status, data["error"]) == (400, "message_refused")
+    assert (status, data["error"]) == (400, kind)
     assert world.memory.messages == [] and world.provider.submissions == []
 
 

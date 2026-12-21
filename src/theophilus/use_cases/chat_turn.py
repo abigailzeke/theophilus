@@ -99,7 +99,13 @@ class NoNames(Exception):
 
 class MessageRefused(ValueError):
     """The Chat turn refused a message for its form, before any port was
-    called. The message says which rule, and holds nothing of the text."""
+    called. The message says which rule, and holds nothing of the text.
+    kind is "invalid_character" for a text or ID that holds half of a
+    surrogate pair, and "message_refused" for any other rule."""
+
+    def __init__(self, message: str, kind: str = "message_refused") -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 class AlreadySent(Exception):
@@ -220,4 +226,5 @@ def _check(text: object, conversation_id: object) -> None:
                         (conversation_id, "a message's ID")):
         if any("\ud800" <= character <= "\udfff" for character in value):
             raise MessageRefused(f"{what} holds half of a surrogate pair, "
-                                 f"which is not text")
+                                 f"which is not text",
+                                 kind="invalid_character")

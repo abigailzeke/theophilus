@@ -361,19 +361,23 @@ def test_a_message_waiting_past_the_wait_ends_as_busy(made, monkeypatch):
     assert [each[0] for each in recorded(world)] == ["agent"]
 
 
-def test_a_message_refused_for_its_form_after_waiting_is_an_event(made):
+@pytest.mark.parametrize("text, kind", [
+    ("   ", "message_refused"), ("Good \ud800morning.", "invalid_character")],
+    ids=["white space", "half a pair"])
+def test_a_message_refused_for_its_form_after_waiting_is_an_event(made, text,
+                                                                  kind):
     gate = Gate()
     world = made(gate)
     world.messages()
     assert gate.waiting.wait(10)
     sending = world.later("POST", "/api/messages", {"id": "m-1",
-                                                    "text": "   "})
+                                                    "text": text})
     time.sleep(0.5)
     gate.open()
     status, stream = sending()
     assert status == 200
     assert stream[-1][0] == "error"
-    assert stream[-1][1]["error"] == "message_refused"
+    assert stream[-1][1]["error"] == kind
 
 
 # When it fails.

@@ -1322,8 +1322,10 @@ class _Handler(BaseHTTPRequestHandler):
         message sent while the first words are being written waits for
         them (see _watch_first_words). The caller's going away stops
         nothing: the turn runs to its end and its reply is recorded. A
-        message refused for its form after its stream has begun ends with
-        an "error" of kind "message_refused"."""
+        message refused for its form is refused with the refusal's kind,
+        "invalid_character" for a text or ID that holds half of a
+        surrogate pair and "message_refused" for any other rule; after its
+        stream has begun, it ends with an "error" of that kind."""
         body = self._body()
         if body is None:
             return
@@ -1386,9 +1388,9 @@ class _Handler(BaseHTTPRequestHandler):
                 # Raised before any port is called. Once the stream has
                 # begun, it is sent as an event.
                 if not events.started:
-                    return self._refuse(400, "message_refused", str(error))
-                self._kind = "message_refused"
-                return events.send("error", {"error": "message_refused",
+                    return self._refuse(400, error.kind, str(error))
+                self._kind = error.kind
+                return events.send("error", {"error": error.kind,
                                              "message": str(error)})
             kind = next((kind for type_, kind in KINDS
                          if isinstance(error, type_)), "failed")
