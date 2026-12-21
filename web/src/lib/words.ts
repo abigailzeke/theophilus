@@ -41,6 +41,13 @@ const error = (facts: Facts, field = 'error'): Said => {
   const given = facts.text(field)
   return given !== null ? [t(': '), s(given)] : []
 }
+// A file's name, or any name the App did not write, isolated between
+// U+2068 and U+2069, so that a direction mark in it, U+202E among them,
+// turns none of the words round it.
+export function isolated(name: string): string {
+  return `\u2068${name}\u2069`
+}
+
 // A file's size, in the binary units a file's limit is set in, as the
 // photo's limit of 1 MB is said: bytes under a kilobyte, whole kilobytes
 // under a megabyte, and megabytes to one decimal place, none when whole.
@@ -914,41 +921,44 @@ export const W = {
 
   // A message's files: in the tray above the box to type in, and in the
   // conversation, where a picture is a tile and any other file a card.
+  // Every file's name stands isolated (isolated()), in every sentence and
+  // every name a screen reader hears.
   files: {
     // The tray's name, as a screen reader says it.
     tray: 'Attachments',
-    remove: (name: string) => `Remove ${name}`,
-    retry: (name: string) => `Retry ${name}`,
+    remove: (name: string) => `Remove ${isolated(name)}`,
+    retry: (name: string) => `Retry ${isolated(name)}`,
     // An item's state, as a screen reader hears it after its name.
-    item: (name: string, state: string) => `${name}: ${state}`,
+    item: (name: string, state: string) => `${isolated(name)}: ${state}`,
     preparing: 'Preparing',
     uploading: 'Uploading',
     arrived: 'Uploaded',
     failed: 'Not uploaded',
     // The sentences under the tray: a file the App refuses before it is
     // uploaded, and one the server refused or that could not reach it.
-    tooLarge: (name: string) => `${name} is larger than ${sizeWords(MOST_BYTES)}, the most a file can hold.`,
-    tooMany: `A message can carry at most ${MOST_FILES} files.`,
-    undecodable: (name: string) => `Could not read ${name} as an image.`,
-    bad_name: (name: string) => `The server rejected the name ${name}.`,
-    too_large: (name: string) => `${name} is too large for the server.`,
-    unsupported_type: (name: string) => `${name} is not an image, a PDF or a text file, so it cannot be sent.`,
-    unreadable: (name: string) => `The server could not read ${name}.`,
-    too_many_pixels: (name: string) => `${name} has more than 4,096 pixels on a side.`,
-    unreachable: (name: string) => `Could not upload ${name}. The server is not responding.`,
-    notUploaded: (name: string) => `Could not upload ${name}.`,
+    tooLarge: (name: string) => `${isolated(name)} is over ${sizeWords(MOST_BYTES)}, the limit for a file.`,
+    tooMany: `A message can have at most ${MOST_FILES} files.`,
+    undecodable: (name: string) => `Could not read ${isolated(name)} as an image.`,
+    bad_name: (name: string) => `The server does not accept the name ${isolated(name)}.`,
+    too_large: (name: string) => `${isolated(name)} is too large to send.`,
+    unsupported_type: (name: string) => `${isolated(name)} cannot be sent. Only images, PDFs and text files can.`,
+    unreadable: (name: string) => `The server could not read ${isolated(name)}.`,
+    too_many_pixels: (name: string) => `${isolated(name)} has more than 4,096 pixels on a side.`,
+    unreachable: (name: string) => `Could not upload ${isolated(name)}. The server is not responding.`,
+    notUploaded: (name: string) => `Could not upload ${isolated(name)}.`,
     // A message given back to the box, since the server no longer had one
     // of its files, which are uploaded again.
-    expired: 'The message was not sent, because one of its files had expired on the server. Its files are being uploaded again.',
+    expired: 'The message was not sent because one of its files had expired. Its files are uploading again.',
     // A file's card: its type and its size, side by side.
     type: (mediaType: string) => typeWords(mediaType),
     size: (bytes: number) => sizeWords(bytes),
     facts: (type: string, size: string) => `${type} · ${size}`,
-    // The control of a picture in the conversation, and the viewer.
-    view: (name: string) => `View ${name}`,
+    // The control of a picture in the conversation, and the viewer's
+    // close control.
+    view: (name: string) => `View ${isolated(name)}`,
     close: 'Close',
     // A document that could not be read to be shared.
-    notOpened: (name: string) => `Could not open ${name}.`,
+    notOpened: (name: string) => `Could not open ${isolated(name)}.`,
   },
 
   failure: {
@@ -985,7 +995,7 @@ export const W = {
     modelUnavailable: (model: string) => `${model} is not available. Choose another model, then resend.`,
     model_unavailable: 'The model is not available. Choose another model, then resend.',
     // A message sent as new, whose files could not be uploaded again.
-    filesNotUploaded: 'Could not upload this message’s files again, so it was not sent.',
+    filesNotUploaded: 'The message was not sent. Its files could not be uploaded again.',
   },
 
   request: {

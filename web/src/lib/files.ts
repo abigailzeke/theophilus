@@ -44,6 +44,13 @@ export function isPicture(file: AttachedFile): boolean {
   return PICTURES.has(file.media_type)
 }
 
+// The name a prepared picture is sent under: its own, its extension, where
+// it has one, replaced by .jpg, since its bytes are a JPEG.
+export function jpegNamed(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return `${dot > 0 ? name.slice(0, dot) : name}.jpg`
+}
+
 // Whether a file chosen on this device is a picture, which the App
 // prepares before it uploads it: any image the browser names, whatever it
 // can decode.
