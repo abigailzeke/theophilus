@@ -170,13 +170,42 @@ describe('the tray', () => {
 })
 
 describe('a message given back', () => {
-  it('puts its words in the box, before any typed since', async () => {
+  it('puts its words in the box, before any typed since, and of no words adds nothing to them', async () => {
     const { box, type, made, unmount } = await composer()
     await type('And the trains.')
     made.store.tray.giveBack('The itinerary.', [])
     await flush()
     const words = box.value
+    made.store.tray.giveBack('', [])
+    await flush()
+    const after = box.value
     unmount()
-    expect(words).toBe('The itinerary.\nAnd the trains.')
+    expect([words, after]).toEqual(['The itinerary.\nAnd the trains.', 'The itinerary.\nAnd the trains.'])
+  })
+})
+
+describe('an item removed by the keyboard', () => {
+  it('gives the focus to the next item\'s remove control, else the one before, else the control that attaches files', async () => {
+    const { root, made, unmount } = await composer()
+    const sentBefore = made.sent.length
+    made.store.tray.add([pdf(), new File(['# A'], 'a.md', { type: 'text/markdown' }), new File(['# B'], 'b.md', { type: 'text/markdown' })])
+    await flush()
+    const removers = () => [...root.querySelectorAll('[data-testid=tray-remove]')] as HTMLButtonElement[]
+    // A click of the keyboard's, Enter or Space on a button, has no detail.
+    const byKeyboard = (control: HTMLButtonElement) => control.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    const focusedName = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.getAttribute('data-testid')
+    byKeyboard(removers()[0])
+    await flush()
+    const next = focusedName()
+    byKeyboard(removers()[1])
+    await flush()
+    const before = focusedName()
+    byKeyboard(removers()[0])
+    await flush()
+    const attach = focusedName()
+    unmount()
+    expect([next, before, attach]).toEqual([W.files.remove('a.md'), W.files.remove('a.md'), 'composer-attach'])
+    // The remove control is no submit of the box's form: nothing was sent.
+    expect(made.sent.length).toBe(sentBefore)
   })
 })

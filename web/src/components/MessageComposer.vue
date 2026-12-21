@@ -16,7 +16,8 @@
 // paste of files into the box and by a drop on it, as by a drop on the
 // conversation (ConversationView). A message the server could not take for
 // a file it no longer had comes back here: its words, before any typed
-// since, and its files in the tray.
+// since, and its files in the tray. The last item removed from the tray by
+// the keyboard gives the focus to the control that attaches files.
 //
 // The box is sized by layout, not by script. A hidden copy of its text
 // shares its grid cell and sets the cell's height, and the box fills the
@@ -88,7 +89,7 @@ watch(
   (given) => {
     if (!given) return
     const words = tray.takeBack() ?? ''
-    text.value = text.value.trim() ? `${words}\n${text.value}` : words
+    text.value = text.value.trim() && words ? `${words}\n${text.value}` : words || text.value
   },
   { immediate: true },
 )
@@ -137,8 +138,11 @@ function givePlace() {
 // selects text and ends elsewhere on the card keeps its selection; and one
 // in the tray belongs to the tray, so that it opens no keyboard.
 const trayed = useTemplateRef<InstanceType<typeof FileTray>>('trayed')
+// The control that attaches files, which takes the focus when the last
+// item is removed by the keyboard.
+const attach = useTemplateRef<InstanceType<typeof Button>>('attach')
 const own = (target: EventTarget | null) =>
-  target instanceof Element && (target.closest('textarea, button') !== null || unrefElement(trayed)?.contains(target) === true)
+  target instanceof Element && (target.closest('textarea, button') !== null || (trayed.value?.$el as Node | undefined)?.contains(target) === true)
 let pressedOwn = false
 function pressCard(event: MouseEvent) {
   pressedOwn = own(event.target)
@@ -179,7 +183,7 @@ function onKey(event: KeyboardEvent) {
       @mousedown="pressCard"
       @click="tapCard"
     >
-      <FileTray ref="trayed" />
+      <FileTray ref="trayed" @emptied="unrefElement(attach)?.focus()" />
       <div class="grid grid-cols-1">
         <textarea
           id="composer-text"
@@ -201,7 +205,7 @@ function onKey(event: KeyboardEvent) {
       </div>
       <div data-testid="composer-row" class="flex items-center gap-1 px-1 pb-1">
         <input ref="field" data-testid="composer-files" class="sr-only" type="file" multiple tabindex="-1" aria-hidden="true" @change="chosen" />
-        <Button data-testid="composer-attach" variant="outline" size="round" type="button" :title="W.composer.attach" @click="choose">
+        <Button ref="attach" data-testid="composer-attach" variant="outline" size="round" type="button" :title="W.composer.attach" @click="choose">
           <PlusIcon />
           <span class="sr-only">{{ W.composer.attach }}</span>
         </Button>
