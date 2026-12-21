@@ -332,7 +332,7 @@ async function run(theme, pictures) {
     await page.type('#name-agent', 'Rowan')
     await page.type('#name-user', 'Ines')
     assert.deepEqual(await buttons(page, '[data-testid=names-figure]'), ['Add photo'])
-    assert.equal(await page.$eval('[data-testid=names-hint]', (hint) => hint.textContent), 'Optional. Until you add one, Rowan’s initial is shown.')
+    assert.equal(await page.$eval('[data-testid=names-hint]', (hint) => hint.textContent), 'Optional. Without one, Rowan’s initial is shown.')
     assert.equal(await page.$eval('#names-intro', (intro) => intro.textContent), 'Choose a name for your agent, and the name it should call you. Names can’t be changed later.')
     assert.equal(await page.$('[data-testid=names-form] [data-testid=portrait-photo]'), null)
     await screen(page, '00-first-start', 'the first start')

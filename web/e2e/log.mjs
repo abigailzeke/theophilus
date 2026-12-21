@@ -634,7 +634,7 @@ async function run(variant) {
     stub.resetLog()
     stub.addEntry({ component: 'log', name: 'opened', level: 'info', fields: { kept: 0 } })
     stub.addEntry({ component: 'theophilus', name: 'started', level: 'info', fields: { port: 8765 } })
-    await waitText(page, '[data-testid=log-pill]', 'The log was reset', 12000)
+    await waitText(page, '[data-testid=log-pill]', 'Log reset · Show latest', 12000)
     assert.equal(await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), 100, 'what the reader holds stays')
     await check(page, 'a log begun again, said on the pill')
     await shot('09a-begun-again-pill')

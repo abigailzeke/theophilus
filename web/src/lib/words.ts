@@ -819,7 +819,7 @@ export const W = {
     choose: 'Add photo',
     change: 'Change photo',
     remove: 'Remove photo',
-    hint: (agent: string) => (agent ? `Optional. Until you add one, ${agent}’s initial is shown.` : 'Optional. Until you add one, the agent’s initial is shown.'),
+    hint: (agent: string) => (agent ? `Optional. Without one, ${agent}’s initial is shown.` : 'Optional. Without one, the initial of your agent’s name is shown.'),
     setting: 'Uploading…',
     removing: 'Removing…',
     set: 'Photo updated.',
@@ -954,7 +954,7 @@ export const W = {
     userinfo: 'The text before “@” in this URL is not its host.',
     ip: 'The host is an IP address, not a domain name.',
     ipHere: 'The host is an IP address of this machine.',
-    differs: 'A browser uses the host above, but the URL writes it as:',
+    differs: 'The host above is written differently in the URL.',
     noWrittenHost: 'A browser uses the host above, but no host is visible in the URL as written.',
     unreadable: 'This is not a valid URL, so no host is shown.',
     encoded: 'The host is an international domain name in its encoded form (Punycode).',
@@ -997,7 +997,7 @@ export const W = {
     answeredAlready: 'Already answered on another device',
     withdrawnBefore: 'Denied automatically because it was withdrawn before your answer arrived',
     unknown: 'The server no longer has this request',
-    gone: 'Answered on another device or withdrawn',
+    gone: 'Answered on another device, or withdrawn by the agent',
   },
 
   // The earlier messages, above the open session's.
@@ -1094,7 +1094,7 @@ export const W = {
     agentSays: 'Who the agent is, and the models it runs on.',
     sessionHeading: 'Session',
     sessionSays: 'How full this session’s context is.',
-    contextResets: 'Updating memory resets it.',
+    contextResets: 'Updating memory resets the context.',
     // The week's usage, under the context, only while the server reports
     // one: under the box, its ring says "Week".
     usage: 'Weekly usage',
@@ -1253,7 +1253,7 @@ export const W = {
       count === 1 ? '1 entry was dropped since Theophilus started.' : `${count.toLocaleString('en-GB')} entries were dropped since Theophilus started.`,
     newer: (count: number) => (count === 1 ? '1 new entry' : `${count.toLocaleString('en-GB')} new entries`),
     moreThan: (count: number) => `More than ${count.toLocaleString('en-GB')} new entries`,
-    begunAgain: 'The log was reset',
+    begunAgain: 'Log reset · Show latest',
     older: 'Show older entries',
     olderBusy: 'Loading…',
     reading: 'Loading…',
@@ -1355,7 +1355,7 @@ export const W = {
     failed: 'Memory update failed',
     updateNow: 'Update now',
     // Shown in place of the next update once the context is half full.
-    halfFull: 'Update memory to keep replies accurate and token usage low.',
+    halfFull: 'Update memory to keep replies accurate.',
     // How long ago, by the device's clock: minutes under an hour, hours
     // under two days, then the day.
     justNow: 'just now',

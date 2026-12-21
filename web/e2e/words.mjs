@@ -414,7 +414,7 @@ async function run({ name, viewport, theme }) {
         'The agent’s replies.',
         'The model that updates memory. A more capable model writes more accurate memories.',
         'Takes effect from the next reply or memory update.',
-        'Updating memory resets it.',
+        'Updating memory resets the context.',
         'Requests you chose to always allow. Remove one and the agent asks again.',
       ],
       shell: 'Allow all shell commands',

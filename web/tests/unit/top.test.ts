@@ -333,7 +333,7 @@ describe('the top, drawn', () => {
     app.unmount()
     expect(was[0]).toBeNull()
     expect(was[1]).toMatch(/^Next update at/)
-    expect(now).toEqual([true, 'Update memory to keep replies accurate and token usage low.'])
+    expect(now).toEqual([true, 'Update memory to keep replies accurate.'])
   })
 })
 

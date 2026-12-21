@@ -427,7 +427,7 @@ async function run(variant) {
     // timer reads no messages.
     await front(other)
     await other.waitForSelector('[data-testid=permission-request]')
-    await waitText(other, '[data-testid=note-line]', 'Answered on another device or withdrawn: running a shell command.', 15000)
+    await waitText(other, '[data-testid=note-line]', 'Answered on another device, or withdrawn by the agent: running a shell command.', 15000)
     await waitText(other, '[data-testid=agent-message] [data-testid=message-text]', 'I could not install it, as nobody answered in time.')
     await check(other, 'a request gone from another device’s list')
     pages.splice(pages.indexOf(other), 1)

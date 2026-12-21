@@ -50,7 +50,7 @@ const GREETING = 'Good evening, Ines.\n\n'
 const FIRST = `${GREETING}I’m Rowan, and I’m at your service. I keep everything you tell me, so each day I begin where we left off. Hand me a task, a trip to plan, a document to draft, something to find, and I’ll see to it once you allow it. How would you like me to speak to you, and how far should I go before I check with you?`
 const LONG_AGENT = 'Bartholomew Fitzwilliam-Hughes'
 const LONG_MODEL = 'Claude Sonnet 5.5 1M'
-const HALF = 'Update memory to keep replies accurate and token usage low.'
+const HALF = 'Update memory to keep replies accurate.'
 
 // The next 04:00 in Singapore, as the server writes it.
 function nextFour() {

@@ -125,7 +125,7 @@ describe('Settings, in four sections', () => {
     app.unmount()
     expect(seen).toEqual({
       agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: true, models: 'Models', roles: ['Conversation', 'Memory updates'] },
-      session: { label: 'Context usage', percent: '18%', under: 'Updating memory resets it.' },
+      session: { label: 'Context usage', percent: '18%', under: 'Updating memory resets the context.' },
       you: {
         user: ['Your name', 'Ines'],
         appearance: 'Appearance',

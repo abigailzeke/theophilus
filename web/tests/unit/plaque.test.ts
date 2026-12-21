@@ -128,3 +128,28 @@ describe('the time left, in the request', () => {
     ])
   })
 })
+
+describe('a page whose host the URL writes differently, in the request', () => {
+  const fetch = (url: string): Request => ({ ...request('f1'), tool: 'WebFetch', input: { url, prompt: 'Read it.' } })
+  const drawn = (root: Element) =>
+    [...root.querySelectorAll('[data-testid=request-warning], [data-testid=host-written]')].map((part) => [part.getAttribute('data-testid'), part.textContent?.trim()])
+
+  it('says so in a sentence of its own, with the host as the URL writes it under it', async () => {
+    const { root, app } = mount(shown(fetch('https://%65vil.example/')))
+    await nextTick()
+    const seen = drawn(root)
+    app.unmount()
+    expect(seen).toEqual([
+      ['request-warning', 'The host above is written differently in the URL.'],
+      ['host-written', '%65vil.example'],
+    ])
+  })
+
+  it('says that no host is visible when the URL writes none', async () => {
+    const { root, app } = mount(shown(fetch('https:evil.example/path')))
+    await nextTick()
+    const seen = drawn(root)
+    app.unmount()
+    expect(seen).toEqual([['request-warning', W.request.noWrittenHost]])
+  })
+})

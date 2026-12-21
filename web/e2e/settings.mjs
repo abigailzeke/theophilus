@@ -182,7 +182,7 @@ async function builtText() {
   // The search finds what it is for: the words that say
   // "update" are there, in their new words.
   const all = texts.join('\n')
-  for (const words of ['Started updating memory from the session', 'Memory updates', 'Takes effect from the next reply or memory update.', 'Updating memory resets it.']) {
+  for (const words of ['Started updating memory from the session', 'Memory updates', 'Takes effect from the next reply or memory update.', 'Updating memory resets the context.']) {
     assert.ok(all.includes(words), `the built App holds "${words}"`)
   }
   return { literals: texts.length, excepted: EXCEPTED.length }
@@ -341,7 +341,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
         bar.querySelector('[role=meter]')?.getAttribute('aria-valuenow'),
         bar.previousElementSibling?.textContent,
       ]),
-      ['Weekly usage', '24%', '24', 'Updating memory resets it.'],
+      ['Weekly usage', '24%', '24', 'Updating memory resets the context.'],
       'the week’s usage, under the context’s line',
     )
     assert.deepEqual(savesMemory(settingsText), [], 'Settings says no save beside memory or session')

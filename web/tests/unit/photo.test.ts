@@ -307,7 +307,7 @@ describe('the controls', () => {
   it('offers a photo at the first start word for word, with the agent’s name', async () => {
     const { root, app } = await control({})
     expect(words(root)).toEqual(['Add photo'])
-    expect(root.querySelector('[data-testid=names-hint]')?.textContent).toBe('Optional. Until you add one, Rowan’s initial is shown.')
+    expect(root.querySelector('[data-testid=names-hint]')?.textContent).toBe('Optional. Without one, Rowan’s initial is shown.')
     app.unmount()
   })
 
@@ -495,6 +495,7 @@ describe('the words', () => {
   it('are those of the first start', () => {
     expect(W.names.intro).toBe('Choose a name for your agent, and the name it should call you. Names can’t be changed later.')
     expect(W.photo.choose).toBe('Add photo')
-    expect(W.photo.hint('Rowan')).toBe('Optional. Until you add one, Rowan’s initial is shown.')
+    expect(W.photo.hint('Rowan')).toBe('Optional. Without one, Rowan’s initial is shown.')
+    expect(W.photo.hint('')).toBe('Optional. Without one, the initial of your agent’s name is shown.')
   })
 })
