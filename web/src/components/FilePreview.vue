@@ -2,8 +2,10 @@
 // FilePreview: a picture chosen for a message, drawn on a canvas before it
 // is sent, since the page's policy shows no picture from the device
 // itself: the middle square of its prepared JPEG, as lib/photo.ts crops
-// one, at the size it is drawn and the screen's density. The canvas is
-// for the eye alone: whoever draws it names the picture.
+// one, at the size it is drawn and the screen's density. It is decoded
+// small, at that size, by createImageBitmap's resize where the browser has
+// it, and whole where it has not. The canvas is for the eye alone:
+// whoever draws it names the picture.
 import { onMounted, ref, watch } from 'vue'
 import { cropOf } from '../lib/photo'
 
@@ -20,7 +22,7 @@ async function draw() {
   if (!element || !side || typeof createImageBitmap !== 'function') return
   let bitmap: ImageBitmap
   try {
-    bitmap = await createImageBitmap(props.source)
+    bitmap = await smallOf(props.source, side)
   } catch {
     return
   }
@@ -35,6 +37,15 @@ async function draw() {
   } finally {
     bitmap.close()
   }
+}
+
+// The picture decoded with its short side `side`: at that width, then, for
+// a picture wider than high, again at that height.
+async function smallOf(source: Blob, side: number): Promise<ImageBitmap> {
+  const narrow = await createImageBitmap(source, { resizeWidth: side, resizeQuality: 'high' })
+  if (narrow.height >= side) return narrow
+  narrow.close()
+  return createImageBitmap(source, { resizeHeight: side, resizeQuality: 'high' })
 }
 
 onMounted(draw)
