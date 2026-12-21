@@ -1,7 +1,7 @@
 """Opening the SQLite adapter: the files it makes and their modes, the
-connection's configuration, version 4 whole, an empty file built in one
-transaction, a file at version 3 upgraded to it in one transaction, and
-any other file refused unchanged, a file at version 2 among them."""
+connection's configuration, version 5 whole, an empty file built in one
+transaction, a file at version 3 or 4 upgraded to it in one transaction,
+and any other file refused unchanged, a file at version 2 among them."""
 
 import shutil
 import stat
@@ -20,7 +20,7 @@ TABLES = {
     "messages", "consolidations", "tasks", "entities", "relationships",
     "settings", "episodes", "episode_entities", "events", "event_changes",
     "profile_history", "patterns", "pattern_episodes", "summaries",
-    "contexts"}
+    "contexts", "attachments"}
 
 INDEXES = {
     "messages_by_session", "messages_by_instant",
@@ -32,7 +32,8 @@ INDEXES = {
     "event_changes_by_event", "event_changes_by_entity",
     "event_changes_by_relationship", "relationships_by_b",
     "profile_history_by_entity", "profile_history_by_relationship",
-    "patterns_by_week", "patterns_by_entity", "summaries_stale"}
+    "patterns_by_week", "patterns_by_entity", "summaries_stale",
+    "attachments_by_message"}
 
 COLUMNS = {
     "messages": ["id", "session", "time", "instant", "sender", "text", "job",
@@ -70,6 +71,8 @@ COLUMNS = {
                   "task"],
     "contexts": ["id", "session", "position", "name", "part_group", "text",
                  "built"],
+    "attachments": ["id", "direction", "turn", "message", "position", "path",
+                    "name", "media_type", "bytes", "width", "height", "time"],
 }
 
 
@@ -141,12 +144,12 @@ def test_the_connection_is_configured_on_every_opening(directory, key,
         store.close()
 
 
-def test_the_file_is_this_mind_palaces_at_version_4(store):
-    assert store.inspect("PRAGMA user_version") == [(4,)]
+def test_the_file_is_this_mind_palaces_at_version_5(store):
+    assert store.inspect("PRAGMA user_version") == [(5,)]
 
 
 def test_the_schema_version_is_read_from_the_file(store, key):
-    assert store.schema_version == schema.VERSION == 4
+    assert store.schema_version == schema.VERSION == 5
     raw = driver.connect(store.path, key)
     try:
         raw.execute("PRAGMA user_version = 7")
@@ -154,10 +157,10 @@ def test_the_schema_version_is_read_from_the_file(store, key):
         raw.close()
     assert store.schema_version == 7
     assert store.inspect("PRAGMA application_id") == [(0x4D494E44,)]
-    assert schema.APPLICATION_ID == 0x4D494E44 and schema.VERSION == 4
+    assert schema.APPLICATION_ID == 0x4D494E44 and schema.VERSION == 5
 
 
-def test_version_4_holds_its_tables_with_their_columns(store):
+def test_version_5_holds_its_tables_with_their_columns(store):
     tables = {name for (name,) in store.inspect(
         "SELECT name FROM sqlite_master WHERE type = 'table' "
         "AND name NOT LIKE '%fts%'")}
@@ -176,11 +179,11 @@ def test_every_table_is_strict(store):
             table
 
 
-def test_version_4_holds_its_twenty_four_indexes(store):
+def test_version_5_holds_its_twenty_five_indexes(store):
     indexes = {name for (name,) in store.inspect(
         "SELECT name FROM sqlite_master WHERE type = 'index' "
         "AND name NOT LIKE 'sqlite_autoindex%'")}
-    assert indexes == INDEXES and len(INDEXES) == 24
+    assert indexes == INDEXES and len(INDEXES) == 25
 
 
 def test_the_four_full_text_indexes_stem_and_fold_and_keep_no_copy(store):
@@ -244,7 +247,7 @@ def test_an_empty_file_is_built(directory, key):
     (directory / "palace.db").touch()
     store = SqliteStore(directory, key)
     try:
-        assert store.inspect("PRAGMA user_version") == [(4,)]
+        assert store.inspect("PRAGMA user_version") == [(5,)]
     finally:
         store.close()
 
@@ -266,7 +269,7 @@ def test_a_build_that_fails_leaves_the_file_empty(directory, key,
     monkeypatch.undo()
     store = SqliteStore(directory, key)
     try:
-        assert store.inspect("PRAGMA user_version") == [(4,)]
+        assert store.inspect("PRAGMA user_version") == [(5,)]
     finally:
         store.close()
 
@@ -287,8 +290,8 @@ def _raw(directory, key, *statements):
     (("CREATE TABLE notes (text TEXT)",), "not this Mind Palace's"),
     (("PRAGMA application_id = 305419896", "PRAGMA user_version = 3",
       "CREATE TABLE messages (text TEXT)"), "not this Mind Palace's"),
-    ((f"PRAGMA application_id = {0x4D494E44}", "PRAGMA user_version = 5",
-      "CREATE TABLE messages (text TEXT)"), "schema version 5"),
+    ((f"PRAGMA application_id = {0x4D494E44}", "PRAGMA user_version = 6",
+      "CREATE TABLE messages (text TEXT)"), "schema version 6"),
     ((f"PRAGMA application_id = {0x4D494E44}", "PRAGMA user_version = 2",
       "CREATE TABLE messages (text TEXT)"), "schema version 2"),
     ((f"PRAGMA application_id = {0x4D494E44}",), "schema version 0"),
@@ -321,7 +324,7 @@ def _crashed(directory, key, *statements):
         raw.close()
 
 
-NEWER = (f"PRAGMA application_id = {0x4D494E44}", "PRAGMA user_version = 5",
+NEWER = (f"PRAGMA application_id = {0x4D494E44}", "PRAGMA user_version = 6",
          "CREATE TABLE messages (text TEXT)",
          "INSERT INTO messages VALUES ('Held.')")
 BEFORE = (f"PRAGMA application_id = {0x4D494E44}", "PRAGMA user_version = 2",
@@ -354,13 +357,13 @@ def test_a_directory_whose_name_holds_the_marks_of_a_uri_opens(tmp_path,
     SqliteStore(directory, key).close()
     store = SqliteStore(directory, key)
     try:
-        assert store.schema_version == 4
+        assert store.schema_version == 5
     finally:
         store.close()
     assert {path.name for path in directory.iterdir()} == {"palace.db"}
 
 
-@pytest.mark.parametrize("version", [2, 5], ids=["before", "newer"])
+@pytest.mark.parametrize("version", [2, 6], ids=["before", "newer"])
 def test_a_file_at_another_version_of_its_own_is_refused_unchanged(
         directory, key, version):
     SqliteStore(directory, key).close()
@@ -372,7 +375,8 @@ def test_a_file_at_another_version_of_its_own_is_refused_unchanged(
         SqliteStore(directory, key)
     assert str(refused.value) == (
         f"this database is at schema version {version}, and this Mind "
-        "Palace opens version 4 alone, and upgrades version 3 to it")
+        "Palace opens version 5 alone, and upgrades versions 3 and 4 to "
+        "it")
     assert files(directory) == before
 
 

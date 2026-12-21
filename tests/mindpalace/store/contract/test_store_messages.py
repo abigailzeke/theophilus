@@ -60,6 +60,24 @@ def test_a_message_is_read_back_exactly_as_it_was_written(store):
     assert held.time.microsecond == 345_000
 
 
+def test_a_message_with_no_words_is_kept_with_the_empty_text(store, reopened):
+    # Its attachments are attached in the same unit; the text alone is
+    # the store's to keep, and it comes back empty from every read.
+    [id] = written(store, {"session": "s", "time": at(9), "text": "",
+                           "conversation_id": "c-1"})
+    expected = Message(id=id, conversation_id="c-1", session="s",
+                       time=at(9), sender="user", text="", job=None)
+
+    def read(opened):
+        with opened.read() as unit:
+            return (unit.message_by_conversation_id("c-1"),
+                    *unit.messages([id]), *unit.session_messages("s"),
+                    *unit.latest_messages(1))
+
+    assert read(store) == (expected,) * 4
+    assert read(reopened()) == (expected,) * 4
+
+
 def test_a_time_comes_back_with_the_offset_it_was_written_with(store):
     times = [at(9, zone=UTC), at(9, zone=NEW_YORK), at(9, zone=SGT)]
     ids = written(store, *({"session": "s", "time": time, "text": "Hi."}
@@ -251,7 +269,7 @@ def test_a_consolidation_is_begun_only_for_a_session_that_holds_a_message(
 
 @pytest.mark.parametrize("changes, values", [
     ({"sender": "narrator"}, ["narrator"]),
-    ({"text": ""}, []),
+    ({"text": " \t\n"}, []),
     ({"sender": "user", "job": "job-wren"}, ["job-wren"]),
     ({"sender": "agent", "job": ""}, []),
     ({"session": ""}, []),
@@ -259,7 +277,7 @@ def test_a_consolidation_is_begun_only_for_a_session_that_holds_a_message(
     ({"conversation_id": ""}, []),
     ({"conversation_id": "c" * 201}, ["c" * 201]),
     ({"time": datetime(2026, 12, 7, 9, 0)}, ["2026-12-07"]),
-], ids=["sender", "text", "job-on-user", "blank-job", "empty-session",
+], ids=["sender", "blank-text", "job-on-user", "blank-job", "empty-session",
         "long-session", "empty-conversation-id", "long-conversation-id",
         "time-with-no-offset"])
 def test_a_message_that_is_not_well_formed_is_refused(store, changes, values):

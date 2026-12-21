@@ -14,7 +14,8 @@ in two groups: those of the record, and those of the task queue.
 What crosses the port:
 
 - An id is an int. A row's id is given by the adapter when the row is
-  written, and is larger than every id of its kind before it.
+  written, and is larger than every id of its kind before it. An
+  attachment's id alone is a string, which the caller gives.
 - A time is an aware datetime, to the millisecond, given back with the UTC
   offset it was written with. Times are ordered by the instant they name.
 - A day is a date.
@@ -57,7 +58,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from ..interface import Message, Part
+from ..interface import Attachment, Message, Part
 
 # What crosses the port.
 
@@ -320,13 +321,17 @@ class Unit(ABC):
         """Appends a message to the record and gives its id. sender is
         "user" or "agent", and only the agent's words carry a job; a
         conversation ID, when given, is held by no other message. The text
-        is kept exactly. A message is never changed or deleted, and a
-        session whose consolidation has begun takes no more."""
+        is kept exactly: one that holds more than white space, or the empty
+        text of a message with no words, whose attachments are attached in
+        the same unit; a text of white space alone is refused. A message is
+        never changed or deleted, and a session whose consolidation has
+        begun takes no more."""
 
     @abstractmethod
     def message_by_conversation_id(
             self, conversation_id: str) -> Message | None:
-        """The message holding this conversation ID, or None."""
+        """The message holding this conversation ID, or None. Every read
+        of messages gives each with its attachments, in their order."""
 
     @abstractmethod
     def session_messages(self, session: str) -> tuple[Message, ...]:
@@ -345,7 +350,8 @@ class Unit(ABC):
         """At most limit messages, newest first: by instant, then by id,
         both descending. With before, the id of a message, only those
         older than that message, by instant and then by id; with
-        except_session, none of that session's."""
+        except_session, none of that session's. A page is read with its
+        attachments at once."""
 
     @abstractmethod
     def consolidation_of(self, session: str) -> int | None:
@@ -363,6 +369,51 @@ class Unit(ABC):
         """Records that a session's consolidation began at a time, at the
         request of requested_by, "user", "schedule" or None for not known,
         and gives its id. A consolidation is never changed or deleted."""
+
+    # The record: attachments.
+
+    @abstractmethod
+    def add_attachment(self, id: str, direction: str, turn: str | None,
+                       path: str, name: str, media_type: str, bytes: int,
+                       width: int | None, height: int | None,
+                       time: datetime) -> None:
+        """Writes an attachment, unattached, under the id given, which no
+        other attachment holds: "sent", with no turn, or "presented", with
+        the conversation ID of its turn. Its texts are kept exactly, and
+        width and height are given together, for a picture, or neither
+        is. Nothing of it changes after but its message and its position,
+        which join_message sets."""
+
+    @abstractmethod
+    def attachment(self, id: str) -> Attachment | None:
+        """The attachment with this id, attached or not, or None."""
+
+    @abstractmethod
+    def join_message(self, attachments: Sequence[str], message: int) -> None:
+        """Sets the message of these attachments, by their ids, and their
+        positions in it, from 1 in the order given. An attachment's
+        message is set once, a sent one's to the user's message and a
+        presented one's to the agent's, and none to a message of a session
+        whose consolidation has begun; an id that names no attachment is
+        refused."""
+
+    @abstractmethod
+    def turn_attachments(self, turn: str) -> tuple[Attachment, ...]:
+        """The unattached presented attachments of a turn, by the
+        conversation ID of its user's message, in the order they were
+        written."""
+
+    @abstractmethod
+    def unattached_attachments(self, older_than: datetime
+                               ) -> tuple[Attachment, ...]:
+        """The unattached attachments, sent and presented, whose time is
+        an instant before older_than's, oldest first: by instant, then in
+        the order they were written."""
+
+    @abstractmethod
+    def remove_attachment(self, id: str) -> None:
+        """Removes an unattached attachment. An attached one is never
+        removed, and an id that names no attachment is refused."""
 
     # The record: settings.
 

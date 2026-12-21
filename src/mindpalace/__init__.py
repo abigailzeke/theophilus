@@ -26,13 +26,14 @@ from .errors import (
     WriteRefusedError,
     WrongKeyError,
 )
-from .interface import Message, Part, Recorded, Row, Task
+from .interface import Attachment, Message, Part, Recorded, Row, Task
 from .keys import generate_key
 from .logic.retrieval import DESCRIPTION as RETRIEVE_DESCRIPTION
 from .logic.retrieval import SCHEMA as RETRIEVE_SCHEMA
 from .palace import MindPalace
 
 __all__ = [
+    "Attachment",
     "ClosedError",
     "InvalidKeyError",
     "Message",

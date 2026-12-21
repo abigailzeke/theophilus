@@ -1,8 +1,12 @@
 """The port's operations of the record, the first of its two groups, in
-SQLite's SQL: messages and consolidations, the settings row, entities and
-relationships, profiles and their history, episodes, events and their
-changes, patterns, the rows of periods, search, summaries and a session's
-context.
+SQLite's SQL: messages and consolidations, attachments, the settings row,
+entities and relationships, profiles and their history, episodes, events
+and their changes, patterns, the rows of periods, search, summaries and a
+session's context.
+
+A message with no words has the empty text, which the messages table
+refuses: it is kept as NO_WORDS, a text of white space alone, which no
+message is otherwise given, and read back as the empty text.
 
 A unit runs these through its own statements, _rows, _row, _inserted and
 _changed, and guards each one: see SqliteUnit.
@@ -15,7 +19,7 @@ where the database would refuse the write first by another rule, or would
 not refuse it at all."""
 
 from ...errors import WriteRefusedError
-from ...interface import Message, Part
+from ...interface import Attachment, Message, Part
 from ..port import (
     Entity,
     Episode,
@@ -49,8 +53,28 @@ from .schema import (
 )
 from .search import match_expression, ranked_statement
 
-_MESSAGE = ("SELECT id, conversation_id, session, time, sender, text, job "
-            "FROM messages")
+# The stored text of a message with no words.
+NO_WORDS = " "
+
+_ATTACHMENT_COLUMNS = (
+    "attachments.id, attachments.direction, attachments.turn, "
+    "attachments.message, attachments.position, attachments.path, "
+    "attachments.name, attachments.media_type, attachments.bytes, "
+    "attachments.width, attachments.height, attachments.time")
+
+_ATTACHMENT = f"SELECT {_ATTACHMENT_COLUMNS} FROM attachments"
+
+# A message, with its attachments in their order as a JSON array of
+# arrays, so that a page of messages is one statement.
+_MESSAGE = (
+    "SELECT id, conversation_id, session, time, sender, text, job, "
+    f"(SELECT json_group_array(json_array({_ATTACHMENT_COLUMNS}) "
+    "ORDER BY attachments.position) FROM attachments "
+    "WHERE attachments.message = messages.id) FROM messages")
+
+# The order in which attachments were written: a row's rowid is larger
+# than that of every row there when it was written.
+_WRITTEN = "attachments.rowid"
 
 _ENTITY = ("SELECT id, name, name_key, aliases, index_line, profile, "
            "profile_time, profile_through, task, profile_task FROM entities")
@@ -205,7 +229,7 @@ class Record:
             "INSERT INTO messages "
             "(session, time, sender, text, job, conversation_id) "
             "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-            (session, stored_time(time), sender, text, job,
+            (session, stored_time(time), sender, _stored_text(text), job,
              conversation_id))
 
     def message_by_conversation_id(self, conversation_id):
@@ -245,6 +269,49 @@ class Record:
             "INSERT INTO consolidations (session, begun, requested_by) "
             "VALUES (?, ?, ?) RETURNING id",
             (session, stored_time(begun), requested_by))
+
+    # Attachments.
+
+    def add_attachment(self, id, direction, turn, path, name, media_type,
+                       bytes, width, height, time):
+        self._changed(
+            "INSERT INTO attachments (id, direction, turn, path, name, "
+            "media_type, bytes, width, height, time) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (id, direction, turn, path, name, media_type, bytes, width,
+             height, stored_time(time)))
+
+    def attachment(self, id):
+        row = self._row(f"{_ATTACHMENT} WHERE id = ?", (id,))
+        return None if row is None else _attachment(row)
+
+    def join_message(self, attachments, message):
+        given = stored_texts(attachments)
+        ids = read_json(given)
+        message = self._existing("messages", a_reference(message))
+        if self._row(f"SELECT count(*) FROM attachments WHERE id {_LISTED}",
+                     (given,))[0] < len(set(ids)):
+            raise WriteRefusedError(reason("attachments_exist"))
+        for position, id in enumerate(ids, start=1):
+            self._changed(
+                "UPDATE attachments SET message = ?, position = ? "
+                "WHERE id = ?", (message, position, id))
+
+    def turn_attachments(self, turn):
+        return tuple(_attachment(row) for row in self._rows(
+            f"{_ATTACHMENT} WHERE message IS NULL AND turn = ? "
+            f"ORDER BY {_WRITTEN}", (turn,)))
+
+    def unattached_attachments(self, older_than):
+        return tuple(_attachment(row) for row in self._rows(
+            f"{_ATTACHMENT} WHERE message IS NULL "
+            f"AND {instant_of('time')} < {instant_of(':older_than')} "
+            f"ORDER BY {instant_of('time')}, {_WRITTEN}",
+            {"older_than": stored_time(older_than)}))
+
+    def remove_attachment(self, id):
+        if not self._changed("DELETE FROM attachments WHERE id = ?", (id,)):
+            raise WriteRefusedError(reason("attachments_exist"))
 
     # Settings.
 
@@ -610,10 +677,34 @@ def _working_key(id):
     return f"renaming\t{id}"
 
 
+def _stored_text(text):
+    """A message's text as the messages table keeps it: NO_WORDS for the
+    empty text, and any other as it is. A text of white space alone, which
+    could be read back as no words, is refused."""
+    if text == "":
+        return NO_WORDS
+    if isinstance(text, str) and not text.strip():
+        raise WriteRefusedError(reason("messages_words"))
+    return text
+
+
 def _message(row):
-    id, conversation_id, session, time, sender, text, job = row
+    (id, conversation_id, session, time, sender, text, job,
+     attachments) = row
     return Message(id=id, conversation_id=conversation_id, session=session,
-                   time=read_time(time), sender=sender, text=text, job=job)
+                   time=read_time(time), sender=sender,
+                   text="" if text == NO_WORDS else text, job=job,
+                   attachments=tuple(_attachment(each)
+                                     for each in read_json(attachments)))
+
+
+def _attachment(row):
+    (id, direction, turn, message, position, path, name, media_type, size,
+     width, height, time) = row
+    return Attachment(id=id, direction=direction, turn=turn, message=message,
+                      position=position, path=path, name=name,
+                      media_type=media_type, bytes=size, width=width,
+                      height=height, time=read_time(time))
 
 
 def _entity(row):

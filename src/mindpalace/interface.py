@@ -9,6 +9,33 @@ from datetime import datetime
 
 
 @dataclass(frozen=True)
+class Attachment:
+    """A file that belongs to one message, or waits for it. Its id is the
+    caller's, a string of 1 to 200 characters. Its direction is "sent", by
+    the user, or "presented", by the agent; a presented one carries its
+    turn, the conversation ID of the user's message being answered, and a
+    sent one none. message is the id of the message it is attached to, and
+    position its place there, from 1, each None while it is unattached.
+    path is where its bytes lie, as the caller names it, and is never read;
+    name is the original name of a sent file or the base name of a
+    presented one; media_type, bytes, and width and height for a picture,
+    or None, are as the caller found them; time is when it was
+    recorded."""
+    id: str
+    direction: str
+    turn: str | None
+    message: int | None
+    position: int | None
+    path: str
+    name: str
+    media_type: str
+    bytes: int
+    width: int | None
+    height: int | None
+    time: datetime
+
+
+@dataclass(frozen=True)
 class Recorded:
     """What record_message did: the message's id; created, false when the
     memory already held its conversation ID and wrote nothing; and the
@@ -23,7 +50,9 @@ class Recorded:
 @dataclass(frozen=True)
 class Message:
     """One recorded message. Its sender is "user" or "agent", and only the
-    agent's words carry the job whose delivery they are."""
+    agent's words carry the job whose delivery they are. Its attachments
+    come in their order, and its text is empty only for a message with no
+    words, which has at least one."""
     id: int
     conversation_id: str | None
     session: str
@@ -31,6 +60,7 @@ class Message:
     sender: str
     text: str
     job: str | None
+    attachments: tuple[Attachment, ...] = ()
 
 
 @dataclass(frozen=True)

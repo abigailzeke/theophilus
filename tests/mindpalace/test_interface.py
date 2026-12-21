@@ -1,4 +1,4 @@
-"""Carried. The memory interface: the five types, exported from the
+"""Carried. The memory interface: the six types, exported from the
 package as frozen dataclasses with exactly their fields, and the
 operations with exactly their parameters. The orchestrator is built
 against the same text, so a difference here is a broken contract."""
@@ -10,23 +10,41 @@ from datetime import datetime, timezone
 import pytest
 
 import mindpalace
-from mindpalace import Message, MindPalace, Part, Recorded, Row, Task
+from mindpalace import (
+    Attachment,
+    Message,
+    MindPalace,
+    Part,
+    Recorded,
+    Row,
+    Task,
+)
 
 TYPES = {
+    Attachment: {"id": str, "direction": str, "turn": str | None,
+                 "message": int | None, "position": int | None, "path": str,
+                 "name": str, "media_type": str, "bytes": int,
+                 "width": int | None, "height": int | None,
+                 "time": datetime},
     Recorded: {"id": int, "created": bool, "session": str, "time": datetime},
     Message: {"id": int, "conversation_id": str | None, "session": str,
               "time": datetime, "sender": str, "text": str,
-              "job": str | None},
+              "job": str | None, "attachments": tuple[Attachment, ...]},
     Task: {"id": int, "kind": str, "prompt": str, "schema": dict,
            "attempt": int},
     Part: {"name": str, "group": str, "text": str},
     Row: {"id": str, "kind": str, "time": datetime | None, "text": str},
 }
 
+SENT = Attachment("f-1", "sent", None, 12, 1, "uploads/2026-12-04/f-1.jpg",
+                  "Harbour.jpg", "image/jpeg", 48_213, 1600, 1200,
+                  datetime(2026, 12, 4, tzinfo=timezone.utc))
+
 EXAMPLES = {
+    Attachment: tuple(getattr(SENT, name) for name in TYPES[Attachment]),
     Recorded: (12, True, "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc)),
     Message: (12, "m-1", "s-1", datetime(2026, 12, 4, tzinfo=timezone.utc),
-              "user", "Hello.", None),
+              "user", "Hello.", None, (SENT,)),
     Task: (3, "extract", "Read these messages.", {"type": "object"}, 1),
     Part: ("the agent's profile", "stable", "Orrin is an agent."),
     Row: ("event:12", "event", None, "Ana Lima moved to York."),
@@ -41,6 +59,14 @@ def test_each_type_is_exported_with_exactly_its_fields_in_order(kind):
     fields = dataclasses.fields(kind)
     assert [field.name for field in fields] == list(TYPES[kind])
     assert {field.name: field.type for field in fields} == TYPES[kind]
+
+
+def test_a_message_has_no_attachments_unless_it_is_given_them():
+    fields = {field.name: field for field in dataclasses.fields(Message)}
+    assert fields["attachments"].default == ()
+    assert all(field.default is dataclasses.MISSING
+               for name, field in fields.items() if name != "attachments")
+    assert Message(*EXAMPLES[Message][:-1]).attachments == ()
 
 
 @pytest.mark.parametrize("kind", TYPES, ids=lambda kind: kind.__name__)

@@ -145,6 +145,7 @@ WRITES = {
         held[0], WEEK_BEFORE, "Ada sang.", held[7], NOON, id),
     "replace-patterns-task": lambda unit, id, held: unit.replace_patterns(
         WEEK_BEFORE, id),
+    "attach-message": lambda unit, id, held: unit.join_message((), id),
 }
 
 

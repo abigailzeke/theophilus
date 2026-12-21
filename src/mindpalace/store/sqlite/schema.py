@@ -1,7 +1,7 @@
-"""Version 4 of palace.db: its tables, the constraints and triggers that
-stand behind the rules of the record and of patterns, its indexes, its
-four full-text indexes, and the stored form of a time, a date and a JSON
-value.
+"""Version 5 of palace.db: its tables, the constraints and triggers that
+stand behind the rules of the record, of patterns and of attachments, its
+indexes, its four full-text indexes, and the stored form of a time, a
+date and a JSON value.
 
 Every table is STRICT and every reference a foreign key. Each constraint
 and each trigger is named for the rule it keeps, and a refused write's
@@ -25,7 +25,7 @@ from ...errors import SchemaVersionError, WriteRefusedError
 # "MIND", in the header of every database of this schema.
 APPLICATION_ID = 0x4D494E44
 
-VERSION = 4
+VERSION = 5
 
 # The white space a blank text holds: tab, the line breaks, form feed and
 # the space. SQLite's trim() takes only the space unless told otherwise.
@@ -34,6 +34,22 @@ _WHITE_SPACE = "char(9, 10, 11, 12, 13, 32)"
 
 def _not_blank(column):
     return f"trim({column}, {_WHITE_SPACE}) <> ''"
+
+
+# The control characters but NUL, as a GLOB's class takes them: C0, DEL
+# and C1. GLOB and length() stop reading at a NUL, which instr() finds.
+_CONTROLS = "char(1) || '-' || char(31) || char(127) || '-' || char(159)"
+
+
+# The characters that part a path, which a file's name never holds.
+_SEPARATORS = "/\\"
+
+
+def _plain(column, also=""):
+    """A text that holds no control character, nor any character of
+    also, as a GLOB's class takes them."""
+    return (f"(instr({column}, char(0)) = 0 "
+            f"AND {column} NOT GLOB '*[' || {_CONTROLS} || '{also}]*')")
 
 
 # A stored time: RFC 3339 to the millisecond with its UTC offset, which
@@ -408,6 +424,40 @@ RULES = {
     "contexts_part_once": "a session's part is stored once",
     "contexts_not_changed": "a session's context is never changed",
     "contexts_not_deleted": "a session's context is never deleted",
+    # Attachments.
+    "attachments_id": "an attachment's id is 1 to 200 characters",
+    "attachments_direction": "an attachment is sent or presented",
+    "attachments_turn":
+        "a presented attachment carries the conversation ID of its turn, "
+        "1 to 200 characters, and a sent one none",
+    "attachments_path": "an attachment's path is not empty and holds no NUL",
+    "attachments_name":
+        "an attachment's name is 1 to 255 characters, with no control "
+        "character, slash or backslash",
+    "attachments_media_type":
+        "an attachment's media type is 1 to 255 characters, with no "
+        "control character",
+    "attachments_bytes": "an attachment's size is counted from 0 bytes",
+    "attachments_pixels":
+        "an attachment's width and height are given together, each from 1, "
+        "or neither is",
+    "attachments_time":
+        "an attachment's time is in the stored form of a time",
+    "attachments_position":
+        "an attachment's position is from 1, and is given with its message "
+        "alone",
+    "attachments_position_once": "a message holds one attachment at each "
+                                 "position",
+    "attachments_attached_once":
+        "an attachment is written unattached, and attached once",
+    "attachments_fixed": "an attachment's own fields never change",
+    "attachments_not_deleted": "an attached attachment is never deleted",
+    "attachments_sender":
+        "a sent attachment attaches to the user's message, and a presented "
+        "one to the agent's",
+    "attachments_session_open":
+        "nothing attaches to a message of a session whose consolidation has "
+        "begun",
     # Every table's ids.
     "ids_once": "a row's id is held by no other row of its table",
 }
@@ -424,6 +474,11 @@ ADAPTER_RULES = {
         "a profile is written only to an entity or a relationship that "
         "exists",
     "episodes_exist": "an episode is changed only when it exists",
+    "attachments_exist":
+        "an attachment is attached or removed only when it exists",
+    "messages_words":
+        "a message's text holds more than white space, or is empty for a "
+        "message with no words",
 }
 
 # Each unique constraint, by the columns SQLite names when it refuses a
@@ -445,12 +500,13 @@ UNIQUES = {
         "pattern_episodes_once",
     "summaries.kind, summaries.first_day": "summaries_one_per_period",
     "contexts.session, contexts.position": "contexts_part_once",
+    "attachments.message, attachments.position": "attachments_position_once",
     # A clash of ids, which only a statement that gives an id makes; the
     # settings row's is its own rule's, above.
     **{f"{table}.id": "ids_once" for table in (
         "messages", "consolidations", "tasks", "entities", "relationships",
         "episodes", "events", "event_changes", "profile_history",
-        "patterns", "summaries", "contexts")},
+        "patterns", "summaries", "contexts", "attachments")},
 }
 
 
@@ -1017,13 +1073,86 @@ _SEARCH = (
     + _full_text("relationships", ("index_line", "profile"), changing=True)
 )
 
-STATEMENTS = _TABLES + _TRIGGERS + _SEARCH
+# A file that belongs to one message: sent, by the user, or presented, by
+# the agent. Each is written unattached, a presented one with its turn, the
+# conversation ID of the user's message being answered, and is attached
+# once, to its message at its position, from 1, in that message's own
+# transaction; its path is where its bytes lie, which the memory never
+# reads. Nothing of a row changes but its message and its position, set
+# together and once; an attached row is kept with its message, and an
+# unattached one may be removed. A sent attachment attaches to the user's
+# message and a presented one to the agent's, and none to a message whose
+# session's consolidation has begun, as no message joins that session.
+_ATTACHMENTS = (
+    f"""CREATE TABLE attachments (
+        id TEXT NOT NULL PRIMARY KEY CONSTRAINT attachments_id
+            CHECK (length(id) BETWEEN 1 AND 200),
+        direction TEXT NOT NULL CONSTRAINT attachments_direction
+            CHECK (direction IN ('sent', 'presented')),
+        turn TEXT,
+        message INTEGER REFERENCES messages (id),
+        position INTEGER,
+        path TEXT NOT NULL CONSTRAINT attachments_path
+            CHECK (path <> '' AND instr(path, char(0)) = 0),
+        name TEXT NOT NULL CONSTRAINT attachments_name
+            CHECK (length(name) BETWEEN 1 AND 255
+                   AND {_plain('name', _SEPARATORS)}),
+        media_type TEXT NOT NULL CONSTRAINT attachments_media_type
+            CHECK (length(media_type) BETWEEN 1 AND 255
+                   AND {_plain('media_type')}),
+        bytes INTEGER NOT NULL CONSTRAINT attachments_bytes
+            CHECK (bytes >= 0),
+        width INTEGER,
+        height INTEGER,
+        time TEXT NOT NULL CONSTRAINT attachments_time CHECK {_time('time')},
+        CONSTRAINT attachments_turn CHECK (
+            (direction = 'presented') = (turn IS NOT NULL)
+            AND (turn IS NULL OR length(turn) BETWEEN 1 AND 200)),
+        CONSTRAINT attachments_position CHECK (
+            (message IS NULL) = (position IS NULL)
+            AND (position IS NULL OR position >= 1)),
+        CONSTRAINT attachments_pixels CHECK (
+            (width IS NULL) = (height IS NULL)
+            AND (width IS NULL OR (width >= 1 AND height >= 1)))
+    ) STRICT""",
+    # A message's attachments, in their order, which a page of messages
+    # reads with them.
+    "CREATE UNIQUE INDEX attachments_by_message ON attachments "
+    "(message, position) WHERE message IS NOT NULL",
+    f"""CREATE TRIGGER attachments_checked BEFORE INSERT ON attachments
+    WHEN NEW.message IS NOT NULL
+    BEGIN {_refuse('attachments_attached_once')}; END""",
+    f"""CREATE TRIGGER attachments_attached
+    BEFORE UPDATE OF message, position ON attachments
+    BEGIN
+        {_refuse('attachments_attached_once')}
+        WHERE OLD.message IS NOT NULL;
+        {_refuse('attachments_sender')}
+        WHERE (SELECT sender FROM messages WHERE id = NEW.message)
+            <> CASE NEW.direction WHEN 'sent' THEN 'user' ELSE 'agent' END;
+        {_refuse('attachments_session_open')}
+        WHERE EXISTS (SELECT 1 FROM consolidations WHERE session = (
+            SELECT session FROM messages WHERE id = NEW.message));
+    END""",
+    f"""CREATE TRIGGER attachments_fixed
+    BEFORE UPDATE OF id, direction, turn, path, name, media_type, bytes,
+        width, height, time
+    ON attachments
+    BEGIN {_refuse('attachments_fixed')}; END""",
+    f"""CREATE TRIGGER attachments_not_deleted BEFORE DELETE ON attachments
+    WHEN OLD.message IS NOT NULL
+    BEGIN {_refuse('attachments_not_deleted')}; END""",
+)
+
+STATEMENTS = _TABLES + _TRIGGERS + _SEARCH + _ATTACHMENTS
 
 # The versions a file may be upgraded from, each with the statements that
 # bring it to the next; each statement only adds, so that nothing a file
 # holds is changed. Version 3 gains who requested each consolidation,
-# unknown for those it holds.
-UPGRADES = {3: (f"ALTER TABLE consolidations ADD COLUMN {_REQUESTED_BY}",)}
+# unknown for those it holds, and version 4 the attachments, of which it
+# holds none.
+UPGRADES = {3: (f"ALTER TABLE consolidations ADD COLUMN {_REQUESTED_BY}",),
+            4: _ATTACHMENTS}
 
 
 def check(connection) -> bool:
@@ -1044,10 +1173,13 @@ def check(connection) -> bool:
     if application_id != APPLICATION_ID:
         raise SchemaVersionError("this database is not this Mind Palace's")
     if version != VERSION and version not in UPGRADES:
+        *earlier, last = sorted(UPGRADES)
+        upgraded = (f"versions {', '.join(map(str, earlier))} and {last}"
+                    if earlier else f"version {last}")
         raise SchemaVersionError(
             f"this database is at schema version {version}, and this Mind "
-            f"Palace opens version {VERSION} alone, and upgrades version "
-            f"{', '.join(str(each) for each in sorted(UPGRADES))} to it")
+            f"Palace opens version {VERSION} alone, and upgrades {upgraded} "
+            "to it")
     return False
 
 

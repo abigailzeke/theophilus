@@ -111,6 +111,13 @@ WRITES = {
     "add_message": lambda unit, ids: add(unit, "Refused."),
     "add_consolidation": lambda unit, ids: unit.add_consolidation(
         SESSION, NOON),
+    "add_attachment": lambda unit, ids: unit.add_attachment(
+        "f-new", "sent", None, "uploads/f-new.txt", "Refused.txt",
+        "text/plain", 8, None, None, NOON),
+    "join_message": lambda unit, ids: unit.join_message(
+        ["f-waiting"], ids["message"]),
+    "remove_attachment": lambda unit, ids: unit.remove_attachment(
+        "f-waiting"),
     "change_settings": lambda unit, ids: unit.change_settings(
         {"segment_tokens": 900}),
     "add_entity": lambda unit, ids: unit.add_entity(
@@ -157,9 +164,13 @@ def _filled(store):
     """A message, two entities, two tasks, an episode and a correction, an
     event, an episode on each day of the weekend before and a pattern the
     first task found in them, a current summary of the day and a stale one
-    of its week; gives the ids of the message, the entities, the tasks,
-    the episodes and the event by name."""
+    of its week, and a sent attachment that waits for its message; gives
+    the ids of the message, the entities, the tasks, the episodes and the
+    event by name."""
     with store.write() as unit:
+        unit.add_attachment("f-waiting", "sent", None,
+                            "uploads/f-waiting.txt", "Held.txt",
+                            "text/plain", 5, None, None, NOON)
         ids = {"message": add(unit, "Held."),
                "ines": unit.add_entity("Ines Calloway", "ines calloway", (),
                                        "", None),
@@ -196,7 +207,8 @@ def _everything(store, ids):
                 unit.changes_of(ids["event"]),
                 unit.profile_history(Owner("entity", ids["ines"])),
                 unit.patterns(replaced=True), unit.summaries(),
-                unit.context(SESSION))
+                unit.context(SESSION), unit.attachment("f-waiting"),
+                unit.attachment("f-new"))
 
 
 def test_every_write_of_the_port_is_listed():

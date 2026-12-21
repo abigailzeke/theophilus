@@ -135,6 +135,33 @@ def summary(**columns):
 SAID = (MESSAGE, TASK)
 
 
+def attachment(**columns):
+    """A sent attachment, f-1, unattached, with changes to its columns."""
+    values = {"id": "'f-1'", "direction": "'sent'",
+              "path": "'uploads/f-1.jpg'", "name": "'Quay.jpg'",
+              "media_type": "'image/jpeg'", "bytes": "48213",
+              "time": f"'{TIME}'"} | columns
+    return (f"INSERT INTO attachments ({', '.join(values)}) "
+            f"VALUES ({', '.join(values.values())})")
+
+
+# The user's message 1 and the agent's message 2, a sent attachment and a
+# presented one, each unattached.
+REPLY = ("INSERT INTO messages (session, time, sender, text) "
+         f"VALUES ('s1', '{TIME}', 'agent', 'Here.')")
+ATTACHMENT = attachment()
+PRESENTED = attachment(id="'p-1'", direction="'presented'", turn="'c-1'",
+                       path="'outputs/notes.md'", name="'notes.md'",
+                       media_type="'text/markdown'")
+
+# The sent attachment attached to the user's message 1, at position 1.
+ATTACHED = (MESSAGE, REPLY, ATTACHMENT,
+            "UPDATE attachments SET message = 1, position = 1")
+
+# A name of 256 characters.
+LONG = "substr(hex(zeroblob(128)), 1, 256)"
+
+
 def pattern(episodes=(1, 2), week="2026-12-07", text="'Ada sang twice.'",
             written=f"'{TIME}'", task="1", replaced_by="NULL"):
     """The statements that write pattern 1 of entity 1, as the adapter
@@ -421,8 +448,69 @@ CASES = [
     ("contexts_part_once", (CONTEXT,), CONTEXT),
     ("contexts_not_changed", (CONTEXT,), "UPDATE contexts SET text = 'New.'"),
     ("contexts_not_deleted", (CONTEXT,), "DELETE FROM contexts"),
+    # Attachments.
+    ("attachments_id", (), attachment(id="''")),
+    ("attachments_id", (), attachment(id="substr(hex(zeroblob(101)), 2)")),
+    ("attachments_direction", (), attachment(direction="'lost'")),
+    ("attachments_turn", (), attachment(turn="'c-1'")),
+    ("attachments_turn", (), attachment(direction="'presented'")),
+    ("attachments_turn", (), attachment(direction="'presented'",
+                                        turn="''")),
+    ("attachments_path", (), attachment(path="''")),
+    ("attachments_path", (), attachment(path="'f' || char(0) || '.jpg'")),
+    ("attachments_name", (), attachment(name="''")),
+    ("attachments_name", (), attachment(name=LONG)),
+    ("attachments_name", (), attachment(name="'quay/dusk.jpg'")),
+    ("attachments_name", (), attachment(name="'quay\\dusk.jpg'")),
+    ("attachments_name", (), attachment(name="'quay' || char(9) || '.jpg'")),
+    ("attachments_name", (), attachment(name="'quay' || char(127)")),
+    ("attachments_name", (), attachment(name="'quay' || char(159)")),
+    ("attachments_name", (), attachment(name="'quay' || char(0) || '/'")),
+    ("attachments_media_type", (), attachment(media_type="''")),
+    ("attachments_media_type", (), attachment(media_type=LONG)),
+    ("attachments_media_type", (),
+     attachment(media_type="'image/jpeg' || char(13)")),
+    ("attachments_media_type", (),
+     attachment(media_type="'image' || char(0)")),
+    ("attachments_bytes", (), attachment(bytes="-1")),
+    ("attachments_pixels", (), attachment(width="1600")),
+    ("attachments_pixels", (), attachment(height="1200")),
+    ("attachments_pixels", (), attachment(width="0", height="1200")),
+    ("attachments_pixels", (), attachment(width="1600", height="-1")),
+    ("attachments_time", (), attachment(time="'2026-12-07'")),
+    ("attachments_position", (MESSAGE, ATTACHMENT),
+     "UPDATE attachments SET position = 1"),
+    ("attachments_position", (MESSAGE, ATTACHMENT),
+     "UPDATE attachments SET message = 1"),
+    ("attachments_position", (MESSAGE, ATTACHMENT),
+     "UPDATE attachments SET message = 1, position = 0"),
+    ("attachments_position_once", (*ATTACHED, attachment(id="'f-2'")),
+     "UPDATE attachments SET message = 1, position = 1 WHERE id = 'f-2'"),
+    ("attachments_attached_once", (MESSAGE,),
+     attachment(message="1", position="1")),
+    ("attachments_attached_once", ATTACHED,
+     "UPDATE attachments SET message = 2, position = 1"),
+    ("attachments_attached_once", ATTACHED,
+     "UPDATE attachments SET position = 2"),
+    ("attachments_attached_once", ATTACHED,
+     "UPDATE attachments SET message = NULL, position = NULL"),
+    ("attachments_fixed", (ATTACHMENT,),
+     "UPDATE attachments SET name = 'Harbour.jpg'"),
+    ("attachments_fixed", ATTACHED,
+     "UPDATE attachments SET path = 'uploads/elsewhere.jpg'"),
+    ("attachments_fixed", ATTACHED, "UPDATE attachments SET id = 'f-2'"),
+    ("attachments_not_deleted", ATTACHED, "DELETE FROM attachments"),
+    ("attachments_not_deleted", ATTACHED,
+     ATTACHMENT.replace("INSERT", "INSERT OR REPLACE", 1)),
+    ("attachments_sender", (MESSAGE, REPLY, ATTACHMENT),
+     "UPDATE attachments SET message = 2, position = 1"),
+    ("attachments_sender", (MESSAGE, PRESENTED),
+     "UPDATE attachments SET message = 1, position = 1"),
+    ("attachments_session_open", (MESSAGE, CONSOLIDATION, ATTACHMENT),
+     "UPDATE attachments SET message = 1, position = 1"),
     ("ids_once", (TASK,), "INSERT INTO tasks (id, kind, input, created) "
      f"VALUES (1, 'decide', '{{}}', '{TIME}')"),
+    ("ids_once", (ATTACHMENT,), attachment(name="'Harbour.jpg'")),
 ]
 
 
@@ -450,7 +538,7 @@ def rows(store):
     tables = ("messages", "consolidations", "tasks", "entities",
               "relationships", "settings", "episodes", "episode_entities",
               "events", "event_changes", "profile_history", "patterns",
-              "pattern_episodes", "summaries", "contexts")
+              "pattern_episodes", "summaries", "contexts", "attachments")
     return {table: store.inspect(f"SELECT * FROM {table}")
             for table in tables}
 
@@ -518,6 +606,20 @@ def test_a_correction_marks_the_episode_it_replaces_when_written_or_after(
         "UPDATE episodes SET replaces = 1 WHERE id = 3")
     assert store.inspect("SELECT id, replaces, replaced_by FROM episodes") \
         == [(1, None, 3), (2, None, 4), (3, 1, None), (4, 2, None)]
+
+
+def test_an_attachment_is_attached_once_to_its_senders_message_or_removed(
+        store):
+    run(store, MESSAGE, REPLY, ATTACHMENT, PRESENTED,
+        attachment(id="'f-2'", width="1600", height="1200"),
+        attachment(id="'f-3'", name="'Ünïcode — 255 at most.jpg'"),
+        "UPDATE attachments SET message = 1, position = 1 WHERE id = 'f-2'",
+        "UPDATE attachments SET message = 1, position = 2 WHERE id = 'f-1'",
+        "UPDATE attachments SET message = 2, position = 1 WHERE id = 'p-1'",
+        "DELETE FROM attachments WHERE id = 'f-3'")
+    assert store.inspect("SELECT id, message, position FROM attachments "
+                         "ORDER BY message, position") == [
+        ("f-2", 1, 1), ("f-1", 1, 2), ("p-1", 2, 1)]
 
 
 def test_an_event_that_replaces_another_marks_it_replaced(store):

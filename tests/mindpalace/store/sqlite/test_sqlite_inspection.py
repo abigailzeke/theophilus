@@ -48,7 +48,7 @@ def test_an_inspection_refuses_what_does_not_only_read(store, statement):
         store.inspect(statement)
     assert store.inspect("SELECT * FROM settings") == before
     assert store.inspect("PRAGMA foreign_keys") == [(1,)]
-    assert store.inspect("PRAGMA user_version") == [(4,)]
+    assert store.inspect("PRAGMA user_version") == [(5,)]
     assert store.inspect("SELECT count(*) FROM tasks") == [(0,)]
     with store.write() as unit:
         assert unit._rows("PRAGMA query_only") == [(0,)]

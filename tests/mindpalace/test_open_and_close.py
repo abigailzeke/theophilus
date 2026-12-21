@@ -9,7 +9,7 @@ from shared_support import at, files
 from mindpalace import ClosedError, MindPalace
 
 # The version this Mind Palace builds.
-LATEST = 4
+LATEST = 5
 
 
 def test_the_working_directory_must_exist(tmp_path, key):

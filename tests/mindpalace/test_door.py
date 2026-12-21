@@ -50,8 +50,8 @@ def test_the_palace_names_its_directory_and_state_and_never_its_key(
 
 
 def test_the_schema_version_is_the_stores(palace):
-    assert palace.schema_version == 4
-    assert palace._query("PRAGMA user_version") == [(4,)]
+    assert palace.schema_version == 5
+    assert palace._query("PRAGMA user_version") == [(5,)]
 
 
 def test_the_store_is_sqlite_by_default_and_named_by_keyword(directory, key):

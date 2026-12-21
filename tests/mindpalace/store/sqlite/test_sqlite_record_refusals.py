@@ -49,6 +49,10 @@ CASES = {
             [held["episode"], 404], held["event"]),
         lambda unit, held: unit.replace_episode(404, held["episode"]),
     ],
+    "attachments_exist": [
+        lambda unit, held: unit.join_message(["f-404"], held["message"]),
+        lambda unit, held: unit.remove_attachment("f-404"),
+    ],
     "references_exist": [
         lambda unit, held: unit.join_event([held["episode"]], 404),
         lambda unit, held: unit.join_event([], 404),
@@ -68,6 +72,7 @@ CASES = {
             NOON, NOON, TODAY, "Ada sang.", held["task"], 404),
         lambda unit, held: unit.put_summary(
             "day", DAY, "A day.", NOON, 404),
+        lambda unit, held: unit.join_message([], 404),
     ],
 }
 

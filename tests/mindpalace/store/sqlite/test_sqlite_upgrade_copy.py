@@ -1,11 +1,12 @@
-"""The copy kept before an upgrade: before anything of a version-3 file is
-changed, one copy of it is made beside it, under the write lock, for its
-owner alone, named for the version it holds; it is whole, at version 3,
-with every row the file held; a later start never writes it again, and a
-copy already there is never overwritten; Mind Palace never opens it; and a
-file whose copy cannot be made is refused and left at version 3, with a
-line that says why. Every file here is in the write-ahead log, as a real
-memory is."""
+"""The copy kept before an upgrade: before anything of a version-3 or
+version-4 file is changed, one copy of it is made beside it, under the
+write lock, for its owner alone, named for the version it holds; it is
+whole, at that version, with every row the file held; a later start never
+writes it again, and a copy already there is never overwritten; Mind
+Palace never opens it; and a file whose copy cannot be made is refused
+and left at its version, with a line that says why. A version-3 file is
+brought to version 5 with that one copy. Every file here is in the
+write-ahead log, as a real memory is."""
 
 import os
 import stat
@@ -15,9 +16,12 @@ import pytest
 
 from mindpalace.errors import SchemaVersionError
 from mindpalace.store.sqlite import SqliteStore, copy_name, driver
-from test_sqlite_upgrade_loses_nothing import killed, raw_state, real_version_3
+from test_sqlite_upgrade_loses_nothing import killed, raw_state, real_version
 
-COPY = copy_name(3)
+VERSIONS = pytest.mark.parametrize("version", [3, 4])
+
+# The first statement each upgrade runs after its copy is made.
+FIRST_STEP = {3: "ALTER TABLE", 4: "CREATE TABLE attachments"}
 
 
 def rows(path, key):
@@ -38,27 +42,33 @@ def rows(path, key):
 
 
 def test_the_copy_is_named_for_the_version_it_holds():
-    assert COPY == "palace.db.version-3-copy"
+    assert copy_name(3) == "palace.db.version-3-copy"
+    assert copy_name(4) == "palace.db.version-4-copy"
 
 
-def test_a_whole_copy_at_version_3_is_kept_beside_the_file(directory, key):
-    real_version_3(directory, key)
+@VERSIONS
+def test_a_whole_copy_at_its_version_is_kept_beside_the_file(
+        directory, key, version):
+    real_version(directory, key, version)
     before = rows(directory / "palace.db", key)
-    assert before[0] == 3 and before[2] and before[3]
+    assert before[0] == version and before[2] and before[3]
     SqliteStore(directory, key).close()
-    assert raw_state(directory, key)[0] == 4
-    kept = directory / COPY
+    assert raw_state(directory, key)[0] == 5
+    kept = directory / copy_name(version)
     assert rows(kept, key) == before
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
-    # One file, whole: nothing of its making is left beside it.
+    # One file, whole: nothing of its making is left beside it, and no
+    # copy of the version a version-3 file passes through.
     assert sorted(path.name for path in directory.iterdir()
-                  if path.name.startswith(COPY)) == [COPY]
+                  if path.name.startswith("palace.db.")) == [
+        copy_name(version)]
 
 
-def test_a_later_start_never_writes_the_copy_again(directory, key):
-    real_version_3(directory, key)
+@VERSIONS
+def test_a_later_start_never_writes_the_copy_again(directory, key, version):
+    real_version(directory, key, version)
     SqliteStore(directory, key).close()
-    kept = directory / COPY
+    kept = directory / copy_name(version)
     held = (kept.read_bytes(), kept.stat().st_mtime_ns)
     for _ in range(2):
         store = SqliteStore(directory, key)
@@ -69,61 +79,68 @@ def test_a_later_start_never_writes_the_copy_again(directory, key):
     assert (kept.read_bytes(), kept.stat().st_mtime_ns) == held
 
 
-def test_a_copy_already_there_is_never_overwritten(directory, key):
-    real_version_3(directory, key)
-    kept = directory / COPY
+@VERSIONS
+def test_a_copy_already_there_is_never_overwritten(directory, key, version):
+    real_version(directory, key, version)
+    kept = directory / copy_name(version)
     kept.write_bytes(b"an earlier copy")
     SqliteStore(directory, key).close()
     assert kept.read_bytes() == b"an earlier copy"
-    assert raw_state(directory, key)[0] == 4
+    assert raw_state(directory, key)[0] == 5
 
 
-def test_an_upgrade_stopped_after_its_copy_keeps_that_copy(directory, key):
-    real_version_3(directory, key)
+@VERSIONS
+def test_an_upgrade_stopped_after_its_copy_keeps_that_copy(directory, key,
+                                                           version):
+    real_version(directory, key, version)
     before = rows(directory / "palace.db", key)
-    code, err = killed(directory, key, "ALTER TABLE")
+    code, err = killed(directory, key, FIRST_STEP[version])
     assert code == 9, err
-    kept = directory / COPY
+    kept = directory / copy_name(version)
     held = kept.read_bytes()
     assert rows(kept, key) == before
     SqliteStore(directory, key).close()
-    assert raw_state(directory, key)[0] == 4
+    assert raw_state(directory, key)[0] == 5
     assert kept.read_bytes() == held
 
 
-def test_mind_palace_opens_the_file_and_never_the_copy(directory, key):
-    real_version_3(directory, key)
+@VERSIONS
+def test_mind_palace_opens_the_file_and_never_the_copy(directory, key,
+                                                       version):
+    real_version(directory, key, version)
     SqliteStore(directory, key).close()
     store = SqliteStore(directory, key)
     try:
         assert store.path.name == "palace.db"
-        assert store.schema_version == 4
+        assert store.schema_version == 5
     finally:
         store.close()
-    assert rows(directory / COPY, key)[0] == 3
+    assert rows(directory / copy_name(version), key)[0] == version
 
 
-def test_a_file_whose_copy_cannot_be_made_is_refused_at_version_3(
-        directory, key):
-    real_version_3(directory, key)
+@VERSIONS
+def test_a_file_whose_copy_cannot_be_made_is_refused_at_its_version(
+        directory, key, version):
+    real_version(directory, key, version)
     before = raw_state(directory, key)
+    copy = copy_name(version)
     # Something in the way of the copy's making, which cannot be removed.
-    (directory / f"{COPY}.partial").mkdir()
-    (directory / f"{COPY}.partial" / "held").write_text("held")
+    (directory / f"{copy}.partial").mkdir()
+    (directory / f"{copy}.partial" / "held").write_text("held")
     with pytest.raises(SchemaVersionError) as refused:
         SqliteStore(directory, key)
     said = str(refused.value)
-    assert said.startswith("this database is at schema version 3, and was "
-                           "not upgraded to version 4, since its copy "
-                           "could not be kept beside it: ")
+    assert said.startswith(f"this database is at schema version {version}, "
+                           "and was not upgraded to version 5, since its "
+                           "copy could not be kept beside it: ")
     assert str(directory) not in said
     assert raw_state(directory, key) == before
-    assert not (directory / COPY).exists()
+    assert not (directory / copy).exists()
 
 
-def test_a_new_file_and_a_file_at_version_4_keep_no_copy(directory, key):
+def test_a_new_file_and_a_file_at_version_5_keep_no_copy(directory, key):
     SqliteStore(directory, key).close()
     SqliteStore(directory, key).close()
-    assert not any(path.name.startswith(COPY)
-                   for path in directory.iterdir())
-    assert not os.path.exists(directory / COPY)
+    assert sorted(path.name for path in directory.iterdir()
+                  if "copy" in path.name) == []
+    assert not os.path.exists(directory / copy_name(4))

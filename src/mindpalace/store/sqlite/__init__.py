@@ -65,11 +65,13 @@ def copy_name(version):
 # The operations that write: in a unit that reads, each is refused before
 # any statement runs.
 WRITES = frozenset({
-    "add_message", "add_consolidation", "change_settings", "add_entity",
+    "add_message", "add_consolidation", "add_attachment", "join_message",
+    "remove_attachment", "change_settings", "add_entity",
     "rename_entities", "add_relationship", "write_profile", "add_episode",
     "join_event", "replace_episode", "add_event", "add_change",
-    "add_pattern", "replace_patterns", "put_summary", "mark_stale", "remove_summary", "save_context",
-    "add_task", "save_task", "recover_running"})
+    "add_pattern", "replace_patterns", "put_summary", "mark_stale",
+    "remove_summary", "save_context", "add_task", "save_task",
+    "recover_running"})
 
 # The pragmas an inspection may run with an argument, each of which only
 # reads.

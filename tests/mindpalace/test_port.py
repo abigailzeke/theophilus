@@ -23,6 +23,13 @@ RECORD = {
     "consolidation_of": ("session",),
     "consolidation_requested_by": ("session",),
     "add_consolidation": ("session", "begun", "requested_by"),
+    "add_attachment": ("id", "direction", "turn", "path", "name",
+                       "media_type", "bytes", "width", "height", "time"),
+    "attachment": ("id",),
+    "join_message": ("attachments", "message"),
+    "turn_attachments": ("turn",),
+    "unattached_attachments": ("older_than",),
+    "remove_attachment": ("id",),
     "settings": (),
     "change_settings": ("values",),
     "has_dated_rows": (),
@@ -116,8 +123,8 @@ def operations():
             and name != "savepoint"]
 
 
-def test_the_unit_has_the_fifty_seven_operations_in_order():
-    assert len(RECORD) == 48 and len(QUEUE) == 9
+def test_the_unit_has_the_sixty_three_operations_in_order():
+    assert len(RECORD) == 54 and len(QUEUE) == 9
     assert operations() == list(OPERATIONS)
 
 
@@ -150,10 +157,37 @@ def test_the_settings_row_holds_the_parties_then_every_setting_in_order():
     assert TYPES[port.SettingsRow][2:] == SETTINGS
 
 
-def test_the_message_and_the_part_are_the_interfaces_own():
+def test_the_message_the_attachment_and_the_part_are_the_interfaces_own():
     from mindpalace import interface
     assert port.Message is interface.Message
+    assert port.Attachment is interface.Attachment
     assert port.Part is interface.Part
+
+
+def test_an_attachment_is_written_whole_under_the_callers_id_then_attached():
+    # Written with all it holds but its message and its position, under
+    # the caller's own id, a string, so the writing gives none back; then
+    # attached to its message by its id, in order; and the unattached are
+    # read by their turn or by their age.
+    assert "attachment's id alone is a string" in " ".join(
+        port.__doc__.split())
+    assert RECORD["add_attachment"] == tuple(
+        field.name for field in dataclasses.fields(port.Attachment)
+        if field.name not in ("message", "position"))
+    written = inspect.signature(Unit.add_attachment)
+    assert written.parameters["id"].annotation is str
+    assert written.return_annotation is None
+    attached = inspect.signature(Unit.join_message).parameters
+    assert attached["message"].annotation is int
+    assert str(attached["attachments"].annotation) == \
+        "collections.abc.Sequence[str]"
+    for name in ("turn_attachments", "unattached_attachments"):
+        assert inspect.signature(getattr(Unit, name)).return_annotation == \
+            tuple[port.Attachment, ...]
+    assert "in the order they were written" in " ".join(
+        inspect.getdoc(Unit.turn_attachments).split())
+    assert "An attached one is never removed" in " ".join(
+        inspect.getdoc(Unit.remove_attachment).split())
 
 
 def test_a_statement_that_cannot_run_is_internal_to_the_package():
