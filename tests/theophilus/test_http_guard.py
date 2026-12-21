@@ -1,6 +1,6 @@
 """The request checks the API server and the Tool server share: the Hosts a
-server takes, and a body read by its length, refused for a reason that
-each server words in its own table."""
+server takes, and a body read by its length, whole or as it arrives,
+refused for a reason that each server words in its own table."""
 
 import io
 from email.message import Message
@@ -11,12 +11,14 @@ from theophilus import tool_server
 from theophilus.adapters.inbound import api_server
 from theophilus.http_guard import (
     JSON_REASONS,
+    PIECE,
     SIZED_REASONS,
     BodyRefused,
     allowed_hosts,
     host_allowed,
     json_body,
     sized_body,
+    streamed_body,
 )
 
 
@@ -120,3 +122,92 @@ def test_a_body_is_read_by_its_length_alone():
     assert json_body(headers(JSON, ("Content-Length", "8")), rfile, 10) == \
         {"a": 1}
     assert rfile.read() == b"trailing"
+
+
+# A body read as it arrives.
+
+
+class Late(io.RawIOBase):
+    """A body whose bytes stop coming after given, as a socket times out."""
+
+    def __init__(self, given):
+        self.given = given
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if not self.given:
+            raise TimeoutError("timed out")
+        count = min(len(buffer), len(self.given))
+        buffer[:count] = self.given[:count]
+        self.given = self.given[count:]
+        return count
+
+
+class Counted(io.BytesIO):
+    """A body that counts what is read of it."""
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.reads = []
+
+    def read(self, size=-1):
+        self.reads.append(size)
+        return super().read(size)
+
+
+@pytest.mark.parametrize("given, reason", [
+    ((), "length_required"),
+    ((("Content-Length", "2"), ("Transfer-Encoding", "chunked")),
+     "length_required"),
+    ((("Content-Length", "-2"),), "length_not_a_number"),
+    ((("Content-Length", "2.0"),), "length_not_a_number"),
+    ((("Content-Length", "11"),), "too_large"),
+])
+def test_a_streamed_bodys_length_is_refused_before_anything_is_read(given,
+                                                                    reason):
+    rfile = Counted(b"x" * 11)
+    with pytest.raises(BodyRefused) as refused:
+        streamed_body(headers(*given), rfile, 10)
+    assert refused.value.reason == reason and rfile.reads == []
+
+
+def test_a_streamed_body_comes_in_pieces_each_whole_but_the_last():
+    data = bytes(range(256)) * (PIECE // 128 + 3)
+    rfile = Counted(data + b"trailing")
+    body = streamed_body(headers(("Content-Length", str(len(data)))), rfile,
+                         len(data))
+    assert rfile.reads == []
+    pieces = list(body)
+    assert b"".join(pieces) == data and body.size == len(data)
+    assert [len(piece) for piece in pieces] == \
+        [PIECE, PIECE, len(data) - 2 * PIECE]
+    # Never more than a piece read at once, and nothing past its length.
+    assert max(rfile.reads) == PIECE and rfile.read() == b"trailing"
+
+
+def test_a_streamed_body_that_is_short_or_stops_is_refused_as_it_comes():
+    short = streamed_body(headers(("Content-Length", "5")),
+                          io.BytesIO(b"abc"), 10)
+    with pytest.raises(BodyRefused) as refused:
+        list(short)
+    assert refused.value.reason == "body_short"
+    late = streamed_body(headers(("Content-Length", "5")),
+                         io.BufferedReader(Late(b"ab")), 10)
+    with pytest.raises(BodyRefused) as refused:
+        list(late)
+    assert (refused.value.reason, refused.value.status) == \
+        ("request_timeout", 408)
+
+
+def test_draining_a_streamed_body_reads_the_rest_and_never_raises():
+    rfile = io.BytesIO(b"x" * (3 * PIECE) + b"trailing")
+    body = streamed_body(headers(("Content-Length", str(3 * PIECE))), rfile,
+                         3 * PIECE)
+    assert len(next(iter(body))) == PIECE
+    body.drain()
+    assert rfile.read() == b"trailing"
+    body.drain()
+    for broken in (io.BytesIO(b"ab"), io.BufferedReader(Late(b"ab"))):
+        streamed_body(headers(("Content-Length", "5")), broken, 10).drain()

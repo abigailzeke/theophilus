@@ -3,13 +3,16 @@
 Both servers refuse a request whose Host is not on their list, read a body
 only when it is sent with its length, and ask whether a caller that waits
 on a stream or a permission request has gone. Each server words its own
-refusals, and each keeps its own rule for an Origin."""
+refusals, and each keeps its own rule for an Origin. A body is read whole,
+by sized_body, or as it arrives, by streamed_body, which never holds more
+than a piece of it at once."""
 
+import contextlib
 import json
 import re
 import select
 import socket
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from email.message import Message
 from typing import Any, BinaryIO
 
@@ -72,6 +75,75 @@ def sized_body(headers: Message, rfile: BinaryIO, limit: int) -> bytes:
     missing, is not a number or is over limit, when a Transfer-Encoding is
     sent, when the read times out, and when fewer bytes arrive than the
     length says. The length is checked before anything is read."""
+    size = _length(headers, limit)
+    try:
+        raw = rfile.read(size)
+    except OSError:
+        raise BodyRefused("request_timeout") from None
+    if len(raw) < size:
+        raise BodyRefused("body_short")
+    return raw
+
+
+# The most bytes of a streamed body read at once.
+PIECE = 64 * 1024
+
+
+class StreamedBody:
+    """A body read as it arrives, in pieces, by its Content-Length.
+
+    size is its length. Iterating it gives its pieces, in order: each of
+    PIECE bytes but the last, so that the first holds the body's first
+    PIECE bytes, or all of it. It raises BodyRefused "request_timeout"
+    when a read times out, and "body_short" when fewer bytes arrive than
+    the length says. drain reads and drops what is left."""
+
+    def __init__(self, rfile: BinaryIO, size: int) -> None:
+        self.size = size
+        self._rfile = rfile
+        self._left = size
+        self._broken = False
+
+    def __iter__(self) -> Iterator[bytes]:
+        while self._left and not self._broken:
+            yield self._read()
+
+    def drain(self) -> None:
+        """Read what is left of the body and drop it, so that a refusal
+        sent before the body was read whole reaches a caller still sending.
+        Stops at a read that times out or finds the body short, and never
+        raises."""
+        with contextlib.suppress(BodyRefused):
+            for _ in self:
+                pass
+
+    def _read(self) -> bytes:
+        try:
+            piece = self._rfile.read(min(PIECE, self._left))
+        except OSError:
+            self._broken = True
+            raise BodyRefused("request_timeout") from None
+        if not piece:
+            self._broken = True
+            raise BodyRefused("body_short")
+        self._left -= len(piece)
+        return piece
+
+
+def streamed_body(headers: Message, rfile: BinaryIO,
+                  limit: int) -> StreamedBody:
+    """A body of at most limit bytes by its Content-Length, to be read as
+    it arrives (see StreamedBody).
+
+    Raises BodyRefused as sized_body does for its length, which is checked
+    before anything is read."""
+    return StreamedBody(rfile, _length(headers, limit))
+
+
+def _length(headers: Message, limit: int) -> int:
+    """The length a body is sent with, checked before it is read: raises
+    BodyRefused "length_required" for none or for a Transfer-Encoding,
+    "length_not_a_number", and "too_large" for one over limit."""
     length = headers.get("Content-Length")
     if length is None or "Transfer-Encoding" in headers:
         raise BodyRefused("length_required")
@@ -80,13 +152,7 @@ def sized_body(headers: Message, rfile: BinaryIO, limit: int) -> bytes:
     size = int(length)
     if size > limit:
         raise BodyRefused("too_large")
-    try:
-        raw = rfile.read(size)
-    except OSError:
-        raise BodyRefused("request_timeout") from None
-    if len(raw) < size:
-        raise BodyRefused("body_short")
-    return raw
+    return size
 
 
 def json_body(headers: Message, rfile: BinaryIO, limit: int) -> Any:
