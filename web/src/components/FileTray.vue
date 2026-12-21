@@ -6,9 +6,10 @@
 //
 // An item is its picture's preview (FilePreview), a square, or its
 // document's card (FileCard), with its remove control on its upper right
-// corner. While it is prepared, the spinner stands on it, and while it is
-// uploaded, its progress; a failed item bears the failure's mark, and one
-// that an upload again can mend is a button that retries it, its mark the
+// corner. While it is prepared, the spinner stands in its lower left
+// corner, or in its card's icon's place, and while it is uploaded, its
+// progress; a failed item bears the failure's mark there, and one that an
+// upload again can mend is a button that retries it, its mark the
 // retry's. A screen reader hears each item's name and state, and each
 // control by its name and the item's.
 import { CircleAlertIcon, RotateCwIcon, XIcon } from '@lucide/vue'
@@ -30,7 +31,7 @@ const sentences = computed(() => [...tray.state.sentences, ...tray.state.items.f
 const STATE = { preparing: W.files.preparing, uploading: W.files.uploading, arrived: W.files.arrived, failed: W.files.failed }
 const mended = (item: Item) => item.status === 'failed' && item.retry
 // The disc an item's mark stands on over its picture.
-const DISC = 'flex size-7 items-center justify-center rounded-full bg-card shadow-control'
+const DISC = 'flex size-6 items-center justify-center rounded-full bg-card shadow-control'
 </script>
 
 <template>
@@ -52,7 +53,7 @@ const DISC = 'flex size-7 items-center justify-center rounded-full bg-card shado
             <span data-testid="tray-picture" class="block size-16 overflow-hidden rounded-well border border-border-subtle bg-sunken">
               <FilePreview v-if="item.source" :source="item.source" />
             </span>
-            <span v-if="item.status !== 'arrived'" class="absolute inset-0 flex items-center justify-center">
+            <span v-if="item.status !== 'arrived'" class="absolute bottom-1 left-1">
               <span :class="DISC">
                 <Spinner v-if="item.status === 'preparing'" />
                 <Progress v-else-if="item.status === 'uploading'" data-testid="tray-progress" :model-value="item.sent" :label="W.files.uploading" />

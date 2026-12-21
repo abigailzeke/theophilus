@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
             </h2>
             <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="flex min-w-0 flex-col items-end">
               <div data-testid="message-row" class="flex min-w-0 max-w-[82%] flex-col items-end gap-1">
-                <span v-if="entry.files" class="sr-only">{{ W.conversation.you }}: </span>
+                <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
                 <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" />
                 <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, 'bg-primary-subtle text-primary-text']"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
@@ -516,7 +516,7 @@ onBeforeUnmount(() => {
               :aria-controls="`menu-${entry.key}`"
               @click="toggleMenu(entry.key)"
             ></button>
-            <span v-if="entry.files" class="sr-only">{{ W.conversation.you }}: </span>
+            <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
             <MessageFiles v-if="entry.files" :files="entry.files" side="user" ring @view="(file) => emit('view', file)" />
             <p
               v-if="worded(entry)"

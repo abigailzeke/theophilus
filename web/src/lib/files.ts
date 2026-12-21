@@ -83,7 +83,7 @@ export function filesOf(given: unknown): AttachedFile[] {
 // A message as the server gives it, with its `files` shaped, and no
 // `files` at all when it carries none, so that a message with no file is
 // the object it was.
-export function withFiles<T extends { files?: unknown }>(message: T): Omit<T, 'files'> & { files?: AttachedFile[] } {
+export function withFiles<T extends object>(message: T & { files?: unknown }): Omit<T, 'files'> & { files?: AttachedFile[] } {
   const { files: given, ...rest } = message
   const files = filesOf(given)
   return files.length ? { ...rest, files } : rest
@@ -92,9 +92,4 @@ export function withFiles<T extends { files?: unknown }>(message: T): Omit<T, 'f
 // The path of a file's bytes.
 export function filePath(id: string): string {
   return `/api/files/${encodeURIComponent(id)}`
-}
-
-// A file's pictures first, as a message draws them, and its documents.
-export function sorted(files: readonly AttachedFile[]): { pictures: AttachedFile[]; documents: AttachedFile[] } {
-  return { pictures: files.filter(isPicture), documents: files.filter((file) => !isPicture(file)) }
 }
