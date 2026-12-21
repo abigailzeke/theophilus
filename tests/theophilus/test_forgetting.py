@@ -67,6 +67,20 @@ def test_a_presented_file_is_forgotten_and_its_file_left_to_the_agent(
     assert files.removed == [] and old.path in files.files
 
 
+def test_a_file_the_agent_presented_from_uploads_is_never_removed(memory,
+                                                                files):
+    # The agent may present her own file back: forgetting what it
+    # presented leaves the file her message still names.
+    hers = sent(memory, files, "0123456789abcdef", time=LATER)
+    memory.record_message(Message("s-1", LATER, "user", "", "m-1",
+                                  attachments=(hers,)))
+    memory.record_attachment(Attachment(
+        "1123456789abcdef", "presented", hers.path, hers.name, "text/plain",
+        3, AT, turn="m-2"))
+    assert forget(memory, files) == 1
+    assert files.removed == [] and hers.path in files.files
+
+
 def test_a_file_younger_than_a_day_is_kept(memory, files):
     young = sent(memory, files, "0123456789abcdef")
     assert forget(memory, files, now=AT + KEPT_FOR) == 0

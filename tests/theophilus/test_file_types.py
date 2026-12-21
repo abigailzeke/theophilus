@@ -180,6 +180,9 @@ def test_the_type_a_picture_begins_as_is_read_from_its_first_bytes():
 
 def test_a_pdf_is_a_pdf_by_its_first_bytes_whatever_its_name():
     assert checked("notes.md", PDF) == ("pdf", Found(PDF_TYPE, len(PDF)))
+    # Its first bytes whole, the dash among them.
+    assert checked("notes.txt", b"%PDF without its dash")[1].media_type == \
+        TEXT
     # Nothing past its first bytes is read for its type.
     assert checked("a", b"%PDF-" + bytes(range(256)))[1].media_type == \
         PDF_TYPE

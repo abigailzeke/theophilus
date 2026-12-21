@@ -146,15 +146,14 @@ class WorkspaceFiles:
         return real, relative
 
     def _uploads(self) -> str | None:
-        """UPLOADS's path, when it is a folder of the Workspace's own: not
-        a link, and its real path the one it has in the Workspace."""
+        """UPLOADS's path, when it is a folder of the Workspace's own: a
+        folder, and not a link, in the Workspace's real path, so its real
+        path is the one it has in the Workspace."""
         top = os.path.join(self._root(), UPLOADS)
         try:
-            if not stat.S_ISDIR(os.lstat(top).st_mode):
-                return None
+            return top if stat.S_ISDIR(os.lstat(top).st_mode) else None
         except OSError:
             return None
-        return top if os.path.realpath(top) == top else None
 
     def _listed(self) -> list[tuple[str, os.stat_result]]:
         """Each regular file under UPLOADS, by its path relative to the
@@ -179,18 +178,16 @@ class WorkspaceFiles:
 
     def _folder(self, day: str) -> str:
         """The day's folder under UPLOADS, made with UPLOADS when missing;
-        OSError when either is a link or not a folder of the Workspace's
-        own."""
-        root = self._root()
-        folder = root
+        OSError when either is a link or not a folder. Each is in the
+        Workspace's real path, so neither leads outside it."""
+        folder = self._root()
         for part in (UPLOADS, day):
             folder = os.path.join(folder, part)
             try:
                 os.mkdir(folder, 0o700)
             except FileExistsError:
                 pass
-            if not stat.S_ISDIR(os.lstat(folder).st_mode) or \
-                    os.path.realpath(folder) != folder:
+            if not stat.S_ISDIR(os.lstat(folder).st_mode):
                 raise OSError(f"{UPLOADS} is not a folder of the "
                               f"Workspace's own")
         return folder

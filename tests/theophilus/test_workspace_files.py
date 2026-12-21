@@ -132,7 +132,14 @@ def test_uploads_that_is_not_a_folder_of_the_workspaces_own_takes_none(
         files.store(iter([b"x"]), ID, "txt", DAY)
     assert os.listdir(elsewhere) == [] and \
         os.listdir(workspace / "outputs") == []
+    # Nor is anything where it leads listed, cleared or removed.
+    for folder in (elsewhere, workspace / "outputs"):
+        (folder / f"{ID}.txt").write_text("the agent's own")
+        (folder / f".{ID}.k3j2.part").write_text("the agent's own")
     assert files.uploads() == () and files.clear_unfinished() == 0
+    assert files.remove(f"{UPLOADS}/{ID}.txt") is False
+    assert len(os.listdir(elsewhere)) == 2 and \
+        len(os.listdir(workspace / "outputs")) == 2
 
 
 def test_a_days_folder_that_is_a_link_takes_none(files, workspace, tmp_path):
