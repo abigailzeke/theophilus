@@ -18,6 +18,16 @@ message sent twice is recorded once. An agent's message that no user's
 message asked for carries a job: the name of what made it, which the
 memory keeps with the message.
 
+A message carries its attachments: files, each recorded in the memory
+before its message, with an ID the caller gives it. A sent attachment,
+from the user, waits for the user's message that names it; a presented
+one, from the agent, carries its turn, the conversation ID of the user's
+message being answered, and waits for that turn's reply. Recording a
+message attaches the attachments it carries, by their IDs, in order, in
+the message's own write. The memory keeps where each file's bytes lie as
+a path, and never reads one: an attachment no message has named is
+forgotten by whoever removes its file.
+
 A session's consolidation has failed when no task of it is pending or
 running and at least one has failed; its successors then wait. The
 memory lists such sessions, and retries one at the user's press; nothing
@@ -32,6 +42,8 @@ The memory refuses some calls, each with an error of its own:
   SessionClosed        a message to a session whose wrap-up has begun
   ConversationIdTaken  a message whose conversation ID another message
                        holds
+  AttachmentRefused    a message that names an attachment it cannot,
+                       and an attachment whose ID another holds
   NameTaken            a name another entity holds
   SearchRefused        a search it will not run
   TaskNotRunning       an answer, failure or release for a task that is
@@ -58,23 +70,53 @@ class Parties:
 
 
 @dataclass(frozen=True)
+class Attachment:
+    """A file that belongs to one message, or waits for it.
+
+    id: the ID its caller gave it, a string of 1 to 200 characters with
+    no NUL, like a conversation ID. direction: "sent", by the user, or
+    "presented", by the agent. path: where its bytes lie, a string that is
+    not empty and holds no NUL; the memory keeps it, and never reads it.
+    name: 1 to 255 characters with no control character, "/" or "\\": the
+    original name of a sent file, or the base name of a presented one.
+    media_type: 1 to 255 characters with no control character. bytes: its
+    size, from 0. time: when it was recorded, an aware datetime, kept as a
+    message's time is. turn: for a presented one, the conversation ID of
+    the user's message being answered; None for a sent one. width and
+    height: a picture's, each from 1; None for any other file."""
+    id: str
+    direction: Literal["sent", "presented"]
+    path: str
+    name: str
+    media_type: str
+    bytes: int
+    time: datetime
+    turn: str | None = None
+    width: int | None = None
+    height: int | None = None
+
+
+@dataclass(frozen=True)
 class Message:
     """One message of a conversation.
 
     session: the ID of the session it belongs to. time: when it was sent,
     an aware datetime, which the memory keeps to the millisecond at its own
-    UTC offset. sender: who sent it. text: exactly as written.
+    UTC offset. sender: who sent it. text: exactly as written; the empty
+    text of a message with no words, which has attachments.
     conversation_id: the ID its sender gave it, or None; a string of 1 to
     200 characters with no NUL, like a session's ID. job: the name of what
     made an agent's message that no user's message asked for, such as
     "first_words", or None. A job has more than white space, at most 200
-    characters and no NUL, and only the agent's messages carry one."""
+    characters and no NUL, and only the agent's messages carry one.
+    attachments: its files, in their order, none unless given."""
     session: str
     time: datetime
     sender: Literal["user", "agent"]
     text: str
     conversation_id: str | None = None
     job: str | None = None
+    attachments: tuple[Attachment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -168,8 +210,15 @@ class SessionClosed(Exception):
 
 class ConversationIdTaken(Exception):
     """The memory refused a message whose conversation ID it holds on a
-    message with another sender or text. A conversation ID names one
-    message only, and nothing is written."""
+    message with another sender, text, job or attachments. A conversation
+    ID names one message only, and nothing is written."""
+
+
+class AttachmentRefused(Exception):
+    """The memory refused an attachment: a message that names one no
+    attachment is, one attached to another message, or one of the other
+    sender's direction; or an attachment recorded with an ID another
+    holds. Nothing is written."""
 
 
 class NameTaken(Exception):
@@ -232,14 +281,74 @@ class Memory(Protocol):
         was recorded.
 
         A message is recorded once. When the memory already holds its
-        conversation ID on a message with the same sender, text and job, in
-        any session, nothing is written and the held message comes back
-        with created False. The same conversation ID with another sender,
-        text or job raises ConversationIdTaken. A message to a session whose
-        wrap-up has begun raises SessionClosed. Raises ValueError for: a
-        text of only white space; a time without a UTC offset; a
-        conversation ID that is not 1 to 200 characters with no NUL; a job
-        not of a job's form; and a job on a user's message."""
+        conversation ID on a message with the same sender, text, job and
+        attachments, by their IDs in their order, in any session, nothing
+        is written and the held message comes back with created False. The
+        same conversation ID with another sender, text, job or attachments
+        raises ConversationIdTaken. A message to a session whose wrap-up
+        has begun raises SessionClosed.
+
+        Its attachments are attached by their IDs alone, in their order,
+        in the same write, and come back as the memory holds them. Each is
+        one recorded and not yet attached: a sent one for the user's
+        message, and a presented one for the agent's; or, for a message
+        sent again, the ones it holds already, in the same order. Any other
+        raises AttachmentRefused. A text of only white space is allowed
+        with attachments, and kept as the empty text.
+
+        Raises ValueError for: a text of only white space with no
+        attachment; a time without a UTC offset; a conversation ID that is
+        not 1 to 200 characters with no NUL; a job not of a job's form; a
+        job on a user's message; and an attachment's ID not of an ID's
+        form, or carried twice."""
+        ...
+
+    def record_attachment(self, attachment: Attachment) -> Attachment:
+        """Record an attachment before its message, and return it as the
+        memory holds it.
+
+        A sent one carries no turn, and a presented one its turn. A
+        presented one whose turn already holds one not yet attached at the
+        same path is that one: nothing is written, and it comes back with
+        its own ID, so a path presented twice in one turn is one
+        attachment. An ID another attachment holds raises
+        AttachmentRefused. Raises TypeError or ValueError for a field not
+        of its form, as Attachment gives it."""
+        ...
+
+    def attachment(self, id: str) -> Attachment | None:
+        """Return the attachment with this ID, attached or not, or None.
+
+        Nothing is written. Raises ValueError for an ID not of an ID's
+        form."""
+        ...
+
+    def turn_attachments(self, turn: str) -> tuple[Attachment, ...]:
+        """Return the presented attachments of a turn not yet attached, in
+        the order they were recorded: those its reply will carry.
+
+        turn is the conversation ID of the user's message being answered.
+        Nothing is written. Raises ValueError for one not of a
+        conversation ID's form."""
+        ...
+
+    def unattached_attachments(
+            self, older_than: datetime) -> tuple[Attachment, ...]:
+        """Return the attachments, sent and presented, not yet attached and
+        recorded before older_than, oldest first.
+
+        older_than is an aware datetime, compared by the instant it names.
+        Nothing is written. Raises ValueError for a time without a UTC
+        offset."""
+        ...
+
+    def forget_attachment(self, id: str) -> bool:
+        """Forget an attachment not yet attached, and return True.
+
+        Returns False, writing nothing, when no attachment has this ID or
+        it is attached, since an attached one is kept with its message.
+        The memory removes no file. Raises ValueError for an ID not of an
+        ID's form."""
         ...
 
     def read_messages(self, limit: int = 100,
@@ -253,7 +362,7 @@ class Memory(Protocol):
         ValueError for one not of a conversation ID's form. Messages
         recorded without a conversation ID are returned too. Each carries
         its session, so the App can show the open session's, its
-        conversation ID and its job."""
+        conversation ID, its job and its attachments, read with it."""
         ...
 
     def open_session(self) -> str | None:

@@ -8,12 +8,14 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from theophilus.ports.log import LEVELS, Entry, Kept, Page, refused
 from theophilus.ports.memory import (
+    Attachment,
+    AttachmentRefused,
     ConversationIdTaken,
     FailedConsolidation,
     MemoryUnavailable,
@@ -58,6 +60,15 @@ ID_LENGTH = 200
 NAME_LENGTH = 200
 SENDERS = ("user", "agent")
 WORDS_LENGTH = 1000
+
+# What it takes of an attachment: its direction, by the sender of the
+# message that names it; a file's name and a media type of at most so many
+# characters, a name with no character that parts a path; and a count of
+# at most the largest whole number it keeps.
+DIRECTIONS = {"user": "sent", "agent": "presented"}
+FILE_TEXT_LENGTH = 255
+SEPARATORS = "/\\"
+LARGEST = 2 ** 63 - 1
 
 # The keys of a search, and the kinds of row an ID names: rows of the
 # record, which the fake holds only when a test arranged them, the periods,
@@ -147,11 +158,20 @@ class FakeMemory:
     another sender, text or job, it is refused with ConversationIdTaken. It
     refuses, with SessionClosed, any other message to a session whose
     wrap-up has begun, a job on a user's message and one not of a job's
-    form, and keeps a time to the millisecond. read_messages gives the
-    messages recorded, newest first by their time and then by the order
-    they were recorded, and with before, those older than the message
-    that holds it, and open_session the newest one's session while it is
-    not wrapped up. retrieve refuses what the memory refuses, as far as
+    form, and keeps a time to the millisecond. A message carries its
+    attachments: record_attachment records one, unattached, and gives it
+    back, or for a path presented twice in one turn the one held;
+    record_message attaches those a message carries, by their IDs, each
+    unattached and of its sender's direction, or the ones a message sent
+    again holds, in the same order, and refuses any other with
+    AttachmentRefused; it keeps a text of only white space with
+    attachments as the empty text. attachment, turn_attachments and
+    unattached_attachments read them as the memory does, and
+    forget_attachment forgets one not yet attached. read_messages gives
+    the messages recorded, newest first by their time and then by the
+    order they were recorded, and with before, those older than the
+    message that holds it, each with its attachments, and open_session
+    the newest one's session while it is not wrapped up. retrieve refuses what the memory refuses, as far as
     the rows arranged let it tell, and gives those rows to every other
     search. begin_consolidation closes a session that holds a message and
     queues one task, of the kind "extract", whose prompt holds the
@@ -192,9 +212,10 @@ class FakeMemory:
       it needs with add_task.
 
     Kept for a test to read: the parties, the messages recorded as they
-    were given, the sessions whose context was requested and whose wrap-up
-    was requested, and the kinds of rollup requested, in order, the
-    searches, the tasks, and whether the memory was closed."""
+    were given, the attachments recorded and not forgotten, as held, the
+    sessions whose context was requested and whose wrap-up was requested,
+    and the kinds of rollup requested, in order, the searches, the tasks,
+    and whether the memory was closed."""
 
     def __init__(self, context: SessionContext = SessionContext(()),
                  rows: Iterable[Row] = (),
@@ -209,6 +230,7 @@ class FakeMemory:
         self.day_start = DAY_START
         self.parties: Parties | None = None
         self.messages: list[Message] = []
+        self.attachments: list[Attachment] = []
         self.contexts: list[str] = []
         self.wrap_ups: list[str] = []
         self.rollups: list[str] = []
@@ -221,6 +243,9 @@ class FakeMemory:
         # When each session's consolidation began, in the order they began.
         self._begun: dict[str, datetime] = {}
         self._requested_by: dict[str, str] = {}
+        # The attachments attached, by their IDs, each with the place in
+        # messages of the message it is attached to.
+        self._attached: dict[str, int] = {}
 
     def add_task(self, prompt: str, schema: dict[str, Any] | None = None,
                  kind: str = TASK_KIND, session: str | None = None) -> int:
@@ -262,8 +287,10 @@ class FakeMemory:
             raise ValueError('a sender is "user" or "agent"')
         if not isinstance(message.text, str):
             raise TypeError("a message's text is a string")
-        if not message.text.strip():
-            raise ValueError("a message's text holds more than white space")
+        named = _named(message.attachments)
+        if not message.text.strip() and not named:
+            raise ValueError("a message's text holds more than white space, "
+                             "unless the message has an attachment")
         _check_whole(message.text, "a message's text")
         _check_job(message.job, message.sender)
         if message.conversation_id is not None:
@@ -271,17 +298,68 @@ class FakeMemory:
             for held in self.messages:
                 if held.conversation_id != message.conversation_id:
                     continue
-                if (held.sender, held.text, held.job) != \
-                        (message.sender, message.text, message.job):
+                if (held.sender, _words(held.text), held.job,
+                        _named(held.attachments)) != \
+                        (message.sender, _words(message.text), message.job,
+                         named):
                     raise ConversationIdTaken(
                         "a message holds this conversation ID, with another "
-                        "sender, text or job")
-                return Recorded(_kept(held), created=False)
+                        "sender, text, job or attachments")
+                return Recorded(self._held(held), created=False)
         if message.session in self._closed_sessions:
             raise SessionClosed("a session whose consolidation has begun "
                                 "takes no more messages")
+        for id in named:
+            held = self.attachment(id)
+            if held is None or id in self._attached or \
+                    held.direction != DIRECTIONS[message.sender]:
+                raise AttachmentRefused(
+                    "a message names only attachments not yet attached, "
+                    "of its sender's direction")
+        for id in named:
+            self._attached[id] = len(self.messages)
         self.messages.append(message)
-        return Recorded(_kept(message), created=True)
+        return Recorded(self._held(message), created=True)
+
+    def record_attachment(self, attachment: Attachment) -> Attachment:
+        self._check_open()
+        held = _checked_attachment(attachment)
+        if held.direction == "presented":
+            for waiting in self.turn_attachments(held.turn):
+                if waiting.path == held.path:
+                    return waiting
+        if self.attachment(held.id) is not None:
+            raise AttachmentRefused("an attachment holds this ID")
+        self.attachments.append(held)
+        return held
+
+    def attachment(self, id: str) -> Attachment | None:
+        self._check_open()
+        _check_id(id, "an attachment's ID")
+        return next((held for held in self.attachments if held.id == id),
+                    None)
+
+    def turn_attachments(self, turn: str) -> tuple[Attachment, ...]:
+        self._check_open()
+        _check_id(turn, "a turn")
+        return tuple(held for held in self.attachments
+                     if held.turn == turn and held.id not in self._attached)
+
+    def unattached_attachments(
+            self, older_than: datetime) -> tuple[Attachment, ...]:
+        self._check_open()
+        older_than = _kept_time(older_than)
+        return tuple(sorted(
+            (held for held in self.attachments
+             if held.id not in self._attached and held.time < older_than),
+            key=lambda held: held.time))
+
+    def forget_attachment(self, id: str) -> bool:
+        held = self.attachment(id)
+        if held is None or id in self._attached:
+            return False
+        self.attachments.remove(held)
+        return True
 
     def read_messages(self, limit: int = 100,
                       before: str | None = None) -> tuple[Message, ...]:
@@ -292,7 +370,7 @@ class FakeMemory:
             raise ValueError(f"a limit is from 1 to {READ_LIMIT:,}")
         if before is not None:
             _check_id(before, "a conversation ID")
-        kept = [_kept(message) for message in self.messages]
+        kept = [self._held(message) for message in self.messages]
         newest = sorted(range(len(kept)), key=lambda at: (kept[at].time, at),
                         reverse=True)
         if before is not None:
@@ -469,6 +547,15 @@ class FakeMemory:
     def _check_open(self):
         if self.closed:
             raise MemoryUnavailable("the memory is closed")
+
+    def _held(self, message):
+        """A message as the memory holds it: its time to the millisecond,
+        its text of only white space the empty text, and its attachments
+        as recorded, in its order."""
+        return replace(_kept(message), text=_words(message.text),
+                       attachments=tuple(
+                           self.attachment(attachment.id)
+                           for attachment in message.attachments))
 
     def _consolidation_state(self, session):
         """A session's consolidation's state, as the memory reads it from
@@ -771,6 +858,74 @@ def _kept(message):
     """A message as the memory keeps it: its time to the millisecond."""
     return Message(message.session, _kept_time(message.time), message.sender,
                    message.text, message.conversation_id, message.job)
+
+
+def _words(text):
+    """A message's text as the memory keeps it: the empty text when it
+    holds only white space."""
+    return text if text.strip() else ""
+
+
+def _named(attachments):
+    """The IDs of the attachments a message carries, in order, each of an
+    ID's form and none twice."""
+    named = tuple(attachment.id for attachment in attachments)
+    for id in named:
+        _check_id(id, "an attachment's ID")
+    if len(set(named)) < len(named):
+        raise ValueError("a message names each attachment once")
+    return named
+
+
+def _checked_attachment(attachment):
+    """An attachment as the memory keeps it, its time to the millisecond,
+    or the TypeError or the ValueError with which the memory refuses
+    it."""
+    _check_id(attachment.id, "an attachment's ID")
+    if not isinstance(attachment.direction, str):
+        raise TypeError("a direction is a string")
+    if attachment.direction not in DIRECTIONS.values():
+        raise ValueError('a direction is "sent" or "presented"')
+    if attachment.direction == "presented":
+        if attachment.turn is None:
+            raise ValueError("a presented attachment carries its turn")
+        _check_id(attachment.turn, "a turn")
+    elif attachment.turn is not None:
+        raise ValueError("a sent attachment carries no turn")
+    if not isinstance(attachment.path, str):
+        raise TypeError("a path is a string")
+    if not attachment.path or "\x00" in attachment.path:
+        raise ValueError("a path is not empty, and holds no NUL")
+    _check_whole(attachment.path, "a path")
+    _check_file_text(attachment.name, "a file's name", SEPARATORS)
+    _check_file_text(attachment.media_type, "a media type")
+    _check_count(attachment.bytes, "a size", 0)
+    if (attachment.width is None) != (attachment.height is None):
+        raise ValueError("a width and a height are given together")
+    if attachment.width is not None:
+        _check_count(attachment.width, "a width", 1)
+        _check_count(attachment.height, "a height", 1)
+    return replace(attachment, time=_kept_time(attachment.time))
+
+
+def _check_file_text(value, name, also=""):
+    if not isinstance(value, str):
+        raise TypeError(f"{name} is a string")
+    if not 1 <= len(value) <= FILE_TEXT_LENGTH:
+        raise ValueError(f"{name} is 1 to {FILE_TEXT_LENGTH} characters "
+                         "long")
+    if any(unicodedata.category(character) == "Cc" or character in also
+           for character in value):
+        raise ValueError(f"{name} holds no control character, and no "
+                         f"character of {also!r}")
+    _check_whole(value, name)
+
+
+def _check_count(value, name, least):
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{name} is an int")
+    if not least <= value <= LARGEST:
+        raise ValueError(f"{name} is from {least} to {LARGEST:,}")
 
 
 def _check_whole(text, name):

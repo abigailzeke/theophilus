@@ -61,6 +61,7 @@ from theophilus.claude_code_tools import (
 from theophilus.guardrails import Decided, Settled, Waiting
 from theophilus.ports.log import WORD, Entry, Log, Value, fits
 from theophilus.ports.memory import (
+    AttachmentRefused,
     ConversationIdTaken,
     Memory,
     NameTaken,
@@ -278,8 +279,8 @@ def _next_task(call: Call, held: Correlation) -> None:
 
 
 MEMORY = Table(Memory, "memory", (
-    SessionClosed, ConversationIdTaken, NameTaken, SearchRefused,
-    TaskNotRunning), {
+    SessionClosed, ConversationIdTaken, AttachmentRefused, NameTaken,
+    SearchRefused, TaskNotRunning), {
     "set_parties": Member(),
     "build_context": Member(
         "debug",
@@ -303,6 +304,24 @@ MEMORY = Table(Memory, "memory", (
         lambda call: {"limit": call.arg(0, "limit", 100),
                       "next_page": call.arg(1, "before") is not None,
                       **({"count": len(call.result)} if _ok(call) else {})}),
+    # An attachment by its counts and its presence alone: never its name,
+    # its path or its ID.
+    "record_attachment": Member(
+        "debug",
+        lambda call: {"created": call.result.id == call.arg(
+            0, "attachment").id} if _ok(call) else {}),
+    "attachment": Member(
+        "debug",
+        lambda call: {"present": call.result is not None} if _ok(call)
+        else {}),
+    "turn_attachments": Member(
+        "debug", lambda call: {"count": len(call.result)} if _ok(call)
+        else {}),
+    "unattached_attachments": Member(
+        "debug", lambda call: {"count": len(call.result)} if _ok(call)
+        else {}),
+    "forget_attachment": Member(
+        "info", lambda call: {"removed": call.result} if _ok(call) else {}),
     "open_session": Member(
         "debug",
         lambda call: {"open": call.result is not None} if _ok(call) else {},

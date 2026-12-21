@@ -11,7 +11,7 @@ the wrap-up of a session that names it."""
 import json
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -19,7 +19,10 @@ import pytest
 from fakes import FakeMemory, FakeSecretStore
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.ports.memory import (
+    Attachment,
+    AttachmentRefused,
     ContextPart,
+    ConversationIdTaken,
     Memory,
     MemoryUnavailable,
     Message,
@@ -181,6 +184,180 @@ def test_a_message_the_memory_refuses(memory, message, error):
     with pytest.raises(error):
         memory.record_message(message)
     assert memory.read_messages() == ()
+
+
+# Attachments.
+
+
+def picture(id, time=AT, **changes):
+    """A picture the user sent."""
+    return replace(Attachment(id, "sent", f"uploads/2026-12-10/{id}.jpg",
+                              "Quay at dusk.jpg", "image/jpeg", 48_213, time,
+                              width=1600, height=1200), **changes)
+
+
+def document(id, turn="c-1", path=None, time=AT):
+    """A document the agent presented in a turn."""
+    return Attachment(id, "presented", path or f"outputs/{id}.md",
+                      f"{id}.md", "text/markdown", 912, time, turn=turn)
+
+
+def asked(text="Look at these.", *attachments, conversation_id="c-1",
+          session="s-1"):
+    return Message(session, AT, "user", text, conversation_id,
+                   attachments=attachments)
+
+
+def test_an_attachment_recorded_is_read_back_by_its_id(memory):
+    sent = picture("f-1", time=AT.replace(microsecond=123456))
+    held = memory.record_attachment(sent)
+    assert held == replace(sent, time=AT.replace(microsecond=123000))
+    assert held.time.utcoffset() == timedelta(hours=8)
+    assert memory.attachment("f-1") == held
+    assert memory.attachment("f-2") is None
+    assert memory.record_attachment(document("p-1")) == document("p-1")
+
+
+def test_a_message_carries_its_attachments_in_their_order(memory):
+    for id in ("f-a", "f-b", "f-c"):
+        memory.record_attachment(picture(id))
+    message = asked("Look at these.", picture("f-c"), picture("f-a"))
+    recorded = memory.record_message(message)
+    assert (recorded.created, recorded.message) == (True, message)
+    bare = said("s-1", "And nothing else.", time=AT + timedelta(minutes=1))
+    memory.record_message(bare)
+    assert memory.read_messages() == (bare, message)
+    assert memory.unattached_attachments(AT + timedelta(days=1)) == (
+        picture("f-b"),)
+
+
+@pytest.mark.parametrize("text", ["", "  \n"], ids=["empty", "white-space"])
+def test_a_message_with_no_words_carries_attachments_and_the_empty_text(
+        memory, text):
+    memory.record_attachment(picture("f-1"))
+    recorded = memory.record_message(asked(text, picture("f-1")))
+    assert recorded.message == asked("", picture("f-1"))
+    assert memory.read_messages() == (asked("", picture("f-1")),)
+
+
+def test_a_message_sent_again_carries_the_same_attachments_in_order(memory):
+    for id in ("f-1", "f-2", "f-3"):
+        memory.record_attachment(picture(id))
+    first = memory.record_message(asked(" ", picture("f-1"), picture("f-2")))
+    again = memory.record_message(asked("", picture("f-1"), picture("f-2"),
+                                        session="s-2"))
+    assert (again.created, again.message) == (False, first.message)
+    for attachments in ((picture("f-2"), picture("f-1")), (picture("f-1"),),
+                        (picture("f-1"), picture("f-2"), picture("f-3"))):
+        with pytest.raises(ConversationIdTaken):
+            memory.record_message(asked(" ", *attachments))
+    assert memory.read_messages() == (first.message,)
+
+
+def test_an_attachment_a_message_cannot_name_is_refused(memory):
+    for attachment in (picture("f-1"), picture("f-2"), document("p-1")):
+        memory.record_attachment(attachment)
+    held = memory.record_message(asked("Look.", picture("f-1"))).message
+    for message in (
+            asked("Again.", picture("f-1"), conversation_id="c-2"),
+            asked("A ghost.", picture("f-ghost"), conversation_id="c-3"),
+            asked("Theirs.", document("p-1"), conversation_id="c-4"),
+            Message("s-1", AT, "agent", "Mine.",
+                    attachments=(picture("f-2"),))):
+        with pytest.raises(AttachmentRefused):
+            memory.record_message(message)
+    assert memory.read_messages() == (held,)
+    assert memory.unattached_attachments(AT + timedelta(days=1)) == (
+        picture("f-2"), document("p-1"))
+
+
+@pytest.mark.parametrize("attachments", [
+    (picture("f-1"), picture("f-1")), (picture(""),),
+    (picture("f" * 201),)], ids=["twice", "empty-id", "long-id"])
+def test_attachments_a_message_carries_in_a_form_refused(memory,
+                                                         attachments):
+    memory.record_attachment(picture("f-1"))
+    with pytest.raises(ValueError):
+        memory.record_message(asked("Look.", *attachments))
+    assert memory.read_messages() == ()
+
+
+def test_the_reply_carries_what_was_presented_in_its_turn(memory):
+    memory.record_message(asked("Draw it for me."))
+    chart = memory.record_attachment(document("p-chart",
+                                              path="outputs/chart.png"))
+    # The same path presented again in the turn is the same attachment.
+    assert memory.record_attachment(document(
+        "p-again", path="outputs/chart.png")) == chart
+    assert memory.attachment("p-again") is None
+    memory.record_attachment(document("p-notes"))
+    memory.record_attachment(document("p-other", turn="c-2"))
+    presented = memory.turn_attachments("c-1")
+    assert presented == (chart, document("p-notes"))
+    reply = memory.record_message(Message("s-1", AT, "agent", "",
+                                          attachments=presented))
+    assert (reply.message.text, reply.message.attachments) == (
+        "", presented)
+    assert memory.turn_attachments("c-1") == ()
+    assert memory.turn_attachments("c-2") == (document("p-other",
+                                                       turn="c-2"),)
+
+
+def test_the_unattached_older_than_a_time_are_listed_and_forgotten(memory):
+    memory.record_attachment(picture("f-new"))
+    memory.record_attachment(picture("f-old", time=AT - timedelta(days=2)))
+    memory.record_attachment(document("p-old", time=AT - timedelta(days=1)))
+    memory.record_attachment(picture("f-named", time=AT - timedelta(days=3)))
+    memory.record_message(asked("Look.", picture("f-named", time=AT)))
+    older = AT - timedelta(hours=1)
+    assert [each.id for each in memory.unattached_attachments(older)] == [
+        "f-old", "p-old"]
+    assert memory.forget_attachment("f-old") is True
+    assert memory.forget_attachment("f-old") is False
+    assert memory.forget_attachment("f-named") is False
+    assert memory.forget_attachment("f-ghost") is False
+    assert memory.attachment("f-old") is None
+    assert [each.id for each in memory.unattached_attachments(older)] == [
+        "p-old"]
+    assert memory.read_messages()[0].attachments[0].id == "f-named"
+
+
+def test_an_id_another_attachment_holds_is_refused(memory):
+    memory.record_attachment(picture("f-1"))
+    with pytest.raises(AttachmentRefused):
+        memory.record_attachment(document("f-1"))
+    assert memory.attachment("f-1") == picture("f-1")
+
+
+@pytest.mark.parametrize("attachment, error", [
+    (picture(""), ValueError), (picture(5), TypeError),
+    (picture("f-1", direction="received"), ValueError),
+    (picture("f-1", turn="c-1"), ValueError),
+    (picture("f-1", direction="presented"), ValueError),
+    (picture("f-1", path=""), ValueError),
+    (picture("f-1", path="uploads/\x00.jpg"), ValueError),
+    (picture("f-1", name="quay/dusk.jpg"), ValueError),
+    (picture("f-1", name="quay\\dusk.jpg"), ValueError),
+    (picture("f-1", name="quay\ndusk.jpg"), ValueError),
+    (picture("f-1", name="N" * 256), ValueError),
+    (picture("f-1", name=""), ValueError),
+    (picture("f-1", media_type=""), ValueError),
+    (picture("f-1", bytes=-1), ValueError),
+    (picture("f-1", bytes="10"), TypeError),
+    (picture("f-1", height=None), ValueError),
+    (picture("f-1", width=0), ValueError),
+    (picture("f-1", time=datetime(2026, 12, 10, 9, 30)), ValueError),
+    (picture("f-1", time="2026-12-10T09:30+08:00"), TypeError),
+], ids=["empty-id", "id-not-a-string", "direction", "sent-with-a-turn",
+        "presented-with-no-turn", "empty-path", "nul-in-path", "slash",
+        "backslash", "line-break", "long-name", "empty-name",
+        "empty-media-type", "negative-size", "size-not-an-int",
+        "width-alone", "no-width", "time-with-no-offset",
+        "time-not-a-datetime"])
+def test_an_attachment_the_memory_refuses(memory, attachment, error):
+    with pytest.raises(error):
+        memory.record_attachment(attachment)
+    assert memory.unattached_attachments(AT + timedelta(days=1)) == ()
 
 
 # Wrap-up.
@@ -487,6 +664,13 @@ EVERY_OPERATION = {
     "record_message": lambda memory: memory.record_message(
         said("s-2", "Good morning.")),
     "read_messages": lambda memory: memory.read_messages(),
+    "record_attachment": lambda memory: memory.record_attachment(
+        picture("f-9")),
+    "attachment": lambda memory: memory.attachment("f-1"),
+    "turn_attachments": lambda memory: memory.turn_attachments("c-1"),
+    "unattached_attachments": lambda memory: memory.unattached_attachments(
+        AT),
+    "forget_attachment": lambda memory: memory.forget_attachment("f-1"),
     "open_session": lambda memory: memory.open_session(),
     "search_tool": lambda memory: memory.search_tool(),
     "retrieve": lambda memory: memory.retrieve(Search(words="Florence")),

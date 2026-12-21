@@ -9,16 +9,22 @@ each Mind Palace refusal the port names into the port's error. It holds
 nothing of its own but the open memory. Besides the composition root, it
 is the only module of the package that imports mindpalace.
 
-Refused messages. Mind Palace raises one error, WriteRefusedError, both
-for a conversation ID held by another message and for a session whose
-consolidation has begun. It checks the ID first: a message whose ID it
-holds with the same sender, text and job comes back, even in a closed
-session. So a refused message whose ID the memory holds was refused for
-its ID (ConversationIdTaken), and any other for its session
-(SessionClosed). After the refusal, a read that refuses an unknown ID
-asks whether the memory holds it; the two cases are told apart by that
-read, never by the refusal's words. A message's job is passed to Mind
-Palace and read back as is, and Mind Palace checks its form.
+Refused messages. Mind Palace raises one error, WriteRefusedError, for a
+conversation ID held by another message, for a session whose
+consolidation has begun, and for an attachment the message cannot name,
+attached already or of the other direction; and NotFoundError for an
+attachment it does not hold. It checks the ID first: a message whose ID it
+holds with the same sender, text, job and attachments comes back, even in
+a closed session. Then the session, and then the attachments. So a
+refused message whose ID the memory holds was refused for its ID
+(ConversationIdTaken); any other, for its session when that session's
+consolidation has begun (SessionClosed), and otherwise for an attachment
+(AttachmentRefused). After the refusal, reads tell the cases apart: one
+that refuses an unknown ID asks whether the memory holds it, and the
+session's consolidation is read; never the refusal's words. A message's
+job is passed to Mind Palace and read back as is, and Mind Palace checks
+its form; so are its text and its attachments, which come back as the
+memory keeps them.
 
 Failed consolidations. Mind Palace has no read that returns a
 consolidation's session or start time, so they are pieced together from
@@ -88,6 +94,8 @@ from mindpalace import (
     WrongKeyError,
 )
 from theophilus.ports.memory import (
+    Attachment,
+    AttachmentRefused,
     ContextPart,
     ConversationIdTaken,
     FailedConsolidation,
@@ -177,23 +185,31 @@ class MindPalaceMemory:
                 recorded = palace.record_message(
                     message.session, message.time, message.sender,
                     message.text, job=message.job,
-                    conversation_id=message.conversation_id)
+                    conversation_id=message.conversation_id,
+                    attachments=tuple(attachment.id for attachment
+                                      in message.attachments))
+            except NotFoundError as unknown:
+                raise AttachmentRefused(str(unknown)) from unknown
             except WriteRefusedError as refused:
-                # The refusal and the read are two calls, so a message with
-                # the same ID recorded between them would make a closed
-                # session read as a taken ID. That cannot happen while one
-                # message is answered at a time, as the API server ensures:
-                # nothing else records a message with an ID, and the Chat
-                # turn and First words each hold the turn.
+                # The refusal and the reads are separate calls, so a message
+                # with the same ID recorded between them would make a
+                # closed session read as a taken ID. That cannot happen
+                # while one message is answered at a time, as the API server
+                # ensures: nothing else records a message with an ID, and
+                # the Chat turn and First words each hold the turn.
                 if message.conversation_id is not None and \
                         _holds(palace, message.conversation_id):
                     raise ConversationIdTaken(str(refused)) from refused
-                raise SessionClosed(str(refused)) from refused
-        # A message held has the given sender, text and job: the memory
-        # refuses any other.
+                if palace.consolidation_of(message.session) is not None:
+                    raise SessionClosed(str(refused)) from refused
+                raise AttachmentRefused(str(refused)) from refused
+        # A message held has the given sender and job: the memory refuses
+        # any other.
         return Recorded(Message(recorded.session, recorded.time,
-                                message.sender, message.text,
-                                message.conversation_id, message.job),
+                                message.sender, recorded.text,
+                                message.conversation_id, message.job,
+                                tuple(_attachment(attachment) for attachment
+                                      in recorded.attachments)),
                         recorded.created)
 
     def read_messages(self, limit: int = 100,
@@ -209,8 +225,42 @@ class MindPalaceMemory:
                                "ID") from unknown
         return tuple(Message(message.session, message.time, message.sender,
                              message.text, message.conversation_id,
-                             message.job)
+                             message.job,
+                             tuple(_attachment(attachment) for attachment
+                                   in message.attachments))
                      for message in messages)
+
+    def record_attachment(self, attachment: Attachment) -> Attachment:
+        with self._open() as palace:
+            try:
+                held = palace.record_attachment(
+                    attachment.id, attachment.direction, attachment.path,
+                    attachment.name, attachment.media_type,
+                    attachment.bytes, attachment.time, turn=attachment.turn,
+                    width=attachment.width, height=attachment.height)
+            except WriteRefusedError as refused:
+                raise AttachmentRefused(str(refused)) from refused
+        return _attachment(held)
+
+    def attachment(self, id: str) -> Attachment | None:
+        with self._open() as palace:
+            held = palace.attachment(id)
+        return None if held is None else _attachment(held)
+
+    def turn_attachments(self, turn: str) -> tuple[Attachment, ...]:
+        with self._open() as palace:
+            return tuple(_attachment(attachment) for attachment
+                         in palace.turn_attachments(turn))
+
+    def unattached_attachments(
+            self, older_than: datetime) -> tuple[Attachment, ...]:
+        with self._open() as palace:
+            return tuple(_attachment(attachment) for attachment
+                         in palace.unattached_attachments(older_than))
+
+    def forget_attachment(self, id: str) -> bool:
+        with self._open() as palace:
+            return palace.forget_attachment(id)
 
     def open_session(self) -> str | None:
         with self._open() as palace:
@@ -453,6 +503,15 @@ def _began(palace: MindPalace, consolidation: int) -> datetime | None:
             return None
         return min(tasks, key=lambda task: task["id"])["created"]
     return None
+
+
+def _attachment(held: Any) -> Attachment:
+    """Return Mind Palace's attachment as the port's, which leaves out the
+    message it is attached to and its place there: a message carries its
+    attachments in their order."""
+    return Attachment(held.id, held.direction, held.path, held.name,
+                      held.media_type, held.bytes, held.time, held.turn,
+                      held.width, held.height)
 
 
 def _holds(palace: MindPalace, conversation_id: str) -> bool:
