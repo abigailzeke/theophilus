@@ -14,12 +14,17 @@ from pathlib import Path
 
 import pytest
 
+from dataclasses import replace
+
 from fakes import FakeMemory, FakeProvider, FakeSecretStore
-from test_claude_code import FakeRunner
+from test_claude_code import LATER, FakeRunner, recorded
 from test_composition import placed
 from theophilus import ports
 from theophilus.adapters.inbound.api_server import ROUTES
-from theophilus.adapters.outbound.claude_code import TOOLS
+from theophilus.adapters.outbound.claude_code import (
+    TOOLS,
+    ClaudeCodeProvider,
+)
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import PERMISSION_TOOL, Theophilus
 from theophilus.ports.memory import (
@@ -28,7 +33,7 @@ from theophilus.ports.memory import (
     Parties,
     SessionContext,
 )
-from theophilus.ports.provider import Reply
+from theophilus.ports.provider import Attached, Reply
 from theophilus.ports.secret_store import MemoryKey
 from theophilus.tool_server import SEARCH_TOOL
 from theophilus.use_cases import chat_turn as chat_turn_module
@@ -172,10 +177,23 @@ def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
     assert ("Theophilus gives no way yet to receive files from the App, set "
             "reminders, send notifications, or write to the user "
             "unprompted after the first message.") in DESCRIPTION
-    # No upload route, no tool that schedules, and no Notifier port: the
-    # Notice port tells an open App to read again, and sends no
-    # notification.
-    assert not any("upload" in route for route in ROUTES)
+    # A file reaches the server by its two routes alone, and nothing of it
+    # reaches the agent yet: the provider runs a message with files exactly
+    # as it runs the same message with none. No tool that schedules, and no
+    # Notifier port: the Notice port tells an open App to read again, and
+    # sends no notification.
+    assert {route: methods for route, methods in ROUTES.items()
+            if "file" in route or "upload" in route} == {
+        "/api/files": ("POST",), "/api/files/<id>": ("GET",)}
+    runs = []
+    for attachments in ((), (Attached("uploads/2026-12-12/0123456789abcdef"
+                                      ".jpg", "pier.jpg", "image/jpeg",
+                                      48213),)):
+        runner = FakeRunner(recorded("message-resumed"))
+        ClaudeCodeProvider(runner, workspace="/workspace").submit(
+            replace(LATER, attachments=attachments))
+        runs.append(runner.starts)
+    assert runs[0] == runs[1] and len(runs[0]) == 1
     assert set(started.tools.table) == {SEARCH_TOOL, PERMISSION_TOOL}
     assert not any(tool in TOOLS for tool in ("CronCreate", "ScheduleWakeup",
                                               "PushNotification", "Agent"))

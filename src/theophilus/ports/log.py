@@ -78,7 +78,8 @@ _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "task_kind", "answer", "by", "reason", "why", "failure", "what",
          "subtype", "terminal_reason", "stop_reason", "decision", "error",
          "errno", "signal", "field", "model", "version", "address",
-         "request", "grant", "call", "name", "caller", "image_type")
+         "request", "grant", "call", "name", "caller", "image_type",
+         "media_type")
 _TIME = ("due", "since", "older_than", "oldest")
 _NAME = ("tool", "grant_tool", "route")
 _TEXT = {"command": 8000, "path": 500, "pattern": 500, "glob": 500,

@@ -264,7 +264,7 @@ def test_an_earlier_message_carries_its_session_and_the_users_its_id(
         "s-2", 2, wrapped=False)
     messages = read(world)["earlier"]["messages"]
     assert {frozenset(message) for message in messages} == \
-        {frozenset({"session", "sender", "text", "time", "id"})}
+        {frozenset({"session", "sender", "text", "time", "id", "files"})}
     assert messages[0]["time"] == (DAY_ONE + timedelta(minutes=10)) \
         .isoformat(timespec="milliseconds")
     # The user's messages carry their conversation ID, for matching alone;

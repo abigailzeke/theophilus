@@ -54,8 +54,9 @@ def test_a_request_gives_one_host_from_the_list(given, allowed):
 @pytest.mark.parametrize("table, reasons", [
     (api_server.BODY_REFUSED, JSON_REASONS),
     (api_server.PHOTO_BODY_REFUSED, SIZED_REASONS),
+    (api_server.FILE_BODY_REFUSED, SIZED_REASONS),
     (tool_server.BODY_REFUSED, JSON_REASONS)],
-    ids=["api", "api photo", "tool server"])
+    ids=["api", "api photo", "api file", "tool server"])
 def test_each_table_words_exactly_the_reasons_its_read_raises(table,
                                                               reasons):
     assert set(table) == set(reasons)

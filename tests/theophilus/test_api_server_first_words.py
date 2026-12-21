@@ -218,7 +218,7 @@ def test_the_conversation_found_empty_starts_it(made):
     assert read["first_words"] is False
     assert read["messages"] == [{
         "id": FIRST_WORDS, "sender": "agent", "text": WORDS,
-        "time": "2026-12-12T18:06:00.000+08:00"}]
+        "time": "2026-12-12T18:06:00.000+08:00", "files": []}]
     assert (read["context_tokens"], read["context_window"]) == \
         (9120, 200000)
 

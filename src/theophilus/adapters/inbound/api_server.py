@@ -37,9 +37,12 @@ gives its request and response.
   GET    /api/agent-photo                   the agent's photo
   PUT    /api/agent-photo                   sets it
   DELETE /api/agent-photo                   removes it
+  POST   /api/files                         receives a file for a message
+  GET    /api/files/<id>                    a message's file
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
+import itertools
 import json
 import os
 import re
@@ -50,26 +53,30 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
+from theophilus import file_types
 from theophilus.agent_photo import LIMIT as PHOTO_LIMIT
-from theophilus.agent_photo import PhotoRefused
+from theophilus.agent_photo import JPEG, PNG, WEBP, PhotoRefused
 from theophilus.connections import ConnectionRefused, Connections
 from theophilus.conversation import (
     CURSOR_SKIP,
     READ_LIMIT,
     UnknownCursor,
     earlier_page,
+    file_shown,
+    files_shown,
     first_page,
     memory_update,
     unsaved,
 )
+from theophilus.file_types import Checking, FileRefused, is_name
 from theophilus.first_words_runner import FirstWordsRunner, Writing
 from theophilus.guardrails import (
     AlreadyAnswered,
@@ -83,13 +90,16 @@ from theophilus.guardrails import (
 )
 from theophilus.http_guard import (
     LOOPBACK,
+    PIECE,
     SIZED_REASONS,
     BodyRefused,
+    StreamedBody,
     allowed_hosts,
     caller_gone,
     host_allowed,
     json_body,
     sized_body,
+    streamed_body,
 )
 from theophilus.notices import NoticeBoard
 from theophilus.ports.log import (
@@ -100,7 +110,10 @@ from theophilus.ports.log import (
     Log,
     LogUnavailable,
 )
+from theophilus.ports.files import Files, is_id, new_id
 from theophilus.ports.memory import (
+    Attachment,
+    AttachmentRefused,
     ConversationIdTaken,
     FailedConsolidation,
     MemoryUnavailable,
@@ -240,6 +253,48 @@ PHOTO_BODY_REFUSED = {
     "too_large": ("too_large", TOLD_PHOTO["too_large"]),
 }
 
+# A message's files: the route that receives one, and the one that serves
+# it. FILE_REFUSED gives each refusal of a file its status and its
+# message, and FILE_BODY_REFUSED does for its body what
+# PHOTO_BODY_REFUSED does for the photo's. FILE_NAME is the header that
+# carries a file's name, percent-encoded as UTF-8.
+FILES = "/api/files"
+FILE = "/api/files/<id>"
+FILE_NAME = "X-File-Name"
+FILE_REFUSED = {
+    file_types.BAD_NAME: (400, "A file's name is 1 to 255 characters, with "
+                               "no control character, / or \\, "
+                               "percent-encoded as UTF-8."),
+    file_types.TOO_LARGE: (413, "A file holds at most 20 MiB, and a picture "
+                                "at most 8 MiB."),
+    file_types.UNSUPPORTED_TYPE: (415, "A file is a JPEG, a PNG or a WebP "
+                                       "picture, a PDF, or text."),
+    file_types.UNREADABLE: (422, "This picture cannot be read whole as the "
+                                 "type it begins as."),
+    file_types.TOO_MANY_PIXELS: (422, "A picture is at most 4,096 pixels "
+                                      "wide and 4,096 high."),
+}
+FILE_BODY_REFUSED = {
+    **{reason: BODY_REFUSED[reason] for reason in SIZED_REASONS},
+    "length_required": ("length_required",
+                        "The file is sent with its length."),
+    "too_large": ("too_large", FILE_REFUSED[file_types.TOO_LARGE][1]),
+}
+TOLD_FILE = {"not_found": "No file has that ID.",
+             "gone": "This file is no longer kept."}
+
+# How a file is served, by its media type: the type it is served as, and
+# whether it goes under the photo's sandbox. A PDF goes with none, since a
+# sandbox can stop a browser's own viewer; every text as plain text.
+SERVED_AS = {JPEG: (JPEG, True), PNG: (PNG, True), WEBP: (WEBP, True),
+             file_types.PDF: (file_types.PDF, False)}
+SERVED_TEXT = ("text/plain; charset=utf-8", True)
+SERVED_OTHER = ("application/octet-stream", True)
+# Cache-Control of a sent file, which never changes, and of a presented
+# one, which the agent may change, revalidated by its ETag.
+SENT_KEPT = "private, max-age=31536000, immutable"
+PRESENTED_KEPT = "private, no-cache"
+
 # The log's own routes and their prefix. They are never recorded.
 LOG = "/api/log"
 LOG_MESSAGE = "/api/log/messages/<id>"
@@ -264,7 +319,8 @@ WITH_ID = ((re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
            (re.compile(r"/api/grants/([^/]*)"), GRANT),
            (re.compile(r"/api/unsaved-sessions/([^/]*)/retry"), RETRY),
            (re.compile(r"/api/connections/([^/]*)"), CONNECTION),
-           (re.compile(r"/api/log/messages/([^/]*)"), LOG_MESSAGE))
+           (re.compile(r"/api/log/messages/([^/]*)"), LOG_MESSAGE),
+           (re.compile(r"/api/files/([^/]*)"), FILE))
 
 # Longest session ID, as the memory takes it. A NUL is never allowed.
 SESSION_ID_LENGTH = 200
@@ -346,6 +402,9 @@ TOLD = {
     "busy": "A message is being answered: send this one once it has its "
             "reply.",
     "model_unavailable": "The model is not available.",
+    "unknown_file": "A file this message names is not one the server holds "
+                    "for it: it was never received, has expired, or belongs "
+                    "to another message.",
 }
 
 # Message for each error kind the first words' stream can end with.
@@ -417,7 +476,8 @@ class ApiServer:
     start serves it on a thread of its own, and stop ends it.
 
     chat: the Chat turn. Called with the text, the conversation ID and
-        on_text; returns the Reply.
+        on_text, and files, the IDs of a message's files, only when it
+        names any; returns the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -481,6 +541,12 @@ class ApiServer:
         names, each a host or a host:port, compared case-insensitively.
     socket_timeout: seconds a request's socket may wait.
     keep_alive: seconds between keep-alive comments on a quiet stream.
+    files: the Files port, which keeps a message's files in the
+        Workspace, or None, as for a server that keeps none. With None,
+        both file routes are 404, as an unknown route is.
+    record_attachment, attachment: the memory's, which record a file
+        received before its message names it, and read one by its ID.
+    clock: the time, an aware datetime, at which a file is received.
     """
 
     def __init__(self, *,
@@ -523,8 +589,19 @@ class ApiServer:
                  app_files: Path | None = None,
                  hosts: Iterable[str] = (),
                  socket_timeout: float = SOCKET_TIMEOUT,
-                 keep_alive: float = KEEP_ALIVE) -> None:
+                 keep_alive: float = KEEP_ALIVE,
+                 files: Files | None = None,
+                 record_attachment:
+                 Callable[[Attachment], Attachment] | None = None,
+                 attachment:
+                 Callable[[str], Attachment | None] | None = None,
+                 clock: Callable[[], datetime] =
+                 lambda: datetime.now().astimezone()) -> None:
         self.chat = chat
+        self.files = files
+        self.record_attachment = record_attachment
+        self.attachment = attachment
+        self.clock = clock
         self.naming = naming
         self.names = names
         self.default_agent_name = default_agent_name
@@ -770,21 +847,27 @@ class _Handler(BaseHTTPRequestHandler):
         """Dispatch the request through HANDLERS, or refuse it.
 
         A body is JSON, sent as application/json with its length, of at
-        most BODY_LIMIT bytes. Every refusal, and every stream's "error"
-        event, is {"error": <kind>, "message": <text for the user>}. The
-        message holds no path, no key and no traceback. Statuses:
+        most BODY_LIMIT bytes; but a file's, and the photo's, which are
+        their bytes (see _receive_file and _set_photo). Every refusal, and
+        every stream's "error" event, is {"error": <kind>, "message": <text
+        for the user>}. The message holds no path, no key and no traceback.
+        Statuses:
 
-          400  body not JSON, or not of the expected shape
+          400  body not JSON, or not of the expected shape; a file's name
+               refused, or a file a message cannot name
           403  Origin refused
-          404  no such route; "unknown_session" for a refused retry
+          404  no such route; "unknown_session" for a refused retry; no
+               such file
           405  method not taken by the route
           408  body did not arrive in time
           409  a message is being answered; an answer refused
-          410  permission request withdrawn before it was answered
+          410  permission request withdrawn before it was answered; a
+               file whose bytes are gone
           411  body without a length
           413  body too large
-          415  body not sent as application/json
+          415  body not sent as application/json; a file of another type
           421  Host refused
+          422  a picture that cannot be read whole, or of too many pixels
           500  "settings_unreadable", or anything unexpected ("failed")
           503  memory unavailable
 
@@ -1166,10 +1249,13 @@ class _Handler(BaseHTTPRequestHandler):
         """GET /api/messages: the open session's messages.
 
         Returns {"session", "messages", "context_tokens", "context_window",
-        "answering", "earlier", "first_words"}. "earlier" is the first page
-        of earlier messages (see _earlier_page), "answering" is described
-        in _route, and "first_words" in _watch_first_words. With ?before=,
-        returns an earlier page instead.
+        "answering", "earlier", "first_words"}. Each message is {"id",
+        "sender", "text", "time", "files"}: "files" its files in their
+        order, each as POST /api/files gives one (see _receive_file), and
+        empty when it has none. "earlier" is the first page of earlier
+        messages (see _earlier_page), "answering" is described in _route,
+        and "first_words" in _watch_first_words. With ?before=, returns an
+        earlier page instead.
 
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
@@ -1221,8 +1307,9 @@ class _Handler(BaseHTTPRequestHandler):
           messages  up to EARLIER_PAGE messages before the oldest of the
                     open session's, or the newest with no session open,
                     newest first, each {"session", "sender", "text",
-                    "time", "id"}. "id" is the conversation ID of a user's
-                    message, for matching only, and null for the agent's.
+                    "time", "id", "files"}. "id" is the conversation ID of
+                    a user's message, for matching only, and null for the
+                    agent's; "files" are as GET /api/messages gives them.
           sessions  for each session on the page, {"consolidation",
                     "wrapped_up_at", "wrapped_up_by"}, described below
           before    the cursor of the next older page, or null when no
@@ -1297,7 +1384,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _send_message(self, api: ApiServer) -> None:
         """POST /api/messages: send a message, and stream its reply.
 
-        Takes {"id", "text"}, each a string. Responds with server-sent
+        Takes {"id", "text"}, each a string, or {"id", "text", "files"},
+        files a list of one to MOST_FILES distinct strings, the IDs POST
+        /api/files gave; any other body is 400 "bad_request". With files,
+        text may be empty or white space alone, and is kept as the empty
+        text. Responds with server-sent
         events: "text" for each piece as it comes, then one "reply",
         {"text", "context_tokens", "context_window"}, or one "error",
         {"error", "message"}. In between:
@@ -1324,15 +1415,24 @@ class _Handler(BaseHTTPRequestHandler):
         nothing: the turn runs to its end and its reply is recorded. A
         message refused for its form is refused with the refusal's kind,
         "invalid_character" for a text or ID that holds half of a
-        surrogate pair and "message_refused" for any other rule; after its
-        stream has begun, it ends with an "error" of that kind."""
+        surrogate pair and "message_refused" for any other rule. A message
+        that names a file it cannot, by the memory's rule, is refused
+        "unknown_file": one never received, forgotten, of the agent's,
+        attached to another message, or, for a message sent again, not the
+        one it was sent with at that place. Each is refused with 400, and
+        nothing is submitted; after its stream has begun, as while it
+        waits for the first words, it ends with an "error" of that kind.
+        So a malformed body is refused first, then "busy" and
+        "wrapping_up", and only then, inside the turn, these."""
         body = self._body()
         if body is None:
             return
-        if not _shaped(body, {"id", "text"}):
+        if not _message_shaped(body):
             return self._refuse(400, "bad_request", "The body is a JSON "
                                 "object with exactly id and text, each a "
-                                "string.")
+                                "string, and files if it has any, a list "
+                                f"of 1 to {file_types.MOST_FILES} distinct "
+                                "file IDs.")
         if _message_id(body["id"]):
             self._message_id = _unmarked(body["id"])
         events = _Events(self, api.keep_alive)
@@ -1353,7 +1453,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
         self._answer_message(api, body, events)
 
-    def _answer_message(self, api: ApiServer, body: dict[str, str],
+    def _answer_message(self, api: ApiServer, body: dict[str, Any],
                         events: "_Events") -> None:
         """Answer a message through the Chat turn; the caller holds the turn.
 
@@ -1369,8 +1469,12 @@ class _Handler(BaseHTTPRequestHandler):
             if not events.begun:
                 events.begin()
             try:
+                # files is passed only when the message names any, so a
+                # Chat turn of before files is called as it always was.
                 reply = api.chat(body["text"], body["id"],
-                                 on_text=events.text)
+                                 on_text=events.text,
+                                 **({"files": tuple(body["files"])}
+                                    if "files" in body else {}))
                 # Hold the numbers before the permission events are drained,
                 # so the reply, already recorded, is never listed with the
                 # previous reply's numbers.
@@ -1384,14 +1488,18 @@ class _Handler(BaseHTTPRequestHandler):
                 api.answering = None
                 api.announce(noticed.REPLY_ENDED)
         except Exception as error:
-            if isinstance(error, MessageRefused):
-                # Raised before any port is called. Once the stream has
-                # begun, it is sent as an event.
+            if isinstance(error, (MessageRefused, AttachmentRefused)):
+                # Raised before anything is submitted. Once the stream has
+                # begun, it is sent as an event. The memory's own words are
+                # never sent.
+                kind, told = (error.kind, str(error)) \
+                    if isinstance(error, MessageRefused) else \
+                    ("unknown_file", TOLD["unknown_file"])
                 if not events.started:
-                    return self._refuse(400, error.kind, str(error))
-                self._kind = error.kind
-                return events.send("error", {"error": error.kind,
-                                             "message": str(error)})
+                    return self._refuse(400, kind, told)
+                self._kind = kind
+                return events.send("error", {"error": kind,
+                                             "message": told})
             kind = next((kind for type_, kind in KINDS
                          if isinstance(error, type_)), "failed")
             if kind == "failed":
@@ -1676,6 +1784,161 @@ class _Handler(BaseHTTPRequestHandler):
             api.announce(noticed.NAMES)
         self._json(200, {"photo": None, "removed": removed})
 
+    # A message's files.
+
+    def _receive_file(self, api: ApiServer) -> None:
+        """POST /api/files: receive a file that a message will name.
+
+        The body is the file's bytes, sent with its length, and its name is
+        percent-encoded as UTF-8 in FILE_NAME. Nothing else of the request
+        is read, no stated type among it. The file's type is decided from
+        its bytes as they arrive (see theophilus.file_types), and it is
+        stored through the Files port as they come, never held whole but
+        for a picture's check. It is then recorded in the memory as a sent
+        attachment no message names yet. Returns 201 with the file object,
+        {"id", "name", "media_type", "bytes", "width", "height",
+        "direction"}: id, 16 hexadecimal digits, by which a message names
+        it; name as given; media_type as its bytes were found; bytes its
+        size; width and height a picture's, and null for any other file;
+        and direction "sent".
+
+        Before anything is read, a body with no length is 411
+        "length_required", a length that is not a number 400
+        "bad_request", and one over MOST_BYTES 413 "too_large". Then,
+        storing nothing, and once the rest of the body is read and dropped:
+
+          400 "bad_name"          a name missing, sent twice, not
+                                  percent-encoded UTF-8, empty, over 255
+                                  characters, or holding a control
+                                  character (C0, DEL or C1), / or \\
+          413 "too_large"         a picture over PICTURE_BYTES
+          415 "unsupported_type"  neither a picture, a PDF nor text
+          422 "unreadable"        a picture that cannot be read whole
+          422 "too_many_pixels"   a picture with a side over PICTURE_SIDE
+
+        A body that stops arriving is 408, and one shorter than its length
+        400, as for every body. The Origin rule of every write applies. The
+        log keeps the request by its route, and the file received, by its
+        media type, its size and its pixels, never by its name."""
+        if api.files is None:
+            return self._refuse(404, "not_found", "There is no such route.")
+        try:
+            body = streamed_body(self.headers, self.rfile,
+                                 file_types.MOST_BYTES)
+        except BodyRefused as refused:
+            kind, told = FILE_BODY_REFUSED[refused.reason]
+            return self._refuse(refused.status, kind, told)
+        try:
+            try:
+                held = self._kept_file(api, body)
+            finally:
+                body.drain()
+        except FileRefused as refused:
+            status, told = FILE_REFUSED[refused.kind]
+            return self._refuse(status, refused.kind, told)
+        except BodyRefused as refused:
+            kind, told = FILE_BODY_REFUSED[refused.reason]
+            return self._refuse(refused.status, kind, told)
+        _record(api, "file_received", "info",
+                {"media_type": held.media_type, "bytes": held.bytes,
+                 "width": held.width, "height": held.height})
+        self._json(201, file_shown(held))
+
+    def _kept_file(self, api: ApiServer, body: StreamedBody) -> Attachment:
+        """Store a file's body as it arrives, checking it, and record it.
+
+        Raises FileRefused or BodyRefused, storing nothing. A file the
+        memory does not record is removed."""
+        name = _file_name(self.headers)
+        if name is None:
+            raise FileRefused(file_types.BAD_NAME)
+        pieces = iter(body)
+        first = next(pieces, b"")
+        checking = Checking(name, first)
+
+        def checked() -> Iterator[bytes]:
+            # Each piece is checked before it is written, and the file
+            # whole before it is moved to its name.
+            for piece in itertools.chain((first,), pieces):
+                checking.feed(piece)
+                yield piece
+            checking.end()
+
+        when = api.clock()
+        id = new_id()
+        path = api.files.store(checked(), id, checking.extension, when.date())
+        found = checking.found
+        try:
+            return api.record_attachment(Attachment(
+                id, "sent", path, name, found.media_type, found.bytes, when,
+                width=found.width, height=found.height))
+        except BaseException:
+            api.files.remove(path)
+            raise
+
+    def _send_file(self, api: ApiServer, ident: str) -> None:
+        """GET /api/files/<id>: a message's file, its bytes as they lie.
+
+        Content-Type is the media type recorded, never one from the
+        request: a picture's own, under PHOTO_POLICY; a PDF as
+        application/pdf with no policy, since a sandbox can stop a
+        browser's own viewer; and every text as text/plain; charset=utf-8,
+        under PHOTO_POLICY. Every answer carries X-Content-Type-Options
+        nosniff, Cross-Origin-Resource-Policy same-origin and
+        Referrer-Policy no-referrer, as the photo does, and
+        Content-Disposition inline, with the file's name as
+        filename*=UTF-8'' in RFC 5987's percent-encoding; a 200, its
+        Content-Length. A sent file is SENT_KEPT. A presented one, which
+        the agent may change, is PRESENTED_KEPT, with an ETag of its size
+        and its modification time in nanoseconds, quoted, and 304 when
+        If-None-Match holds it.
+
+        404 "not_found" for an ID no attachment has; 410 "gone" when its
+        file is missing, or no longer a regular file inside the Workspace.
+        GET alone: any other method is 405, HEAD among them. The log keeps
+        the route by its template, never the ID."""
+        if api.files is None:
+            return self._refuse(404, "not_found", "There is no such route.")
+        held = api.attachment(ident) if is_id(ident) else None
+        if held is None:
+            return self._refuse(404, "not_found", TOLD_FILE["not_found"])
+        opened = api.files.open(held.path)
+        if opened is None:
+            return self._refuse(410, "gone", TOLD_FILE["gone"])
+        with opened.stream as stream:
+            served, sandboxed = _served_as(held.media_type)
+            headers = {"Content-Type": served,
+                       **{name: value for name, value in PHOTO_HEADERS.items()
+                          if sandboxed or name != "Content-Security-Policy"},
+                       "Content-Disposition": "inline; filename*=UTF-8''" +
+                       quote(held.name, safe="!")}
+            fresh = False
+            if held.direction == "sent":
+                headers["Cache-Control"] = SENT_KEPT
+            else:
+                tag = f'"{opened.bytes}-{opened.changed}"'
+                headers.update({"Cache-Control": PRESENTED_KEPT,
+                                "ETag": tag})
+                asked = self.headers.get("If-None-Match")
+                fresh = asked is not None and _tag_held(asked, tag)
+            try:
+                self.send_response(304 if fresh else 200)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                if not fresh:
+                    self.send_header("Content-Length", str(opened.bytes))
+                self.end_headers()
+                left = 0 if fresh else opened.bytes
+                while left > 0:
+                    piece = stream.read(min(PIECE, left))
+                    if not piece:
+                        break
+                    self.wfile.write(piece)
+                    left -= len(piece)
+            except OSError:
+                # The caller has gone.
+                pass
+
     def log_request(self, code: Any = "-", size: Any = "-") -> None:
         # Requests are recorded by _record instead.
         pass
@@ -1756,6 +2019,11 @@ HANDLERS: dict[tuple[str, str], Route] = {
         handler._set_photo(api),
     (AGENT_PHOTO, "DELETE"): lambda handler, api, ident:
         handler._remove_photo(api),
+    # A message's files. Their type is decided from their bytes alone, and
+    # their bytes reach no JSON answer and no log entry.
+    (FILES, "POST"): lambda handler, api, ident: handler._receive_file(api),
+    (FILE, "GET"): lambda handler, api, ident:
+        handler._send_file(api, ident),
 }
 
 # The methods each route takes, in order, read from HANDLERS.
@@ -2329,7 +2597,48 @@ def _tag_held(held: str, tag: str) -> bool:
 def _shown(message: Message) -> dict[str, Any]:
     return {"id": message.conversation_id, "sender": message.sender,
             "text": message.text,
-            "time": message.time.isoformat(timespec="milliseconds")}
+            "time": message.time.isoformat(timespec="milliseconds"),
+            "files": files_shown(message)}
+
+
+# A header's value as percent-encoding writes it: printable ASCII, each
+# "%" the start of two hexadecimal digits.
+_PERCENT_ENCODED = re.compile(r"(?:[\x20-\x24\x26-\x7e]|%[0-9A-Fa-f]{2})*")
+
+
+def _file_name(headers: Any) -> str | None:
+    """The file's name FILE_NAME carries, percent-decoded as UTF-8, or None
+    when there is none: the header missing or sent twice, not valid
+    percent-encoded UTF-8, or a name file_types.is_name refuses."""
+    given = headers.get_all(FILE_NAME) or []
+    if len(given) != 1 or not _PERCENT_ENCODED.fullmatch(given[0].strip()):
+        return None
+    try:
+        name = unquote(given[0].strip(), errors="strict")
+    except UnicodeDecodeError:
+        return None
+    return name if is_name(name) else None
+
+
+def _served_as(media_type: str) -> tuple[str, bool]:
+    """The type a file of media_type is served as, and whether it goes
+    under the photo's sandbox."""
+    if media_type in SERVED_AS:
+        return SERVED_AS[media_type]
+    return SERVED_TEXT if media_type.startswith("text/") else SERVED_OTHER
+
+
+def _message_shaped(body: Any) -> bool:
+    """Whether body is a message's: {"id", "text"}, each a string, or with
+    "files" too, a list of 1 to MOST_FILES distinct strings."""
+    if not isinstance(body, dict) or "files" not in body:
+        return _shaped(body, {"id", "text"})
+    files = body["files"]
+    return _shaped({key: body[key] for key in body if key != "files"},
+                   {"id", "text"}) and isinstance(files, list) and \
+        1 <= len(files) <= file_types.MOST_FILES and \
+        all(isinstance(file, str) for file in files) and \
+        len(set(files)) == len(files)
 
 
 def _cursor(given: str) -> tuple[str, int] | None:

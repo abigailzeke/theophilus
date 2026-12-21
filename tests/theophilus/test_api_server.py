@@ -250,9 +250,9 @@ def test_the_open_sessions_messages_are_given_newest_first(world):
     assert (status, open_session_part(data)) == (200, {
         "session": "session-1", "messages": [
         {"id": None, "sender": "agent", "text": REPLY.text,
-         "time": "2026-12-10T09:31:00.000+08:00"},
+         "time": "2026-12-10T09:31:00.000+08:00", "files": []},
         {"id": "m-1", "sender": "user", "text": "Book the train to Florence.",
-         "time": "2026-12-10T09:30:00.000+08:00"}],
+         "time": "2026-12-10T09:30:00.000+08:00", "files": []}],
         "context_tokens": 21588, "context_window": 1000000})
 
 
@@ -265,7 +265,7 @@ def test_only_the_open_sessions_messages_are_given(world):
     assert open_session_part(world.request("GET", "/api/messages")[2]) == {
         "session": "s-2", "messages": [
             {"id": "m-9", "sender": "user", "text": "Hello again.",
-             "time": "2026-12-11T09:30:00.000+08:00"}],
+             "time": "2026-12-11T09:30:00.000+08:00", "files": []}],
         "context_tokens": None, "context_window": None}
 
 
@@ -518,20 +518,50 @@ def test_a_body_that_is_not_json_is_400(world, raw):
     assert (status, data["error"]) == (400, "not_json")
 
 
+FILE_ID = "0123456789abcdef"
+
+
 @pytest.mark.parametrize("path, body", [
     ("/api/messages", ["Good morning."]),
     ("/api/messages", {"text": "Good morning."}),
     ("/api/messages", {"id": "m-1", "text": "Good morning.", "x": 1}),
     ("/api/messages", {"id": 1, "text": "Good morning."}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": []}),
+    ("/api/messages", {"id": "m-1", "text": "",
+                       "files": [f"{FILE_ID[:-2]}{n:02d}" for n in
+                                 range(11)]}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": [FILE_ID, FILE_ID]}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": [FILE_ID, 7]}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": [None]}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": FILE_ID}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": {FILE_ID: 1}}),
+    ("/api/messages", {"id": "m-1", "files": [FILE_ID]}),
+    ("/api/messages", {"id": "m-1", "text": None, "files": [FILE_ID]}),
+    ("/api/messages", {"id": "m-1", "text": "", "files": [FILE_ID],
+                       "x": 1}),
     ("/api/names", {"agent": "Lark"}),
     ("/api/names", {"agent": "Lark", "user": None}),
-], ids=["a list", "no id", "a key more", "an id not a string", "no user",
-        "a name not a string"])
+], ids=["a list", "no id", "a key more", "an id not a string",
+        "files empty", "eleven files", "a file twice", "a file not a string",
+        "a file null", "files a string", "files an object",
+        "files with no text", "files with a text not a string",
+        "files and a key more", "no user", "a name not a string"])
 def test_a_body_not_of_the_shape_asked_for_is_400(world, path, body):
     method = "POST" if path == "/api/messages" else "PUT"
     status, _, data = world.request(method, path, body)
     assert (status, data["error"]) == (400, "bad_request")
     assert world.memory.messages == [] and world.saved.names == LARK_AND_ANA
+
+
+@pytest.mark.parametrize("files", [[FILE_ID], [f"{FILE_ID[:-2]}{n:02d}"
+                                               for n in range(10)]],
+                         ids=["one file", "ten files"])
+def test_a_body_with_one_to_ten_files_is_of_the_shape_asked_for(world,
+                                                                files):
+    # Past the shape, the memory decides: it holds no such file.
+    status, _, data = world.request("POST", "/api/messages",
+                                    {"id": "m-1", "text": "", "files": files})
+    assert (status, data["error"]) == (400, "unknown_file")
 
 
 def test_a_body_too_large_is_413_and_is_not_read(world):

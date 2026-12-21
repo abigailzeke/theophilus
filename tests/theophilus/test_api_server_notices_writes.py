@@ -17,6 +17,7 @@ from theophilus.adapters.inbound.api_server import (
     ROUTES,
     WRITES as WRITE_METHODS,
 )
+from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.connections import Connections
 from theophilus.guardrails import Waiting
 from theophilus.notices import NoticeBoard
@@ -27,10 +28,12 @@ CHOICES = (ModelChoice(None, "Default"), ModelChoice("haiku", "Haiku"))
 
 class Models(World):
     """The world of the stream's tests, with a model to choose for each
-    role, and the requests the tests send raised and answered."""
+    role, the requests the tests send raised and answered, and a message's
+    files kept in a Workspace of its own."""
 
     def __init__(self, directory, **server):
         self.chosen = {}
+        (directory / "workspace").mkdir()
         # The connections, over the world's own User settings once
         # it has them, with one server offered from Claude Code.
         holder = {}
@@ -40,7 +43,11 @@ class Models(World):
             chosen_models=lambda: dict(self.chosen),
             choose_model=lambda role, model: self.chosen.__setitem__(role,
                                                                      model),
-            connections=_Later(holder), **server)
+            connections=_Later(holder),
+            files=WorkspaceFiles(directory / "workspace"),
+            record_attachment=lambda attachment:
+            self.memory.record_attachment(attachment),
+            attachment=lambda id: self.memory.attachment(id), **server)
         holder["connections"] = Connections(
             self.settings, found=lambda: {
                 "board": {"type": "http", "url": "https://b.example/mcp"}})
@@ -165,6 +172,11 @@ WRITES = {
         None, lambda w: w.http("PUT", "/api/account-connectors",
                                {"on": False})[0],
         ["settings"]),
+    # A file no message names yet is in no read of the App's.
+    ("POST", "/api/files"): (
+        None, lambda w: w.http("POST", "/api/files", raw=b"Plan.",
+                               headers={"X-File-Name": "plan.txt"})[0],
+        []),
 }
 
 
@@ -208,8 +220,11 @@ def test_each_write_is_announced_as_it_is_made(world, write):
     ready, made, wanted = WRITES[write]
     if ready is not None:
         ready(world)
+    before = world.board.number()
     status, told = heard(world, made, len(wanted))
-    assert status == 200
+    assert 200 <= status < 300
+    if not wanted:
+        assert world.board.number() == before
     # The notices of a request settled come on Guardrails' watcher's
     # thread, so its settling may be heard before or after the reply.
     if write == ("POST", "/api/permissions/<id>"):
