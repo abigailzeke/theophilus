@@ -89,7 +89,8 @@ export class PhotoUnreadable extends Error {
 // wholeOf() says, by the preparation given, the photo's unless another is,
 // and drawn over white, so a transparent picture gets a background. The
 // file is decoded with createImageBitmap, which the page's policy allows,
-// and turned upright by its own orientation.
+// and turned upright by its own orientation. The canvas is emptied once
+// its JPEG is made.
 export async function preparePhoto(file: Blob, preparation: Preparation = PHOTO): Promise<Blob> {
   let bitmap: ImageBitmap
   try {
@@ -111,6 +112,9 @@ export async function preparePhoto(file: Blob, preparation: Preparation = PHOTO)
     context.imageSmoothingQuality = 'high'
     context.drawImage(bitmap, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.width, crop.height)
     const made = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', preparation.quality))
+    // The canvas's pixels let go at once, rather than when it is collected.
+    canvas.width = 0
+    canvas.height = 0
     if (!made || made.type !== 'image/jpeg') throw new PhotoUnreadable()
     return made
   } finally {

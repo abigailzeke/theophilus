@@ -4,16 +4,19 @@
 //
 // Each file chosen becomes an item, uploaded at once, one request a file,
 // by deps.upload: a picture once deps.prepare has made its JPEG
-// (lib/photo.ts, PICTURE), and any other file as it is. An item is
-// preparing, uploading with how much of it has gone, arrived with the
-// server's object for it, or failed with its sentence. A failed item is
-// uploaded again by retry(), unless the server refused its bytes, which it
-// would refuse again: such an item says why, and can only be removed.
+// (lib/photo.ts, PICTURE), under its name with .jpg for its extension,
+// and any other file as it is. Pictures are prepared one at a time, since
+// each holds its whole decoded picture while it is drawn, and their
+// uploads run side by side as every other's do. An item is preparing,
+// uploading with how much of it has gone, arrived with the server's object
+// for it, or failed with its sentence, and a failed item is uploaded again
+// by retry().
 //
-// A file the App refuses never becomes an item: one over MOST_BYTES, one
-// past the MOST_FILES a message carries, and a picture the browser cannot
-// decode. Each refusal is a sentence in `state.sentences`, which stand
-// until the next choice, removal or message.
+// A file refused never stays an item: one over MOST_BYTES, one past the
+// MOST_FILES a message carries and a picture the browser cannot decode,
+// before any upload; and one the server refused for its bytes, which it
+// would refuse again. Each refusal is a sentence in `state.sentences`,
+// which stand until the next choice, removal or message; none holds Send.
 //
 // take() hands every item to the message being sent, once all have
 // arrived. giveBack() puts a message back: its words, for the box to type
@@ -21,11 +24,12 @@
 
 import { reactive } from 'vue'
 import type { Result } from './api'
-import { choosesPicture, isPicture, MOST_BYTES, MOST_FILES, type AttachedFile, type Attachment } from './files'
+import { choosesPicture, isPicture, jpegNamed, MOST_BYTES, MOST_FILES, type AttachedFile, type Attachment } from './files'
 import { W } from './words'
 
 export interface Item {
   key: string
+  // The name it is uploaded under: a picture's with .jpg once prepared.
   name: string
   // The file's media type: the server's once it has arrived, and the one
   // the browser gave the file chosen until then.
@@ -41,9 +45,8 @@ export interface Item {
   // How much of the upload has gone, in whole percent.
   sent: number
   file: AttachedFile | null
-  // Why it failed, and whether an upload again can mend it.
+  // Why it failed.
   failure: string | null
-  retry: boolean
 }
 
 export interface TrayDeps {
@@ -56,15 +59,15 @@ export interface TrayDeps {
 // refused again.
 const FINAL = new Set(['bad_name', 'too_large', 'unsupported_type', 'unreadable', 'too_many_pixels'])
 
-// The sentence of an upload that did not arrive, and whether to offer to
-// upload it again.
-export function uploadFailure(name: string, result: Exclude<Result<AttachedFile>, { ok: true }>): { sentence: string; retry: boolean } {
-  if (result.kind === 'unreachable') return { sentence: W.files.unreachable(name), retry: true }
+// The sentence of an upload that did not arrive, and whether it is final,
+// a refusal of its bytes, or one another upload could pass.
+export function uploadFailure(name: string, result: Exclude<Result<AttachedFile>, { ok: true }>): { sentence: string; final: boolean } {
+  if (result.kind === 'unreachable') return { sentence: W.files.unreachable(name), final: false }
   const kind = result.error
   if (result.status >= 400 && result.status < 500 && FINAL.has(kind)) {
-    return { sentence: W.files[kind as 'bad_name' | 'too_large' | 'unsupported_type' | 'unreadable' | 'too_many_pixels'](name), retry: false }
+    return { sentence: W.files[kind as 'bad_name' | 'too_large' | 'unsupported_type' | 'unreadable' | 'too_many_pixels'](name), final: true }
   }
-  return { sentence: W.files.notUploaded(name), retry: true }
+  return { sentence: W.files.notUploaded(name), final: false }
 }
 
 export function createTray(deps: TrayDeps) {
@@ -78,11 +81,16 @@ export function createTray(deps: TrayDeps) {
   // The upload of each item in flight, by its key, to be stopped when the
   // item is removed.
   const flights = new Map<string, AbortController>()
+  // The pictures being prepared, one after another.
+  let preparing: Promise<void> = Promise.resolve()
 
   const held = (item: Item) => state.items.includes(item)
+  const leave = (item: Item) => {
+    if (held(item)) state.items.splice(state.items.indexOf(item), 1)
+  }
 
   function made(name: string, type: string, bytes: number, picture: boolean, source: Blob | null): Item {
-    return reactive({ key: `f${++keys}`, name, type, bytes, picture, source, status: 'preparing', sent: 0, file: null, failure: null, retry: false }) as Item
+    return reactive({ key: `f${++keys}`, name, type, bytes, picture, source, status: 'preparing', sent: 0, file: null, failure: null }) as Item
   }
 
   async function send(item: Item): Promise<void> {
@@ -106,30 +114,37 @@ export function createTray(deps: TrayDeps) {
       item.status = 'arrived'
       return
     }
-    const { sentence, retry } = uploadFailure(item.name, result)
+    const { sentence, final } = uploadFailure(item.name, result)
+    if (final) {
+      leave(item)
+      state.sentences.push(sentence)
+      return
+    }
     item.status = 'failed'
     item.failure = sentence
-    item.retry = retry
   }
 
-  // Prepares a picture, then uploads it; a picture the browser cannot
-  // decode leaves the tray with its sentence.
-  async function begin(item: Item, chosen: Blob): Promise<void> {
-    if (item.picture && !item.source) {
+  // Prepares a picture, after any before it, then uploads it, as other
+  // pictures are prepared; one the browser cannot decode leaves the tray
+  // with its sentence. A picture removed while it waits is passed over.
+  function prepare(item: Item, chosen: Blob): void {
+    preparing = preparing.then(async () => {
+      if (!held(item)) return
       let prepared: Blob
       try {
         prepared = await deps.prepare(chosen)
       } catch {
         if (!held(item)) return
-        state.items.splice(state.items.indexOf(item), 1)
+        leave(item)
         state.sentences.push(W.files.undecodable(item.name))
         return
       }
       if (!held(item)) return
       item.source = prepared
       item.bytes = prepared.size
-    }
-    await send(item)
+      item.name = jpegNamed(item.name)
+      void send(item)
+    }).catch(() => undefined)
   }
 
   // The files chosen, dropped or pasted, in their order: each taken while
@@ -149,7 +164,8 @@ export function createTray(deps: TrayDeps) {
       const picture = choosesPicture(file)
       const item = made(file.name, file.type, file.size, picture, picture ? null : file)
       state.items.push(item)
-      void begin(item, file)
+      if (picture) prepare(item, file)
+      else void send(item)
     }
     if (over) state.sentences.push(W.files.tooMany)
   }
@@ -165,7 +181,7 @@ export function createTray(deps: TrayDeps) {
 
   function retry(key: string): void {
     const item = state.items.find((each) => each.key === key)
-    if (item?.status === 'failed' && item.retry) void send(item)
+    if (item?.status === 'failed') void send(item)
   }
 
   // Whether every item has arrived, as sending asks.
