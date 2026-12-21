@@ -71,8 +71,9 @@
 //   text of white space alone only with files. A file it names must be
 //   unattached, or attached at the same place to the message of this ID,
 //   or the message is refused before its stream: 400 unknown_file.
-//   Recording the message attaches its files. forget() forgets an
-//   unattached file, as the server does after 24 hours.
+//   Recording the message attaches its files, and keeps words of white
+//   space alone, sent with files, as empty. forget() forgets an unattached
+//   file, as the server does after 24 hours.
 // - Every message of GET /api/messages and of its earlier pages carries
 //   `files`, empty when it has none. A reply may be recorded with files,
 //   and with no words.
@@ -397,7 +398,9 @@ export function createStub({ root, fixtures }) {
       id: body.id,
       text: body.text,
       files: body.files ?? [],
-      record: () => record('user', body.text, body.id, (body.files ?? []).map((id) => held.get(id).object)),
+      // Her message, its words of white space alone, sent with files,
+      // recorded as empty.
+      record: () => record('user', body.files && !body.text.trim() ? '' : body.text, body.id, (body.files ?? []).map((id) => held.get(id).object)),
       event(name, data) {
         write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
       },
