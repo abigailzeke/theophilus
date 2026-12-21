@@ -56,6 +56,7 @@
 // `npm run build`: node e2e/files.mjs.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -80,27 +81,37 @@ const CONVERSATION = 'main[data-testid=conversation-view]'
 // Past the kit's transitions, the longest of which is the theme's base.
 const SETTLED = 350
 
+// A file's name as the App isolates it, between U+2068 and U+2069.
+const I = (name) => `\u2068${name}\u2069`
+
 // The App's words this drive reads, as lib/words.ts writes them.
 const WORDS = {
   attach: 'Attach files',
-  notUploaded: (name) => `Could not upload ${name}.`,
-  unreachable: (name) => `Could not upload ${name}. The server is not responding.`,
-  tooLarge: (name) => `${name} is larger than 20 MB, the most a file can hold.`,
-  tooMany: 'A message can carry at most 10 files.',
-  undecodable: (name) => `Could not read ${name} as an image.`,
-  bad_name: (name) => `The server rejected the name ${name}.`,
-  too_large: (name) => `${name} is too large for the server.`,
-  unsupported_type: (name) => `${name} is not an image, a PDF or a text file, so it cannot be sent.`,
-  unreadable: (name) => `The server could not read ${name}.`,
-  too_many_pixels: (name) => `${name} has more than 4,096 pixels on a side.`,
-  expired: 'The message was not sent, because one of its files had expired on the server. Its files are being uploaded again.',
-  view: (name) => `View ${name}`,
-  retry: (name) => `Retry ${name}`,
-  remove: (name) => `Remove ${name}`,
+  notUploaded: (name) => `Could not upload ${I(name)}.`,
+  unreachable: (name) => `Could not upload ${I(name)}. The server is not responding.`,
+  tooLarge: (name) => `${I(name)} is over 20 MB, the limit for a file.`,
+  tooMany: 'A message can have at most 10 files.',
+  undecodable: (name) => `Could not read ${I(name)} as an image.`,
+  bad_name: (name) => `The server does not accept the name ${I(name)}.`,
+  too_large: (name) => `${I(name)} is too large to send.`,
+  unsupported_type: (name) => `${I(name)} cannot be sent. Only images, PDFs and text files can.`,
+  unreadable: (name) => `The server could not read ${I(name)}.`,
+  too_many_pixels: (name) => `${I(name)} has more than 4,096 pixels on a side.`,
+  notOpened: (name) => `Could not open ${I(name)}.`,
+  expired: 'The message was not sent because one of its files had expired. Its files are uploading again.',
+  view: (name) => `View ${I(name)}`,
+  retry: (name) => `Retry ${I(name)}`,
+  remove: (name) => `Remove ${I(name)}`,
   close: 'Close',
   sendAgain: 'Resend',
   sendAsNew: 'Send as new message',
 }
+
+// The names of samples that hold what a name can hold: over 240
+// characters, and U+202E, which turns what follows it right to left.
+const LONG_NAME = `${'The itinerary for the whole week in Florence and Pisa, '.repeat(5).slice(0, 228)} with notes.zip`
+const TURNED_NAME = 'report\u202etxt.exe'
+const NOTE_10 = 'note-10, with a name long enough to run past its card in the tray.txt'
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-files-e2e-'))
 await mkdir(SHOTS, { recursive: true })
@@ -116,9 +127,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The files the drive gives the App, made here, each written to the
 // scratch folder: four pictures drawn on a canvas, a landscape, a sea, a
-// field and a dawn, of nobody; a PDF of one page and a Markdown note; a
-// file over 20 MiB; a picture no browser can decode; bytes that are no
-// type the server takes; and eleven notes.
+// field and a dawn, of nobody, and a tall screenshot of a made-up screen;
+// a PDF of one page and a Markdown note; a file over 20 MiB; a picture no
+// browser can decode; bytes that are no type the server takes, under a
+// plain name, under a name of over 240 characters, and under one that
+// holds U+202E; and eleven notes, the tenth with a long name.
 async function makeSamples() {
   const page = await chrome.browser.newPage()
   const at = (name) => path.join(scratch, name)
@@ -163,6 +176,26 @@ async function makeSamples() {
       files[name] = at(name)
       await writeFile(files[name], Buffer.from(await draw(scene, width, height, type), 'base64'))
     }
+    files['screenshot.png'] = at('screenshot.png')
+    const screen = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1170
+      canvas.height = 2532
+      const g = canvas.getContext('2d')
+      g.fillStyle = '#f3f5f4'
+      g.fillRect(0, 0, 1170, 2532)
+      g.fillStyle = '#1d3d30'
+      g.fillRect(0, 0, 1170, 260)
+      for (let row = 0; row < 14; row += 1) {
+        g.fillStyle = row % 2 ? '#ffffff' : '#e8edeb'
+        g.fillRect(60, 320 + row * 150, 1050, 120)
+        g.fillStyle = '#4f5c57'
+        g.fillRect(100, 350 + row * 150, 300 + ((row * 97) % 500), 24)
+        g.fillRect(100, 392 + row * 150, 200 + ((row * 53) % 300), 18)
+      }
+      return canvas.toDataURL('image/png').split(',')[1]
+    })
+    await writeFile(files['screenshot.png'], Buffer.from(screen, 'base64'))
     files['itinerary.pdf'] = at('itinerary.pdf')
     await writeFile(files['itinerary.pdf'], pdfOf('Itinerary: Florence, Monday to Friday.'))
     files['plan.md'] = at('plan.md')
@@ -171,11 +204,16 @@ async function makeSamples() {
     await writeFile(files['scan.tiff'], Buffer.alloc(20 * 1024 * 1024 + 1))
     files['broken.png'] = at('broken.png')
     await writeFile(files['broken.png'], Buffer.from('These bytes are no picture at all.'))
+    const binary = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81])
     files['archive.zip'] = at('archive.zip')
-    await writeFile(files['archive.zip'], Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81]))
+    await writeFile(files['archive.zip'], binary)
+    files.long = at(LONG_NAME)
+    await writeFile(files.long, binary)
+    files.turned = at(TURNED_NAME)
+    await writeFile(files.turned, binary)
     files.notes = []
     for (let index = 1; index <= 11; index += 1) {
-      const name = at(index === 10 ? 'note-10, with a name long enough to run past its card in the tray.txt' : `note-${index}.txt`)
+      const name = at(index === 10 ? NOTE_10 : `note-${index}.txt`)
       await writeFile(name, `Note ${index}.\n`)
       files.notes.push(name)
     }
@@ -210,10 +248,10 @@ function pdfOf(words) {
 
 // The App over a conversation, against a stub of its own, with its names
 // confirmed: `messages`, the open session's, `earlier`, the pages before
-// it, and `files`, the files the stub serves at their paths. Where the
-// browser can share a file is the mode's: a phone shares through a sheet
-// of the drive's, which keeps what it was given; a desktop has none, as
-// headless Chrome's own sheet would answer nothing.
+// it, and `files`, the files the stub serves at their paths. In every mode
+// the browser can share a PDF, through a sheet of the drive's, which keeps
+// what it was given, in place of headless Chrome's own, which would answer
+// nothing; the App uses it on a phone's coarse pointer alone.
 async function open({ size, viewport, theme }, { messages = conversation(), earlier = [], files = {} } = {}) {
   const stub = createStub({ root: APP, fixtures: { ...fixtures, files } })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -227,7 +265,7 @@ async function open({ size, viewport, theme }, { messages = conversation(), earl
   await measure(page)
   await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
-  await page.evaluateOnNewDocument((shares) => {
+  await page.evaluateOnNewDocument(() => {
     // Every scroll position the page's scripts set, counted, so that a Tab
     // walk can say whether the App moved a view itself.
     window.__scrolled = 0
@@ -243,14 +281,9 @@ async function open({ size, viewport, theme }, { messages = conversation(), earl
       },
     })
     window.__shared = []
-    if (shares) {
-      Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => Array.isArray(data?.files) && data.files.every((file) => file.type === 'application/pdf') })
-      Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => void window.__shared.push(data.files.map((file) => ({ name: file.name, type: file.type, size: file.size }))) })
-    } else {
-      Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined })
-      Object.defineProperty(navigator, 'share', { configurable: true, value: undefined })
-    }
-  }, size === 'phone')
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => Array.isArray(data?.files) && data.files.every((file) => file.type === 'application/pdf') })
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => void window.__shared.push(data.files.map((file) => ({ name: file.name, type: file.type, size: file.size }))) })
+  })
   await page.goto(url, { waitUntil: 'load' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, messages.length + earlier.length)
@@ -289,9 +322,11 @@ function conversation() {
 }
 
 // A picture of the window, named by what it shows, the size and the
-// theme; at a desktop's size, only those the brief asks for, in light.
-async function shoot(page, { size, theme }, what, { desktop = false } = {}) {
+// theme; at a desktop's size, only those the brief asks for, in light;
+// and some at a phone's size in light alone.
+async function shoot(page, { size, theme }, what, { desktop = false, light = false } = {}) {
   if (size === 'desktop' && (!desktop || theme !== 'light')) return
+  if (light && theme !== 'light') return
   await page.screenshot({ path: path.join(SHOTS, `${what}-${size}-${theme}.png`) })
 }
 
@@ -418,11 +453,15 @@ function trayLook() {
 }
 
 // Runs in the page: the look of the files of the `index`th message of the
-// selector's, from computed style against the theme: one picture a tile
-// 256 wide at the tile's corner, as tall as its proportions make it; or a
-// grid of two to a row, 4 apart, of squares at the well's corner; each
-// card a tile 256 wide in its sender's tone, its facts in the small
-// words; and her files standing at her side, his at his.
+// selector's, from computed style against the theme: a picture alone a
+// tile at the tile's corner, at its own proportions, never cropped, as
+// large as fits 256 wide and 320 tall; or a grid 256 wide of two to a row,
+// 4 apart, of squares, the first across its row where they are odd in
+// number, each with the tile's corner at each of the grid's outer corners
+// it stands at and none inside; each card a tile 256 wide in its sender's
+// tone, an earlier session's each side's own, its facts in the small
+// words, its name isolated; and her files standing at her side, his at
+// his.
 function filesLook(selector, index) {
   const { colour, themed } = window.e2e
   const problems = []
@@ -431,39 +470,119 @@ function filesLook(selector, index) {
   const hers = message.matches('[data-testid=user-message]')
   const files = message.querySelector('[data-testid=message-files]')
   const tile = themed('border-top-left-radius', '--radius-tile')
-  const well = themed('border-top-left-radius', '--radius-well')
+  const corners = (element) => ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'].map((corner) => getComputedStyle(element)[corner])
   const pictures = [...files.querySelectorAll('[data-testid=file-picture]')]
   if (pictures.length === 1) {
     const box = pictures[0].getBoundingClientRect()
     const img = pictures[0].querySelector('img')
-    const ratio = img.naturalWidth ? img.naturalHeight / img.naturalWidth : Number(img.getAttribute('height')) / Number(img.getAttribute('width'))
-    if (Math.abs(box.width - 256) > 0.5 || Math.abs(box.height - Math.min(320, 256 * ratio)) > 1) problems.push(`its picture ${box.width} by ${box.height}`)
-    if (getComputedStyle(pictures[0]).borderTopLeftRadius !== tile) problems.push(`its picture's corner ${getComputedStyle(pictures[0]).borderTopLeftRadius}`)
+    const shown = img.getBoundingClientRect()
+    const scale = Math.min(256 / img.naturalWidth, 320 / img.naturalHeight)
+    const meant = [Math.round(img.naturalWidth * scale), Math.round(img.naturalHeight * scale)]
+    if (Math.abs(box.width - meant[0]) > 1 || Math.abs(box.height - meant[1]) > 1) problems.push(`its picture ${box.width} by ${box.height}, where it fits at ${meant.join(' by ')}`)
+    if (Math.abs(shown.width - box.width) > 1 || Math.abs(shown.height - box.height) > 1 || Math.abs(shown.width / shown.height - img.naturalWidth / img.naturalHeight) > 0.01) problems.push(`its picture cropped: ${shown.width} by ${shown.height} of ${img.naturalWidth} by ${img.naturalHeight}`)
+    if (corners(pictures[0]).some((corner) => corner !== tile)) problems.push(`its picture's corners ${corners(pictures[0]).join(' ')}`)
   } else if (pictures.length) {
-    const grid = getComputedStyle(files.querySelector('[data-testid=file-pictures]'))
-    if (grid.gridTemplateColumns.split(' ').length !== 2 || grid.columnGap !== themed('width', '--spacing') || grid.rowGap !== themed('width', '--spacing')) problems.push(`its grid ${grid.gridTemplateColumns}, ${grid.columnGap} by ${grid.rowGap}`)
+    const holder = files.querySelector('[data-testid=file-pictures]')
+    const grid = getComputedStyle(holder)
+    if (grid.gridTemplateColumns.split(' ').length !== 2 || grid.columnGap !== themed('width', '--spacing') || grid.rowGap !== themed('width', '--spacing') || Math.abs(holder.getBoundingClientRect().width - 256) > 0.5) problems.push(`its grid ${grid.gridTemplateColumns}, ${grid.columnGap} by ${grid.rowGap}`)
+    const odd = pictures.length % 2 === 1
+    const last = odd ? (pictures.length - 1) / 2 : pictures.length / 2 - 1
     pictures.forEach((picture, at) => {
       const box = picture.getBoundingClientRect()
-      const across = at === 0 && pictures.length % 2 ? 2 : 1
-      if (Math.abs(box.width - across * box.height) > 1) problems.push(`picture ${at + 1} ${box.width} by ${box.height}`)
-      if (getComputedStyle(picture).borderTopLeftRadius !== well) problems.push(`picture ${at + 1}'s corner ${getComputedStyle(picture).borderTopLeftRadius}`)
+      const across = at === 0 && odd
+      if (Math.abs(box.width - (across ? 2 * box.height + 4 : box.height)) > 1.5) problems.push(`picture ${at + 1} ${box.width} by ${box.height}`)
+      const row = odd ? Math.floor((at + 1) / 2) : Math.floor(at / 2)
+      const column = odd ? (at + 1) % 2 : at % 2
+      const left = across || column === 0
+      const right = across || column === 1
+      const meant = [row === 0 && left, row === 0 && right, row === last && left, row === last && right].map((outer) => (outer ? tile : '0px'))
+      if (JSON.stringify(corners(picture)) !== JSON.stringify(meant)) problems.push(`picture ${at + 1}'s corners ${corners(picture).join(' ')}, where the grid gives ${meant.join(' ')}`)
     })
   }
-  const tone = quiet ? ['muted', 'muted-foreground', 'muted-foreground'] : hers ? ['user-tile', 'user-tile-foreground', 'user-tile-foreground'] : ['agent-tile', 'agent-tile-foreground', 'muted-foreground']
+  const tone = quiet
+    ? hers ? ['primary-subtle', 'primary-text', 'primary-text'] : ['muted', 'muted-foreground', 'muted-foreground']
+    : hers ? ['user-tile', 'user-tile-foreground', 'user-tile-foreground'] : ['agent-tile', 'agent-tile-foreground', 'muted-foreground']
   for (const card of files.querySelectorAll('[data-testid=file-card]')) {
     const style = getComputedStyle(card)
     const box = card.getBoundingClientRect()
-    if (style.backgroundColor !== colour(tone[0]) || style.color !== colour(tone[1]) || style.borderTopLeftRadius !== tile) problems.push(`a card ${style.backgroundColor}, ${style.color}, ${style.borderTopLeftRadius}`)
+    if (style.backgroundColor !== colour(tone[0]) || style.color !== colour(tone[1]) || style.borderTopLeftRadius !== tile) problems.push(`a card ${style.backgroundColor}, ${style.color}, ${style.borderTopLeftRadius}, where its tone is ${tone[0]} and ${tone[1]}`)
     if (!quiet && !hers && style.borderTopColor !== colour('agent-tile-edge')) problems.push(`his card's edge ${style.borderTopColor}`)
     if (Math.abs(box.width - 256) > 0.5) problems.push(`a card ${box.width} wide`)
     const facts = getComputedStyle(card.querySelector('[data-testid=file-facts]'))
     if (facts.color !== colour(tone[2]) || facts.fontSize !== themed('font-size', '--text-xs')) problems.push(`a card's facts ${facts.color} at ${facts.fontSize}`)
+    if (card.querySelector('[data-testid=file-name] > bdi') === null) problems.push("a card's name not isolated")
   }
   const column = message.parentElement.getBoundingClientRect()
   const side = files.getBoundingClientRect()
   const room = parseFloat(getComputedStyle(message.parentElement)[hers ? 'paddingRight' : 'paddingLeft'])
   if (hers ? Math.abs(column.right - room - side.right) > 1 : Math.abs(side.left - column.left - room) > 1) problems.push(`its files ${hers ? 'not at her side' : 'not at his side'}`)
   return problems
+}
+
+// The kit's focus ring on what the selector finds, focused by the keyboard
+// from the control before it: the theme's ring, 3 wide and 2 out, as the
+// kit's round button draws it on its face.
+async function ringOf(page, selector) {
+  await page.$eval(selector, (control) => {
+    const all = [...document.querySelectorAll('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])')].filter((each) => each === control || !window.e2e.unseen(each))
+    all[all.indexOf(control) - 1]?.focus()
+  })
+  await page.keyboard.press('Tab')
+  await sleep(SETTLED)
+  return page.$eval(selector, (control) => {
+    const style = getComputedStyle(control)
+    return { focused: document.activeElement === control, ring: `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`, offset: style.outlineOffset, meant: `3px solid ${window.e2e.colour('ring')}` }
+  })
+}
+const ringHeld = (ring) => ring.focused && ring.ring === ring.meant && ring.offset === '2px'
+
+// A sentence's words held inside what holds them, however long a name in
+// them: no line of it past `holder`'s right, and nothing of it scrolled.
+function wrapsInside(sentence, holder) {
+  const said = document.querySelector(sentence)
+  const room = document.querySelector(holder).getBoundingClientRect()
+  const range = document.createRange()
+  range.selectNodeContents(said)
+  const right = Math.max(...[...range.getClientRects()].map((rect) => rect.right))
+  return { inside: right <= room.right + 0.5 && said.scrollWidth <= said.clientWidth + 1, right: Math.round(right), room: Math.round(room.right), lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size }
+}
+
+// Whether a sentence ends where its words do, its full stop the rightmost
+// of its last line: so it does where a name in it is isolated, and so it
+// would not where a mark in the name turned the words after it.
+function endsAtItsEnd(sentence) {
+  const said = document.querySelector(sentence)
+  const walker = document.createTreeWalker(said, NodeFilter.SHOW_TEXT)
+  let last = null
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent.trim()) last = node
+  const at = last.textContent.lastIndexOf('.')
+  const range = document.createRange()
+  range.setStart(last, at)
+  range.setEnd(last, at + 1)
+  const stop = range.getBoundingClientRect()
+  const whole = document.createRange()
+  whole.selectNodeContents(said)
+  const line = [...whole.getClientRects()].filter((rect) => Math.abs(rect.top - stop.top) < 2)
+  return { stop: Math.round(stop.right), line: Math.round(Math.max(...line.map((rect) => rect.right))) }
+}
+
+// A double tap, or a double click, on a point, each half of it stamped
+// with its own time, a tenth of a second apart, so that how fast this
+// machine is decides nothing.
+async function twice(page, touch, { x, y }) {
+  const cdp = await page.createCDPSession()
+  const at = Date.now() / 1000
+  for (const [count, start] of [[1, at], [2, at + 0.1]]) {
+    if (touch) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: start })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: start + 0.03 })
+    } else {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: count, timestamp: start })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: count, timestamp: start + 0.03 })
+    }
+  }
+  await cdp.detach()
+  if (!touch) await page.mouse.move(0, 0)
 }
 
 // 1. From the picker to the bubble and the viewer.
@@ -485,7 +604,7 @@ async function pickerToViewer(mode, samples) {
     let release
     const held = new Promise((resolve) => (release = resolve))
     const script = async (upload) => {
-      if (upload.name === 'hill.png') {
+      if (upload.name === 'hill.jpg') {
         await held
         return upload.answer()
       }
@@ -506,7 +625,7 @@ async function pickerToViewer(mode, samples) {
     const arriving = await trayHolds(page)
     record(`${where}: the tray holds the picture arriving, its progress a progress bar, and the PDF failed, marked, a button named to retry it, each with its remove control, its sentence under the tray, and Send held`,
       JSON.stringify(arriving.items.map(({ progress, ...rest }) => ({ ...rest, progressing: progress !== null }))) === JSON.stringify([
-        { state: 'uploading', face: 'div', named: null, mark: false, remove: WORDS.remove('hill.png'), progressing: true },
+        { state: 'uploading', face: 'div', named: null, mark: false, remove: WORDS.remove('hill.jpg'), progressing: true },
         { state: 'failed', face: 'button', named: WORDS.retry('itinerary.pdf'), mark: true, remove: WORDS.remove('itinerary.pdf'), progressing: false },
       ]) && JSON.stringify(arriving.said) === JSON.stringify([WORDS.notUploaded('itinerary.pdf')]) && arriving.held,
       JSON.stringify(arriving))
@@ -515,6 +634,8 @@ async function pickerToViewer(mode, samples) {
       look.length === 0, look.join(' | '))
     await audited(page, mode, 'the tray with a picture arriving and a document failed')
     await shoot(page, mode, 'tray-picture-arriving-document-failed', { desktop: true })
+    const retryRing = await ringOf(page, '[data-testid=tray-item][data-state=failed] [data-testid=tray-face]')
+    record(`${where}: the failed item's face, a button, focused by the keyboard, draws the kit's ring, 3 wide and 2 out`, ringHeld(retryRing), JSON.stringify(retryRing))
     await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     await network.detach()
 
@@ -527,9 +648,16 @@ async function pickerToViewer(mode, samples) {
     record(`${where}: a tap retries the failed PDF, and once both have arrived, Send is free and no sentence stands`,
       !arrived.held && arrived.said.length === 0 && arrived.items.every((item) => !item.mark && item.progress === null), JSON.stringify(arrived))
 
-    // The picture removed by its control; the PDF sent with words.
-    await app.press('[data-testid=tray-item]:first-child [data-testid=tray-remove]')
+    // The picture removed by its control, by the keyboard: the focus goes on
+    // to the next item's control, and nothing is sent. The PDF is then
+    // sent with words.
+    await page.$eval('[data-testid=tray-item]:first-child [data-testid=tray-remove]', (control) => control.focus())
+    await page.keyboard.press('Enter')
     await trayIs(page, 'arrived')
+    await sleep(SETTLED)
+    const movedOn = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+    record(`${where}: the picture removed by its control by the keyboard leaves the tray, the focus goes on to the next item's remove control, and nothing is sent`,
+      movedOn === WORDS.remove('itinerary.pdf') && sentBodies(stub).length === 0, JSON.stringify({ movedOn, sent: sentBodies(stub).length }))
     const pdf = stub.uploads.find((upload) => upload.name === 'itinerary.pdf' && upload.answered?.length === 16).answered
     await send(app, 'The itinerary for the week.')
     const withWords = sentBodies(stub).at(-1)
@@ -555,21 +683,42 @@ async function pickerToViewer(mode, samples) {
     record(`${where}: a picture alone is sent with no words, as a message of its file`, one.text === '' && one.files.length === 1, JSON.stringify(one))
     const oneLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
     const oneTiles = await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelectorAll('[data-testid=message-text]').length)
-    record(`${where}: her message of one picture is a tile 256 wide at its own proportions at the tile's corner, with no tile of words`, oneLook.length === 0 && oneTiles === 0, [...oneLook, `${oneTiles} tiles of words`].join(' | '))
+    record(`${where}: her message of one picture is a tile at its own proportions, uncropped, 256 wide, at the tile's corner, with no tile of words`, oneLook.length === 0 && oneTiles === 0, [...oneLook, `${oneTiles} tiles of words`].join(' | '))
     await audited(page, mode, 'a message with one picture')
     await shoot(page, mode, 'message-one-picture')
+    // Its time, shown always, opens its time and its menu by a tap.
+    const stamp = await page.evaluate(() => {
+      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
+      const time = hers.querySelector('[data-testid=stamp]')
+      time?.setAttribute('data-chosen', 'stamp')
+      return time?.textContent.trim() ?? null
+    })
+    await app.press('[data-chosen=stamp]')
+    await sleep(SETTLED)
+    const menu = await page.evaluate(() => {
+      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
+      const opened = hers.querySelector('[data-testid=message-menu]')
+      return opened ? { time: opened.querySelector('time')?.textContent.trim(), log: opened.querySelector('button')?.textContent.trim() } : null
+    })
+    record(`${where}: a message of one picture alone shows its time, and a ${mode.size === 'phone' ? 'tap' : 'click'} on its time opens its time and its menu`,
+      /^\d\d:\d\d$/.test(stamp ?? '') && menu?.time === stamp && menu?.log === 'View log', JSON.stringify({ stamp, menu }))
+    await audited(page, mode, 'a message of files alone, its menu open')
+    await page.$eval('[data-testid=message-menu] button', (control) => control.focus())
+    await page.keyboard.press('Escape')
 
     const four = [samples['hill.png'], samples['sea.jpg'], samples['fields.png'], samples['dawn.jpg']]
+    // Prepared, each is named as a JPEG.
+    const jpegs = ['hill.jpg', 'sea.jpg', 'fields.jpg', 'dawn.jpg']
     await choose(app, four)
     await trayIs(page, 'arrived', 'arrived', 'arrived', 'arrived')
     await send(app, '')
     const fourSent = sentBodies(stub).at(-1)
     const named = stub.uploads.filter((upload) => upload.answered?.length === 16).slice(-4)
-    record(`${where}: four pictures are sent as one message, each named once in the order chosen, as prepared JPEGs under their own names`,
-      JSON.stringify(fourSent.files) === JSON.stringify(['hill.png', 'sea.jpg', 'fields.png', 'dawn.jpg'].map((name) => named.find((upload) => upload.name === name)?.answered)),
+    record(`${where}: four pictures are sent as one message, each named once in the order chosen, as prepared JPEGs under their names with .jpg for their extensions`,
+      JSON.stringify(fourSent.files) === JSON.stringify(jpegs.map((name) => named.find((upload) => upload.name === name)?.answered)) && named.every((upload) => jpegs.includes(upload.name)),
       JSON.stringify({ fourSent, named }))
     const fourLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
-    record(`${where}: her message of four pictures is a grid of two to a row, 4 apart, of squares at the well's corner`, fourLook.length === 0, fourLook.join(' | '))
+    record(`${where}: her message of four pictures is a grid 256 wide of two to a row, 4 apart, of squares, the grid's outer corners the tile's and none inside`, fourLook.length === 0, fourLook.join(' | '))
     const kept = await page.evaluate(async () => {
       const img = [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')
       const response = await fetch(img.getAttribute('src'))
@@ -579,9 +728,27 @@ async function pickerToViewer(mode, samples) {
     record(`${where}: a picture kept is its prepared JPEG, whole and upright, its long edge within 2,576`, kept.type === 'image/jpeg' && kept.jpeg && kept.sides[0] === 1600 && kept.sides[1] === 1000, JSON.stringify(kept))
     await audited(page, mode, 'a message with four pictures')
     await shoot(page, mode, 'message-four-pictures', { desktop: true })
+    await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelectorAll('[data-testid=file-picture]')[1].setAttribute('data-chosen', 'grid'))
+    const tileRing = await ringOf(page, '[data-chosen=grid]')
+    record(`${where}: a picture's tile in the grid, focused by the keyboard, draws the kit's ring, 3 wide and 2 out`, ringHeld(tileRing), JSON.stringify(tileRing))
 
     await viewer(app, mode)
     await openDocument(app, mode, pdf)
+
+    // A tall screenshot alone: never cropped, 320 tall and as wide as that
+    // makes it.
+    await choose(app, [samples['screenshot.png']])
+    await trayIs(page, 'arrived')
+    await send(app, '')
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')?.complete)
+    const tallLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
+    const tall = await page.evaluate(() => {
+      const box = [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('[data-testid=file-picture]').getBoundingClientRect()
+      return [Math.round(box.width), Math.round(box.height)]
+    })
+    record(`${where}: her message of a tall screenshot alone is its tile at its own proportions, 148 by 320, never cropped`, tallLook.length === 0 && tall.join(' ') === '148 320', [...tallLook, tall.join(' by ')].join(' | '))
+    await audited(page, mode, 'a message with a tall screenshot')
+    await shoot(page, mode, 'message-tall-screenshot', { light: true })
   } catch (error) {
     record(`${where}: from the picker to the bubble and the viewer, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -610,7 +777,8 @@ async function viewer(app, mode) {
     const close = document.querySelector('[data-testid=viewer-close]').getBoundingClientRect()
     return {
       modal: dialog.matches(':modal'),
-      named: dialog.getAttribute('aria-label'),
+      named: document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.querySelector('bdi')?.textContent ?? null,
+      alt: document.querySelector('[data-testid=viewer-picture]').getAttribute('alt'),
       whole: [box.left, box.top, box.width, box.height].map(Math.round).join(' ') === `0 0 ${window.innerWidth} ${window.innerHeight}`,
       ground: getComputedStyle(dialog).backgroundColor === window.e2e.colour('background'),
       fitted: Math.round(picture.width) === Math.min(window.innerWidth, Math.round((window.innerHeight * 1600) / 1000)) || Math.round(picture.height) === window.innerHeight,
@@ -618,8 +786,8 @@ async function viewer(app, mode) {
       close: [Math.round(window.innerWidth - close.right), Math.round(close.top), Math.round(close.width)],
     }
   })
-  record(`${where}: a ${mode.size === 'phone' ? 'tap' : 'click'} on the picture named "${WORDS.view('hill.png')}" opens it full screen in a modal dialog named by its file, on the page's ground, fitted, with the focus inside and its close control of 44 at the upper right`,
-    first === WORDS.view('hill.png') && opened.modal && opened.named === 'hill.png' && opened.whole && opened.ground && opened.fitted && opened.focus && opened.close.join(' ') === '8 8 44',
+  record(`${where}: a ${mode.size === 'phone' ? 'tap' : 'click'} on the picture named "${WORDS.view('hill.jpg')}" opens it full screen in a modal dialog named by its file's name, isolated, which it draws nowhere, on the page's ground, fitted, with the focus inside and its close control of 44 at the upper right`,
+    first === WORDS.view('hill.jpg') && opened.modal && opened.named === 'hill.jpg' && opened.alt === I('hill.jpg') && opened.whole && opened.ground && opened.fitted && opened.focus && opened.close.join(' ') === '8 8 44',
     JSON.stringify({ first, ...opened }))
   await audited(page, mode, 'the viewer')
   await shoot(page, mode, 'viewer')
@@ -632,16 +800,11 @@ async function viewer(app, mode) {
   })
   const frame = await (await page.$('[data-testid=viewer-frame]')).boundingBox()
   const middle = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }
-  const twice = async () => {
-    if (mode.size === 'phone') {
-      await page.touchscreen.tap(middle.x, middle.y)
-      await page.touchscreen.tap(middle.x, middle.y)
-    } else await page.mouse.click(middle.x, middle.y, { count: 2 })
-    await sleep(SETTLED)
-  }
-  await twice()
+  await twice(page, mode.size === 'phone', middle)
+  await sleep(SETTLED)
   const doubled = await scale()
-  await twice()
+  await twice(page, mode.size === 'phone', middle)
+  await sleep(SETTLED)
   const fitted = await scale()
   // A pinch: two fingers drawn apart, or a trackpad's pinch, as a wheel
   // with Control held.
@@ -681,8 +844,9 @@ async function viewer(app, mode) {
     !escaped.open && escaped.focus === 'yes' && onControl === 'viewer-close' && !byControl.open && byControl.focus === 'yes', JSON.stringify({ escaped, onControl, byControl }))
 }
 
-// A document opened: a PDF to the share sheet where the browser can share
-// it, and in a new tab otherwise.
+// A document opened: a PDF to the share sheet on a coarse pointer where
+// the browser can share it, and in a new tab on a fine one, though it
+// could; served with its name.
 async function openDocument(app, mode, id) {
   const { page, context } = app
   const where = `${mode.size}, ${mode.theme}`
@@ -692,7 +856,7 @@ async function openDocument(app, mode, id) {
     await page.waitForFunction(() => window.__shared.length === 1, { timeout: 5000 })
     const shared = await page.evaluate(() => window.__shared)
     const opened = context.targets().filter((target) => target.url().includes('/api/files/')).length
-    record(`${where}: a tap on the PDF's card hands it to the share sheet, as a file of its name and type, and opens no tab`,
+    record(`${where}: a tap on the PDF's card, on a coarse pointer, hands it to the share sheet, as a file of its name and type, and opens no tab`,
       JSON.stringify(shared) === JSON.stringify([[{ name: 'itinerary.pdf', type: 'application/pdf', size: shared[0][0].size }]]) && shared[0][0].size > 400 && opened === 0, JSON.stringify({ shared, opened }))
   } else {
     const tab = context.waitForTarget((target) => target.url().endsWith(`/api/files/${id}`), { timeout: 5000 })
@@ -700,12 +864,13 @@ async function openDocument(app, mode, id) {
     const opened = await tab
     const served = await page.evaluate(async (id) => {
       const response = await fetch(`/api/files/${id}`)
-      return ['Content-Type', 'Content-Security-Policy', 'X-Content-Type-Options', 'Cross-Origin-Resource-Policy', 'Cache-Control'].map((name) => response.headers.get(name))
+      return ['Content-Type', 'Content-Security-Policy', 'X-Content-Type-Options', 'Cross-Origin-Resource-Policy', 'Cache-Control', 'Content-Disposition'].map((name) => response.headers.get(name))
     }, id)
     const page2 = await opened.page()
     await page2?.close()
-    record(`${where}: a click on the PDF's card, where the browser shares no file, opens it in a new tab, served as itself with no sandbox, kept as a sent file`,
-      JSON.stringify(served) === JSON.stringify(['application/pdf', null, 'nosniff', 'same-origin', 'private, max-age=31536000, immutable']), JSON.stringify(served))
+    const shared = await page.evaluate(() => window.__shared.length)
+    record(`${where}: a click on the PDF's card, on a fine pointer, though the browser could share it, opens it in a new tab, served as itself with no sandbox, kept as a sent file, and named inline`,
+      shared === 0 && JSON.stringify(served) === JSON.stringify(['application/pdf', null, 'nosniff', 'same-origin', 'private, max-age=31536000, immutable', "inline; filename*=UTF-8''itinerary.pdf"]), JSON.stringify({ served, shared }))
   }
 }
 
@@ -719,6 +884,7 @@ async function presented(mode, samples) {
   const plan = fileObject('a1b2c3d4e5f60718', 'plan.md', 'text/markdown', (await readFile(samples['plan.md'])).length)
   const dawn = fileObject('0718f6e5d4c3b2a1', 'dawn.jpg', 'image/jpeg', (await readFile(samples['dawn.jpg'])).length, [1800, 1200], 'sent')
   const notes = fileObject('1122334455667788', 'itinerary.pdf', 'application/pdf', (await readFile(samples['itinerary.pdf'])).length)
+  const tickets = fileObject('2233445566778899', 'tickets.pdf', 'application/pdf', (await readFile(samples['itinerary.pdf'])).length, null, 'sent')
   const app = await open(mode, {
     messages: [
       { id: 'm1', sender: 'user', text: 'Write the week up as a note.', time: new Date(t - 3 * 60000).toISOString() },
@@ -726,12 +892,13 @@ async function presented(mode, samples) {
     ],
     earlier: [
       { session: 's0', sender: 'agent', text: 'Here is the itinerary.', time: new Date(t - 26 * 3600000).toISOString(), files: [notes] },
-      { session: 's0', id: 'e1', sender: 'user', text: 'The view this morning.', time: new Date(t - 26 * 3600000 - 60000).toISOString(), files: [dawn] },
+      { session: 's0', id: 'e1', sender: 'user', text: 'The view this morning, and the tickets.', time: new Date(t - 26 * 3600000 - 60000).toISOString(), files: [dawn, tickets] },
     ],
     files: {
       [`/api/files/${plan.id}`]: { type: plan.media_type, path: samples['plan.md'], direction: 'presented' },
       [`/api/files/${dawn.id}`]: { type: dawn.media_type, path: samples['dawn.jpg'], direction: 'sent' },
       [`/api/files/${notes.id}`]: { type: notes.media_type, path: samples['itinerary.pdf'], direction: 'presented' },
+      [`/api/files/${tickets.id}`]: { type: tickets.media_type, path: samples['itinerary.pdf'], direction: 'sent', name: 'tickets.pdf' },
     },
   })
   const { page, context } = app
@@ -750,7 +917,11 @@ async function presented(mode, samples) {
       reply.words === 0 && reply.empty === 0 && JSON.stringify(reply.cards) === JSON.stringify([['plan.md', `Markdown · ${plan.bytes} bytes`]]) && replyLook.length === 0,
       JSON.stringify({ reply, replyLook }))
     const earlierLook = [...(await page.evaluate(filesLook, '[data-testid=earlier] [data-testid=user-message]', 0)), ...(await page.evaluate(filesLook, '[data-testid=earlier] [data-testid=agent-message]', 0))]
-    record(`${where}: an earlier session's files are drawn among its messages, her picture as a tile and his card in the earlier messages' grey`, earlierLook.length === 0, earlierLook.join(' | '))
+    record(`${where}: an earlier session's files are drawn among its messages, her picture as a tile, her card in her earlier tile's pale green and his in his pale grey`, earlierLook.length === 0, earlierLook.join(' | '))
+    await page.$eval('[data-testid=earlier]', (earlier) => earlier.scrollIntoView({ block: 'end' }))
+    await sleep(SETTLED)
+    await audited(page, mode, "an earlier session's cards on each side")
+    await shoot(page, mode, 'earlier-cards-each-side', { light: true })
     await audited(page, mode, 'his reply of a file and no words, under an earlier session\'s files')
     await page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight))
     await sleep(SETTLED)
@@ -768,14 +939,17 @@ async function presented(mode, samples) {
       const again = await fetch(`/api/files/${id}`, { cache: 'no-store', headers: { 'If-None-Match': first.headers.get('ETag') } })
       const head = await fetch(`/api/files/${id}`, { method: 'HEAD' })
       return {
-        headers: ['Content-Type', 'Content-Security-Policy', 'X-Content-Type-Options', 'Cross-Origin-Resource-Policy', 'Cache-Control'].map((name) => first.headers.get(name)),
-        tagged: /^"\d+-\d+"$/.test(first.headers.get('ETag') ?? ''),
-        again: again.status,
+        headers: ['Content-Type', 'Content-Security-Policy', 'X-Content-Type-Options', 'Cross-Origin-Resource-Policy', 'Cache-Control', 'Content-Disposition'].map((name) => first.headers.get(name)),
+        tag: first.headers.get('ETag'),
+        size: Number(first.headers.get('Content-Length')),
+        again: [again.status, again.headers.get('Content-Disposition')],
         head: [head.status, head.headers.get('Allow')],
       }
     }, plan.id)
-    record(`${where}: the Markdown's card opens it in a new tab, served as text in UTF-8 under the sandbox, revalidated by its ETag with 304, and to GET alone`,
-      JSON.stringify(served.headers) === JSON.stringify(['text/plain; charset=utf-8', "default-src 'none'; sandbox; frame-ancestors 'none'", 'nosniff', 'same-origin', 'private, no-cache']) && served.tagged && served.again === 304 && served.head.join(' ') === '405 GET',
+    const named = "inline; filename*=UTF-8''plan.md"
+    record(`${where}: the Markdown's card opens it in a new tab, served as text in UTF-8 under the sandbox, named inline, revalidated by its ETag, its size and its time in nanoseconds, with a 304 that names it too, and to GET alone, HEAD refused`,
+      JSON.stringify(served.headers) === JSON.stringify(['text/plain; charset=utf-8', "default-src 'none'; sandbox; frame-ancestors 'none'", 'nosniff', 'same-origin', 'private, no-cache', named]) &&
+        new RegExp(`^"${served.size}-\\d{18,}"$`).test(served.tag ?? '') && served.again.join(' ') === `304 ${named}` && served.head.join(' ') === '405 GET',
       JSON.stringify(served))
     // A file the server has no record of.
     refuse(404, '/api/files/0000000000000000')
@@ -786,6 +960,38 @@ async function presented(mode, samples) {
     record(`${where}: a file the server holds no record of is 404 not_found`, missing.join(' ') === '404 not_found', JSON.stringify(missing))
   } catch (error) {
     record(`${where}: what the agent presented, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// 2b. A PDF of a long name whose bytes are gone, from his reply, on a
+// phone, where its tap reads its bytes to share it: the sentence that it
+// could not be opened wraps under it, inside the message's room.
+async function goneUnderMessage(mode) {
+  const where = `${mode.size}, ${mode.theme}`
+  const t = Date.now()
+  const name = `${LONG_NAME.replace(/\.zip$/, '')}.pdf`
+  const gone = fileObject('4455667788990011', name, 'application/pdf', 613)
+  const app = await open(mode, {
+    messages: [
+      { id: 'm1', sender: 'user', text: 'The old itinerary, please.', time: new Date(t - 3 * 60000).toISOString() },
+      { id: null, sender: 'agent', text: 'Here it is.', time: new Date(t - 2 * 60000).toISOString(), files: [gone] },
+    ],
+    files: { [`/api/files/${gone.id}`]: { type: gone.media_type, path: path.join(scratch, 'no such file.pdf'), direction: 'presented' } },
+  })
+  const { page } = app
+  try {
+    refuse(410, `/api/files/${gone.id}`)
+    await app.press('[data-testid=agent-message] [data-testid=file-document]')
+    await page.waitForSelector('[data-testid=file-unopened]')
+    const said = await page.$eval('[data-testid=file-unopened]', (sentence) => sentence.textContent.trim())
+    const wraps = await page.evaluate(wrapsInside, '[data-testid=file-unopened]', '[data-testid=agent-message] [data-testid=message-text]')
+    record(`${where}: a PDF of a long name whose bytes are gone says under it that it could not be opened, its sentence wrapping inside his message`,
+      said === WORDS.notOpened(name) && wraps.inside && wraps.lines > 1, JSON.stringify({ said: said.slice(0, 40), ...wraps }))
+    await audited(page, mode, 'a sentence of a long name under a message')
+  } catch (error) {
+    record(`${where}: a long name under a message, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
     await app.close()
   }
@@ -832,15 +1038,18 @@ async function refusals(mode, samples) {
     page.on('request', lost)
     for (const [status] of [[415], [413], [422], [422], [400]]) refuse(status, '/api/files')
     refuse('net::ERR_FAILED', '/api/files')
-    await choose(theirs, [samples['archive.zip'], ...samples.notes.slice(0, 4)])
-    // A name the server refuses: one holding a control character, pasted
-    // into the box as a file of the page's own.
+    // The six pasted into the box at once, as files of the page's own, so
+    // that no later choice clears a sentence an earlier one left: among
+    // them a name the server refuses, one holding a control character.
     await page.$eval('#composer-text', (box) => {
       const given = new DataTransfer()
+      given.items.add(new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81])], 'archive.zip', { type: 'application/zip' }))
+      for (let index = 1; index <= 4; index += 1) given.items.add(new File([`Note ${index}.\n`], `note-${index}.txt`, { type: 'text/plain' }))
       given.items.add(new File(['A bell.'], 'bell\u0007.txt', { type: 'text/plain' }))
       box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: given, bubbles: true, cancelable: true }))
     })
-    await trayIs(page, 'failed', 'failed', 'failed', 'failed', 'failed', 'failed')
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-sentences] li').length === 6, { timeout: 15000 })
+    await trayIs(page, 'failed')
     const refused = await trayHolds(page)
     const meant = [
       WORDS.unsupported_type('archive.zip'),
@@ -850,23 +1059,42 @@ async function refusals(mode, samples) {
       WORDS.unreachable('note-4.txt'),
       WORDS.bad_name('bell\u0007.txt'),
     ]
-    record(`${where}: each of the server's refusals, bad_name, unsupported_type, too_large, unreadable and too_many_pixels, and an upload that never reached it, marks its item with its sentence, and only the one that never reached it is a button that retries it`,
-      JSON.stringify([...refused.said].sort()) === JSON.stringify([...meant].sort()) && JSON.stringify(refused.items.map((item) => [item.face, item.mark])) === JSON.stringify([['div', true], ['div', true], ['div', true], ['div', true], ['button', true], ['div', true]]) && refused.held,
+    record(`${where}: each of the server's refusals of a file's bytes, bad_name, unsupported_type, too_large, unreadable and too_many_pixels, takes its file from the tray and leaves its sentence under it; an upload that never reached the server stays, marked, a button that retries it, its sentence there too`,
+      JSON.stringify([...refused.said].sort()) === JSON.stringify([...meant].sort()) && JSON.stringify(refused.items.map((item) => [item.face, item.mark, item.named])) === JSON.stringify([['button', true, WORDS.retry('note-4.txt')]]),
       JSON.stringify(refused))
     const look = await page.evaluate(trayLook)
-    record(`${where}: refused items keep the tray's look, their marks and sentences in red`, look.length === 0, look.join(' | '))
+    record(`${where}: a failed item keeps the tray's look, its mark and the sentences in red`, look.length === 0, look.join(' | '))
     await audited(page, mode, 'every refusal of the server\'s')
     page.off('request', lost)
     await page.setRequestInterception(false)
-    await theirs.press('[data-testid=tray-item]:nth-child(5) [data-testid=tray-face]')
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-item]')[4].dataset.state === 'arrived')
-    // Each refused item removed, the one retried is sent alone.
-    for (let left = 5; left > 0; left -= 1) await theirs.press('[data-testid=tray-item][data-state=failed] [data-testid=tray-remove]')
+    await theirs.press('[data-testid=tray-item] [data-testid=tray-face]')
     await trayIs(page, 'arrived')
     await send(theirs, '')
     const body = sentBodies(stub).at(-1)
-    record(`${where}: the upload that never reached the server, retried by a tap, arrives, and once the refused are removed it is sent alone`,
+    record(`${where}: the upload that never reached the server, retried by a tap, arrives, and is sent alone, nothing refused holding it back`,
       body.files.length === 1 && body.files[0] === stub.uploads.find((upload) => upload.name === 'note-4.txt')?.answered, JSON.stringify({ body, uploads: stub.uploads }))
+
+    // Names that hold what a name can hold, refused for their bytes: a
+    // sentence with one of over 240 characters wraps inside the box's
+    // card, and one with U+202E in its name ends where its words do, the
+    // name isolated, as every name the tray speaks is.
+    refuse(415, '/api/files')
+    refuse(415, '/api/files')
+    await choose(theirs, [samples.long, samples.turned])
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-sentences] li').length === 2 && !document.querySelector('[data-testid=tray-item]'), { timeout: 15000 })
+    const lines = await page.evaluate((long, turned) => {
+      const items = [...document.querySelectorAll('[data-testid=tray-sentences] li')]
+      items.find((line) => line.textContent.includes(long))?.setAttribute('data-chosen', 'long')
+      items.find((line) => line.textContent.includes(turned))?.setAttribute('data-chosen', 'turned')
+      return items.map((line) => line.textContent.trim())
+    }, LONG_NAME, TURNED_NAME)
+    const wraps = await page.evaluate(wrapsInside, '[data-chosen=long]', '[data-testid=composer-card]')
+    const ends = await page.evaluate(endsAtItsEnd, '[data-chosen=turned]')
+    record(`${where}: a sentence with a name of over 240 characters wraps inside the box's card, and one with a name holding U+202E keeps its full stop at its end, each name isolated`,
+      JSON.stringify([...lines].sort()) === JSON.stringify([WORDS.unsupported_type(LONG_NAME), WORDS.unsupported_type(TURNED_NAME)].sort()) && wraps.inside && wraps.lines > 1 && Math.abs(ends.stop - ends.line) <= 1,
+      JSON.stringify({ wraps, ends }))
+    await audited(page, mode, 'sentences of a long name and a turned one under the tray')
+    await shoot(page, mode, 'tray-sentence-long-name', { light: true })
   } catch (error) {
     record(`${where}: the server's refusals, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -975,13 +1203,137 @@ async function dropAndPaste(mode) {
     await trayIs(page, 'arrived', 'arrived')
     const names = (await trayHolds(page)).items.map((item) => item.remove)
     record(`${where}: a picture dropped on the conversation and a file pasted into the box go to the tray and arrive, the browser opening neither and the box writing nothing`,
-      dropped.over && dropped.drop && pasted.taken && pasted.words === '' && JSON.stringify(names) === JSON.stringify([WORDS.remove('drawn.png'), WORDS.remove('packing.md')]),
+      dropped.over && dropped.drop && pasted.taken && pasted.words === '' && JSON.stringify(names) === JSON.stringify([WORDS.remove('drawn.jpg'), WORDS.remove('packing.md')]),
       JSON.stringify({ dropped, pasted, names }))
     await audited(page, mode, 'files dropped and pasted')
+
+    // A drop on the top, on Settings and on the log is refused, its drag
+    // and its drop both, and nothing goes to the tray.
+    const stray = (selector) =>
+      page.$eval(selector, (target) => {
+        const given = new DataTransfer()
+        given.items.add(new File(['A stray note.'], 'stray.txt', { type: 'text/plain' }))
+        const over = new DragEvent('dragover', { dataTransfer: given, bubbles: true, cancelable: true })
+        target.dispatchEvent(over)
+        const drop = new DragEvent('drop', { dataTransfer: given, bubbles: true, cancelable: true })
+        target.dispatchEvent(drop)
+        return { over: over.defaultPrevented, drop: drop.defaultPrevented, address: location.pathname }
+      })
+    const refused = { top: await stray('[data-testid=top]') }
+    await app.press('#open-settings')
+    await page.waitForSelector('[data-testid=settings-page]')
+    refused.settings = await stray('[data-testid=settings-page]')
+    await app.press('#open-log')
+    await page.waitForSelector('[data-testid=log-screen]')
+    refused.log = await stray('[data-testid=log-screen]')
+    const items = await page.evaluate(() => document.querySelectorAll('[data-testid=tray-item]').length)
+    record(`${where}: a file dropped on the top, on Settings and on the log is refused, its drag and its drop, the App staying where it is and its tray as it was`,
+      Object.values(refused).every((each) => each.over && each.drop && each.address === '/') && items === 2, JSON.stringify({ refused, items }))
   } catch (error) {
     record(`${where}: drop and paste, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
     await app.close()
+  }
+}
+
+// 7. The routes' rules, as the baseline settles them after slice B, held
+// of the stub itself, which the server's builder is held to: a file's
+// name, in X-File-Name, refused as bad_name where it is missing, empty,
+// not percent-encoded UTF-8, over 255 code points, or holds a C0 or C1
+// control character, DEL, / or \, and taken with U+202E in it; a missing
+// length 411, and one that is no number 400; HEAD refused on a file; every
+// file named inline by RFC 5987; and a message refused as malformed, then
+// busy, then wrapping up, before its words or its files are judged.
+async function routeRules() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  const url = await stub.start()
+  try {
+    const upload = (header, body = 'A note.') => fetch(`${url}/api/files`, { method: 'POST', headers: header === null ? {} : { 'X-File-Name': header }, body }).then(async (response) => [response.status, (await response.json()).error ?? 'taken'])
+    const names = {
+      missing: await upload(null),
+      empty: await upload(''),
+      unencoded: await upload('%E0%A4%A.txt'),
+      notUtf8: await upload('%FF.txt'),
+      long255: await upload(encodeURIComponent(`${'é'.repeat(251)}.txt`)),
+      long256: await upload(encodeURIComponent(`${'é'.repeat(252)}.txt`)),
+      c0: await upload('%01note.txt'),
+      del: await upload('%7Fnote.txt'),
+      c1: await upload('%C2%85note.txt'),
+      slash: await upload('a%2Fb.txt'),
+      backslash: await upload('a%5Cb.txt'),
+      turned: await upload(encodeURIComponent(TURNED_NAME.replace(/\.exe$/, '.txt'))),
+    }
+    const meant = { missing: 'bad_name', empty: 'bad_name', unencoded: 'bad_name', notUtf8: 'bad_name', long255: 'taken', long256: 'bad_name', c0: 'bad_name', del: 'bad_name', c1: 'bad_name', slash: 'bad_name', backslash: 'bad_name', turned: 'taken' }
+    record(`the stub's name rules: a name missing, empty, not percent-encoded UTF-8, over 255 code points, or holding a C0 or C1 control character, DEL, / or \\ is 400 bad_name; one of 255 code points, and one holding U+202E, is taken`,
+      Object.entries(meant).every(([name, kind]) => names[name][1] === kind && names[name][0] === (kind === 'taken' ? 201 : 400)), JSON.stringify(names))
+
+    // The length: none, as a chunked body, and one that is no number.
+    const raw = (text) =>
+      new Promise((resolve) => {
+        const socket = net.connect(Number(new URL(url).port), '127.0.0.1')
+        let answer = ''
+        socket.on('data', (chunk) => (answer += chunk))
+        socket.on('end', () => resolve([Number(answer.split(' ')[1]), JSON.parse(answer.slice(answer.indexOf('{'))).error]))
+        socket.write(text)
+      })
+    const host = `Host: 127.0.0.1:${new URL(url).port}`
+    const lengths = {
+      missing: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n0\r\n\r\n`),
+      notANumber: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nContent-Length: abc\r\nConnection: close\r\n\r\n`),
+    }
+    record("the stub's length rules: an upload with no length is 411 length_required, and one whose length is no number 400 bad_request",
+      lengths.missing.join(' ') === '411 length_required' && lengths.notANumber.join(' ') === '400 bad_request', JSON.stringify(lengths))
+
+    // A file's answer names it inline by RFC 5987, and HEAD is refused.
+    const odd = "it's (a) *note* é.txt"
+    const made = await (await fetch(`${url}/api/files`, { method: 'POST', headers: { 'X-File-Name': encodeURIComponent(odd) }, body: 'A note.' })).json()
+    const got = await fetch(`${url}/api/files/${made.id}`)
+    const head = await fetch(`${url}/api/files/${made.id}`, { method: 'HEAD' })
+    record("the stub names every file inline by RFC 5987, ' ( ) * escaped as well, and refuses HEAD on a file, 405 with GET allowed",
+      got.headers.get('Content-Disposition') === "inline; filename*=UTF-8''it%27s%20%28a%29%20%2Anote%2A%20%C3%A9.txt" && head.status === 405 && head.headers.get('Allow') === 'GET',
+      JSON.stringify({ disposition: got.headers.get('Content-Disposition'), head: [head.status, head.headers.get('Allow')] }))
+
+    // The order of a message's refusals: malformed, busy and wrapping up
+    // first; white space alone and a file not nameable only once a turn
+    // would record it.
+    const message = (body) => fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const kind = async (response) => [response.status, (await response.json()).error]
+    let release
+    const gate = new Promise((resolve) => (release = resolve))
+    stub.script(async (turn) => {
+      turn.record()
+      await gate
+      turn.reply('Noted.')
+    })
+    // The turn held, its stream's first byte not yet written.
+    const held = message({ id: 'h1', text: 'Hold.' })
+    while (!stub.state.turn) await sleep(10)
+    const order = {
+      malformedWhileBusy: await kind(await message({ id: 'x1', text: 'Hi', files: [] })),
+      unknownWhileBusy: await kind(await message({ id: 'x2', text: 'Hi', files: ['0000000000000000'] })),
+      spaceWhileBusy: await kind(await message({ id: 'x3', text: ' ' })),
+    }
+    release()
+    await (await held).text()
+    stub.script((turn) => turn.refuse(409, 'wrapping_up', fixtures.told.wrapping_up))
+    order.unknownWhileWrapping = await kind(await message({ id: 'x4', text: 'Hi', files: ['0000000000000000'] }))
+    order.space = await kind(await message({ id: 'x5', text: ' ' }))
+    order.unknown = await kind(await message({ id: 'x6', text: 'Hi', files: ['0000000000000000'] }))
+    record("the stub's order of a message's refusals: malformed first, then busy, then wrapping up, and only then white space alone with no files and a file it cannot name, each 400 before the stream",
+      JSON.stringify(order) === JSON.stringify({
+        malformedWhileBusy: [400, 'bad_request'],
+        unknownWhileBusy: [409, 'busy'],
+        spaceWhileBusy: [409, 'busy'],
+        unknownWhileWrapping: [409, 'wrapping_up'],
+        space: [400, 'message_refused'],
+        unknown: [400, 'unknown_file'],
+      }),
+      JSON.stringify(order))
+  } catch (error) {
+    record("the routes' rules, the walk", false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await stub.stop()
   }
 }
 
@@ -1080,9 +1432,11 @@ async function underTheTop(mode, samples) {
 // The run, once every step above is defined.
 try {
   const samples = await makeSamples()
+  await routeRules()
   for (const mode of MODES) {
     await pickerToViewer(mode, samples)
     await presented(mode, samples)
+    if (mode.size === 'phone') await goneUnderMessage(mode)
     await refusals(mode, samples)
     await resends(mode, samples)
     if (mode.size === 'desktop') await dropAndPaste(mode)
