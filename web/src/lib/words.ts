@@ -10,6 +10,7 @@
 // call) build each log entry's sentence from its Facts. lib/log.ts reaches
 // them through W.log.sentences.
 
+import { MOST_BYTES, MOST_FILES } from './files'
 import { grantWords, mcpParts, type Said } from './grants'
 import { capText, marksIn } from './logtext'
 import type { Facts } from './log'
@@ -40,6 +41,33 @@ const error = (facts: Facts, field = 'error'): Said => {
   const given = facts.text(field)
   return given !== null ? [t(': '), s(given)] : []
 }
+// A file's size, in the binary units a file's limit is set in, as the
+// photo's limit of 1 MB is said: bytes under a kilobyte, whole kilobytes
+// under a megabyte, and megabytes to one decimal place, none when whole.
+const KILOBYTE = 1024
+const MEGABYTE = KILOBYTE * KILOBYTE
+function sizeWords(bytes: number): string {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) return 'Unknown size'
+  if (bytes < KILOBYTE) return counted(bytes, 'byte', 'bytes')
+  if (Math.round(bytes / KILOBYTE) < KILOBYTE) return `${figure(Math.round(bytes / KILOBYTE))} KB`
+  return `${figure(Math.round((bytes / MEGABYTE) * 10) / 10)} MB`
+}
+
+// A file's type, by its media type, in the words a file's type is known
+// by.
+const TYPES: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'text/markdown': 'Markdown',
+  'text/csv': 'CSV',
+  'text/plain': 'Text',
+  'image/jpeg': 'JPEG image',
+  'image/png': 'PNG image',
+  'image/webp': 'WebP image',
+}
+function typeWords(mediaType: string): string {
+  return Object.hasOwn(TYPES, mediaType) ? TYPES[mediaType] : 'File'
+}
+
 // The shell setting's name, as Settings labels it.
 const SHELL_SETTING = '“Allow all shell commands”'
 // The account connectors switch's name, as Settings labels it.
@@ -880,6 +908,47 @@ export const W = {
     takesEffect: 'Takes effect from the next reply.',
     // Under the model's menu, when the model chosen there was not saved.
     modelNotSaved: 'Could not change the model.',
+    // The control in the box's row that chooses files.
+    attach: 'Attach files',
+  },
+
+  // A message's files: in the tray above the box to type in, and in the
+  // conversation, where a picture is a tile and any other file a card.
+  files: {
+    // The tray's name, as a screen reader says it.
+    tray: 'Attachments',
+    remove: (name: string) => `Remove ${name}`,
+    retry: (name: string) => `Retry ${name}`,
+    // An item's state, as a screen reader hears it after its name.
+    item: (name: string, state: string) => `${name}: ${state}`,
+    preparing: 'Preparing',
+    uploading: 'Uploading',
+    arrived: 'Uploaded',
+    failed: 'Not uploaded',
+    // The sentences under the tray: a file the App refuses before it is
+    // uploaded, and one the server refused or that could not reach it.
+    tooLarge: (name: string) => `${name} is larger than ${sizeWords(MOST_BYTES)}, the most a file can hold.`,
+    tooMany: `A message can carry at most ${MOST_FILES} files.`,
+    undecodable: (name: string) => `Could not read ${name} as an image.`,
+    bad_name: (name: string) => `The server rejected the name ${name}.`,
+    too_large: (name: string) => `${name} is too large for the server.`,
+    unsupported_type: (name: string) => `${name} is not an image, a PDF or a text file, so it cannot be sent.`,
+    unreadable: (name: string) => `The server could not read ${name}.`,
+    too_many_pixels: (name: string) => `${name} has more than 4,096 pixels on a side.`,
+    unreachable: (name: string) => `Could not upload ${name}. The server is not responding.`,
+    notUploaded: (name: string) => `Could not upload ${name}.`,
+    // A message given back to the box, since the server no longer had one
+    // of its files, which are uploaded again.
+    expired: 'The message was not sent, because one of its files had expired on the server. Its files are being uploaded again.',
+    // A file's card: its type and its size, side by side.
+    type: (mediaType: string) => typeWords(mediaType),
+    size: (bytes: number) => sizeWords(bytes),
+    facts: (type: string, size: string) => `${type} · ${size}`,
+    // The control of a picture in the conversation, and the viewer.
+    view: (name: string) => `View ${name}`,
+    close: 'Close',
+    // A document that could not be read to be shared.
+    notOpened: (name: string) => `Could not open ${name}.`,
   },
 
   failure: {
@@ -915,6 +984,8 @@ export const W = {
     // model menu writes it, or without a name.
     modelUnavailable: (model: string) => `${model} is not available. Choose another model, then resend.`,
     model_unavailable: 'The model is not available. Choose another model, then resend.',
+    // A message sent as new, whose files could not be uploaded again.
+    filesNotUploaded: 'Could not upload this message’s files again, so it was not sent.',
   },
 
   request: {

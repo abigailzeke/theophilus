@@ -9,6 +9,9 @@
 // - A message the server reports as being answered (`answering`), with no
 //   reply drawn on this device, is followed by an empty streaming reply.
 // - A reply streaming on this device carries its message's `sure`.
+// - A message carries its files, in either direction, where it has any:
+//   the server's, or, until the server holds it, those it was sent with.
+//   A reply with files and no words is not empty.
 //
 // entryTime(entry) returns an entry's time: the server's, or, until the
 // server holds the message, the time this device first drew it.
@@ -17,6 +20,7 @@
 // the server.
 
 import type { EarlierMessage, ServerMessage } from './api'
+import type { AttachedFile } from './files'
 import type { About } from './log'
 import { toRaw } from 'vue'
 import type { Failure, FirstWords, Note, Pending } from './store'
@@ -33,8 +37,8 @@ export interface OpenedFrom {
 }
 
 export type Entry =
-  | { type: 'user'; key: string; text: string; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
-  | { type: 'agent'; key: string; text: string; streaming: boolean; empty: boolean; about: About | null; sure?: number }
+  | { type: 'user'; key: string; text: string; files?: AttachedFile[]; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
+  | { type: 'agent'; key: string; text: string; files?: AttachedFile[]; streaming: boolean; empty: boolean; about: About | null; sure?: number }
   | { type: 'note'; key: string; note: Note }
 
 // When this device first drew each message being sent, by ID. It is the
@@ -89,10 +93,11 @@ export function earlierRuns(messages: EarlierMessage[]): EarlierRun[] {
   const runs: EarlierRun[] = []
   for (const message of messages) {
     const key = `earlier ${slotOf(message)}`
+    const files = carried(message.files)
     const entry: Entry =
       message.sender === 'user'
-        ? { type: 'user', key, text: message.text, status: null, failure: null, pending: null, about: null }
-        : { type: 'agent', key, text: message.text, streaming: false, empty: message.text.trim() === '', about: null }
+        ? { type: 'user', key, text: message.text, ...files, status: null, failure: null, pending: null, about: null }
+        : { type: 'agent', key, text: message.text, ...files, streaming: false, empty: emptyReply(message.text, message.files), about: null }
     times.set(entry, message.time)
     const last = runs[runs.length - 1]
     if (last && last.session === message.session) last.entries.push(entry)
@@ -102,6 +107,12 @@ export function earlierRuns(messages: EarlierMessage[]): EarlierRun[] {
   for (const run of runs) run.key = `plaque ${run.entries[run.entries.length - 1].key}`
   return runs
 }
+
+// Whether a reply has nothing to draw: no words and no file.
+const emptyReply = (text: string, files: readonly AttachedFile[] = []) => text.trim() === '' && !files.length
+
+// An entry's files, where it has any.
+const carried = (files: AttachedFile[] | undefined): { files?: AttachedFile[] } => (files?.length ? { files } : {})
 
 export function buildEntries(
   server: ServerMessage[],
@@ -136,15 +147,16 @@ export function buildEntries(
     if (each.status === 'streaming') {
       entries.push({ type: 'agent', key, text: each.reply, streaming: true, empty: false, about, sure: each.sure }, drawnAt(`${each.id} reply`))
     } else if (each.status === 'answered') {
-      entries.push({ type: 'agent', key, text: each.reply, streaming: false, empty: each.reply.trim() === '', about }, drawnAt(`${each.id} reply`))
+      entries.push({ type: 'agent', key, text: each.reply, streaming: false, empty: emptyReply(each.reply), about }, drawnAt(`${each.id} reply`))
     }
   }
 
   // The latest user message seen so far in the server's list.
   let lastUser: About | null = null
   server.forEach((message, index) => {
+    const files = carried(message.files)
     if (message.sender === 'agent') {
-      entries.push({ type: 'agent', key: `s${index}`, text: message.text, streaming: false, empty: message.text.trim() === '', about: lastUser }, message.time)
+      entries.push({ type: 'agent', key: `s${index}`, text: message.text, ...files, streaming: false, empty: emptyReply(message.text, message.files), about: lastUser }, message.time)
       return
     }
     const about = message.id ? { id: message.id, time: message.time, text: message.text } : null
@@ -155,6 +167,7 @@ export function buildEntries(
       type: 'user',
       key: `s${index}`,
       text: message.text,
+      ...files,
       status: mine && !answered ? mine.status : null,
       failure: mine && !answered ? mine.failure : null,
       pending: mine && !answered ? mine : null,
@@ -176,7 +189,7 @@ export function buildEntries(
   for (const each of pending) {
     if (placed.has(each.id)) continue
     const about = { id: each.id, time: drawnAt(each.id), text: each.text }
-    entries.push({ type: 'user', key: each.key, text: each.text, status: each.status, failure: each.failure, pending: each, about }, about.time)
+    entries.push({ type: 'user', key: each.key, text: each.text, ...carried(each.files?.map((file) => file.file)), status: each.status, failure: each.failure, pending: each, about }, about.time)
     for (const note of notesAfter(each.id)) entries.push({ type: 'note', key: note.key, note })
     localReply(each, `${each.key}r`, about)
   }
