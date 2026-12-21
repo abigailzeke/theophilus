@@ -226,11 +226,12 @@ def test_only_versions_3_and_4_are_upgraded():
     assert all(statement.startswith("ALTER TABLE consolidations ADD COLUMN ")
                for statement in schema.UPGRADES[3])
     # Version 4 gains the attachments by the very statements that build
-    # them: the table, its index and its triggers.
+    # them: the table, its two indexes and its triggers.
     assert set(schema.UPGRADES[4]) <= set(schema.STATEMENTS)
     assert [statement.split()[:3] for statement in schema.UPGRADES[4]] == [
         ["CREATE", "TABLE", "attachments"],
         ["CREATE", "UNIQUE", "INDEX"],
+        ["CREATE", "INDEX", "attachments_unattached"],
         ["CREATE", "TRIGGER", "attachments_checked"],
         ["CREATE", "TRIGGER", "attachments_attached"],
         ["CREATE", "TRIGGER", "attachments_fixed"],

@@ -1119,6 +1119,11 @@ _ATTACHMENTS = (
     # reads with them.
     "CREATE UNIQUE INDEX attachments_by_message ON attachments "
     "(message, position) WHERE message IS NOT NULL",
+    # The attachments that wait for their message, few beside all there
+    # have been: a turn's, which its reply names, and the old, which are
+    # forgotten.
+    "CREATE INDEX attachments_unattached ON attachments (turn) "
+    "WHERE message IS NULL",
     f"""CREATE TRIGGER attachments_checked BEFORE INSERT ON attachments
     WHEN NEW.message IS NOT NULL
     BEGIN {_refuse('attachments_attached_once')}; END""",

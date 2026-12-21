@@ -1,9 +1,11 @@
 """The SQLite adapter's own part in attachments: a message with no words
 is kept in the messages table, whose rule that a text is not empty stands,
 as one fixed text of white space that no other message is given, and read
-back as the empty text inside the adapter alone; and every read of
+back as the empty text inside the adapter alone; every read of
 messages, a page of them among them, is one statement, with each
-message's attachments."""
+message's attachments; and the attachments that wait for their message
+are read through an index of their own, and not by a scan of all there
+have been."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -90,3 +92,30 @@ def test_every_read_of_messages_is_one_statement_with_their_attachments(
             [f"f-{message.id // 2}b", f"f-{message.id // 2}a"]
             if message.sender == "user" else [])
         for message in given)
+
+
+@pytest.mark.parametrize("read, plan", [
+    (lambda unit: unit.turn_attachments("c-1"),
+     ["SEARCH attachments USING INDEX attachments_unattached (turn=?)"]),
+    (lambda unit: unit.unattached_attachments(NOON + timedelta(days=1)),
+     ["SCAN attachments USING INDEX attachments_unattached",
+      "USE TEMP B-TREE FOR ORDER BY"]),
+], ids=["a-turns", "the-old"])
+def test_the_unattached_are_read_through_their_own_index(store, read, plan):
+    # Each read's own statement, as SQLite traces it with its values,
+    # planned on a table whose attached rows outnumber the rest.
+    with store.write() as unit:
+        id = said(unit, "Look.")
+        for n in range(200):
+            unit.add_attachment(f"f-{n}", "sent", None, f"uploads/f-{n}.jpg",
+                                "Quay.jpg", "image/jpeg", 10, None, None,
+                                NOON)
+        unit.join_message([f"f-{n}" for n in range(199)], id)
+        unit.add_attachment("p-1", "presented", "c-1", "outputs/notes.md",
+                            "notes.md", "text/markdown", 10, None, None, NOON)
+    [statement], given = statements(store, read)
+    assert [attachment.id for attachment in given] == (
+        ["p-1"] if "turn" in plan[0] else ["f-199", "p-1"])
+    with store.read() as unit:
+        assert [row[-1] for row in unit._rows(
+            f"EXPLAIN QUERY PLAN {statement}")] == plan

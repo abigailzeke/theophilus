@@ -33,7 +33,7 @@ INDEXES = {
     "event_changes_by_relationship", "relationships_by_b",
     "profile_history_by_entity", "profile_history_by_relationship",
     "patterns_by_week", "patterns_by_entity", "summaries_stale",
-    "attachments_by_message"}
+    "attachments_by_message", "attachments_unattached"}
 
 COLUMNS = {
     "messages": ["id", "session", "time", "instant", "sender", "text", "job",
@@ -179,11 +179,11 @@ def test_every_table_is_strict(store):
             table
 
 
-def test_version_5_holds_its_twenty_five_indexes(store):
+def test_version_5_holds_its_twenty_six_indexes(store):
     indexes = {name for (name,) in store.inspect(
         "SELECT name FROM sqlite_master WHERE type = 'index' "
         "AND name NOT LIKE 'sqlite_autoindex%'")}
-    assert indexes == INDEXES and len(INDEXES) == 25
+    assert indexes == INDEXES and len(INDEXES) == 26
 
 
 def test_the_four_full_text_indexes_stem_and_fold_and_keep_no_copy(store):
