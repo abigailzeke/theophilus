@@ -403,9 +403,11 @@ try {
         for (const child of node.children ?? []) walk(child)
       }
       walk(tree)
+      // What the keyboard reaches in the box: the box itself, then the
+      // control that attaches files, the model's menu and Send.
       const order = await page.evaluate(() => [...document.querySelectorAll('[data-testid=composer] *')].filter((element) => element.tabIndex >= 0 && !element.disabled).map((element) => element.tagName.toLowerCase()))
       record(`at ${size}, the copy of the box's text is neither read nor reached by the keyboard`,
-        said.length === 0 && order.join(',') === 'textarea,button,button', JSON.stringify({ readAs: said, keyboard: order }))
+        said.length === 0 && order.join(',') === 'textarea,button,button,button', JSON.stringify({ readAs: said, keyboard: order }))
     } catch (error) {
       record(`at ${size}, the box's height for each text, the walk`, false, error.message.split('\n')[0])
     } finally {
