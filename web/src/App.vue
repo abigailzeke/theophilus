@@ -14,6 +14,9 @@
 //   whatever view is shown; no view knows of it.
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
+// - Files dropped anywhere outside the conversation and the box are
+//   refused, and never opened by the browser in the App's place
+//   (lib/drop.ts).
 // - Each view's scroller passes under the top (UNDER_TOP), whose ground is
 //   the page's own at its upper edge, one surface with the phone's status
 //   area, and thins toward its foot, blurring what passes; it fades out
@@ -34,6 +37,7 @@ import { W } from './lib/words'
 import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
 import { useTabClearOfTop } from './lib/clear-of-top'
+import { refuseStrayDrops } from './lib/drop'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
@@ -173,6 +177,7 @@ function onPageShow(event: PageTransitionEvent) {
 
 let poll = 0
 let tick = 0
+let strayDrops = () => {}
 function startTicking() {
   if (tick) return
   tick = window.setInterval(() => {
@@ -241,6 +246,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', wake)
   window.addEventListener('pageshow', onPageShow)
   window.addEventListener('online', wake)
+  strayDrops = refuseStrayDrops()
   poll = window.setInterval(() => {
     store.checkStream()
     if (document.visibilityState === 'visible' && state.phase === 'ready') void store.readPermissions()
@@ -255,6 +261,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', wake)
   window.removeEventListener('pageshow', onPageShow)
   window.removeEventListener('online', wake)
+  strayDrops()
   window.clearInterval(poll)
   stopTicking()
 })
