@@ -992,6 +992,14 @@ export function createStub({ root, fixtures }) {
       throw error
     }
   })
+  // A request the parser cannot read, a length that is not a number among
+  // them, which Node refuses before any handler: 400 bad_request, as the
+  // server's refusals are written.
+  server.on('clientError', (_error, socket) => {
+    if (!socket.writable) return socket.destroy()
+    const data = JSON.stringify({ error: 'bad_request', message: 'The request cannot be read.' })
+    socket.end(`HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(data)}\r\nConnection: close\r\n\r\n${data}`)
+  })
 
   const stub = {
     state,
