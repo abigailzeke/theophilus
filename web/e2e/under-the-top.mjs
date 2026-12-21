@@ -15,7 +15,10 @@
 // Read from pixels over a view made black in light and white in dark, that
 // ground is the page's own at full strength at the top's upper edge, the
 // theme-color, falls without a step, and at its foot, where no line is
-// drawn, is at most 0.08; the memory line is in the ink. Tab backwards from the foot to
+// drawn, is at most 0.08. With the words hidden, the name and each memory
+// line hold 4.5 to 1 against the least favourable pixel of their boxes
+// while his text, her tile, and a photo black in light and white in dark
+// pass behind them; the memory line is in the ink. Tab backwards from the foot to
 // the start of the conversation, and from the end of the log and of
 // Settings to theirs, leaves every focused control wholly below the top,
 // and so does Shift+Tab onto a link that lies across the top's edge, which
@@ -36,7 +39,7 @@
 // that fails says what it found. Run after `npm run build`:
 // node e2e/under-the-top.mjs.
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -64,6 +67,14 @@ const SETTINGS = '[data-testid=settings-page]'
 const SETTLED = 350
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-'))
+// The agent's photo the least favourable to the top's words in each theme,
+// one colour edge to edge: black under the ink of light, white under the
+// ink of dark.
+const photos = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-photos-'))
+const PHOTO = { light: path.join(photos, 'black.svg'), dark: path.join(photos, 'white.svg') }
+for (const [theme, fill] of [['light', '#000'], ['dark', '#fff']]) {
+  await writeFile(PHOTO[theme], `<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768"><rect width="768" height="768" fill="${fill}"/></svg>`)
+}
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -107,10 +118,11 @@ function earlier() {
 }
 
 // The App over a conversation, of 60 messages unless others are given,
-// with the earlier sessions above it, or none.
-async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true } = {}) {
-  const stub = createStub({ root: APP, fixtures })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+// with the earlier sessions above it, or none, and the agent's photo from
+// the file `photo`, where one is given.
+async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, photo = null } = {}) {
+  const stub = createStub({ root: APP, fixtures: photo ? { ...fixtures, files: { '/api/agent-photo': { type: 'image/svg+xml', path: photo } } } : fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', ...(photo ? { photo: 'least-favourable' } : {}) }
   stub.state.messages = messages
   if (withEarlier) {
     stub.state.earlier = earlier()
@@ -154,6 +166,7 @@ async function open({ viewport, theme }, { messages = conversation(60), withEarl
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((count) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= count, {}, messages.length)
+  if (photo) await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=portrait-photo]')].some((img) => img.closest('[data-testid=opening]') && img.complete && img.naturalWidth > 0))
   await sleep(SETTLED)
   return { page, stub, close: async () => { await context.close(); await stub.stop() } }
 }
@@ -300,6 +313,86 @@ async function topLook(page, scroller) {
   if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
   return problems
 }
+
+// Runs in the page: the least contrast each of `lines` has in a picture of
+// the top given as a PNG in base64 over `clip`: every pixel of the line's
+// box against the line's own ink, as WCAG counts it.
+async function leastIn(picture, clip, lines) {
+  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+  const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+  canvas.drawImage(image, 0, 0)
+  const { data } = canvas.getImageData(0, 0, image.width, image.height)
+  const scale = image.width / clip.width
+  const linear = (value) => {
+    value /= 255
+    return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+  }
+  const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+  return lines.map((line) => {
+    const ink = luminance(line.ink.match(/[\d.]+/g).slice(0, 3).map(Number))
+    let least = Infinity
+    for (let y = Math.ceil((line.y - clip.y) * scale); y < Math.floor((line.y + line.height - clip.y) * scale); y += 1) {
+      for (let x = Math.ceil((line.x - clip.x) * scale); x < Math.floor((line.x + line.width - clip.x) * scale); x += 1) {
+        const at = (y * image.width + x) * 4
+        const found = luminance([data[at], data[at + 1], data[at + 2]])
+        least = Math.min(least, (Math.max(found, ink) + 0.05) / (Math.min(found, ink) + 0.05))
+      }
+    }
+    return least
+  })
+}
+
+// The top's words against what passes behind them. The words hidden, each
+// of `contents`, as [what, items, at], the `at`th of the items in
+// `scroller`, is moved behind them 4 points at a time, from wholly above
+// them to wholly below, and at each step a picture of the top is read: the
+// least contrast the box of the name and of each memory line gives the
+// line's own ink, and what it was over. The words are then shown again.
+async function wordsHeld(page, scroller, contents) {
+  const lines = await page.evaluate(() => {
+    const who = document.querySelector('[data-testid=top] [data-testid=who-text]')
+    const paragraph = who.querySelector('p')
+    const found = []
+    for (const [name, selector] of [['the name', '[data-testid=who-name]'], ['the memory line', '[data-testid=memory-last]'], ['the next update', '[data-testid=memory-next]']]) {
+      const element = who.querySelector(selector)
+      if (!element) continue
+      const box = element.getBoundingClientRect()
+      // A line set inline, beside the other on a wide screen, is as tall as
+      // its paragraph's line.
+      const line = getComputedStyle(element).display === 'inline' ? paragraph.getBoundingClientRect() : box
+      found.push({ name, x: box.left, y: line.top, width: box.width, height: line.height, ink: getComputedStyle(element).color })
+    }
+    for (const element of [who, ...who.querySelectorAll('*')]) element.style.color = 'transparent'
+    return found
+  })
+  const from = Math.min(...lines.map((line) => line.y))
+  const to = Math.max(...lines.map((line) => line.y + line.height))
+  const clip = { x: Math.floor(Math.min(...lines.map((line) => line.x))), y: Math.floor(from) }
+  clip.width = Math.ceil(Math.max(...lines.map((line) => line.x + line.width))) - clip.x
+  clip.height = Math.ceil(to) - clip.y
+  const least = lines.map((line) => ({ line: line.name, ratio: Infinity, over: null }))
+  for (const [what, items, at] of contents) {
+    const height = await page.$eval(scroller, (view, items, at) => [...view.querySelectorAll(items)].at(at).getBoundingClientRect().height, items, at)
+    for (let start = from - height; start <= to; start += 4) {
+      await page.$eval(scroller, (view, items, at, start) => {
+        view.scrollTop += [...view.querySelectorAll(items)].at(at).getBoundingClientRect().top - start
+      }, items, at, start)
+      await frames(page)
+      const found = await page.evaluate(leastIn, await page.screenshot({ clip, encoding: 'base64' }), clip, lines)
+      found.forEach((ratio, index) => {
+        if (ratio < least[index].ratio) least[index] = { ...least[index], ratio, over: what }
+      })
+    }
+  }
+  await page.evaluate(() => {
+    const who = document.querySelector('[data-testid=top] [data-testid=who-text]')
+    for (const element of [who, ...who.querySelectorAll('*')]) element.style.removeProperty('color')
+  })
+  return least.map((each) => ({ ...each, ratio: Math.round(each.ratio * 100) / 100 }))
+}
+const heldWhole = (least) => least.length === 3 && least.every((each) => each.ratio >= 4.5)
+const heldWords = (least) => least.map((each) => `${each.line} ${each.ratio} to 1 over ${each.over}`).join(', ')
 
 // Two frames, so that what follows a move of the focus by a frame has run.
 const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -449,6 +542,23 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
 
 const endsWatched = (page) => page.evaluate(() => (window.__unwatch(), window.__ends.splice(0)))
 
+// 6. The agent's photo at the conversation's start, the least favourable
+// to the top's words in the theme, passing behind them.
+async function wordsOverAPhoto({ size, viewport, theme }) {
+  const mode = `${size}, ${theme}`
+  const { page, close } = await open({ viewport, theme }, { messages: conversation(20), withEarlier: false, photo: PHOTO[theme] })
+  try {
+    const least = await wordsHeld(page, CONVERSATION, [[`a ${theme === 'light' ? 'black' : 'white'} photo`, '[data-testid=opening] [data-testid=agent-portrait]', 0]])
+    console.log(`  ${mode}: over the photo, ${heldWords(least)}`)
+    record(`${mode}: with the words hidden, the name and each memory line hold 4.5 to 1 against the least favourable pixel of their boxes while the agent's photo, ${theme === 'light' ? 'black' : 'white'} edge to edge, passes behind them`,
+      heldWhole(least), heldWords(least))
+  } catch (error) {
+    record(`${mode}: the photo behind the top's words, the walk`, false, error.message.split('\n')[0])
+  } finally {
+    await close()
+  }
+}
+
 try {
   for (const { size, viewport, theme } of MODES) {
     const mode = `${size}, ${theme}`
@@ -492,6 +602,9 @@ try {
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
       record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, blurred and brightened in neither theme, is the page's at full strength at its upper edge, the theme-color, falls without a step, and is at most 0.08 at its foot, with no line; its memory line is in the ink`,
         herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
+      const held = await wordsHeld(page, CONVERSATION, [['his text', '[data-testid=agent-message] [data-testid=message-text]', -9], ['her tile', '[data-testid=user-message] [data-testid=message-text]', -6]])
+      console.log(`  ${mode}: over his text and her tile, ${heldWords(held)}`)
+      record(`${mode}: with the words hidden, the name and each memory line hold 4.5 to 1 against the least favourable pixel of their boxes while his text and her tile pass behind them`, heldWhole(held), heldWords(held))
 
       // The top grows by the banner while the conversation follows its end.
       await page.$eval('#composer-text', (box) => box.focus())
@@ -619,6 +732,7 @@ try {
       await close()
     }
     await followsAfterTheWayBack({ size, viewport, theme })
+    await wordsOverAPhoto({ size, viewport, theme })
   }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
@@ -627,6 +741,7 @@ try {
 } finally {
   await browser.close()
   await rm(profile, { recursive: true, force: true })
+  await rm(photos, { recursive: true, force: true })
 }
 const failedCount = results.filter((result) => !result.ok).length
 console.log(`${results.length - failedCount} passed, ${failedCount} failed`)
