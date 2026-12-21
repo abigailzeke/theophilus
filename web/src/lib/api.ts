@@ -391,47 +391,74 @@ export async function send(fetcher: Fetch, id: string, text: string, files: read
   return outcome as Outcome
 }
 
+// An upload that hears nothing for this many milliseconds, no more of its
+// body gone and no answer begun, is stopped as unreachable, as a reply's
+// stream silent for STREAM_SILENCE is (lib/store.ts).
+export const UPLOAD_SILENCE = 45000
+
+// The kind the App gives an answer to an upload that is not the server's:
+// no JSON, a 2xx with no file object, or a refusal with no kind. The server
+// never sends it, so such an answer is never taken for a refusal of the
+// file's bytes, and may be retried.
+export const BAD_RESPONSE = 'bad_response'
+
 // Uploads a file to POST /api/files: its bytes as the body, its name
 // percent-encoded as UTF-8 in X-File-Name, and no type of its own, since
 // the server decides a file's type from its bytes alone. The browser sends
 // the body's length. `progress` is told each time more of the body has
-// gone. The 201's file object is shaped, and one not of its shape is
-// `unreadable`. A name holding half of a surrogate pair, which no header
-// can carry, is refused here, as the server refuses a name it cannot
-// read; a request that fails, times out or is stopped by `signal` is
-// unreachable.
+// gone. The 201's file object is shaped. A name holding half of a
+// surrogate pair, which no header can carry, is refused here, as the
+// server refuses a name it cannot read; a request that fails, falls silent
+// for UPLOAD_SILENCE or is stopped by `signal` is unreachable.
 export function upload(request: () => XMLHttpRequest, file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<Result<AttachedFile>> {
   if (HALF_PAIR.test(name)) return Promise.resolve(UNNAMED)
   return new Promise((resolve) => {
     const xhr = request()
-    const unreachable = () => resolve({ ok: false, kind: 'unreachable' })
+    let silence: ReturnType<typeof setTimeout> | undefined
+    const heard = () => {
+      clearTimeout(silence)
+      silence = setTimeout(() => xhr.abort(), UPLOAD_SILENCE)
+    }
+    const done = (result: Result<AttachedFile>) => {
+      clearTimeout(silence)
+      resolve(result)
+    }
+    const unreachable = () => done({ ok: false, kind: 'unreachable' })
     xhr.open('POST', '/api/files')
     xhr.setRequestHeader('Accept', 'application/json')
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.setRequestHeader('X-File-Name', encodeURIComponent(name))
     xhr.upload.onprogress = (event) => {
+      heard()
       if (event.lengthComputable) progress(event.loaded, event.total)
     }
-    xhr.onload = () => resolve(uploaded(xhr.status, xhr.responseText))
+    xhr.onprogress = heard
+    xhr.onload = () => done(uploaded(xhr.status, xhr.responseText))
     xhr.onerror = unreachable
     xhr.ontimeout = unreachable
     xhr.onabort = unreachable
     signal?.addEventListener('abort', () => xhr.abort(), { once: true })
     xhr.send(file)
+    heard()
   })
 }
 
-// The answer to an upload: the file object of a 2xx, or the refusal.
+// The answer to an upload: the file object of a 2xx, or the refusal by its
+// kind; anything else is BAD_RESPONSE.
 function uploaded(status: number, text: string): Result<AttachedFile> {
+  const bad = { ok: false, kind: 'refused', status, error: BAD_RESPONSE, message: '' } as const
   let body: unknown
   try {
     body = JSON.parse(text)
   } catch {
-    return { ok: false, kind: 'refused', status, error: 'unreadable', message: '' }
+    return bad
   }
-  if (status < 200 || status > 299) return refusal(status, body)
-  const file = fileOf(body)
-  return file ? { ok: true, data: file } : { ok: false, kind: 'refused', status, error: 'unreadable', message: '' }
+  if (status >= 200 && status <= 299) {
+    const file = fileOf(body)
+    return file ? { ok: true, data: file } : bad
+  }
+  const shaped = body !== null && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  return typeof shaped.error === 'string' ? refusal(status, body) : bad
 }
 
 // Streams the agent's first words: `text` pieces, then one `reply`,

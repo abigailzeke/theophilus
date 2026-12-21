@@ -1,11 +1,13 @@
 // A file's upload, and a message's files in its body, as the App sends
 // them: POST /api/files by XMLHttpRequest, its bytes as the body, its name
 // percent-encoded in X-File-Name and no type of its own, its progress told
-// as it goes, and its answer shaped; and POST /api/messages carrying
-// `files` only where the message has any.
+// as it goes, its answer shaped, one that is not the server's given the
+// App's own kind, and the upload stopped once it has heard nothing for
+// UPLOAD_SILENCE; and POST /api/messages carrying `files` only where the
+// message has any.
 
-import { describe, expect, it } from 'vitest'
-import { createApi } from '../../src/lib/api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BAD_RESPONSE, createApi, UPLOAD_SILENCE } from '../../src/lib/api'
 
 // An XMLHttpRequest that keeps what it was given and answers as the test
 // says, once sent.
@@ -18,6 +20,7 @@ class Request {
   responseText = ''
   aborted = false
   upload: { onprogress: ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null }
+  onprogress: (() => void) | null = null
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
   ontimeout: (() => void) | null = null
@@ -84,13 +87,19 @@ describe('an upload', () => {
     }
   })
 
-  it('is unreadable when a 201 holds no file object, or no JSON', async () => {
-    for (const body of [{ id: 'f1' }, '<html>']) {
+  it('gives an answer that is not the server\'s, no JSON, a 2xx with no file object or a refusal with no kind, the App\'s own kind, which the server never sends', async () => {
+    for (const [status, body] of [
+      [201, { id: 'f1' }],
+      [201, '<html>'],
+      [413, '<html><body>Request Entity Too Large</body></html>'],
+      [400, { detail: 'from a proxy' }],
+    ] as const) {
       Request.made = []
       const answer = api().upload(new Blob(['x']), 'x.txt', () => {})
-      Request.made[0].answer(201, body)
-      expect(await answer).toMatchObject({ ok: false, kind: 'refused', error: 'unreadable' })
+      Request.made[0].answer(status, body)
+      expect(await answer).toEqual({ ok: false, kind: 'refused', status, error: BAD_RESPONSE, message: '' })
     }
+    expect(['bad_name', 'too_large', 'unsupported_type', 'unreadable', 'too_many_pixels']).not.toContain(BAD_RESPONSE)
   })
 
   it('is unreachable when the request fails, times out or is stopped, and a stop aborts it', async () => {
@@ -112,6 +121,28 @@ describe('an upload', () => {
     Request.made = []
     expect(await api().upload(new Blob(['x']), 'half \ud800.txt', () => {})).toEqual({ ok: false, kind: 'refused', status: 400, error: 'bad_name', message: '' })
     expect(Request.made).toEqual([])
+  })
+})
+
+describe('an upload that hears nothing', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('is stopped as unreachable once UPLOAD_SILENCE passes with no more of its body gone and no answer begun, and each progress begins the wait again', async () => {
+    vi.useFakeTimers()
+    Request.made = []
+    const answer = api().upload(new Blob(['x']), 'x.txt', () => {})
+    const request = Request.made[0]
+    vi.advanceTimersByTime(UPLOAD_SILENCE - 1)
+    request.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 2 })
+    vi.advanceTimersByTime(UPLOAD_SILENCE - 1)
+    request.onprogress?.()
+    vi.advanceTimersByTime(UPLOAD_SILENCE - 1)
+    const before = request.aborted
+    vi.advanceTimersByTime(1)
+    expect([before, request.aborted, await answer]).toEqual([false, true, { ok: false, kind: 'unreachable' }])
+    expect(UPLOAD_SILENCE).toBe(45000)
   })
 })
 
