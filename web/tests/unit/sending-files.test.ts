@@ -66,6 +66,24 @@ describe('a message with files', () => {
     expect(pending.status).toBe('answered')
   })
 
+  it('sent as new stops its other uploads as soon as one fails, so that nothing holds the conversation', async () => {
+    const made = fake()
+    made.world.steps.push(() => ({ kind: 'error', error: 'already_sent', message: '' }))
+    made.store.tray.add([file('one.pdf', 'application/pdf'), file('two.pdf', 'application/pdf')])
+    await settle()
+    made.store.send('Two.')
+    await settle()
+    let stopped: AbortSignal | undefined
+    made.world.uploads.push(() => ({ ok: false, kind: 'unreachable' }))
+    made.world.uploads.push((_file, _name, _progress, signal) => new Promise((resolve) => {
+      stopped = signal
+      signal?.addEventListener('abort', () => resolve({ ok: false, kind: 'unreachable' }))
+    }))
+    await made.store.sendAsNew(made.store.state.pending[0])
+    await settle()
+    expect([stopped?.aborted, made.store.state.pending[0].status, made.store.state.streaming]).toEqual([true, 'failed', false])
+  })
+
   it('sent as new, when a file cannot be uploaded again, fails with its sentence and is not sent', async () => {
     const made = fake()
     made.world.steps.push(() => ({ kind: 'error', error: 'already_sent', message: '' }))

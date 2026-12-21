@@ -1038,10 +1038,19 @@ export function createStore(deps: Deps) {
     await deliver(pending)
   }
 
-  // A message's files uploaded again, in order, or null if one did not
-  // arrive.
+  // A message's files uploaded again, side by side, in order; or null as
+  // soon as one does not arrive, the others then stopped, so that "Send as
+  // new" holds the conversation no longer than its first failure, or an
+  // upload's silence (UPLOAD_SILENCE, lib/api.ts).
   async function uploadAgain(files: readonly Attachment[]): Promise<Attachment[] | null> {
-    const results = await Promise.all(files.map((each) => api.upload(each.source, each.name, () => {})))
+    const flight = new AbortController()
+    const results = await Promise.all(
+      files.map(async (each) => {
+        const result = await api.upload(each.source, each.name, () => {}, flight.signal)
+        if (!result.ok) flight.abort()
+        return result
+      }),
+    )
     const again: Attachment[] = []
     for (const [index, result] of results.entries()) {
       if (!result.ok) return null

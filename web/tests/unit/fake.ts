@@ -9,7 +9,7 @@ export type Step = (id: string, text: string, handlers: StreamHandlers) => Outco
 // A watch of the agent's first words, as a test scripts it.
 export type WordsStep = (handlers: StreamHandlers) => WordsOutcome | Promise<WordsOutcome>
 // An upload, as a test scripts it: what the server answers for the file.
-export type UploadStep = (file: Blob, name: string, progress: (sent: number, total: number) => void) => Result<AttachedFile> | Promise<Result<AttachedFile>>
+export type UploadStep = (file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal) => Result<AttachedFile> | Promise<Result<AttachedFile>>
 
 // The messages and the pages of earlier ones as a test sets them: a field
 // it leaves out is given as the server gives it when there is nothing to
@@ -129,10 +129,10 @@ export function fake() {
       handlers.started?.()
       return { kind: 'reply', text: 'Fine.', contextTokens: 100, contextWindow: 1000 }
     },
-    upload: async (file, name, progress) => {
+    upload: async (file, name, progress, signal) => {
       uploaded.push(name)
       const step = world.uploads.shift()
-      if (step) return step(file, name, progress)
+      if (step) return step(file, name, progress, signal)
       progress(file.size, file.size)
       return { ok: true, data: { id: `file${++uploads}`, name, media_type: file.type || 'application/octet-stream', bytes: file.size, width: null, height: null, direction: 'sent' } }
     },
