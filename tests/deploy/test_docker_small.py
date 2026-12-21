@@ -113,6 +113,17 @@ def test_claude_code_is_pinned_and_its_key_is_checked():
         in DOCKERFILE
 
 
+def test_the_build_refuses_a_sqlite_too_old_for_a_page_of_messages():
+    # The program's own check after its install runs, at build, the
+    # ordered aggregate a page of messages is read with.
+    run = re.sub(r"\\\n", "", DOCKERFILE)
+    [check] = re.findall(r"/opt/theophilus/bin/python -c (\"[^\"]*\")$", run,
+                         re.M)
+    assert "import sqlcipher3, theophilus, mindpalace;" in check
+    assert "json_group_array(value ORDER BY value DESC)" in check
+    assert "assert ordered == '[3,2,1]'" in check
+
+
 def test_the_sign_in_is_kept_in_its_volume():
     assert "CLAUDE_CONFIG_DIR=/home/theo/.claude" in DOCKERFILE
 

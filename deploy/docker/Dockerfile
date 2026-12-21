@@ -134,14 +134,21 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && node --version && npm --version
 
 # Theophilus's program, owned by root, its modules compiled as pip installs
-# them, since theo cannot write beside them.
+# them, since theo cannot write beside them. The memory reads a page of
+# messages with an aggregate that takes an ORDER BY, which SQLite has from
+# 3.44.0: a sqlcipher3 with an older SQLite fails the build here, and not
+# the memory's first read.
 COPY --from=wheel /wheel /tmp/wheel
 RUN python -m venv /opt/theophilus \
     && /opt/theophilus/bin/pip install --no-cache-dir \
         --disable-pip-version-check --only-binary sqlcipher3 \
         /tmp/wheel/theophilus-*.whl \
     && rm -rf /tmp/wheel \
-    && /opt/theophilus/bin/python -c "import sqlcipher3, theophilus, mindpalace"
+    && /opt/theophilus/bin/python -c "import sqlcipher3, theophilus, mindpalace; \
+ordered = sqlcipher3.connect(':memory:').execute( \
+'SELECT json_group_array(value ORDER BY value DESC) FROM json_each(?)', \
+('[2, 3, 1]',)).fetchone()[0]; \
+assert ordered == '[3,2,1]', ordered"
 
 # The account and the folders its volumes are mounted on. A new named
 # volume takes its owner and mode from the folder it is first mounted on.

@@ -195,3 +195,17 @@ def test_the_database_is_sqlcipher_4_with_full_text_search(store):
     assert version.startswith("4.")
     assert store.inspect(
         "SELECT sqlite_compileoption_used('ENABLE_FTS5')") == [(1,)]
+
+
+# The first SQLite whose aggregates take an ORDER BY, by which a page of
+# messages is read with each one's attachments in their order.
+ORDERED_AGGREGATES = (3, 44, 0)
+
+
+def test_the_databases_sqlite_orders_what_an_aggregate_gathers(store):
+    [(version,)] = store.inspect("SELECT sqlite_version()")
+    assert tuple(int(part) for part in version.split(".")[:3]) >= \
+        ORDERED_AGGREGATES
+    assert store.inspect(
+        "SELECT json_group_array(value ORDER BY value DESC) "
+        "FROM json_each('[2, 3, 1]')") == [("[3,2,1]",)]
