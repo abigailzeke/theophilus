@@ -1,11 +1,13 @@
 """The Scheduler: the timer, an inbound adapter, that calls the Wrap-up
-function and requests the memory's rollups.
+function, requests the memory's rollups, and calls the Forgetting.
 
-  at start     A session left open across the start of a day (its newest
-               message is from before the latest start) is wrapped up; one
-               with a message since is left open. Then the rollups are
-               requested.
-  at the hour  The same for the open session, by that start of a day, so a
+  at start     The files no message named in time are forgotten, and
+               uploads/ is swept. A session left open across the start of
+               a day (its newest message is from before the latest start)
+               is wrapped up; one with a message since is left open. Then
+               the rollups are requested.
+  at the hour  The files no message named in time are forgotten. The same
+               wrap-up for the open session, by that start of a day, so a
                late hour, after a machine slept through it, leaves a
                session begun since alone. Then the rollups are requested
                if nothing was wrapped up. If a session was, the Worker
@@ -15,6 +17,9 @@ function and requests the memory's rollups.
                each regardless of the others. A failed request is
                recorded, and never stops the others, the waking or the
                start.
+  forgetting   forget, with sweep at start alone, returning how many it
+               forgot or removed. A failure is recorded, and never stops
+               the wrap-up, the rollups or the start.
 
 The hour a day starts is the memory's own setting, read by day_start_hour
 each time the next start is computed, in the process's time zone. It is
@@ -39,7 +44,9 @@ Log entries, through the Log port it is given: at_start (whether a
 session was wrapped up); at_day_start (the start due, and whether a
 session was wrapped up); waited_for_turn (how long a wrap-up waited);
 rollups_requested (how many tasks were queued); rollup_failed (the period
-and the error's class); failed (the timer failed, by the error's class);
+and the error's class); forgot (how many files were forgotten or swept,
+when any were); forgetting_failed (the error's class); failed (the timer
+failed, by the error's class);
 and stopped (stopped while waiting for the turn). The log never ends the
 timer: an entry that cannot be recorded is dropped."""
 
@@ -77,7 +84,9 @@ class Scheduler:
     the time, an aware datetime. wait waits a number of seconds and returns
     True if the Scheduler was stopped meanwhile; by default it waits on the
     Scheduler's own stop. log is the Log port for its entries; with None,
-    they are not recorded."""
+    they are not recorded. forget forgets the files no message named in
+    time, and, called with sweep True, also clears uploads/ of what nothing
+    names; it returns how many, and does nothing unless given."""
 
     def __init__(self, wrap_up: Callable[[str], None],
                  request_rollup: Callable[[str], int], *,
@@ -90,9 +99,12 @@ class Scheduler:
                  lambda: datetime.now().astimezone(),
                  wait: Callable[[float], bool] | None = None,
                  longest_wait: float = LONGEST_WAIT,
-                 log: Log | None = None) -> None:
+                 log: Log | None = None,
+                 forget: Callable[..., int] = lambda sweep=False: 0
+                 ) -> None:
         self.wrap_up = wrap_up
         self.request_rollup = request_rollup
+        self.forget = forget
         self.open_session = open_session
         self.read_messages = read_messages
         self.day_start_hour = day_start_hour
@@ -130,8 +142,10 @@ class Scheduler:
         return not self._thread.is_alive()
 
     def at_start(self) -> None:
-        """Wrap up the open session if it was left open across the latest
+        """Forget the files no message named in time and sweep uploads/,
+        wrap up the open session if it was left open across the latest
         start of a day, and request the rollups."""
+        self._forgetting(sweep=True)
         wrapped = self._wrap_up_open(before=latest_start(
             self.clock(), self.day_start_hour()))
         self._record("at_start", "info", {"wrapped": wrapped})
@@ -139,10 +153,12 @@ class Scheduler:
 
     def at_day_start(self, start: datetime | None = None) -> None:
         """Handle the start of a day: start, or the latest by the clock when
-        None. Wraps up the open session if its newest message is from before
-        start, and requests the rollups if nothing was wrapped up."""
+        None. Forgets the files no message named in time, wraps up the open
+        session if its newest message is from before start, and requests
+        the rollups if nothing was wrapped up."""
         if start is None:
             start = latest_start(self.clock(), self.day_start_hour())
+        self._forgetting(sweep=False)
         wrapped = self._wrap_up_open(before=start)
         self._record("at_day_start", "info", {
             "due": start.isoformat(timespec="milliseconds"),
@@ -193,6 +209,18 @@ class Scheduler:
                 left = self.longest_wait
             if self._wait(min(left, self.longest_wait)):
                 return
+
+    def _forgetting(self, sweep: bool) -> None:
+        """Call forget, and record how many it forgot or removed, when
+        any, or its failure, which is never raised."""
+        try:
+            count = self.forget(sweep=sweep)
+        except Exception as error:
+            self._record("forgetting_failed", "warning",
+                         {"error": type(error).__name__})
+            return
+        if count:
+            self._record("forgot", "info", {"count": count})
 
     def _wrap_up_open(self, before: datetime) -> bool:
         """Wrap up the open session, holding the turn, if its newest message

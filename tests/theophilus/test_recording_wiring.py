@@ -2,11 +2,11 @@
 made in a temporary folder and started on port 0, is walked object by
 object, through attributes, a partial's function and arguments, a
 function's closure, a bound method's object, and lists, tuples, sets and
-dicts, and no Mind Palace adapter, Claude Code adapter, key file adapter
-or User settings is reached by any edge but a proxy's own inner. Every
-function given to the API server, the Scheduler and the Worker is a
-recording wrapper, and the Tool server's permissions is the wrapper of
-Guardrails' request.
+dicts, and no Mind Palace adapter, Claude Code adapter, key file adapter,
+Files adapter or User settings is reached by any edge but a proxy's own
+inner. Every function given to the API server, the Scheduler and the
+Worker is a recording wrapper, and the Tool server's permissions is the
+wrapper of Guardrails' request.
 
 The adapters guarded are read from the composition root: every class it
 takes from theophilus.adapters.outbound that has every member of a port,
@@ -134,7 +134,7 @@ def test_no_adapter_is_reached_but_through_its_proxy(theophilus):
     leaks, through = walked(theophilus)
     assert leaks == []
     assert through == {"MindPalaceMemory", "ClaudeCodeProvider",
-                       "KeyFileSecretStore", "UserSettings"}
+                       "KeyFileSecretStore", "UserSettings", "WorkspaceFiles"}
 
 
 def test_a_raw_adapter_kept_anywhere_is_found(theophilus):
@@ -149,11 +149,14 @@ def test_every_function_given_to_the_inbound_adapters_is_recorded(
                               theophilus.worker)
     for given in (api.chat, api.naming, api.open_session, api.read_messages,
                   api.new_session, api.failed_consolidations,
-                  api.retry_consolidation, scheduler.wrap_up,
+                  api.retry_consolidation, api.record_attachment,
+                  api.attachment, scheduler.wrap_up,
                   scheduler.request_rollup, scheduler.open_session,
                   scheduler.read_messages, scheduler.day_start_hour,
-                  scheduler.wake, worker.memory_task, worker.recover_tasks):
+                  scheduler.wake, scheduler.forget, worker.memory_task,
+                  worker.recover_tasks):
         assert recorded(given), given
+    assert isinstance(api.files, Recorded)
     assert recorded(theophilus.tools.permissions)
     assert isinstance(theophilus.tools.memory, Recorded)
     assert isinstance(theophilus.guardrails.settings, Recorded)
@@ -179,7 +182,7 @@ def test_an_attribute_set_on_a_proxy_reaches_its_adapter(theophilus):
 def test_the_adapters_guarded_are_read_from_the_composition_root():
     assert {kind.__name__ for kind in GUARDED} == {
         "ClaudeCodeProvider", "KeyFileSecretStore", "MindPalaceMemory",
-        "UserSettings"}
+        "UserSettings", "WorkspaceFiles"}
 
 
 def test_the_adapter_of_a_port_added_later_is_guarded():

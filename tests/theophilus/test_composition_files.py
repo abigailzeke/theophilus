@@ -1,0 +1,126 @@
+"""A message's files as the composition root wires them: kept in the
+Workspace through the Files port's adapter, behind a recording proxy for
+each caller, recorded in the real memory, served after a restart, and
+forgotten, swept and cleared at the start after a day.
+
+The whole path is Theophilus wired on a temporary directory, as
+test_composition.py wires it, with the provider's adapter replaying a
+recording of Claude Code, and a clock moved on for the start after a
+day, as a test of the Scheduler moves its clock."""
+
+import http.client
+import json
+import os
+from datetime import datetime, timedelta
+from urllib.parse import quote
+
+from first_words_support import WordsRefused
+from files_support import MARKDOWN, photo
+from test_api_server import events
+from test_claude_code import FakeRunner, recorded
+from test_composition import placed, started  # noqa: F401
+from theophilus.recording import Recorded
+
+
+def call(theophilus, method, path, body=None, headers=None):
+    connection = http.client.HTTPConnection(*theophilus.api.address,
+                                            timeout=20)
+    connection.request(method, path, body=body, headers=headers or {})
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, response.headers, data
+
+
+def upload(theophilus, data, name):
+    status, _, body = call(theophilus, "POST", "/api/files", data,
+                           {"X-File-Name": quote(name)})
+    assert status == 201, body
+    return json.loads(body)
+
+
+def send(theophilus, body):
+    status, _, data = call(theophilus, "POST", "/api/messages",
+                           json.dumps(body).encode(),
+                           {"Content-Type": "application/json"})
+    return status, events(data.decode()) if status == 200 else \
+        json.loads(data)
+
+
+def named(theophilus):
+    assert call(theophilus, "PUT", "/api/names",
+                json.dumps({"agent": "Lark", "user": "Ana Lima"}).encode(),
+                {"Content-Type": "application/json"})[0] == 200
+
+
+def test_the_files_port_is_reached_through_a_proxy_for_each_caller(
+        tmp_path, started):
+    theophilus = started(placed(tmp_path), runner=WordsRefused(FakeRunner()))
+    assert isinstance(theophilus.api.files, Recorded)
+    assert theophilus.api.files.inner.workspace == placed(tmp_path).workspace
+
+
+def test_a_file_goes_in_with_a_message_and_is_served_after_a_restart(
+        tmp_path, started):
+    config = placed(tmp_path)
+    runner = WordsRefused(FakeRunner(recorded("message-resumed")))
+    theophilus = started(config, runner=runner)
+    named(theophilus)
+    plan = upload(theophilus, MARKDOWN, "plan.md")
+    status, streamed = send(theophilus, {"id": "m-1", "text": "Here.",
+                                         "files": [plan["id"]]})
+    assert status == 200 and streamed[-1][0] == "reply"
+    day = datetime.now().astimezone().date().isoformat()
+    path = config.workspace / "uploads" / day / f"{plan['id']}.md"
+    assert path.read_bytes() == MARKDOWN
+    # The words the provider is given are hers alone, as before files.
+    [(_, given, _)] = runner.starts
+    assert given == "Here."
+    read = json.loads(call(theophilus, "GET", "/api/messages")[2])
+    assert [message["files"] for message in read["messages"]] == [[], [plan]]
+    theophilus.stop()
+
+    again = started(config, runner=WordsRefused(FakeRunner()))
+    status, headers, body = call(again, "GET", f"/api/files/{plan['id']}")
+    assert (status, body) == (200, MARKDOWN)
+    assert headers["Content-Type"] == "text/plain; charset=utf-8"
+    read = json.loads(call(again, "GET", "/api/messages")[2])
+    assert read["messages"][-1]["files"] == [plan]
+
+
+def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
+    config = placed(tmp_path)
+    runner = WordsRefused(FakeRunner(recorded("message-resumed")))
+    theophilus = started(config, runner=runner)
+    named(theophilus)
+    kept = upload(theophilus, MARKDOWN, "plan.md")
+    waiting = upload(theophilus, photo("small.png"), "pier.png")
+    assert send(theophilus, {"id": "m-1", "text": "",
+                             "files": [kept["id"]]})[0] == 200
+    theophilus.stop()
+    uploads = config.workspace / "uploads"
+    day = next(uploads.iterdir())
+    # What a crash left: a file whose row was forgotten, and a store cut
+    # off. And the agent's own file, which is never removed.
+    (day / "2123456789abcdef.txt").write_text("forgotten already")
+    (day / ".3123456789abcdef.k3j2.part").write_bytes(b"half")
+    (config.workspace / "outputs").mkdir()
+    (config.workspace / "outputs" / "plan.md").write_text("# Plan")
+
+    a_day_on = timedelta(hours=25)
+    again = started(config, runner=WordsRefused(FakeRunner()),
+                    clock=lambda: datetime.now().astimezone() + a_day_on)
+    assert sorted(os.listdir(day)) == [f"{kept['id']}.md"]
+    assert (config.workspace / "outputs" / "plan.md").exists()
+    assert call(again, "GET", f"/api/files/{kept['id']}")[0] == 200
+    assert call(again, "GET", f"/api/files/{waiting['id']}")[0] == 404
+    assert again.memory.attachment(waiting["id"]) is None
+    # A message naming it now is told so.
+    status, body = send(again, {"id": "m-2", "text": "And this one.",
+                                "files": [waiting["id"]]})
+    assert (status, body["error"]) == (400, "unknown_file")
+    entries = [kept_entry.entry for kept_entry in again.log.read(
+        level="debug", components=frozenset({"scheduler"}),
+        limit=200).entries]
+    assert [(entry.name, entry.fields) for entry in entries
+            if entry.name == "forgot"] == [("forgot", {"count": 3})]

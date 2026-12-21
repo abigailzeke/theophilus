@@ -2,8 +2,9 @@
 
 It makes an outbound adapter behind each port: Mind Palace behind the
 Memory port, Claude Code twice behind the Provider port, the key file
-behind the Secret store port, the SQLite log behind the Log port, and the
-notice board behind the Notices port. It binds each use case to its ports
+behind the Secret store port, the SQLite log behind the Log port, the
+Workspace behind the Files port, and the notice board behind the Notices
+port. It binds each use case to its ports
 and gives it to the API server, the Tool server, the Scheduler or the
 Worker, which call it. The App's folder is APP_FILES when it holds an
 index.html, and None otherwise, so that a checkout that has not built the
@@ -64,6 +65,11 @@ What the parts share:
   THEOPHILUS_OFFER_SERVERS_FROM offers to copy. The Chat turn's provider
   reads whether the connectors are on as each message's run starts: the
   user's choice or, until there is one, THEOPHILUS_CONNECTORS.
+- A message's files: kept in the Workspace through the Files port, which
+  the API server stores and serves them through, and recorded in the
+  memory. The Scheduler forgets those no message named in time, at start
+  and at the start of each day, and sweeps uploads/ at start, before the
+  API server serves.
 
 The environment:
 
@@ -114,8 +120,9 @@ The start, in order:
    the system picks, and the Chat turn's provider is given its address.
 6. The orchestrator's start: the memory is given the saved names, if
    any, by set_parties; the Worker starts and recovers the tasks left
-   running; the Scheduler does what is due at start; the Tool server
-   serves; and the API server serves.
+   running; the Scheduler does what is due at start, the forgetting of
+   files and the sweep of uploads/ among it; the Tool server serves; and
+   the API server serves.
 
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
@@ -174,6 +181,7 @@ from theophilus.adapters.outbound.key_file import (
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.adapters.outbound.sqlite_log import FILE_NAME as LOG_FILE
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
+from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.agent_photo import AgentPhoto
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
@@ -189,6 +197,7 @@ from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
 from theophilus.tool_server import SEARCH_TOOL, ToolServer
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
+from theophilus.use_cases.forgetting import forgetting
 from theophilus.use_cases.memory_task import memory_task
 from theophilus.use_cases.naming import naming
 from theophilus.use_cases.wrap_up import wrap_up
@@ -456,6 +465,13 @@ class Theophilus:
         self.memory = memory_of["theophilus"]
         self._memory_of = memory_of
 
+        # A message's files, in the Workspace, behind a proxy for each
+        # caller: the API server, which stores and serves them, and the
+        # Scheduler, which forgets them.
+        files = WorkspaceFiles(configuration.workspace)
+        self._files_of = {caller: recorder.proxy(files, caller, "files")
+                          for caller in ("api_server", "scheduler")}
+
         self.guardrails = Guardrails(
             settings_of["guardrails"], own_tools=tool_prefix(TOOL_SERVER),
             search_tool=tool_prefix(TOOL_SERVER) + SEARCH_TOOL,
@@ -589,7 +605,10 @@ class Theophilus:
             read_messages=scheduled.read_messages,
             day_start_hour=scheduled.day_start_hour, turn=self.turn,
             wake=recorder.wake(lambda: self.worker.wake(), "scheduler"),
-            clock=clock, log=self.log)
+            clock=clock, log=self.log,
+            forget=recorder.passing(partial(
+                forgetting, memory=scheduled,
+                files=self._files_of["scheduler"], clock=clock)))
         self.api: ApiServer | None = None
         self.tools: ToolServer | None = None
         self._lock_file: int | None = None
@@ -648,7 +667,9 @@ class Theophilus:
             last_reply=self.recorder.last_reply,
             address=self.configuration.address,
             port=self.configuration.port, hosts=self.configuration.hosts,
-            notices=self.notices)
+            notices=self.notices, files=self._files_of["api_server"],
+            record_attachment=api.record_attachment,
+            attachment=api.attachment, clock=self._clock)
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
             # holds this memory.

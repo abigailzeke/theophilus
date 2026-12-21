@@ -20,12 +20,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import theophilus.use_cases
-from fakes import FakeMemory, FakeNotices, FakeProvider
-from theophilus.ports.memory import Message, Parties
+from fakes import FakeFiles, FakeMemory, FakeNotices, FakeProvider
+from theophilus.ports.memory import Attachment, Message, Parties
 from theophilus.ports.notices import KINDS, UNHEARD, Notices
 from theophilus.ports.provider import Answer, CallFailed, Reply, Unavailable
 from theophilus.use_cases.chat_turn import AlreadySent, chat_turn
 from theophilus.use_cases.first_words import NothingSaid, first_words
+from theophilus.use_cases.forgetting import forgetting
 from theophilus.use_cases.memory_task import memory_task
 from theophilus.use_cases.naming import NameRefused, naming
 from theophilus.use_cases.wrap_up import wrap_up
@@ -69,6 +70,7 @@ class Arranged:
         self.raw = FakeMemory()
         self.memory = Spied(self.raw, self.said)
         self.provider = FakeProvider(replies, answers)
+        self.files = FakeFiles()
         self.notices = FakeNotices()
         self.notices.watch(lambda kind: self.said.append(("notice", kind)))
         self.minutes = iter(range(999))
@@ -107,6 +109,11 @@ class Arranged:
     def task(self):
         return memory_task(memory=self.memory, provider=self.provider,
                            notices=self.notices)
+
+    def forget(self, sweep=False):
+        return forgetting(memory=self.memory, files=self.files,
+                          clock=lambda: AT + timedelta(days=2), sweep=sweep,
+                          notices=self.notices)
 
 
 def change(name):
@@ -213,10 +220,26 @@ def memory_task_scenarios():
     yield "no task pending", none.said, []
 
 
+def forgetting_scenarios():
+    # An attachment no message names is in no read of the App's, so its
+    # forgetting changes nothing a read returns, and announces nothing.
+    old = Arranged()
+    path = old.files.put("uploads/2026-12-12/0123456789abcdef.txt", b"Hi.")
+    old.raw.record_attachment(Attachment("0123456789abcdef", "sent", path,
+                                         "notes.txt", "text/plain", 3, AT))
+    assert old.forget(sweep=True) == 1 and old.files.removed == [path]
+    yield "an attachment forgotten, and its file removed", old.said, []
+
+    none = Arranged()
+    assert none.forget() == 0
+    yield "nothing to forget", none.said, []
+
+
 SCENARIOS = {"chat_turn": chat_turn_scenarios,
              "first_words": first_words_scenarios,
              "naming": naming_scenarios, "wrap_up": wrap_up_scenarios,
-             "memory_task": memory_task_scenarios}
+             "memory_task": memory_task_scenarios,
+             "forgetting": forgetting_scenarios}
 
 
 def use_cases(modules=None):
@@ -252,7 +275,7 @@ def undecided(found):
 
 def test_the_use_cases_are_found_by_scanning():
     assert {"chat_turn", "first_words", "naming", "wrap_up",
-            "memory_task"} <= set(use_cases())
+            "memory_task", "forgetting"} <= set(use_cases())
 
 
 def test_each_use_case_takes_the_notice_port_and_has_its_scenarios():

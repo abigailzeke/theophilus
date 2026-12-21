@@ -6,6 +6,7 @@ alone.
   naming       Naming: names the agent and the user
   wrap_up      Wrap-up: closes a session
   memory_task  the Memory task: runs a memory prompt
+  forgetting   Forgetting: forgets the files no message named in time
 
 Beside them, two read-only texts that ship with the package: the
 self-description, self_description.txt, which every session's context
