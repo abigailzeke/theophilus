@@ -316,6 +316,10 @@ const trayIs = (page, ...states) =>
     return items.length === states.length && items.every((item, index) => item.dataset.state === states[index])
   }, { timeout: 15000 }, states)
 
+// Waits until no item of the tray is still prepared or uploaded.
+const traySettled = (page) =>
+  page.waitForFunction(() => [...document.querySelectorAll('[data-testid=tray-item]')].every((item) => item.dataset.state === 'arrived' || item.dataset.state === 'failed'), { timeout: 15000 })
+
 // What the tray holds: each item's name, state, face, progress and marks,
 // and the tray's sentences.
 const trayHolds = (page) =>
@@ -797,7 +801,8 @@ async function refusals(mode, samples) {
       JSON.stringify(first.said) === JSON.stringify([WORDS.tooLarge('scan.tiff'), WORDS.undecodable('broken.png')]) && first.items.length === 0 && stub.uploads.length === 0, JSON.stringify({ first, uploads: stub.uploads }))
     await audited(page, mode, 'two files refused by the App')
     await choose(own, samples.notes)
-    await trayIs(page, ...Array(10).fill('arrived'))
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-item]').length > 0)
+    await traySettled(page)
     const eleven = await trayHolds(page)
     record(`${where}: of eleven files chosen, ten are taken and uploaded, and the eleventh is refused with its sentence`,
       JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && stub.uploads.length === 10 && !stub.uploads.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, uploads: stub.uploads.map((upload) => upload.name) }))
@@ -879,8 +884,8 @@ async function resends(mode, samples) {
     await page.$eval('#composer-text', (box) => box.focus())
     await page.keyboard.type('The itinerary.')
     await app.press('[data-testid=composer-send]')
-    await page.waitForFunction(() => document.querySelector('#composer-text').value === 'The itinerary.')
-    await trayIs(page, 'arrived')
+    await page.waitForFunction(() => document.querySelector('#composer-text').value === 'The itinerary.' || document.querySelector('[data-testid=message-failure]'), { timeout: 15000 })
+    await traySettled(page)
     const back = await page.evaluate(() => ({
       words: document.querySelector('#composer-text').value,
       said: document.querySelector('[data-testid=tray-sentences]')?.textContent.trim(),

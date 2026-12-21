@@ -44,7 +44,7 @@ const DISC = 'flex size-6 items-center justify-center rounded-full bg-card shado
           :type="mended(item) ? 'button' : undefined"
           :aria-label="mended(item) ? W.files.retry(item.name) : undefined"
           class="relative flex rounded-well text-left"
-          @click="mended(item) && tray.retry(item.key)"
+          @click="tray.retry(item.key)"
         >
           <!-- A picture's name, which its preview cannot say, and every
                item's state. -->
