@@ -25,9 +25,9 @@ recorded before the message and named once, in order. Its text may then
 be empty or white space alone, and is recorded as the empty text. The
 message is recorded with its attachments, which the memory attaches in
 the same write, and submitted with them: their paths, names, media types
-and sizes. A file the memory holds no attachment for, or one it will not
-attach to this message, raises the memory's AttachmentRefused before
-anything is submitted. A turn begins by forgetting the presented
+and sizes. A file the memory holds no attachment for, one whose ID is not
+of a file's ID's form, or one it will not attach to this message, raises
+the memory's AttachmentRefused before anything is submitted. A turn begins by forgetting the presented
 attachments of its own conversation ID that no reply holds, left by a
 turn of the same message that failed, so a turn sent again starts clean.
 The reply is recorded with the presented attachments of its turn, with
@@ -76,6 +76,7 @@ from dataclasses import replace
 from datetime import datetime
 from importlib import resources
 
+from theophilus.ports.files import is_id
 from theophilus.ports.memory import (
     Attachment,
     AttachmentRefused,
@@ -197,10 +198,10 @@ def _named(memory: Memory, files: tuple[str, ...]
            ) -> tuple[Attachment, ...]:
     """The attachments a message names, read from the memory, in order.
     Raises AttachmentRefused for an ID no attachment the memory holds has,
-    or can have."""
+    or that is not of a file's ID's form, which is never looked up."""
     named = []
     for id in files:
-        held = memory.attachment(id) if _an_id(id) else None
+        held = memory.attachment(id) if is_id(id) else None
         if held is None:
             raise AttachmentRefused("a message names a file the memory "
                                     "holds no attachment for")
@@ -286,13 +287,6 @@ def _check(text: object, conversation_id: object,
                                  f"which is not text",
                                  kind="invalid_character")
     return tuple(files)
-
-
-def _an_id(value: str) -> bool:
-    """Whether value can be an ID the memory takes: 1 to ID_LENGTH
-    characters, with no NUL and no half of a surrogate pair."""
-    return 1 <= len(value) <= ID_LENGTH and "\x00" not in value and \
-        not _half_pair(value)
 
 
 def _half_pair(value: str) -> bool:

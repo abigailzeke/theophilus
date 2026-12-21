@@ -3,8 +3,12 @@ arrive: a picture by the agent's photo's readers with limits of its own, a
 PDF by its first bytes, text by an incremental decoder; and a file's name.
 The photo's own check keeps its limits."""
 
+import os
 import struct
+import subprocess
+import sys
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -41,6 +45,10 @@ from theophilus.file_types import (
     is_name,
     label,
 )
+
+
+TESTS = Path(__file__).resolve().parent
+SOURCE = TESTS.parents[1] / "src"
 
 
 def checked(name, data, piece=64 * 1024):
@@ -165,6 +173,29 @@ def test_the_photos_check_takes_its_limits_as_parameters():
     with pytest.raises(PhotoRefused) as raised:
         picture_of(broken, side=11)
     assert raised.value.reason == "unreadable"
+
+
+def test_the_photos_refusals_are_mapped_by_the_photos_own_words():
+    # The photo's words changed, in a process of its own: each is still a
+    # file's refusal of its kind.
+    told = subprocess.run([sys.executable, "-c", (
+        "import sys\n"
+        f"sys.path.insert(0, {str(TESTS)!r})\n"
+        "import theophilus.agent_photo as photo\n"
+        "photo.TOO_LARGE, photo.UNREADABLE = 'over', 'broken'\n"
+        "photo.TOO_MANY_PIXELS = 'too_wide'\n"
+        "from theophilus.file_types import Checking, FileRefused\n"
+        "from files_support import photo as fixture, png_of\n"
+        "for data in (fixture('small.jpg')[:-2], fixture('wide-4097.png')):\n"
+        "    checking = Checking('pier.jpg', data[:12])\n"
+        "    checking.feed(data)\n"
+        "    try:\n"
+        "        checking.end()\n"
+        "    except FileRefused as refused:\n"
+        "        print(refused.kind)\n")],
+        capture_output=True, text=True, check=True,
+        env={**os.environ, "PYTHONPATH": str(SOURCE)})
+    assert told.stdout.split() == [UNREADABLE, TOO_MANY_PIXELS]
 
 
 def test_the_type_a_picture_begins_as_is_read_from_its_first_bytes():

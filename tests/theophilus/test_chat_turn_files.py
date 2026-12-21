@@ -109,8 +109,10 @@ def test_a_message_of_another_form_is_refused_before_any_port(text, files):
 
 
 @pytest.mark.parametrize("named", [
-    "2123456789abcdef", "", "x" * 201, "a\x00b", "\ud800"],
-    ids=["no such attachment", "empty", "too long", "a nul", "half a pair"])
+    "2123456789abcdef", "", "x" * 201, "a\x00b", "\ud800",
+    "0123456789ABCDEF", "123456789abcdef"],
+    ids=["no such attachment", "empty", "too long", "a nul", "half a pair",
+         "upper case", "fifteen digits"])
 def test_a_file_the_memory_holds_none_for_is_refused_before_it_is_sent(
         memory, named):
     provider = FakeProvider([REPLY])
@@ -119,6 +121,19 @@ def test_a_file_the_memory_holds_none_for_is_refused_before_it_is_sent(
     assert memory.messages == [] and provider.submissions == []
     # Before a session is chosen, so no session's context is built for it.
     assert memory.contexts == []
+
+
+def test_an_id_not_of_a_files_form_is_never_looked_up(memory):
+    # The memory takes an ID of any form; a file's is new_id's alone, as
+    # GET /api/files/<id> asks.
+    memory.record_attachment(Attachment(
+        "pier-photo", "sent", "uploads/2026-12-10/pier-photo.jpg",
+        "pier.jpg", "image/jpeg", 10, AT))
+    log = []
+    with pytest.raises(AttachmentRefused):
+        turn(Logged(memory, "memory", log), FakeProvider([REPLY]))(
+            "Here.", "m-1", ("pier-photo",))
+    assert log == []
 
 
 def test_a_file_attached_already_is_refused_by_the_memory_before_it_is_sent(

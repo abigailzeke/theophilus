@@ -9,7 +9,10 @@ anybody."""
 import http.client
 import json
 import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 import socket
 import stat
 from datetime import datetime, timedelta, timezone
@@ -32,6 +35,8 @@ from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MOST_BYTES, PICTURE_BYTES
 from theophilus.ports.memory import Attachment, AttachmentRefused
 from theophilus.ports.provider import Unavailable
+
+SOURCE = Path(__file__).resolve().parents[2] / "src"
 
 # The time a file is received at, a day the folder is named for.
 RECEIVED = datetime(2026, 12, 12, 23, 59, 30,
@@ -323,6 +328,28 @@ def test_a_removal_that_fails_never_hides_the_memorys_error(workspace):
         assert (status, body["error"]) == (503, "memory_unavailable")
     finally:
         world.server.stop()
+
+
+def test_each_refusals_sentence_is_formed_from_the_limits():
+    # Read with limits of another size, in a process of its own.
+    told = subprocess.run([sys.executable, "-c", (
+        "import json\n"
+        "import theophilus.file_types as limits\n"
+        "limits.NAME_LENGTH, limits.MOST_BYTES = 99, 3 * limits.MIB\n"
+        "limits.PICTURE_BYTES, limits.PICTURE_SIDE = 2 * limits.MIB, 12345\n"
+        "from theophilus.adapters.inbound import api_server\n"
+        "print(json.dumps([api_server.FILE_REFUSED,\n"
+        "                  api_server.FILE_BODY_REFUSED]))")],
+        capture_output=True, text=True, check=True,
+        env={**os.environ, "PYTHONPATH": str(SOURCE)})
+    files, bodies = json.loads(told.stdout)
+    sentences = {kind: message for kind, (_, message) in files.items()}
+    assert "1 to 99 characters" in sentences["bad_name"]
+    assert "at most 3 MiB, and a picture at most 2 MiB" in \
+        sentences["too_large"]
+    assert "12,345 pixels wide and 12,345 high" in sentences["too_many_pixels"]
+    # A body refused by its length is told the same.
+    assert bodies["too_large"] == ["too_large", sentences["too_large"]]
 
 
 def test_each_refusal_has_its_status_and_a_message_of_its_own():

@@ -19,6 +19,7 @@ as code points, with no control character, C0, DEL or C1, and no "/" or
 import codecs
 from dataclasses import dataclass
 
+from theophilus import agent_photo
 from theophilus.agent_photo import (
     HEAD,
     JPEG,
@@ -29,11 +30,12 @@ from theophilus.agent_photo import (
     picture_type,
 )
 
-# The most bytes a file holds, and a picture, which is read into memory
-# for its check; the most pixels on a picture's side; the most files a
-# message carries; and the most characters of a file's name.
-MOST_BYTES = 20 * 1024 * 1024
-PICTURE_BYTES = 8 * 1024 * 1024
+# A mebibyte. The most bytes a file holds, and a picture, which is read
+# into memory for its check; the most pixels on a picture's side; the most
+# files a message carries; and the most characters of a file's name.
+MIB = 1024 * 1024
+MOST_BYTES = 20 * MIB
+PICTURE_BYTES = 8 * MIB
 PICTURE_SIDE = 4096
 MOST_FILES = 10
 NAME_LENGTH = 255
@@ -59,9 +61,10 @@ UNREADABLE = "unreadable"
 TOO_MANY_PIXELS = "too_many_pixels"
 
 # Each refusal of a picture's check, as the kind a file's refusal is.
-_PICTURE_REFUSED = {"too_large": TOO_LARGE, "not_a_photo": UNSUPPORTED_TYPE,
-                    "unreadable": UNREADABLE,
-                    "too_many_pixels": TOO_MANY_PIXELS}
+_PICTURE_REFUSED = {agent_photo.TOO_LARGE: TOO_LARGE,
+                    agent_photo.NOT_A_PHOTO: UNSUPPORTED_TYPE,
+                    agent_photo.UNREADABLE: UNREADABLE,
+                    agent_photo.TOO_MANY_PIXELS: TOO_MANY_PIXELS}
 
 _PDF_SIGNATURE = b"%PDF-"
 

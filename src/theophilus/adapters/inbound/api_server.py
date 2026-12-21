@@ -263,17 +263,23 @@ FILES = "/api/files"
 FILE = "/api/files/<id>"
 FILE_NAME = "X-File-Name"
 FILE_REFUSED = {
-    file_types.BAD_NAME: (400, "A file's name is 1 to 255 characters, with "
+    file_types.BAD_NAME: (400, f"A file's name is 1 to "
+                               f"{file_types.NAME_LENGTH} characters, with "
                                "no control character, / or \\, "
                                "percent-encoded as UTF-8."),
-    file_types.TOO_LARGE: (413, "A file holds at most 20 MiB, and a picture "
-                                "at most 8 MiB."),
+    file_types.TOO_LARGE: (413, f"A file holds at most "
+                                f"{file_types.MOST_BYTES // file_types.MIB} "
+                                f"MiB, and a picture at most "
+                                f"{file_types.PICTURE_BYTES // file_types.MIB}"
+                                f" MiB."),
     file_types.UNSUPPORTED_TYPE: (415, "A file is a JPEG, a PNG or a WebP "
                                        "picture, a PDF, or text."),
     file_types.UNREADABLE: (422, "This picture cannot be read whole as the "
                                  "type it begins as."),
-    file_types.TOO_MANY_PIXELS: (422, "A picture is at most 4,096 pixels "
-                                      "wide and 4,096 high."),
+    file_types.TOO_MANY_PIXELS: (422, f"A picture is at most "
+                                      f"{file_types.PICTURE_SIDE:,} pixels "
+                                      f"wide and {file_types.PICTURE_SIDE:,} "
+                                      f"high."),
 }
 FILE_BODY_REFUSED = {
     **{reason: BODY_REFUSED[reason] for reason in SIZED_REASONS},
