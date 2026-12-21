@@ -568,8 +568,9 @@ async function icons() {
       assert.equal(status, 200, name)
       assert.equal(bytes.subarray(1, 4).toString('ascii'), 'PNG', name)
       assert.deepEqual(pngSize(bytes), [180, 180], name)
-      // Drawn by the browser: a corner and the middle, each opaque, the
-      // corner in bottle green and the middle in the arch's light.
+      // Drawn by the browser: a corner and the middle of the seal's ground
+      // line, each opaque, the corner in bottle green and the line in the
+      // seal's light.
       const pixels = await page.evaluate(async (src) => {
         const image = new Image()
         image.src = src
@@ -579,11 +580,11 @@ async function icons() {
         canvas.height = image.height
         const g = canvas.getContext('2d', { willReadFrequently: true })
         g.drawImage(image, 0, 0)
-        return { corner: [...g.getImageData(0, 0, 1, 1).data], middle: [...g.getImageData(90, 100, 1, 1).data] }
+        return { corner: [...g.getImageData(0, 0, 1, 1).data], middle: [...g.getImageData(90, 121, 1, 1).data] }
       }, `/${name}`)
       assert.deepEqual(pixels.corner, [0x1d, 0x3d, 0x30, 255], `${name}: its corner is bottle green and opaque`)
       assert.equal(pixels.middle[3], 255, `${name}: opaque`)
-      assert.ok(pixels.middle[0] > 200, `${name}: the arch is light`)
+      assert.ok(pixels.middle[0] > 200, `${name}: the seal's ground line is light`)
     }
     const favicon = await fetched('favicon.ico')
     assert.equal(favicon.status, 200)
