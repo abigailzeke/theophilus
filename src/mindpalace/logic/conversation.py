@@ -73,9 +73,10 @@ def record_message(unit: Unit, session: str, time: datetime, sender: str,
     for id in attachments:
         _check_named(unit, id, DIRECTIONS[sender])
     id = unit.add_message(session, time, sender, text, job, conversation_id)
-    unit.join_message(attachments, id)
-    [recorded] = unit.messages([id])
-    return _recorded(recorded, created=True)
+    if attachments:
+        unit.join_message(attachments, id)
+    return Recorded(id, True, session, time, text,
+                    tuple(unit.attachment(each) for each in attachments))
 
 
 def kept_text(text: str) -> str:
