@@ -5,7 +5,10 @@ built app_files, with the real Chat turn, Naming, Wrap-up and First words,
 the real Guardrails over User settings in a folder of its own, the models'
 routes with Claude Code's own choices over the same User settings, and a
 notice board. The memory and the provider are the project's fakes, built
-as the server's own tests build them. Every other part is a stand-in from
+as the server's own tests build them. A message's files are kept by the
+real Files port's adapter over a Workspace of the server's own, in the
+folder it is given, and recorded in the fake memory, so that the file
+routes are the server's. Every other part is a stand-in from
 tests/theophilus/api_server_support.py that holds nothing. No model and no
 Claude Code is started.
 
@@ -38,6 +41,7 @@ from fakes import FakeMemory, FakeProvider
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.adapters.outbound.claude_code import CHOICES
+from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
 from theophilus.ports.provider import ROLES, Reply
@@ -126,6 +130,7 @@ class Provider:
 def main():
     folder = Path(sys.argv[1])
     (folder / "settings").mkdir(mode=0o700, exist_ok=True)
+    (folder / "workspace").mkdir(mode=0o700, exist_ok=True)
     settings = UserSettings(folder / "settings")
     memory_fake = FakeMemory()
     # A wrap-up begins at the time it is made, as the memory's does.
@@ -181,6 +186,10 @@ def main():
         names=names, default_agent_name="Theo",
         open_session=memory.open_session, read_messages=memory.read_messages,
         app_files=APP_FILES, address="127.0.0.1", port=0,
+        files=WorkspaceFiles(folder / "workspace"),
+        record_attachment=memory.record_attachment,
+        attachment=memory.attachment,
+        clock=lambda: datetime.now().astimezone(),
         **parts(
             # The connections over the same User settings, none
             # offered from Claude Code, and no run of a message yet.
