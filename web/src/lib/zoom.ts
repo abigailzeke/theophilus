@@ -30,7 +30,8 @@ export const MOST = 4
 export const DOUBLED = 2.5
 export const FITTED: View = Object.freeze({ scale: 1, x: 0, y: 0 })
 
-const within = (value: number, most: number) => Math.min(most, Math.max(-most, value))
+// A value within ±most, never -0, which a held offset of none would be.
+const within = (value: number, most: number) => Math.min(most, Math.max(-most, value)) + 0
 
 export function held(view: View, picture: Size, frame: Size): View {
   const scale = Math.min(MOST, Math.max(1, view.scale))
