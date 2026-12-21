@@ -1,6 +1,7 @@
 // The picture viewer, as jsdom sees it, which has no modal dialog of its
 // own: a stand-in for the browser's showModal and close counts them. The
-// viewer opens for a picture, named by its file's name; closes by its
+// viewer opens for a picture, named by its file's name, isolated, which
+// it draws nowhere; closes by its
 // control and when the browser closes it, as on Escape, and says so; and
 // gives the focus back to what held it, the picture's tile, where the
 // browser leaves it on the page. Its zoom is lib/zoom.ts's, and its
@@ -10,7 +11,7 @@ import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import PictureViewer from '../../src/components/PictureViewer.vue'
 import type { AttachedFile } from '../../src/lib/files'
-import { W } from '../../src/lib/words'
+import { isolated, W } from '../../src/lib/words'
 
 const kept = { showModal: HTMLDialogElement.prototype.showModal, close: HTMLDialogElement.prototype.close }
 const calls = { opened: 0, closed: 0 }
@@ -56,7 +57,8 @@ describe('the picture viewer', () => {
     await nextTick()
     const opened = {
       open: dialog.open,
-      named: dialog.getAttribute('aria-label'),
+      named: document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.querySelector('bdi')?.textContent,
+      unseen: document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.classList.contains('sr-only'),
       picture: [root.querySelector('[data-testid=viewer-picture]')?.getAttribute('src'), root.querySelector('[data-testid=viewer-picture]')?.getAttribute('alt')],
       control: root.querySelector('[data-testid=viewer-close]')?.getAttribute('aria-label'),
     }
@@ -66,7 +68,7 @@ describe('the picture viewer', () => {
     await nextTick()
     const closed = { open: dialog.open, file: file.value, focus: document.activeElement === tile }
     unmount()
-    expect(opened).toEqual({ open: true, named: 'hill.jpg', picture: ['/api/files/hill', 'hill.jpg'], control: W.files.close })
+    expect(opened).toEqual({ open: true, named: 'hill.jpg', unseen: true, picture: ['/api/files/hill', isolated('hill.jpg')], control: W.files.close })
     expect(closed).toEqual({ open: false, file: null, focus: true })
     expect(calls).toEqual({ opened: 1, closed: 1 })
   })

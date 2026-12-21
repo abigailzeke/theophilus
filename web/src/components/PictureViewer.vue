@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // PictureViewer: a picture of the conversation, full screen, in the
 // browser's own modal dialog, opened from the App's root while `file` is
-// given. The browser keeps the focus inside it and returns it, when it
+// given, named for a screen reader by its file's name, isolated, which it
+// draws nowhere. The browser keeps the focus inside it and returns it, when it
 // closes, to where it was, the picture's tile; where a browser leaves it
 // on the page, the App gives it back there, as PermissionDialog does. It
 // closes by its control, at its upper right inside the screen's safe
@@ -20,7 +21,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { filePath, type AttachedFile } from '../lib/files'
 import { FITTED, moved, pinched, toggled, transformOf, zoomedAt, type Point, type Size, type View } from '../lib/zoom'
-import { W } from '../lib/words'
+import { isolated, W } from '../lib/words'
 
 const props = defineProps<{ file: AttachedFile | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -34,6 +35,9 @@ const TAP_MS = 300
 const TAP_MOVE = 10
 const TWICE_MS = 300
 const TWICE_MOVE = 30
+
+// The id of the dialog's name.
+const NAME_ID = 'picture-viewer-name'
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const frame = ref<HTMLElement | null>(null)
@@ -153,7 +157,8 @@ function wheel(event: WheelEvent) {
 </script>
 
 <template>
-  <dialog ref="dialog" data-testid="picture-viewer" :class="PLACE" :aria-label="props.file?.name" @close="closed">
+  <dialog ref="dialog" data-testid="picture-viewer" :class="PLACE" :aria-labelledby="NAME_ID" @close="closed">
+    <span :id="NAME_ID" data-testid="viewer-name" class="sr-only"><bdi>{{ props.file?.name }}</bdi></span>
     <div
       ref="frame"
       data-testid="viewer-frame"
@@ -171,7 +176,7 @@ function wheel(event: WheelEvent) {
         :src="filePath(props.file.id)"
         :width="props.file.width ?? undefined"
         :height="props.file.height ?? undefined"
-        :alt="props.file.name"
+        :alt="isolated(props.file.name)"
         draggable="false"
         class="h-auto max-h-full w-auto max-w-full"
         :class="gliding && 'transition-transform duration-base ease-standard motion-reduce:transition-none'"
