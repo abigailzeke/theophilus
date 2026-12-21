@@ -232,7 +232,7 @@ def test_only_versions_3_and_4_are_upgraded():
         ["CREATE", "TABLE", "attachments"],
         ["CREATE", "UNIQUE", "INDEX"],
         ["CREATE", "INDEX", "attachments_unattached"],
-        ["CREATE", "TRIGGER", "attachments_checked"],
+        ["CREATE", "TRIGGER", "attachments_attached_once"],
         ["CREATE", "TRIGGER", "attachments_attached"],
         ["CREATE", "TRIGGER", "attachments_fixed"],
         ["CREATE", "TRIGGER", "attachments_not_deleted"]]

@@ -122,7 +122,8 @@ def killed(directory, key, point):
 # The points of each upgrade after its transaction's start: its steps,
 # the version each sets, and its commit. Version 3's takes version 4's
 # steps after its own.
-FROM_4 = ("CREATE TABLE attachments", "CREATE TRIGGER attachments_attached",
+FROM_4 = ("CREATE TABLE attachments", "CREATE INDEX attachments_unattached",
+          "CREATE TRIGGER attachments_attached_once",
           "CREATE TRIGGER attachments_not_deleted", "PRAGMA user_version = 5",
           "before commit")
 FROM_3 = ("ALTER TABLE", "PRAGMA user_version = 4", *FROM_4)

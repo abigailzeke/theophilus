@@ -1124,7 +1124,7 @@ _ATTACHMENTS = (
     # forgotten.
     "CREATE INDEX attachments_unattached ON attachments (turn) "
     "WHERE message IS NULL",
-    f"""CREATE TRIGGER attachments_checked BEFORE INSERT ON attachments
+    f"""CREATE TRIGGER attachments_attached_once BEFORE INSERT ON attachments
     WHEN NEW.message IS NOT NULL
     BEGIN {_refuse('attachments_attached_once')}; END""",
     f"""CREATE TRIGGER attachments_attached
