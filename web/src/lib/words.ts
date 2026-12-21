@@ -1199,9 +1199,10 @@ export const W = {
     failed: 'Failed',
     needsAuth: 'Needs sign-in',
     disabled: 'Turned off',
-    // Where to sign in to a connector that needs its own sign-in: the text
-    // before the address, the address, and the text after it.
-    signIn: ['Sign in at ', 'claude.ai/customize/connectors', '. The agent cannot do this.'] as const,
+    // Where to sign in to a connector that needs its own sign-in: the line
+    // before the address, then the address, drawn on a line of its own.
+    signIn: 'The agent cannot sign in for you. Sign in at:',
+    signInLink: 'claude.ai/customize/connectors',
     signInAddress: 'https://claude.ai/customize/connectors',
     // The toggle that lists a server's tools, labelled with their count;
     // `noTools` when it has none.

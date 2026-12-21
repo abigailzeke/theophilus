@@ -17,10 +17,11 @@
 // - "Found in your Claude Code": servers in the user's own Claude Code
 //   that are not in the list, each copied whole with one tap.
 // - "Account connectors": the switch (the user's own setting) and the
-//   account connectors the agent's latest reply had. Each shows its state
-//   and, if it needs its own sign-in, where to sign in. The switch is never
-//   disabled while it saves, so it keeps the focus: it is aria-busy and
-//   aria-disabled, and a second press is ignored.
+//   account connectors the agent's latest reply had. Each shows its name
+//   without Claude Code's leading "claude.ai ", its state and, if it needs
+//   its own sign-in, where to sign in, the address on a line of its own.
+//   The switch is never disabled while it saves, so it keeps the focus: it
+//   is aria-busy and aria-disabled, and a second press is ignored.
 //
 // Under each connector and server the latest reply reported is what that
 // reply found of it (ConnectionSeen). A change takes effect from the
@@ -32,6 +33,7 @@ import { api } from '../app'
 import type { NewConnection, Result } from '../lib/api'
 import {
   commandSpaces,
+  connectorName,
   nameProblem,
   readEnvironment,
   shapeConnections,
@@ -456,9 +458,9 @@ watch(
       <ItemGroup v-if="on && accountSeen?.length" data-testid="connections-account-list">
         <Item v-for="(connector, index) in accountSeen" :key="connector.name" data-testid="connection">
           <ItemContent>
-            <ItemTitle :id="`connector-${index}-name`" data-testid="connection-name"><VisibleText :text="connector.name" ascii /></ItemTitle>
+            <ItemTitle :id="`connector-${index}-name`" data-testid="connection-name"><VisibleText :text="connectorName(connector.name)" ascii /></ItemTitle>
             <ConnectionSeen v-model:open="opened[`account-${connector.name}`]" :server="connector" :control="`connector-${index}`">
-              <ItemDescription v-if="connector.status === 'needs-auth'" data-testid="settings-says">{{ C.signIn[0] }}<a :href="C.signInAddress" target="_blank" rel="noopener noreferrer">{{ C.signIn[1] }}</a>{{ C.signIn[2] }}</ItemDescription>
+              <ItemDescription v-if="connector.status === 'needs-auth'" data-testid="settings-says">{{ C.signIn }}<br /><a :href="C.signInAddress" target="_blank" rel="noopener noreferrer">{{ C.signInLink }}</a></ItemDescription>
             </ConnectionSeen>
           </ItemContent>
         </Item>

@@ -6,7 +6,9 @@
 //   environment variables;
 // - nameProblem(), commandSpaces() and urlProblem() check the form as the
 //   server does, so the form can say what is wrong before it sends. The
-//   server checks everything again.
+//   server checks everything again;
+// - connectorName() and stateWord() write an account connector's name and
+//   a state the App has no words for, as the group draws them.
 
 // What the server reports about a server besides its name and kind: for a
 // local program, the command's last path component and the argument count;
@@ -223,4 +225,24 @@ export function urlProblem(url: string): boolean {
   } catch {
     return true
   }
+}
+
+// What Claude Code writes before each of the account's connectors' names.
+const CONNECTOR_LEAD = 'claude.ai '
+
+// An account connector's name as its group draws it, under a heading that
+// says whose they are: without Claude Code's leading "claude.ai ", so
+// "claude.ai Gmail" is "Gmail". A name with nothing after it is drawn
+// whole. Only the drawing changes: the name itself is kept for every other
+// use.
+export function connectorName(name: string): string {
+  const drawn = name.startsWith(CONNECTOR_LEAD) ? name.slice(CONNECTOR_LEAD.length) : name
+  return drawn.trim() ? drawn : name
+}
+
+// A state of Claude Code's that the App has no words for, as it is drawn
+// beside the App's own: with its first letter in capitals, so "restarting"
+// is "Restarting".
+export function stateWord(state: string): string {
+  return `${state.charAt(0).toUpperCase()}${state.slice(1)}`
 }

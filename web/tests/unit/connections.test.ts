@@ -7,7 +7,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { plain } from '../../src/lib/grants'
-import { commandSpaces, nameProblem, readEnvironment, shapeConnections, shapeSeen, splitArguments, toolNameOf, urlProblem } from '../../src/lib/connections'
+import { commandSpaces, connectorName, nameProblem, readEnvironment, shapeConnections, shapeSeen, splitArguments, stateWord, toolNameOf, urlProblem } from '../../src/lib/connections'
 import { READS_FOR } from '../../src/lib/live'
 import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { W } from '../../src/lib/words'
@@ -321,7 +321,7 @@ describe('the Connections group', () => {
     expect(root.textContent).toContain(C.accountSlow)
   })
 
-  it('lists each connector the latest run had, with its state, when, its tools and where to sign in', async () => {
+  it('lists each connector the latest run had, by its name without “claude.ai ”, with its state, when, its tools and where to sign in', async () => {
     const today = new Date()
     today.setHours(14, 2, 0, 0)
     served.seen = {
@@ -331,14 +331,15 @@ describe('the Connections group', () => {
         { name: 'claude.ai Calendar', status: 'pending', from: 'account', tools: [] },
         { name: 'claude.ai Board', status: 'needs-auth', from: 'account', tools: [] },
         { name: 'claude.ai Drive', status: 'failed', from: 'account', tools: null },
+        { name: 'claude.ai Notes', status: 'restarting', from: 'account', tools: null },
       ],
       seen_at: today.toISOString(),
       connectors: true,
     }
     const { root } = await group()
     expect(text(root.querySelector('[data-testid=connections-account-line]'))).toBe('As of your last message, at 14:02.')
-    expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-name]')).toEqual(['claude.ai Gmail', 'claude.ai Calendar', 'claude.ai Board', 'claude.ai Drive'])
-    expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-state]')).toEqual(['Connected', 'Still connecting', 'Needs sign-in', 'Failed'])
+    expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-name]')).toEqual(['Gmail', 'Calendar', 'Board', 'Drive', 'Notes'])
+    expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-state]')).toEqual(['Connected', 'Still connecting', 'Needs sign-in', 'Failed', 'Restarting'])
     const toggle = button(root, '2 tools')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect((root.querySelector('#connector-0-tools') as HTMLElement).hidden).toBe(true)
@@ -349,7 +350,13 @@ describe('the Connections group', () => {
     expect(all(root, '#connector-0-tools li')).toEqual(['search_threads', 'get_thread'])
     const signIn = root.querySelector('[data-testid=connections-account-list] a') as HTMLAnchorElement
     expect(signIn.href).toBe('https://claude.ai/customize/connectors')
-    expect(text(signIn.parentElement)).toBe('Sign in at claude.ai/customize/connectors. The agent cannot do this.')
+    const drawn = [...(signIn.parentElement?.childNodes ?? [])].filter((node) => node.nodeType !== Node.TEXT_NODE || node.textContent)
+    expect(drawn.map((node) => (node.nodeType === Node.TEXT_NODE ? node.textContent : node.nodeName))).toEqual([
+      'The agent cannot sign in for you. Sign in at:',
+      'BR',
+      'A',
+    ])
+    expect(signIn.textContent).toBe('claude.ai/customize/connectors')
     expect(root.textContent).not.toContain('search_memory')
   })
 
@@ -399,7 +406,7 @@ describe('the Connections group', () => {
     props.noticed += 1
     await flush()
     expect(all(root, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]')).toEqual(['made-elsewhere'])
-    expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-name]')).toEqual(['claude.ai Gmail'])
+    expect(all(root, '[data-testid=connections-account-list] [data-testid=connection-name]')).toEqual(['Gmail'])
   })
 
   it('says a failed change, and shows what the server holds', async () => {
@@ -446,6 +453,24 @@ describe('the Log’s sentences for the new calls', () => {
 })
 
 describe('names, commands and lines of the Connections group', () => {
+  it('draws an account connector’s name without Claude Code’s leading “claude.ai ”, and any other name whole', () => {
+    expect(connectorName('claude.ai Gmail')).toBe('Gmail')
+    expect(connectorName('claude.ai Google Calendar')).toBe('Google Calendar')
+    expect(connectorName('claude.ai monday.com')).toBe('monday.com')
+    expect(connectorName('claude.ai ')).toBe('claude.ai ')
+    expect(connectorName('claude.ai  ')).toBe('claude.ai  ')
+    expect(connectorName('claude.aiGmail')).toBe('claude.aiGmail')
+    expect(connectorName('Claude.ai Gmail')).toBe('Claude.ai Gmail')
+    expect(connectorName('Gmail claude.ai ')).toBe('Gmail claude.ai ')
+  })
+
+  it('writes a state it has no words for with its first letter in capitals', () => {
+    expect(stateWord('restarting')).toBe('Restarting')
+    expect(stateWord('Restarting')).toBe('Restarting')
+    expect(stateWord('needs-reauth')).toBe('Needs-reauth')
+    expect(stateWord('')).toBe('')
+  })
+
   it('folds a name as Claude Code does in its tools’ names, and checks it so', () => {
     expect(toolNameOf('claude.ai Gmail')).toBe('claude_ai_Gmail')
     expect(nameProblem('claude_ai_Gmail', [])).toBe('name_connector')

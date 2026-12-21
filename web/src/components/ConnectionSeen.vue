@@ -9,7 +9,7 @@
 // name across every read.
 import type { Component } from 'vue'
 import type { BadgeVariants } from '@/components/ui/badge'
-import type { SeenServer } from '../lib/connections'
+import { stateWord, type SeenServer } from '../lib/connections'
 import { CheckIcon, CircleAlertIcon, CircleDashedIcon, CircleOffIcon, ClockIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
@@ -27,7 +27,8 @@ interface Tone { words: string; variant: BadgeVariants['variant']; icon: Compone
 
 // Each state the run names: well in green, wanting in amber, failed in red,
 // and on its way or turned off in grey. A state of Claude Code's that the
-// App has no words for is shown as Claude Code names it, in grey.
+// App has no words for is shown in Claude Code's word, with its first
+// letter in capitals, in grey.
 const TONES: Record<string, Tone> = {
   'connected': { words: C.connected, variant: 'default', icon: CheckIcon },
   'needs-auth': { words: C.needsAuth, variant: 'warning', icon: TriangleAlertIcon },
@@ -39,7 +40,7 @@ const TONES: Record<string, Tone> = {
 const tone = computed((): Tone | null => {
   const status = props.server.status
   if (status === null) return null
-  return Object.hasOwn(TONES, status) ? TONES[status] : { words: status, variant: 'quiet', icon: CircleDashedIcon }
+  return Object.hasOwn(TONES, status) ? TONES[status] : { words: stateWord(status), variant: 'quiet', icon: CircleDashedIcon }
 })
 </script>
 

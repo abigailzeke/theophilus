@@ -596,14 +596,15 @@ function looksOf(what, { focused, own }) {
     }
   }
   if (what === 'badges') {
-    // A state the App has no words for is said in Claude Code's, in grey.
+    // A state the App has no words for is said in Claude Code's, its first
+    // letter in capitals, in grey.
     const TONES = {
       'Connected': ['primary-subtle', 'primary-text'],
       'Needs sign-in': ['warning-subtle', 'warning'],
       'Failed': ['destructive-subtle', 'destructive'],
       'Still connecting': ['muted', 'muted-foreground'],
       'Turned off': ['muted', 'muted-foreground'],
-      'restarting': ['muted', 'muted-foreground'],
+      'Restarting': ['muted', 'muted-foreground'],
     }
     const seen = new Set()
     for (const badge of all('[data-testid=connection-state]')) {

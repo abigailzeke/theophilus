@@ -344,10 +344,28 @@ async function whole() {
     // switch's own changes brought is over.
     await sleep(1000)
     await server.said(SEEN, true)
-    await waitText(page, '[data-testid=connections-account-list] [data-testid=connection-name]', 'claude.ai Gmail')
-    assert.deepEqual(await text(page, '[data-testid=connections-account-list] [data-testid=connection-name]'), ['claude.ai Gmail', 'claude.ai Google Calendar', 'claude.ai monday.com', 'claude.ai Slow Board'])
+    // Each connector by its name without "claude.ai ", under the heading
+    // that says they are the account's; and where to sign in, the address
+    // on a line of its own, with nothing after it.
+    await waitText(page, '[data-testid=connections-account-list] [data-testid=connection-name]', 'Gmail')
+    assert.deepEqual(await text(page, '[data-testid=connections-account-list] [data-testid=connection-name]'), ['Gmail', 'Google Calendar', 'monday.com', 'Slow Board'])
     assert.deepEqual(await text(page, '[data-testid=connections-account-list] [data-testid=connection-state]'), ['Connected', 'Connected', 'Needs sign-in', 'Still connecting'])
-    assert.ok((await text(page, '[data-testid=connections-account-list] [data-testid=settings-says]')).includes('Sign in at claude.ai/customize/connectors. The agent cannot do this.'))
+    assert.deepEqual(
+      await page.$$eval('[data-testid=connections-account-list] [data-testid=settings-says] a', (links) =>
+        links.map((link) => {
+          // What the line draws, without the empty text that marks where
+          // a slot begins and ends.
+          const drawn = [...link.parentElement.childNodes].filter((node) => node.nodeType !== Node.TEXT_NODE || node.textContent)
+          const lead = document.createRange()
+          lead.selectNodeContents(drawn[0])
+          const address = document.createRange()
+          address.selectNodeContents(link)
+          return [drawn.map((node) => (node.nodeType === Node.TEXT_NODE ? node.textContent : node.nodeName)), link.textContent, address.getBoundingClientRect().top >= lead.getBoundingClientRect().bottom - 0.5]
+        }),
+      ),
+      [[['The agent cannot sign in for you. Sign in at:', 'BR', 'A'], 'claude.ai/customize/connectors', true]],
+      'where to sign in, the address on a line of its own',
+    )
     await page.click('#connector-0-tools-toggle')
     await waitText(page, '#connector-0-tools li', 'create_draft')
     assert.deepEqual(await text(page, '#connector-0-tools li'), ['search_threads', 'get_thread', 'create_draft'])
@@ -396,7 +414,7 @@ async function measured(name, viewport, theme) {
     await waitText(page, '[data-testid=connections-own] > [data-testid=connections-list] [data-testid=connection-name]', 'board')
     await server.said(SEEN, true)
     await waitText(page, '[data-testid=connection-own-sign-in]', OWN_SIGN_IN)
-    await waitText(page, '[data-testid=connections-account-list] [data-testid=connection-name]', 'claude.ai Gmail')
+    await waitText(page, '[data-testid=connections-account-list] [data-testid=connection-name]', 'Gmail')
     await page.click('#connector-0-tools-toggle')
     await typed(page, '#connection-new-name', 'theophilus')
     await page.click('#connection-add')
