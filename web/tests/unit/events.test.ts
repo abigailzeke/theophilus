@@ -82,7 +82,7 @@ describe('a sent message’s stream', () => {
   it('gives the pieces as they come, then the reply with the context bar’s two numbers', async () => {
     const pieces: string[] = []
     const settled: string[] = []
-    const outcome = await send(async () => response(every(STREAM, 5)), 'm1', 'hi', {
+    const outcome = await send(async () => response(every(STREAM, 5)), 'm1', 'hi', [], {
       text: (piece) => pieces.push(piece),
       settled: (each) => settled.push(each.id),
     })
@@ -92,7 +92,7 @@ describe('a sent message’s stream', () => {
   })
 
   it('is broken when the stream ends before its reply or its error', async () => {
-    const outcome = await send(async () => response(['event: text\ndata: {"text": "Hel"}\n\nevent: reply\ndata: {"te']), 'm1', 'hi', {})
+    const outcome = await send(async () => response(['event: text\ndata: {"text": "Hel"}\n\nevent: reply\ndata: {"te']), 'm1', 'hi', [], {})
     expect(outcome).toEqual({ kind: 'broken' })
   })
 
@@ -101,6 +101,7 @@ describe('a sent message’s stream', () => {
       async () => response(['event: error\ndata: {"error": "call_failed", "message": "The provider\'s call failed."}\n\n']),
       'm1',
       'hi',
+      [],
       {},
     )
     expect(outcome).toEqual({ kind: 'error', error: 'call_failed', message: "The provider's call failed." })
@@ -115,6 +116,7 @@ describe('a sent message’s stream', () => {
         }),
       'm1',
       'hi',
+      [],
       {},
     )
     expect(outcome).toEqual({ kind: 'refused', status: 409, error: 'busy', message: 'A message is being answered.' })
@@ -127,6 +129,7 @@ describe('a sent message’s stream', () => {
       },
       'm1',
       'hi',
+      [],
       {},
     )
     expect(outcome).toEqual({ kind: 'unreachable' })

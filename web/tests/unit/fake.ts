@@ -2,11 +2,14 @@
 // test set, and is counted.
 
 import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Result, SessionState, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
+import type { AttachedFile } from '../../src/lib/files'
 import { createStore } from '../../src/lib/store'
 
 export type Step = (id: string, text: string, handlers: StreamHandlers) => Outcome | Promise<Outcome>
 // A watch of the agent's first words, as a test scripts it.
 export type WordsStep = (handlers: StreamHandlers) => WordsOutcome | Promise<WordsOutcome>
+// An upload, as a test scripts it: what the server answers for the file.
+export type UploadStep = (file: Blob, name: string, progress: (sent: number, total: number) => void) => Result<AttachedFile> | Promise<Result<AttachedFile>>
 
 // The messages and the pages of earlier ones as a test sets them: a field
 // it leaves out is given as the server gives it when there is nothing to
@@ -45,7 +48,10 @@ const CONNECTIONS = { servers: [], connectors: { on: true, chosen: null, deploym
 const NO_RUN = { servers: [], seen_at: null, connectors: null }
 
 export function fake() {
-  const sent: Array<{ id: string; text: string }> = []
+  const sent: Array<{ id: string; text: string; files: string[] }> = []
+  // Each upload, by its name, in order.
+  const uploaded: string[] = []
+  let uploads = 0
   const answered: Array<{ id: string; answer: Answer }> = []
   const waits: number[] = []
   // The store's clock, and the calls it has asked for later, which advance
@@ -64,6 +70,9 @@ export function fake() {
     steps: [] as Step[],
     // Each watch of the first words, in order; "none" when none is left.
     words: [] as WordsStep[],
+    // Each upload in turn; past them, each file arrives at once, with an
+    // ID of its own.
+    uploads: [] as UploadStep[],
     messages: { session: 's1', messages: [] } as GivenMessages,
     permissions: [] as PermissionRequest[],
     unsaved: [] as UnsavedSession[],
@@ -113,12 +122,19 @@ export function fake() {
       if (world.messagesGate) await world.messagesGate
       return { ok: true, data }
     },
-    send: async (id, text, handlers) => {
-      sent.push({ id, text })
+    send: async (id, text, files, handlers) => {
+      sent.push({ id, text, files: [...files] })
       const step = world.steps.shift()
       if (step) return step(id, text, handlers)
       handlers.started?.()
       return { kind: 'reply', text: 'Fine.', contextTokens: 100, contextWindow: 1000 }
+    },
+    upload: async (file, name, progress) => {
+      uploaded.push(name)
+      const step = world.uploads.shift()
+      if (step) return step(file, name, progress)
+      progress(file.size, file.size)
+      return { ok: true, data: { id: `file${++uploads}`, name, media_type: file.type || 'application/octet-stream', bytes: file.size, width: null, height: null, direction: 'sent' } }
     },
     firstWords: async (handlers) => {
       calls.firstWords += 1
@@ -195,6 +211,9 @@ export function fake() {
   let ids = 0
   const store = createStore({
     api,
+    // A picture's JPEG, as the browser would make it: here, its bytes as
+    // they are, named as a JPEG.
+    prepare: async (file) => new Blob([file], { type: 'image/jpeg' }),
     newId: () => `id${++ids}`,
     wait: async (milliseconds) => {
       waits.push(milliseconds)
@@ -209,7 +228,7 @@ export function fake() {
       }
     },
   })
-  return { api, store, sent, answered, waits, calls, world, clock, advance }
+  return { api, store, sent, uploaded, answered, waits, calls, world, clock, advance }
 }
 
 // Lets every promise the store started run to its end.

@@ -1,20 +1,24 @@
 // The API server's routes, as typed calls.
 //
-// createApi(fetcher) returns the Api the App calls, and
+// createApi(fetcher, request) returns the Api the App calls, and
 // createLogApi(fetcher) the log's two reads. Every call is same-origin,
-// with a relative URL and, where it has a body, a JSON body. A read or a
-// write resolves to a Result: the body of a 2xx, the server's Refusal, or
-// Unreachable when no answer came. send(), firstWords() and notices() read
-// server-sent events through lib/events.ts, and resolve to how the stream
-// ended. A failed fetch or a body that is not JSON resolves to one of
-// these; nothing throws.
+// with a relative URL and, where it has a body, a JSON body, but for a
+// file's upload, whose body is the file's bytes, sent by an
+// XMLHttpRequest from `request`, since only it tells how much of a body
+// has gone. A read or a write resolves to a Result: the body of a 2xx, the
+// server's Refusal, or Unreachable when no answer came. send(),
+// firstWords() and notices() read server-sent events through
+// lib/events.ts, and resolve to how the stream ended. A failed fetch or a
+// body that is not JSON resolves to one of these; nothing throws.
 //
 // The types here are the server's wire shapes. Most bodies are passed on
 // as they come. The models, the memory update times, the account's usage,
 // the connections, the latest run's servers and the log are typed as
-// unknown and shaped by their own modules.
+// unknown and shaped by their own modules, and a message's files by
+// lib/files.ts.
 
 import { readEventStream } from './events'
+import { fileOf, type AttachedFile } from './files'
 
 export interface Names {
   confirmed: boolean
@@ -24,11 +28,14 @@ export interface Names {
   photo: string | null
 }
 
+// A message of the open session. `files`, as the store keeps it, is
+// shaped by lib/files.ts, and left out when the message carries none.
 export interface ServerMessage {
   id: string | null
   sender: 'user' | 'agent'
   text: string
   time: string
+  files?: AttachedFile[]
 }
 
 export interface Messages {
@@ -59,6 +66,8 @@ export interface EarlierMessage {
   time: string
   // The ID of a user message. Used only to match messages across pages.
   id?: string
+  // Its files, shaped as a message's of the open session are.
+  files?: AttachedFile[]
 }
 
 // A session's state in the memory:
@@ -209,7 +218,12 @@ export interface Api {
   messages(): Promise<Result<Messages>>
   // The page of earlier messages that the cursor `before` names.
   earlier(before: string): Promise<Result<EarlierPage>>
-  send(id: string, text: string, handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome>
+  // Sends a message, with the IDs of the files it carries, none or one to
+  // ten, and reads its reply.
+  send(id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome>
+  // Uploads a file's bytes under its name, telling `progress` how many of
+  // them have gone, and resolves to the server's object for it.
+  upload(file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<Result<AttachedFile>>
   firstWords(handlers: StreamHandlers, signal?: AbortSignal): Promise<WordsOutcome>
   newSession(): Promise<Result<{ wrapped_up: string | null }>>
   // Also returns the agent's photo version, or null.
@@ -274,7 +288,11 @@ function pathOf(parts: TemplateStringsArray, ...values: string[]): string | null
 // built: the same refusal the server gives a request it cannot read.
 const UNWRITABLE: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_request', message: '' })
 
-export function createApi(fetcher: Fetch): Api {
+// Returned, without sending anything, for a file whose name cannot be
+// written in a header: the refusal the server gives a name it cannot take.
+const UNNAMED: Refusal = Object.freeze({ ok: false, kind: 'refused', status: 400, error: 'bad_name', message: '' })
+
+export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => new XMLHttpRequest()): Api {
   async function call<T>(method: string, path: string | null, body?: unknown): Promise<Result<T>> {
     if (path === null) return UNWRITABLE
     let response: Response
@@ -297,7 +315,8 @@ export function createApi(fetcher: Fetch): Api {
     confirmNames: (user, agent) => call('PUT', '/api/names', { agent, user }),
     messages: () => call('GET', '/api/messages'),
     earlier: (before) => call('GET', pathOf`/api/messages?before=${before}`),
-    send: (messageId, text, handlers, signal) => send(fetcher, messageId, text, handlers, signal),
+    send: (messageId, text, files, handlers, signal) => send(fetcher, messageId, text, files, handlers, signal),
+    upload: (file, name, progress, signal) => upload(request, file, name, progress, signal),
     firstWords: (handlers, signal) => firstWords(fetcher, handlers, signal),
     newSession: () => call('POST', '/api/new-session', {}),
     permissions: () => call('GET', '/api/permissions'),
@@ -352,8 +371,9 @@ function refusal(status: number, body: unknown): Refusal {
 
 // Sends a message and reads the reply stream: `text` pieces and permission
 // events, then one `reply` or `error`. A stream that ends before either is
-// `broken`.
-export async function send(fetcher: Fetch, id: string, text: string, handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
+// `broken`. The body is {id, text}, with `files` only when the message
+// carries any.
+export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
   const outcome = await streamed(
     fetcher,
     '/api/messages',
@@ -363,12 +383,55 @@ export async function send(fetcher: Fetch, id: string, text: string, handlers: S
       cache: 'no-store',
       credentials: 'same-origin',
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, text }),
+      body: JSON.stringify(files.length ? { id, text, files } : { id, text }),
     },
     handlers,
     false,
   )
   return outcome as Outcome
+}
+
+// Uploads a file to POST /api/files: its bytes as the body, its name
+// percent-encoded as UTF-8 in X-File-Name, and no type of its own, since
+// the server decides a file's type from its bytes alone. The browser sends
+// the body's length. `progress` is told each time more of the body has
+// gone. The 201's file object is shaped, and one not of its shape is
+// `unreadable`. A name holding half of a surrogate pair, which no header
+// can carry, is refused here, as the server refuses a name it cannot
+// read; a request that fails, times out or is stopped by `signal` is
+// unreachable.
+export function upload(request: () => XMLHttpRequest, file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<Result<AttachedFile>> {
+  if (HALF_PAIR.test(name)) return Promise.resolve(UNNAMED)
+  return new Promise((resolve) => {
+    const xhr = request()
+    const unreachable = () => resolve({ ok: false, kind: 'unreachable' })
+    xhr.open('POST', '/api/files')
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(name))
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) progress(event.loaded, event.total)
+    }
+    xhr.onload = () => resolve(uploaded(xhr.status, xhr.responseText))
+    xhr.onerror = unreachable
+    xhr.ontimeout = unreachable
+    xhr.onabort = unreachable
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.send(file)
+  })
+}
+
+// The answer to an upload: the file object of a 2xx, or the refusal.
+function uploaded(status: number, text: string): Result<AttachedFile> {
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return { ok: false, kind: 'refused', status, error: 'unreadable', message: '' }
+  }
+  if (status < 200 || status > 299) return refusal(status, body)
+  const file = fileOf(body)
+  return file ? { ok: true, data: file } : { ok: false, kind: 'refused', status, error: 'unreadable', message: '' }
 }
 
 // Streams the agent's first words: `text` pieces, then one `reply`,
