@@ -67,23 +67,32 @@
 //   fail it; with none, its bytes decide. Every upload that reached the
 //   stub is kept in `uploads`.
 // - POST /api/messages takes {id, text} or {id, text, files}, files a list
-//   of one to ten distinct IDs, and refuses any other body as malformed;
-//   text of white space alone only with files. A file it names must be
-//   unattached, or attached at the same place to the message of this ID,
-//   or the message is refused before its stream: 400 unknown_file.
-//   Recording the message attaches its files, and keeps words of white
-//   space alone, sent with files, as empty. forget() forgets an unattached
-//   file, as the server does after 24 hours.
+//   of one to ten distinct IDs, and refuses any other body as malformed.
+//   Then, in the order the baseline settles: busy, and wrapping_up where
+//   the turn's script refuses so, as today; and only then, as the turn
+//   records her message, since the memory decides both, message_refused
+//   for text of white space alone with no files, and unknown_file for a
+//   file that is neither unattached nor attached at the same place to the
+//   message of this ID: each a 400 before the stream, or an error event
+//   once it has begun. Recording the message attaches its files, and keeps
+//   words of white space alone, sent with files, as empty. forget()
+//   forgets an unattached file, as the server does after 24 hours.
 // - Every message of GET /api/messages and of its earlier pages carries
 //   `files`, empty when it has none. A reply may be recorded with files,
 //   and with no words.
 // - GET /api/files/<id>, GET alone: a test's file or an upload, by its
 //   path in the files the stub serves, with the route's headers: nosniff,
-//   same-origin, its length; a picture by its type and a text as
-//   text/plain in UTF-8, both under the agent photo's sandbox, and a PDF
-//   as itself with none; a sent file kept for a year, a presented one
-//   revalidated by its ETag, its size and its time, with 304 on a match.
-//   404 not_found for no such file, 410 gone for one whose bytes are gone.
+//   same-origin, its length, and Content-Disposition inline with its name
+//   as filename*=UTF-8'' in RFC 5987's percent-encoding; a picture by its
+//   type and a text as text/plain in UTF-8, both under the agent photo's
+//   sandbox, and a PDF as itself with none; a sent file kept for a year, a
+//   presented one revalidated by its ETag, its size and its modification
+//   time in nanoseconds, quoted, with 304 on a match, which carries its
+//   Content-Disposition too. A test's file is named by its entry's `name`,
+//   or the base name of its path. 404 not_found for no such file, 410 gone
+//   for one whose bytes are gone.
+// - A request the stub's parser cannot read, a Content-Length that is not
+//   a number among them, is refused 400 bad_request, as JSON.
 
 import http from 'node:http'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -137,6 +146,18 @@ const FILE_REFUSED = {
   unsupported_type: [415, 'A file is a JPEG, a PNG or a WebP picture, a PDF, or text.'],
   unreadable: [422, 'This file cannot be read whole as its type.'],
   too_many_pixels: [422, 'A picture is at most 4,096 pixels wide and 4,096 high.'],
+}
+
+// What the stub says of each refusal of a message the memory decides.
+const MESSAGE_REFUSED = {
+  message_refused: "a message's text holds more than white space, or the message has files",
+  unknown_file: 'A file this message names is not one the server holds for it.',
+}
+
+// A name as RFC 5987 writes it in filename*=UTF-8'': percent-encoded as
+// UTF-8, with ' ( ) * escaped as well, which encodeURIComponent leaves.
+export function rfc5987(name) {
+  return encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 }
 
 // The sandbox a picture and a text are served under: the agent photo's.
@@ -399,8 +420,23 @@ export function createStub({ root, fixtures }) {
       text: body.text,
       files: body.files ?? [],
       // Her message, its words of white space alone, sent with files,
-      // recorded as empty.
-      record: () => record('user', body.files && !body.text.trim() ? '' : body.text, body.id, (body.files ?? []).map((id) => held.get(id).object)),
+      // recorded as empty; or refused, as the memory refuses it, before
+      // the stream as a 400 and after its first byte as an error event,
+      // the turn then ended. Returns whether it was recorded.
+      record: () => {
+        if (ended) return false
+        const kind = !body.text.trim() && !body.files ? 'message_refused' : (body.files ?? []).some((file, position) => !nameable(file, body.id, position)) ? 'unknown_file' : null
+        if (kind) {
+          const told = MESSAGE_REFUSED[kind]
+          if (started) {
+            turn.event('error', { error: kind, message: told })
+            turn.end()
+          } else turn.refuse(400, kind, told)
+          return false
+        }
+        record('user', body.files && !body.text.trim() ? '' : body.text, body.id, (body.files ?? []).map((id) => held.get(id).object))
+        return true
+      },
       event(name, data) {
         write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
       },
@@ -427,6 +463,7 @@ export function createStub({ root, fixtures }) {
       // The reply, recorded with the files given, each a file object of
       // the direction "presented", which the reply event does not carry.
       reply(text, tokens = null, window = null, files = []) {
+        if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
         if (text.trim() || files.length) record('agent', text, null, files)
         state.context = { tokens, window }
@@ -434,6 +471,7 @@ export function createStub({ root, fixtures }) {
         turn.end()
       },
       error(kind, message = '') {
+        if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
         turn.event('error', { error: kind, message })
         turn.end()
@@ -481,10 +519,6 @@ export function createStub({ root, fixtures }) {
   async function sendMessage(req, res, body) {
     if (!shaped(body)) {
       return refuse(res, 400, 'bad_request', 'The body is a JSON object with id and text, each a string, and files where it has any, a list of one to ten distinct file IDs.')
-    }
-    if (!body.text.trim() && !body.files) return refuse(res, 400, 'message_refused', "a message's text holds more than white space, or the message has files")
-    if ((body.files ?? []).some((file, position) => !nameable(file, body.id, position))) {
-      return refuse(res, 400, 'unknown_file', 'A file this message names is not one the server holds for it.')
     }
     if (state.turn || state.writing) return refuse(res, 409, 'busy', fixtures.told.busy)
     const script = turns.shift() ?? defaultTurn
