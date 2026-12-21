@@ -620,7 +620,7 @@ export function createStub({ root, fixtures }) {
         folder ??= mkdtemp(path.join(tmpdir(), 'theophilus-stub-files-'))
         const where = path.join(await folder, object.id)
         await writeFile(where, data)
-        served.set(`/api/files/${object.id}`, { type, path: where, direction: 'sent' })
+        served.set(`/api/files/${object.id}`, { type, path: where, direction: 'sent', name })
         held.set(object.id, { object, message: null, position: null })
         upload.answered = object.id
         json(res, 201, object)
@@ -646,7 +646,7 @@ export function createStub({ root, fixtures }) {
     let at
     try {
       data = await readFile(file.path)
-      at = (await stat(file.path)).mtimeMs
+      at = (await stat(file.path, { bigint: true })).mtimeNs
     } catch {
       return refuse(res, 410, 'gone', 'This file is no longer kept.')
     }
@@ -658,16 +658,17 @@ export function createStub({ root, fixtures }) {
       'Content-Length': data.length,
       ...(text || PICTURE_TYPES.has(file.type) ? { 'Content-Security-Policy': FILE_POLICY } : {}),
     }
+    const disposition = `inline; filename*=UTF-8''${rfc5987(file.name ?? path.basename(file.path))}`
     if ((file.direction ?? 'sent') === 'sent') {
-      res.writeHead(200, { ...headers, 'Cache-Control': 'private, max-age=31536000, immutable' })
+      res.writeHead(200, { ...headers, 'Content-Disposition': disposition, 'Cache-Control': 'private, max-age=31536000, immutable' })
       return res.end(data)
     }
-    const tag = `"${data.length}-${Math.floor(at)}"`
+    const tag = `"${data.length}-${at}"`
     if (req.headers['if-none-match'] === tag) {
-      res.writeHead(304, { 'Cache-Control': 'private, no-cache', ETag: tag })
+      res.writeHead(304, { 'Content-Disposition': disposition, 'Cache-Control': 'private, no-cache', ETag: tag })
       return res.end()
     }
-    res.writeHead(200, { ...headers, 'Cache-Control': 'private, no-cache', ETag: tag })
+    res.writeHead(200, { ...headers, 'Content-Disposition': disposition, 'Cache-Control': 'private, no-cache', ETag: tag })
     res.end(data)
   }
 
