@@ -341,7 +341,7 @@ describe('the top, drawn', () => {
 const WEEK = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
 
 describe('the model and the context, in the row of the box to type in', () => {
-  it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage', async () => {
+  it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage, the week’s meter named in full', async () => {
     const { root, app } = await facts((made) => {
       made.store.state.usage = WEEK
     })
@@ -353,7 +353,7 @@ describe('the model and the context, in the row of the box to type in', () => {
       percent: text(root, '[data-testid=context-ring] [data-testid=meter-ring-says]'),
       usage: text(root, '[data-testid=usage-ring] [data-testid=meter-ring-label]'),
       used: text(root, '[data-testid=usage-ring] [data-testid=meter-ring-says]'),
-      meters: [...root.querySelectorAll('[role=meter]')].map((meter) => [document.getElementById(meter.getAttribute('aria-labelledby') ?? '')?.textContent, meter.getAttribute('aria-valuetext')]),
+      meters: [...root.querySelectorAll('[role=meter]')].map((meter) => [meter.getAttribute('aria-label') ?? document.getElementById(meter.getAttribute('aria-labelledby') ?? '')?.textContent, meter.getAttribute('aria-valuetext')]),
     }
     app.unmount()
     expect(seen).toEqual({
@@ -365,7 +365,7 @@ describe('the model and the context, in the row of the box to type in', () => {
       used: '24%',
       meters: [
         ['Context', '18%'],
-        ['Week', '24%'],
+        ['Weekly usage', '24%'],
       ],
     })
   })

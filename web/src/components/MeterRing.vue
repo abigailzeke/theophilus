@@ -1,13 +1,18 @@
 <script setup lang="ts">
 // MeterRing: a share as a small ring, then its label and its percentage,
 // as the composer's row shows the context and the week's usage. The ring
-// is a meter named by its label. With no value it is an empty ring, and
-// only screen readers hear what it says. `warn` turns the ring amber.
+// is a meter named by its label, or by `name` when the label is short for
+// one, and a screen reader then hears the name in the label's place. With
+// no value it is an empty ring, and only screen readers hear what it says.
+// `warn` turns the ring amber.
 import { useMeter } from '../lib/meter'
 
 const props = withDefaults(
   defineProps<{
     label: string
+    // The meter's name, as a screen reader says it, when `label` is short
+    // for it.
+    name?: string
     // The percentage read out, or null when there is none.
     value: number | null
     says: string
@@ -15,10 +20,10 @@ const props = withDefaults(
     filled?: number
     warn?: boolean
   }>(),
-  { filled: undefined, warn: false },
+  { name: undefined, filled: undefined, warn: false },
 )
 
-const { labelId, fill, meter } = useMeter(props)
+const { labelId, fill, meter, labelUnheard } = useMeter(props)
 </script>
 
 <template>
@@ -42,7 +47,7 @@ const { labelId, fill, meter } = useMeter(props)
       </svg>
     </span>
     <span class="flex gap-1">
-      <span :id="labelId" data-testid="meter-ring-label">{{ props.label }}</span>
+      <span :id="labelId" data-testid="meter-ring-label" :aria-hidden="labelUnheard ? 'true' : undefined">{{ props.label }}</span>
       <span data-testid="meter-ring-says" :class="{ 'sr-only': props.value === null }" :aria-hidden="props.value === null ? undefined : 'true'">{{ props.says }}</span>
     </span>
   </span>

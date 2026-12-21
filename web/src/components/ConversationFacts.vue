@@ -39,7 +39,7 @@ function choose(value: string) {
     <!-- The model's pill draws its own room after it, in place of the gap. -->
     <ModelMenu v-if="state.model" class="-mr-2" :model="state.model" :choices="choices" :chosen="chosen" :reference="props.reference" @choose="choose" />
     <MeterRing data-testid="context-ring" :label="W.top.context" v-bind="context" :warn="half" />
-    <MeterRing v-if="usage !== null" data-testid="usage-ring" :label="W.top.usage" :value="usage" :says="W.context.share(usage)" />
+    <MeterRing v-if="usage !== null" data-testid="usage-ring" :label="W.top.usage" :name="W.top.usageName" :value="usage" :says="W.context.share(usage)" />
     <FieldError v-if="state.modelSentence" data-testid="model-sentence" class="basis-full px-3 pb-1">{{ state.modelSentence }}</FieldError>
   </div>
 </template>

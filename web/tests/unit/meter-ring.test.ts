@@ -1,6 +1,6 @@
 // MeterRing: a share as a small ring, then its label and its percentage,
-// a meter named by its label, as the box draws the context and the week's
-// usage.
+// a meter named by its label, or by the name its label is short for, as
+// the box draws the context and the week's usage.
 
 import { createApp } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -38,5 +38,31 @@ describe('the meter ring', () => {
 
   it('with no value is no meter, and its words are for screen readers alone', () => {
     expect(drawn({ value: null, says: 'No data yet' })).toMatchObject({ meter: null, fill: null, heard: true })
+  })
+
+  it('with a name its label is short for, is a meter of that name, and its drawn label is hidden from screen readers', () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(MeterRing, { label: 'Week', name: 'Weekly usage', value: 24, says: '24%' })
+    app.mount(root)
+    const meter = root.querySelector('[role=meter]')!
+    const label = root.querySelector('[data-testid=meter-ring-label]')!
+    const seen = { name: meter.getAttribute('aria-label'), labelledBy: meter.getAttribute('aria-labelledby'), drawn: label.textContent, labelHidden: label.getAttribute('aria-hidden') }
+    app.unmount()
+    root.remove()
+    expect(seen).toEqual({ name: 'Weekly usage', labelledBy: null, drawn: 'Week', labelHidden: 'true' })
+  })
+
+  it('without a name, is named by its drawn label, which screen readers read', () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(MeterRing, { label: 'Context', value: 18, says: '18%' })
+    app.mount(root)
+    const meter = root.querySelector('[role=meter]')!
+    const label = root.querySelector('[data-testid=meter-ring-label]')!
+    const seen = { name: meter.getAttribute('aria-label'), labelledBy: meter.getAttribute('aria-labelledby') === label.id, labelHidden: label.getAttribute('aria-hidden') }
+    app.unmount()
+    root.remove()
+    expect(seen).toEqual({ name: null, labelledBy: true, labelHidden: null })
   })
 })

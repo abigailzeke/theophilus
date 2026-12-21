@@ -1347,6 +1347,8 @@ export const W = {
     model: 'Model',
     context: 'Context',
     usage: 'Week',
+    // The week's ring as a screen reader names it: "Week" is drawn.
+    usageName: 'Weekly usage',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
     next: (time: string) => `Next update at ${time}`,

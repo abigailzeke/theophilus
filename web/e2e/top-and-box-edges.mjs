@@ -410,6 +410,19 @@ try {
         const problems = [...held, ...ready]
         record(`${theme}, ${usage ? 'with the week\'s usage' : 'with no usage'}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${usage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
           problems.length === 0, problems.join(' | '))
+        if (usage) {
+          // The week's ring, as Chrome gives it to a screen reader: one
+          // meter, named in full, at its value, and the drawn "Week" and
+          // "37%" not heard again beside it.
+          const heard = []
+          const walk = (node) => {
+            if (node.role === 'meter') heard.push(`meter "${node.name}" ${node.value}`)
+            else if (node.role === 'StaticText') heard.push(`text "${node.name}"`)
+            for (const child of node.children ?? []) walk(child)
+          }
+          walk(await page.accessibility.snapshot({ root: await page.$('[data-testid=usage-ring]'), interestingOnly: false }))
+          record(`${theme}: the week's ring is heard as one meter, "Weekly usage", while "Week" is drawn`, heard.join(', ') === 'meter "Weekly usage" 37', heard.join(', '))
+        }
       } finally {
         await close()
       }
