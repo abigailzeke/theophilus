@@ -34,6 +34,10 @@ gets a new one and an unchanged one keeps its own.
 A save that is cut off can leave its new file half written beside the
 photo; the next save removes it.
 
+The check, picture_of, takes its limits as parameters, LIMIT and SIDE
+unless given others, so that a picture a message carries is checked by
+the same readers with limits of its own.
+
   JPEG  the frame of a baseline, extended or progressive picture, of 8
         bits, with 1 to 4 components, before its first scan; nothing
         after its EOI
@@ -56,6 +60,7 @@ import tempfile
 import threading
 import zlib
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 # The photo's file, in the directory it is kept in.
@@ -139,26 +144,39 @@ def version_of(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:32]
 
 
-def picture_of(data: bytes) -> Picture:
+# The most first bytes picture_type reads.
+HEAD = 12
+
+
+def picture_type(data: bytes) -> str | None:
+    """Return the type a picture's first bytes say it is, JPEG, PNG or
+    WebP, or None. At most its first HEAD bytes are read."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return JPEG
+    if data.startswith(_PNG_SIGNATURE):
+        return PNG
+    if len(data) >= HEAD and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return WEBP
+    return None
+
+
+def picture_of(data: bytes, limit: int = LIMIT, side: int = SIDE) -> Picture:
     """Return what data is, checked by its own bytes alone.
 
     Raises PhotoRefused for anything but a JPEG, a PNG or a WebP of at most
-    LIMIT bytes and SIDE pixels on either side, read whole."""
+    limit bytes and side pixels on either side, read whole. The photo's
+    own are LIMIT and SIDE."""
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise TypeError("a picture is bytes")
     data = bytes(data)
-    if len(data) > LIMIT:
-        raise PhotoRefused(TOO_LARGE, f"A photo holds at most {LIMIT:,} "
+    if len(data) > limit:
+        raise PhotoRefused(TOO_LARGE, f"A photo holds at most {limit:,} "
                                       f"bytes.")
-    if data.startswith(b"\xff\xd8\xff"):
-        kind, reader = JPEG, _jpeg
-    elif data.startswith(_PNG_SIGNATURE):
-        kind, reader = PNG, _png
-    elif len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        kind, reader = WEBP, _webp
-    else:
+    kind = picture_type(data)
+    if kind is None:
         raise PhotoRefused(NOT_A_PHOTO, "A photo is a JPEG, a PNG or a "
                                         "WebP.")
+    reader = {JPEG: _jpeg, PNG: partial(_png, side=side), WEBP: _webp}[kind]
     try:
         width, height = reader(data)
     except _Broken:
@@ -166,9 +184,9 @@ def picture_of(data: bytes) -> Picture:
                                        "as the type it begins as.") from None
     if width < 1 or height < 1:
         raise PhotoRefused(UNREADABLE, "This picture has no pixels.")
-    if width > SIDE or height > SIDE:
-        raise PhotoRefused(TOO_MANY_PIXELS, f"A photo is at most {SIDE:,} "
-                                            f"pixels wide and {SIDE:,} "
+    if width > side or height > side:
+        raise PhotoRefused(TOO_MANY_PIXELS, f"A photo is at most {side:,} "
+                                            f"pixels wide and {side:,} "
                                             f"high.")
     return Picture(kind, width, height)
 
@@ -437,9 +455,10 @@ _PNG_ANIMATION = frozenset({b"acTL", b"fcTL", b"fdAT"})
 _INFLATE_STEP = 64 * 1024
 
 
-def _png(data: bytes) -> tuple[int, int]:
+def _png(data: bytes, side: int = SIDE) -> tuple[int, int]:
     """Return a PNG's width and height, from IHDR, once every chunk, each
-    with its CRC, has been read to IEND, which ends the file."""
+    with its CRC, has been read to IEND, which ends the file. Its image
+    data is inflated only when neither side is over side."""
     size = len(data)
     at = len(_PNG_SIGNATURE)
     header: tuple[int, int, int, int, int] | None = None
@@ -492,7 +511,7 @@ def _png(data: bytes) -> tuple[int, int]:
         raise _Broken("no image data, or no palette where one is needed")
     width, height, colour, depth, interlace = header
     # A picture too large is refused for its size, before inflating it.
-    if width <= SIDE and height <= SIDE:
+    if width <= side and height <= side:
         _inflates_to(b"".join(image),
                      _png_rows(width, height, colour, depth, interlace))
     return width, height
