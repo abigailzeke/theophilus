@@ -168,6 +168,7 @@ def test_a_fetch_is_kept_by_its_host_alone(url, found):
 
 
 SEARCH_TOOL = "mcp__theophilus__search_memory"
+PRESENT_TOOL = "mcp__theophilus__present_file"
 
 
 @pytest.mark.parametrize("tool, input, kept", [
@@ -189,11 +190,14 @@ SEARCH_TOOL = "mcp__theophilus__search_memory"
     ("ToolSearch", {"query": "select:WebFetch"}, {}),
     (SEARCH_TOOL, {"words": "Ana Lima", "before": "more:1"},
      {"key": "words", "next_page": True}),
+    (PRESENT_TOOL, {"path": "/w/outputs/a.md"}, {"path": "/w/outputs/a.md"}),
+    (PRESENT_TOOL, {"path": 7}, {}),
     ("mcp__bank__transfer", {"to": "Ana Lima", "amount": 9}, {}),
     ("StructuredOutput", {"colour": "Yellow"}, {}),
 ])
 def test_what_of_each_tools_call_is_kept(tool, input, kept):
-    found = Recorder(FakeLog(), search_tool=SEARCH_TOOL).subject(tool, input)
+    found = Recorder(FakeLog(), search_tool=SEARCH_TOOL,
+                     present_tool=PRESENT_TOOL).subject(tool, input)
     assert {name: value for name, value in found.items()
             if value is not None} == kept
 

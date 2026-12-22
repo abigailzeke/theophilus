@@ -12,8 +12,8 @@ imports it, so the functions that do the work record nothing themselves.
   TABLES    the describers: one table per port, one for User settings and
             one for the agent's photo.
   Recorder  the log, the clock, and what ties an entry to its message: the
-            use cases' wrappers, Guardrails' decisions and its watcher, and
-            the agent's activity in a run.
+            use cases' wrappers, Guardrails' decisions and its watcher, the
+            agent's activity in a run, and each file the agent presents.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 
@@ -670,16 +670,19 @@ class Recorder:
     """Records Theophilus's entries into log, at the times clock gives.
 
     It records the proxies' entries, the use cases' wrappers, Guardrails'
-    decisions and its watcher, and the agent's activity in a run.
-    search_tool is the search tool's full name, as the Model calls it."""
+    decisions and its watcher, the agent's activity in a run, and the files
+    the agent presents. search_tool and present_tool are the search tool's
+    and the present tool's full names, as the Model calls them."""
 
     def __init__(self, log: Log, *,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
-                 search_tool: str | None = None) -> None:
+                 search_tool: str | None = None,
+                 present_tool: str | None = None) -> None:
         self.log = log
         self.clock = clock
         self.search_tool = search_tool
+        self.present_tool = present_tool
         self._lock = threading.Lock()
         self._current: Correlation | None = None
         # Each waiting permission request's ID, with its message's
@@ -750,6 +753,11 @@ class Recorder:
             found = self._requests.get(ident) if isinstance(ident, str) \
                 else None
         return None if found is None else found[0]
+
+    def presenting(self, board: Any) -> "Presenting":
+        """Return the file board for the Tool server: each file presented is
+        recorded as it is published."""
+        return Presenting(board, self)
 
     def stamped(self) -> "Stamped":
         """Return the log for a part whose entries come from its own threads
@@ -1176,7 +1184,8 @@ class Recorder:
         files it takes, Glob's pattern or Grep's glob, but never Grep's
         regular expression, which may hold the text searched for. A fetch:
         the host. The search tool: the key, and whether it asks for a later
-        page. Any other tool: nothing."""
+        page. The present tool: the path, as a file's. Any other tool:
+        nothing."""
         if not isinstance(tool, str) or not isinstance(input, Mapping):
             return {}
         if tool == BASH:
@@ -1196,6 +1205,8 @@ class Recorder:
                     "path": _bounded(input.get("path"), PATH_CUT)}
         if tool == WEB_FETCH:
             return {"host": host(input.get("url"))}
+        if self.present_tool is not None and tool == self.present_tool:
+            return {"path": _bounded(input.get("path"), PATH_CUT)}
         if self.search_tool is not None and tool == self.search_tool:
             found: dict[str, Value] = {}
             keys = [key for key in SEARCH_KEYS
@@ -1230,6 +1241,25 @@ class Answering:
             return self._guardrails.answer(ident, answer)
         finally:
             _CORRELATION.reset(token)
+
+
+class Presenting:
+    """The file board, for the Tool server, whose present tool publishes
+    each file it presents: each is recorded first, as tool_server ·
+    file_presented, by its path relative to the Workspace, cut as a file
+    tool's path is, and never its name, its ID or its bytes. The entry is
+    stamped with the message the Tool server's request belongs to."""
+
+    def __init__(self, board: Any, recorder: Recorder) -> None:
+        self._board = board
+        self._recorder = recorder
+
+    def publish(self, turn: str, attachment: Any) -> None:
+        self._recorder.record(
+            "tool_server", "file_presented", stamp="context",
+            fields={"path": _bounded(getattr(attachment, "path", None),
+                                     PATH_CUT)})
+        self._board.publish(turn, attachment)
 
 
 class Stamped:
