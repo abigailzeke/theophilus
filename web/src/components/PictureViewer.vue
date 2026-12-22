@@ -6,7 +6,11 @@
 // closes, to where it was, the picture's tile; where a browser leaves it
 // on the page, the App gives it back there, as PermissionDialog does. It
 // closes by its control, at its upper right inside the screen's safe
-// area, and by Escape, and says so by `close`.
+// area, which has the focus as it opens, and by Escape, and says so by
+// `close`. Beside that control stands the share control, which shares the
+// picture as lib/open.ts shares any file: to the share sheet, its bytes
+// read as the tap begins, or in a new tab; where its bytes could not be
+// read, a band at the foot says so.
 //
 // The picture is fitted to the screen on the page's own ground, and
 // zooms, as lib/zoom.ts reckons it: by a pinch, two fingers apart or
@@ -16,10 +20,13 @@
 // browser's own pinch and scroll are kept off it. A double tap's zoom is
 // drawn over the theme's base time, at once under reduced motion; a
 // pinch's and a drag's follow the fingers.
-import { XIcon } from '@lucide/vue'
+import { CircleAlertIcon, XIcon } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ShareControl } from '@/components/ui/share'
 import { filePath, type AttachedFile } from '../lib/files'
+import { shared, sharingOf, warm } from '../lib/open'
 import { FITTED, moved, pinched, toggled, transformOf, zoomedAt, type Point, type Size, type View } from '../lib/zoom'
 import { isolated, W } from '../lib/words'
 
@@ -48,6 +55,20 @@ const gliding = ref(false)
 const transform = computed(() => ({ transform: transformOf(view.value) }))
 // The element that held the focus as the viewer opened.
 let before: HTMLElement | null = null
+// What the share control does on this device, and whether the picture's
+// bytes could not be read to share it.
+const sharing = computed(() => (props.file ? sharingOf(props.file) : 'tab'))
+const unshared = ref(false)
+function warmShare() {
+  if (props.file && sharing.value === 'share') void warm(props.file)
+}
+function shareIt(event: MouseEvent) {
+  if (!props.file) return
+  unshared.value = false
+  void shared(event, props.file).then((read) => {
+    unshared.value = !read
+  })
+}
 
 watch(
   () => props.file?.id ?? null,
@@ -55,6 +76,7 @@ watch(
     const element = dialog.value
     if (!element) return
     view.value = FITTED
+    unshared.value = false
     if (id === null) {
       if (element.open) element.close()
       return
@@ -183,15 +205,29 @@ function wheel(event: WheelEvent) {
         :style="transform"
       />
     </div>
-    <Button
-      data-testid="viewer-close"
-      variant="outline"
-      size="round"
-      class="absolute top-[max(--spacing(2),env(safe-area-inset-top))] right-[max(--spacing(2),env(safe-area-inset-right))]"
-      :aria-label="W.files.close"
-      @click="dialog?.close()"
+    <div data-testid="viewer-controls" class="absolute top-[max(--spacing(2),env(safe-area-inset-top))] right-[max(--spacing(2),env(safe-area-inset-right))] flex">
+      <ShareControl
+        v-if="props.file"
+        data-testid="viewer-share"
+        :href="filePath(props.file.id)"
+        :opens="sharing"
+        :aria-label="sharing === 'share' ? W.files.share(props.file.name) : W.files.openInTab(props.file.name)"
+        @pointerdown="warmShare"
+        @click="shareIt"
+      />
+      <Button data-testid="viewer-close" variant="outline" size="round" :aria-label="W.files.close" autofocus @click="dialog?.close()">
+        <XIcon />
+      </Button>
+    </div>
+    <Alert
+      v-if="unshared && props.file"
+      data-testid="viewer-unshared"
+      variant="destructive"
+      role="alert"
+      class="absolute right-[max(--spacing(4),env(safe-area-inset-right))] left-[max(--spacing(4),env(safe-area-inset-left))] bottom-[max(--spacing(4),env(safe-area-inset-bottom))] mx-auto w-auto max-w-column-form"
     >
-      <XIcon />
-    </Button>
+      <CircleAlertIcon />
+      <AlertDescription class="wrap-anywhere">{{ W.files.notOpened(props.file.name) }}</AlertDescription>
+    </Alert>
   </dialog>
 </template>
