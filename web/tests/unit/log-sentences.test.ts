@@ -111,6 +111,7 @@ const LISTED: Array<[string, string]> = [
   ['tool_server', 'request'],
   ['tool_server', 'call_let_go'],
   ['tool_server', 'request_failed'],
+  ['tool_server', 'file_presented'],
   ['tool_server', 'memory.search_tool'],
   ['tool_server', 'memory.retrieve'],
   ['provider', 'run_started'],
@@ -172,6 +173,27 @@ describe('a sentence for every entry of the design', () => {
     expect(says('api_server', 'file_received', { media_type: 'application/pdf', bytes: 1 })).toBe('Received a file from the App: PDF, 1 byte.')
     expect(says('api_server', 'file_received', { media_type: 'application/x-made-up', bytes: 3 })).toBe('Received a file from the App: application/x-made-up, 3 bytes.')
     expect(says('api_server', 'file_received')).toBe('Received a file from the App.')
+  })
+
+  it('says a file the agent presented by its path in the Workspace, and the call that presented it by the path it was given', () => {
+    expect(says('tool_server', 'file_presented', { path: 'outputs/kestrel-notes.md' })).toBe('Showed you a file the agent made: outputs/kestrel-notes.md.')
+    expect(says('tool_server', 'file_presented')).toBe('Showed you a file the agent made.')
+    expect(says('agent', 'tool_called', { tool: 'mcp__theophilus__present_file', path: '/workspace/outputs/kestrel-notes.md' })).toBe(
+      'Started to present /workspace/outputs/kestrel-notes.md to you.',
+    )
+    expect(says('agent', 'tool_called', { tool: 'mcp__theophilus__present_file' })).toBe('Started to present a file to you.')
+    expect(says('guardrails', 'decided', { tool: 'mcp__theophilus__present_file', path: 'outputs/a.md', by: 'own_tool', answer: 'allow' })).toBe(
+      'Allowed the agent to present outputs/a.md to you (one of Theophilus’s own tools).',
+    )
+  })
+
+  it('says a write allowed in the Workspace’s outputs folder by a word of its own', () => {
+    expect(says('guardrails', 'decided', { tool: 'Write', path: '/workspace/outputs/plan.md', by: 'outputs', answer: 'allow' })).toBe(
+      'Allowed the agent to write /workspace/outputs/plan.md (a file in the Workspace’s outputs folder).',
+    )
+    expect(says('guardrails', 'decided', { tool: 'Edit', path: '/workspace/outputs/plan.md', by: 'outputs', answer: 'allow' })).toBe(
+      'Allowed the agent to edit /workspace/outputs/plan.md (a file in the Workspace’s outputs folder).',
+    )
   })
 
   it('says a call across a port that failed by what it was doing and the kind of what went wrong', () => {
