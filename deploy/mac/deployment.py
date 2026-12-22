@@ -51,7 +51,8 @@ done, and each step that is already done said so and not done twice:
      Theophilus; the one-off launch agent is removed however the wait
      ends;
  11. checks that Theophilus answers, at the port its launch agent names,
-     and says where the App is.
+     and says where the App is; when pdftoppm is not on the login shell's
+     PATH, it says first what the agent cannot do without it.
 
 It never touches the memory, its key, the settings, the log, the sign-in
 once made, or the Workspace once there.
@@ -162,6 +163,14 @@ NO_ANSWER = ("No answer was given, and nothing was changed. Run this again to "
 
 # The line of Ctrl-C, by the install and by the removal.
 STOPPED = "Stopped. Run this again to finish."
+
+# The line of an install whose login shell's PATH has no pdftoppm, the
+# program of poppler's that Claude Code's Read renders a PDF's pages
+# with: without it, a Read by page fails, whatever the PDF's length, and a
+# Read of the whole PDF does not need it. A notice, never a stop.
+NO_PDFTOPPM = ("pdftoppm was not found on your login shell's PATH, so your "
+               "agent cannot read a PDF by page. To install it: brew install "
+               "poppler")
 
 
 class Stop(Exception):
@@ -690,6 +699,8 @@ class Found:
     loaded: set[str] = field(default_factory=set)
     installed: dict | None = None
     awake: bool = False
+    # pdftoppm, as found on the login shell's PATH, or None.
+    pdftoppm: str | None = None
 
     @property
     def installed_env(self) -> dict:
@@ -1128,7 +1139,7 @@ class Install(Mac):
         finally:
             if not self.system.dry_run:
                 shutil.rmtree(self.staging, ignore_errors=True)
-        self.finish()
+        self.finish(found)
 
     # 1. The checks.
 
@@ -1174,6 +1185,7 @@ class Install(Mac):
             raise Stop("Claude Code was not found on your login shell's "
                        "PATH. Install Claude Code, open a new Terminal "
                        "window, then run this again.")
+        pdftoppm = shutil.which("pdftoppm", path=shell["PATH"])
         page = self.repo / "src" / "theophilus" / "app_files" / "index.html"
         source = (self.repo / "web" / "package.json").is_file()
         # Built files older than the App's source are those of an earlier
@@ -1205,7 +1217,8 @@ class Install(Mac):
             lang=self.locale(shell.get("LANG") or ""), provider=provider,
             npm=npm, built=built, stale=stale, packages=packages,
             loaded=loaded, installed=installed,
-            awake=bool(own(self.paths.plist(AWAKE_LABEL), AWAKE_LABEL)))
+            awake=bool(own(self.paths.plist(AWAKE_LABEL), AWAKE_LABEL)),
+            pdftoppm=pdftoppm)
         self.check_carried(found)
         return found
 
@@ -1768,11 +1781,13 @@ class Install(Mac):
                        f"its last lines in "
                        f"{self.paths.shown(self.paths.printed_file)}.")
 
-    def finish(self) -> None:
+    def finish(self, found: Found) -> None:
         if self.system.dry_run:
             self.say("Dry run complete. Nothing was changed. Run without "
                      "--dry-run to install Theophilus.")
             return
+        if found.pdftoppm is None:
+            self.say(NO_PDFTOPPM)
         self.say(f"Theophilus is running. Open {app_of(self.variables)} in "
                  f"your browser.")
         self.say("Theophilus uses your login shell's PATH and LANG, read at "

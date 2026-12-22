@@ -1,14 +1,24 @@
 """The install's words: what the install and the removal say where nothing
-else asserts it, and Ctrl-D at a question, which ends the run with one line
-and the exit code of a stop.
+else asserts it, Ctrl-D at a question, which ends the run with one line
+and the exit code of a stop, and the notice of an install whose login
+shell's PATH has no pdftoppm.
 Each runs against a home folder of its own, with a Recorder for its System
 (mac_support.py)."""
+
+import plistlib
 
 import pytest
 
 import deployment
 from deployment import LABEL, Paths
-from mac_support import DryRecorder, Recorder, install, snapshot
+from mac_support import (
+    LAUNCHER,
+    DryRecorder,
+    Recorder,
+    install,
+    make_home,
+    snapshot,
+)
 
 
 def running(home):
@@ -114,3 +124,77 @@ def test_a_removal_that_is_not_a_dry_run_says_nothing_of_one(
     assert deployment.remove_main(["--defaults"], system=rec) == 0
     assert rec.said[0] == "Removing Theophilus from this Mac."
     assert not any("dry run" in line.lower() for line in rec.said)
+
+
+# pdftoppm, looked for on the login shell's PATH, which the launch agent
+# gives the server: a notice when it is missing, never a stop or a question.
+
+NOTICE = ("pdftoppm was not found on your login shell's PATH, so your agent "
+          "cannot read a PDF by page. To install it: brew install poppler")
+RUNNING = "Theophilus is running. Open http://127.0.0.1:8642 in your browser."
+
+
+def without_pdftoppm(home):
+    """A login shell's PATH of Claude Code's folder alone, so that no
+    pdftoppm of the machine's own is found on it."""
+    return str(home / LAUNCHER.parent)
+
+
+def with_pdftoppm(home):
+    """A login shell's PATH on which pdftoppm is found, in a folder of its
+    own as Homebrew's, before Claude Code's."""
+    program = home / "homebrew" / "bin" / "pdftoppm"
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.write_text("#!/bin/sh\nexit 99\n")
+    program.chmod(0o755)
+    return f"{program.parent}:{home / LAUNCHER.parent}"
+
+
+def test_an_install_without_pdftoppm_says_what_the_agent_cannot_do(
+        home, repo, recorder):
+    rec = recorder(path=without_pdftoppm(home))
+    assert install(rec, repo) == 0, rec.warned
+    assert rec.warned == []
+    assert deployment.NO_PDFTOPPM == NOTICE
+    assert rec.said.count(NOTICE) == 1
+    assert rec.said[rec.said.index(RUNNING) - 1] == NOTICE
+
+
+def test_an_install_with_pdftoppm_on_the_launch_agents_path_says_nothing(
+        home, repo, recorder):
+    rec = recorder(path=with_pdftoppm(home))
+    assert install(rec, repo) == 0, rec.warned
+    assert not any("pdftoppm" in line or "poppler" in line
+                   for line in rec.said + rec.warned)
+    with open(Paths(home).plist(LABEL), "rb") as file:
+        given = plistlib.load(file)["EnvironmentVariables"]["PATH"]
+    assert given == rec.path
+
+
+def test_an_update_without_pdftoppm_says_it_as_a_first_install_does(
+        home, repo, recorder):
+    assert install(recorder(path=without_pdftoppm(home)), repo) == 0
+    rec = recorder(path=without_pdftoppm(home), signed_in=True,
+                   loaded=running(home))
+    assert install(rec, repo) == 0, rec.warned
+    assert "Stopping Theophilus to replace its program." in rec.said
+    assert rec.said.count(NOTICE) == 1
+    assert rec.said[rec.said.index(RUNNING) - 1] == NOTICE
+
+
+def test_the_notice_asks_nothing_and_changes_no_exit_code(
+        tmp_path, repo, built_wheel):
+    runs = {}
+    for name, path_of in (("without", without_pdftoppm),
+                          ("with", with_pdftoppm)):
+        (tmp_path / name).mkdir()
+        home = make_home(tmp_path / name)
+        rec = Recorder(home, interactive=True, typed=[""] * 7,
+                       path=path_of(home), wheel=built_wheel)
+        code = deployment.install_main([], system=rec, repo=repo)
+        runs[name] = (code, rec.asked, rec.typed, rec.warned,
+                      [line for line in rec.said if line != NOTICE],
+                      rec.kinds())
+    assert runs["without"] == runs["with"]
+    code, asked, left, warned, _, _ = runs["without"]
+    assert (code, len(asked), left, warned) == (0, 7, [], [])
