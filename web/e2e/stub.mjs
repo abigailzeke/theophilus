@@ -90,7 +90,10 @@
 //   time in nanoseconds, quoted, with 304 on a match, which carries its
 //   Content-Disposition too. A test's file is named by its entry's `name`,
 //   or the base name of its path. 404 not_found for no such file, 410 gone
-//   for one whose bytes are gone.
+//   for one whose bytes are gone. What each read of a file does may be
+//   scripted by the test, by the file's ID, one read at a time, as an
+//   upload is: a script may hold it, fail it with a 500, or drop its
+//   connection with no answer; with none, the file is answered.
 // - A request the stub's parser cannot read, a Content-Length that is not
 //   a number among them, is refused 400 bad_request, as JSON.
 
@@ -324,6 +327,9 @@ export function createStub({ root, fixtures }) {
   const uploads = []
   // The scripts of the next uploads, each run once, in order.
   const uploadScripts = []
+  // The scripts of the next reads of a file, by its path, each run once,
+  // in order.
+  const readScripts = new Map()
   // The folder the uploads are kept in, made at the first.
   let folder = null
   const turns = []
@@ -638,8 +644,19 @@ export function createStub({ root, fixtures }) {
   }
   const refused = (kind) => [FILE_REFUSED[kind][0], kind, FILE_REFUSED[kind][1]]
 
-  // GET /api/files/<id>: a file's bytes, with the route's headers.
+  // GET /api/files/<id>: a file's bytes, with the route's headers, or what
+  // the read's script does.
   async function fileBytes(req, res, pathname) {
+    const script = readScripts.get(pathname)?.shift()
+    if (!script) return fileAnswer(req, res, pathname)
+    await script({
+      wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      answer: () => fileAnswer(req, res, pathname),
+      fail: () => refuse(res, 500, 'failed', 'Something went wrong.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
+  }
+  async function fileAnswer(req, res, pathname) {
     const file = served.get(pathname)
     if (!file) return refuse(res, 404, 'not_found', 'No file has that ID.')
     let data
@@ -1022,6 +1039,12 @@ export function createStub({ root, fixtures }) {
     uploads,
     upload(script) {
       uploadScripts.push(script)
+    },
+    // The next read of the file of this ID's script.
+    read(id, script) {
+      const at = `/api/files/${id}`
+      if (!readScripts.has(at)) readScripts.set(at, [])
+      readScripts.get(at).push(script)
     },
     // Forgets a file not yet attached, as the server does after 24 hours,
     // so that a message naming it is refused.
