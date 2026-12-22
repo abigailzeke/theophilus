@@ -55,7 +55,8 @@ answered by one line of JSON:
   received      Answers {"uploads": <how many POST /api/files the server
                 answered, by its log of requests>}.
   reads         Given a file's ID, answers {"reads": <how many times the
-                server opened its bytes>}, counted at the Files port.
+                server opened its bytes>}, counted at the Files port; 0
+                for an ID of another form.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
@@ -80,7 +81,7 @@ from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
-from theophilus.ports.files import UPLOADS
+from theophilus.ports.files import UPLOADS, is_id
 from theophilus.ports.memory import Attachment, Message, Parties
 from theophilus.ports.provider import ROLES, Reply, Unavailable
 from theophilus.use_cases.chat_turn import chat_turn
@@ -316,7 +317,8 @@ def main():
         return {"unreachable": True}
 
     def reads(id):
-        held = memory.attachment(id)
+        # An ID of another form names no file, and is never looked up.
+        held = memory.attachment(id) if is_id(id) else None
         return {"reads": 0 if held is None else files.opened[held.path]}
 
     commands = {

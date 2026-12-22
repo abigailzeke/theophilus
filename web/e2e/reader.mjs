@@ -773,9 +773,15 @@ async function walk(server, mode, samples) {
       record(`${where}: the share control hands the bytes the reader read to the share sheet, as a file of its name, type and size, with nothing fetched again`,
         JSON.stringify(shared) === JSON.stringify([[{ name: 'week.md', type: 'text/markdown', size: week.bytes }]]) && await app.reads(week.id) === readsBefore, JSON.stringify({ shared, reads: await app.reads(week.id) }))
     } else {
+      // The new tab closed only once its read has reached the server, so
+      // that no read of its comes after the counts below.
       const tab = context.waitForTarget((target) => target.url().endsWith(weekAt), { timeout: 5000 })
+      const before = await app.reads(week.id)
       await app.press('[data-testid=reader-share]')
       const opened = await tab
+      for (const started = Date.now(); (await app.reads(week.id)) === before; await sleep(25)) {
+        if (Date.now() - started >= 15000) throw new Error('the new tab\'s read did not reach the server within 15000 ms')
+      }
       await (await opened.page())?.close()
       const shared = await page.evaluate(() => window.__shared.length)
       record(`${where}: on a fine pointer the share control opens the file in a new tab, and shares nothing`, shared === 0, JSON.stringify({ shared }))
@@ -1209,10 +1215,10 @@ async function viewerUnshared(server, mode, samples) {
 // real server cannot make happen, why: it runs on the stub alone.
 const JOURNEYS = [
   { run: walk },
-  { run: loading, stubAlone: 'a read is held while its bytes arrive by the stub\'s script, and the real server could be slowed only by throttling the network, which is a wait by time' },
+  { run: loading, stubAlone: 'the stub holds a read while its bytes arrive for as long as the drive asks, where on the real server a rate of the network would set its window' },
   { run: states },
   { run: failures, stubAlone: 'a read refused with a 500 or dropped is a fault, and the memory never forgets a file a message holds, so the real server never answers 404 for one' },
-  { run: heldAtHeaders, stubAlone: 'a body is held after its headers by the stub\'s script, which alone can say whether the App cut it off, and the real server could be slowed only by throttling the network, which is a wait by time' },
+  { run: heldAtHeaders, stubAlone: 'the stub holds a body after its headers for as long as the drive asks, and alone can say whether the App cut it off, where on the real server a rate of the network would set its window' },
   { run: viewer },
   { run: viewerUnshared, sizes: ['phone'], stubAlone: 'a read refused with a 500 is a fault' },
 ]
