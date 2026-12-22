@@ -12,8 +12,10 @@ Theophilus currently works with Claude Code, on the user's existing Claude subsc
 
 - **It remembers, so the user never explains twice.** Mind Palace, the memory component, records every conversation. Each day it consolidates what was said into events, profiles of the people and things discussed, and summaries of days and weeks. The agent starts every session with that context and can search the rest on demand.
 - **One continuous conversation.** There are no separate chats to start, name or find again. The user and the agent share a single ongoing conversation that picks up where it left off, across days and devices.
+- **The user sends it files.** Pictures, PDFs and text files in UTF-8, such as Markdown and CSV, go with a message from the App, at most ten to a message and each at most 20 MiB. Any other type is refused. The App sends a picture as a JPEG of at most 2,576 pixels on its long edge. The agent reads each file before it answers.
+- **It hands over what it makes.** The agent writes files for the user under `outputs/` in the Workspace, its folder, and presents them in the conversation, at most ten to a reply. In the App, a picture opens full screen, Markdown and text of up to 64 KiB open in a reader, and a PDF or a longer document opens in a new tab, or in the share sheet on a phone.
 - **The memory belongs to the user.** It is stored on the user's machine in an encrypted SQLite database. When the user corrects the agent, the memory replaces the earlier record with the correction.
-- **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time.
+- **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time. Reading a file in the Workspace needs no permission, by Claude Code's own rule, and neither does a Write or an Edit that names, by its absolute path, a file whose real path lies under `outputs/` in the Workspace.
 - **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account.
 - **It runs on an existing Claude subscription.** Theophilus uses Claude Code as its provider, so no API key is required.
 - **It is available on desktop and phone.** The App runs in a browser, and can be opened from a phone over a private network.
@@ -196,7 +198,6 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 
 ## Coming soon
 
-- **Files.** Photos and files sent to the agent from the App, and the files the agent makes shown in the conversation, with a reader for Markdown.
 - **Voice.** Messages dictated by voice, and replies read aloud.
 - **Memory.** A revised consolidation that keeps each profile current and concise.
 - **API providers.** A model provider reached with an API key, as an alternative to Claude Code.
