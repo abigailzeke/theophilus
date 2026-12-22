@@ -1071,7 +1071,6 @@ export function createStore(deps: Deps) {
     pending.status = 'sending'
     pending.failure = null
     pending.reply = ''
-    delete pending.presented
     pending.sure = 0
     // Pieces accumulate here and are drawn at most once per DRAW_EVERY.
     const drawing = { gathered: '', at: -Infinity, cancel: null as (() => void) | null }
