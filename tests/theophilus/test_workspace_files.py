@@ -50,8 +50,8 @@ def mode(path):
 def test_the_adapter_and_the_fake_are_the_port():
     for made in (WorkspaceFiles("/nowhere"), FakeFiles()):
         assert isinstance(made, Files)
-        for name in ("store", "resolve", "open", "remove", "uploads",
-                     "clear_unfinished"):
+        for name in ("store", "resolve", "open", "sent", "remove",
+                     "uploads", "clear_unfinished"):
             assert inspect.signature(getattr(type(made), name)) == \
                 inspect.signature(getattr(Files, name)), name
 
@@ -281,6 +281,81 @@ def test_a_folder_swapped_for_a_link_once_resolved_is_never_read_through(
     monkeypatch.setattr(files, "_found", swapped)
     assert files.open("outputs/plan.md") is None
     assert len(calls) == 2
+
+
+# Whether a file is sent: by the folder on disk, never by its spelling.
+
+
+def folds(directory, given, other):
+    """Whether the file system under directory takes the name other for a
+    file made as given."""
+    probe = directory / given
+    probe.write_text("")
+    try:
+        return (directory / other).exists()
+    finally:
+        probe.unlink()
+
+
+# Each spelling of uploads/ a file system may take for the folder, with the
+# reason a test of it is skipped where it does not.
+SPELLINGS = [
+    pytest.param("UPLOADS", id="UPLOADS"),
+    pytest.param("Uploads", id="Uploads"),
+    pytest.param("upload\u017f", id="a long s, which the file system folds"),
+]
+
+
+def spelled_alike(workspace, spelling):
+    """Skip, with its reason, where the file system keeps the spelling."""
+    if not folds(workspace, "probe-uploads", spelling.replace(
+            "upload", "probe-upload").replace("UPLOAD", "PROBE-UPLOAD")
+            .replace("Upload", "Probe-upload")):
+        pytest.skip(f"this file system keeps {spelling!r} apart from "
+                    f"{UPLOADS!r}, so no such spelling names the folder")
+
+
+def test_a_stored_file_is_sent_and_no_other_is(files, workspace):
+    path = files.store(iter([b"x"]), ID, "txt", DAY)
+    (workspace / "outputs").mkdir()
+    (workspace / "outputs" / "plan.md").write_text("# Plan")
+    (workspace / f"{UPLOADS}.md").write_text("# Not the folder")
+    assert files.sent(path) is True
+    assert files.sent(str(workspace / path)) is True
+    assert files.sent("outputs/plan.md") is False
+    assert files.sent(f"{UPLOADS}.md") is False
+    assert files.sent(f"{UPLOADS}/2026-12-12/missing.txt") is False
+    assert files.sent(f"{UPLOADS}/2026-12-12") is False
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_a_sent_file_by_another_spelling_of_uploads_is_sent(
+        files, workspace, tmp_path, spelling):
+    path = files.store(iter([b"x"]), ID, "txt", DAY)
+    spelled_alike(workspace, spelling)
+    other = path.replace(UPLOADS, spelling, 1)
+    os.symlink(workspace, tmp_path / "Linked")
+    assert files.resolve(other) is not None
+    assert files.sent(other) is True
+    assert files.sent(str(tmp_path / "Linked" / other)) is True
+    assert files.remove(other) is True
+    assert not (workspace / path).exists()
+
+
+def test_a_folder_linked_to_uploads_is_not_uploads(files, workspace):
+    path = files.store(iter([b"x"]), ID, "txt", DAY)
+    os.symlink(workspace / UPLOADS, workspace / "sent")
+    # Its files resolve to their real path, which is under uploads/.
+    assert files.resolve(f"sent/2026-12-12/{ID}.txt") == path
+    assert files.sent(f"sent/2026-12-12/{ID}.txt") is True
+
+
+def test_the_fake_decides_by_the_paths_it_gave():
+    fake = FakeFiles()
+    path = fake.store(iter([b"x"]), ID, "txt", DAY)
+    fake.put("outputs/plan.md")
+    assert fake.sent(path) is True and fake.sent("outputs/plan.md") is False
+    assert fake.sent(f"{UPLOADS}/missing.txt") is False
 
 
 # Removing.

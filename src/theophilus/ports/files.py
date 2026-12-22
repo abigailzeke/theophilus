@@ -18,7 +18,10 @@ file only when it is a regular file, not a link, whose real path lies
 inside the Workspace's real path. A link, a folder, anything else that is
 not a regular file, a path that leads outside the Workspace and one that
 is missing name none, and are never opened or removed. Only a file under
-UPLOADS is ever removed: a presented file is the agent's own.
+UPLOADS is ever removed: a presented file is the agent's own. Whether a
+file lies under UPLOADS is decided by the folder it lies in on disk, never
+by how a path spells it, since a file system that ignores case or folds
+Unicode takes more than one spelling of the same folder.
 
 A store cut off, by a crash among other causes, can leave its temporary
 file behind; clear_unfinished removes every one, and is called at start,
@@ -30,7 +33,6 @@ import secrets
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import PurePosixPath
 from typing import BinaryIO, Protocol, runtime_checkable
 
 # The folder of the sent files, in the Workspace.
@@ -52,13 +54,6 @@ def new_id() -> str:
 def is_id(value: object) -> bool:
     """Whether value has the form of a file's ID that new_id makes."""
     return isinstance(value, str) and _ID.fullmatch(value) is not None
-
-
-def under_uploads(path: str) -> bool:
-    """Whether a path relative to the Workspace, as the port gives one,
-    lies under UPLOADS."""
-    parts = PurePosixPath(path).parts
-    return len(parts) > 1 and parts[0] == UPLOADS
 
 
 @dataclass(frozen=True)
@@ -110,9 +105,15 @@ class Files(Protocol):
         resolved: a link put in its place meanwhile is never followed."""
         ...
 
+    def sent(self, path: str) -> bool:
+        """Whether a path names a sent file: a regular file whose first
+        folder in the Workspace is, on disk, the Workspace's own UPLOADS,
+        however the path spells it. False when it names no file."""
+        ...
+
     def remove(self, path: str) -> bool:
         """Remove the file a path names, and return True; return False
-        when it names none, or names a file outside UPLOADS."""
+        when it names none, or names one that is not sent."""
         ...
 
     def uploads(self) -> tuple[Stored, ...]:

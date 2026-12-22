@@ -1030,6 +1030,10 @@ class FakeFiles:
     keeps any other file a test arranges, under uploads/ or not. A path
     names a file the fake holds, as it was given; resolve gives it back,
     and open gives its bytes. remove removes one under uploads/ alone.
+    Whether a file lies under uploads/ is decided by its path's spelling,
+    sent's alone: the one place the port's rule is a spelling, since the
+    fake has no file system to ask what a folder is, and its paths are the
+    ones it gave.
     unfinished holds the temporary files a test says a store cut off
     left, which clear_unfinished removes. Kept for a test to read: the
     files, and each path removed, in order."""
@@ -1070,8 +1074,11 @@ class FakeFiles:
         return Opened(io.BytesIO(data), len(data),
                       int(changed.timestamp()) * 10 ** 9)
 
+    def sent(self, path: str) -> bool:
+        return path in self.files and path.startswith(f"{UPLOADS}/")
+
     def remove(self, path: str) -> bool:
-        if path not in self.files or not path.startswith(f"{UPLOADS}/"):
+        if path not in self.files or not self.sent(path):
             return False
         del self.files[path]
         self.removed.append(path)
@@ -1080,7 +1087,7 @@ class FakeFiles:
     def uploads(self) -> tuple[Stored, ...]:
         return tuple(Stored(path, changed)
                      for path, (_, changed) in sorted(self.files.items())
-                     if path.startswith(f"{UPLOADS}/"))
+                     if self.sent(path))
 
     def clear_unfinished(self) -> int:
         cleared = len(self.unfinished)

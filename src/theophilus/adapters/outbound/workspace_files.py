@@ -27,13 +27,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from theophilus.ports.files import (
-    UPLOADS,
-    Opened,
-    Stored,
-    is_id,
-    under_uploads,
-)
+from theophilus.ports.files import UPLOADS, Opened, Stored, is_id
 
 # The name of a store's temporary file, until it is moved to its own.
 UNFINISHED = ".*.part"
@@ -106,9 +100,13 @@ class WorkspaceFiles:
         return Opened(os.fdopen(descriptor, "rb"), opened.st_size,
                       opened.st_mtime_ns)
 
+    def sent(self, path: str) -> bool:
+        found = self._found(path)
+        return found is not None and self._in_uploads(found[0])
+
     def remove(self, path: str) -> bool:
         found = self._found(path)
-        if found is None or not under_uploads(found[1]):
+        if found is None or not self._in_uploads(found[0]):
             return False
         try:
             os.unlink(found[0])
@@ -152,6 +150,21 @@ class WorkspaceFiles:
             return None
         relative = Path(os.path.relpath(real, root)).as_posix()
         return real, relative
+
+    def _in_uploads(self, real: str) -> bool:
+        """Whether a real path inside the Workspace lies under UPLOADS: the
+        first folder it names in the Workspace's real path is, on disk, the
+        Workspace's own UPLOADS, by what lstat gives of each, however the
+        path spells it."""
+        root = self._root()
+        parts = PurePosixPath(os.path.relpath(real, root)).parts
+        if len(parts) < 2:
+            return False
+        try:
+            return os.path.samestat(os.lstat(os.path.join(root, parts[0])),
+                                    os.lstat(os.path.join(root, UPLOADS)))
+        except OSError:
+            return False
 
     def _uploads(self) -> str | None:
         """UPLOADS's path, when it is a folder of the Workspace's own: a
