@@ -458,15 +458,22 @@ class NotSentAgain extends Error {
   name = 'NotSentAgain'
 }
 
-// Presses what sends a message again, and waits until it is sent and
-// answered: the App takes its failure away at once, and sends it only once
-// its files are uploaded again, where they are. Throws NotSentAgain where
-// it is not sent within 15 s.
-async function sentAgain(app, press) {
+// Presses the control the selector finds, which sends a message again, and
+// waits until it is sent and answered: the App takes its failure away at
+// once, and sends it only once its files are uploaded again, where they
+// are. A tap that landed while the conversation moved, as the real server's
+// notices redraw it, leaves the control standing: still there 3 s on, it is
+// pressed again. Throws NotSentAgain where it is not sent within 15 s.
+async function sentAgain(app, selector) {
   const before = app.heard.sent().length
-  await press()
-  for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
+  const started = Date.now()
+  await app.press(selector)
+  for (let pressed = Date.now(); app.heard.sent().length === before; await sleep(25)) {
     if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
+    if (Date.now() - pressed >= 3000 && (await app.page.$(selector))) {
+      await app.press(selector)
+      pressed = Date.now()
+    }
   }
   await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
 }
@@ -1360,7 +1367,7 @@ async function resends(server, mode, samples) {
     await page.keyboard.type('The hill and the plan.')
     await app.press('[data-testid=composer-send]')
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAgain)
-    await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
+    await sentAgain(app, '[data-testid=message-failure] button')
     const resent = heard.sent().slice(-2)
     const kept = (await app.served.read()).messages.filter((message) => message.id === resent[0].id)
     record(`${where}: "${WORDS.sendAgain}" sends the message again with the same ID, words and files, in their order, and the server keeps it once, with its files, and answers it`,
@@ -1394,7 +1401,7 @@ async function resends(server, mode, samples) {
     page.on('request', another)
     await app.press('[data-testid=composer-send]')
     await Promise.race([failing, page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)])
-    await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
+    await sentAgain(app, '[data-testid=message-failure] button')
     page.off('request', another)
     await page.setRequestInterception(false)
     const asNew = heard.sent().slice(-2)
