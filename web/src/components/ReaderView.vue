@@ -22,7 +22,7 @@
 // they are more than the reader draws of their kind, it says so and offers
 // the share control in their place, its only one, and draws nothing. These
 // outcomes stand in one container that stays, a status, so that each is
-// said as it arrives; a failure is an alert of its own.
+// said as it arrives; a failure is an alert of its own, standing after it.
 //
 // The view opens with the focus on the file's name, so that keyboard and
 // screen reader users start where the screen does, and a retry gives it
@@ -33,7 +33,6 @@ import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { documentHtml } from '../lib/markdown'
-import { sharingOf } from '../lib/open'
 import { isMarkdown, type Reader } from '../lib/reader'
 import { W } from '../lib/words'
 import ReaderShare from './ReaderShare.vue'
@@ -52,7 +51,7 @@ const file = computed(() => props.reader.state.file)
 const reading = computed(() => props.reader.reading.value)
 const html = computed(() => (reading.value.state === 'drawn' && file.value && isMarkdown(file.value) ? documentHtml(reading.value.text) : null))
 const text = computed(() => (reading.value.state === 'drawn' && html.value === null ? reading.value.text : null))
-const sharing = computed(() => (file.value ? sharingOf(file.value) : 'tab'))
+const sharing = computed(() => props.reader.state.sharing)
 
 const title = ref<HTMLElement | null>(null)
 const article = ref<HTMLElement | null>(null)
@@ -94,11 +93,6 @@ function follow(event: MouseEvent) {
         <p v-if="reading.state === 'reading'" data-testid="reader-loading" class="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner />{{ W.reader.loading }}
         </p>
-        <Alert v-else-if="reading.state === 'failed'" data-testid="reader-failed" variant="destructive" role="alert">
-          <CircleAlertIcon />
-          <AlertDescription class="wrap-anywhere">{{ W.files.notOpened(file.name) }}</AlertDescription>
-          <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
-        </Alert>
         <Alert v-else-if="reading.state === 'missing' || reading.state === 'gone'" data-testid="reader-gone" variant="warning" role="note">
           <TriangleAlertIcon />
           <AlertDescription class="wrap-anywhere">{{ reading.state === 'missing' ? W.reader.missing(file.name) : W.reader.gone(file.name) }}</AlertDescription>
@@ -109,6 +103,11 @@ function follow(event: MouseEvent) {
           <AlertAction><ReaderShare data-testid="reader-large-share" :reader="props.reader" size="default" /></AlertAction>
         </Alert>
       </div>
+      <Alert v-if="reading.state === 'failed'" data-testid="reader-failed" variant="destructive" role="alert">
+        <CircleAlertIcon />
+        <AlertDescription class="wrap-anywhere">{{ W.files.notOpened(file.name) }}</AlertDescription>
+        <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
+      </Alert>
       <div v-if="html !== null" data-testid="reader-document" :class="PROSE" v-html="html"></div>
       <pre v-else-if="text !== null" data-testid="reader-text" class="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{{ text }}</pre>
     </article>

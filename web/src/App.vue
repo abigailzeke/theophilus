@@ -47,7 +47,6 @@ import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
 import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
-import { sharingOf } from './lib/open'
 import { createReader, shareStands } from './lib/reader'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
@@ -111,7 +110,7 @@ function openReader(file: AttachedFile, card: HTMLElement) {
 }
 // Whether the share control stands in the top: a question of the reading's
 // state alone.
-const topShares = computed(() => reader.state.file !== null && shareStands(reader.reading.value, sharingOf(reader.state.file)) === 'top')
+const topShares = computed(() => reader.state.file !== null && shareStands(reader.reading.value, reader.state.sharing) === 'top')
 
 function back() {
   if (view.value === 'reader') {
@@ -379,7 +378,7 @@ onBeforeUnmount(() => {
             :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : view === 'reader' ? W.reader.back : W.settings.back"
             @click="back"
           >
-            <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
+            <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : view === 'reader' ? W.reader.backShort : W.settings.backShort }}
           </Button>
           <ReaderShare v-if="view === 'reader' && topShares" data-testid="reader-share" :reader="reader" />
         </div>

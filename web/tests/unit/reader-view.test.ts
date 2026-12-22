@@ -1,6 +1,7 @@
 // The reader, as jsdom sees it: the file's name, isolated, and its facts,
 // with the focus on its name; its outcomes in one container that stays, a
-// status, a failure an alert of its own within it: while its bytes arrive,
+// status, a failure an alert of its own standing after it: while its bytes
+// arrive,
 // that they are loading; a Markdown file drawn as its HTML, and any other
 // text as its text, never as Markdown; a file that could not be read, with
 // Retry, which reads it again and gives the focus back to its name; a file
@@ -56,7 +57,7 @@ describe('the reader', () => {
     }).toEqual({ title: 'plan.md', facts: 'Markdown · 2 KB', focused: true, named: 'reader-title' })
   })
 
-  it('says so while the bytes arrive, in a container that is a status, and that stays as each outcome arrives in it', async () => {
+  it('says so while the bytes arrive, in a container that is a status, and that stays as each outcome arrives in it, a failure an alert standing after it', async () => {
     let fail = true
     let answer: (response: Response) => void = () => {}
     const { root, reader } = await reading(PLAN, () => new Promise<Response>((resolve) => (answer = resolve)))
@@ -64,13 +65,14 @@ describe('the reader', () => {
     const loading = [outcome?.getAttribute('role'), outcome?.querySelector('[data-testid=reader-loading]')?.textContent?.trim(), root.querySelector('[data-testid=reader-document], [data-testid=reader-text]')]
     answer(fail ? new Response('{}', { status: 500 }) : new Response('Words.'))
     await settle()
-    const failed = [root.querySelector('[data-testid=reader-outcome]') === outcome, outcome?.querySelector('[data-testid=reader-failed]')?.getAttribute('role')]
+    const failure = root.querySelector('[data-testid=reader-failed]')
+    const failed = [root.querySelector('[data-testid=reader-outcome]') === outcome, failure?.getAttribute('role'), outcome?.contains(failure ?? null), outcome?.nextElementSibling === failure]
     fail = false
     reader.retry()
     answer(new Response('Words.'))
     await settle()
     const drawn = [root.querySelector('[data-testid=reader-outcome]') === outcome, outcome?.textContent?.trim(), sentence(root, 'reader-document')]
-    expect({ loading, failed, drawn }).toEqual({ loading: ['status', W.reader.loading, null], failed: [true, 'alert'], drawn: [true, '', 'Words.'] })
+    expect({ loading, failed, drawn }).toEqual({ loading: ['status', W.reader.loading, null], failed: [true, 'alert', false, true], drawn: [true, '', 'Words.'] })
   })
 
   it('draws a Markdown file as its HTML', async () => {
@@ -117,7 +119,7 @@ describe('the reader', () => {
   })
 
   it('draws nothing of a file too large to draw, and says so within the status, with the share control in its place, ready where it opens a tab', async () => {
-    const { root } = await reading(PLAN, () => new Response(new Uint8Array(MOST_DRAWN.markdown + 1).fill(35)))
+    const { root } = await reading(PLAN, () => new Response(new Uint8Array(MOST_DRAWN + 1).fill(35)))
     const control = root.querySelector('[data-testid=reader-large-share]')!
     expect({
       said: root.querySelector('[data-testid=reader-outcome] [data-testid=reader-large] [data-slot=alert-description]')?.textContent?.trim(),
@@ -137,7 +139,7 @@ describe('the reader', () => {
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
     Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }: { files: File[] }) => void shared.push([files[0].name, files[0].size]) })
     try {
-      const length = MOST_DRAWN.markdown + 1
+      const length = MOST_DRAWN + 1
       let release = () => {}
       const body = new ReadableStream<Uint8Array>({
         start(controller) {

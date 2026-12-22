@@ -990,8 +990,9 @@ export const W = {
   // no record of it or no longer its bytes, and when it is too large to
   // draw, with what the share control does in its place.
   reader: {
-    // The way back's name, from the reader.
+    // The way back from the reader: its name, and its words.
     back: 'Back to the conversation',
+    backShort: 'Conversation',
     loading: 'Loading…',
     missing: (name: string) => `${isolated(name)} could not be found on the server.`,
     gone: (name: string) => `${isolated(name)} is no longer on the server.`,

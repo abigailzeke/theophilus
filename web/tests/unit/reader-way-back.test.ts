@@ -6,8 +6,10 @@
 // back, by that control and by Escape, to the conversation, with the focus
 // on the card it was opened from, the reader letting go of the file; and,
 // once it has, nothing any component of the App keeps referring to the
-// document's bytes or its text, as Vue holds them in each component's
-// setup state, its refs and its computeds' last values among them. jsdom
+// document's bytes, its text or its words as drawn, as Vue holds them in
+// each component's setup state, its refs and its computeds' last values
+// among them, on a device where the control opens a tab and on one where
+// it shares, whose too large a document keeps its bytes while open. jsdom
 // lays nothing out, so where the card stands again is held in a browser,
 // by e2e/reader.mjs.
 
@@ -39,6 +41,9 @@ const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type
 // The words of the document every read answers with, unlike any other words
 // of the App's, and each read of it, held until the test lets it go.
 const WORDS = '# The week the reader kept nothing of\n'
+// Its words as drawn, with no `# `, which any string holding its text holds
+// too.
+const DRAWN = 'The week the reader kept nothing of'
 let reads: Array<() => void> = []
 let answer = () => new Response(WORDS)
 beforeEach(() => {
@@ -140,7 +145,7 @@ describe('the reader in the App', () => {
   })
 
   it('has one share control where a document is too large to draw: the band’s, and none in the top', async () => {
-    answer = () => new Response(new Uint8Array(MOST_DRAWN.markdown + 1).fill(65), { headers: { 'Content-Length': String(MOST_DRAWN.markdown + 1) } })
+    answer = () => new Response(new Uint8Array(MOST_DRAWN + 1).fill(65), { headers: { 'Content-Length': String(MOST_DRAWN + 1) } })
     const { root, mounted } = await app()
     card(root).click()
     await flush()
@@ -151,18 +156,46 @@ describe('the reader in the App', () => {
     expect(controls).toEqual({ top: null, band: 1 })
   })
 
-  it('keeps nothing that refers to the document’s bytes or its text once the reader has closed', async () => {
+  it('keeps nothing that refers to the document’s bytes, its text or its words as drawn once the reader has closed', async () => {
     const { root, mounted } = await app()
     card(root).click()
     await flush()
     reads.shift()?.()
     await flush()
-    const open = keeping(mounted, WORDS.trim())
+    const open = keeping(mounted, DRAWN)
     ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
     await flush()
-    const closed = keeping(mounted, WORDS.trim())
+    const closed = keeping(mounted, DRAWN)
     mounted.unmount()
     expect({ open: open.length > 0, closed }).toEqual({ open: true, closed: [] })
+  })
+
+  it('where the control shares, keeps nothing of a document too large, whose bytes the reading held, once the reader has closed', async () => {
+    const was = { canShare: Object.getOwnPropertyDescriptor(navigator, 'canShare'), share: Object.getOwnPropertyDescriptor(navigator, 'share') }
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {} })
+    try {
+      const body = WORDS.repeat(Math.ceil((MOST_DRAWN + 1) / WORDS.length))
+      answer = () => new Response(body, { headers: { 'Content-Length': String(new Blob([body]).size) } })
+      const { root, mounted } = await app()
+      window.matchMedia = ((query: string) => ({ matches: query.includes('coarse'), media: query })) as unknown as typeof window.matchMedia
+      card(root).click()
+      await flush()
+      reads.shift()?.()
+      await flush()
+      const open = { kept: keeping(mounted, DRAWN), ready: root.querySelector('[data-testid=reader-large-share]')?.getAttribute('aria-disabled') ?? null }
+      ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+      await flush()
+      const closed = keeping(mounted, DRAWN)
+      mounted.unmount()
+      expect({ open: open.kept.length > 0, ready: open.ready, closed }).toEqual({ open: true, ready: null, closed: [] })
+    } finally {
+      for (const name of ['canShare', 'share'] as const) {
+        const given = was[name]
+        if (given) Object.defineProperty(navigator, name, given)
+        else delete (navigator as unknown as Record<string, unknown>)[name]
+      }
+    }
   })
 
   it('goes back by its control, and by Escape, to the conversation, with the focus on the card, reading the file afresh at each opening', async () => {
