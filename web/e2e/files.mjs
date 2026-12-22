@@ -1,18 +1,21 @@
 // The end-to-end test of a message's files, the App's side of v0.2.0's
-// files both ways: the built App, against the stub, in headless Chrome, at
-// a phone's size, 390 by 844 points at a scale of 3, and at a desktop's,
-// 1280 by 800, each in light and in dark. Every file is made here for the
-// purpose: pictures drawn on a canvas, of nobody, and documents of a few
-// words.
+// files both ways: the built App, against each server of servers.mjs, the
+// stub and then the real server, in headless Chrome, at a phone's size, 390
+// by 844 points at a scale of 3, and at a desktop's, 1280 by 800, each in
+// light and in dark. Every file is made here for the purpose: pictures
+// drawn on a canvas, of nobody, and documents of a few words. Each journey
+// runs against every server that can make it happen; one that needs the
+// stub's script runs on the stub alone, and JOURNEYS says why.
 //
 // 1. From the picker to the bubble and the viewer. The box's control,
 //    named and of the kit's round outline, opens the browser's picker,
 //    which is given a picture and a PDF. The tray above the box holds them:
 //    the picture's preview, prepared and arriving under a slowed upload,
-//    its progress a progress bar, and the PDF's card, failed, marked, a
-//    button that retries it, with its sentence under the tray; Send held.
-//    A tap retries it, and both arrive. The picture is removed by its
-//    control, and the PDF sent with words; then one picture alone; then
+//    its progress a progress bar, and the PDF's card; Send held until both
+//    have arrived. On the stub alone, the PDF's upload fails instead,
+//    marked, a button that retries it, with its sentence under the tray,
+//    and a tap retries it. The picture is removed by its control, and the
+//    PDF sent with words; then one picture alone; then
 //    four, as a grid. Each message names its files in order, as uploaded.
 //    The picture opens full screen, zooms by a double tap and by a pinch,
 //    or a double click and a trackpad's pinch on a desktop, closes by
@@ -27,13 +30,15 @@
 // 3. Every refusal: a file over 20 MiB, an eleventh, and a picture the
 //    browser cannot decode, refused in the App before any upload, each
 //    with its sentence; and each of the server's, bad_name,
-//    unsupported_type, too_large, unreadable and too_many_pixels, and an
-//    upload that never reaches it, each marked with its sentence, retried
-//    by a tap only where an upload again could pass.
-// 4. A message whose file the server no longer has goes back to the box,
-//    its words in it and its files uploaded again, and is then sent; a
-//    message sent again names the same files, and one sent as new uploads
-//    them again, so that no file is named by two messages.
+//    unsupported_type, too_large, unreadable and too_many_pixels, each
+//    from bytes that earn it, and an upload that never reaches it, each
+//    marked with its sentence, retried by a tap only where an upload again
+//    could pass.
+// 4. A message whose file the server no longer has, a day having passed,
+//    goes back to the box, its words in it and its files uploaded again,
+//    and is then sent. On the stub alone, a message sent again names the
+//    same files, and one sent as new uploads them again, so that no file
+//    is named by two messages.
 // 5. On a desktop, files dropped on the conversation and pasted into the
 //    box go to the tray.
 // 6. The rules of under-the-top.mjs over a conversation of files: its
@@ -42,31 +47,36 @@
 //    from the box to the start leaving every stop, each picture's and
 //    each card's among them, wholly below the top, placed by the browser
 //    with no view moved by the App.
+// 7. The routes' rules, as the baseline settles them, of each server.
 //
 // Each new state is measured by audit(): the contrast of every word
 // against what is behind it, 4.5 to 1 at the least, every control 44 by
 // 44 points at the least, and nothing past the window's side; and its look
-// is read from computed style against the theme. Nothing may be written to
-// the console or break the page's policy but what a step declares. The
-// pictures of each state, named by what they show, the size and the
-// theme, go to FILES_SHOTS, or to e2e/shots: every state at a phone's
-// width, and the tray and four pictures at a desktop's, in light.
+// is read from computed style against the theme. What the App sent and was
+// answered is heard from the browser's side, by exchanges(), whichever
+// server answered. Nothing may be written to the console or break the
+// page's policy but what a step declares. The pictures of each state,
+// named by what they show, the size and the theme, go to FILES_SHOTS, or
+// to e2e/shots, the real server's to its folder `real` there: every state
+// at a phone's width, and the tray and four pictures at a desktop's, in
+// light.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
-// profile of its own in a temporary folder; it opens no window. Run after
-// `npm run build`: node e2e/files.mjs.
+// profile of its own in a temporary folder; it opens no window. The real
+// server is started with PYTHON, as servers.mjs says. Run after `npm run
+// build`: node e2e/files.mjs.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
-import { QUIET, listen, measure, openRefusals, quiet, refuse } from './drive.mjs'
-import { createStub } from './stub.mjs'
+import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { SERVERS, exchanges, runJourneys } from './servers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const APP = path.resolve(HERE, '../../src/theophilus/app_files')
 const SHOTS = path.resolve(process.env.FILES_SHOTS ?? path.join(HERE, 'shots'))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
@@ -132,7 +142,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // a PDF of one page and a Markdown note; a file over 20 MiB; a picture no
 // browser can decode; bytes that are no type the server takes, under a
 // plain name, under a name of over 240 characters, and under one that
-// holds U+202E; and eleven notes, the tenth with a long name.
+// holds U+202E; and eleven notes, the tenth with a long name. And, in
+// base64, the bytes of two pictures the server refuses: a PNG cut short,
+// and one a pixel wider than the server takes.
 async function makeSamples() {
   const page = await chrome.browser.newPage()
   const at = (name) => path.join(scratch, name)
@@ -218,10 +230,33 @@ async function makeSamples() {
       await writeFile(name, `Note ${index}.\n`)
       files.notes.push(name)
     }
+    files.refused = { cut: png(64, 48).subarray(0, 40).toString('base64'), wide: png(4097, 1).toString('base64') }
     return files
   } finally {
     await page.close()
   }
+}
+
+// A PNG of `width` by `height` pixels of one grey, whole: its signature, its
+// header, its pixels and its end, each chunk with its CRC.
+function png(width, height) {
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const typed = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(zlib.crc32(typed))
+    return Buffer.concat([length, typed, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  const row = Buffer.alloc(1 + width * 3, 0x80)
+  row[0] = 0
+  const pixels = zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
 }
 
 // A PDF of one page that says `words`, its cross-reference table at the
@@ -247,22 +282,22 @@ function pdfOf(words) {
   return Buffer.from(body, 'latin1')
 }
 
-// The App over a conversation, against a stub of its own, with its names
-// confirmed: `messages`, the open session's, `earlier`, the pages before
-// it, and `files`, the files the stub serves at their paths. In every mode
-// the browser can share a PDF, through a sheet of the drive's, which keeps
-// what it was given, in place of headless Chrome's own, which would answer
+// Where a journey is: its server, the size and the theme.
+const whereOf = (server, mode) => `${server.name}, ${mode.size}, ${mode.theme}`
+
+// The App over a conversation, against a server of its own, begun with
+// its names confirmed: `messages`, the open session's, `earlier`, the pages
+// before it, and `files`, the files the server serves at their paths. What
+// the App asks of it is heard (`heard`), by exchanges(). In every mode the
+// browser can share a PDF, through a sheet of the drive's, which keeps what
+// it was given, in place of headless Chrome's own, which would answer
 // nothing; the App uses it on a phone's coarse pointer alone.
-async function open({ size, viewport, theme }, { messages = conversation(), earlier = [], files = {} } = {}) {
-  const stub = createStub({ root: APP, fixtures: { ...fixtures, files } })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.messages = messages
-  stub.state.earlier = earlier
-  stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
-  const url = await stub.start()
+async function open(server, { size, viewport, theme }, { messages = conversation(), earlier = [], files = {} } = {}) {
+  const served = await server.begin({ messages, earlier, files })
   const context = await chrome.browser.createBrowserContext()
   const page = await context.newPage()
-  await listen(page, { label: `${size}, ${theme}` })
+  const heard = await exchanges(page)
+  await listen(page, { label: whereOf(server, { size, theme }) })
   await measure(page)
   await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
@@ -285,15 +320,17 @@ async function open({ size, viewport, theme }, { messages = conversation(), earl
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => Array.isArray(data?.files) && data.files.every((file) => file.type === 'application/pdf') })
     Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => void window.__shared.push(data.files.map((file) => ({ name: file.name, type: file.type, size: file.size }))) })
   })
-  await page.goto(url, { waitUntil: 'load' })
+  await page.goto(served.url, { waitUntil: 'load' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, messages.length + earlier.length)
   await sleep(SETTLED)
   const touch = viewport.hasTouch
   return {
     page,
-    stub,
+    served,
+    heard,
     context,
+    server,
     // A press on what the selector finds, brought into view, as the mode
     // presses: a tap, or a click and the pointer away.
     press: async (selector) => {
@@ -308,7 +345,7 @@ async function open({ size, viewport, theme }, { messages = conversation(), earl
     },
     close: async () => {
       await context.close()
-      await stub.stop()
+      await served.end()
     },
   }
 }
@@ -322,19 +359,20 @@ function conversation() {
   ]
 }
 
-// A picture of the window, named by what it shows, the size and the
-// theme; at a desktop's size, only those the brief asks for, in light;
-// and some at a phone's size in light alone.
-async function shoot(page, { size, theme }, what, { desktop = false, light = false } = {}) {
+// A picture of the window of `app`, named by what it shows, the size and
+// the theme, in its server's folder; at a desktop's size, only those the
+// brief asks for, in light; and some at a phone's size in light alone.
+async function shoot(app, { size, theme }, what, { desktop = false, light = false } = {}) {
   if (size === 'desktop' && (!desktop || theme !== 'light')) return
   if (light && theme !== 'light') return
-  await page.screenshot({ path: path.join(SHOTS, `${what}-${size}-${theme}.png`) })
+  await app.page.screenshot({ path: path.join(SHOTS, app.server.pictures, `${what}-${size}-${theme}.png`) })
 }
 
-// The screen as audit() measures it, as a check of the state named.
-async function audited(page, mode, state) {
-  const found = await page.evaluate(() => window.e2e.audit())
-  record(`${mode.size}, ${mode.theme}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`,
+// The screen of `app` as audit() measures it, as a check of the state
+// named.
+async function audited(app, mode, state) {
+  const found = await app.page.evaluate(() => window.e2e.audit())
+  record(`${whereOf(app.server, mode)}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`,
     found.problems.length === 0, found.problems.join(' | '))
 }
 
@@ -374,9 +412,6 @@ const trayHolds = (page) =>
     held: document.querySelector('[data-testid=composer-send]').disabled,
   }))
 
-// The bodies of the messages sent, in order.
-const sentBodies = (stub) => stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/messages').map((entry) => entry.body)
-
 // Types words in the box, and sends them with what the tray holds.
 async function send(app, words) {
   if (words) {
@@ -386,6 +421,16 @@ async function send(app, words) {
   await app.press('[data-testid=composer-send]')
   await app.page.waitForFunction(() => !document.querySelector('[data-testid=replying]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
   await sleep(SETTLED)
+}
+
+// Presses what sends a message again, and waits until it is sent and
+// answered: the App takes its failure away at once, and sends it only once
+// its files are uploaded again, where they are.
+async function sentAgain(app, press) {
+  const before = app.heard.sent().length
+  await press()
+  for (let waited = 0; app.heard.sent().length === before && waited < 15000; waited += 25) await sleep(25)
+  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
 }
 
 // Runs in the page: the look of the box's control, from computed style
@@ -587,19 +632,167 @@ async function twice(page, touch, { x, y }) {
 }
 
 // 1. From the picker to the bubble and the viewer.
-async function pickerToViewer(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
-  const app = await open(mode)
-  const { page, stub } = app
+async function pickerToViewer(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
+  const { page, heard } = app
   try {
     // The box with its control.
     const attach = await page.evaluate(attachLook)
     record(`${where}: the box's control stands in its row before the facts, named "${WORDS.attach}", a round button of 44 with the kit's round outline as its face, and its input takes several files of any type`,
       attach.problems.length === 0 && attach.name === WORDS.attach && attach.input.type === 'file' && attach.input.multiple && attach.input.accept === '',
       JSON.stringify(attach))
-    await audited(page, mode, 'the box with its control')
-    await shoot(page, mode, 'box-with-control')
+    await audited(app, mode, 'the box with its control')
+    await shoot(app, mode, 'box-with-control')
 
+    // The picker gives a picture and a PDF, every upload slowed: the PDF,
+    // of a few hundred bytes, arrives, and the picture is still arriving.
+    const network = await page.createCDPSession()
+    await network.send('Network.enable')
+    await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 24 * 1024 })
+    await choose(app, [samples['hill.png'], samples['itinerary.pdf']])
+    await trayIs(page, 'uploading', 'arrived')
+    await page.waitForFunction(() => {
+      const value = Number(document.querySelector('[data-testid=tray-progress]')?.getAttribute('aria-valuenow'))
+      return value >= 10 && value <= 90
+    }, { timeout: 15000 })
+    const arriving = await trayHolds(page)
+    record(`${where}: the tray holds the picture arriving, its progress a progress bar, and the PDF arrived, each with its remove control, no sentence under the tray, and Send held`,
+      JSON.stringify(arriving.items.map(({ progress, ...rest }) => ({ ...rest, progressing: progress !== null }))) === JSON.stringify([
+        { state: 'uploading', face: 'div', named: null, mark: false, remove: WORDS.remove('hill.jpg'), progressing: true },
+        { state: 'arrived', face: 'div', named: null, mark: false, remove: WORDS.remove('itinerary.pdf'), progressing: false },
+      ]) && arriving.said.length === 0 && arriving.held,
+      JSON.stringify(arriving))
+    const look = await page.evaluate(trayLook)
+    record(`${where}: the tray's look: in the box's card above the box, a picture's square and a document's card of 64 at the well's corner on the sunken fill, each remove control a target of 44 with a face of 24 on the item's corner, the progress in the meter's colour`,
+      look.length === 0, look.join(' | '))
+    await audited(app, mode, 'the tray with a picture arriving and a document arrived')
+    await shoot(app, mode, 'tray-picture-arriving', { desktop: true })
+    await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await network.detach()
+    await trayIs(page, 'arrived', 'arrived')
+    const arrived = await trayHolds(page)
+    record(`${where}: once both have arrived, Send is free and no sentence stands`,
+      !arrived.held && arrived.said.length === 0 && arrived.items.every((item) => !item.mark && item.progress === null), JSON.stringify(arrived))
+
+    // The picture removed by its control, by the keyboard: the focus goes on
+    // to the next item's control, and nothing is sent. The PDF is then
+    // sent with words.
+    await page.$eval('[data-testid=tray-item]:first-child [data-testid=tray-remove]', (control) => control.focus())
+    await page.keyboard.press('Enter')
+    await trayIs(page, 'arrived')
+    await sleep(SETTLED)
+    const movedOn = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+    record(`${where}: the picture removed by its control by the keyboard leaves the tray, the focus goes on to the next item's remove control, and nothing is sent`,
+      movedOn === WORDS.remove('itinerary.pdf') && heard.sent().length === 0, JSON.stringify({ movedOn, sent: heard.sent().length }))
+    const pdf = (await heard.uploads()).find((upload) => upload.name === 'itinerary.pdf' && upload.answered?.length === 16).answered
+    await send(app, 'The itinerary for the week.')
+    const withWords = heard.sent().at(-1)
+    record(`${where}: the picture removed by its control leaves the tray, and the PDF is sent with the words, the message naming it alone`,
+      JSON.stringify(withWords.files) === JSON.stringify([pdf]) && withWords.text === 'The itinerary for the week.', JSON.stringify(withWords))
+    const documentLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
+    const documentDrawn = await page.evaluate(() => {
+      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
+      const after = hers.querySelector('[data-testid=message-files]').compareDocumentPosition(hers.querySelector('[data-testid=message-text]')) & Node.DOCUMENT_POSITION_FOLLOWING
+      return { card: hers.querySelector('[data-testid=file-facts]')?.textContent, words: hers.querySelector('[data-testid=message-text]')?.textContent.trim(), after: Boolean(after) }
+    })
+    record(`${where}: her message draws the PDF as a card of her green, 256 wide, with its type and size, above her words`,
+      documentLook.length === 0 && /^PDF · \d+ bytes$/.test(documentDrawn.card ?? '') && documentDrawn.words === 'The itinerary for the week.' && documentDrawn.after,
+      JSON.stringify({ documentLook, documentDrawn }))
+    await audited(app, mode, 'a message with a document and words')
+    await shoot(app, mode, 'message-document-and-words')
+
+    // One picture alone, then four.
+    await choose(app, [samples['hill.png']])
+    await trayIs(page, 'arrived')
+    await send(app, '')
+    const one = heard.sent().at(-1)
+    record(`${where}: a picture alone is sent with no words, as a message of its file`, one.text === '' && one.files.length === 1, JSON.stringify(one))
+    const oneLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
+    const oneTiles = await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelectorAll('[data-testid=message-text]').length)
+    record(`${where}: her message of one picture is a tile at its own proportions, uncropped, 256 wide, at the tile's corner, with no tile of words`, oneLook.length === 0 && oneTiles === 0, [...oneLook, `${oneTiles} tiles of words`].join(' | '))
+    await audited(app, mode, 'a message with one picture')
+    await shoot(app, mode, 'message-one-picture')
+    // Its time, shown always, opens its time and its menu by a tap.
+    const stamp = await page.evaluate(() => {
+      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
+      const time = hers.querySelector('[data-testid=stamp]')
+      time?.setAttribute('data-chosen', 'stamp')
+      return time?.textContent.trim() ?? null
+    })
+    await app.press('[data-chosen=stamp]')
+    await sleep(SETTLED)
+    const menu = await page.evaluate(() => {
+      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
+      const opened = hers.querySelector('[data-testid=message-menu]')
+      return opened ? { time: opened.querySelector('time')?.textContent.trim(), log: opened.querySelector('button')?.textContent.trim() } : null
+    })
+    record(`${where}: a message of one picture alone shows its time, and a ${mode.size === 'phone' ? 'tap' : 'click'} on its time opens its time and its menu`,
+      /^\d\d:\d\d$/.test(stamp ?? '') && menu?.time === stamp && menu?.log === 'View log', JSON.stringify({ stamp, menu }))
+    await audited(app, mode, 'a message of files alone, its menu open')
+    if (menu) {
+      await page.$eval('[data-testid=message-menu] button', (control) => control.focus())
+      await page.keyboard.press('Escape')
+    }
+
+    const four = [samples['hill.png'], samples['sea.jpg'], samples['fields.png'], samples['dawn.jpg']]
+    // Prepared, each is named as a JPEG.
+    const jpegs = ['hill.jpg', 'sea.jpg', 'fields.jpg', 'dawn.jpg']
+    await choose(app, four)
+    await trayIs(page, 'arrived', 'arrived', 'arrived', 'arrived')
+    await send(app, '')
+    const fourSent = heard.sent().at(-1)
+    const named = (await heard.uploads()).filter((upload) => upload.answered?.length === 16).slice(-4)
+    record(`${where}: four pictures are sent as one message, each named once in the order chosen, as prepared JPEGs under their names with .jpg for their extensions`,
+      JSON.stringify(fourSent.files) === JSON.stringify(jpegs.map((name) => named.find((upload) => upload.name === name)?.answered)) && named.every((upload) => jpegs.includes(upload.name)),
+      JSON.stringify({ fourSent, named }))
+    const fourLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
+    record(`${where}: her message of four pictures is a grid 256 wide of two to a row, 4 apart, of squares, the grid's outer corners the tile's and none inside`, fourLook.length === 0, fourLook.join(' | '))
+    const kept = await page.evaluate(async () => {
+      const img = [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')
+      const response = await fetch(img.getAttribute('src'))
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      return { type: response.headers.get('Content-Type'), jpeg: bytes[0] === 0xff && bytes[1] === 0xd8, sides: [img.naturalWidth, img.naturalHeight] }
+    })
+    record(`${where}: a picture kept is its prepared JPEG, whole and upright, its long edge within 2,576`, kept.type === 'image/jpeg' && kept.jpeg && kept.sides[0] === 1600 && kept.sides[1] === 1000, JSON.stringify(kept))
+    await audited(app, mode, 'a message with four pictures')
+    await shoot(app, mode, 'message-four-pictures', { desktop: true })
+    await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelectorAll('[data-testid=file-picture]')[1].setAttribute('data-chosen', 'grid'))
+    const tileRing = await ringOf(page, '[data-chosen=grid]')
+    record(`${where}: a picture's tile in the grid, focused by the keyboard, draws the kit's ring, 3 wide and 2 out`, ringHeld(tileRing), JSON.stringify(tileRing))
+
+    await viewer(app, mode)
+    await openDocument(app, mode, pdf)
+
+    // A tall screenshot alone: never cropped, 320 tall and as wide as that
+    // makes it.
+    await choose(app, [samples['screenshot.png']])
+    await trayIs(page, 'arrived')
+    await send(app, '')
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')?.complete)
+    const tallLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
+    const tall = await page.evaluate(() => {
+      const box = [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('[data-testid=file-picture]').getBoundingClientRect()
+      return [Math.round(box.width), Math.round(box.height)]
+    })
+    record(`${where}: her message of a tall screenshot alone is its tile at its own proportions, 148 by 320, never cropped`, tallLook.length === 0 && tall.join(' ') === '148 320', [...tallLook, tall.join(' by ')].join(' | '))
+    await audited(app, mode, 'a message with a tall screenshot')
+    await shoot(app, mode, 'message-tall-screenshot', { light: true })
+  } catch (error) {
+    record(`${where}: from the picker to the bubble and the viewer, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// 1b. An upload that fails, in the tray beside a picture arriving, and its
+// retry by a tap.
+async function failedUpload(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
+  const { page } = app
+  const { stub } = app.served
+  try {
     // The picker gives a picture and a PDF: the picture's upload slowed and
     // held, the PDF's failing.
     let release
@@ -633,8 +826,8 @@ async function pickerToViewer(mode, samples) {
     const look = await page.evaluate(trayLook)
     record(`${where}: the tray's look: in the box's card above the box, a picture's square and a document's card of 64 at the well's corner on the sunken fill, each remove control a target of 44 with a face of 24 on the item's corner, the progress in the meter's colour, the failure's mark and the sentence in red`,
       look.length === 0, look.join(' | '))
-    await audited(page, mode, 'the tray with a picture arriving and a document failed')
-    await shoot(page, mode, 'tray-picture-arriving-document-failed', { desktop: true })
+    await audited(app, mode, 'the tray with a picture arriving and a document failed')
+    await shoot(app, mode, 'tray-picture-arriving-document-failed', { desktop: true })
     const retryRing = await ringOf(page, '[data-testid=tray-item][data-state=failed] [data-testid=tray-face]')
     record(`${where}: the failed item's face, a button, focused by the keyboard, draws the kit's ring, 3 wide and 2 out`, ringHeld(retryRing), JSON.stringify(retryRing))
     await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
@@ -648,112 +841,8 @@ async function pickerToViewer(mode, samples) {
     const arrived = await trayHolds(page)
     record(`${where}: a tap retries the failed PDF, and once both have arrived, Send is free and no sentence stands`,
       !arrived.held && arrived.said.length === 0 && arrived.items.every((item) => !item.mark && item.progress === null), JSON.stringify(arrived))
-
-    // The picture removed by its control, by the keyboard: the focus goes on
-    // to the next item's control, and nothing is sent. The PDF is then
-    // sent with words.
-    await page.$eval('[data-testid=tray-item]:first-child [data-testid=tray-remove]', (control) => control.focus())
-    await page.keyboard.press('Enter')
-    await trayIs(page, 'arrived')
-    await sleep(SETTLED)
-    const movedOn = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
-    record(`${where}: the picture removed by its control by the keyboard leaves the tray, the focus goes on to the next item's remove control, and nothing is sent`,
-      movedOn === WORDS.remove('itinerary.pdf') && sentBodies(stub).length === 0, JSON.stringify({ movedOn, sent: sentBodies(stub).length }))
-    const pdf = stub.uploads.find((upload) => upload.name === 'itinerary.pdf' && upload.answered?.length === 16).answered
-    await send(app, 'The itinerary for the week.')
-    const withWords = sentBodies(stub).at(-1)
-    record(`${where}: the picture removed by its control leaves the tray, and the PDF is sent with the words, the message naming it alone`,
-      JSON.stringify(withWords.files) === JSON.stringify([pdf]) && withWords.text === 'The itinerary for the week.', JSON.stringify(withWords))
-    const documentLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
-    const documentDrawn = await page.evaluate(() => {
-      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
-      const after = hers.querySelector('[data-testid=message-files]').compareDocumentPosition(hers.querySelector('[data-testid=message-text]')) & Node.DOCUMENT_POSITION_FOLLOWING
-      return { card: hers.querySelector('[data-testid=file-facts]')?.textContent, words: hers.querySelector('[data-testid=message-text]')?.textContent.trim(), after: Boolean(after) }
-    })
-    record(`${where}: her message draws the PDF as a card of her green, 256 wide, with its type and size, above her words`,
-      documentLook.length === 0 && /^PDF · \d+ bytes$/.test(documentDrawn.card ?? '') && documentDrawn.words === 'The itinerary for the week.' && documentDrawn.after,
-      JSON.stringify({ documentLook, documentDrawn }))
-    await audited(page, mode, 'a message with a document and words')
-    await shoot(page, mode, 'message-document-and-words')
-
-    // One picture alone, then four.
-    await choose(app, [samples['hill.png']])
-    await trayIs(page, 'arrived')
-    await send(app, '')
-    const one = sentBodies(stub).at(-1)
-    record(`${where}: a picture alone is sent with no words, as a message of its file`, one.text === '' && one.files.length === 1, JSON.stringify(one))
-    const oneLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
-    const oneTiles = await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelectorAll('[data-testid=message-text]').length)
-    record(`${where}: her message of one picture is a tile at its own proportions, uncropped, 256 wide, at the tile's corner, with no tile of words`, oneLook.length === 0 && oneTiles === 0, [...oneLook, `${oneTiles} tiles of words`].join(' | '))
-    await audited(page, mode, 'a message with one picture')
-    await shoot(page, mode, 'message-one-picture')
-    // Its time, shown always, opens its time and its menu by a tap.
-    const stamp = await page.evaluate(() => {
-      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
-      const time = hers.querySelector('[data-testid=stamp]')
-      time?.setAttribute('data-chosen', 'stamp')
-      return time?.textContent.trim() ?? null
-    })
-    await app.press('[data-chosen=stamp]')
-    await sleep(SETTLED)
-    const menu = await page.evaluate(() => {
-      const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
-      const opened = hers.querySelector('[data-testid=message-menu]')
-      return opened ? { time: opened.querySelector('time')?.textContent.trim(), log: opened.querySelector('button')?.textContent.trim() } : null
-    })
-    record(`${where}: a message of one picture alone shows its time, and a ${mode.size === 'phone' ? 'tap' : 'click'} on its time opens its time and its menu`,
-      /^\d\d:\d\d$/.test(stamp ?? '') && menu?.time === stamp && menu?.log === 'View log', JSON.stringify({ stamp, menu }))
-    await audited(page, mode, 'a message of files alone, its menu open')
-    if (menu) {
-      await page.$eval('[data-testid=message-menu] button', (control) => control.focus())
-      await page.keyboard.press('Escape')
-    }
-
-    const four = [samples['hill.png'], samples['sea.jpg'], samples['fields.png'], samples['dawn.jpg']]
-    // Prepared, each is named as a JPEG.
-    const jpegs = ['hill.jpg', 'sea.jpg', 'fields.jpg', 'dawn.jpg']
-    await choose(app, four)
-    await trayIs(page, 'arrived', 'arrived', 'arrived', 'arrived')
-    await send(app, '')
-    const fourSent = sentBodies(stub).at(-1)
-    const named = stub.uploads.filter((upload) => upload.answered?.length === 16).slice(-4)
-    record(`${where}: four pictures are sent as one message, each named once in the order chosen, as prepared JPEGs under their names with .jpg for their extensions`,
-      JSON.stringify(fourSent.files) === JSON.stringify(jpegs.map((name) => named.find((upload) => upload.name === name)?.answered)) && named.every((upload) => jpegs.includes(upload.name)),
-      JSON.stringify({ fourSent, named }))
-    const fourLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
-    record(`${where}: her message of four pictures is a grid 256 wide of two to a row, 4 apart, of squares, the grid's outer corners the tile's and none inside`, fourLook.length === 0, fourLook.join(' | '))
-    const kept = await page.evaluate(async () => {
-      const img = [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')
-      const response = await fetch(img.getAttribute('src'))
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      return { type: response.headers.get('Content-Type'), jpeg: bytes[0] === 0xff && bytes[1] === 0xd8, sides: [img.naturalWidth, img.naturalHeight] }
-    })
-    record(`${where}: a picture kept is its prepared JPEG, whole and upright, its long edge within 2,576`, kept.type === 'image/jpeg' && kept.jpeg && kept.sides[0] === 1600 && kept.sides[1] === 1000, JSON.stringify(kept))
-    await audited(page, mode, 'a message with four pictures')
-    await shoot(page, mode, 'message-four-pictures', { desktop: true })
-    await page.evaluate(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelectorAll('[data-testid=file-picture]')[1].setAttribute('data-chosen', 'grid'))
-    const tileRing = await ringOf(page, '[data-chosen=grid]')
-    record(`${where}: a picture's tile in the grid, focused by the keyboard, draws the kit's ring, 3 wide and 2 out`, ringHeld(tileRing), JSON.stringify(tileRing))
-
-    await viewer(app, mode)
-    await openDocument(app, mode, pdf)
-
-    // A tall screenshot alone: never cropped, 320 tall and as wide as that
-    // makes it.
-    await choose(app, [samples['screenshot.png']])
-    await trayIs(page, 'arrived')
-    await send(app, '')
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')?.complete)
-    const tallLook = await page.evaluate(filesLook, '[data-testid=user-message]', -1)
-    const tall = await page.evaluate(() => {
-      const box = [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('[data-testid=file-picture]').getBoundingClientRect()
-      return [Math.round(box.width), Math.round(box.height)]
-    })
-    record(`${where}: her message of a tall screenshot alone is its tile at its own proportions, 148 by 320, never cropped`, tallLook.length === 0 && tall.join(' ') === '148 320', [...tallLook, tall.join(' by ')].join(' | '))
-    await audited(page, mode, 'a message with a tall screenshot')
-    await shoot(page, mode, 'message-tall-screenshot', { light: true })
   } catch (error) {
-    record(`${where}: from the picker to the bubble and the viewer, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+    record(`${where}: a failed upload and its retry, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
     await app.close()
   }
@@ -762,7 +851,7 @@ async function pickerToViewer(mode, samples) {
 // The viewer, from the last message's first picture.
 async function viewer(app, mode) {
   const { page } = app
-  const where = `${mode.size}, ${mode.theme}`
+  const where = whereOf(app.server, mode)
   await page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight))
   await sleep(SETTLED)
   const first = await page.evaluate(() => {
@@ -792,8 +881,8 @@ async function viewer(app, mode) {
   record(`${where}: a ${mode.size === 'phone' ? 'tap' : 'click'} on the picture named "${WORDS.view('hill.jpg')}" opens it full screen in a modal dialog named by its file's name, isolated, which it draws nowhere, on the page's ground, fitted, with the focus inside and its close control of 44 at the upper right`,
     first === WORDS.view('hill.jpg') && opened.modal && opened.named === 'hill.jpg' && opened.alt === I('hill.jpg') && opened.whole && opened.ground && opened.fitted && opened.focus && opened.close.join(' ') === '8 8 44',
     JSON.stringify({ first, ...opened }))
-  await audited(page, mode, 'the viewer')
-  await shoot(page, mode, 'viewer')
+  await audited(app, mode, 'the viewer')
+  await shoot(app, mode, 'viewer')
 
   // Zoomed by a double tap, or a double click, about where it fell, and
   // fitted again by the next.
@@ -852,7 +941,7 @@ async function viewer(app, mode) {
 // could; served with its name.
 async function openDocument(app, mode, id) {
   const { page, context } = app
-  const where = `${mode.size}, ${mode.theme}`
+  const where = whereOf(app.server, mode)
   await page.evaluate((id) => document.querySelector(`[data-testid=file-document][href="/api/files/${id}"]`).setAttribute('data-chosen', 'pdf'), id)
   if (mode.size === 'phone') {
     await app.press('[data-chosen=pdf]')
@@ -881,14 +970,14 @@ async function openDocument(app, mode, id) {
 const fileObject = (id, name, type, bytes, sides = null, direction = 'presented') => ({ id, name, media_type: type, bytes, width: sides?.[0] ?? null, height: sides?.[1] ?? null, direction })
 
 // 2. What the agent presented, and an earlier session's files.
-async function presented(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
+async function presented(server, mode, samples) {
+  const where = whereOf(server, mode)
   const t = Date.now()
   const plan = fileObject('a1b2c3d4e5f60718', 'plan.md', 'text/markdown', (await readFile(samples['plan.md'])).length)
   const dawn = fileObject('0718f6e5d4c3b2a1', 'dawn.jpg', 'image/jpeg', (await readFile(samples['dawn.jpg'])).length, [1800, 1200], 'sent')
   const notes = fileObject('1122334455667788', 'itinerary.pdf', 'application/pdf', (await readFile(samples['itinerary.pdf'])).length)
   const tickets = fileObject('2233445566778899', 'tickets.pdf', 'application/pdf', (await readFile(samples['itinerary.pdf'])).length, null, 'sent')
-  const app = await open(mode, {
+  const app = await open(server, mode, {
     messages: [
       { id: 'm1', sender: 'user', text: 'Write the week up as a note.', time: new Date(t - 3 * 60000).toISOString() },
       { id: null, sender: 'agent', text: '', time: new Date(t - 2 * 60000).toISOString(), files: [plan] },
@@ -923,12 +1012,12 @@ async function presented(mode, samples) {
     record(`${where}: an earlier session's files are drawn among its messages, her picture as a tile, her card in her earlier tile's pale green and his in his pale grey`, earlierLook.length === 0, earlierLook.join(' | '))
     await page.$eval('[data-testid=earlier]', (earlier) => earlier.scrollIntoView({ block: 'end' }))
     await sleep(SETTLED)
-    await audited(page, mode, "an earlier session's cards on each side")
-    await shoot(page, mode, 'earlier-cards-each-side', { light: true })
-    await audited(page, mode, 'his reply of a file and no words, under an earlier session\'s files')
+    await audited(app, mode, "an earlier session's cards on each side")
+    await shoot(app, mode, 'earlier-cards-each-side', { light: true })
+    await audited(app, mode, 'his reply of a file and no words, under an earlier session\'s files')
     await page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight))
     await sleep(SETTLED)
-    await shoot(page, mode, 'reply-file-card-no-words')
+    await shoot(app, mode, 'reply-file-card-no-words')
 
     // The Markdown opens in the reader, and no tab; its bytes are served as
     // text under the sandbox, and revalidated by its ETag.
@@ -973,12 +1062,12 @@ async function presented(mode, samples) {
 // 2b. A PDF of a long name whose bytes are gone, from his reply, on a
 // phone, where its tap reads its bytes to share it: the sentence that it
 // could not be opened wraps under it, inside the message's room.
-async function goneUnderMessage(mode) {
-  const where = `${mode.size}, ${mode.theme}`
+async function goneUnderMessage(server, mode) {
+  const where = whereOf(server, mode)
   const t = Date.now()
   const name = `${LONG_NAME.replace(/\.zip$/, '')}.pdf`
   const gone = fileObject('4455667788990011', name, 'application/pdf', 613)
-  const app = await open(mode, {
+  const app = await open(server, mode, {
     messages: [
       { id: 'm1', sender: 'user', text: 'The old itinerary, please.', time: new Date(t - 3 * 60000).toISOString() },
       { id: null, sender: 'agent', text: 'Here it is.', time: new Date(t - 2 * 60000).toISOString(), files: [gone] },
@@ -994,7 +1083,7 @@ async function goneUnderMessage(mode) {
     const wraps = await page.evaluate(wrapsInside, '[data-testid=file-unopened]', '[data-testid=agent-message] [data-testid=message-text]')
     record(`${where}: a PDF of a long name whose bytes are gone says under it that it could not be opened, its sentence wrapping inside his message`,
       said === WORDS.notOpened(name) && wraps.inside && wraps.lines > 1, JSON.stringify({ said: said.slice(0, 40), ...wraps }))
-    await audited(page, mode, 'a sentence of a long name under a message')
+    await audited(app, mode, 'a sentence of a long name under a message')
   } catch (error) {
     record(`${where}: a long name under a message, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -1003,56 +1092,65 @@ async function goneUnderMessage(mode) {
 }
 
 // 3. Every refusal, the App's and the server's.
-async function refusals(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
+async function refusals(server, mode, samples) {
+  const where = whereOf(server, mode)
   // The App's own: a file over 20 MiB and a picture it cannot decode, then
   // an eleventh file; none of them reaches the server.
-  const own = await open(mode)
+  const own = await open(server, mode)
   try {
-    const { page, stub } = own
+    const { page, heard } = own
     await choose(own, [samples['scan.tiff'], samples['broken.png']])
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-sentences] li').length === 2 && !document.querySelector('[data-testid=tray-item]'))
     const first = await trayHolds(page)
+    const none = await heard.uploads()
     record(`${where}: a file over 20 MiB and a picture the browser cannot decode are refused before any upload, each with its sentence`,
-      JSON.stringify(first.said) === JSON.stringify([WORDS.tooLarge('scan.tiff'), WORDS.undecodable('broken.png')]) && first.items.length === 0 && stub.uploads.length === 0, JSON.stringify({ first, uploads: stub.uploads }))
-    await audited(page, mode, 'two files refused by the App')
+      JSON.stringify(first.said) === JSON.stringify([WORDS.tooLarge('scan.tiff'), WORDS.undecodable('broken.png')]) && first.items.length === 0 && none.length === 0, JSON.stringify({ first, uploads: none }))
+    await audited(own, mode, 'two files refused by the App')
     await choose(own, samples.notes)
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-item]').length > 0)
     await traySettled(page)
     const eleven = await trayHolds(page)
+    const ten = await heard.uploads()
     record(`${where}: of eleven files chosen, ten are taken and uploaded, and the eleventh is refused with its sentence`,
-      JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && stub.uploads.length === 10 && !stub.uploads.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, uploads: stub.uploads.map((upload) => upload.name) }))
+      JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && ten.length === 10 && !ten.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, uploads: ten.map((upload) => upload.name) }))
     const look = await page.evaluate(trayLook)
     record(`${where}: a full tray keeps the tray's look, its row scrolling sideways within the box's card`, look.length === 0 && (await page.$eval('[data-testid=file-tray] ul', (row) => row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === 'auto')), look.join(' | '))
-    await audited(page, mode, 'a full tray, and the eleventh refused')
+    await audited(own, mode, 'a full tray, and the eleventh refused')
   } catch (error) {
     record(`${where}: the App's own refusals, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
     await own.close()
   }
 
-  // The server's, each from the bytes or scripted where the App never
-  // sends such bytes, and an upload that never reaches it.
-  const theirs = await open(mode)
+  // The server's, each from bytes that earn it, and an upload that never
+  // reaches it.
+  const theirs = await open(server, mode)
   try {
-    const { page, stub } = theirs
-    const scripted = { 'note-1.txt': 'too_large', 'note-2.txt': 'unreadable', 'note-3.txt': 'too_many_pixels' }
-    for (let count = 0; count < 4; count += 1) stub.upload((upload) => (scripted[upload.name] ? upload.refuse(scripted[upload.name]) : upload.answer()))
+    const { page, heard } = theirs
     await page.setRequestInterception(true)
     const lost = (request) => (request.url().endsWith('/api/files') && request.headers()['x-file-name'] === 'note-4.txt' ? request.abort() : request.continue())
     page.on('request', lost)
     for (const [status] of [[415], [413], [422], [422], [400]]) refuse(status, '/api/files')
     refuse('net::ERR_FAILED', '/api/files')
     // The six pasted into the box at once, as files of the page's own, so
-    // that no later choice clears a sentence an earlier one left: among
-    // them a name the server refuses, one holding a control character.
-    await page.$eval('#composer-text', (box) => {
+    // that no later choice clears a sentence an earlier one left: bytes of
+    // no type the server takes; three notes whose bytes are a picture the
+    // server refuses, as text sends them, whole: one past a picture's 8 MiB,
+    // one cut short and one too wide; a note whose upload is lost; and a
+    // name the server refuses, one holding a control character.
+    await page.$eval('#composer-text', (box, refused) => {
+      const bytes = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+      const large = new Uint8Array(8 * 1024 * 1024 + 1)
+      large.set(bytes(refused.wide).subarray(0, 8))
       const given = new DataTransfer()
       given.items.add(new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81])], 'archive.zip', { type: 'application/zip' }))
-      for (let index = 1; index <= 4; index += 1) given.items.add(new File([`Note ${index}.\n`], `note-${index}.txt`, { type: 'text/plain' }))
+      given.items.add(new File([large], 'note-1.txt', { type: 'text/plain' }))
+      given.items.add(new File([bytes(refused.cut)], 'note-2.txt', { type: 'text/plain' }))
+      given.items.add(new File([bytes(refused.wide)], 'note-3.txt', { type: 'text/plain' }))
+      given.items.add(new File(['Note 4.\n'], 'note-4.txt', { type: 'text/plain' }))
       given.items.add(new File(['A bell.'], 'bell\u0007.txt', { type: 'text/plain' }))
       box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: given, bubbles: true, cancelable: true }))
-    })
+    }, samples.refused)
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-sentences] li').length === 6, { timeout: 15000 })
     await trayIs(page, 'failed')
     const refused = await trayHolds(page)
@@ -1069,15 +1167,16 @@ async function refusals(mode, samples) {
       JSON.stringify(refused))
     const look = await page.evaluate(trayLook)
     record(`${where}: a failed item keeps the tray's look, its mark and the sentences in red`, look.length === 0, look.join(' | '))
-    await audited(page, mode, 'every refusal of the server\'s')
+    await audited(theirs, mode, 'every refusal of the server\'s')
     page.off('request', lost)
     await page.setRequestInterception(false)
     await theirs.press('[data-testid=tray-item] [data-testid=tray-face]')
     await trayIs(page, 'arrived')
     await send(theirs, '')
-    const body = sentBodies(stub).at(-1)
+    const body = heard.sent().at(-1)
+    const uploads = await heard.uploads()
     record(`${where}: the upload that never reached the server, retried by a tap, arrives, and is sent alone, nothing refused holding it back`,
-      body.files.length === 1 && body.files[0] === stub.uploads.find((upload) => upload.name === 'note-4.txt')?.answered, JSON.stringify({ body, uploads: stub.uploads }))
+      body.files.length === 1 && body.files[0] === uploads.find((upload) => upload.name === 'note-4.txt')?.answered, JSON.stringify({ body, uploads }))
 
     // Names that hold what a name can hold, refused for their bytes: a
     // sentence with one of over 240 characters wraps inside the box's
@@ -1098,8 +1197,8 @@ async function refusals(mode, samples) {
     record(`${where}: a sentence with a name of over 240 characters wraps inside the box's card, and one with a name holding U+202E keeps its full stop at its end, each name isolated`,
       JSON.stringify([...lines].sort()) === JSON.stringify([WORDS.unsupported_type(LONG_NAME), WORDS.unsupported_type(TURNED_NAME)].sort()) && wraps.inside && wraps.lines > 1 && Math.abs(ends.stop - ends.line) <= 1,
       JSON.stringify({ wraps, ends }))
-    await audited(page, mode, 'sentences of a long name and a turned one under the tray')
-    await shoot(page, mode, 'tray-sentence-long-name', { light: true })
+    await audited(theirs, mode, 'sentences of a long name and a turned one under the tray')
+    await shoot(theirs, mode, 'tray-sentence-long-name', { light: true })
   } catch (error) {
     record(`${where}: the server's refusals, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -1107,17 +1206,16 @@ async function refusals(mode, samples) {
   }
 }
 
-// 4. A message whose file the server no longer has, sent again, and sent
-// as new.
-async function resends(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
-  const app = await open(mode)
-  const { page, stub } = app
+// 4. A message whose file the server no longer has, a day having passed.
+async function expired(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
+  const { page, heard } = app
   try {
     await choose(app, [samples['itinerary.pdf']])
     await trayIs(page, 'arrived')
-    const forgotten = stub.uploads.at(-1).answered
-    stub.forget(forgotten)
+    const forgotten = (await heard.uploads()).at(-1).answered
+    await app.served.later()
     refuse(400, '/api/messages')
     await page.$eval('#composer-text', (box) => box.focus())
     await page.keyboard.type('The itinerary.')
@@ -1129,15 +1227,29 @@ async function resends(mode, samples) {
       said: document.querySelector('[data-testid=tray-sentences]')?.textContent.trim(),
       bubbles: [...document.querySelectorAll('[data-testid=user-message]')].length,
     }))
-    const again = stub.uploads.at(-1).answered
-    record(`${where}: a message naming a file the server no longer has is refused before its stream, and goes back to the box, its words in it, its file uploaded again under a new ID, and the sentence that says so`,
+    const again = (await heard.uploads()).at(-1).answered
+    record(`${where}: a message naming a file the server no longer has, a day having passed, is refused before its stream, and goes back to the box, its words in it, its file uploaded again under a new ID, and the sentence that says so`,
       back.words === 'The itinerary.' && back.said === WORDS.expired && back.bubbles === 1 && again !== forgotten && again?.length === 16, JSON.stringify({ back, forgotten, again }))
-    await audited(page, mode, 'a message given back to the box')
+    await audited(app, mode, 'a message given back to the box')
     await send(app, '')
-    const bodies = sentBodies(stub)
+    const bodies = heard.sent()
+    const kept = (await app.served.read()).messages
     record(`${where}: sent from the box again, it names its new file and is recorded`,
-      JSON.stringify(bodies.map((body) => body.files)) === JSON.stringify([[forgotten], [again]]) && bodies[1].text === 'The itinerary.' && stub.state.messages.some((message) => message.files?.[0]?.id === again), JSON.stringify(bodies))
+      JSON.stringify(bodies.map((body) => body.files)) === JSON.stringify([[forgotten], [again]]) && bodies[1].text === 'The itinerary.' && kept.some((message) => message.files[0]?.id === again), JSON.stringify(bodies))
+  } catch (error) {
+    record(`${where}: a file expired, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
 
+// 4b. A message sent again, and sent as new.
+async function resends(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
+  const { page, heard } = app
+  const { stub } = app.served
+  try {
     // Sent again after the agent failed it: the same ID and the same files.
     stub.script(async (turn) => {
       turn.record()
@@ -1149,9 +1261,8 @@ async function resends(mode, samples) {
     await page.keyboard.type('The hill and the plan.')
     await app.press('[data-testid=composer-send]')
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAgain)
-    await app.press('[data-testid=message-failure] button')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'))
-    const resent = sentBodies(stub).slice(-2)
+    await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
+    const resent = heard.sent().slice(-2)
     record(`${where}: "${WORDS.sendAgain}" sends the message again with the same ID, words and files, in their order`,
       resent[0].id === resent[1].id && JSON.stringify(resent[0]) === JSON.stringify(resent[1]) && resent[0].files.length === 2, JSON.stringify(resent))
 
@@ -1161,14 +1272,14 @@ async function resends(mode, samples) {
     await trayIs(page, 'arrived')
     await app.press('[data-testid=composer-send]')
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAsNew)
-    await app.press('[data-testid=message-failure] button')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'))
-    const asNew = sentBodies(stub).slice(-2)
+    await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
+    const asNew = heard.sent().slice(-2)
     const named = new Map()
-    for (const body of sentBodies(stub)) for (const file of body.files ?? []) named.set(file, new Set([...(named.get(file) ?? []), body.id]))
+    for (const body of heard.sent()) for (const file of body.files ?? []) named.set(file, new Set([...(named.get(file) ?? []), body.id]))
+    const uploads = await heard.uploads()
     record(`${where}: "${WORDS.sendAsNew}" uploads its files again and sends a new ID naming them, so that no file is named by two messages`,
-      asNew[0].id !== asNew[1].id && asNew[0].files[0] !== asNew[1].files[0] && [...named.values()].every((ids) => ids.size === 1) && stub.uploads.filter((upload) => upload.name === 'sea.jpg').length === 2,
-      JSON.stringify({ asNew, uploads: stub.uploads.map((upload) => upload.name) }))
+      asNew[0].id !== asNew[1].id && asNew[0].files[0] !== asNew[1].files[0] && [...named.values()].every((ids) => ids.size === 1) && uploads.filter((upload) => upload.name === 'sea.jpg').length === 2,
+      JSON.stringify({ asNew, uploads: uploads.map((upload) => upload.name) }))
   } catch (error) {
     record(`${where}: the resends, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -1177,9 +1288,9 @@ async function resends(mode, samples) {
 }
 
 // 5. Files dropped on the conversation, and pasted into the box.
-async function dropAndPaste(mode) {
-  const where = `${mode.size}, ${mode.theme}`
-  const app = await open(mode)
+async function dropAndPaste(server, mode) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
   const { page } = app
   try {
     const dropped = await page.$eval(CONVERSATION, async (view) => {
@@ -1210,7 +1321,7 @@ async function dropAndPaste(mode) {
     record(`${where}: a picture dropped on the conversation and a file pasted into the box go to the tray and arrive, the browser opening neither and the box writing nothing`,
       dropped.over && dropped.drop && pasted.taken && pasted.words === '' && JSON.stringify(names) === JSON.stringify([WORDS.remove('drawn.jpg'), WORDS.remove('packing.md')]),
       JSON.stringify({ dropped, pasted, names }))
-    await audited(page, mode, 'files dropped and pasted')
+    await audited(app, mode, 'files dropped and pasted')
 
     // A drop on the top, on Settings and on the log is refused, its drag
     // and its drop both, and nothing goes to the tray.
@@ -1242,17 +1353,16 @@ async function dropAndPaste(mode) {
 }
 
 // 7. The routes' rules, as the baseline settles them after slice B, held
-// of the stub itself, which the server's builder is held to: a file's
+// of each server, the stub as the real server is held to them: a file's
 // name, in X-File-Name, refused as bad_name where it is missing, empty,
 // not percent-encoded UTF-8, over 255 code points, or holds a C0 or C1
 // control character, DEL, / or \, and taken with U+202E in it; a missing
 // length 411, and one that is no number 400; HEAD refused on a file; every
 // file named inline by RFC 5987; and a message refused as malformed, then
-// busy, then wrapping up, before its words or its files are judged.
-async function routeRules() {
-  const stub = createStub({ root: APP, fixtures })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  const url = await stub.start()
+// busy, before its words or its files are judged.
+async function routeRules(server) {
+  const served = await server.begin()
+  const { url } = served
   try {
     const upload = (header, body = 'A note.') => fetch(`${url}/api/files`, { method: 'POST', headers: header === null ? {} : { 'X-File-Name': header }, body }).then(async (response) => [response.status, (await response.json()).error ?? 'taken'])
     const names = {
@@ -1270,7 +1380,7 @@ async function routeRules() {
       turned: await upload(encodeURIComponent(TURNED_NAME.replace(/\.exe$/, '.txt'))),
     }
     const meant = { missing: 'bad_name', empty: 'bad_name', unencoded: 'bad_name', notUtf8: 'bad_name', long255: 'taken', long256: 'bad_name', c0: 'bad_name', del: 'bad_name', c1: 'bad_name', slash: 'bad_name', backslash: 'bad_name', turned: 'taken' }
-    record(`the stub's name rules: a name missing, empty, not percent-encoded UTF-8, over 255 code points, or holding a C0 or C1 control character, DEL, / or \\ is 400 bad_name; one of 255 code points, and one holding U+202E, is taken`,
+    record(`${server.name}: the name rules: a name missing, empty, not percent-encoded UTF-8, over 255 code points, or holding a C0 or C1 control character, DEL, / or \\ is 400 bad_name; one of 255 code points, and one holding U+202E, is taken`,
       Object.entries(meant).every(([name, kind]) => names[name][1] === kind && names[name][0] === (kind === 'taken' ? 201 : 400)), JSON.stringify(names))
 
     // The length: none, as a chunked body, and one that is no number.
@@ -1287,7 +1397,7 @@ async function routeRules() {
       missing: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n0\r\n\r\n`),
       notANumber: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nContent-Length: abc\r\nConnection: close\r\n\r\n`),
     }
-    record("the stub's length rules: an upload with no length is 411 length_required, and one whose length is no number 400 bad_request",
+    record(`${server.name}: the length rules: an upload with no length is 411 length_required, and one whose length is no number 400 bad_request`,
       lengths.missing.join(' ') === '411 length_required' && lengths.notANumber.join(' ') === '400 bad_request', JSON.stringify(lengths))
 
     // A file's answer names it inline by RFC 5987, and HEAD is refused.
@@ -1295,56 +1405,59 @@ async function routeRules() {
     const made = await (await fetch(`${url}/api/files`, { method: 'POST', headers: { 'X-File-Name': encodeURIComponent(odd) }, body: 'A note.' })).json()
     const got = await fetch(`${url}/api/files/${made.id}`)
     const head = await fetch(`${url}/api/files/${made.id}`, { method: 'HEAD' })
-    record("the stub names every file inline by RFC 5987, ' ( ) * escaped as well, and refuses HEAD on a file, 405 with GET allowed",
+    record(`${server.name}: every file is named inline by RFC 5987, ' ( ) * escaped as well, and HEAD on a file is refused, 405 with GET allowed`,
       got.headers.get('Content-Disposition') === "inline; filename*=UTF-8''it%27s%20%28a%29%20%2Anote%2A%20%C3%A9.txt" && head.status === 405 && head.headers.get('Allow') === 'GET',
       JSON.stringify({ disposition: got.headers.get('Content-Disposition'), head: [head.status, head.headers.get('Allow')] }))
 
-    // The order of a message's refusals: malformed, busy and wrapping up
-    // first; white space alone and a file not nameable only once a turn
-    // would record it.
+    // The order of a message's refusals: malformed and busy first; white
+    // space alone and a file not nameable only once a turn would record
+    // it.
     const message = (body) => fetch(`${url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const kind = async (response) => [response.status, (await response.json()).error]
-    let release
-    const gate = new Promise((resolve) => (release = resolve))
-    stub.script(async (turn) => {
-      turn.record()
-      await gate
-      turn.reply('Noted.')
-    })
     // The turn held, its stream's first byte not yet written.
-    const held = message({ id: 'h1', text: 'Hold.' })
-    while (!stub.state.turn) await sleep(10)
+    const release = await served.held()
     const order = {
       malformedWhileBusy: await kind(await message({ id: 'x1', text: 'Hi', files: [] })),
       unknownWhileBusy: await kind(await message({ id: 'x2', text: 'Hi', files: ['0000000000000000'] })),
       spaceWhileBusy: await kind(await message({ id: 'x3', text: ' ' })),
     }
-    release()
-    await (await held).text()
-    stub.script((turn) => turn.refuse(409, 'wrapping_up', fixtures.told.wrapping_up))
-    order.unknownWhileWrapping = await kind(await message({ id: 'x4', text: 'Hi', files: ['0000000000000000'] }))
+    await release()
     order.space = await kind(await message({ id: 'x5', text: ' ' }))
     order.unknown = await kind(await message({ id: 'x6', text: 'Hi', files: ['0000000000000000'] }))
-    record("the stub's order of a message's refusals: malformed first, then busy, then wrapping up, and only then white space alone with no files and a file it cannot name, each 400 before the stream",
+    record(`${server.name}: the order of a message's refusals: malformed first, then busy, and only then white space alone with no files and a file it cannot name, each 400 before the stream`,
       JSON.stringify(order) === JSON.stringify({
         malformedWhileBusy: [400, 'bad_request'],
         unknownWhileBusy: [409, 'busy'],
         spaceWhileBusy: [409, 'busy'],
-        unknownWhileWrapping: [409, 'wrapping_up'],
         space: [400, 'message_refused'],
         unknown: [400, 'unknown_file'],
       }),
       JSON.stringify(order))
   } catch (error) {
-    record("the routes' rules, the walk", false, error.stack.split('\n').slice(0, 3).join(' '))
+    record(`${server.name}: the routes' rules, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
-    await stub.stop()
+    await served.end()
+  }
+}
+
+// 7b. A message refused as wrapping up before its files are judged.
+async function wrappingUp(server) {
+  const served = await server.begin()
+  try {
+    served.stub.script((turn) => turn.refuse(409, 'wrapping_up', fixtures.told.wrapping_up))
+    const response = await fetch(`${served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'x4', text: 'Hi', files: ['0000000000000000'] }) })
+    const refused = [response.status, (await response.json()).error]
+    record(`${server.name}: a message naming a file it cannot name, sent while a wrap-up holds the turn, is refused as wrapping up`, refused.join(' ') === '409 wrapping_up', JSON.stringify(refused))
+  } catch (error) {
+    record(`${server.name}: a message refused as wrapping up, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await served.end()
   }
 }
 
 // 6. The rules of under-the-top.mjs over a conversation of files.
-async function underTheTop(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
+async function underTheTop(server, mode, samples) {
+  const where = whereOf(server, mode)
   const t = Date.now()
   const files = {}
   const picture = (id, name, sides) => {
@@ -1364,7 +1477,7 @@ async function underTheTop(mode, samples) {
     messages.push({ id: `m${index}`, sender: 'user', text: index % 3 ? '' : `Picture ${index}, with a line or two of words about it.`, time: new Date(t - (40 - index * 2) * 60000).toISOString(), files: chosen })
     messages.push({ id: null, sender: 'agent', text: `Reply ${index}: noted, and the plan is in the file.`, time: new Date(t - (39 - index * 2) * 60000).toISOString(), files: [card(`${index}`.padStart(16, 'c'))] })
   }
-  const app = await open(mode, { messages, files })
+  const app = await open(server, mode, { messages, files })
   const { page } = app
   try {
     await page.waitForFunction(() => [...document.querySelectorAll('img')].every((img) => img.complete && img.naturalWidth > 0), { timeout: 15000 })
@@ -1396,7 +1509,7 @@ async function underTheTop(mode, samples) {
     record(`${where}: scrolled, a picture's tile crosses the top's lower edge and is stacked beneath the top there`, crossing.crosses && crossing.stacked, JSON.stringify(crossing))
     await page.$eval(CONVERSATION, (scroller) => (scroller.scrollTop = scroller.scrollHeight))
     await sleep(SETTLED)
-    await audited(page, mode, 'a conversation of files')
+    await audited(app, mode, 'a conversation of files')
 
     // Tab backwards from the box to the conversation's start.
     await page.$eval('#composer-text', (box) => box.focus())
@@ -1434,19 +1547,27 @@ async function underTheTop(mode, samples) {
   }
 }
 
+// Each journey, at every size unless it names its own, and, for one the
+// real server cannot make happen, why: it runs on the stub alone.
+const JOURNEYS = [
+  { run: routeRules, once: true },
+  { run: wrappingUp, once: true, scripted: 'a wrap-up holds the real server\'s turn only while the memory closes a session, too short to send a message within' },
+  { run: pickerToViewer },
+  { run: failedUpload, scripted: 'an upload answered 500 is a fault, which the real server gives only for an error of its own' },
+  { run: presented },
+  { run: goneUnderMessage, sizes: ['phone'] },
+  { run: refusals },
+  { run: expired },
+  { run: resends, scripted: 'a reply that fails, and a message ID another message holds, come only from Claude Code failing and from another device, and the real server\'s stand-in for Claude Code never fails' },
+  { run: dropAndPaste, sizes: ['desktop'] },
+  { run: underTheTop },
+]
+
 // The run, once every step above is defined.
 try {
   const samples = await makeSamples()
-  await routeRules()
-  for (const mode of MODES) {
-    await pickerToViewer(mode, samples)
-    await presented(mode, samples)
-    if (mode.size === 'phone') await goneUnderMessage(mode)
-    await refusals(mode, samples)
-    await resends(mode, samples)
-    if (mode.size === 'desktop') await dropAndPaste(mode)
-    await underTheTop(mode, samples)
-  }
+  for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
+  await runJourneys(JOURNEYS, MODES, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)
