@@ -21,8 +21,9 @@
 //    to a new tab otherwise, served as itself with no sandbox.
 // 2. What the agent presented, read with the conversation: a reply of a
 //    Markdown file's card and no words, drawn with no empty tile, which
-//    opens in a new tab as text under the sandbox; and an earlier
-//    session's files, quiet, among the earlier messages.
+//    opens in the reader (e2e/reader.mjs drives it), its bytes served as
+//    text under the sandbox; and an earlier session's files, quiet, among
+//    the earlier messages.
 // 3. Every refusal: a file over 20 MiB, an eleventh, and a picture the
 //    browser cannot decode, refused in the App before any upload, each
 //    with its sentence; and each of the server's, bad_name,
@@ -929,12 +930,14 @@ async function presented(mode, samples) {
     await sleep(SETTLED)
     await shoot(page, mode, 'reply-file-card-no-words')
 
-    // The Markdown opens in a new tab, as text under the sandbox, and is
-    // revalidated by its ETag.
+    // The Markdown opens in the reader, and no tab; its bytes are served as
+    // text under the sandbox, and revalidated by its ETag.
     await page.evaluate(() => [...document.querySelectorAll('[data-testid=agent-message]')].at(-1).querySelector('[data-testid=file-document]').setAttribute('data-chosen', 'plan'))
-    const tab = context.waitForTarget((target) => target.url().endsWith(`/api/files/${plan.id}`), { timeout: 5000 })
     await app.press('[data-chosen=plan]')
-    await (await (await tab).page())?.close()
+    await page.waitForSelector('[data-testid=reader-document]', { timeout: 5000 })
+    const tabs = context.targets().filter((target) => target.url().includes('/api/files/')).length
+    await app.press('#back-to-conversation')
+    await page.waitForSelector(CONVERSATION)
     refuse(405, `/api/files/${plan.id}`)
     const served = await page.evaluate(async (id) => {
       const first = await fetch(`/api/files/${id}`, { cache: 'no-store' })
@@ -949,10 +952,10 @@ async function presented(mode, samples) {
       }
     }, plan.id)
     const named = "inline; filename*=UTF-8''plan.md"
-    record(`${where}: the Markdown's card opens it in a new tab, served as text in UTF-8 under the sandbox, named inline, revalidated by its ETag, its size and its time in nanoseconds, with a 304 that names it too, and to GET alone, HEAD refused`,
-      JSON.stringify(served.headers) === JSON.stringify(['text/plain; charset=utf-8', "default-src 'none'; sandbox; frame-ancestors 'none'", 'nosniff', 'same-origin', 'private, no-cache', named]) &&
+    record(`${where}: the Markdown's card opens it in the reader and no tab; it is served as text in UTF-8 under the sandbox, named inline, revalidated by its ETag, its size and its time in nanoseconds, with a 304 that names it too, and to GET alone, HEAD refused`,
+      tabs === 0 && JSON.stringify(served.headers) === JSON.stringify(['text/plain; charset=utf-8', "default-src 'none'; sandbox; frame-ancestors 'none'", 'nosniff', 'same-origin', 'private, no-cache', named]) &&
         new RegExp(`^"${served.size}-\\d{18,}"$`).test(served.tag ?? '') && served.again.join(' ') === `304 ${named}` && served.head.join(' ') === '405 GET',
-      JSON.stringify(served))
+      JSON.stringify({ served, tabs }))
     // A file the server has no record of.
     refuse(404, '/api/files/0000000000000000')
     const missing = await page.evaluate(async () => {
