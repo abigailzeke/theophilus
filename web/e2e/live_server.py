@@ -132,7 +132,7 @@ def main():
     memory = Locked(memory_fake)
     notices = NoticeBoard(streams=int(os.environ.get("LIVE_STREAMS") or 16))
     guardrails = Guardrails(settings, own_tools="mcp__theophilus__",
-                            search_tool="mcp__theophilus__search_memory",
+                            unasked=("mcp__theophilus__search_memory",),
                             turn_limit=600, clock=time.monotonic,
                             now=lambda: datetime.now().astimezone())
     go = threading.Event()

@@ -253,7 +253,7 @@ def main():
     memory_fake.clock = lambda: datetime.now().astimezone()
     memory = Locked(memory_fake)
     guardrails = Guardrails(settings, own_tools="mcp__theophilus__",
-                            search_tool="mcp__theophilus__search_memory",
+                            unasked=("mcp__theophilus__search_memory",),
                             turn_limit=600, clock=time.monotonic,
                             now=lambda: datetime.now().astimezone())
     provider = Provider(guardrails)

@@ -37,7 +37,7 @@ def served(tmp_path, fake_log):
     (tmp_path / "app" / "index.html").write_text("<!doctype html>")
     memory = FakeMemory()
     guardrails = Guardrails(UserSettings(tmp_path), own_tools="mcp__t__",
-                            search_tool="mcp__t__search", turn_limit=600)
+                            unasked=("mcp__t__search",), turn_limit=600)
     world = World(FakeProvider([REPLY] * 9), memory=memory,
                   permissions=guardrails, new_session=lambda: None,
                   failed_consolidations=memory.failed_consolidations,

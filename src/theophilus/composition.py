@@ -499,7 +499,6 @@ class Theophilus:
 
         self.guardrails = Guardrails(
             settings_of["guardrails"], own_tools=tool_prefix(TOOL_SERVER),
-            search_tool=tool_prefix(TOOL_SERVER) + SEARCH_TOOL,
             unasked=tuple(tool_prefix(TOOL_SERVER) + name
                           for name in UNASKED),
             workspace=configuration.workspace,

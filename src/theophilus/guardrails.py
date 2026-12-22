@@ -390,9 +390,8 @@ class Guardrails:
     """The permissions of the agent's tool calls, under the user's grants.
 
     own_tools is the prefix of the Tool server's tools' full names, such as
-    "mcp__theophilus__", and search_tool its search tool's full name.
-    unasked is the full names of the Tool server's tools the agent calls
-    unasked, each one of its own; the search tool's alone when None.
+    "mcp__theophilus__". unasked is the full names of the Tool server's
+    tools the agent calls unasked, each one of its own.
     workspace is the Workspace, whose OUTPUTS folder a Write or an Edit is
     allowed in unasked; with None, no Write or Edit is allowed so.
     turn_limit is the seconds a message's turn may take, and margin how
@@ -403,7 +402,7 @@ class Guardrails:
     with None, they are not recorded."""
 
     def __init__(self, settings: UserSettings, *, own_tools: str,
-                 search_tool: str, turn_limit: float,
+                 unasked: Iterable[str], turn_limit: float,
                  margin: float = TURN_MARGIN,
                  waiting_limit: int = WAITING_LIMIT,
                  watcher_queue: int = WATCHER_QUEUE,
@@ -413,18 +412,15 @@ class Guardrails:
                  new_id: Callable[[], str] =
                  lambda: secrets.token_hex(16),
                  log: Log | None = None,
-                 unasked: Iterable[str] | None = None,
                  workspace: str | os.PathLike[str] | None = None) -> None:
-        unasked = frozenset((search_tool,) if unasked is None else unasked)
+        unasked = frozenset(unasked)
         if not own_tools or not all(isinstance(tool, str) and
                                     tool.startswith(own_tools)
-                                    for tool in {search_tool, *unasked}):
-            raise ValueError("the search tool, and each tool called "
-                             "unasked, is one of the Tool server's own "
-                             "tools")
+                                    for tool in unasked):
+            raise ValueError("each tool called unasked is one of the Tool "
+                             "server's own tools")
         self.settings = settings
         self.own_tools = own_tools
-        self.search_tool = search_tool
         self.unasked = unasked
         self.workspace = None if workspace is None else os.fspath(workspace)
         self.turn_limit = turn_limit

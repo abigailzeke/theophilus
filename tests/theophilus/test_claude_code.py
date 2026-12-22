@@ -49,7 +49,7 @@ RECORDINGS = Path(__file__).resolve().parent / "recordings"
 CONVERSATION = "00000000-0000-4000-8000-000000000001"
 
 PROOF = {"tool_server": "http://127.0.0.1:8765/mcp",
-         "permission_tool": "approve", "search_tool": "search_memory",
+         "permission_tool": "approve", "unasked": ("search_memory",),
          "connectors": False, "model": "haiku", "max_turns": 3}
 
 # The search tool, by its full name, which a message's run allows unasked.

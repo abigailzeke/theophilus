@@ -46,7 +46,7 @@ class World:
         self.clock = Clock()
         self.guardrails = Guardrails(
             self.settings, own_tools="mcp__theophilus__",
-            search_tool="mcp__theophilus__search_memory", turn_limit=600,
+            unasked=("mcp__theophilus__search_memory",), turn_limit=600,
             clock=self.clock, now=lambda: NOW)
         self.request_sent = request
         self.answers = []

@@ -60,7 +60,7 @@ class Kit:
         self.settings = UserSettings(directory)
         self.guardrails = Guardrails(
             self.settings, own_tools="mcp__theophilus__",
-            search_tool="mcp__theophilus__search_memory", turn_limit=600,
+            unasked=("mcp__theophilus__search_memory",), turn_limit=600,
             clock=self.clock, now=lambda: NOW, **given)
         self.told = []
         self.unwatch = self.guardrails.watch(self.told.append)
@@ -386,7 +386,7 @@ def test_what_a_run_read_is_stamped_with_its_message_as_wired(tmp_path):
     guardrails = Guardrails(
         recorder.proxy(settings, "guardrails", "user_settings"),
         own_tools="mcp__theophilus__",
-        search_tool="mcp__theophilus__search_memory", turn_limit=600,
+        unasked=("mcp__theophilus__search_memory",), turn_limit=600,
         clock=Clock(), log=recorder.stamped())
     unwatch = guardrails.watch(recorder.watcher)
     request = recorder.permissions(guardrails.request)

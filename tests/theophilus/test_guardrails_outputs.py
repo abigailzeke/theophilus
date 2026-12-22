@@ -40,7 +40,7 @@ class Kit:
         self.settings = UserSettings(directory / "Settings")
         self.events = []
         self.guardrails = Guardrails(
-            self.settings, own_tools=OWN, search_tool=SEARCH,
+            self.settings, own_tools=OWN,
             turn_limit=600, **{"unasked": (SEARCH, PRESENT),
                                "workspace": self.workspace, **given})
         self.guardrails.watch(self.events.append)
@@ -83,11 +83,13 @@ def test_each_tool_called_unasked_is_allowed_and_no_other_own_tool(kit):
     assert kit.events == []
 
 
-def test_given_no_set_the_search_tool_alone_is_called_unasked(tmp_path):
-    kit = Kit(tmp_path, unasked=None)
-    assert kit.guardrails.unasked == frozenset({SEARCH})
-    assert decided(kit.ask(PRESENT, {"path": "x"}))[0] == "not_callable"
-    assert decided(kit.ask(SEARCH, {}))[0] == OWN_TOOL
+def test_its_set_is_always_given_and_an_empty_one_calls_none(tmp_path):
+    with pytest.raises(TypeError):
+        Guardrails(UserSettings(tmp_path), own_tools=OWN, turn_limit=600)
+    kit = Kit(tmp_path, unasked=())
+    assert kit.guardrails.unasked == frozenset()
+    for name in (SEARCH, PRESENT):
+        assert decided(kit.ask(name, {}))[0] == "not_callable"
 
 
 def test_the_set_composition_gives_is_the_tool_servers_own():
@@ -206,7 +208,7 @@ def test_a_workspace_reached_by_a_link_is_the_folder_it_leads_to(tmp_path):
     given = Kit.__new__(Kit)
     given.guardrails = Guardrails(
         UserSettings(tmp_path / "Settings"), own_tools=OWN,
-        search_tool=SEARCH, turn_limit=600, workspace=tmp_path / "Linked")
+        unasked=(SEARCH,), turn_limit=600, workspace=tmp_path / "Linked")
     for path in (tmp_path / "Linked" / OUTPUTS / "a.md",
                  kit.workspace / OUTPUTS / "a.md"):
         assert decided(given.guardrails.request(

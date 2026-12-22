@@ -22,8 +22,8 @@ ALLOWED_TOOL = f"mcp__theophilus__{SEARCH_TOOL}"
 
 
 @pytest.mark.parametrize("settings", [
-    {"tool_server": URL, "search_tool": SEARCH_TOOL},
-    {"tool_server": URL, "search_tool": SEARCH_TOOL,
+    {"tool_server": URL, "unasked": (SEARCH_TOOL,)},
+    {"tool_server": URL, "unasked": (SEARCH_TOOL,),
      "permission_tool": "approve", "connectors": False},
 ], ids=["a tool server", "a tool server and its permission tool"])
 def test_with_a_tool_server_the_search_tool_alone_is_allowed_unasked(
@@ -61,7 +61,7 @@ def test_the_tool_servers_tools_alone_are_loaded_from_the_start():
 
 def test_the_permission_tool_is_never_allowed_unasked():
     runner = FakeRunner(recorded("message-resumed"))
-    ClaudeCodeProvider(runner, tool_server=URL, search_tool=SEARCH_TOOL,
+    ClaudeCodeProvider(runner, tool_server=URL, unasked=(SEARCH_TOOL,),
                        permission_tool="approve").submit(LATER)
     [(args, _, _)] = runner.starts
     assert value(args, "--permission-prompt-tool") == \
@@ -82,7 +82,7 @@ def test_with_no_tool_server_nothing_is_allowed_unasked():
 def test_a_memory_prompt_allows_nothing_even_with_a_tool_server():
     runner = FakeRunner(recorded("background"))
     ClaudeCodeProvider(runner, tool_server=URL,
-                       search_tool=SEARCH_TOOL).background(
+                       unasked=(SEARCH_TOOL,)).background(
         "Give the number of wheels a bicycle has.",
         {"type": "object", "properties": {"wheels": {"type": "integer"}}})
     [(args, _, _)] = runner.starts

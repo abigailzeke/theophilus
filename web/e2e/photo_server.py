@@ -91,7 +91,7 @@ def main():
                                 "agent_photo")
     names = lambda: settings.read().names
     guardrails = Guardrails(settings, own_tools="mcp__theophilus__",
-                            search_tool="mcp__theophilus__search_memory",
+                            unasked=("mcp__theophilus__search_memory",),
                             turn_limit=600, clock=time.monotonic,
                             now=lambda: datetime.now().astimezone())
     notices = NoticeBoard()

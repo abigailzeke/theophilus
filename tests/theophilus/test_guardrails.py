@@ -66,7 +66,7 @@ class Kit:
         self.clock = Clock()
         self.settings = UserSettings(directory)
         self.guardrails = Guardrails(
-            self.settings, own_tools=OWN, search_tool=SEARCH,
+            self.settings, own_tools=OWN, unasked=(SEARCH,),
             turn_limit=LIMIT, clock=self.clock, now=lambda: NOW, **given)
         self.told = []
         self.unwatch = self.guardrails.watch(self.told.append)
@@ -778,10 +778,10 @@ def test_grants_are_listed_and_removed_through_it(kit):
     assert kit.guardrails.every_shell_command() is True
 
 
-def test_the_search_tool_must_be_one_of_the_tool_servers(tmp_path):
+def test_each_tool_called_unasked_must_be_one_of_the_tool_servers(tmp_path):
     with pytest.raises(ValueError):
         Guardrails(UserSettings(tmp_path), own_tools="mcp__theophilus__",
-                   search_tool="mcp__other__search_memory", turn_limit=1)
+                   unasked=("mcp__other__search_memory",), turn_limit=1)
 
 
 def test_nothing_is_written_to_the_settings_but_by_always(kit):

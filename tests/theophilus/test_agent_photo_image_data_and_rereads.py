@@ -369,7 +369,7 @@ class World:
             read_messages=memory.read_messages, port=0,
             **parts(permissions=Guardrails(
                 settings, own_tools="mcp__theophilus__",
-                search_tool="mcp__theophilus__search_memory",
+                unasked=("mcp__theophilus__search_memory",),
                 turn_limit=600, clock=time.monotonic,
                 now=lambda: datetime.now().astimezone()),
                 agent_photo=Recorder(log).proxy(self.kept, "api_server",

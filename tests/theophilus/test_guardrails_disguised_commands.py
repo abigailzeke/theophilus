@@ -22,7 +22,7 @@ def guardrails(directory, *families):
     settings = UserSettings(directory)
     settings.add_grants(Grant("Bash", family) for family in families)
     return Guardrails(settings, own_tools="mcp__theophilus__",
-                      search_tool="mcp__theophilus__search_memory",
+                      unasked=("mcp__theophilus__search_memory",),
                       turn_limit=600, clock=lambda: 5000.0, now=lambda: NOW)
 
 

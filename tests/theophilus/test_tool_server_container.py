@@ -123,7 +123,7 @@ def test_the_agent_searches_the_memory_and_answers_from_it(tmp_path,
              "run-as-agent", "claude")))
         provider = ClaudeCodeProvider(
             runner, tool_server=f"http://{HOST}:{port}/mcp",
-            search_tool=tool_server.SEARCH_TOOL, connectors=False,
+            unasked=(tool_server.SEARCH_TOOL,), connectors=False,
             model="haiku", max_turns=5, timeout=180)
         reply = provider.submit(Submission(
             f"container-search-{uuid.uuid4()}", CONTEXT, QUESTION))

@@ -39,7 +39,7 @@ class Kit:
         self.guardrails = Guardrails(
             self.recorder.proxy(self.settings, "guardrails", "user_settings",
                                 stamp="current"),
-            own_tools=OWN, search_tool=SEARCH,
+            own_tools=OWN, unasked=(SEARCH,),
             turn_limit=given.pop("turn_limit", 600), clock=self.clock,
             log=self.recorder.stamped(), **given)
         self.request = self.recorder.permissions(self.guardrails.request)

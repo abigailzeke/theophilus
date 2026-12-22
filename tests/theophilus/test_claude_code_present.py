@@ -80,7 +80,7 @@ def test_with_every_shell_command_its_rule_comes_after_them():
     assert allowed(args) == [SEARCH, PRESENT, SHELL_RULE]
 
 
-def test_given_none_the_search_tool_alone_is_allowed_as_before():
+def test_as_its_recordings_were_made_the_search_tool_alone_is_allowed():
     assert allowed(started()) == [SEARCH]
 
 

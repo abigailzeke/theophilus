@@ -34,7 +34,7 @@ class Kit:
         self.settings = UserSettings(directory)
         self.guardrails = Guardrails(
             self.settings, own_tools="mcp__theophilus__",
-            search_tool="mcp__theophilus__search_memory", turn_limit=600,
+            unasked=("mcp__theophilus__search_memory",), turn_limit=600,
             clock=lambda: 5000.0, now=lambda: NOW, **given)
         self.told = []
         self.unwatch = self.guardrails.watch(self.told.append)

@@ -1,10 +1,11 @@
 """The Provider port's adapter for Claude Code, for permission requests:
 the Tool server's entry carries a timeout 60 seconds longer than the run's
 own, so that Claude Code never cuts a request waiting for the user first;
-the search tool's name comes from whoever makes the adapter, as the
-permission tool's does; and the tool list of each message's run is handed
-out as the run starts. Run against recordings of Claude Code 2.1.341,
-replayed through the fake runner of test_claude_code.py."""
+the names of the tools it allows unasked come from whoever makes the
+adapter, as the permission tool's does; and the tool list of each
+message's run is handed out as the run starts. Run against recordings of
+Claude Code 2.1.341, replayed through the fake runner of
+test_claude_code.py."""
 
 import ast
 import json
@@ -63,7 +64,7 @@ def test_no_other_servers_entry_is_given_a_timeout():
 
 def test_a_memory_prompt_has_no_tool_server_and_no_entry():
     runner = FakeRunner(recorded("background"))
-    ClaudeCodeProvider(runner, tool_server=URL, search_tool="search_memory",
+    ClaudeCodeProvider(runner, tool_server=URL, unasked=("search_memory",),
                        timeout=300).background(
         "Give the number of wheels a bicycle has.",
         {"type": "object", "properties": {"wheels": {"type": "integer"}}})
@@ -71,9 +72,9 @@ def test_a_memory_prompt_has_no_tool_server_and_no_entry():
     assert "--mcp-config" not in args and "--allowedTools" not in args
 
 
-def test_the_search_tool_allowed_is_the_one_it_is_given():
+def test_the_tool_allowed_unasked_is_the_one_it_is_given():
     runner = FakeRunner(recorded("message-resumed"))
-    ClaudeCodeProvider(runner, tool_server=URL, search_tool="find_in_memory",
+    ClaudeCodeProvider(runner, tool_server=URL, unasked=("find_in_memory",),
                        permission_tool="decide").submit(LATER)
     [(args, _, _)] = runner.starts
     assert value(args, "--allowedTools") == "mcp__theophilus__find_in_memory"
@@ -81,7 +82,7 @@ def test_the_search_tool_allowed_is_the_one_it_is_given():
         "mcp__theophilus__decide"
 
 
-def test_with_no_search_tool_given_nothing_is_allowed_unasked():
+def test_with_no_tool_given_unasked_nothing_is_allowed_unasked():
     runner = FakeRunner(recorded("message-resumed"))
     ClaudeCodeProvider(runner, tool_server=URL,
                        permission_tool="approve").submit(LATER)
@@ -89,9 +90,9 @@ def test_with_no_search_tool_given_nothing_is_allowed_unasked():
     assert "--allowedTools" not in args
 
 
-def test_a_search_tool_with_no_tool_server_allows_nothing():
+def test_a_tool_given_unasked_with_no_tool_server_allows_nothing():
     runner = FakeRunner(recorded("message-resumed"))
-    ClaudeCodeProvider(runner, search_tool="search_memory").submit(LATER)
+    ClaudeCodeProvider(runner, unasked=("search_memory",)).submit(LATER)
     [(args, _, _)] = runner.starts
     assert "--allowedTools" not in args
 
