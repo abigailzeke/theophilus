@@ -52,6 +52,8 @@
 //    each card's among them, wholly below the top, placed by the browser
 //    with no view moved by the App.
 // 7. The routes' rules, as the baseline settles them, of each server.
+// 8. The stub's answers about files, the same exchanges of both servers,
+//    are the real server's.
 //
 // Each new state is measured by audit(): the contrast of every word
 // against what is behind it, 4.5 to 1 at the least, every control 44 by
@@ -1612,6 +1614,157 @@ async function underTheTop(server, mode, samples) {
   }
 }
 
+// 8. The stub answers what the App asks about files as the real server
+// does. Each server is begun with one conversation, an agent's reply of a
+// presented Markdown file, one whose bytes are gone, and one recorded under
+// an ID in capitals, which no file of the server's has; and each is asked
+// the same, each on a socket of its own: uploads, of a picture, a Markdown
+// file, a PDF and a file of an odd name, and of every refusal; the reads
+// of each, a presented file's 304 by its tag, weak or "*", a file gone, one
+// unknown and IDs of other forms; the methods a route does not take; and
+// messages refused before their stream, then one sent with files and the
+// conversation read. Alike is the same status; on a route of files, every
+// header with the same value but its date and its connection, its tag of
+// the same size and form, and its length where its body is JSON, and the
+// connection ended by the server after it; the body the same bytes, or the
+// same JSON, an ID the server made held to its form, but a reply's stream,
+// whose words are the provider's; and of the conversation, the same files
+// on each message. A message's route answers as the stub answers every
+// route but those of files, which are no part of its files.
+async function alike(samples) {
+  const conversation = {
+    messages: [
+      { id: 'm1', sender: 'user', text: 'Write it up.', time: new Date(Date.now() - 120000).toISOString() },
+      { id: null, sender: 'agent', text: '', time: new Date(Date.now() - 60000).toISOString(), files: [fileObject('abcdefabcdef0001', 'plan.md', 'text/markdown', (await readFile(samples['plan.md'])).length), fileObject('abcdefabcdef0002', 'gone.md', 'text/markdown', 20), fileObject('ABCDEFABCDEF0003', 'capitals.md', 'text/markdown', (await readFile(samples['plan.md'])).length)] },
+    ],
+    files: {
+      '/api/files/abcdefabcdef0001': { type: 'text/markdown', path: samples['plan.md'], direction: 'presented' },
+      '/api/files/abcdefabcdef0002': { type: 'text/markdown', path: path.join(scratch, 'no such file.md'), direction: 'presented' },
+      '/api/files/ABCDEFABCDEF0003': { type: 'text/markdown', path: samples['plan.md'], direction: 'presented' },
+    },
+  }
+  const picture = await readFile(samples['hill.png'])
+  const bytes = (base64) => Buffer.from(base64, 'base64')
+  const answers = {}
+  for (const server of SERVERS) {
+    const served = await server.begin(conversation)
+    const port = Number(new URL(served.url).port)
+    const asked = (answers[server.name] = new Map())
+    const ask = async (label, method, route, headers = {}, body = null) => {
+      const lines = [`${method} ${route} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)]
+      if (body !== null && !('Content-Length' in headers) && !('Transfer-Encoding' in headers)) lines.push(`Content-Length: ${body.length}`)
+      const answer = { ...(await exchanged(port, `${lines.join('\r\n')}\r\n\r\n`, body)), files: route.startsWith('/api/files') }
+      asked.set(label, answer)
+      return answer
+    }
+    const upload = (label, name, data, headers = {}) => ask(label, 'POST', '/api/files', { 'X-File-Name': name, Origin: served.url, ...headers }, data)
+    const id = async (label, ...given) => JSON.parse((await upload(label, ...given)).body).id
+    const ids = {
+      picture: await id('an upload of a picture', 'hill.png', picture),
+      markdown: await id('an upload of a Markdown file', 'plan.md', await readFile(samples['plan.md'])),
+      pdf: await id('an upload of a PDF', 'itinerary.pdf', await readFile(samples['itinerary.pdf'])),
+      odd: await id('an upload of an odd name', encodeURIComponent("it's (a) *note* é.txt"), Buffer.from('A note.\n')),
+    }
+    await upload('an upload of nothing', 'empty.txt', Buffer.alloc(0))
+    await ask('an upload with no name', 'POST', '/api/files', { Origin: served.url }, Buffer.from('A note.\n'))
+    await upload('an upload of a name not percent-encoded', '%E0%A4%A.txt', Buffer.from('A note.\n'))
+    await upload('an upload of no type the server takes', 'archive.zip', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81]))
+    await upload('an upload of a picture cut short', 'cut.png', bytes(samples.refused.cut))
+    await upload('an upload of a picture too wide', 'wide.png', bytes(samples.refused.wide))
+    await ask('an upload past 20 MiB by its length', 'POST', '/api/files', { 'X-File-Name': 'big.txt', 'Content-Length': String(20 * 1024 * 1024 + 1), Origin: served.url })
+    await ask('an upload with no length', 'POST', '/api/files', { 'X-File-Name': 'a.txt', 'Transfer-Encoding': 'chunked', Origin: served.url }, Buffer.from('3\r\nabc\r\n0\r\n\r\n'))
+    await ask('an upload whose length is no number', 'POST', '/api/files', { 'X-File-Name': 'a.txt', 'Content-Length': 'abc', Origin: served.url })
+    const read = (label, id, headers) => ask(label, 'GET', `/api/files/${id}`, headers)
+    for (const [kind, each] of Object.entries(ids)) await read(`a read of the ${kind} sent`, each)
+    await read('a read of a sent file, with If-None-Match *', ids.picture, { 'If-None-Match': '*' })
+    const tag = (await read('a read of a presented file', 'abcdefabcdef0001')).headers.etag
+    await read('a read of a presented file by its tag', 'abcdefabcdef0001', { 'If-None-Match': tag })
+    await read('a read of a presented file by its tag, weak', 'abcdefabcdef0001', { 'If-None-Match': `W/${tag}` })
+    await read('a read of a presented file by "*"', 'abcdefabcdef0001', { 'If-None-Match': '*' })
+    await read('a read of a file whose bytes are gone', 'abcdefabcdef0002')
+    await read('a read of a file the server has no record of', '0000000000000000')
+    await read('a read of a file recorded under an ID in capitals', 'ABCDEFABCDEF0003')
+    await read('a read of an ID not percent-encoded UTF-8', '%E0')
+    await ask('HEAD of a file', 'HEAD', `/api/files/${ids.picture}`)
+    await ask('DELETE of a file', 'DELETE', `/api/files/${ids.picture}`, { Origin: served.url })
+    await ask('GET of the route of uploads', 'GET', '/api/files')
+    const message = (label, body) => ask(label, 'POST', '/api/messages', { 'Content-Type': 'application/json', Origin: served.url }, Buffer.from(JSON.stringify(body)))
+    await message('a message whose files are none', { id: 'b1', text: 'Hi', files: [] })
+    await message('a message naming a file the server has not', { id: 'u1', text: 'Hi', files: ['0000000000000000'] })
+    await message('a message naming a file by an ID of another form', { id: 'u2', text: 'Hi', files: ['XYZ'] })
+    await message('a message of white space alone', { id: 's1', text: '  ' })
+    await message('a message with files', { id: 'f1', text: 'The hill and the plan.', files: [ids.picture, ids.markdown] })
+    await message('a message of files alone', { id: 'f2', text: ' ', files: [ids.pdf] })
+    await message('a message naming a file another holds', { id: 'f3', text: 'Again', files: [ids.pdf] })
+    asked.set('the conversation read', { files: (await served.read()).messages.map((each) => [each.sender, each.text.length > 0, each.files.map(({ id, ...file }) => file)]) })
+    await served.end()
+  }
+  const [stub, real] = SERVERS.map((server) => answers[server.name])
+  for (const [label, theirs] of real) {
+    const ours = stub.get(label)
+    const differences = label === 'the conversation read' ? (JSON.stringify(ours.files) === JSON.stringify(theirs.files) ? [] : [`files ${JSON.stringify(ours.files)} against ${JSON.stringify(theirs.files)}`]) : unlike(ours, theirs)
+    record(`the stub answers ${label} as the real server does`, differences.length === 0, differences.join(' | '))
+  }
+}
+
+// One exchange on a socket of its own: the request's head, then its body,
+// and the answer as it came, until the server ended the connection or a
+// second passed without a byte: its status, its headers by their names in
+// lower case, its body, and whether the server ended the connection.
+function exchanged(port, head, body) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1')
+    const chunks = []
+    let timer
+    const done = (closed) => {
+      clearTimeout(timer)
+      socket.destroy()
+      const raw = Buffer.concat(chunks)
+      const at = raw.indexOf('\r\n\r\n')
+      const [line, ...fields] = raw.subarray(0, at).toString('latin1').split('\r\n')
+      const headers = Object.fromEntries(fields.map((field) => [field.slice(0, field.indexOf(':')).toLowerCase(), field.slice(field.indexOf(':') + 1).trim()]))
+      resolve({ status: Number(line?.split(' ')[1]), headers, body: raw.subarray(at + 4), closed })
+    }
+    socket.on('data', (chunk) => {
+      chunks.push(chunk)
+      clearTimeout(timer)
+      timer = setTimeout(() => done(false), 1000)
+    })
+    socket.on('end', () => done(true))
+    socket.on('error', () => done(true))
+    socket.write(head)
+    if (body) socket.write(body)
+  })
+}
+
+// How the stub's answer differs from the real server's, as alike() reads
+// them: each difference said.
+function unlike(ours, theirs) {
+  const differences = []
+  if (ours.status !== theirs.status) differences.push(`status ${ours.status} against ${theirs.status}`)
+  if ((theirs.headers['content-type'] ?? '').startsWith('text/event-stream')) return differences
+  const isJson = (answer) => (answer.headers['content-type'] ?? '').startsWith('application/json')
+  const json = isJson(theirs)
+  // A body as it is compared: its JSON, an ID the server made held to its
+  // form, or its bytes.
+  const compared = (answer) => {
+    if (!isJson(answer) || !answer.body.length) return answer.body.toString('base64')
+    const given = JSON.parse(answer.body.toString('utf8'))
+    if (typeof given.id === 'string' && /^[0-9a-f]{16}$/.test(given.id)) given.id = '<a file ID>'
+    return given
+  }
+  if (JSON.stringify(compared(ours)) !== JSON.stringify(compared(theirs))) differences.push(`body ${ours.body.toString('utf8').slice(0, 160)} against ${theirs.body.toString('utf8').slice(0, 160)}`)
+  if (!theirs.files) return differences
+  if (!ours.closed || !theirs.closed) differences.push(`the connection ended by the server: ${ours.closed} against ${theirs.closed}`)
+  const tagged = (value) => value?.replace(/^"(\d+)-\d{18,}"$/, '"$1-<time>"')
+  const kept = (headers) => Object.entries(headers).filter(([name]) => !['date', 'connection'].includes(name) && !(json && name === 'content-length')).map(([name, value]) => `${name}: ${name === 'etag' ? tagged(value) : value}`).sort()
+  const [mine, yours] = [kept(ours.headers), kept(theirs.headers)]
+  const missing = yours.filter((header) => !mine.includes(header))
+  const extra = mine.filter((header) => !yours.includes(header))
+  if (missing.length || extra.length) differences.push(`headers it lacks: ${missing.join('; ') || 'none'}; headers it adds: ${extra.join('; ') || 'none'}`)
+  return differences
+}
+
 // Each journey, at every size unless it names its own, and, for one the
 // real server cannot make happen, why: it runs on the stub alone.
 const JOURNEYS = [
@@ -1633,6 +1786,7 @@ const JOURNEYS = [
 try {
   const samples = await makeSamples()
   for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
+  await alike(samples)
   await runJourneys(JOURNEYS, MODES, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
