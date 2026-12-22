@@ -27,7 +27,13 @@ from collections.abc import Iterable
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from theophilus.ports.files import UPLOADS, Opened, Stored, is_id
+from theophilus.ports.files import (
+    UPLOADS,
+    Opened,
+    Stored,
+    is_id,
+    under_uploads,
+)
 
 # The name of a store's temporary file, until it is moved to its own.
 UNFINISHED = ".*.part"
@@ -102,7 +108,7 @@ class WorkspaceFiles:
 
     def remove(self, path: str) -> bool:
         found = self._found(path)
-        if found is None or not _under_uploads(found[1]):
+        if found is None or not under_uploads(found[1]):
             return False
         try:
             os.unlink(found[0])
@@ -193,12 +199,6 @@ class WorkspaceFiles:
                 raise OSError(f"{UPLOADS} is not a folder of the "
                               f"Workspace's own")
         return folder
-
-
-def _under_uploads(relative: str) -> bool:
-    """Whether a path relative to the Workspace lies under UPLOADS."""
-    parts = PurePosixPath(relative).parts
-    return len(parts) > 1 and parts[0] == UPLOADS
 
 
 def _same(resolved: os.stat_result, opened: os.stat_result) -> bool:

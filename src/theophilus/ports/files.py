@@ -8,7 +8,9 @@ makes, and the extension of the type its bytes were found to be. It is
 written as its bytes arrive, to a temporary file in its folder, and given
 its name once whole, never in place of another file, readable and
 writable by its owner only. A presented file, one the agent makes, stays
-where the agent wrote it, anywhere in the Workspace.
+where the agent wrote it, anywhere in the Workspace but under UPLOADS,
+and is presented to the user from there. OUTPUTS is the folder the agent
+is told to write what it makes for the user to.
 
 Every path the port takes and gives is relative to the Workspace, with "/"
 between its parts; a path it takes may also be absolute. A path names a
@@ -28,10 +30,14 @@ import secrets
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import PurePosixPath
 from typing import BinaryIO, Protocol, runtime_checkable
 
 # The folder of the sent files, in the Workspace.
 UPLOADS = "uploads"
+
+# The folder of what the agent makes for the user, in the Workspace.
+OUTPUTS = "outputs"
 
 # A file's ID: so many hexadecimal digits, which new_id makes at random.
 ID_DIGITS = 16
@@ -46,6 +52,13 @@ def new_id() -> str:
 def is_id(value: object) -> bool:
     """Whether value has the form of a file's ID that new_id makes."""
     return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
+def under_uploads(path: str) -> bool:
+    """Whether a path relative to the Workspace, as the port gives one,
+    lies under UPLOADS."""
+    parts = PurePosixPath(path).parts
+    return len(parts) > 1 and parts[0] == UPLOADS
 
 
 @dataclass(frozen=True)
