@@ -76,7 +76,8 @@
 //   message of this ID: each a 400 before the stream, or an error event
 //   once it has begun. Recording the message attaches its files, and keeps
 //   words of white space alone, sent with files, as empty. forget()
-//   forgets an unattached file, as the server does after 24 hours.
+//   forgets an unattached file, as the server does after 24 hours, and
+//   later() every one, a day passing.
 // - Every message of GET /api/messages and of its earlier pages carries
 //   `files`, empty when it has none. A reply may be recorded with files,
 //   and with no words.
@@ -1131,6 +1132,11 @@ export function createStub({ root, fixtures }) {
     // so that a message naming it is refused.
     forget(id) {
       if (held.get(id)?.message === null) held.delete(id)
+    },
+    // A day passes: every file not yet attached is forgotten, as the server
+    // forgets one after 24 hours, so that a message naming it is refused.
+    later() {
+      for (const [id, upload] of held) if (upload.message === null) held.delete(id)
     },
     // The agent's first words, the next time they are due.
     firstWords(script) {

@@ -1,40 +1,30 @@
 // A drive of the built App against the real API server
 // (e2e/real_server.py), in headless Chrome at a phone's size. Each step is
 // named, and a step that fails is a place where the App and the server
-// disagree. Run after `npm run build`, with PYTHON set to a Python with
-// Theophilus's dependencies and PYTHONPATH to the repository's src and
-// tests/theophilus: node e2e/real.mjs. `npm run e2e` sets PYTHONPATH, and
-// takes PYTHON from the environment. Screenshots go to E2E_SHOTS, or to
-// e2e/shots.
+// disagree. The server is started by servers.mjs's startReal(), with
+// PYTHON, as every drive of it starts it. Run after `npm run build`, with
+// PYTHON set to a Python with Theophilus's dependencies: node e2e/real.mjs.
+// `npm run e2e` takes PYTHON from the environment. Screenshots go to
+// E2E_SHOTS, or to e2e/shots. The drives of files, files.mjs and
+// reader.mjs, run their journeys against this server too.
 
-import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
-import { python } from './python.mjs'
+import { startReal } from './servers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SHOTS = path.resolve(process.env.E2E_SHOTS ?? path.join(HERE, 'shots'))
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-real-'))
 await mkdir(SHOTS, { recursive: true })
-const server = spawn(PYTHON, [path.join(HERE, 'real_server.py'), folder], { stdio: ['pipe', 'pipe', 'pipe'] })
-const log = []
-readline.createInterface({ input: server.stderr }).on('line', (line) => log.push(line))
-const first = await new Promise((resolve, reject) => {
-  readline.createInterface({ input: server.stdout }).once('line', resolve)
-  server.once('exit', (code) => reject(new Error(`the server ended with ${code}: ${log.join('\n')}`)))
-})
-const [host, port] = JSON.parse(first).address
-const url = `http://${host}:${port}`
+const server = await startReal()
+const { url, log } = server
 
 const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-real-chrome-'))
 const browser = await puppeteer.launch({
@@ -226,10 +216,8 @@ try {
   record('the drive itself', false, String(error))
 } finally {
   await browser.close()
-  server.stdin.end()
-  await new Promise((resolve) => server.once('exit', resolve))
+  await server.stop()
   await rm(profile, { recursive: true, force: true })
-  await rm(folder, { recursive: true, force: true })
 }
 const errors = log.filter((line) => !/^theophilus: (GET|PUT|POST|DELETE|HEAD) \S+ \d+$/.test(line))
 if (errors.length) console.log(`the server's log, besides its request lines:\n${errors.join('\n')}`)
