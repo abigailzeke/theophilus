@@ -492,12 +492,14 @@ class ClaudeCodeProvider:
         reserved. With None, Claude Code itself denies a call that needs
         approval, as a -p run with nothing to answer it does
         (code.claude.com/docs/en/headless, "Auto-approve tools").
-    search_tool: the name of the Tool server's search tool. A message's
-        run allows it unasked by --allowedTools, under its full name,
-        mcp__theophilus__<search_tool>, which matches that one tool
+    search_tool: the name of the Tool server's search tool.
+    unasked: the names of the Tool server's tools that a message's run
+        allows unasked, by --allowedTools, each under its full name,
+        mcp__theophilus__<name>, which matches that one tool
         (code.claude.com/docs/en/permissions, "MCP"). Never the whole
         server, since the permission tool is served from it too. With
-        None, nothing is allowed unasked.
+        None, the search tool's alone, and with neither, nothing is
+        allowed unasked.
     mcp_servers: returns the MCP server list, read before each message.
         Each entry holds its server's name under "name", and the rest as
         Claude Code's MCP configuration takes a server. An entry whose
@@ -574,6 +576,7 @@ class ClaudeCodeProvider:
     def __init__(self, runner: Runner, *, tool_server: str | None = None,
                  permission_tool: str | None = None,
                  search_tool: str | None = None,
+                 unasked: Sequence[str] | None = None,
                  mcp_servers: Callable[[], Iterable[Mapping[str, Any]]] =
                  tuple,
                  connectors: bool | Callable[[], bool] = True,
@@ -602,6 +605,7 @@ class ClaudeCodeProvider:
         self.tool_server = tool_server
         self.permission_tool = permission_tool
         self.search_tool = search_tool
+        self.unasked = None if unasked is None else tuple(unasked)
         self.mcp_servers = mcp_servers
         self.connectors = connectors
         self.on_tools = on_tools
@@ -817,8 +821,10 @@ class ClaudeCodeProvider:
                 "--mcp-config",
                 config if files is None else files.write("servers", config)]
         unasked = []
-        if self.tool_server is not None and self.search_tool is not None:
-            unasked.append(tool_prefix(TOOL_SERVER) + self.search_tool)
+        if self.tool_server is not None:
+            own = self.unasked if self.unasked is not None else \
+                () if self.search_tool is None else (self.search_tool,)
+            unasked += [tool_prefix(TOOL_SERVER) + name for name in own]
         # Read once, as the run starts: the run keeps what it read.
         if self.every_shell_command is not None and \
                 self.every_shell_command() is True:
