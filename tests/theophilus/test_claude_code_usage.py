@@ -10,8 +10,9 @@ message-usage.json is message-resumed.json with its rate_limit_event in
 the shape Claude Code 2.1.346 printed, with made-up numbers: the week a
 37% spent, starting again three days and nine hours after the recordings'
 made-up time, READ_AT, the moment these runs are read at. The other
-recordings, of 2.1.341, carry "status" alone. Replayed through the fake
-runner of test_claude_code.py."""
+recordings of 2.1.341 carry "status" alone; message-read-file.json, a run
+of 2.1.346, carries message-usage.json's. Replayed through the fake runner
+of test_claude_code.py."""
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -228,8 +229,16 @@ def test_a_reset_is_held_to_the_moment_its_event_is_read(moment):
 
 # ------------------------------------------------- what reports nothing
 
+def version_of(name):
+    """The Claude Code version the recording name's run named, or None."""
+    return next((event.get("claude_code_version")
+                 for event in events(recorded(name))
+                 if event.get("subtype") == "init"), None)
+
+
 OLD = sorted(path.stem for path in RECORDINGS.glob("*.json")
              if path.stem != "message-usage" and
+             version_of(path.stem) == "2.1.341" and
              any(event["type"] == "rate_limit_event"
                  for event in events(recorded(path.stem))))
 

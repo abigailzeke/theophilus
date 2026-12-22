@@ -248,7 +248,8 @@ COMMAND_MARK = " "
 # run's working directory; the name the user gave it, as quoted writes it;
 # its media type; and its size in bytes. The path and the type are the
 # server's own: uploads/<day>/<id>.<extension> and a type of file_types.
-# The agent reads the file with its own tools.
+# The agent reads the file with its own tools, a Read inside the working
+# directory asking nothing (recordings/message-read-file.json).
 FILE_LINE = "File: {path} ({name}, {media_type}, {bytes} bytes)"
 BEFORE_FILES = "\n\n"
 

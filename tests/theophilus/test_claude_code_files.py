@@ -4,16 +4,26 @@ Workspace, its name, its media type and its size, so that the agent reads
 it with its own tools; a message of files alone is its lines alone; a run
 begun fresh and a run resumed are given the same. A name is the user's, and
 is written so that it starts no line and passes for no other file's.
-Replayed through the fake runner of test_claude_code.py."""
+
+message-read-file.json is a run of Claude Code 2.1.346, under the adapter's
+own arguments, in which the agent read the picture its message listed with
+no permission request, the Read allowed by the permission mode itself, and
+answered: the events in the order and shape that run gave them, every value
+in them made up. Replayed through the fake runner of test_claude_code.py."""
 
 import json
 
 import pytest
 
+from fakes import FakeLog
+from log_support import fake_log  # noqa: F401
 from test_claude_code import (
     CONTEXT,
+    CONVERSATION,
     LATER,
     FakeRunner,
+    conversation,
+    events,
     provider,
     recorded,
 )
@@ -25,6 +35,7 @@ from theophilus.adapters.outbound.claude_code import (
     quoted,
 )
 from theophilus.ports.provider import Attached, Submission
+from theophilus.recording import Recorder
 
 PIER = Attached("uploads/2026-12-12/0123456789abcdef.jpg", "pier.jpg",
                 "image/jpeg", 48213)
@@ -33,6 +44,7 @@ PLAN = Attached("uploads/2026-12-12/1123456789abcdef.md", "Kestrel plan.md",
 WORDS = ("Read the one file listed, and answer in one word: what colour is "
          "the pier?")
 READ = Submission("proof-session-9", CONTEXT, WORDS, attachments=(PIER,))
+SEARCH_TOOL = "mcp__theophilus__search_memory"
 
 
 def given(submission, *recordings):
@@ -83,17 +95,17 @@ def test_its_words_are_kept_as_written_before_the_lines():
 
 def test_a_run_begun_fresh_and_a_run_resumed_are_given_the_same():
     missing, first = recorded("message-resume-not-found"), \
-        recorded("message-slash-unmatched")
+        recorded("message-read-file")
     runner = FakeRunner(missing, first)
     provider(runner).submit(READ)
     (resume, resumed, _), (new, fresh, _) = runner.starts
     assert "--resume" in resume and "--session-id" in new
-    assert resumed == fresh == \
+    assert resumed == fresh == first["input"] == \
         f"{WORDS}\n\n" + \
         'File: uploads/2026-12-12/0123456789abcdef.jpg ("pier.jpg", ' \
         "image/jpeg, 48213 bytes)"
     # And a later message, resumed and found, is given its lines the same.
-    assert given(READ) == [fresh]
+    assert given(READ) == [first["input"]]
 
 
 def test_words_that_read_as_a_command_are_marked_and_the_files_follow():
@@ -182,3 +194,63 @@ def test_a_name_starts_no_line_and_passes_for_no_other_file(name):
     assert second == FILE_LINE.format(path=PLAN.path,
                                       name='"Kestrel plan.md"',
                                       media_type="text/markdown", bytes=912)
+
+
+# ---------------------------------------------- the recording replayed
+
+def test_the_recorded_run_is_the_adapters_own():
+    missing, read = recorded("message-resume-not-found"), \
+        recorded("message-read-file")
+    runner = FakeRunner(missing, read)
+    reply = provider(runner).submit(READ)
+    _, (args, input, _) = runner.starts
+    assert [CONVERSATION if arg == conversation(READ.session) else arg
+            for arg in args] == read["args"]
+    assert input == read["input"]
+    assert reply.text == "Grey."
+
+
+def test_the_agent_read_its_file_and_no_permission_was_asked():
+    stream = events(recorded("message-read-file"))
+    [call] = [block for event in stream if event["type"] == "assistant"
+              for block in event["message"]["content"]
+              if block["type"] == "tool_use"]
+    assert (call["name"], call["input"]) == (
+        "Read", {"file_path": "/workspace/" + PIER.path})
+    [result] = [event for event in stream if event["type"] == "user"]
+    assert result["tool_result_meta"] == [{
+        "id": call["id"], "permission_decision": {
+            "decision": "accept", "source": "config", "reason_type": "mode"}}]
+    [block] = result["message"]["content"]
+    assert [part["type"] for part in block["content"]] == ["image"]
+    [ended] = [event for event in stream if event["type"] == "result"]
+    assert ended["permission_denials"] == [] and ended["num_turns"] == 2
+
+
+def test_the_log_keeps_the_read_and_nothing_of_the_lines(fake_log):
+    recorder = Recorder(fake_log, search_tool=SEARCH_TOOL)
+    adapter = provider(FakeRunner(recorded("message-resume-not-found"),
+                                  recorded("message-read-file")),
+                       on_activity=recorder.activity)
+    adapter.submit(READ)
+    assert [(entry.name, dict(entry.fields)) for entry in fake_log.entries
+            if entry.component == "agent" and entry.name != "model_call"] == [
+        ("tool_called", {"tool": "Read", "call": "toolu_recorded01",
+                         "path": "/workspace/" + PIER.path}),
+        ("tool_returned", {"tool": "Read", "call": "toolu_recorded01",
+                           "result": "ok", "decision": "config"})]
+    kept = repr(fake_log.entries)
+    for words in ("File: ", "pier.jpg", "48213", WORDS, "Grey"):
+        assert words not in kept, words
+
+
+def test_with_no_file_read_the_log_holds_nothing_of_a_line():
+    log = FakeLog()
+    recorder = Recorder(log, search_tool=SEARCH_TOOL)
+    provider(FakeRunner(recorded("message-resumed")),
+             on_activity=recorder.activity).submit(
+        Submission(LATER.session, CONTEXT, LATER.text, attachments=(PLAN,)))
+    assert log.entries
+    kept = repr(log.entries)
+    for words in ("File: ", PLAN.path, "Kestrel", "912", "text/markdown"):
+        assert words not in kept, words
