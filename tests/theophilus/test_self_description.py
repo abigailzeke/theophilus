@@ -27,13 +27,13 @@ from theophilus.adapters.outbound.claude_code import (
 )
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import PERMISSION_TOOL, Theophilus
+from theophilus.ports.files import UPLOADS
 from theophilus.ports.memory import (
     ContextPart,
     Message,
     Parties,
     SessionContext,
 )
-from theophilus.ports.files import UPLOADS
 from theophilus.ports.provider import Attached, Reply
 from theophilus.ports.secret_store import MemoryKey
 from theophilus.tool_server import SEARCH_TOOL
