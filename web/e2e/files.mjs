@@ -453,13 +453,21 @@ async function send(app, words) {
   await sleep(SETTLED)
 }
 
+// A message the App did not send again in time.
+class NotSentAgain extends Error {
+  name = 'NotSentAgain'
+}
+
 // Presses what sends a message again, and waits until it is sent and
 // answered: the App takes its failure away at once, and sends it only once
-// its files are uploaded again, where they are.
+// its files are uploaded again, where they are. Throws NotSentAgain where
+// it is not sent within 15 s.
 async function sentAgain(app, press) {
   const before = app.heard.sent().length
   await press()
-  for (let waited = 0; app.heard.sent().length === before && waited < 15000; waited += 25) await sleep(25)
+  for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
+    if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
+  }
   await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
 }
 
@@ -1364,18 +1372,28 @@ async function resends(server, mode, samples) {
     // a new ID, and its files uploaded again.
     await choose(app, [samples['sea.jpg']])
     await trayIs(page, 'arrived')
+    // The App's request is let go whatever the other device's meets, and
+    // what it meets, where it fails, fails the walk at once.
     let taken = null
+    let failed
+    const failing = new Promise((_, reject) => (failed = reject))
+    failing.catch(() => {})
     const another = async (request) => {
-      if (taken === null && request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages') {
-        taken = JSON.parse(request.postData()).id
-        await (await fetch(`${app.served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: taken, text: 'Sent from another device.' }) })).text()
+      try {
+        if (taken === null && request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages') {
+          taken = JSON.parse(request.postData()).id
+          await (await fetch(`${app.served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: taken, text: 'Sent from another device.' }) })).text()
+        }
+      } catch (error) {
+        failed(error)
+      } finally {
+        await request.continue().catch(() => {})
       }
-      await request.continue()
     }
     await page.setRequestInterception(true)
     page.on('request', another)
     await app.press('[data-testid=composer-send]')
-    await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)
+    await Promise.race([failing, page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)])
     await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
     page.off('request', another)
     await page.setRequestInterception(false)
@@ -1672,9 +1690,10 @@ async function underTheTop(server, mode, samples) {
 // message named and a message naming it. Alike is the same status, every
 // header with the same value, the connection ended alike, and the same
 // body: the same bytes, or the same JSON, a file's ID the server made held
-// to its form; and of the conversation, the same files on each message;
-// but for the differences STANDING lets stand, each named. A JSON body's
-// Content-Length is held to that body's own length, on each side.
+// to its form, or a reply's stream the same events; and of the
+// conversation, the same files on each message; but for the differences
+// STANDING lets stand, each named. A JSON body's Content-Length is held to
+// that body's own length, on each side.
 async function alike(samples) {
   const plan = await readFile(samples['plan.md'])
   const conversation = {
@@ -1704,7 +1723,12 @@ async function alike(samples) {
   const [stub, real] = SERVERS.map((server) => answers[server.name])
   for (const [label, theirs] of real) {
     const ours = stub.get(label)
-    const differences = 'value' in theirs ? (JSON.stringify(ours.value) === JSON.stringify(theirs.value) ? [] : [`${JSON.stringify(ours.value)} against ${JSON.stringify(theirs.value)}`]) : unlike(ours, theirs)
+    let differences
+    try {
+      differences = 'value' in theirs ? (JSON.stringify(ours.value) === JSON.stringify(theirs.value) ? [] : [`${JSON.stringify(ours.value)} against ${JSON.stringify(theirs.value)}`]) : unlike(ours, theirs)
+    } catch (error) {
+      differences = [`${error.name}: ${error.message}`]
+    }
     record(`the stub answers ${label} as the real server does`, differences.length === 0, differences.join(' | '))
   }
 }
@@ -1786,19 +1810,48 @@ async function askedOf(served, asked, { picture, plan, bytes, samples }) {
 //   answers as every route of the stub does: `headers`, the real server's
 //   Server, X-Content-Type-Options and Theophilus-Notice, the stub's
 //   Connection and Keep-Alive; `kept`, the stub's connection kept after a
-//   JSON answer, where the real server ends it; `streamed`, a reply's
-//   words, which are each provider's own; and `read`, of the conversation
-//   read, everything but its messages' files, which are compared apart:
-//   its session, its times and its replies are each server's own.
+//   JSON answer, where the real server ends it; `streamed`, in a reply's
+//   stream, its `text` pieces and the reply's own words, which are each
+//   provider's own, its events' names in order, each error's kind and the
+//   reply's keys held alike; and `read`, of the conversation read,
+//   everything but its messages' files, which are compared apart: its
+//   session, its times and its replies are each server's own.
 const STANDING = {
   '/api/files': { headers: ['connection'] },
   '/api/messages': { headers: ['server', 'x-content-type-options', 'theophilus-notice', 'connection', 'keep-alive'], kept: true, streamed: true, read: true },
+}
+
+// A route alike() asked that STANDING has no entry for.
+class RouteUnlisted extends Error {
+  name = 'RouteUnlisted'
+}
+
+// A reply's stream as alike() compares it: its events in order, each by its
+// name, a run of `text` pieces as one, an error by its kind and a reply by
+// its keys; a comment, the keep-alive's, is no event.
+function eventsOf(body) {
+  const events = []
+  for (const block of body.toString('utf8').split('\n\n')) {
+    const lines = block.split('\n').filter((line) => line && !line.startsWith(':'))
+    if (!lines.length) continue
+    const name = lines.find((line) => line.startsWith('event: '))?.slice('event: '.length) ?? 'message'
+    let data = null
+    try {
+      data = JSON.parse(lines.filter((line) => line.startsWith('data: ')).map((line) => line.slice('data: '.length)).join('\n'))
+    } catch {
+      // Not JSON: compared by its name alone.
+    }
+    if (name === 'text' && events.at(-1) === 'text') continue
+    events.push(name === 'error' ? `error: ${data?.error}` : name === 'reply' ? `reply: ${Object.keys(data ?? {}).sort().join(', ')}` : name)
+  }
+  return events
 }
 
 // How the stub's answer differs from the real server's, as alike() reads
 // them: each difference said.
 function unlike(ours, theirs) {
   const standing = STANDING[Object.keys(STANDING).find((route) => theirs.route.startsWith(route))]
+  if (!standing) throw new RouteUnlisted(`${theirs.method} ${theirs.route} has no entry in STANDING`)
   const differences = []
   if (ours.status !== theirs.status) differences.push(`status ${ours.status} against ${theirs.status}`)
   const isJson = (answer) => (answer.headers['content-type'] ?? '').startsWith('application/json')
@@ -1813,7 +1866,12 @@ function unlike(ours, theirs) {
   names.delete('date')
   const unalike = [...names].filter((name) => valueOf(ours, name) !== valueOf(theirs, name) && !standing.headers.includes(name)).sort()
   if (unalike.length) differences.push(`headers ${unalike.map((name) => `${name}: ${valueOf(ours, name) ?? 'none'} against ${valueOf(theirs, name) ?? 'none'}`).join('; ')}`)
-  if ((streamed && standing.streamed) || (theirs.method === 'GET' && standing.read)) return differences
+  if (theirs.method === 'GET' && standing.read) return differences
+  if (streamed && standing.streamed) {
+    const [mine, yours] = [ours, theirs].map((answer) => JSON.stringify(eventsOf(answer.body)))
+    if (mine !== yours) differences.push(`events ${mine} against ${yours}`)
+    return differences
+  }
   // A body as it is compared: its JSON, a file's ID the server made held to
   // its form, or its bytes.
   const compared = (answer) => {
