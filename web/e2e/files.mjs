@@ -461,19 +461,12 @@ class NotSentAgain extends Error {
 // Presses the control the selector finds, which sends a message again, and
 // waits until it is sent and answered: the App takes its failure away at
 // once, and sends it only once its files are uploaded again, where they
-// are. A tap that landed while the conversation moved, as the real server's
-// notices redraw it, leaves the control standing: still there 3 s on, it is
-// pressed again. Throws NotSentAgain where it is not sent within 15 s.
+// are. Throws NotSentAgain where it is not sent within 15 s.
 async function sentAgain(app, selector) {
   const before = app.heard.sent().length
-  const started = Date.now()
   await app.press(selector)
-  for (let pressed = Date.now(); app.heard.sent().length === before; await sleep(25)) {
+  for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
     if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
-    if (Date.now() - pressed >= 3000 && (await app.page.$(selector))) {
-      await app.press(selector)
-      pressed = Date.now()
-    }
   }
   await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
 }
@@ -1401,6 +1394,20 @@ async function resends(server, mode, samples) {
     page.on('request', another)
     await app.press('[data-testid=composer-send]')
     await Promise.race([failing, page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)])
+    // The conversation read again, as the App reads it on coming back
+    // online, and as the real server's notices have it read: the other
+    // device's message of that ID is drawn from the server, and hers stands
+    // beside it, failed, with her picture, to be sent as new.
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=user-message]')].some((message) => message.textContent.includes('Sent from another device.')), { timeout: 15000 })
+    await sleep(SETTLED)
+    const beside = await page.evaluate((label) => {
+      const users = [...document.querySelectorAll('[data-testid=user-message]')]
+      const failed = users.filter((message) => [...message.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label))
+      return { other: users.some((message) => message.textContent.includes('Sent from another device.')), failed: failed.length, picture: failed.length === 1 && failed[0].querySelector('[data-testid=file-picture]') !== null }
+    }, WORDS.sendAsNew)
+    record(`${where}: read again, the conversation draws the message another device sent under her message's ID, and hers stands beside it, failed, its picture with it, to be sent as new`,
+      beside.other && beside.failed === 1 && beside.picture, JSON.stringify(beside))
     await sentAgain(app, '[data-testid=message-failure] button')
     page.off('request', another)
     await page.setRequestInterception(false)
