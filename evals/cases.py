@@ -1,7 +1,8 @@
 """The cases: each a JSON file in cases/, an invented conversation of one or
-more sessions, the rollups to write after it, a later round of sessions
-and rollups when the case needs a period summarised again, and the checks
-that must hold afterwards. load() reads one and refuses it, with the
+more sessions, whose messages may carry files by name and type, the
+rollups to write after it, a later round of sessions and rollups when the
+case needs a period summarised again, and the checks that must hold
+afterwards. load() reads one and refuses it, with the
 reason, when it is not well formed, so that a case is wrong before a model
 is ever called."""
 
@@ -21,6 +22,13 @@ OPTIONAL = {"rollups", "now", "settings", "names", "questions", "later"}
 # after them, as of its own now, which is no earlier than the case's.
 LATER = {"sessions"}
 LATER_OPTIONAL = {"rollups", "now"}
+
+# What a message holds, and may hold: the files sent with it, the user's,
+# or presented with it, the agent's, each by the name and the type the
+# prompts show of it.
+MESSAGE = {"time", "from", "text"}
+MESSAGE_OPTIONAL = {"files"}
+FILE = {"name", "type"}
 
 ROLLUPS = ("day", "week", "month", "year")
 
@@ -160,17 +168,26 @@ def _check_sessions(sessions, fail, seen=frozenset(), last=None):
         if not isinstance(session["messages"], list) or \
                 not session["messages"]:
             fail(f"session {session['id']} has no messages")
+        answered = False
         for message in session["messages"]:
             if not isinstance(message, dict) or \
-                    set(message) != {"time", "from", "text"}:
+                    not MESSAGE <= set(message) or \
+                    set(message) - MESSAGE - MESSAGE_OPTIONAL:
                 fail(f"a message of {session['id']} has a time, from and "
-                     "text, and nothing else")
+                     "text, may have files, and nothing else")
             if message["from"] not in ("user", "agent"):
                 fail(f"a message is from user or agent, not "
                      f"{message['from']!r}")
+            if "files" in message:
+                _check_files(message["files"], fail, session["id"])
+                if message["from"] == "agent" and not answered:
+                    fail(f"a file the agent presents in {session['id']} "
+                         "answers a message of the user's before it")
+            answered = answered or message["from"] == "user"
             if not isinstance(message["text"], str) or \
-                    not message["text"].strip():
-                fail(f"a message of {session['id']} has no text")
+                    not (message["text"].strip() or "files" in message):
+                fail(f"a message of {session['id']} has no text, and no "
+                     "files")
             try:
                 moment = time_of(message["time"])
             except (TypeError, ValueError) as error:
@@ -180,6 +197,21 @@ def _check_sessions(sessions, fail, seen=frozenset(), last=None):
                      "time")
             last = moment
     return last
+
+
+def _check_files(files, fail, session):
+    """A message's files: at least one, each a name and a type, each text,
+    and nothing else. The memory checks the rest of a name as it records
+    the file."""
+    if not isinstance(files, list) or not files:
+        fail(f"a message of {session} that has files has a list of at least "
+             "one")
+    for file in files:
+        if not isinstance(file, dict) or set(file) != FILE or not all(
+                isinstance(file[key], str) and file[key].strip()
+                for key in FILE):
+            fail(f"a file of a message of {session} has a name and a type, "
+                 "each text, and nothing else")
 
 
 def _check_checks(case, fail):

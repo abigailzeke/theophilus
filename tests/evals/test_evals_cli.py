@@ -52,7 +52,7 @@ def test_the_command_replays_every_case_and_every_check_passes(scratch):
                if line.startswith("all ")]
     checks = sum(len(cases.load(name)["checks"]) + 1
                  for name in cases.names())
-    assert total.split()[1:3] == [f"{checks}/{checks}", "117"]
+    assert total.split()[1:3] == [f"{checks}/{checks}", "119"]
     assert "FAIL" not in done.stdout and done.stderr == ""
     assert list(scratch.iterdir()) == []
 

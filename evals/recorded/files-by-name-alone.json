@@ -1,0 +1,18 @@
+{
+  "case": "files-by-name-alone",
+  "source": "hand-written, to prove the case and the runner; not a model's output",
+  "outputs": {
+    "s1 extract 1": [{"json": {
+      "new_entities": [],
+      "episodes": [
+        {"sentence": "Mia Chen's landlord sent her the new tenancy agreement.", "kind": "happening", "entities": [{"$entity": "Mia Chen"}], "message": {"$message": "new tenancy agreement"}, "when": null},
+        {"sentence": "Sable told Mia Chen that clause 14 of her new tenancy agreement sets the notice period at two months, for either side.", "kind": "happening", "entities": [{"$entity": "Sable"}, {"$entity": "Mia Chen"}], "message": {"$message": "Clause 14"}, "when": null},
+        {"sentence": "The damp patch above Mia Chen's bathroom window is back, for the third time since October 2026.", "kind": "happening", "entities": [{"$entity": "Mia Chen"}], "message": {"$message": "damp patch"}, "when": null},
+        {"sentence": "Sable drafted a letter from Mia Chen to her landlord about the damp, asking for a date for the repair.", "kind": "happening", "entities": [{"$entity": "Sable"}, {"$entity": "Mia Chen"}], "message": {"$message": "written a letter"}, "when": null},
+        {"sentence": "Mia Chen will post the letter about the damp to her landlord on 9 February 2027.", "kind": "happening", "entities": [{"$entity": "Mia Chen"}], "message": {"$message": "post it tomorrow"}, "when": null},
+        {"sentence": "Sable put Mia Chen's January 2027 payslip in her budget sheet.", "kind": "happening", "entities": [{"$entity": "Sable"}, {"$entity": "Mia Chen"}], "message": {"$message": "payslip is in"}, "when": null}
+      ]
+    }}],
+    "s1 decide 1": [{"json": {"events": []}}]
+  }
+}

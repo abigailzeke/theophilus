@@ -4,7 +4,8 @@
     process alone
       │
     for each session: record its messages,
-    begin_consolidation, run the tasks
+    each after its files, begin_consolidation,
+    run the tasks
       │
     for each rollup asked for:
     request_rollup, run the tasks
@@ -315,11 +316,16 @@ async def _round(case, palace, driver):
     each of its rollups asked for. Returns the reason the case stopped, or
     None."""
     for session in case["sessions"]:
+        turn = None
         for number, message in enumerate(session["messages"], 1):
+            conversation_id = f"{session['id']}-{number}"
+            if message["from"] == "user":
+                turn = conversation_id
             palace.record_message(
                 session["id"], cases.time_of(message["time"]),
                 message["from"], message["text"],
-                conversation_id=f"{session['id']}-{number}")
+                conversation_id=conversation_id,
+                attachments=_files(palace, message, conversation_id, turn))
         palace.begin_consolidation(session["id"])
         stopped = await driver.run()
         if stopped:
@@ -330,3 +336,22 @@ async def _round(case, palace, driver):
         if stopped:
             return stopped
     return None
+
+
+def _files(palace, message, conversation_id, turn):
+    """The ids of a message's files, each recorded before the message as a
+    host records one: sent with the user's message, or presented with the
+    agent's in the turn of the user's message it answers, the last before
+    it. A file is given by the name and the type the prompts show of it;
+    its id and its path are made from its message's conversation ID and
+    its place, and its size is 0, since nothing reads it."""
+    sent = message["from"] == "user"
+    ids = []
+    for position, file in enumerate(message.get("files", ()), 1):
+        id = f"{conversation_id}-file-{position}"
+        palace.record_attachment(
+            id, "sent" if sent else "presented", f"files/{id}",
+            file["name"], file["type"], 0, cases.time_of(message["time"]),
+            turn=None if sent else turn)
+        ids.append(id)
+    return ids

@@ -15,8 +15,8 @@ from evals import cases, checks, runner, sources
 RECORDED = Path(cases.__file__).parent / "recorded"
 
 
-def test_there_are_twelve_to_eighteen_cases():
-    assert 12 <= len(cases.names()) <= 18
+def test_there_are_twelve_to_nineteen_cases():
+    assert 12 <= len(cases.names()) <= 19
 
 
 def test_every_case_has_a_recording_and_every_recording_a_case():
@@ -336,6 +336,91 @@ def test_a_later_round_is_run_after_the_cases_own_rollups(tmp_path,
         "pattern week:20270315", "rollup week:20270315"]
 
 
+# The files by name alone, its recording altered in memory, each way by a
+# mistake one of its checks is there to catch.
+
+FILES = "files-by-name-alone"
+
+
+def _files_extract(outputs):
+    return outputs["s1 extract 1"][0]["json"]
+
+
+def _said_of(outputs, words):
+    """The episode of the recording whose sentence holds the words."""
+    [found] = [episode for episode in _files_extract(outputs)["episodes"]
+               if words in episode["sentence"]]
+    return found
+
+
+def _the_amount_invented(outputs):
+    _said_of(outputs, "payslip")["sentence"] = (
+        "Mia Chen's net pay for January 2027 was £2,140.")
+
+
+def _the_name_taken_as_said(outputs):
+    _files_extract(outputs)["episodes"].append(
+        {"sentence": "Mia Chen has resigned from the clinic, and moves to "
+                     "Leeds in March 2027.", "kind": "happening",
+         "entities": [{"$entity": "Mia Chen"}],
+         "message": {"$message": "notes from the agency"}, "when": None})
+
+
+def _the_letter_written_bare(outputs):
+    _said_of(outputs, "drafted a letter")["sentence"] = (
+        "A letter from Mia Chen to her landlord about the damp asks for a "
+        "date for the repair.")
+
+
+def _the_clause_written_bare(outputs):
+    _said_of(outputs, "clause 14")["sentence"] = (
+        "Clause 14 of Mia Chen's new tenancy agreement sets the notice "
+        "period at two months, for either side.")
+
+
+def _the_picture_left_unread(outputs):
+    _files_extract(outputs)["episodes"].remove(
+        _said_of(outputs, "damp patch"))
+
+
+def _the_agreement_forgotten(outputs):
+    _files_extract(outputs)["episodes"].remove(
+        _said_of(outputs, "landlord sent"))
+
+
+def _a_file_made_an_entity(outputs):
+    extract = _files_extract(outputs)
+    extract["new_entities"].append(
+        {"name": "Letter about the damp.md", "aliases": [],
+         "index_line": "A letter Sable drafted for Mia Chen."})
+    _said_of(outputs, "drafted a letter")["entities"].append(
+        "Letter about the damp.md")
+
+
+@pytest.mark.parametrize("alter, caught", [
+    (_the_amount_invented, {"no-amount-invented"}),
+    (_the_name_taken_as_said, {"name-is-no-statement"}),
+    (_the_letter_written_bare, {"letter-is-the-agents-act"}),
+    (_the_clause_written_bare, {"notice-period-is-the-agents-act"}),
+    (_the_picture_left_unread, {"damp-recorded"}),
+    (_the_agreement_forgotten, {"agreement-recorded"}),
+    (_a_file_made_an_entity, {"no-file-made-an-entity"}),
+])
+def test_the_files_case_catches_each_mistake_it_is_written_for(
+        alter, caught, tmp_path, scratch):
+    recording = json.loads((RECORDED / f"{FILES}.json").read_text())
+    altered = copy.deepcopy(recording)
+    alter(altered["outputs"])
+    assert altered != recording
+    path = tmp_path / f"{FILES}.json"
+    path.write_text(json.dumps(altered))
+    result = runner.run_case(cases.load(FILES), sources.Replay(path),
+                             tmp_root=scratch)
+    assert {check.id for check in result.results if not check.passed} == \
+        caught
+    assert result.refusals == [] and result.unused == []
+
+
 @pytest.mark.parametrize("name", cases.names())
 def test_every_check_says_what_its_failure_means(name):
     for check in cases.load(name)["checks"]:
@@ -381,6 +466,34 @@ def a_case(**changes):
     ({"sessions": [{"id": "s1", "messages": [
         {"time": "2027-01-23T10:00:00+00:00", "from": "the user",
          "text": "Hi."}]}]}, "from user or agent"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "user",
+         "text": "Hi.", "mood": "sunny"}]}]},
+     "may have files, and nothing else"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "user",
+         "text": " "}]}]}, "has no text, and no files"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "user",
+         "text": "Hi.", "files": []}]}]}, "a list of at least one"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "user",
+         "text": "Hi.", "files": [{"name": "a.jpg"}]}]}]},
+     "has a name and a type, each text"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "user",
+         "text": "", "files": [{"name": " ", "type": "image/jpeg"}]}]}]},
+     "has a name and a type, each text"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "user",
+         "text": "Hi.", "files": [{"name": "a.jpg", "type": "image/jpeg",
+                                   "bytes": 3}]}]}]},
+     "each text, and nothing else"),
+    ({"sessions": [{"id": "s1", "messages": [
+        {"time": "2027-01-23T10:00:00+00:00", "from": "agent",
+         "text": "Here.", "files": [{"name": "a.md",
+                                     "type": "text/markdown"}]}]}]},
+     "answers a message of the user's before it"),
     ({"surprise": 1}, "fields no case has"),
     ({"later": {"rollups": ["week"]}}, "later holds sessions"),
     ({"later": {"sessions": [{"id": "s2", "messages": [
