@@ -10,6 +10,7 @@ reply is recorded with it, the conversation's route lists it, its bytes
 are served, and the log keeps the decision and the file presented by its
 path, and nothing of its name or its words."""
 
+import functools
 import http.client
 import json
 import re
@@ -24,6 +25,7 @@ from test_composition import placed, request
 from theophilus.composition import Theophilus
 from theophilus.guardrails import Waiting
 from theophilus.ports.memory import Parties
+from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.user_settings import UserSettings
 
 RECORDED_WORKSPACE = "/workspace"
@@ -207,3 +209,24 @@ def test_a_message_answered_with_no_file_draws_none(started, tmp_path):
     status, listed = request(theophilus, "GET", "/api/messages")
     assert status == 200 and listed["messages"] == []
     assert theophilus.board._watchers == {}
+
+
+def test_the_chat_turn_closes_its_turns_files_on_the_board(started):
+    theophilus, _, _, _ = started
+    # The Chat turn the API server calls, found through its wrappers.
+    found, stack, seen = [], [theophilus.chat], set()
+    while stack:
+        thing = stack.pop()
+        if id(thing) in seen:
+            continue
+        seen.add(id(thing))
+        if isinstance(thing, functools.partial):
+            if thing.func is chat_turn:
+                found.append(thing)
+            stack.append(thing.func)
+        for cell in getattr(thing, "__closure__", None) or ():
+            stack.append(cell.cell_contents)
+        stack.extend(getattr(thing, "__wrapped__", None) and
+                     [thing.__wrapped__] or [])
+    [chat] = found
+    assert chat.keywords["written"] == theophilus.board.close
