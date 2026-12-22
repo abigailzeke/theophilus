@@ -1195,7 +1195,7 @@ async function refusals(server, mode, samples) {
     await choose(own, [samples['scan.tiff'], samples['broken.png']])
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-sentences] li').length === 2 && !document.querySelector('[data-testid=tray-item]'))
     const first = await trayHolds(page)
-    const none = await own.served.uploads()
+    const none = await own.served.uploads(heard.posted())
     record(`${where}: a file over 20 MiB and a picture the browser cannot decode are refused before any upload, each with its sentence, and the server received none`,
       JSON.stringify(first.said) === JSON.stringify([WORDS.tooLarge('scan.tiff'), WORDS.undecodable('broken.png')]) && first.items.length === 0 && none === 0, JSON.stringify({ first, received: none }))
     await audited(own, mode, 'two files refused by the App')
@@ -1204,7 +1204,7 @@ async function refusals(server, mode, samples) {
     await traySettled(page)
     const eleven = await trayHolds(page)
     const ten = await heard.uploads()
-    const received = await own.served.uploads()
+    const received = await own.served.uploads(heard.posted())
     record(`${where}: of eleven files chosen, ten are taken and uploaded, the server receiving ten, and the eleventh is refused with its sentence, its upload never made`,
       JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && received === 10 && ten.length === 10 && !ten.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, received, heard: ten.map((upload) => upload.name) }))
     const look = await page.evaluate(trayLook)

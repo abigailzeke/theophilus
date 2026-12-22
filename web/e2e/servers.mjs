@@ -23,13 +23,17 @@
 //   { forgot }, how many it forgot;
 // - held(), the turn held by a message being answered, and wrapping(), the
 //   turn held by a wrap-up, each until the release it resolves to is
-//   called;
+//   called; held() leaves each server's own words in the conversation,
+//   "Hold the turn." and "Noted." on the stub, "Run the tests, please." and
+//   its stand-in's answer on the real server;
 // - unreachable(), Claude Code unreachable for the next message, so that
 //   its reply fails, the message recorded, as Claude Code's failure fails
 //   it;
-// - uploads(), how many uploads of a file the server received, and
-//   reads(id), how many times it read the bytes of the file of that ID, each
-//   as the server itself can say it;
+// - uploads(made), how many uploads of a file the server received, every
+//   POST /api/files, refused or not, once it has counted the `made` that the
+//   page was heard to make (exchanges().posted()), and reads(id), how many
+//   times it read the bytes of the file of that ID, each as the server
+//   itself can say it;
 // - read(), the conversation, as GET /api/messages gives it;
 // - end().
 // The stub's own handle, `stub`, is the stub's alone: a journey that
@@ -37,7 +41,7 @@
 //
 // Nothing that can stall waits without a deadline: each throws an error
 // named for what did not come in time (AnswerStalled, AnswerBroken,
-// TurnNotHeld, CommandStalled, ServerNotStopped).
+// TurnNotHeld, UploadsUncounted, CommandStalled, ServerNotStopped).
 //
 // runJourneys() runs a drive's journeys against each server that can make
 // them happen; exchanges() hears, from the browser's side, what the App
@@ -83,6 +87,8 @@ export class AnswerStalled extends Late {}
 export class AnswerBroken extends Late {}
 // A turn that was not held in time.
 export class TurnNotHeld extends Late {}
+// Uploads the page made that the server had not counted in time.
+export class UploadsUncounted extends Late {}
 // A command of the real server's that it did not answer in time, or its
 // start.
 export class CommandStalled extends Late {}
@@ -115,6 +121,17 @@ async function awaited(found, what) {
     if (given) return given
   }
   throw new TurnNotHeld(`${what} within ${HOLDING} ms`)
+}
+
+// How many uploads a server counted, `count()`, once it has counted at
+// least the `made` the page made, within HOLDING milliseconds; a shortfall
+// throws UploadsUncounted.
+async function counted(count, made) {
+  for (const started = Date.now(); ; await sleep(25)) {
+    const given = await count()
+    if (given >= made) return given
+    if (Date.now() - started >= HOLDING) throw new UploadsUncounted(`the server counted ${given} uploads of the ${made} the page made, within ${HOLDING} ms`)
+  }
 }
 
 const posted = (url, route, body) => fetch(`${url}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -237,7 +254,9 @@ export const stubServer = {
       unreachable: async () => stub.script(async (turn) => {
         if (turn.record()) turn.error('provider_unavailable', fixtures.told.provider_unavailable)
       }),
-      uploads: async () => stub.uploads.length,
+      // Every POST /api/files it was sent, refused by its length or not, from
+      // its log, which is written before any route is taken.
+      uploads: (made) => counted(async () => stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/files').length, made),
       reads: async (id) => stub.log.filter((entry) => entry.method === 'GET' && entry.path === `/api/files/${id}`).length,
       read: read(url),
       end: () => stub.stop(),
@@ -279,7 +298,9 @@ export const realServer = {
         return () => server.command({ wrapping: false })
       },
       unreachable: () => server.command({ unreachable: {} }),
-      uploads: async () => (await server.command({ received: {} })).uploads,
+      // From its own log of requests, whose entry is written just after the
+      // answer: asked again until it has counted the uploads the page made.
+      uploads: (made) => counted(async () => (await server.command({ received: {} })).uploads, made),
       reads: async (id) => (await server.command({ reads: id })).reads,
       read: read(url),
       end: () => server.stop(),
@@ -320,13 +341,18 @@ export async function runJourneys(journeys, modes, record, ...given) {
 // browser heard it, from its next document on: each upload that was
 // answered, its name, the bytes it sent and its answer, the file's ID or
 // the refusal's kind, in the order they were answered, heard in the page as
-// the App's own request hears it; and the body of each message sent. Called before the
-// page opens the App. Nothing it hooks throws, into the App or into the
+// the App's own request hears it; how many uploads the page made, every
+// POST /api/files it sent; and the body of each message sent. Called before
+// the page opens the App. Nothing it hooks throws, into the App or into the
 // browser's events: what it cannot read, it hears as null.
 export async function exchanges(page) {
   const sent = []
+  let posts = 0
   page.on('request', (request) => {
-    if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/messages') return
+    if (request.method() !== 'POST') return
+    const route = new URL(request.url()).pathname
+    if (route === '/api/files') posts += 1
+    if (route !== '/api/messages') return
     try {
       sent.push(JSON.parse(request.postData()))
     } catch {
@@ -366,6 +392,7 @@ export async function exchanges(page) {
   })
   return {
     uploads: () => page.evaluate(() => window.__uploads),
+    posted: () => posts,
     sent: () => sent,
   }
 }
@@ -376,9 +403,10 @@ export async function exchanges(page) {
 // Connection of close, the answer is whole once it has, and its body is
 // every byte after its head, so that a Content-Length that says otherwise
 // shows; and where they say it keeps it, whole at its Content-Length, none
-// for HEAD, a 304 or a 204. Gives its status, its version, its headers by
-// their names in lower case, its body, and whether the server ended the
-// connection. Throws AnswerStalled where SILENCE milliseconds pass with no
+// for HEAD, a 304 or a 204. An answer whole by its Content-Length is whole
+// whatever ends the connection after it, a reset among them. Gives its
+// status, its version, its headers by their names in lower case, its body,
+// and whether the server ended the connection. Throws AnswerStalled where SILENCE milliseconds pass with no
 // byte, from the request's writing on, or WHOLE milliseconds pass in all,
 // and AnswerBroken where the connection breaks before the answer is whole.
 export function exchanged(port, head, body = null) {
@@ -401,7 +429,7 @@ export function exchanged(port, head, body = null) {
       clearTimeout(silence)
       silence = setTimeout(stalled(`${SILENCE} ms without a byte`), SILENCE)
     }
-    const settle = () => {
+    const settle = (reset = false) => {
       const raw = Buffer.concat(chunks)
       if (!answer) {
         const at = raw.indexOf('\r\n\r\n')
@@ -414,7 +442,8 @@ export function exchanged(port, head, body = null) {
         answer = { at: at + 4, status: Number(status), version, headers, length, closes }
       }
       const got = raw.length - answer.at
-      if (answer.closes || answer.length === null ? !ended : got < answer.length) return false
+      if (reset && (answer.length === null || got < answer.length)) return false
+      if (!reset && (answer.closes || answer.length === null ? !ended : got < answer.length)) return false
       stop()
       resolve({ status: answer.status, version: answer.version, headers: answer.headers, body: raw.subarray(answer.at, answer.closes || answer.length === null ? raw.length : answer.at + answer.length), closed: ended })
       return true
@@ -429,7 +458,8 @@ export function exchanged(port, head, body = null) {
       if (!settle()) stop(new AnswerBroken(`${method} ${target}: the connection ended before the answer was whole`))
     })
     socket.on('error', (error) => {
-      if (!answer || !settle()) stop(new AnswerBroken(`${method} ${target}: ${error.code ?? error.message} before the answer was whole`))
+      ended = true
+      if (!settle(true)) stop(new AnswerBroken(`${method} ${target}: ${error.code ?? error.message} before the answer was whole`))
     })
     heard()
     socket.write(head)
