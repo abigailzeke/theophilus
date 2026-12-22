@@ -42,6 +42,7 @@ const LISTED: Array<[string, string]> = [
   ['api_server', 'request'],
   ['api_server', 'failed'],
   ['api_server', 'request_failed'],
+  ['api_server', 'file_received'],
   ['api_server', 'user_settings.read'],
   ['api_server', 'memory.open_session'],
   ['api_server', 'memory.read_messages'],
@@ -163,6 +164,14 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+  })
+
+  it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {
+    expect(says('api_server', 'file_received', { media_type: 'image/jpeg', bytes: 812345, width: 2576, height: 1932 })).toBe('Received a file from the App: JPEG image, 2,576 × 1,932 pixels, 812,345 bytes.')
+    expect(says('api_server', 'file_received', { media_type: 'text/markdown', bytes: 2048 })).toBe('Received a file from the App: Markdown, 2,048 bytes.')
+    expect(says('api_server', 'file_received', { media_type: 'application/pdf', bytes: 1 })).toBe('Received a file from the App: PDF, 1 byte.')
+    expect(says('api_server', 'file_received', { media_type: 'application/x-made-up', bytes: 3 })).toBe('Received a file from the App: application/x-made-up, 3 bytes.')
+    expect(says('api_server', 'file_received')).toBe('Received a file from the App.')
   })
 
   it('says a call across a port that failed by what it was doing and the kind of what went wrong', () => {

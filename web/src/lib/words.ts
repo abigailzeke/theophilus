@@ -75,6 +75,20 @@ function typeWords(mediaType: string): string {
   return Object.hasOwn(TYPES, mediaType) ? TYPES[mediaType] : 'File'
 }
 
+// A file as an entry logs it: its type, its width and height where it is
+// a picture, and its size, each stated only when the entry has it.
+const fileSaid = (f: Facts): Said => {
+  const type = f.text('media_type')
+  const width = f.count('width')
+  const height = f.count('height')
+  const bytes = f.count('bytes')
+  const said: Said = []
+  if (type !== null) said.push(Object.hasOwn(TYPES, type) ? t(TYPES[type]) : s(type))
+  if (width !== null && height !== null) said.push(t(`${said.length ? ', ' : ''}${figure(width)} × ${figure(height)} pixels`))
+  if (bytes !== null) said.push(t(`${said.length ? ', ' : ''}${counted(bytes, 'byte', 'bytes')}`))
+  return said.length ? [t(': '), ...said] : []
+}
+
 // The shell setting's name, as Settings labels it.
 const SHELL_SETTING = '“Allow all shell commands”'
 // The account connectors switch's name, as Settings labels it.
@@ -263,6 +277,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     },
     failed: (f) => [t('A request failed unexpectedly'), ...error(f), t('.')],
     request_failed: (f) => [t('Could not handle a request'), ...error(f), t('.')],
+    file_received: (f) => [t('Received a file from the App'), ...fileSaid(f), t('.')],
   },
   tool_server: {
     request: (f) => {
@@ -957,8 +972,28 @@ export const W = {
     // close control.
     view: (name: string) => `View ${isolated(name)}`,
     close: 'Close',
-    // A document that could not be read to be shared.
+    // A document that could not be read to be shared, or to be drawn in
+    // the reader.
     notOpened: (name: string) => `Could not open ${isolated(name)}.`,
+    // The share control, by what it does on this device: the share sheet,
+    // or a new tab. Its name, where it is drawn as its icon alone, and its
+    // words, where it is drawn with them.
+    share: (name: string) => `Share ${isolated(name)}`,
+    openInTab: (name: string) => `Open ${isolated(name)} in a new tab`,
+    shareWords: 'Share',
+    openInTabWords: 'Open in a new tab',
+  },
+
+  // The reader, where a Markdown or text file of the conversation is drawn
+  // whole: while it loads, when it could not be read, when the server has
+  // no record of it or no longer its bytes, and when it is too large to
+  // draw, with what the share control does in its place.
+  reader: {
+    loading: 'Loading the file…',
+    missing: (name: string) => `The server has no record of ${isolated(name)}.`,
+    gone: (name: string) => `${isolated(name)} has been moved or deleted on the server.`,
+    tooLarge: (name: string, sharing: 'share' | 'tab') =>
+      `${isolated(name)} is too large to show here. ${sharing === 'share' ? 'Share it to open it in another app.' : 'Open it in a new tab instead.'}`,
   },
 
   failure: {
