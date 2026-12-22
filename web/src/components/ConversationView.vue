@@ -382,11 +382,11 @@ function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom,
 // The way back from the reader to the card it was opened from: the card
 // stands again where it stood, as above, with the focus on it.
 function standingOf(card: HTMLElement): CardStanding {
-  return { href: card.getAttribute('href') ?? '', top: card.getBoundingClientRect().top }
+  return { file: card.dataset.card ?? '', top: card.getBoundingClientRect().top }
 }
-function backToCard({ href, top }: CardStanding) {
+function backToCard({ file, top }: CardStanding) {
   bringBack(() => {
-    const card = [...(scroller.value?.querySelectorAll<HTMLElement>('a[href]') ?? [])].find((each) => each.getAttribute('href') === href)
+    const card = [...(scroller.value?.querySelectorAll<HTMLElement>('[data-card]') ?? [])].find((each) => each.dataset.card === file)
     return card ? { control: card, place: card } : null
   }, () => top)
 }

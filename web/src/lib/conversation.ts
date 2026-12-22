@@ -36,10 +36,11 @@ export interface OpenedFrom {
   reply: boolean
 }
 
-// Where a file's card stood as the reader opened from it: the link to its
-// bytes, and its top on the screen.
+// Where a file's card stood as the reader opened from it: the file's ID,
+// which its card carries as its handle, data-card, and its top on the
+// screen.
 export interface CardStanding {
-  href: string
+  file: string
   top: number
 }
 

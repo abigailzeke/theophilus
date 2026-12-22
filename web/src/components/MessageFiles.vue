@@ -11,8 +11,9 @@
 // reader, which App.vue holds (`read`), and any other where shared()
 // sends it, saying so in a sentence under it when its bytes could not be
 // read to share it. A press with a key held, or by another button, is the
-// link's own, which opens a new tab. Each picture's button takes the kit's
-// focus ring.
+// link's own, which opens a new tab. A card carries its file's ID as a
+// handle of the App's own, data-card, by which the way back from the
+// reader finds it again. Each picture's button takes the kit's focus ring.
 //
 // Each picture and card has its width and height before it loads, from
 // what the server says of it, so that nothing moves as it arrives. Her
@@ -88,6 +89,7 @@ function open(event: MouseEvent, file: AttachedFile) {
     <template v-for="file in documents" :key="file.id">
       <a
         data-testid="file-document"
+        :data-card="file.id"
         :href="filePath(file.id)"
         target="_blank"
         rel="noopener noreferrer"
