@@ -215,14 +215,18 @@ def test_a_path_through_a_folder_linked_inside_is_its_real_path(world):
     assert [each.path for each in world.held()] == ["outputs/2026/plan.md"]
 
 
-def test_the_same_path_twice_is_the_row_first_made_published_again(world):
+def test_the_same_path_twice_is_the_row_first_made_published_once(world):
     path = world.put("outputs/plan.md")
     assert world.present("outputs/plan.md")[0] == SENTENCES["presented"]
     path.write_bytes(PLAN + b"- Tuesday: Pisa.\n")
     assert world.present(str(path)) == (SENTENCES["presented"], False)
+    # Even bytes that would now be refused: the row stands as first made.
+    path.write_bytes(b"PK\x03\x04\x00\xff")
+    assert world.present("outputs/plan.md") == (SENTENCES["presented"],
+                                                False)
     [held] = world.held()
     assert held.bytes == len(PLAN)
-    assert world.board.published == [(TURN, held), (TURN, held)]
+    assert world.board.published == [(TURN, held)]
 
 
 # Its refusals, each with its sentence, recording and publishing nothing.
@@ -385,7 +389,7 @@ def test_an_eleventh_file_in_a_turn_is_refused_and_one_of_the_ten_is_not(
     assert len(world.held()) == 10 and len(world.board.published) == 10
     assert world.present("outputs/note-3.md") == (SENTENCES["presented"],
                                                   False)
-    assert len(world.held()) == 10 and len(world.board.published) == 11
+    assert len(world.held()) == 10 and len(world.board.published) == 10
     # Another turn counts its own.
     world.turn = "m-8"
     assert world.present("outputs/note-11.md")[1] is False

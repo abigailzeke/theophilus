@@ -18,18 +18,23 @@ It serves a table of tools, each with its handler:
   theophilus.file_types, as a file the user sends is. It is recorded in
   the memory as a presented attachment of the turn in flight, which the
   reply carries once recorded, and published to the board, so the stream
-  of that reply sends it as it comes. A path presented twice in one turn
-  is the attachment first recorded, published again. Refused, each with a
-  sentence of its own: a call while no message is being answered; a path
-  that names no regular file inside the Workspace; a sent file, under
-  UPLOADS, as the Files port decides it by the folder on disk; a name no
-  file may have; a file over MOST_BYTES, by its size, before it is read;
-  an eleventh file in one turn, by MOST_FILES, as a message's files are
-  counted; and a file whose bytes file_types refuses. The count, the
+  of that reply sends it as it comes. A path presented again in its turn
+  is answered as presented, and is the attachment first recorded: it is
+  not read, recorded or published again, since the App keeps one card for
+  one ID. So a turn publishes MOST_FILES files at most. Refused, each
+  with a sentence of its own: a call while no message is being answered;
+  a path that names no regular file inside the Workspace; a sent file,
+  under UPLOADS, as the Files port decides it by the folder on disk; a
+  name no file may have; a file over MOST_BYTES, by its size, before it
+  is read; an eleventh file in one turn, by MOST_FILES, as a message's
+  files are counted; and a file whose bytes file_types refuses. The count, the
   record and the publish are made under one lock, so that two calls never
   make an eleventh file between them, and files are published in the
-  order their rows were made. Every result is a word of PRESENT_RESULTS,
-  with the one fixed sentence the Model reads for it.
+  order their rows were made. The lock also covers the size check and the
+  read and check of the bytes, which costs nothing with one turn at a
+  time: only a second call of the same turn waits, for one file's read.
+  Every result is a word of PRESENT_RESULTS, with the one fixed sentence
+  the Model reads for it.
   Known limits, each needing a program other than the turn's own run:
   a file presented in the turn's window before the Chat turn forgets
   what a failed turn of the same message presented is forgotten with it;
@@ -283,7 +288,7 @@ NO_TURN = "no_turn"
 NOT_FOUND = "not_found"
 SENT = "uploads"
 TOO_MANY = "too_many"
-NOT_KEPT = "memory_unavailable"
+MEMORY_UNAVAILABLE = "memory_unavailable"
 
 # Each word, with the one sentence the Model reads for it.
 PRESENT_RESULTS = {
@@ -317,12 +322,12 @@ PRESENT_RESULTS = {
     file_types.TOO_MANY_PIXELS: "Nothing was presented: the picture has a "
                                 "side over "
                                 f"{file_types.PICTURE_SIDE:,} pixels.",
-    NOT_KEPT: "Nothing was presented: the memory is unavailable.",
+    MEMORY_UNAVAILABLE: "Nothing was presented: the memory is unavailable.",
 }
 
 # What a call may come to, as its log entry says.
-RESULTS = frozenset({"rows", "empty", "refused", "memory_unavailable",
-                     "allow", "deny", "failed", *PRESENT_RESULTS})
+RESULTS = frozenset({"rows", "empty", "refused", "allow", "deny", "failed",
+                     *PRESENT_RESULTS})
 
 # Returned by _message once it has refused the request.
 _REFUSED = object()
@@ -425,7 +430,8 @@ class ToolServer:
         self.board = board
         self.turn = turn
         self.clock = clock
-        # Held round a turn's count, its record and its publish.
+        # Held round a turn's count, its record and its publish, and the
+        # read and check of the bytes between them.
         self.presenting = threading.Lock()
         self.deadline = deadline
         self.stop_wait = stop_wait
@@ -815,7 +821,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.outcome = "refused"
             return _text(REFUSED.format(reason=refused), error=True), None
         except (MemoryUnavailable, MemoryKeyUnavailable):
-            self.outcome = "memory_unavailable"
+            self.outcome = MEMORY_UNAVAILABLE
             return _text(UNAVAILABLE, error=True), None
         self.outcome = "rows" if rows else "empty"
         return _text(rendered(rows)), None
@@ -854,8 +860,9 @@ class _Handler(BaseHTTPRequestHandler):
                 if opened.bytes > file_types.MOST_BYTES:
                     return file_types.TOO_LARGE
                 held = tools.memory.turn_attachments(turn)
-                if len(held) >= file_types.MOST_FILES and \
-                        all(each.path != found for each in held):
+                if any(each.path == found for each in held):
+                    return PRESENTED
+                if len(held) >= file_types.MOST_FILES:
                     return TOO_MANY
                 first = opened.stream.read(PIECE)
                 checking = Checking(name, first)
@@ -872,7 +879,7 @@ class _Handler(BaseHTTPRequestHandler):
                     height=kind.height))
                 tools.board.publish(turn, attachment)
         except (MemoryUnavailable, MemoryKeyUnavailable):
-            return NOT_KEPT
+            return MEMORY_UNAVAILABLE
         return PRESENTED
 
     def _permission(self, arguments: dict) -> tuple[Any, Any]:

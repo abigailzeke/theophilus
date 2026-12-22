@@ -14,7 +14,6 @@
 // 2. A reply of files alone: its cards, and no tile of words and no empty
 //    reply, while it is written and after.
 //
-// A file presented twice in a turn is drawn once, where it first came.
 // It writes its pictures to LIVE_CARD_SHOTS, or to e2e/shots.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -270,8 +269,7 @@ async function arriving(mode, samples) {
   const app = await open(mode, served)
   const { page, context } = app
   try {
-    // The Markdown presented twice: drawn once, where it first came.
-    const turn = heldTurn(app, WORDS, [hill, plan, pdf, plan], [hill, plan, pdf])
+    const turn = heldTurn(app, WORDS, [hill, plan, pdf])
     await send(app, 'Write the week up, please.')
     await page.waitForFunction((selector) => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
