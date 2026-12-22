@@ -13,8 +13,9 @@
 //
 // A message's files are drawn with it, in either direction (MessageFiles):
 // hers above her words, and his after his. A picture opens in the viewer,
-// which App.vue holds (`view`). Files dropped on the conversation go to
-// the tray of the box to type in.
+// and Markdown and text in the reader, which App.vue holds (`view`,
+// `read`). Files dropped on the conversation go to the tray of the box to
+// type in.
 //
 // A tap on a message shows its time and "View log", which opens the log of
 // the user message it belongs to. A message of files alone shows its time
@@ -35,7 +36,7 @@ import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
-import { buildEntries, earlierRuns, entryTime, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
+import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
 import type { AttachedFile } from '../lib/files'
 import { RING, toneClasses, toneOf } from '../lib/tiles'
 import { useLatest } from '../lib/latest'
@@ -53,7 +54,7 @@ import NoteLine from './NoteLine.vue'
 import ReplyText from './ReplyText.vue'
 import SuggestedAnswers from './SuggestedAnswers.vue'
 
-const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: OpenedFrom]; answerWith: [words: string]; view: [file: AttachedFile] }>()
+const emit = defineEmits<{ confirmNames: []; whatHappened: [about: About, from: OpenedFrom]; answerWith: [words: string]; view: [file: AttachedFile]; read: [file: AttachedFile, card: HTMLElement] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
@@ -352,23 +353,43 @@ function letGo(event: FocusEvent) {
   const kept = to instanceof Element ? to.closest('dialog') !== null : document.activeElement === scroller.value
   if (!kept) holding.value = false
 }
-function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
+function bringBack(find: () => { control: HTMLElement; place: HTMLElement } | null, at: (element: HTMLElement) => number) {
   void nextTick(() => {
     const element = scroller.value
     if (!element) return
-    const found = controlOf(control, message)
-    const place = found?.closest<HTMLElement>('[data-place]')
-    if (!found || !place) {
+    const found = find()
+    if (!found) {
       holding.value = true
       void nextTick(() => element.focus({ preventScroll: true }))
       return
     }
-    element.scrollTop += place.getBoundingClientRect().top - (edge ? edge() : element.getBoundingClientRect().top)
-    found.focus({ preventScroll: true })
+    element.scrollTop += found.place.getBoundingClientRect().top - at(element)
+    found.control.focus({ preventScroll: true })
     onScroll()
   })
 }
-defineExpose({ backTo })
+function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
+  bringBack(
+    () => {
+      const found = controlOf(control, message)
+      const place = found?.closest<HTMLElement>('[data-place]')
+      return found && place ? { control: found, place } : null
+    },
+    (element) => (edge ? edge() : element.getBoundingClientRect().top),
+  )
+}
+// The way back from the reader to the card it was opened from: the card
+// stands again where it stood, as above, with the focus on it.
+function standingOf(card: HTMLElement): CardStanding {
+  return { href: card.getAttribute('href') ?? '', top: card.getBoundingClientRect().top }
+}
+function backToCard({ href, top }: CardStanding) {
+  bringBack(() => {
+    const card = [...(scroller.value?.querySelectorAll<HTMLElement>('a[href]') ?? [])].find((each) => each.getAttribute('href') === href)
+    return card ? { control: card, place: card } : null
+  }, () => top)
+}
+defineExpose({ backTo, standingOf, backToCard })
 const last = computed(() => {
   const entry = entries.value[entries.value.length - 1]
   const said = !entry
@@ -466,7 +487,7 @@ onBeforeUnmount(() => {
             <div v-if="entry.type === 'user'" data-testid="user-message" data-place class="flex min-w-0 flex-col items-end">
               <div data-testid="message-row" class="flex min-w-0 max-w-[82%] flex-col items-end gap-1">
                 <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
-                <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" />
+                <MessageFiles v-if="entry.files" :files="entry.files" side="user" quiet @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
                 <p v-if="worded(entry)" data-testid="message-text" :class="[USER_TILE, toneClasses(toneOf('user', true))]"><span v-if="!entry.files" class="sr-only">{{ W.conversation.you }}: </span>{{ entry.text }}</p>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
@@ -476,7 +497,7 @@ onBeforeUnmount(() => {
                 <div data-testid="message-text" class="flex min-w-0 flex-col gap-1">
                   <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
                   <ReplyText v-if="worded(entry)" :text="entry.text" quiet />
-                  <MessageFiles v-if="entry.files" :files="entry.files" side="agent" quiet @view="(file) => emit('view', file)" />
+                  <MessageFiles v-if="entry.files" :files="entry.files" side="agent" quiet @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
                 </div>
               </div>
               <p v-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
@@ -535,7 +556,7 @@ onBeforeUnmount(() => {
               @click="toggleMenu(entry.key)"
             ></button>
             <span v-if="entry.files" data-testid="message-sender" class="sr-only">{{ W.conversation.you }}: </span>
-            <MessageFiles v-if="entry.files" :files="entry.files" side="user" ring @view="(file) => emit('view', file)" />
+            <MessageFiles v-if="entry.files" :files="entry.files" side="user" ring @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
             <p
               v-if="worded(entry)"
               data-testid="message-text"
@@ -578,7 +599,7 @@ onBeforeUnmount(() => {
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
               <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" />
-              <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" />
+              <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
               <!-- The typing indicator, once for the reply while it arrives,
                    after its last tile and in none, where its next words will
                    stand. -->

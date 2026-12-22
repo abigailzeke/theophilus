@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // App: the App's single page. A view is a state, never a path: the names
-// form, the conversation, Settings, or the log (whole or for one message).
+// form, the conversation, Settings, the log (whole or for one message), or
+// the reader (ReaderView), which draws a Markdown or text file of the
+// conversation whole.
 // - The conversation's top is ConversationTop: the agent, the memory line
 //   with "Update now", and a gear that opens Settings, which also holds
 //   the context usage and the log.
@@ -14,6 +16,10 @@
 //   whatever view is shown; no view knows of it.
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
+// - The reader opens from a document's card, and its top holds the way
+//   back and the share control, once the file's bytes are read. The way
+//   back, and Escape, return to the conversation where it stood, with the
+//   focus on the card, and the reader lets go of the file (lib/reader.ts).
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -24,20 +30,23 @@
 //   is. It stays strong enough behind the words that they hold 4.5 to 1
 //   over any content, a photo black or white among it.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ShareControl } from '@/components/ui/share'
 import { store } from './app'
 import type { Answer } from './lib/api'
-import type { OpenedFrom } from './lib/conversation'
-import type { AttachedFile } from './lib/files'
+import type { CardStanding, OpenedFrom } from './lib/conversation'
+import { filePath, type AttachedFile } from './lib/files'
 import type { About } from './lib/log'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
 import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
+import { shared, sharingOf } from './lib/open'
+import { createReader } from './lib/reader'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
@@ -46,6 +55,7 @@ import MessageComposer from './components/MessageComposer.vue'
 import NamesForm from './components/NamesForm.vue'
 import PermissionDialog from './components/PermissionDialog.vue'
 import PictureViewer from './components/PictureViewer.vue'
+import ReaderView from './components/ReaderView.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import UpdateQuestion from './components/UpdateQuestion.vue'
 
@@ -54,7 +64,7 @@ import UpdateQuestion from './components/UpdateQuestion.vue'
 const POLL = 3000
 
 const state = store.state
-const view = ref<'conversation' | 'settings' | 'log'>('conversation')
+const view = ref<'conversation' | 'settings' | 'log' | 'reader'>('conversation')
 // The message whose log is shown, or null for the whole log.
 const about = ref<About | null>(null)
 // The view the log was opened from; going back returns to it.
@@ -88,7 +98,32 @@ function openSettings() {
 // they were: at its Log section, with the focus on "View log".
 const settingsPanel = ref<InstanceType<typeof SettingsPanel> | null>(null)
 
+// The reader, and where the card it was opened from stood.
+const reader = createReader()
+let cardStood: CardStanding | null = null
+function openReader(file: AttachedFile, card: HTMLElement) {
+  cardStood = conversation.value?.standingOf(card) ?? null
+  reader.open(file)
+  view.value = 'reader'
+}
+// What the share control in the top does: the reader's file, shared from
+// the bytes it read, or opened in a new tab.
+const reading = computed(() => reader.reading.value)
+const sharable = computed(() => (reading.value.state === 'drawn' || reading.value.state === 'large' ? reading.value.bytes : null))
+const sharing = computed(() => (reader.state.file ? sharingOf(reader.state.file) : 'tab'))
+function shareRead(event: MouseEvent) {
+  if (reader.state.file && sharable.value) void shared(event, reader.state.file, { bytes: sharable.value })
+}
+
 function back() {
+  if (view.value === 'reader') {
+    const stood = cardStood
+    cardStood = null
+    reader.close()
+    view.value = 'conversation'
+    if (stood) void nextTick(() => conversation.value?.backToCard(stood))
+    return
+  }
   if (view.value === 'log' && logFrom.value === 'settings') {
     view.value = 'settings'
     void nextTick(() => settingsPanel.value?.backFromLog())
@@ -237,6 +272,14 @@ useResizeObserver(
 // What Tab brings into a view stands clear of the top, in a browser that
 // does not honour the scroll padding for it too.
 useTabClearOfTop(shell, header)
+// Escape in the reader is its way back, but in a dialog over it, which
+// takes Escape for its own.
+useEventListener(document, 'keydown', (event: KeyboardEvent) => {
+  if (event.key !== 'Escape' || view.value !== 'reader' || event.defaultPrevented || event.isComposing) return
+  if (event.target instanceof Element && event.target.closest('dialog')) return
+  event.preventDefault()
+  back()
+})
 
 onMounted(() => {
   fit()
@@ -314,16 +357,27 @@ onBeforeUnmount(() => {
             <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
           </Alert>
         </template>
-        <Button
-          v-else
-          id="back-to-conversation"
-          variant="ghost"
-          class="gap-1 self-start pr-4 pl-2 text-base font-semibold"
-          :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
-          @click="back"
-        >
-          <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
-        </Button>
+        <!-- The way back, and in the reader its share control at the row's
+             end. -->
+        <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
+          <Button
+            id="back-to-conversation"
+            variant="ghost"
+            class="gap-1 pr-4 pl-2 text-base font-semibold"
+            :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
+            @click="back"
+          >
+            <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
+          </Button>
+          <ShareControl
+            v-if="view === 'reader' && reader.state.file && sharable"
+            data-testid="reader-share"
+            :href="filePath(reader.state.file.id)"
+            :opens="sharing"
+            :aria-label="sharing === 'share' ? W.files.share(reader.state.file.name) : W.files.openInTab(reader.state.file.name)"
+            @click="shareRead"
+          />
+        </div>
       </header>
 
       <ConversationView
@@ -334,8 +388,10 @@ onBeforeUnmount(() => {
         @what-happened="openLog"
         @answer-with="answerWith"
         @view="(file) => (viewing = file)"
+        @read="openReader"
       />
       <LogScreen v-else-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
+      <ReaderView v-else-if="view === 'reader'" :class="UNDER_TOP" :reader="reader" />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
       <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">

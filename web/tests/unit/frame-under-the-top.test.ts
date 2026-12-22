@@ -2,11 +2,13 @@
 // height, which the frame holds in --top-height, on itself, from what a
 // ResizeObserver reports of the top's border box. jsdom lays nothing out,
 // so this holds the classes each scroller is given, in the conversation,
-// Settings and the log, and the height the frame keeps; the drive
-// e2e/under-the-top.mjs holds what a browser draws of them.
+// Settings, the log and the reader, and the height the frame keeps; the
+// drives e2e/under-the-top.mjs and e2e/reader.mjs hold what a browser
+// draws of them.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AttachedFile } from '../../src/lib/files'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 // The log's store reads from a server that never answers, so the log
@@ -49,12 +51,18 @@ class Observer implements ResizeObserver {
 const stub = globalThis.ResizeObserver
 beforeEach(() => {
   globalThis.ResizeObserver = Observer
+  // The reader's one read of a document's bytes.
+  vi.stubGlobal('fetch', async () => new Response('# The week\n'))
 })
 afterEach(() => {
   globalThis.ResizeObserver = stub
+  vi.unstubAllGlobals()
   observers.length = 0
   document.body.innerHTML = ''
 })
+
+// A Markdown file her message carries, which opens in the reader.
+const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'sent' }
 
 // Reports `height` as the border box of every observed element that
 // matches `selector`.
@@ -70,7 +78,7 @@ async function app() {
   const made = held.fake!
   made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
   made.store.state.earlier = null
-  made.world.messages = { session: 's1', messages: [{ id: 'a1', sender: 'user', text: 'Hello', time: '2026-12-13T21:14:00+08:00' }], first_words: false }
+  made.world.messages = { session: 's1', messages: [{ id: 'a1', sender: 'user', text: 'Hello', time: '2026-12-13T21:14:00+08:00', files: [PLAN] }], first_words: false }
   window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
@@ -91,7 +99,7 @@ function wearers(root: Element) {
 }
 
 describe('the frame', () => {
-  it('passes the scroller of the conversation, of Settings and of the log under the top, and no other part of the App', async () => {
+  it('passes the scroller of the conversation, of Settings, of the log and of the reader under the top, and no other part of the App', async () => {
     const { root, mounted } = await app()
     const conversation = wearers(root)
     ;(root.querySelector('#open-settings') as HTMLButtonElement).click()
@@ -100,11 +108,19 @@ describe('the frame', () => {
     ;(root.querySelector('#open-log') as HTMLButtonElement).click()
     await flush()
     const log = wearers(root)
+    ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+    await flush()
+    ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+    await flush()
+    ;(root.querySelector('[data-testid=file-document]') as HTMLAnchorElement).click()
+    await flush()
+    const reader = { ...wearers(root), drawn: root.querySelector('[data-testid=reader-document] h1')?.textContent ?? null }
     mounted.unmount()
-    expect({ conversation, settings, log }).toEqual({
+    expect({ conversation, settings, log, reader }).toEqual({
       conversation: { who: ['conversation-view'], whole: true },
       settings: { who: ['settings-page'], whole: true },
       log: { who: ['log-screen'], whole: true },
+      reader: { who: ['reader-view'], whole: true, drawn: 'The week' },
     })
   })
 

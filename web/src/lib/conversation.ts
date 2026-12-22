@@ -36,6 +36,13 @@ export interface OpenedFrom {
   reply: boolean
 }
 
+// Where a file's card stood as the reader opened from it: the link to its
+// bytes, and its top on the screen.
+export interface CardStanding {
+  href: string
+  top: number
+}
+
 export type Entry =
   | { type: 'user'; key: string; text: string; files?: AttachedFile[]; status: Pending['status'] | null; failure: Failure | null; pending: Pending | null; about: About | null }
   | { type: 'agent'; key: string; text: string; files?: AttachedFile[]; streaming: boolean; empty: boolean; about: About | null; sure?: number }

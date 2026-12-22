@@ -7,9 +7,12 @@
 // card (FileCard) in its sender's tone, quiet in an earlier session, her
 // pale green or his pale grey (lib/tiles.ts). A picture is a button that
 // opens it in the viewer, named by its file's name; a document a link to
-// its bytes, which opens as lib/open.ts says, and says so in a sentence
-// under it when its bytes could not be read to share it. Each picture's
-// button takes the kit's focus ring.
+// its bytes, which opens as lib/open.ts says: Markdown and text in the
+// reader, which App.vue holds (`read`), and any other where shared()
+// sends it, saying so in a sentence under it when its bytes could not be
+// read to share it. A press with a key held, or by another button, is the
+// link's own, which opens a new tab. Each picture's button takes the kit's
+// focus ring.
 //
 // Each picture and card has its width and height before it loads, from
 // what the server says of it, so that nothing moves as it arrives. Her
@@ -19,13 +22,13 @@
 import { computed, ref } from 'vue'
 import { FieldError } from '@/components/ui/field'
 import { filePath, isPicture, type AttachedFile } from '../lib/files'
-import { openingOf, share, warm } from '../lib/open'
+import { openingOf, shared, warm } from '../lib/open'
 import { aloneSize, FOCUS, gridCorners, RING, toneOf, type Side } from '../lib/tiles'
 import { W } from '../lib/words'
 import FileCard from './FileCard.vue'
 
 const props = defineProps<{ files: AttachedFile[]; side: Side; quiet?: boolean; ring?: boolean }>()
-const emit = defineEmits<{ view: [file: AttachedFile] }>()
+const emit = defineEmits<{ view: [file: AttachedFile]; read: [file: AttachedFile, card: HTMLElement] }>()
 
 const pictures = computed(() => props.files.filter(isPicture))
 const documents = computed(() => props.files.filter((file) => !isPicture(file)))
@@ -47,10 +50,14 @@ function opening(file: AttachedFile) {
   if (openingOf(file) === 'share') void warm(file)
 }
 function open(event: MouseEvent, file: AttachedFile) {
-  if (openingOf(file) !== 'share') return
-  event.preventDefault()
+  if (openingOf(file) === 'reader') {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    emit('read', file, event.currentTarget as HTMLElement)
+    return
+  }
   unopened.value = null
-  void share(file).then((read) => {
+  void shared(event, file).then((read) => {
     if (!read) unopened.value = file.id
   })
 }

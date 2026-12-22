@@ -7,7 +7,9 @@
 // viewer; a message's control named by its files' names, isolated; and how
 // a document opens: a PDF through the share sheet on a coarse pointer
 // where the browser can share a file, in a new tab otherwise, and Markdown
-// and text in a new tab. The look is held in a browser, by e2e/files.mjs.
+// and text in the reader, which a plain press on their card asks for and a
+// press with a key held leaves to the link. The look is held in a browser,
+// by e2e/files.mjs.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -45,10 +47,11 @@ async function conversation(server: ServerMessage[]) {
   const root = document.createElement('div')
   document.body.append(root)
   const viewed: AttachedFile[] = []
-  const app = createApp(ConversationView, { onView: (file: AttachedFile) => viewed.push(file) })
+  const read: Array<[string, string | null]> = []
+  const app = createApp(ConversationView, { onView: (file: AttachedFile) => viewed.push(file), onRead: (file: AttachedFile, card: HTMLElement) => read.push([file.id, card.getAttribute('href')]) })
   app.mount(root)
   await nextTick()
-  return { root, viewed, unmount: () => app.unmount() }
+  return { root, viewed, read, unmount: () => app.unmount() }
 }
 
 const message = (root: Element, testid: string, index: number) => root.querySelectorAll(`[data-testid=${testid}]`)[index]
@@ -176,13 +179,34 @@ describe('a document opened', () => {
   const navigatorThat = (shares: boolean, shared: unknown[] = []) =>
     ({ canShare: () => shares, share: async (data: unknown) => void shared.push(data) }) as unknown as Navigator
 
-  it('is a PDF through the share sheet on a coarse pointer where the browser can share it, and otherwise in a new tab, as Markdown and text are', () => {
+  it('is a PDF through the share sheet on a coarse pointer where the browser can share it, and otherwise in a new tab, and Markdown and text in the reader', () => {
     expect(openingOf(DOCUMENT, navigatorThat(true), true)).toBe('share')
     expect(openingOf(DOCUMENT, navigatorThat(true), false)).toBe('tab')
     expect(openingOf(DOCUMENT, navigatorThat(false), true)).toBe('tab')
     expect(openingOf(DOCUMENT, {} as Navigator, true)).toBe('tab')
-    expect(openingOf(PRESENTED, navigatorThat(true), true)).toBe('tab')
+    expect(openingOf(PRESENTED, navigatorThat(true), true)).toBe('reader')
+    expect(openingOf({ ...PRESENTED, media_type: 'text/plain' }, navigatorThat(true), false)).toBe('reader')
+    expect(openingOf({ ...PRESENTED, media_type: 'text/csv' }, navigatorThat(false), true)).toBe('reader')
     expect(openingOf(picture('hill'), navigatorThat(true), true)).toBe('viewer')
+  })
+
+  it('asks for the reader by a plain press on a Markdown card, and leaves a press with a key held to the link', async () => {
+    const { root, read, unmount } = await conversation([
+      { id: 'm1', sender: 'user', text: 'Write it up.', time: at(0) },
+      { id: null, sender: 'agent', text: '', time: at(1), files: [PRESENTED] },
+    ])
+    const card = root.querySelector('[data-testid=file-document]') as HTMLAnchorElement
+    // Whether the card stopped its link, read once the card has heard the
+    // press; jsdom then follows no link.
+    const stopped: boolean[] = []
+    root.addEventListener('click', (event) => {
+      stopped.push(event.defaultPrevented)
+      event.preventDefault()
+    })
+    card.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+    card.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, metaKey: true }))
+    unmount()
+    expect({ read, stopped }).toEqual({ read: [['p1', '/api/files/p1']], stopped: [true, false] })
   })
 
   it('to share is read by its bytes, and handed on as a file of its name and type', async () => {
