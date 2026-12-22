@@ -19,7 +19,8 @@
 // - a link to a heading of the same document is a link within the page,
 //   which the reader follows to the heading, and one to a heading the
 //   document lacks is drawn as its words;
-// - a relative picture is drawn as its alternative text.
+// - a relative picture is drawn as a reply draws a picture it does not
+//   load, "Image: " and its alternative text, and is no link.
 
 import markdownIt, { type Env, type MarkdownIt, type Token } from 'markdown-it'
 
@@ -269,7 +270,6 @@ const doc = withRules((url) => LINK.test(url.trim()) || pointing(url) !== 'absol
 const replied = {
   link_open: doc.renderer.rules.link_open!,
   link_close: doc.renderer.rules.link_close!,
-  image: doc.renderer.rules.image!,
 }
 
 // The heading a link points at, as the id it has in the page, or null.
@@ -308,26 +308,28 @@ doc.renderer.rules.link_close = (tokens, index, options, env, self) => {
   return replied.link_close(tokens, index, options, env, self)
 }
 
-doc.renderer.rules.image = (tokens, index, options, env, self) => {
-  const token = tokens[index]
-  if (pointing(attr(token, 'src')) === 'absolute') return replied.image(tokens, index, options, env, self)
-  return escape(token.children ? self.renderInlineAsText(token.children, options, env) : token.content)
-}
+// A picture, relative or remote, is drawn by the reply's own rule: a link
+// for a remote one, and the words of one it does not load for any other.
 
 // A whole document's HTML, for the reader: each heading given an id from
 // its name, the first of a name as it is and each after it with -1, -2 and
 // on, as GitHub numbers them, and the focus it takes when a link brings
-// the reader to it.
+// the reader to it. The number a name takes next is kept, so that a name
+// repeated costs no more than one said once: each count goes on from the
+// last its name took, past any id a heading of its own has taken.
 export function documentHtml(text: string): string {
   const headings = new Map<string, string>()
+  const next = new Map<string, number>()
   const env: Env = { headings }
   const tokens = doc.parse(text, env)
   tokens.forEach((token, index) => {
     if (token.type !== 'heading_open') return
     const slug = slugOf(wordsOf(tokens[index + 1]?.children ?? null))
     if (!slug) return
-    let name = slug
-    for (let count = 1; headings.has(name); count += 1) name = `${slug}-${count}`
+    let count = next.get(slug) ?? 0
+    let name = count ? `${slug}-${count}` : slug
+    while (headings.has(name)) name = `${slug}-${(count += 1)}`
+    next.set(slug, count + 1)
     headings.set(name, `${HEADING_ID}${name}`)
     token.attrSet('id', `${HEADING_ID}${name}`)
     token.attrSet('tabindex', '-1')

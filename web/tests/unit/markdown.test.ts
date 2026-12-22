@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { documentHtml, HEADING_ID, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
+import { MOST_DRAWN } from '../../src/lib/reader'
 
 // HTML in a fresh element, as the App puts it on the page.
 function element(html: string): HTMLElement {
@@ -256,16 +257,33 @@ describe('a document’s Markdown, in the reader', () => {
     ])
   })
 
+  it('numbers a repeated name from the last number it took, past any name a heading has taken itself, as GitHub does', () => {
+    const ids = [...drawn('# a\n\n# a\n\n# a-1\n\n# a\n\n# a-2\n\n# b\n\n# a').querySelectorAll('h1')].map((heading) => heading.id.slice(HEADING_ID.length))
+    expect(ids).toEqual(['a', 'a-1', 'a-1-1', 'a-2', 'a-2-1', 'b', 'a-3'])
+  })
+
+  it('draws a document at the limit made of one heading repeated in a time that grows with its length, within 2 seconds', () => {
+    const text = '# a\n'.repeat(MOST_DRAWN.markdown / 4)
+    const start = performance.now()
+    const html = documentHtml(text)
+    const took = performance.now() - start
+    expect({ last: html.includes(`id="${HEADING_ID}a-${MOST_DRAWN.markdown / 4 - 1}"`), within: took < 2000 }).toEqual({ last: true, within: true })
+  })
+
   it('names a heading as GitHub does, from its words and its code, with no mark but a hyphen', () => {
     expect(slugOf('Trains & `fares`, 2026!')).toBe('trains--fares-2026')
     expect(drawn('# Trains & `fares`, 2026!').querySelector('h1')?.id).toBe(`${HEADING_ID}trains--fares-2026`)
     expect(drawn('# !!!').querySelector('h1')?.hasAttribute('id')).toBe(false)
   })
 
-  it('draws a relative picture as its alternative text, and loads nothing', () => {
-    const box = drawn('Before ![the route, drawn](./route.png) after, and ![](img/blank.png) none.')
-    expect(box.querySelector('img, a')).toBeNull()
-    expect(box.textContent?.trim()).toBe('Before the route, drawn after, and  none.')
+  it('draws a relative picture as a reply draws a picture it does not load, its words in a span of the class italic, and no link, and loads nothing', () => {
+    const box = drawn('Before ![the route, drawn](./route.png) after.')
+    expect({ found: box.querySelector('img, a'), words: box.textContent?.trim(), span: [box.querySelector('span')?.className, box.querySelector('span')?.textContent] }).toEqual({
+      found: null,
+      words: 'Before Image: the route, drawn after.',
+      span: ['italic', 'Image: the route, drawn'],
+    })
+    expect(documentHtml('![the route](./route.png)')).toBe('<p><span class="italic">Image: the route</span></p>\n')
   })
 
   it('draws an absolute link, a remote picture, an address of any other scheme and raw HTML exactly as a reply is drawn', () => {
