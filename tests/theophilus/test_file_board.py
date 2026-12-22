@@ -2,10 +2,12 @@
 of that turn alone and given on each watcher's own thread, in order; a
 publish that never waits for a watcher, nor holds the board while one is
 given a file; a closed turn's watchers given nothing published after; what
-is queued given before unwatch returns; and a watcher that raises passes
-nothing over."""
+is queued given before unwatch returns, and nothing given once it has returned,
+however slow the watcher; and a watcher that raises passes nothing
+over."""
 
 import threading
+import time
 from datetime import datetime, timezone
 
 from theophilus.file_board import FileBoard
@@ -138,3 +140,24 @@ def test_a_watcher_that_raises_passes_nothing_over():
     board.publish("m-1", fares)
     assert unwatch(drain=5) and unwatch_other(drain=5)
     assert given == ["plan.md", "fares.md"] and heard == [plan, fares]
+
+
+def test_once_unwatch_has_returned_nothing_is_given_however_slow_the_watcher():
+    board = FileBoard()
+    given = []
+
+    def slow(attachment):
+        began = time.monotonic()
+        time.sleep(0.3)
+        given.append((attachment.name, began, time.monotonic()))
+
+    unwatch = board.watch("m-1", slow)
+    for name in ("a.md", "b.md", "c.md"):
+        board.publish("m-1", presented(name))
+    unwatch(drain=0.4)
+    returned = time.monotonic()
+    time.sleep(0.8)
+    # The second was being given as the wait ran out, and was let finish;
+    # the third was never given.
+    assert [name for name, _, _ in given] == ["a.md", "b.md"]
+    assert all(ended <= returned for _, _, ended in given)

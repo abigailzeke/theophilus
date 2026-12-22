@@ -16,9 +16,12 @@ The Chat turn closes its turn once the reply is written, before the files
 it carries are read for the record: a watcher of a closed turn is given
 nothing published after, and a file presented then reaches the reply
 only through the record. unwatch delivers what is queued, waiting at most
-drain seconds when given, and ends the watcher's thread. What a watcher
-raises is dropped, and its thread goes on: the stream's own watcher
-records it, and the board holds no log.
+drain seconds when given, and ends the watcher's thread. When that wait
+runs out, the watcher is dropped, as a Guardrails watcher whose queue is
+full is: a file being given then is let finish, and nothing is given once
+unwatch has returned, so that a stream that unwatches before its reply
+writes no file after it. What a watcher raises is dropped, and its thread
+goes on: the stream's own watcher records it, and the board holds no log.
 
 The board holds no file: only who watches which turn."""
 
@@ -57,8 +60,10 @@ class FileBoard:
         thread of its own, in order.
 
         Returns unwatch(drain=None). It gives watcher what is queued, then
-        ends the thread, waiting at most drain seconds when drain is given,
-        and returns whether the thread has ended."""
+        ends the thread, waiting at most drain seconds when drain is given;
+        when that wait runs out, it drops the watcher, which is then given
+        nothing more once a file being given has returned. Returns whether
+        the thread has ended."""
         one = _Watcher(watcher)
         with self._lock:
             self._watchers.setdefault(turn, []).append(one)
@@ -73,25 +78,38 @@ class FileBoard:
             one.queue.put_nowait(_END)
             if drain is not None:
                 one.thread.join(drain)
+                if one.thread.is_alive():
+                    one.drop()
             return not one.thread.is_alive()
         return unwatch
 
 
 class _Watcher:
     """One watcher, with its queue and the thread that gives it each file
-    queued, in order, until it is ended."""
+    queued, in order, until it is ended or dropped."""
 
     def __init__(self, deliver: Callable[[Attachment], None]) -> None:
         self.deliver = deliver
         self.queue: queue.SimpleQueue = queue.SimpleQueue()
+        self.dropped = False
+        # Held while a file is given, so that drop waits for it.
+        self._giving = threading.Lock()
         self.thread = threading.Thread(target=self._run,
                                        name="file-board-watcher",
                                        daemon=True)
         self.thread.start()
 
+    def drop(self) -> None:
+        """Give nothing more, once a file being given has returned."""
+        with self._giving:
+            self.dropped = True
+
     def _run(self) -> None:
         while (attachment := self.queue.get()) is not _END:
-            try:
-                self.deliver(attachment)
-            except Exception:
-                pass
+            with self._giving:
+                if self.dropped:
+                    return
+                try:
+                    self.deliver(attachment)
+                except Exception:
+                    pass
