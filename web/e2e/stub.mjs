@@ -92,8 +92,10 @@
 //   or the base name of its path. 404 not_found for no such file, 410 gone
 //   for one whose bytes are gone. What each read of a file does may be
 //   scripted by the test, by the file's ID, one read at a time, as an
-//   upload is: a script may hold it, fail it with a 500, or drop its
-//   connection with no answer; with none, the file is answered.
+//   upload is: a script may hold it, fail it with a 500, drop its
+//   connection with no answer, or send its headers and its first byte and
+//   hold the rest until the test lets it go, saying whether the App cut the
+//   body off first; with none, the file is answered.
 // - A request the stub's parser cannot read, a Content-Length that is not
 //   a number among them, is refused 400 bad_request, as JSON.
 
@@ -654,9 +656,28 @@ export function createStub({ root, fixtures }) {
       answer: () => fileAnswer(req, res, pathname),
       fail: () => refuse(res, 500, 'failed', 'Something went wrong.'),
       drop: () => req.socket.destroy(),
+      // The headers and the first byte, the rest held until release(); cut
+      // resolves to whether the App closed the answer before its end.
+      hold: () => {
+        let release = () => {}
+        const until = new Promise((resolve) => (release = resolve))
+        let said = () => {}
+        const cut = new Promise((resolve) => (said = resolve))
+        const answered = fileAnswer(req, res, pathname, { until, cut: said })
+        return { release, cut, answered }
+      },
     }, stub)
   }
-  async function fileAnswer(req, res, pathname) {
+  // Ends an answer of `data`, or, `held`, sends its first byte, waits until
+  // it is let go, and says whether the App closed it first.
+  async function ending(res, data, held) {
+    if (!held) return res.end(data)
+    res.on('close', () => held.cut(!res.writableFinished))
+    res.write(data.subarray(0, 1))
+    await held.until
+    if (!res.destroyed) res.end(data.subarray(1))
+  }
+  async function fileAnswer(req, res, pathname, held = null) {
     const file = served.get(pathname)
     if (!file) return refuse(res, 404, 'not_found', 'No file has that ID.')
     let data
@@ -678,7 +699,7 @@ export function createStub({ root, fixtures }) {
     const disposition = `inline; filename*=UTF-8''${rfc5987(file.name ?? path.basename(file.path))}`
     if ((file.direction ?? 'sent') === 'sent') {
       res.writeHead(200, { ...headers, 'Content-Disposition': disposition, 'Cache-Control': 'private, max-age=31536000, immutable' })
-      return res.end(data)
+      return ending(res, data, held)
     }
     const tag = `"${data.length}-${at}"`
     if (req.headers['if-none-match'] === tag) {
@@ -686,7 +707,7 @@ export function createStub({ root, fixtures }) {
       return res.end()
     }
     res.writeHead(200, { ...headers, 'Content-Disposition': disposition, 'Cache-Control': 'private, no-cache', ETag: tag })
-    res.end(data)
+    return ending(res, data, held)
   }
 
   // The page of earlier messages from the one at from, newest first, with
