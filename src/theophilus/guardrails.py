@@ -14,14 +14,29 @@ serialised text.
 A request is answered in this order:
 
   0. Guardrails has stopped: denied, whatever covers it.
-  1. A tool of the Tool server itself: the search tool is allowed, any
-     other denied.
-  2. A shell request of a run started with every-shell-command on: no
-     grant answers it, and it goes on to 4 with no grant on offer.
-  3. Covered by saved grants: allowed.
-  4. A message's turn runs and fewer than WAITING_LIMIT requests wait:
+  1. A tool of the Tool server itself: one of the tools it is told the
+     agent calls unasked, the search tool and the present tool, is
+     allowed; any other denied.
+  2. A Write or an Edit of a file under the Workspace's OUTPUTS folder,
+     as outputs_write decides it: allowed.
+  3. A shell request of a run started with every-shell-command on: no
+     grant answers it, and it goes on to 5 with no grant on offer.
+  4. Covered by saved grants: allowed.
+  5. A message's turn runs and fewer than WAITING_LIMIT requests wait:
      put to the user, and it waits.
-  5. Otherwise: denied.
+  6. Otherwise: denied.
+
+A Write or an Edit is allowed under OUTPUTS only when its file_path passes
+the rule a grant's path is held to, absolute and normalised, its input
+holds only the fields KNOWN_FIELDS knows for its tool, and its real path,
+read as the request arrives, lies under the Workspace's real path
+followed by /outputs/: computed from the Workspace, and never from the
+folder OUTPUTS itself, so that a link put in its place, or anywhere on
+the path, leads out of it and asks. Anything else, a relative path among
+them, is decided as before. A known limit: a link swapped in between the
+decision and the write, or a file under OUTPUTS that is a hard link to
+one elsewhere, which already needs rights in the Workspace that reach
+every file the account can.
 
 Every-shell-command is read once, by run_starts, which the provider's
 adapter calls before it starts a message's run. The value is tied to the
@@ -118,6 +133,7 @@ clock, a monotonic clock in seconds, measures the time limits; now, the
 date and time, gives the time a request is listed as withdrawn at."""
 
 import ipaddress
+import os
 import queue
 import re
 import secrets
@@ -133,13 +149,16 @@ from typing import Any
 
 from theophilus.claude_code_tools import (
     BASH,
+    EDIT,
     FILE_TOOLS,
     KNOWN_FIELDS,
     MCP_PREFIX,
     PLAIN_MCP_TOOL,
     WEB_FETCH,
     WEB_SEARCH,
+    WRITE,
 )
+from theophilus.ports.files import OUTPUTS
 from theophilus.ports.log import Entry, Log
 from theophilus.user_settings import (
     Grant,
@@ -192,21 +211,26 @@ TIME_LIMIT = "timed_out"
 BY_USER = "user"
 BY_GRANT = "grant"
 
-# Why a request was decided at once, without the user: the Tool server's
-# search tool (allowed); another Tool server tool (cannot be called); the
+# Why a request was decided at once, without the user: one of the Tool
+# server's tools the agent calls unasked (allowed); another Tool server
+# tool (cannot be called); a Write or an Edit under OUTPUTS (allowed); the
 # saved grants; Guardrails stopped; an unreadable request; no message's
 # turn running; too many waiting; and no time left in the turn.
 OWN_TOOL = "own_tool"
 NOT_CALLABLE_TOOL = "not_callable"
+OUTPUTS_WRITE = "outputs"
 BY_GRANT_AT_ONCE = "grant"
 STOPPED = "stopped"
 UNREADABLE_REQUEST = "unreadable"
 NO_TURN_RUNNING = "no_turn"
 TOO_MANY_WAITING = "too_many"
 NO_TIME_LEFT = "timed_out"
-DECIDED_BY = (OWN_TOOL, NOT_CALLABLE_TOOL, BY_GRANT_AT_ONCE, STOPPED,
-              UNREADABLE_REQUEST, NO_TURN_RUNNING, TOO_MANY_WAITING,
+DECIDED_BY = (OWN_TOOL, NOT_CALLABLE_TOOL, OUTPUTS_WRITE, BY_GRANT_AT_ONCE,
+              STOPPED, UNREADABLE_REQUEST, NO_TURN_RUNNING, TOO_MANY_WAITING,
               NO_TIME_LEFT)
+
+# The tools whose write outputs_write may allow.
+WRITING_TOOLS = frozenset({WRITE, EDIT})
 
 # The shell tool, the one every-shell-command concerns.
 SHELL_TOOL = BASH
@@ -367,6 +391,10 @@ class Guardrails:
 
     own_tools is the prefix of the Tool server's tools' full names, such as
     "mcp__theophilus__", and search_tool its search tool's full name.
+    unasked is the full names of the Tool server's tools the agent calls
+    unasked, each one of its own; the search tool's alone when None.
+    workspace is the Workspace, whose OUTPUTS folder a Write or an Edit is
+    allowed in unasked; with None, no Write or Edit is allowed so.
     turn_limit is the seconds a message's turn may take, and margin how
     long before it a waiting request is withdrawn. clock is a monotonic
     clock in seconds, now the date and time, and new_id makes a request's
@@ -384,13 +412,21 @@ class Guardrails:
                  lambda: datetime.now().astimezone(),
                  new_id: Callable[[], str] =
                  lambda: secrets.token_hex(16),
-                 log: Log | None = None) -> None:
-        if not own_tools or not search_tool.startswith(own_tools):
-            raise ValueError("the search tool is one of the Tool server's "
-                             "own tools")
+                 log: Log | None = None,
+                 unasked: Iterable[str] | None = None,
+                 workspace: str | os.PathLike[str] | None = None) -> None:
+        unasked = frozenset((search_tool,) if unasked is None else unasked)
+        if not own_tools or not all(isinstance(tool, str) and
+                                    tool.startswith(own_tools)
+                                    for tool in {search_tool, *unasked}):
+            raise ValueError("the search tool, and each tool called "
+                             "unasked, is one of the Tool server's own "
+                             "tools")
         self.settings = settings
         self.own_tools = own_tools
         self.search_tool = search_tool
+        self.unasked = unasked
+        self.workspace = None if workspace is None else os.fspath(workspace)
         self.turn_limit = turn_limit
         self.margin = margin
         self.waiting_limit = waiting_limit
@@ -483,9 +519,12 @@ class Guardrails:
         if not isinstance(tool_name, str) or not isinstance(input, dict):
             return Decided(deny(UNREADABLE), UNREADABLE_REQUEST)
         if tool_name.startswith(self.own_tools):
-            if tool_name == self.search_tool:
+            if tool_name in self.unasked:
                 return Decided(allow(), OWN_TOOL)
             return Decided(deny(NOT_CALLABLE), NOT_CALLABLE_TOOL)
+        if self.workspace is not None and \
+                outputs_write(tool_name, input, self.workspace):
+            return Decided(allow(), OUTPUTS_WRITE)
         subjects: tuple[Grant, ...] | None = None
         held: set[tuple[str, str | None]] = set()
         if not ruled:
@@ -859,6 +898,27 @@ def subjects_of(tool_name: str, input: dict[str, Any]
         host = host_of(input.get("url"))
         return None if host is None else (Grant(WEB_FETCH, host),)
     return (Grant(WEB_SEARCH),)
+
+
+def outputs_write(tool_name: str, input: dict[str, Any],
+                  workspace: str) -> bool:
+    """Whether a request is a Write or an Edit of a file under the
+    Workspace's OUTPUTS folder, which is allowed unasked.
+
+    Its file_path is absolute and normalised, as a grant's path is held to;
+    its input holds only the fields its tool's input has; and the file's
+    real path lies under the Workspace's real path followed by
+    /OUTPUTS/, both read now. The folder OUTPUTS is never resolved by
+    itself, so that a link at its place leads out of it. The file need not
+    exist yet."""
+    if tool_name not in WRITING_TOOLS or \
+            not set(input) <= KNOWN_FIELDS[tool_name]:
+        return False
+    path = input.get("file_path")
+    if not _normal_path(path):
+        return False
+    folder = os.path.join(os.path.realpath(workspace), OUTPUTS, "")
+    return os.path.realpath(path).startswith(folder)
 
 
 def families_of(line: Any) -> tuple[str, ...] | None:
