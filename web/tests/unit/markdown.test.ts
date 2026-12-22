@@ -263,11 +263,11 @@ describe('a document’s Markdown, in the reader', () => {
   })
 
   it('draws a document at the limit made of one heading repeated in a time that grows with its length, within 2 seconds', () => {
-    const text = '# a\n'.repeat(MOST_DRAWN.markdown / 4)
+    const text = '# a\n'.repeat(MOST_DRAWN / 4)
     const start = performance.now()
     const html = documentHtml(text)
     const took = performance.now() - start
-    expect({ last: html.includes(`id="${HEADING_ID}a-${MOST_DRAWN.markdown / 4 - 1}"`), within: took < 2000 }).toEqual({ last: true, within: true })
+    expect({ last: html.includes(`id="${HEADING_ID}a-${MOST_DRAWN / 4 - 1}"`), within: took < 2000 }).toEqual({ last: true, within: true })
   })
 
   it('names a heading as GitHub does, from its words and its code, with no mark but a hyphen', () => {

@@ -1,6 +1,8 @@
 // The reader's reading of a document: one fetch of its bytes for one
-// opening, and how it stands at its end, drawn, too large to draw by the
-// most of its kind, failed, missing or gone; a document too large known at
+// opening, and how it stands at its end, drawn, too large to draw past the
+// one limit of Markdown and text alike, failed, missing or gone; whether
+// its share control shares, asked once as it opens; a document too large
+// known at
 // its headers, its body abandoned where its bytes are not wanted and read
 // on where they are; a retry only after a failure; where the share control
 // stands for each reading; and nothing of it kept once the reader closes,
@@ -8,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
-import { bytesOf, createReader, isMarkdown, MOST_DRAWN, mostDrawn, readDocument, shareStands, type Reading } from '../../src/lib/reader'
+import { bytesOf, createReader, isMarkdown, MOST_DRAWN, readDocument, shareStands, type Reading } from '../../src/lib/reader'
 
 const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 40, width: null, height: null, direction: 'presented' }
 const LOG: AttachedFile = { ...PLAN, id: '1122334455667788', name: 'run.log', media_type: 'text/plain' }
@@ -59,29 +61,23 @@ describe('a document read', () => {
     })
   })
 
-  it('is too large to draw past the most of its kind, Markdown’s and text’s each its own, with a length and with none, and drawn at that most', async () => {
+  it('is too large to draw past one limit of 64 KiB, Markdown and text alike, with a length and with none, and drawn at that limit', async () => {
     const stateAt = async (file: AttachedFile, bytes: number, length: boolean) => (await readDocument(file, { fetcher: server(() => sized(bytes, length)).fetcher }))?.state
     const found = []
     for (const length of [true, false]) {
-      found.push([await stateAt(PLAN, MOST_DRAWN.markdown, length), await stateAt(PLAN, MOST_DRAWN.markdown + 1, length), await stateAt(LOG, MOST_DRAWN.text, length), await stateAt(LOG, MOST_DRAWN.text + 1, length)])
+      for (const file of [PLAN, LOG, { ...LOG, media_type: 'text/csv' }]) found.push([await stateAt(file, MOST_DRAWN, length), await stateAt(file, MOST_DRAWN + 1, length)])
     }
-    expect({ found, most: [mostDrawn(PLAN), mostDrawn(LOG), mostDrawn({ ...LOG, media_type: 'text/csv' })] }).toEqual({
-      found: [
-        ['drawn', 'large', 'drawn', 'large'],
-        ['drawn', 'large', 'drawn', 'large'],
-      ],
-      most: [MOST_DRAWN.markdown, MOST_DRAWN.text, MOST_DRAWN.text],
-    })
+    expect({ found, most: MOST_DRAWN }).toEqual({ found: Array.from({ length: 6 }, () => ['drawn', 'large']), most: 64 * 1024 })
   })
 
   it('is too large as soon as its headers say so, its body abandoned where its bytes are not wanted', async () => {
-    const held = heldAnswer(MOST_DRAWN.markdown + 1)
+    const held = heldAnswer(MOST_DRAWN + 1)
     const read = await readDocument(PLAN, { fetcher: server(() => held.response).fetcher, keep: false })
     expect({ read, cancelled: held.body.cancelled }).toEqual({ read: { state: 'large', bytes: null }, cancelled: true })
   })
 
   it('is too large as soon as its headers say so, and its body read on into the same reading where its bytes are wanted', async () => {
-    const held = heldAnswer(MOST_DRAWN.markdown + 1)
+    const held = heldAnswer(MOST_DRAWN + 1)
     const heard: Reading[] = []
     const reading = readDocument(PLAN, { fetcher: server(() => held.response).fetcher, keep: true, heard: (said) => heard.push(said) })
     await settled()
@@ -91,13 +87,13 @@ describe('a document read', () => {
     expect({ atHeaders, end: read?.state, bytes: read ? bytesOf(read)?.size : null, cancelled: held.body.cancelled }).toEqual({
       atHeaders: [{ state: 'large', bytes: null }],
       end: 'large',
-      bytes: MOST_DRAWN.markdown + 1,
+      bytes: MOST_DRAWN + 1,
       cancelled: false,
     })
   })
 
   it('keeps no bytes of a document too large read whole for want of a length, where its bytes are not wanted', async () => {
-    const read = await readDocument(PLAN, { fetcher: server(() => sized(MOST_DRAWN.markdown + 1, false)).fetcher, keep: false })
+    const read = await readDocument(PLAN, { fetcher: server(() => sized(MOST_DRAWN + 1, false)).fetcher, keep: false })
     expect(read).toEqual({ state: 'large', bytes: null })
   })
 
@@ -135,7 +131,7 @@ describe('the reader', () => {
   it('reads a file once as it opens, and again only on a retry after a failure', async () => {
     let fail = true
     const { reads, fetcher } = server(() => (fail ? new Response('{}', { status: 500 }) : new Response('Words.')))
-    const reader = createReader(fetcher, () => false)
+    const reader = createReader(fetcher, () => 'tab')
     reader.open(PLAN)
     expect(reader.reading.value.state).toBe('reading')
     await settled()
@@ -149,9 +145,9 @@ describe('the reader', () => {
   })
 
   it('says a document is too large at its headers, and where it shares, holds its bytes once they are in hand, read once', async () => {
-    const held = heldAnswer(MOST_DRAWN.markdown + 1)
+    const held = heldAnswer(MOST_DRAWN + 1)
     const { reads, fetcher } = server(() => held.response)
-    const reader = createReader(fetcher, () => true)
+    const reader = createReader(fetcher, () => 'share')
     reader.open(PLAN)
     await settled()
     const atHeaders = { ...reader.reading.value }
@@ -160,15 +156,31 @@ describe('the reader', () => {
     expect({ atHeaders, now: reader.reading.value.state, bytes: bytesOf(reader.reading.value)?.size, reads: reads.length }).toEqual({
       atHeaders: { state: 'large', bytes: null },
       now: 'large',
-      bytes: MOST_DRAWN.markdown + 1,
+      bytes: MOST_DRAWN + 1,
       reads: 1,
     })
+  })
+
+  it('asks once, as it opens a file, whether its share control shares it, and keeps the answer for the opening, retries among them', async () => {
+    let asked = 0
+    let answer: 'share' | 'tab' = 'share'
+    const held = heldAnswer(MOST_DRAWN + 1)
+    const reader = createReader(server(() => held.response).fetcher, () => {
+      asked += 1
+      return answer
+    })
+    reader.open(PLAN)
+    answer = 'tab'
+    await settled()
+    held.body.release()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect({ asked, sharing: reader.state.sharing, bytes: bytesOf(reader.reading.value)?.size }).toEqual({ asked: 1, sharing: 'share', bytes: MOST_DRAWN + 1 })
   })
 
   it('lets go of the file and its bytes as it closes, and takes no answer that comes later', async () => {
     let release: (response: Response) => void = () => {}
     const { fetcher } = server(() => new Promise<Response>((resolve) => (release = resolve)))
-    const reader = createReader(fetcher, () => true)
+    const reader = createReader(fetcher, () => 'share')
     reader.open(PLAN)
     await settled()
     reader.close()
@@ -179,7 +191,7 @@ describe('the reader', () => {
 
   it('reads afresh at each opening, keeping nothing of the one before', async () => {
     const { reads, fetcher } = server(() => new Response('Words.'))
-    const reader = createReader(fetcher, () => false)
+    const reader = createReader(fetcher, () => 'tab')
     reader.open(PLAN)
     await settled()
     reader.close()

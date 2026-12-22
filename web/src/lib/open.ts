@@ -91,12 +91,14 @@ export async function share(file: AttachedFile, nav: Navigator = navigator, fetc
 // `bytes` where they are given; elsewhere the link opens its new tab.
 // Resolves to false when the bytes to share could not be read, and to
 // true otherwise.
+// Whether it shares may be given, as asked once already; otherwise it is
+// asked here.
 export function shared(
   event: MouseEvent,
   file: AttachedFile,
-  { bytes, nav = navigator, touch = coarse(), fetcher = fetch }: { bytes?: Blob; nav?: Navigator; touch?: boolean; fetcher?: typeof fetch } = {},
+  { bytes, nav = navigator, touch = coarse(), fetcher = fetch, sharing }: { bytes?: Blob; nav?: Navigator; touch?: boolean; fetcher?: typeof fetch; sharing?: Sharing } = {},
 ): Promise<boolean> {
-  if (sharingOf(file, nav, touch) !== 'share') return Promise.resolve(true)
+  if ((sharing ?? sharingOf(file, nav, touch)) !== 'share') return Promise.resolve(true)
   event.preventDefault()
   return share(file, nav, fetcher, bytes)
 }

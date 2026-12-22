@@ -6,8 +6,8 @@
 // opening. How it stands:
 // - `reading`, while its bytes arrive;
 // - `drawn`, its bytes and their text, which the reader draws;
-// - `large`, a document past the most of its kind the reader draws
-//   (mostDrawn()), which the reader does not draw. It is known as soon as
+// - `large`, a document past the most the reader draws (MOST_DRAWN), which
+//   the reader does not draw. It is known as soon as
 //   the answer's Content-Length says so; where the share control opens a
 //   tab the body is then abandoned and no bytes are kept, and where it
 //   shares the body is read on into the same reading, its bytes null until
@@ -19,27 +19,34 @@
 // close() stops a reading and lets go of all of it, so that nothing of a
 // document is kept once the reader closes.
 //
-// Where the share control stands is the reading's too (shareStands()): in
-// the band of a document too large, as its one control; in the frame's
-// top otherwise, at once where it opens a tab, and once the bytes are in
-// hand where it shares them; and nowhere for a file the server lacks.
+// Whether the share control shares the file or opens a tab is asked once,
+// as the reader opens it (`sharing`), and the reading, its share control
+// and the top all take it from there, so that a pointer that changes
+// meanwhile leaves no control waiting for bytes that never come. Where the
+// share control stands is the reading's too (shareStands()): in the band of
+// a document too large, as its one control; in the frame's top otherwise,
+// at once where it opens a tab, and once the bytes are in hand where it
+// shares them; and nowhere for a file the server lacks.
 
 import { reactive, shallowRef } from 'vue'
 import { filePath, type AttachedFile } from './files'
 import { sharingOf, type Sharing } from './open'
 
-// The most bytes the reader draws of a document, by its kind, each measured
-// in headless Chrome at a phone's emulation, 390 by 844 points at a scale
-// of 3, touch, with the processor slowed four times, as Lighthouse measures
-// a phone, as the time from a tap on a document's card to the first frame
-// painted with it drawn, against the 200 ms in which an answer to a tap
-// counts as good:
+// The most bytes the reader draws of a document, Markdown or text alike.
+// Measured in headless Chrome at a phone's emulation, 390 by 844 points at
+// a scale of 3, touch, with the processor slowed four times, as Lighthouse
+// measures a phone, as the time from a tap on a document's card to the
+// first frame painted with it drawn, against the 200 ms in which an answer
+// to a tap counts as good:
 // - Markdown: 188 ms at 64 KiB and 208 ms at 80 KiB, growing faster than
 //   the document from there, to 1.7 s at 512 KiB;
-// - text, a log of lines of mixed length drawn as it is: 181 ms at 768 KiB,
-//   198 ms at 832 KiB and 216 ms at 896 KiB, growing with the text, to
-//   229 ms at 1 MiB.
-export const MOST_DRAWN = { markdown: 64 * 1024, text: 768 * 1024 }
+// - text in Hebrew, Arabic and Latin mixed in each line, drawn as it is in
+//   one pre: 111 ms at 64 KiB, 184 ms at 128 KiB, 423 ms at 256 KiB and
+//   1.3 s at 512 KiB, growing faster than the text, as a text of mixed
+//   directions does in one block. A text of Latin alone took 59 ms at
+//   64 KiB, and stays under 200 ms past 768 KiB, but a text's script is not
+//   known before it is drawn.
+export const MOST_DRAWN = 64 * 1024
 
 export type Reading =
   | { state: 'reading' }
@@ -53,11 +60,6 @@ export type Reading =
 // text.
 export function isMarkdown(file: AttachedFile): boolean {
   return file.media_type === 'text/markdown'
-}
-
-// The most bytes the reader draws of a document of this kind.
-export function mostDrawn(file: AttachedFile): number {
-  return isMarkdown(file) ? MOST_DRAWN.markdown : MOST_DRAWN.text
 }
 
 // The bytes a reading has in hand, or null.
@@ -74,21 +76,22 @@ export function shareStands(reading: Reading, sharing: Sharing): 'top' | 'band' 
 }
 
 // Reads a document's bytes once, and says how the reading stands at its
-// end. A document past its kind's most, by its Content-Length, is told to
+// end. It alone answers whether a document is past MOST_DRAWN, by its
+// Content-Length where the answer has one, and otherwise by its bytes. One
+// past it by its Content-Length is told to
 // `heard` at once; its body is then read on where `keep` says its bytes are
 // wanted, and abandoned where not. An aborted reading resolves to null.
 export async function readDocument(
   file: AttachedFile,
   { fetcher = fetch, signal, keep = false, heard = () => {} }: { fetcher?: typeof fetch; signal?: AbortSignal; keep?: boolean; heard?: (reading: Reading) => void } = {},
 ): Promise<Exclude<Reading, { state: 'reading' }> | null> {
-  const most = mostDrawn(file)
   try {
     const response = await fetcher(filePath(file.id), { credentials: 'same-origin', signal })
     if (response.status === 404) return { state: 'missing' }
     if (response.status === 410) return { state: 'gone' }
     if (!response.ok) return { state: 'failed' }
     const length = response.headers.get('Content-Length')
-    if (length !== null && Number(length) > most) {
+    if (length !== null && Number(length) > MOST_DRAWN) {
       if (!keep) {
         void response.body?.cancel().catch(() => {})
         return { state: 'large', bytes: null }
@@ -97,18 +100,19 @@ export async function readDocument(
       return { state: 'large', bytes: await response.blob() }
     }
     const bytes = await response.blob()
-    if (bytes.size > most) return { state: 'large', bytes: keep ? bytes : null }
+    if (bytes.size > MOST_DRAWN) return { state: 'large', bytes: keep ? bytes : null }
     return { state: 'drawn', bytes, text: await bytes.text() }
   } catch {
     return signal?.aborted ? null : { state: 'failed' }
   }
 }
 
-// The App's one reader: the file it has open, or none, and how its reading
-// stands. `shares` says whether a file's share control hands its bytes to
-// the share sheet, and so whether they are kept.
-export function createReader(fetcher: typeof fetch = (input, init) => fetch(input, init), shares: (file: AttachedFile) => boolean = (file) => sharingOf(file) === 'share') {
-  const state = reactive({ file: null as AttachedFile | null })
+// The App's one reader: the file it has open, or none, whether its share
+// control shares it or opens a tab, asked of `sharing` once as it opens,
+// and how its reading stands. Its bytes are kept only where they are
+// shared.
+export function createReader(fetcher: typeof fetch = (input, init) => fetch(input, init), sharing: (file: AttachedFile) => Sharing = (file) => sharingOf(file)) {
+  const state = reactive({ file: null as AttachedFile | null, sharing: 'tab' as Sharing })
   const reading = shallowRef<Reading>({ state: 'reading' })
   let flight: AbortController | null = null
 
@@ -120,7 +124,7 @@ export function createReader(fetcher: typeof fetch = (input, init) => fetch(inpu
     const heard = (said: Reading) => {
       if (flight === own) reading.value = said
     }
-    const read = await readDocument(file, { fetcher, signal: own.signal, keep: shares(file), heard })
+    const read = await readDocument(file, { fetcher, signal: own.signal, keep: state.sharing === 'share', heard })
     if (read) heard(read)
   }
 
@@ -130,6 +134,7 @@ export function createReader(fetcher: typeof fetch = (input, init) => fetch(inpu
     // Opens a file, and reads it.
     open(file: AttachedFile) {
       state.file = file
+      state.sharing = sharing(file)
       void read(file)
     },
     // Reads the open file again, after a failure.
