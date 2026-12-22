@@ -37,7 +37,9 @@ belongs to, the finest that contains its range: a row of a week, a month
 or a year is that period's own, given after its summary and before its
 days, weeks or months, and with no finer period. An episode opens to the
 message it was said in, as one row: its time, its sender by name and its
-text. Nothing is finer than a message.
+text, then a line for each of its attachments, as record.py lists them,
+with the tag of an attachment broken in the text, so that no words of a
+message can pass for one. Nothing is finer than a message.
 
 A call gives at most limit rows of its list, from its start, or after the
 row that before names: a more row, or by entity, date or of an ordinary
@@ -74,12 +76,15 @@ from typing import NamedTuple
 
 from ..errors import NotFoundError
 from ..interface import Row
+from ..prompts import break_structure
 from ..store.port import Entity, Event, Owner, Summary, Unit
 from . import cursors
 from .names import name_key
 from .periods import KINDS as PERIODS
 from .periods import Period, kept_under, lineage
 from .record import (
+    ATTACHMENT,
+    attachment_tags,
     current_event,
     index_entry,
     name_of,
@@ -624,9 +629,11 @@ class _Memory:
                        f"{profile_text(entity.profile)}")
         if item.kind == MESSAGE:
             [message] = self.unit.messages([item.number])
-            return Row(item.id, item.kind, message.time,
-                       f"{self.named().sender(message.sender)}: "
-                       f"{message.text}")
+            words = break_structure(message.text, (ATTACHMENT,),
+                                    laid_out=True)
+            return Row(item.id, item.kind, message.time, "\n".join(
+                [f"{self.named().sender(message.sender)}: {words}",
+                 *attachment_tags(message)]))
         if item.kind == "relationship":
             pair = self.unit.relationship(item.number)
             names = {entity.id: name_of(entity) for entity in

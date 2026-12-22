@@ -94,7 +94,9 @@ class Row:
     aware datetime for an event or an episode that is a moment, and None
     for one whose range is longer, whose text then begins with the range
     in words, and for every other row but a message. A message's row has
-    the time it was sent, and its text begins with its sender's name."""
+    the time it was sent, and its text begins with its sender's name and
+    ends with a line for each of its attachments, <attachment name="…"
+    type="…"/>."""
     id: str
     kind: str
     time: datetime | None

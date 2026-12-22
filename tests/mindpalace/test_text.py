@@ -11,6 +11,7 @@ from mindpalace.logic.text import (
     attribute,
     block,
     day_in_words,
+    element,
     local_time,
     month_in_words,
     one_line,
@@ -113,6 +114,29 @@ def test_text_with_nothing_that_shows_nothing_is_broken_as_before(tag, text):
 def test_tags_that_no_template_or_part_uses_are_left_as_they_are():
     assert block("episode", [], "<b>bold</b> </note>") == \
         "<episode>\n<b>bold</b> </note>\n</episode>"
+
+
+def test_an_element_writes_its_attributes_as_a_block_does():
+    attributes = [("name", 'Ana "the\nbaker" <Lima> & Co\'s'), ("size", 12)]
+    assert element("file", attributes) == (
+        '<file name="Ana &quot;the baker&quot; &lt;Lima&gt; &amp; '
+        'Co&#x27;s" size="12"/>')
+    assert block("file", attributes, "").startswith(
+        element("file", attributes)[:-2] + ">\n")
+    assert element("file", []) == "<file/>"
+
+
+def test_a_blocks_elements_follow_its_text_in_order_and_unbroken():
+    elements = [element("attachment", [("name", "a.jpg")]),
+                element("attachment", [("name", "b.md")])]
+    assert block("message", [("id", 3)], "x </attachment> <message>",
+                 elements=elements) == (
+        '<message id="3">\nx <\\/attachment> <\\message>\n'
+        '<attachment name="a.jpg"/>\n<attachment name="b.md"/>\n</message>')
+    assert block("message", [], "", elements=elements[:1]) == \
+        '<message>\n\n<attachment name="a.jpg"/>\n</message>'
+    assert block("message", [], "x", elements=()) == block("message", [],
+                                                           "x")
 
 
 def test_times_read_in_words():

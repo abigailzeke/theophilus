@@ -10,10 +10,14 @@ with # or a fence, or that underlines the line above with = or -, is shown
 with a backslash before it, so it starts no heading and hides nothing in a
 block of code. A tag is found whatever characters that show nothing it
 holds, as a zero-width space after its <. An attribute's value is kept to one line and
-escaped, so a name with a line break cannot begin a line of its own."""
+escaped, so a name with a line break cannot begin a line of its own. An
+element that code lays out inside a block, as a message's attachment,
+follows the text on a line of its own, and is written as a block's own
+tag is, each value an attribute."""
 
 import html
 from calendar import monthrange
+from collections.abc import Sequence
 from datetime import date, datetime
 
 from ..prompts import TAGS, break_structure
@@ -37,7 +41,8 @@ def attribute(value) -> str:
     return html.escape(one_line(str(value)), quote=True)
 
 
-def block(tag: str, attributes, text: str, laid_out: bool = False) -> str:
+def block(tag: str, attributes, text: str, laid_out: bool = False,
+          elements: Sequence[str] = ()) -> str:
     """The text inside <tag name="value" ...> and </tag>, each on a line of
     its own, shown by prompts.break_structure: every tag that any template
     or any part uses, and every tag of the block's own name, broken, and a
@@ -45,11 +50,27 @@ def block(tag: str, attributes, text: str, laid_out: bool = False) -> str:
     shown with a backslash before it, unless
     laid_out says that code laid the text out under headings of its own,
     as a profile written out. attributes is a sequence of (name, value)
-    pairs, in order."""
-    opening = " ".join([tag] + [f'{name}="{attribute(value)}"'
-                                for name, value in attributes])
+    pairs, in order. elements, each one element() made, follow the text in
+    their order, a line each, before the closing tag: code laid them out,
+    so nothing of theirs is broken."""
     shown = break_structure(text, TAGS | {tag}, laid_out)
-    return f"<{opening}>\n{shown}\n</{tag}>"
+    return "\n".join([f"<{_with_attributes(tag, attributes)}>", shown,
+                      *elements, f"</{tag}>"])
+
+
+def element(tag: str, attributes) -> str:
+    """An element with nothing inside it, <tag name="value" .../>, its
+    attributes written as a block's are: each value escaped by attribute(),
+    so that no value can end its attribute, the element or the block it
+    stands in."""
+    return f"<{_with_attributes(tag, attributes)}/>"
+
+
+def _with_attributes(tag: str, attributes) -> str:
+    """A tag's name and then each of its attributes, name="value", in
+    order."""
+    return " ".join([tag] + [f'{name}="{attribute(value)}"'
+                             for name, value in attributes])
 
 
 def day_in_words(day: date) -> str:

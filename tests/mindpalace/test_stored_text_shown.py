@@ -56,16 +56,29 @@ def test_the_rule_knows_every_tag_of_every_template_and_every_part():
         template = resources.files("mindpalace.prompts").joinpath(
             f"{name}.txt").read_text(encoding="utf-8")
         used |= set(re.findall(r"</?([a-z_]+)", template))
+    # The tag of each block and each element logic writes, given as text
+    # or as a name the module binds to text.
     blocks = set()
     for path in resources.files("mindpalace.logic").iterdir():
         if path.name.endswith(".py"):
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            bound = {target.id: node.value.value for node in tree.body
+                     if isinstance(node, ast.Assign)
+                     and isinstance(node.value, ast.Constant)
+                     for target in node.targets
+                     if isinstance(target, ast.Name)}
+            for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and getattr(
-                        node.func, "id", None) == "block" and isinstance(
-                        node.args[0], ast.Constant):
-                    blocks.add(node.args[0].value)
+                        node.func, "id", None) in ("block", "element"):
+                    tag = node.args[0]
+                    if isinstance(tag, ast.Constant):
+                        blocks.add(tag.value)
+                    elif isinstance(tag, ast.Name) and tag.id in bound:
+                        blocks.add(bound[tag.id])
     assert used <= TAGS and blocks <= TAGS
-    assert {"message", "summary", "day", "week", "month"} <= TAGS
+    assert {"message", "summary", "attachment"} <= blocks
+    assert {"message", "summary", "attachment", "day", "week", "month"} <= \
+        TAGS
 
 
 @pytest.mark.parametrize("tag", sorted(TAGS))

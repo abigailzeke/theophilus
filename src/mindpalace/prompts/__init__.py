@@ -51,8 +51,9 @@ NAMES = (
     "rollup_year",
 )
 
-# The tags of the blocks of a session's context, which logic writes.
-_PART_TAGS = ("message", "summary")
+# The tags of the blocks of a session's context, which logic writes, and
+# of the attachment it lists in a message's block.
+_PART_TAGS = ("message", "summary", "attachment")
 
 _PLACE = re.compile(r"\{\{([a-z_]+)\}\}")
 

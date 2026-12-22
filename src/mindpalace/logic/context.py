@@ -41,7 +41,9 @@ sits in a block it cannot end, and a name, an event or an episode on a
 line it cannot break. Every tag that any template or any part uses is
 broken in it, and a line of it that would begin with # is shown with a
 backslash before the #, by prompts.break_structure; a profile keeps the
-headings it was written out under.
+headings it was written out under. A message's attachments follow its
+words in its block, each by its name and its type, as record.py lists
+them.
 
 A session's context is stored once and never written again: a call that
 finds it stored gives it back and writes nothing. Every function here runs
@@ -61,6 +63,7 @@ from .record import (
     NO_ENTITY,
     USER_ROLE,
     Parties,
+    attachment_tags,
     index_entry,
     name_of,
     parties,
@@ -514,9 +517,10 @@ def _recent_messages(unit, session: str, named: Parties, limit: int) -> str:
 
 def _message(message: Message, named: Parties) -> _Shown:
     """A message in a block, with its local time and its sender by name,
-    and scheduled="true" when it is the delivered words of a job; and the
-    line that stands in its place when it is too long to show, which says
-    who sent it and when, with every tag in the name broken."""
+    and scheduled="true" when it is the delivered words of a job, its
+    attachments after its words; and the line that stands in its place
+    when it is too long to show, which says who sent it and when, with
+    every tag in the name broken."""
     sender = named.sender(message.sender)
     attributes = [("time", local_time(message.time)), ("sender", sender)]
     if message.job is not None:
@@ -524,5 +528,6 @@ def _message(message: Message, named: Parties) -> _Shown:
     scheduled = "scheduled " if message.job is not None else ""
     instead = (f"A {scheduled}message from {sender}, "
                f"{local_time(message.time)}, is too long to show here.")
-    return _Shown(block("message", attributes, message.text),
+    return _Shown(block("message", attributes, message.text,
+                        elements=attachment_tags(message)),
                   break_structure(instead))

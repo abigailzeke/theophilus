@@ -1,7 +1,16 @@
 """Reads that several kinds of task share, and the text they render: the
 parties' names, the episodes that are not the agent's, a message as
-EXTRACT reads it, the entity index, a profile as a prompt gives it, and an
+EXTRACT reads it, the attachments of a message as every rendering of one
+lists them, the entity index, a profile as a prompt gives it, and an
 event's current row.
+
+A message's attachment is shown by its name and its media type alone, as
+<attachment name="…" type="…"/>, after the message's words and inside
+its block, and nothing reads the file. A name is the user's: it is
+escaped as an attribute, so that no quote, angle bracket or line break in
+it can end the attribute, the tag or the block, and the type with it; and
+the tag is broken in every message's own text, so that no words can pass
+for an attachment.
 
 Until set_parties names a party, it is called by its role, the agent or
 the user. A name is kept to one line wherever it is shown: a name stored
@@ -30,10 +39,13 @@ from typing import NamedTuple
 from ..interface import Message
 from ..prompts import break_structure
 from ..store.port import Entity, Episode, Event, Relationship, Unit
-from .text import block, local_time, one_line
+from .text import block, element, local_time, one_line
 
 AGENT_ROLE = "the agent"
 USER_ROLE = "the user"
+
+# The tag of a file a message's block lists, which prompts.TAGS holds.
+ATTACHMENT = "attachment"
 
 # What a prompt gives for a profile that holds nothing yet.
 EMPTY_PROFILE = "(Empty: nothing has been recorded in this profile yet.)"
@@ -108,12 +120,23 @@ def user_and_agent(parties: Parties) -> str:
 def render_message(message: Message, parties: Parties) -> str:
     """One message as EXTRACT reads it: its id, its local time with the
     weekday, its sender by name, and scheduled="true" when it is the
-    delivered words of a job."""
+    delivered words of a job; then its words, and its attachments after
+    them."""
     attributes = [("id", message.id), ("time", local_time(message.time)),
                   ("sender", parties.sender(message.sender))]
     if message.job is not None:
         attributes.append(("scheduled", "true"))
-    return block("message", attributes, message.text)
+    return block("message", attributes, message.text,
+                 elements=attachment_tags(message))
+
+
+def attachment_tags(message: Message) -> list[str]:
+    """A message's attachments, in their order, each as every rendering of
+    a message lists it: <attachment name="…" type="…"/>, its name and its
+    media type escaped as attributes."""
+    return [element(ATTACHMENT, [("name", attachment.name),
+                                 ("type", attachment.media_type)])
+            for attachment in message.attachments]
 
 
 def labelled(entity: int, names: dict[int, str]) -> str:
