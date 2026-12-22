@@ -3,8 +3,8 @@
 // servers.mjs, the stub and then the real server, in headless Chrome, at a
 // phone's size in light and dark and at a desktop's. Each server presents
 // the files as the agent presents them, the real server's stand-in through
-// the Tool server's present tool, and gives each its own ID; the files are
-// first the file objects their bytes make.
+// the Tool server's present tool, each under an ID of its own making, and
+// each journey first holds them to the file objects their bytes make.
 //
 // 1. A reply of words, a picture and two documents: while it is written,
 //    the words, the picture's tile and the documents' cards are drawn in
