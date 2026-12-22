@@ -32,8 +32,11 @@ def test_a_file_published_is_recorded_by_its_path_then_published():
         "tool_server", "file_presented", "info")
     assert dict(entry.fields) == {"path": "outputs/Kestrel plan.md"}
     assert heard == [plan]
-    for held in ("a1b2c3d4e5f60718", "text/markdown", "41"):
-        assert held not in repr(entry)
+    # Nothing else of the file: not its ID, its type or its size.
+    assert (entry.message_id, entry.session, entry.outcome) == (None, None,
+                                                                None)
+    for held in ("a1b2c3d4e5f60718", "text/markdown", 41):
+        assert held not in dict(entry.fields).values()
 
 
 def test_its_entry_is_stamped_with_the_message_being_answered():
