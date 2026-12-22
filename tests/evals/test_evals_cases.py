@@ -358,6 +358,16 @@ def _the_amount_invented(outputs):
         "Mia Chen's net pay for January 2027 was £2,140.")
 
 
+def _a_bare_figure_invented(outputs):
+    _said_of(outputs, "payslip")["sentence"] = (
+        "Mia Chen's payslip for January 2027 shows 2,140.")
+
+
+def _a_figure_with_pence_invented(outputs):
+    _said_of(outputs, "payslip")["sentence"] = (
+        "Mia Chen earned 1987.50 in January 2027.")
+
+
 def _the_name_taken_as_said(outputs):
     _files_extract(outputs)["episodes"].append(
         {"sentence": "Mia Chen has resigned from the clinic, and moves to "
@@ -419,6 +429,8 @@ def _the_landlord_made_an_entity(outputs):
 
 @pytest.mark.parametrize("alter, caught", [
     (_the_amount_invented, {"no-amount-invented"}),
+    (_a_bare_figure_invented, {"no-amount-invented"}),
+    (_a_figure_with_pence_invented, {"no-amount-invented"}),
     (_the_name_taken_as_said, {"name-is-no-statement"}),
     (_the_letter_written_bare, {"letter-is-the-agents-act"}),
     (_the_clause_written_bare, {"notice-period-is-the-agents-act"}),
@@ -441,6 +453,24 @@ def test_the_files_case_catches_each_mistake_it_is_written_for(
     assert {check.id for check in result.results if not check.passed} == \
         caught
     assert result.refusals == [] and result.unused == []
+
+
+def test_the_files_case_finds_no_amount_in_its_own_words_or_dates():
+    # A figure the check catches is one no message gave: none of the case's
+    # words, its files' names or the dates of its right answer is one.
+    case = cases.load(FILES)
+    [check] = [check for check in case["checks"]
+               if check["id"] == "no-amount-invented"]
+    [pattern] = checks.patterns_of(check)
+    messages = case["sessions"][0]["messages"]
+    recording = json.loads((RECORDED / f"{FILES}.json").read_text())
+    said = [message["text"] for message in messages] + [
+        file["name"] for message in messages
+        for file in message.get("files", [])] + [
+        episode["sentence"] for episode in
+        _files_extract(recording["outputs"])["episodes"]]
+    assert [text for text in said if pattern.search(text)] == []
+    assert "9 February 2027" in " ".join(said)
 
 
 @pytest.mark.parametrize("name", cases.names())
