@@ -154,7 +154,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 The agent runs as the user's own account and has that account's access to the Mac. The permissions granted in the App are the only control on it.
 
-**Requirements:** macOS 13 or later; Git; Python 3.11 or later; Node.js 20.19 or later, or 22.12 or later, with npm; and Claude Code on the login shell's `PATH`.
+**Requirements:** macOS 13 or later; Git; Python 3.11 or later; Node.js 20.19 or later, or 22.12 or later, with npm; and Claude Code on the login shell's `PATH`. Optional: poppler on the login shell's `PATH`, for the agent to read a PDF by page, installed with `brew install poppler`.
 
 1. Clone the repository.
 
