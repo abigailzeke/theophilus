@@ -1421,8 +1421,8 @@ class _Handler(BaseHTTPRequestHandler):
                               {"id", "name", "media_type", "bytes", "width",
                               "height", "direction"}, its direction
                               "presented", as the reply's files list it
-                              once it is recorded; a file presented twice
-                              is sent twice, as first recorded
+                              once it is recorded; a path presented again
+                              in the turn is not sent again
 
         A request that a grant saved by another answer covers is settled
         "allow", by "grant". Turning every-shell-command on or off settles
@@ -1500,13 +1500,16 @@ class _Handler(BaseHTTPRequestHandler):
         if not events.started:
             events.headers[NOTICE_HEADER] = str(api.notices.number())
         api.answering = body["id"]
-        unwatch = api.permissions.watch(_announcing(api, events.permission))
-        unwatch_files = api.board.watch(body["id"],
-                                        _recorded_failure(api, events.file))
+        # Each stops a watch begun, and nothing before it is.
+        unwatch = unwatch_files = _not_watching
         try:
-            if not events.begun:
-                events.begin()
             try:
+                unwatch = api.permissions.watch(
+                    _announcing(api, events.permission))
+                unwatch_files = api.board.watch(
+                    body["id"], _recorded_failure(api, events.file))
+                if not events.begun:
+                    events.begin()
                 # files is passed only when the message names any, so a
                 # Chat turn of before files is called as it always was.
                 reply = api.chat(body["text"], body["id"],
@@ -2240,6 +2243,11 @@ def _announcing(api: ApiServer, watcher: Callable[[Any], None]
         api.announce(noticed.PERMISSION)
         watcher(event)
     return watching
+
+
+def _not_watching(drain: float | None = None) -> bool:
+    """Stop a watch that was never begun: nothing to stop."""
+    return True
 
 
 def _recorded_failure(api: ApiServer, watcher: Callable[[Any], None]

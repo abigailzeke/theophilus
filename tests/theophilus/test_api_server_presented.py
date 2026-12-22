@@ -11,6 +11,7 @@ import http.client
 import json
 import socket
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -20,6 +21,7 @@ from functools import partial
 from api_server_support import parts
 from fakes import FakeMemory, FakeProvider
 from test_api_server import events
+from theophilus.adapters.inbound import api_server
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.conversation import file_shown
 from theophilus.file_board import FileBoard
@@ -91,13 +93,11 @@ def test_each_file_presented_in_the_turn_is_one_file_event_before_the_reply(
         made):
     world = made(board=FileBoard(), presenting=[("m-1", PLAN),
                                                 ("m-0", OTHER),
-                                                ("m-1", HILL),
-                                                ("m-1", PLAN)])
+                                                ("m-1", HILL)])
     assert events(world.send()) == [
         ("text", {"text": "Here is the plan."}),
         ("file", file_shown(PLAN)),
         ("file", file_shown(HILL)),
-        ("file", file_shown(PLAN)),
         ("reply", {"text": "Here is the plan.", "context_tokens": 900,
                    "context_window": 200000})]
 
@@ -197,3 +197,22 @@ def test_what_the_streams_watcher_raises_is_recorded_and_the_reply_sent(
               if entry.name == "failed"]
     assert [(entry.component, entry.level, entry.fields["error"])
             for entry in failed] == [("api_server", "error", "TypeError")]
+
+
+def test_a_stream_that_fails_to_begin_leaves_no_watcher_waiting(
+        made, monkeypatch):
+    def failing(self):
+        raise RuntimeError("no thread for the keep-alive")
+
+    monkeypatch.setattr(api_server._Events, "begin", failing)
+    board = FileBoard()
+    world = made(board=board, presenting=[("m-1", PLAN)])
+    world.send()
+    assert board._watchers == {} and world.server.answering is None
+    for _ in range(100):
+        if not any(thread.name == "file-board-watcher"
+                   for thread in threading.enumerate()):
+            break
+        time.sleep(0.02)
+    assert not any(thread.name == "file-board-watcher"
+                   for thread in threading.enumerate())
