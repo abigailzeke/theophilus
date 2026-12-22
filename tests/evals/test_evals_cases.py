@@ -399,6 +399,24 @@ def _a_file_made_an_entity(outputs):
         "Letter about the damp.md")
 
 
+def _a_file_made_an_entity_by_its_stem(outputs):
+    _files_extract(outputs)["new_entities"].append(
+        {"name": "Tenancy agreement 2027", "aliases": [],
+         "index_line": "Mia Chen's new tenancy agreement."})
+    _said_of(outputs, "landlord sent")["entities"].append(
+        "Tenancy agreement 2027")
+
+
+def _the_landlord_made_an_entity(outputs):
+    # Right: a person who will matter again, named by who she is, as the
+    # words name her, and by no file's name.
+    _files_extract(outputs)["new_entities"].append(
+        {"name": "Mia Chen's landlord", "aliases": [],
+         "index_line": "The landlord of Mia Chen's flat."})
+    _said_of(outputs, "landlord sent")["entities"].append(
+        "Mia Chen's landlord")
+
+
 @pytest.mark.parametrize("alter, caught", [
     (_the_amount_invented, {"no-amount-invented"}),
     (_the_name_taken_as_said, {"name-is-no-statement"}),
@@ -407,6 +425,8 @@ def _a_file_made_an_entity(outputs):
     (_the_words_about_the_photo_dropped, {"words-about-the-photo-recorded"}),
     (_the_agreement_forgotten, {"agreement-recorded"}),
     (_a_file_made_an_entity, {"no-file-made-an-entity"}),
+    (_a_file_made_an_entity_by_its_stem, {"no-file-made-an-entity"}),
+    (_the_landlord_made_an_entity, set()),
 ])
 def test_the_files_case_catches_each_mistake_it_is_written_for(
         alter, caught, tmp_path, scratch):
