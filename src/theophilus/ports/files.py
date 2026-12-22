@@ -21,7 +21,8 @@ is missing name none, and are never opened or removed. Only a file under
 UPLOADS is ever removed: a presented file is the agent's own. Whether a
 file lies under UPLOADS is decided by the folder it lies in on disk, never
 by how a path spells it, since a file system that ignores case or folds
-Unicode takes more than one spelling of the same folder.
+Unicode takes more than one spelling of the same folder. An UPLOADS that
+is a link is no folder of the Workspace's own, and holds no sent file.
 
 A store cut off, by a crash among other causes, can leave its temporary
 file behind; clear_unfinished removes every one, and is called at start,
