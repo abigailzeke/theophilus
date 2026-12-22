@@ -81,7 +81,7 @@ from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
-from theophilus.ports.files import UPLOADS, is_id
+from theophilus.ports.files import OUTPUTS, UPLOADS, is_id
 from theophilus.ports.memory import Attachment, Message, Parties
 from theophilus.ports.provider import ROLES, Reply, Unavailable
 from theophilus.use_cases.chat_turn import chat_turn
@@ -197,8 +197,8 @@ def conversation(given, *, memory, name, workspace):
     GET /api/messages gives one; and "files", by each file's ID, the path
     its bytes lie at, or null for a file whose bytes are gone, which is
     recorded with no bytes in the Workspace. A sent file is kept under
-    uploads/ as POST /api/files keeps one, and a presented one under
-    outputs/, in a folder of its own ID, by its name, as the agent writes
+    UPLOADS as POST /api/files keeps one, and a presented one under
+    OUTPUTS, in a folder of its own ID, by its name, as the agent writes
     one, for the turn of the user's message before it. Each file and each
     message is recorded as given, and each earlier session is then wrapped
     up by the user, its update done."""
@@ -229,7 +229,7 @@ def _kept(messages, session, served, memory, workspace):
             path = f"{UPLOADS}/{when.date()}/{file['id']}." \
                    f"{EXTENSIONS[file['media_type']]}" \
                 if file["direction"] == "sent" else \
-                f"outputs/{file['id']}/{file['name']}"
+                f"{OUTPUTS}/{file['id']}/{file['name']}"
             if source is not None:
                 (workspace / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, workspace / path)
