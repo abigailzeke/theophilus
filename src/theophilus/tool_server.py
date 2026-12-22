@@ -3,13 +3,29 @@ the agent Theophilus's own tools, and Claude Code its permission tool.
 
 It serves a table of tools, each with its handler:
 
-- The search tool, the agent's only tool from the Tool server: the
+- The search tool, one of the agent's two tools from the Tool server: the
   read-only memory search Mind Palace defines, run by retrieve through the
   Memory port. Its description and argument schema also come through the
   Memory port, from search_tool, read once when the server is made. Its
   name, SEARCH_TOOL, is the server's own, since the port gives none. Each
   argument is a string or null; another type is a tool error that names
   the argument, so the Model can correct its call.
+- The present tool, PRESENT_TOOL, when the server is given the Files port,
+  the file board and the turn: the agent's way to show the user a file it
+  made, with the reply being written. It takes path alone, absolute or
+  relative to the Workspace, resolved through the Files port to a regular
+  file inside it. The file's type is decided from its bytes by
+  theophilus.file_types, as a file the user sends is. It is recorded in
+  the memory as a presented attachment of the turn in flight, which the
+  reply carries once recorded, and published to the board, so the stream
+  of that reply sends it at once. A path presented twice in one turn is the
+  attachment first recorded, published again. Refused, each with a
+  sentence of its own: a call while no message is being answered; a path
+  that names no regular file inside the Workspace; a file under UPLOADS,
+  which the user sent; a name no file may have; a file over MOST_BYTES; an
+  eleventh file in one turn, by MOST_FILES, as a message's files are
+  counted; and a file whose bytes file_types refuses. Every result is one
+  of PRESENTED's fixed sentences, which the Model reads.
 - The permission tool, when the server is given one, under the name the
   composition root gives. It is Claude Code's, not the agent's, and the
   Model is not given it. Claude Code sends it each permission request,
@@ -43,8 +59,10 @@ tool error that says only that. Neither holds a path, a key or a
 traceback.
 
 It has no authentication: the agent's shell can reach it, which is why it
-serves only tools that are safe to call unasked. A browser cannot reach
-it. Before anything else is done, a request whose Host is missing or not
+serves only tools that are safe to call unasked: the search reads, and
+the present tool shows the user, during a turn, a file already in the
+Workspace, refusing a link, a folder and anything outside. A browser
+cannot reach it. Before anything else is done, a request whose Host is missing or not
 allowed is refused with 421. Allowed are the loopback names (127.0.0.1,
 localhost and [::1]) with the server's port, and the given hosts, each a
 host or a host:port. Then a request that carries an Origin, which a
@@ -79,7 +97,9 @@ Log entries, through the Log port it is given: one tool_server · request
 per request answered. It holds the HTTP method, the JSON-RPC method when
 the server knows it, the status and the duration. A call adds the tool,
 when it is in the table, and its result from RESULTS; a permission
-request adds the call's ID, when it is one. The outcome is "ok",
+request adds the call's ID, when it is one. A file presented is
+recorded, as it is published, by whoever wraps the board the server is
+given; the server records nothing of it. The outcome is "ok",
 "refused" for a 4xx, or "failed". The level is debug for initialize,
 ping, tools/list, a notification and any other protocol answer; info for
 a call; warning for a refusal; error for a failure. A refusal the
@@ -102,19 +122,25 @@ import time
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import PurePosixPath
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from theophilus import file_types
+from theophilus.file_types import Checking, FileRefused, is_name
 from theophilus.http_guard import (
     LOOPBACK,
+    PIECE,
     BodyRefused,
     allowed_hosts,
     caller_gone,
     host_allowed,
     json_body,
 )
+from theophilus.ports.files import Files, new_id, under_uploads
 from theophilus.ports.log import WORD, Entry, Log
 from theophilus.ports.memory import (
+    Attachment,
     Memory,
     MemoryUnavailable,
     Row,
@@ -126,6 +152,15 @@ from theophilus.ports.secret_store import MemoryKeyUnavailable
 # The search tool's name on the server. The Model sees it in full as
 # mcp__theophilus__search_memory.
 SEARCH_TOOL = "search_memory"
+
+# The present tool's name on the server, mcp__theophilus__present_file in
+# full.
+PRESENT_TOOL = "present_file"
+
+# The Tool server's tools that the agent calls with no permission request,
+# in this one place: Guardrails allows each, and a message's run allows
+# each unasked, each by its full name.
+UNASKED = (SEARCH_TOOL, PRESENT_TOOL)
 
 # The one endpoint.
 PATH = "/mcp"
@@ -208,9 +243,65 @@ LOGGED = frozenset({"initialize", "ping", "tools/list", "tools/call",
                     "notifications/initialized", "notifications/cancelled",
                     "server/discover"})
 
+# The present tool's description and the JSON Schema of its arguments.
+PRESENT_DESCRIPTION = (
+    "Shows the user a file you made, with the reply you are writing: it "
+    "appears in the conversation, where the user can open it. path is the "
+    "file's path, absolute or relative to the Workspace. The file is a "
+    "JPEG, PNG or WebP picture, a PDF, or text such as Markdown, of at most "
+    f"{file_types.MOST_BYTES // file_types.MIB} MiB, inside the Workspace "
+    "and not under uploads/; a reply carries at most "
+    f"{file_types.MOST_FILES}.")
+PRESENT_SCHEMA = {
+    "type": "object",
+    "properties": {"path": {
+        "type": "string",
+        "description": "The file's path, absolute or relative to the "
+                       "Workspace."}},
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+# What a call of the present tool comes to, each a word its log entry
+# keeps, with the one sentence the Model reads for it: the file presented,
+# or why it was not.
+PRESENTED = {
+    "presented": "The file is presented: the user sees it with your reply, "
+                 "and can open it.",
+    "bad_arguments": f"{PRESENT_TOOL} takes path alone, a string: the "
+                     "file's path, absolute or relative to the Workspace.",
+    "no_turn": "Nothing was presented: no message is being answered, and a "
+               "file is presented only with a reply.",
+    "not_found": "Nothing was presented: the path names no regular file "
+                 "inside the Workspace. A link, a folder and anything "
+                 "outside it are not presented.",
+    "uploads": "Nothing was presented: a file under uploads/ is one the "
+               "user sent, and is not presented back.",
+    file_types.BAD_NAME: "Nothing was presented: the file's name is over "
+                         f"{file_types.NAME_LENGTH} characters or holds a "
+                         "control character.",
+    file_types.TOO_LARGE: "Nothing was presented: the file is over "
+                          f"{file_types.MOST_BYTES // file_types.MIB} MiB, "
+                          "or a picture over "
+                          f"{file_types.PICTURE_BYTES // file_types.MIB} "
+                          "MiB.",
+    "too_many": "Nothing was presented: a reply carries at most "
+                f"{file_types.MOST_FILES} files, and this one has as many.",
+    file_types.UNSUPPORTED_TYPE: "Nothing was presented: only a JPEG, PNG "
+                                 "or WebP picture, a PDF, or UTF-8 text "
+                                 "with no NUL is presented.",
+    file_types.UNREADABLE: "Nothing was presented: the picture cannot be "
+                           "read whole.",
+    file_types.TOO_MANY_PIXELS: "Nothing was presented: the picture has a "
+                                "side over "
+                                f"{file_types.PICTURE_SIDE:,} pixels.",
+    "memory_unavailable": "The memory is unavailable, and nothing was "
+                          "presented.",
+}
+
 # What a call may come to, as its log entry says.
 RESULTS = frozenset({"rows", "empty", "refused", "memory_unavailable",
-                     "allow", "deny", "failed"})
+                     "allow", "deny", "failed", *PRESENTED})
 
 # Returned by _message once it has refused the request.
 _REFUSED = object()
@@ -231,9 +322,17 @@ class Asked(Protocol):
         ...
 
 
+class Board(Protocol):
+    """The file board, as the present tool publishes to it."""
+
+    def publish(self, turn: str, attachment: Attachment) -> None:
+        """Publish a file presented in turn."""
+        ...
+
+
 class ToolServer:
-    """The MCP server of the search tool, over memory, and of the
-    permission tool when given one.
+    """The MCP server of the search tool, over memory, of the permission
+    tool when given one, and of the present tool when given what it needs.
 
     Bound to address and port on construction; start serves it on its own
     thread, and stop ends it.
@@ -241,6 +340,11 @@ class ToolServer:
     permission_tool: the permission tool's name. permissions: decides each
         request it is sent; given its tool_name, input and tool_use_id as
         received, returns what the call waits on. Both or neither.
+    files: the Files port, over the Workspace. board: the file board each
+        file presented is published to. turn: returns the conversation ID
+        of the user's message being answered, or None while none is. The
+        present tool is served with all three, and with none of them not.
+    clock: the time, an aware datetime, at which a file is presented.
     port: 0 lets the system pick one.
     hosts: names a request's Host may carry besides the loopback names,
         each a host or a host:port, compared case-insensitively.
@@ -262,11 +366,18 @@ class ToolServer:
                  deadline: float = REQUEST_DEADLINE,
                  stop_wait: float = STOP_WAIT,
                  log: Log | None = None,
-                 begin: Callable[[], Callable[[], None]] | None = None
-                 ) -> None:
+                 begin: Callable[[], Callable[[], None]] | None = None,
+                 files: Files | None = None,
+                 board: Board | None = None,
+                 turn: Callable[[], str | None] | None = None,
+                 clock: Callable[[], datetime] =
+                 lambda: datetime.now().astimezone()) -> None:
         if (permission_tool is None) != (permissions is None):
             raise ValueError("the permission tool is served with what "
                              "decides its requests, or not at all")
+        if len({files is None, board is None, turn is None}) > 1:
+            raise ValueError("the present tool is served with the files, "
+                             "the board and the turn, or not at all")
         if permission_tool is not None and (
                 not isinstance(permission_tool, str) or
                 not permission_tool or permission_tool == SEARCH_TOOL):
@@ -280,11 +391,19 @@ class ToolServer:
         # list order.
         self.table: dict[str, tuple[dict[str, Any], str]] = {
             SEARCH_TOOL: (self.tool, "_search")}
+        if files is not None:
+            self.table[PRESENT_TOOL] = (
+                {"name": PRESENT_TOOL, "description": PRESENT_DESCRIPTION,
+                 "inputSchema": PRESENT_SCHEMA}, "_present")
         if permission_tool is not None:
             self.table[permission_tool] = (
                 {"name": permission_tool,
                  "description": PERMISSION_DESCRIPTION,
                  "inputSchema": PERMISSION_SCHEMA}, "_permission")
+        self.files = files
+        self.board = board
+        self.turn = turn
+        self.clock = clock
         self.deadline = deadline
         self.stop_wait = stop_wait
         self.log = log
@@ -677,6 +796,61 @@ class _Handler(BaseHTTPRequestHandler):
             return _text(UNAVAILABLE, error=True), None
         self.outcome = "rows" if rows else "empty"
         return _text(rendered(rows)), None
+
+    def _present(self, arguments: dict) -> tuple[Any, Any]:
+        """Call the present tool. Returns its sentence, a tool error for
+        each refusal."""
+        self.outcome = self._presented(arguments)
+        return _text(PRESENTED[self.outcome],
+                     error=self.outcome != "presented"), None
+
+    def _presented(self, arguments: dict) -> str:
+        """Present the file arguments name, in the order of the refusals,
+        and return the word for what came of it."""
+        tools = self.server.tools
+        path = arguments.get("path")
+        if set(arguments) != {"path"} or not isinstance(path, str) or \
+                not path:
+            return "bad_arguments"
+        turn = tools.turn()
+        if turn is None:
+            return "no_turn"
+        found = tools.files.resolve(path)
+        if found is None:
+            return "not_found"
+        if under_uploads(found):
+            return "uploads"
+        name = PurePosixPath(found).name
+        if not is_name(name):
+            return file_types.BAD_NAME
+        opened = tools.files.open(found)
+        if opened is None:
+            return "not_found"
+        try:
+            with opened.stream:
+                if opened.bytes > file_types.MOST_BYTES:
+                    return file_types.TOO_LARGE
+                held = tools.memory.turn_attachments(turn)
+                if len(held) >= file_types.MOST_FILES and \
+                        all(each.path != found for each in held):
+                    return "too_many"
+                first = opened.stream.read(PIECE)
+                checking = Checking(name, first)
+                try:
+                    checking.feed(first)
+                    while piece := opened.stream.read(PIECE):
+                        checking.feed(piece)
+                    kind = checking.end()
+                except FileRefused as refused:
+                    return refused.kind
+            attachment = tools.memory.record_attachment(Attachment(
+                new_id(), "presented", found, name, kind.media_type,
+                kind.bytes, tools.clock(), turn=turn, width=kind.width,
+                height=kind.height))
+        except (MemoryUnavailable, MemoryKeyUnavailable):
+            return "memory_unavailable"
+        tools.board.publish(turn, attachment)
+        return "presented"
 
     def _permission(self, arguments: dict) -> tuple[Any, Any]:
         """Call the permission tool: wait on the request's answer, watching

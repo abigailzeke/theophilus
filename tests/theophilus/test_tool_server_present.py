@@ -1,0 +1,368 @@
+"""The Tool server's present tool, present_file, over real HTTP, with the
+Workspace's own Files adapter over a folder of the test's, the fake memory
+and a board that keeps what is published: its place in the table, what a
+file presented becomes, the same path twice, and each refusal, with the one
+sentence the Model reads for each, word for word."""
+
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from fakes import FakeLog, FakeMemory
+from test_tool_server import Server
+from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.file_types import MIB
+from theophilus.ports.files import is_id
+from theophilus.ports.memory import Attachment
+from theophilus.tool_server import (
+    PRESENT_DESCRIPTION,
+    PRESENT_SCHEMA,
+    PRESENT_TOOL,
+    PRESENTED,
+    RESULTS,
+    SEARCH_TOOL,
+    UNASKED,
+    ToolServer,
+)
+
+AT = datetime(2026, 12, 22, 9, 30, tzinfo=timezone(timedelta(hours=8)))
+PHOTOS = Path(__file__).resolve().parent / "photos"
+TURN = "m-7"
+PLAN = b"# The week\n\n- Monday: the Uffizi at 8:15.\n"
+PDF = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\n%%EOF\n"
+
+# Each sentence, word for word, as the Model reads it.
+SENTENCES = {
+    "presented": "The file is presented: the user sees it with your reply, "
+                 "and can open it.",
+    "bad_arguments": "present_file takes path alone, a string: the file's "
+                     "path, absolute or relative to the Workspace.",
+    "no_turn": "Nothing was presented: no message is being answered, and a "
+               "file is presented only with a reply.",
+    "not_found": "Nothing was presented: the path names no regular file "
+                 "inside the Workspace. A link, a folder and anything outside "
+                 "it are not presented.",
+    "uploads": "Nothing was presented: a file under uploads/ is one the user "
+               "sent, and is not presented back.",
+    "bad_name": "Nothing was presented: the file's name is over 255 "
+                "characters or holds a control character.",
+    "too_large": "Nothing was presented: the file is over 20 MiB, or a "
+                 "picture over 8 MiB.",
+    "too_many": "Nothing was presented: a reply carries at most 10 files, "
+                "and this one has as many.",
+    "unsupported_type": "Nothing was presented: only a JPEG, PNG or WebP "
+                        "picture, a PDF, or UTF-8 text with no NUL is "
+                        "presented.",
+    "unreadable": "Nothing was presented: the picture cannot be read whole.",
+    "too_many_pixels": "Nothing was presented: the picture has a side over "
+                       "4,096 pixels.",
+    "memory_unavailable": "The memory is unavailable, and nothing was "
+                          "presented.",
+}
+
+
+class Board:
+    """A file board that keeps what is published to it."""
+
+    def __init__(self):
+        self.published = []
+
+    def publish(self, turn, attachment):
+        self.published.append((turn, attachment))
+
+
+class World:
+    """A Tool server that presents files from a Workspace of the test's,
+    while turn names the message being answered."""
+
+    def __init__(self, directory):
+        self.workspace = directory / "Workspace"
+        (self.workspace / "outputs").mkdir(parents=True)
+        self.memory = FakeMemory()
+        self.board = Board()
+        self.turn = TURN
+        self.log = FakeLog()
+        self.served = Server(self.memory, files=WorkspaceFiles(
+            self.workspace), board=self.board, turn=lambda: self.turn,
+            clock=lambda: AT, log=self.log)
+
+    def put(self, relative, data=PLAN):
+        path = self.workspace / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def present(self, arguments):
+        if isinstance(arguments, (str, Path)):
+            arguments = {"path": str(arguments)}
+        return self.served.call(arguments, name=PRESENT_TOOL)
+
+    def held(self):
+        return self.memory.turn_attachments(TURN)
+
+
+@pytest.fixture
+def world(tmp_path):
+    made = World(tmp_path)
+    yield made
+    made.served.stop()
+
+
+def refused(world, kind):
+    """That the last call gave kind's sentence as an error, and nothing
+    was recorded or published."""
+    return world.held() == () and world.board.published == []
+
+
+# Its place in the table.
+
+
+def test_it_is_listed_after_the_search_with_its_description_and_schema(
+        world):
+    status, data = world.served.rpc("tools/list")
+    assert status == 200
+    assert [tool["name"] for tool in data["result"]["tools"]] == [
+        SEARCH_TOOL, PRESENT_TOOL]
+    assert data["result"]["tools"][1] == {
+        "name": "present_file", "description": PRESENT_DESCRIPTION,
+        "inputSchema": PRESENT_SCHEMA}
+    assert PRESENT_SCHEMA == {
+        "type": "object",
+        "properties": {"path": {"type": "string", "description":
+                                "The file's path, absolute or relative to "
+                                "the Workspace."}},
+        "required": ["path"], "additionalProperties": False}
+    assert PRESENT_DESCRIPTION == (
+        "Shows the user a file you made, with the reply you are writing: it "
+        "appears in the conversation, where the user can open it. path is "
+        "the file's path, absolute or relative to the Workspace. The file "
+        "is a JPEG, PNG or WebP picture, a PDF, or text such as Markdown, of "
+        "at most 20 MiB, inside the Workspace and not under uploads/; a "
+        "reply carries at most 10.")
+
+
+def test_the_tools_called_unasked_are_the_search_and_this_one():
+    assert UNASKED == ("search_memory", "present_file")
+
+
+def test_it_is_served_with_the_files_the_board_and_the_turn_or_not_at_all(
+        tmp_path):
+    files = WorkspaceFiles(tmp_path)
+    for given in ({"files": files}, {"board": Board()},
+                  {"turn": lambda: TURN}, {"files": files, "board": Board()},
+                  {"board": Board(), "turn": lambda: TURN}):
+        with pytest.raises(ValueError):
+            ToolServer(FakeMemory(), **given)
+    alone = ToolServer(FakeMemory())
+    try:
+        assert list(alone.table) == [SEARCH_TOOL]
+    finally:
+        alone.stop()
+
+
+def test_every_word_it_comes_to_is_a_result_the_log_keeps():
+    assert set(PRESENTED) <= RESULTS
+    assert PRESENTED == SENTENCES
+
+
+# What a file presented becomes.
+
+
+@pytest.mark.parametrize("given", ["absolute", "relative", "dotted"])
+def test_a_file_is_recorded_for_the_turn_and_published_as_recorded(
+        world, given):
+    path = world.put("outputs/plan.md")
+    arguments = {"absolute": str(path), "relative": "outputs/plan.md",
+                 "dotted": "./outputs/../outputs/plan.md"}[given]
+    assert world.present(arguments) == (SENTENCES["presented"], False)
+    [held] = world.held()
+    assert is_id(held.id)
+    assert held == Attachment(held.id, "presented", "outputs/plan.md",
+                              "plan.md", "text/markdown", len(PLAN), AT,
+                              turn=TURN)
+    assert world.board.published == [(TURN, held)]
+
+
+def test_a_picture_carries_its_sides_and_a_pdf_and_text_their_types(world):
+    world.put("outputs/small.png", (PHOTOS / "small.png").read_bytes())
+    world.put("outputs/fares.pdf", PDF)
+    world.put("notes/fares.csv", b"day,fare\nMonday,19.90\n")
+    world.put("outputs/empty.txt", b"")
+    for path in ("outputs/small.png", "outputs/fares.pdf", "notes/fares.csv",
+                 "outputs/empty.txt"):
+        assert world.present(path) == (SENTENCES["presented"], False)
+    assert [(each.path, each.media_type, each.bytes, each.width, each.height)
+            for each in world.held()] == [
+        ("outputs/small.png", "image/png", 223, 9, 11),
+        ("outputs/fares.pdf", "application/pdf", len(PDF), None, None),
+        ("notes/fares.csv", "text/csv", 22, None, None),
+        ("outputs/empty.txt", "text/plain", 0, None, None)]
+
+
+def test_a_path_through_a_folder_linked_inside_is_its_real_path(world):
+    world.put("outputs/2026/plan.md")
+    os.symlink(world.workspace / "outputs" / "2026",
+               world.workspace / "latest")
+    assert world.present("latest/plan.md") == (SENTENCES["presented"], False)
+    assert [each.path for each in world.held()] == ["outputs/2026/plan.md"]
+
+
+def test_the_same_path_twice_is_the_row_first_made_published_again(world):
+    path = world.put("outputs/plan.md")
+    assert world.present("outputs/plan.md")[0] == SENTENCES["presented"]
+    path.write_bytes(PLAN + b"- Tuesday: Pisa.\n")
+    assert world.present(str(path)) == (SENTENCES["presented"], False)
+    [held] = world.held()
+    assert held.bytes == len(PLAN)
+    assert world.board.published == [(TURN, held), (TURN, held)]
+
+
+# Its refusals, each with its sentence, recording and publishing nothing.
+
+
+@pytest.mark.parametrize("arguments", [
+    {}, {"path": ""}, {"path": None}, {"path": 7}, {"path": ["a"]},
+    {"path": "outputs/plan.md", "name": "plan.md"}, {"file_path": "x"}],
+    ids=["none", "empty", "null", "a number", "a list", "a key more",
+         "another key"])
+def test_arguments_but_one_path_are_refused(world, arguments):
+    world.put("outputs/plan.md")
+    assert world.present(arguments) == (SENTENCES["bad_arguments"], True)
+    assert refused(world, "bad_arguments")
+
+
+def test_a_call_while_no_message_is_answered_is_refused(world):
+    world.put("outputs/plan.md")
+    world.turn = None
+    assert world.present("outputs/plan.md") == (SENTENCES["no_turn"], True)
+    assert refused(world, "no_turn")
+
+
+@pytest.mark.parametrize("case", ["missing", "a folder", "a link to a file",
+                                  "outside, absolute", "outside, by ..",
+                                  "a link out"])
+def test_a_path_that_names_no_regular_file_inside_is_refused(
+        world, tmp_path, case):
+    world.put("outputs/plan.md")
+    outside = tmp_path / "Settings.json"
+    outside.write_bytes(b"{}")
+    os.symlink(world.workspace / "outputs" / "plan.md",
+               world.workspace / "outputs" / "linked.md")
+    os.symlink(outside, world.workspace / "outputs" / "out.json")
+    path = {"missing": "outputs/gone.md", "a folder": "outputs",
+            "a link to a file": "outputs/linked.md",
+            "outside, absolute": str(outside),
+            "outside, by ..": "../Settings.json",
+            "a link out": "outputs/out.json"}[case]
+    assert world.present(path) == (SENTENCES["not_found"], True)
+    assert refused(world, "not_found")
+
+
+@pytest.mark.parametrize("path", ["uploads/2026-12-22/0123456789abcdef.jpg",
+                                  "uploads/loose.md"])
+def test_a_file_under_uploads_is_not_presented_back(world, path):
+    world.put(path, (PHOTOS / "small.jpg").read_bytes())
+    assert world.present(path) == (SENTENCES["uploads"], True)
+    assert world.present(str(world.workspace / path)) == (
+        SENTENCES["uploads"], True)
+    assert refused(world, "uploads")
+
+
+def test_a_file_named_uploads_beside_it_is_presented(world):
+    world.put("uploads.md")
+    assert world.present("uploads.md") == (SENTENCES["presented"], False)
+
+
+@pytest.mark.parametrize("name", ["plan\x7f.md", "plan\x01.md",
+                                  "plan\u0085.md"],
+                         ids=["DEL", "C0", "C1"])
+def test_a_name_no_file_may_have_is_refused(world, name):
+    world.put(f"outputs/{name}")
+    assert world.present(f"outputs/{name}") == (SENTENCES["bad_name"], True)
+    assert refused(world, "bad_name")
+
+
+def test_a_file_over_twenty_mib_is_refused_before_it_is_read(world):
+    path = world.put("outputs/big.pdf", PDF)
+    with open(path, "r+b") as file:
+        file.truncate(20 * MIB + 1)
+    assert world.present("outputs/big.pdf") == (SENTENCES["too_large"], True)
+    assert refused(world, "too_large")
+    with open(path, "r+b") as file:
+        file.truncate(20 * MIB)
+    assert world.present("outputs/big.pdf") == (SENTENCES["presented"],
+                                                False)
+    assert [(each.media_type, each.bytes) for each in world.held()] == [
+        ("application/pdf", 20 * MIB)]
+
+
+def test_a_picture_over_eight_mib_is_refused_as_too_large(world):
+    head = (PHOTOS / "small.png").read_bytes()
+    world.put("outputs/big.png", head + bytes(8 * MIB))
+    assert world.present("outputs/big.png") == (SENTENCES["too_large"], True)
+    assert refused(world, "too_large")
+
+
+@pytest.mark.parametrize("data, kind", [
+    (b"PK\x03\x04\x00\xff\xfe\x00", "unsupported_type"),
+    (b"Monday\x00Tuesday", "unsupported_type"),
+    (b"\xff\xfe not UTF-8", "unsupported_type"),
+    ((PHOTOS / "small.png").read_bytes()[:100], "unreadable"),
+    ((PHOTOS / "wide-4097.png").read_bytes(), "too_many_pixels"),
+], ids=["a zip", "a NUL", "not UTF-8", "a picture cut short",
+        "a side over 4,096"])
+def test_a_file_its_bytes_refuse_is_refused_with_their_kind(world, data,
+                                                            kind):
+    world.put("outputs/made.txt" if kind == "unsupported_type"
+              else "outputs/made.png", data)
+    path = "outputs/made.txt" if kind == "unsupported_type" \
+        else "outputs/made.png"
+    assert world.present(path) == (SENTENCES[kind], True)
+    assert refused(world, kind)
+
+
+def test_an_eleventh_file_in_a_turn_is_refused_and_one_of_the_ten_is_not(
+        world):
+    for number in range(1, 11):
+        world.put(f"outputs/note-{number}.md")
+        assert world.present(f"outputs/note-{number}.md")[1] is False
+    world.put("outputs/note-11.md")
+    assert world.present("outputs/note-11.md") == (SENTENCES["too_many"],
+                                                   True)
+    assert len(world.held()) == 10 and len(world.board.published) == 10
+    assert world.present("outputs/note-3.md") == (SENTENCES["presented"],
+                                                  False)
+    assert len(world.held()) == 10 and len(world.board.published) == 11
+    # Another turn counts its own.
+    world.turn = "m-8"
+    assert world.present("outputs/note-11.md")[1] is False
+
+
+def test_a_memory_unavailable_is_refused_in_words_of_its_own(world):
+    world.put("outputs/plan.md")
+    world.memory.closed = True
+    assert world.present("outputs/plan.md") == (
+        SENTENCES["memory_unavailable"], True)
+    assert world.board.published == []
+
+
+# The log.
+
+
+def test_each_call_is_logged_by_its_result_and_never_its_path(world):
+    world.put("outputs/plan.md")
+    world.present("outputs/plan.md")
+    world.present("outputs/gone.md")
+    world.turn = None
+    world.present("outputs/plan.md")
+    calls = [entry for entry in world.log.entries
+             if entry.fields.get("rpc") == "tools/call"]
+    assert [(entry.fields["tool"], entry.fields["result"], entry.level)
+            for entry in calls] == [
+        (PRESENT_TOOL, "presented", "info"), (PRESENT_TOOL, "not_found",
+                                              "info"),
+        (PRESENT_TOOL, "no_turn", "info")]
+    assert not any("plan" in str(entry) or "gone" in str(entry)
+                   for entry in world.log.entries)
