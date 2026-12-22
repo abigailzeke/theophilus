@@ -143,7 +143,8 @@ export function buildEntries(
   if (firstWords && !(firstWords.done && server.length)) {
     entries.push({ type: 'agent', key: 'first-words', text: firstWords.text, streaming: !firstWords.done, empty: false, about: null }, drawnAt('first-words'))
   }
-  const byId = new Map(pending.map((each) => [each.id, each]))
+  // A message refused as taken is never the server's message of its ID.
+  const byId = new Map(pending.filter((each) => !each.taken).map((each) => [each.id, each]))
   const placed = new Set<string>()
   const ids = new Set<string>()
   for (const message of server) if (message.id) ids.add(message.id)

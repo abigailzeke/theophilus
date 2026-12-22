@@ -176,6 +176,28 @@ describe('what a message does on each failure', () => {
     expect(sent.map((each) => each.id)).toEqual(['id1', 'id2'])
   })
 
+  it('after id_taken, stays failed beside the message of its ID that another device sent, read from the server, and is then sent as new', async () => {
+    const { store, sent, world } = fake()
+    world.steps.push(() => ({ kind: 'error', error: 'id_taken', message: '' }))
+    store.send('Hello')
+    await settle()
+    const t = Date.now()
+    world.messages = {
+      session: 's1',
+      messages: [
+        { id: null, sender: 'agent', text: 'Noted.', time: new Date(t).toISOString() },
+        { id: 'id1', sender: 'user', text: 'Sent from another device.', time: new Date(t - 1000).toISOString() },
+      ],
+    }
+    await store.readMessages()
+    await settle()
+    const users = buildEntries(store.state.server, store.state.pending, store.state.notes).filter((entry) => entry.type === 'user')
+    expect(users.map((entry) => [entry.text, entry.failure?.action ?? null])).toEqual([['Sent from another device.', null], ['Hello', 'send_as_new']])
+    store.sendAsNew(store.state.pending[0])
+    await settle()
+    expect(sent.map((each) => [each.id, each.text])).toEqual([['id1', 'Hello'], ['id2', 'Hello']])
+  })
+
   it('shows an empty reply as an empty reply, and never as an error', async () => {
     const { store, world } = fake()
     world.steps.push((_id, _text, handlers) => {

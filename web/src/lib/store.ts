@@ -79,6 +79,10 @@ export interface Pending {
   // answered, the messages are read again.
   afterWrapUp: boolean
   waits: number
+  // Set when the server refused the message as `id_taken`: its ID names
+  // another message there, from another device, which this one is never
+  // taken for, so that it stays, failed, until it is sent as new.
+  taken?: boolean
 }
 
 // What a note reports, as a code kept beside its `lead` text. The store
@@ -712,7 +716,7 @@ export function createStore(deps: Deps) {
     // Drop a pending message once the server holds it with its reply,
     // unless it is still in flight.
     state.pending = state.pending.filter(
-      (pending) => !(answeredOnServer(list, pending.id) && (pending.status === 'answered' || pending.status === 'failed')),
+      (pending) => pending.taken || !(answeredOnServer(list, pending.id) && (pending.status === 'answered' || pending.status === 'failed')),
     )
     const ids = new Set<string>([...list.map((message) => message.id ?? ''), ...state.pending.map((pending) => pending.id)])
     state.notes = state.notes.filter((note) => note.after === null || ids.has(note.after))
@@ -1025,6 +1029,7 @@ export function createStore(deps: Deps) {
   async function sendAsNew(pending: Pending): Promise<void> {
     if (state.streaming) return
     pending.id = deps.newId()
+    pending.taken = false
     if (pending.files) {
       state.streaming = true
       pending.status = 'sending'
@@ -1221,6 +1226,7 @@ export function createStore(deps: Deps) {
     pending.status = 'failed'
     pending.failure = failureFor(outcome, state.models)
     pending.waits = 0
+    pending.taken = (outcome.kind === 'error' || outcome.kind === 'refused') && outcome.error === 'id_taken'
     if (outcome.kind === 'error' && outcome.error === 'already_sent') {
       pending.afterWrapUp = false
       await readMessages()
