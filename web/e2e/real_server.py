@@ -8,7 +8,12 @@ notice board. The memory and the provider are the project's fakes, built
 as the server's own tests build them. A message's files are kept by the
 real Files port's adapter over a Workspace of the server's own, in the
 folder it is given, and recorded in the fake memory, so that the file
-routes are the server's. Every other part is a stand-in from
+routes are the server's. The real Tool server serves the present tool,
+over the same Workspace through a Files port of its own, as the
+composition gives each caller its own, and the memory, publishing each
+file presented to the real file board, which the reply's stream watches
+and the Chat turn closes once the reply is written, as the composition
+wires them. Every other part is a stand-in from
 tests/theophilus/api_server_support.py that holds nothing, but the log,
 which the server's own requests are counted from. No model and no Claude
 Code is started. The fake memory is held to the memory by the memory's
@@ -20,7 +25,12 @@ word at a time. For a message that names a tool, it first sends the
 request through Guardrails, as Claude Code's would arrive through the Tool
 server, and waits for the answer. Told that Claude Code is unreachable, it
 fails its next submission as the Claude Code adapter fails one it cannot
-start. First words has its own provider, which returns FIRST_WORDS at
+start. Told what to present, it streams the words it is given, then
+writes each file under OUTPUTS, as Claude Code's Write leaves one, and
+presents it with present_file, called on the Tool server as Claude Code
+calls a tool there, so that each file reaches the reply's stream and its
+record as the agent's own does: the stand-in publishes nothing itself.
+First words has its own provider, which returns FIRST_WORDS at
 once, so the agent's first message is written as soon as the names are
 confirmed and announced on the board. A wrap-up's
 first task fails until the user presses "Retry", so that a session that
@@ -55,12 +65,23 @@ answered by one line of JSON:
   received      Answers {"uploads": <how many POST /api/files the server
                 answered, by its log of requests>}.
   reads         Given a file's ID, answers {"reads": <how many times the
-                server opened its bytes>}, counted at the Files port; 0
-                for an ID of another form.
+                server opened its bytes>}, counted at the API server's
+                Files port; 0 for an ID of another form.
+  presenting    Given {"words", "files", "held"}: the next submission
+                says the words, then presents each file of files, given by
+                where its bytes lie, under OUTPUTS by its base name, in
+                turn; held, its reply then waits for land. Answers
+                {"presenting": <how many files>}.
+  presented     Answers {"files": <the file objects of the files it
+                presented, as its turn's record holds them, once it has
+                presented every one, or null until then>}.
+  land          Lets a reply held after its files be written. Answers
+                {"land": true}.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
 
+import http.client
 import json
 import shutil
 import sys
@@ -71,6 +92,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from api_server_support import parts
 from fakes import FakeLog, FakeMemory, FakeProvider
@@ -78,12 +100,15 @@ from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.adapters.outbound.claude_code import CHOICES
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.conversation import file_shown
+from theophilus.file_board import FileBoard
 from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
 from theophilus.ports.files import OUTPUTS, UPLOADS, is_id
 from theophilus.ports.memory import Attachment, Message, Parties
 from theophilus.ports.provider import ROLES, Reply, Unavailable
+from theophilus.tool_server import PRESENT_TOOL, ToolServer
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.forgetting import KEPT_FOR, forgetting
@@ -147,20 +172,45 @@ class CountedFiles(WorkspaceFiles):
         return super().open(path)
 
 
+# How long a reply held after its files waits to be let land, in seconds,
+# as long as a request put to the user waits here.
+LANDING = 600
+
+
 class Provider:
     """Claude Code's stand-in. unreachable is set to fail the next
-    submission."""
+    submission, and present() gives it the files to present in the next:
+    in workspace, through the Tool server at tools, its URL, and found
+    again by turn_files, which gives the file objects of the files the
+    turn in flight has presented."""
 
-    def __init__(self, guardrails):
+    def __init__(self, guardrails, workspace):
         self.guardrails = guardrails
+        self.workspace = workspace
+        self.tools = None
+        self.turn_files = None
         self.replies = 0
         self.unreachable = threading.Event()
+        self.presenting = None
+        self.presented = None
+        self.landing = threading.Event()
+
+    def present(self, given):
+        """The next submission says given["words"], then presents each of
+        given["files"]; given["held"], its reply waits for landing."""
+        self.presented = None
+        self.landing.clear()
+        self.presenting = given
+        return {"presenting": len(given["files"])}
 
     def submit(self, submission, on_text=None):
         if self.unreachable.is_set():
             self.unreachable.clear()
             raise Unavailable("Claude Code could not be started.",
                               reason="not_started")
+        presenting, self.presenting = self.presenting, None
+        if presenting is not None:
+            return self._presents(presenting, on_text)
         text = submission.text
         said = []
         for word, request in REQUESTS.items():
@@ -177,12 +227,55 @@ class Provider:
             "## A plan\n\nA reply in **Markdown**, streamed a word at a time "
             "as the provider's text deltas come, with a link to "
             "https://example.com/plan and a few more words to end it.")
-        for piece in reply.split(" "):
+        self._said(reply, on_text)
+        return self._replied(reply)
+
+    def _presents(self, given, on_text):
+        """Says the words, then writes each file under OUTPUTS, as Claude
+        Code's Write leaves one, and presents it with the Tool server's
+        present tool, as Claude Code calls it."""
+        self._said(given["words"], on_text)
+        (self.workspace / OUTPUTS).mkdir(exist_ok=True)
+        for source in given["files"]:
+            path = f"{OUTPUTS}/{Path(source).name}"
+            shutil.copyfile(source, self.workspace / path)
+            result = self._called(PRESENT_TOOL, {"path": path})
+            if result.get("isError"):
+                raise RuntimeError(f"{PRESENT_TOOL} refused {path}: "
+                                   f"{result['content'][0]['text']}")
+        self.presented = self.turn_files()
+        if given["held"] and not self.landing.wait(LANDING):
+            raise RuntimeError("the reply held after its files never landed")
+        return self._replied(given["words"])
+
+    def _called(self, tool, arguments):
+        """Calls a tool of the Tool server, as Claude Code calls one over
+        its HTTP transport, and gives the call's result."""
+        url = urlsplit(self.tools)
+        connection = http.client.HTTPConnection(url.hostname, url.port,
+                                                timeout=30)
+        try:
+            connection.request("POST", url.path, body=json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments}}),
+                headers={"Content-Type": "application/json",
+                         "Accept": "application/json, text/event-stream"})
+            return json.loads(connection.getresponse().read())["result"]
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _said(words, on_text):
+        """Streams words to on_text a word at a time, as the provider's
+        text deltas come: none for no words."""
+        for piece in words.split(" ") if words else ():
             if on_text is not None:
                 on_text(piece + " ")
             time.sleep(0.02)
+
+    def _replied(self, words):
         self.replies += 1
-        return Reply(reply, context_tokens=182000 + 1000 * self.replies,
+        return Reply(words, context_tokens=182000 + 1000 * self.replies,
                      context_window=1000000)
 
 
@@ -256,19 +349,25 @@ def main():
                             unasked=("mcp__theophilus__search_memory",),
                             turn_limit=600, clock=time.monotonic,
                             now=lambda: datetime.now().astimezone())
-    provider = Provider(guardrails)
+    workspace = folder / "workspace"
+    provider = Provider(guardrails, workspace)
     names = lambda: settings.read().names
     turn = threading.Lock()
     wrapping = threading.Event()
     log = FakeLog()
     retried = threading.Event()
     notices = NoticeBoard()
+    # Each file presented, published by the Tool server to the stream of
+    # the reply it goes with, which watches it until the Chat turn closes
+    # the turn's files.
+    board = FileBoard()
 
     def chat(*args, **kwargs):
         with guardrails.turn():
             return chat_turn(*args, memory=memory, provider=provider,
                              names=names, new_session=lambda: str(uuid.uuid4()),
-                             clock=lambda: datetime.now().astimezone(), **kwargs)
+                             clock=lambda: datetime.now().astimezone(),
+                             written=board.close, **kwargs)
 
     def fail_or_finish():
         # The Worker's stand-in: a wrap-up's task fails, its attempts used
@@ -299,7 +398,12 @@ def main():
 
     name = partial(naming, memory=memory, save_names=settings.save_names,
                    names=names)
-    files = CountedFiles(folder / "workspace")
+    files = CountedFiles(workspace)
+    tools = ToolServer(memory, files=WorkspaceFiles(workspace), board=board,
+                       turn=lambda: server.answering)
+    provider.tools = tools.url
+    provider.turn_files = lambda: [
+        file_shown(each) for each in memory.turn_attachments(server.answering)]
 
     def wrapped(holds):
         # A wrap-up takes the turn and says so, or lets both go.
@@ -316,6 +420,10 @@ def main():
         provider.unreachable.set()
         return {"unreachable": True}
 
+    def land(given):
+        provider.landing.set()
+        return {"land": True}
+
     def reads(id):
         # An ID of another form names no file, and is never looked up.
         held = memory.attachment(id) if is_id(id) else None
@@ -323,7 +431,7 @@ def main():
 
     commands = {
         "conversation": lambda given: {"kept": conversation(
-            given, memory=memory, name=name, workspace=folder / "workspace")},
+            given, memory=memory, name=name, workspace=workspace)},
         "later": lambda given: {"forgot": forgetting(
             memory=memory, files=files,
             clock=lambda: datetime.now().astimezone() + KEPT_FOR +
@@ -335,6 +443,9 @@ def main():
             if entry.fields.get("route") == "/api/files" and
             entry.fields.get("method") == "POST")},
         "reads": reads,
+        "presenting": provider.present,
+        "presented": lambda given: {"files": provider.presented},
+        "land": land,
     }
     server = ApiServer(
         chat=chat,
@@ -346,6 +457,7 @@ def main():
         record_attachment=memory.record_attachment,
         attachment=memory.attachment,
         clock=lambda: datetime.now().astimezone(),
+        board=board,
         **parts(
             # The connections over the same User settings, none
             # offered from Claude Code, and no run of a message yet.
@@ -370,12 +482,16 @@ def main():
             chosen_models=lambda: settings.read().models,
             choose_model=settings.set_model,
             notices=notices))
+    tools.start()
     server.start()
     print(json.dumps({"address": list(server.address)}), flush=True)
     for line in sys.stdin:
         (command, given), = json.loads(line).items()
         print(json.dumps(commands[command](given)), flush=True)
+    # A reply still held lands, so that its turn ends with the server.
+    provider.landing.set()
     server.stop()
+    tools.stop()
 
 
 if __name__ == "__main__":
