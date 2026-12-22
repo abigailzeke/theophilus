@@ -77,6 +77,7 @@ from theophilus.conversation import (
     memory_update,
     unsaved,
 )
+from theophilus.file_board import FileBoard
 from theophilus.file_types import Checking, FileRefused, is_name
 from theophilus.first_words_runner import FirstWordsRunner, Writing
 from theophilus.guardrails import (
@@ -558,6 +559,9 @@ class ApiServer:
     record_attachment, attachment: the memory's, which record a file
         received before its message names it, and read one by its ID.
     clock: the time, an aware datetime, at which a file is received.
+    board: the file board, which the reply's stream of each message
+        watches for the files presented in its turn. With None, a board of
+        its own, to which nothing is published.
     """
 
     def __init__(self, *,
@@ -607,8 +611,10 @@ class ApiServer:
                  attachment:
                  Callable[[str], Attachment | None] | None = None,
                  clock: Callable[[], datetime] =
-                 lambda: datetime.now().astimezone()) -> None:
+                 lambda: datetime.now().astimezone(),
+                 board: FileBoard | None = None) -> None:
         self.chat = chat
+        self.board = board if board is not None else FileBoard()
         self.files = files
         self.record_attachment = record_attachment
         self.attachment = attachment
@@ -1410,14 +1416,30 @@ class _Handler(BaseHTTPRequestHandler):
                               "user" or "grant", and "withdrawn" is
                               "connection_closed", "turn_ended", "stopping"
                               or "timed_out", or null
+          file                a file the agent presented in this turn,
+                              each time it presents one: the file object,
+                              {"id", "name", "media_type", "bytes", "width",
+                              "height", "direction"}, its direction
+                              "presented", as the reply's files list it
+                              once it is recorded; a file presented twice
+                              is sent twice, as first recorded
 
         A request that a grant saved by another answer covers is settled
         "allow", by "grant". Turning every-shell-command on or off settles
         nothing: it applies from the next message's run. The events come
         from Guardrails' thread, and every one queued is written before the
         reply. A stream that has gone withdraws nothing, since another
-        device may answer. A quiet stream carries a comment every
-        keep_alive seconds, so that a proxy does not close it.
+        device may answer. The files come from the file board, on the
+        thread that presents them, and none comes after the reply. The
+        "reply" event carries no files: the conversation's messages do.
+        Only this stream is sent the words and the files: an App that
+        joins the turn on another device, or after a reload, is told by
+        GET /api/messages that the message is being answered, and reads
+        the reply with its files once it is recorded, at the "message"
+        notice. The permission events alone are also announced to every
+        open App, since another device may answer. A quiet stream carries
+        a comment every keep_alive seconds, so that a proxy does not close
+        it.
 
         One message is answered at a time: another is refused at once with
         409 "busy", or "wrapping_up" while a wrap-up holds the turn. A
@@ -1476,6 +1498,7 @@ class _Handler(BaseHTTPRequestHandler):
             events.headers[NOTICE_HEADER] = str(api.notices.number())
         api.answering = body["id"]
         unwatch = api.permissions.watch(_announcing(api, events.permission))
+        unwatch_files = api.board.watch(body["id"], events.file)
         try:
             if not events.begun:
                 events.begin()
@@ -1493,8 +1516,10 @@ class _Handler(BaseHTTPRequestHandler):
                                       reply.context_window)
             finally:
                 # Write the queued permission events before the reply; each
-                # write may wait as long as any write of this stream.
+                # write may wait as long as any write of this stream. Once
+                # the files are unwatched, none is written after it.
                 unwatch(drain=api.socket_timeout)
+                unwatch_files()
                 events.end()
                 api.answering = None
                 api.announce(noticed.REPLY_ENDED)
@@ -2159,6 +2184,10 @@ class _Events:
                                              "answer": event.answer,
                                              "by": event.by,
                                              "withdrawn": event.withdrawn})
+
+    def file(self, attachment: Attachment) -> None:
+        """Send "file" for a file presented in the turn: its file object."""
+        self.send("file", file_shown(attachment))
 
     def send(self, event: str, data: dict[str, Any]) -> None:
         line = f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
