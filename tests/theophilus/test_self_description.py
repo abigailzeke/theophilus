@@ -33,6 +33,7 @@ from theophilus.ports.memory import (
     Parties,
     SessionContext,
 )
+from theophilus.ports.files import UPLOADS
 from theophilus.ports.provider import Attached, Reply
 from theophilus.ports.secret_store import MemoryKey
 from theophilus.tool_server import SEARCH_TOOL
@@ -61,8 +62,8 @@ def test_it_ships_with_the_package_beside_the_use_cases():
     assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
 
 
-def test_it_is_under_120_words():
-    assert len(DESCRIPTION.split()) < 120
+def test_it_is_under_152_words():
+    assert len(DESCRIPTION.split()) < 152
 
 
 def test_it_opens_with_a_heading_of_its_own_as_the_memorys_parts_do():
@@ -172,28 +173,44 @@ def test_it_names_no_control_the_app_does_not_have():
     assert "wrapped up" not in DESCRIPTION
 
 
-def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
+def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them(
         started):
-    assert ("Theophilus gives no way yet to receive files from the App, set "
-            "reminders, send notifications, or write to the user "
-            "unprompted after the first message.") in DESCRIPTION
-    # A file reaches the server by its two routes alone, and nothing of it
-    # reaches the agent yet: the provider runs a message with files exactly
-    # as it runs the same message with none. No tool that schedules, and no
-    # Notifier port: the Notice port tells an open App to read again, and
-    # sends no notification.
+    assert ("Files the user sends are listed with the message, each by its "
+            "path in the Workspace: read each with the Read tool before "
+            "answering, and write what you make for the user under outputs/ "
+            "in the Workspace.") in DESCRIPTION
+    # A file reaches the server by its two routes alone, and is kept under
+    # uploads/ in the Workspace, the message's run's working directory.
     assert {route: methods for route, methods in ROUTES.items()
             if "file" in route or "upload" in route} == {
         "/api/files": ("POST",), "/api/files/<id>": ("GET",)}
+    assert started.provider.inner.workspace == str(started.configuration
+                                                   .workspace)
+    # The adapter lists it after the message's words, by that path, and
+    # runs the message as it runs the same words with no file.
+    pier = Attached(f"{UPLOADS}/2026-12-12/0123456789abcdef.jpg", "pier.jpg",
+                    "image/jpeg", 48213)
     runs = []
-    for attachments in ((), (Attached("uploads/2026-12-12/0123456789abcdef"
-                                      ".jpg", "pier.jpg", "image/jpeg",
-                                      48213),)):
+    for attachments in ((), (pier,)):
         runner = FakeRunner(recorded("message-resumed"))
         ClaudeCodeProvider(runner, workspace="/workspace").submit(
             replace(LATER, attachments=attachments))
         runs.append(runner.starts)
-    assert runs[0] == runs[1] and len(runs[0]) == 1
+    [(args, words, cwd)], [(with_args, with_words, with_cwd)] = runs
+    assert (with_args, with_cwd) == (args, cwd) == (with_args, "/workspace")
+    assert with_words == f"{words}\n\nFile: {pier.path} (\"pier.jpg\", " \
+        "image/jpeg, 48213 bytes)"
+    # Its own tools read it, and write what it makes.
+    assert {"Read", "Write", "Edit"} <= set(TOOLS)
+
+
+def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
+        started):
+    assert ("Theophilus gives no way yet to set reminders, send "
+            "notifications, or write to the user unprompted after the first "
+            "message.") in DESCRIPTION
+    # No tool that schedules, and no Notifier port: the Notice port tells
+    # an open App to read again, and sends no notification.
     assert set(started.tools.table) == {SEARCH_TOOL, PERMISSION_TOOL}
     assert not any(tool in TOOLS for tool in ("CronCreate", "ScheduleWakeup",
                                               "PushNotification", "Agent"))
@@ -203,12 +220,13 @@ def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
                             "provider", "secret_store"}
 
 
-def test_it_says_six_sentences_each_held_by_a_test_here():
+def test_it_says_seven_sentences_each_held_by_a_test_here():
     said = re.split(r"(?<=\.)\s+", DESCRIPTION.split("\n\n", 1)[1])
     openings = ("You are the agent of Theophilus, version 1",
                 "Every message is kept.", "What the memory holds is below",
                 "It is updated when a day starts",
-                "You can search the memory", "Theophilus gives no way yet")
+                "You can search the memory", "Files the user sends",
+                "Theophilus gives no way yet")
     assert len(said) == len(openings)
     assert all(sentence.startswith(opening)
                for sentence, opening in zip(said, openings))

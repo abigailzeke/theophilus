@@ -17,10 +17,11 @@ run:
 
 No run loads a settings source of Claude Code's own, keeps Claude
 Code's memory or runs a hook. Message and first-words runs never
-compact their conversation. A message Claude Code would read as a
-command is passed as text (as_message). A run Claude Code answers
-itself all the same raises Unavailable, and a model the API refuses
-raises ModelUnavailable.
+compact their conversation. A message's files are listed after its
+words, a line each, for the agent to read with its own tools (listed).
+A message Claude Code would read as a command is passed as text
+(as_message). A run Claude Code answers itself all the same raises
+Unavailable, and a model the API refuses raises ModelUnavailable.
 
 The program is started through a Runner, an interface of this adapter's
 own. The composition root always uses ChildProcessRunner, which starts
@@ -65,6 +66,7 @@ from theophilus.ports.provider import (
     MEMORY,
     SUBAGENTS,
     Answer,
+    Attached,
     CallFailed,
     ModelChoice,
     ModelUnavailable,
@@ -240,6 +242,15 @@ SYNTHETIC = "<synthetic>"
 # hands the message to the Model as text (as_message). One space is the
 # least of what was tried, and enough (recordings/message-slash-as-text.json).
 COMMAND_MARK = " "
+
+# The line of each file a message carries, after its words and
+# BEFORE_FILES (listed): its path relative to the Workspace, which is the
+# run's working directory; the name the user gave it, as quoted writes it;
+# its media type; and its size in bytes. The path and the type are the
+# server's own: uploads/<day>/<id>.<extension> and a type of file_types.
+# The agent reads the file with its own tools.
+FILE_LINE = "File: {path} ({name}, {media_type}, {bytes} bytes)"
+BEFORE_FILES = "\n\n"
 
 # The built-in tools of a message's run, passed by --tools, which limits a
 # run's built-in tools to those named and leaves MCP tools alone
@@ -639,7 +650,8 @@ class ClaudeCodeProvider:
                              clock=self.clock if submission.tools else None)
             for name, reason in skipped:
                 stream.skipped(name, reason)
-            text = as_message(submission.text)
+            text = as_message(listed(submission.text,
+                                     submission.attachments))
             outcome = self._run([*args, "--resume", conversation],
                                 text, self.workspace, stream)
             if outcome.no_conversation():
@@ -1006,6 +1018,35 @@ def as_message(text: str) -> str:
     --disable-slash-commands. So text it would read as a command gets
     COMMAND_MARK before it, and any other text is passed as written."""
     return COMMAND_MARK + text if read_as_command(text) else text
+
+
+def listed(text: str, attachments: Sequence[Attached]) -> str:
+    """Return a message's text with its files listed after it: the text,
+    BEFORE_FILES, then one FILE_LINE for each file, in its order. A message
+    of files alone, whose text is empty, is its lines alone, with nothing
+    before them; a message with no file is its text as it is."""
+    lines = "\n".join(
+        FILE_LINE.format(path=file.path, name=quoted(file.name),
+                         media_type=file.media_type, bytes=file.bytes)
+        for file in attachments)
+    if not lines:
+        return text
+    return f"{text}{BEFORE_FILES}{lines}" if text else lines
+
+
+def quoted(name: str) -> str:
+    """Return a file's name as its line writes it: a JSON string, in double
+    quotes, whose quote, backslash and every character str.isprintable
+    refuses (a line break of any kind, a control, a format character) are
+    written as JSON writes them in ASCII, such as \\n, \\" or \\u2028.
+
+    So the name is one stretch of printable characters that starts no
+    line, ends at its last quote whatever it holds, and passes for no
+    other file's line; json.loads gives the name back."""
+    return '"' + "".join(
+        json.dumps(character)[1:-1]
+        if character in '"\\' or not character.isprintable() else character
+        for character in name) + '"'
 
 
 def _measured(args):

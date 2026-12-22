@@ -74,9 +74,10 @@ def test_a_file_goes_in_with_a_message_and_is_served_after_a_restart(
     day = datetime.now().astimezone().date().isoformat()
     path = config.workspace / "uploads" / day / f"{plan['id']}.md"
     assert path.read_bytes() == MARKDOWN
-    # The words the provider is given are hers alone, as before files.
+    # The provider is given her words, then the file's line.
     [(_, given, _)] = runner.starts
-    assert given == "Here."
+    assert given == f'Here.\n\nFile: uploads/{day}/{plan["id"]}.md ' \
+        f'("plan.md", text/markdown, {len(MARKDOWN)} bytes)'
     read = json.loads(call(theophilus, "GET", "/api/messages")[2])
     assert [message["files"] for message in read["messages"]] == [[], [plan]]
     theophilus.stop()
