@@ -872,8 +872,8 @@ async function openDocument(app, mode, id) {
     const page2 = await opened.page()
     await page2?.close()
     const shared = await page.evaluate(() => window.__shared.length)
-    record(`${where}: a click on the PDF's card, on a fine pointer, though the browser could share it, opens it in a new tab, served as itself with no sandbox, kept as a sent file, and named inline`,
-      shared === 0 && JSON.stringify(served) === JSON.stringify(['application/pdf', null, 'nosniff', 'same-origin', 'private, max-age=31536000, immutable', "inline; filename*=UTF-8''itinerary.pdf"]), JSON.stringify({ served, shared }))
+    record(`${where}: a click on the PDF's card, on a fine pointer, though the browser could share it, opens it in a new tab, served as itself, framed by nothing and with no sandbox, kept as a sent file, and named inline`,
+      shared === 0 && JSON.stringify(served) === JSON.stringify(['application/pdf', "frame-ancestors 'none'", 'nosniff', 'same-origin', 'private, max-age=31536000, immutable', "inline; filename*=UTF-8''itinerary.pdf"]), JSON.stringify({ served, shared }))
   }
 }
 

@@ -85,23 +85,24 @@
 //   "presented", as the server's stream does, when the turn's script sends
 //   one; the reply event carries no files.
 // - GET /api/files/<id>, GET alone: a test's file or an upload, by its
-//   path in the files the stub serves, with the route's headers: nosniff,
-//   same-origin, its length, and Content-Disposition inline with its name
-//   as filename*=UTF-8'' in RFC 5987's percent-encoding; a picture by its
-//   type and a text as text/plain in UTF-8, both under the agent photo's
-//   sandbox, and a PDF as itself with none; a sent file kept for a year, a
-//   presented one revalidated by its ETag, its size and its modification
-//   time in nanoseconds, quoted, with 304 on a match, which carries its
-//   Content-Disposition too. A test's file is named by its entry's `name`,
-//   or the base name of its path. 404 not_found for no such file, 410 gone
-//   for one whose bytes are gone. What each read of a file does may be
-//   scripted by the test, by the file's ID, one read at a time, as an
-//   upload is: a script may hold it, fail it with a 500, drop its
-//   connection with no answer, or send its headers and its first byte and
-//   hold the rest until the test lets it go, saying whether the App cut the
-//   body off first; with none, the file is answered.
+//   path in the files the stub serves, with the headers fileHeaders()
+//   gives, as the server serves a file, and its length; a 304 on a match of
+//   a presented file's tag, read as the server reads If-None-Match, with the
+//   same headers but its length. A test's file is named by its entry's
+//   `name`, or the base name of its path. 404 not_found for an ID not of
+//   the form the server gives one, which is never looked up, or no such
+//   file, and 410 gone for one whose bytes are gone. What each read of a
+//   file does may be scripted by the test, by the file's ID, one read at a
+//   time, as an upload is: a script may hold it, fail it with a 500, drop
+//   its connection with no answer, or send its headers and its first byte
+//   and hold the rest until the test lets it go, saying whether the App cut
+//   the body off first; with none, the file is answered.
+// - Every answer of the routes of files carries what every answer of the
+//   server does besides its own: its name, nosniff, and the end of its
+//   connection, since the server speaks HTTP/1.0 (ANSWERED).
 // - A request the stub's parser cannot read, a Content-Length that is not
-//   a number among them, is refused 400 bad_request, as JSON.
+//   a number among them, is refused 400 bad_request, as JSON, as the
+//   server refuses a body's length.
 
 import http from 'node:http'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -120,6 +121,14 @@ const TYPES = {
   '.json': 'application/json',
 }
 
+// What every answer of the server carries besides its own
+// (api_server.py, _Handler): its name, nosniff, and its connection's end,
+// since the server speaks HTTP/1.0 and closes each connection once it has
+// answered. The stub's routes of files answer so.
+const ANSWERED = { Server: 'Theophilus', 'X-Content-Type-Options': 'nosniff', Connection: 'close' }
+
+// Each route, with the methods it takes, and the headers every answer it
+// gives carries, where it has any.
 const ROUTES = [
   [/^\/api\/names$/, ['GET', 'PUT']],
   [/^\/api\/messages$/, ['GET', 'POST']],
@@ -137,8 +146,8 @@ const ROUTES = [
   [/^\/api\/connections$/, ['GET']],
   [/^\/api\/mcp-servers$/, ['GET']],
   [/^\/api\/usage$/, ['GET']],
-  [/^\/api\/files$/, ['POST']],
-  [/^\/api\/files\/([^/]*)$/, ['GET']],
+  [/^\/api\/files$/, ['POST'], ANSWERED],
+  [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
 ]
 
 // The most a file holds, and a picture; the most pixels on a picture's
@@ -148,19 +157,19 @@ const PICTURE_MOST = 8 * 1024 * 1024
 const SIDE_MOST = 4096
 const FILES_MOST = 10
 
-// Each refusal of a file: its status, and what the stub says of it.
+// Each refusal of a file: its status, and what the server says of it.
 const FILE_REFUSED = {
-  bad_name: [400, 'A file’s name is 1 to 255 characters, with no control character, / or \\.'],
+  bad_name: [400, "A file's name is 1 to 255 characters, with no control character, / or \\, percent-encoded as UTF-8."],
   too_large: [413, 'A file holds at most 20 MiB, and a picture at most 8 MiB.'],
   unsupported_type: [415, 'A file is a JPEG, a PNG or a WebP picture, a PDF, or text.'],
-  unreadable: [422, 'This file cannot be read whole as its type.'],
+  unreadable: [422, 'This picture cannot be read whole as the type it begins as.'],
   too_many_pixels: [422, 'A picture is at most 4,096 pixels wide and 4,096 high.'],
 }
 
-// What the stub says of each refusal of a message the memory decides.
+// What the server says of each refusal of a message the memory decides.
 const MESSAGE_REFUSED = {
   message_refused: "a message's text holds more than white space, or the message has files",
-  unknown_file: 'A file this message names is not one the server holds for it.',
+  unknown_file: 'A file this message names is not one the server holds for it: it was never received, has expired, or belongs to another message.',
 }
 
 // A name as RFC 5987 writes it in filename*=UTF-8'': percent-encoded as
@@ -169,9 +178,49 @@ export function rfc5987(name) {
   return encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 }
 
-// The sandbox a picture and a text are served under: the agent photo's.
-const FILE_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'"
-const PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+// How a file is served, as the server serves it (api_server.py, SERVED_AS):
+// by its media type, the type it is served as and its policy. A picture
+// goes as itself and every text as text/plain in UTF-8, each under the
+// agent photo's sandbox; a PDF as itself, framed by nothing and not
+// sandboxed, since a sandbox can stop a browser's viewer; and any other
+// type as bytes, sandboxed.
+const PHOTO_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'"
+const PDF_POLICY = "frame-ancestors 'none'"
+const SERVED_AS = {
+  'image/jpeg': ['image/jpeg', PHOTO_POLICY],
+  'image/png': ['image/png', PHOTO_POLICY],
+  'image/webp': ['image/webp', PHOTO_POLICY],
+  'application/pdf': ['application/pdf', PDF_POLICY],
+}
+const servedAs = (type) => SERVED_AS[type] ?? (type.startsWith('text/') ? ['text/plain; charset=utf-8', PHOTO_POLICY] : ['application/octet-stream', PHOTO_POLICY])
+
+// The headers of a file's answer, a 200's and a 304's alike, as the server
+// gives them (_send_file): its type and its policy; the agent photo's
+// headers, nosniff, same-origin and no referrer; its name inline, by RFC
+// 5987; and how long it is kept, a sent file for a year, and a presented
+// one, given its tag, revalidated by it. A 200 carries its length besides.
+function fileHeaders(file, tag = null) {
+  const [type, policy] = servedAs(file.type)
+  return {
+    'Content-Type': type,
+    'Content-Security-Policy': policy,
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Disposition': `inline; filename*=UTF-8''${rfc5987(file.name ?? path.basename(file.path))}`,
+    ...(tag === null ? { 'Cache-Control': 'private, max-age=31536000, immutable' } : { 'Cache-Control': 'private, no-cache', ETag: tag }),
+  }
+}
+
+// Whether an If-None-Match holds a tag, weak or strong, or is "*", as the
+// server reads it (_tag_held).
+function tagHeld(given, tag) {
+  const parts = given.split(',').map((part) => part.trim())
+  return parts.includes('*') || parts.some((part) => (part.startsWith('W/') ? part.slice(2) : part) === tag)
+}
+
+// A file's ID, of the form the server gives one: 16 hexadecimal digits.
+const FILE_ID = /^[0-9a-f]{16}$/
 
 // A file's name from X-File-Name, or null when it is not one: missing,
 // not percent-encoded UTF-8, empty, over 255 characters, or holding a
@@ -258,6 +307,16 @@ const MODEL_CHOICES = [
 ]
 
 const hex = () => randomBytes(16).toString('hex')
+
+// A route's ID, percent-decoded, or as it is where it is not
+// percent-encoded UTF-8, as the server takes it.
+function idOf(segment) {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
 
 // What the server tells of each refusal of an answer.
 const ANSWER_REFUSED = {
@@ -534,7 +593,7 @@ export function createStub({ root, fixtures }) {
 
   async function sendMessage(req, res, body) {
     if (!shaped(body)) {
-      return refuse(res, 400, 'bad_request', 'The body is a JSON object with id and text, each a string, and files where it has any, a list of one to ten distinct file IDs.')
+      return refuse(res, 400, 'bad_request', `The body is a JSON object with exactly id and text, each a string, and files if it has any, a list of 1 to ${FILES_MOST} distinct file IDs.`)
     }
     if (state.turn || state.writing) return refuse(res, 409, 'busy', fixtures.told.busy)
     const script = turns.shift() ?? defaultTurn
@@ -656,7 +715,8 @@ export function createStub({ root, fixtures }) {
 
   // GET /api/files/<id>: a file's bytes, with the route's headers, or what
   // the read's script does.
-  async function fileBytes(req, res, pathname) {
+  async function fileBytes(req, res, pathname, id) {
+    if (!FILE_ID.test(id)) return refuse(res, 404, 'not_found', 'No file has that ID.')
     const script = readScripts.get(pathname)?.shift()
     if (!script) return fileAnswer(req, res, pathname)
     await script({
@@ -696,25 +756,14 @@ export function createStub({ root, fixtures }) {
     } catch {
       return refuse(res, 410, 'gone', 'This file is no longer kept.')
     }
-    const text = file.type.startsWith('text/')
-    const headers = {
-      'Content-Type': text ? 'text/plain; charset=utf-8' : file.type,
-      'X-Content-Type-Options': 'nosniff',
-      'Cross-Origin-Resource-Policy': 'same-origin',
-      'Content-Length': data.length,
-      ...(text || PICTURE_TYPES.has(file.type) ? { 'Content-Security-Policy': FILE_POLICY } : {}),
-    }
-    const disposition = `inline; filename*=UTF-8''${rfc5987(file.name ?? path.basename(file.path))}`
-    if ((file.direction ?? 'sent') === 'sent') {
-      res.writeHead(200, { ...headers, 'Content-Disposition': disposition, 'Cache-Control': 'private, max-age=31536000, immutable' })
-      return ending(res, data, held)
-    }
-    const tag = `"${data.length}-${at}"`
-    if (req.headers['if-none-match'] === tag) {
-      res.writeHead(304, { 'Content-Disposition': disposition, 'Cache-Control': 'private, no-cache', ETag: tag })
+    const tag = (file.direction ?? 'sent') === 'sent' ? null : `"${data.length}-${at}"`
+    const headers = fileHeaders(file, tag)
+    const asked = req.headers['if-none-match']
+    if (tag !== null && asked !== undefined && tagHeld(asked, tag)) {
+      res.writeHead(304, headers)
       return res.end()
     }
-    res.writeHead(200, { ...headers, 'Content-Disposition': disposition, 'Cache-Control': 'private, no-cache', ETag: tag })
+    res.writeHead(200, { ...headers, 'Content-Length': data.length })
     return ending(res, data, held)
   }
 
@@ -833,11 +882,12 @@ export function createStub({ root, fixtures }) {
     if (state.settingsUnreadable && SETTINGS.has(named)) return refuse(res, 500, 'settings_unreadable', 'The settings file cannot be read.')
     const route = ROUTES.find(([pattern]) => pattern.test(pathname))
     if (!route) return refuse(res, 404, 'not_found', 'There is no such route.')
-    const [pattern, methods] = route
+    const [pattern, methods, answered = {}] = route
+    for (const [name, value] of Object.entries(answered)) res.setHeader(name, value)
     if (!methods.includes(req.method)) {
       return refuse(res, 405, 'method_not_allowed', `This route takes ${methods.join(' and ')} alone.`, { Allow: methods.join(', ') })
     }
-    const id = decodeURIComponent(pathname.match(pattern)[1] ?? '')
+    const id = idOf(pathname.match(pattern)[1] ?? '')
     const key = `${req.method} ${pattern.source}`
     switch (key) {
       case `GET ${ROUTES[0][0].source}`:
@@ -966,7 +1016,7 @@ export function createStub({ root, fixtures }) {
       case `POST ${ROUTES[16][0].source}`:
         return uploadFile(req, res)
       case `GET ${ROUTES[17][0].source}`:
-        return fileBytes(req, res, pathname)
+        return fileBytes(req, res, pathname, id)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1040,11 +1090,13 @@ export function createStub({ root, fixtures }) {
   })
   // A request the parser cannot read, a length that is not a number among
   // them, which Node refuses before any handler: 400 bad_request, as the
-  // server's refusals are written.
-  server.on('clientError', (_error, socket) => {
+  // server's refusals are written, a length in the server's words.
+  server.on('clientError', (error, socket) => {
     if (!socket.writable) return socket.destroy()
-    const data = JSON.stringify({ error: 'bad_request', message: 'The request cannot be read.' })
-    socket.end(`HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(data)}\r\nConnection: close\r\n\r\n${data}`)
+    const message = error.code === 'HPE_INVALID_CONTENT_LENGTH' ? "The body's length is not a number." : 'The request cannot be read.'
+    const data = JSON.stringify({ error: 'bad_request', message })
+    const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), 'Cache-Control': 'no-store', ...ANSWERED }
+    socket.end(`HTTP/1.1 400 Bad Request\r\n${Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n${data}`)
   })
 
   const stub = {
