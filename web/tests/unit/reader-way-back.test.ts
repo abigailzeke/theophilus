@@ -121,7 +121,7 @@ function keeping(app: App, words: string): string[] {
 }
 
 describe('the reader in the App', () => {
-  it('opens from a card, with the way back in its top, named by the reader’s own words, and where the control opens a tab, the share control at its end at once, named by what it does', async () => {
+  it('opens from a card, with the way back in its top, named and worded by the reader’s own words, and where the control opens a tab, the share control at its end at once, named by what it does', async () => {
     const { root, mounted } = await app()
     card(root).click()
     await flush()
@@ -129,6 +129,7 @@ describe('the reader in the App', () => {
     const opened = {
       ...shown(root),
       back: root.querySelector('#back-to-conversation')?.getAttribute('aria-label'),
+      backWords: root.querySelector('#back-to-conversation')?.textContent?.trim(),
       read: reads.length,
       share: share ? [share.localName, share.getAttribute('href'), share.getAttribute('target'), share.getAttribute('aria-label')] : null,
       last: share !== null && share === root.querySelector('[data-testid=top-row]')?.lastElementChild,
@@ -138,6 +139,7 @@ describe('the reader in the App', () => {
       reader: true,
       conversation: false,
       back: W.reader.back,
+      backWords: W.reader.backShort,
       read: 1,
       share: ['a', '/api/files/a1b2c3d4e5f60718', '_blank', W.files.openInTab('plan.md')],
       last: true,

@@ -175,6 +175,35 @@ describe('the reader', () => {
     }
   })
 
+  it('asks once, as it opens, whether its share control shares: a pointer that changes before the headers come leaves the control as the opening asked', async () => {
+    const was = { matchMedia: window.matchMedia, canShare: Object.getOwnPropertyDescriptor(navigator, 'canShare'), share: Object.getOwnPropertyDescriptor(navigator, 'share') }
+    window.matchMedia = ((query: string) => ({ matches: query.includes('coarse'), media: query })) as unknown as typeof window.matchMedia
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {} })
+    try {
+      let answer: (response: Response) => void = () => {}
+      const { root } = await reading(PLAN, () => new Promise<Response>((resolve) => (answer = resolve)))
+      window.matchMedia = ((query: string) => ({ matches: query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+      const length = MOST_DRAWN + 1
+      answer(new Response(new Uint8Array(length).fill(35), { headers: { 'Content-Length': String(length) } }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await settle()
+      const control = root.querySelector('[data-testid=reader-large-share]') as HTMLElement
+      expect({ words: control.textContent?.trim(), held: control.getAttribute('aria-disabled'), said: root.querySelector('[data-testid=reader-large] [data-slot=alert-description]')?.textContent?.trim() }).toEqual({
+        words: W.files.shareWords,
+        held: null,
+        said: W.reader.tooLarge('plan.md', 'share'),
+      })
+    } finally {
+      window.matchMedia = was.matchMedia
+      for (const name of ['canShare', 'share'] as const) {
+        const given = was[name]
+        if (given) Object.defineProperty(navigator, name, given)
+        else delete (navigator as unknown as Record<string, unknown>)[name]
+      }
+    }
+  })
+
   it('brings a heading the document links to into view, with the focus on it, and leaves the address as it was', async () => {
     const brought: string[] = []
     const was = Element.prototype.scrollIntoView
