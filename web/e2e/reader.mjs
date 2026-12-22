@@ -1,16 +1,18 @@
 // The end-to-end test of the reader, slice E of v0.2.0: the built App,
-// against the stub, in headless Chrome, at a phone's size, 390 by 844
-// points at a scale of 3, and at a desktop's, 1280 by 800, each in light
-// and in dark. Every file is made here for the purpose: a plan of a week of
-// nobody's, a packing list, a document past the reader's limit, and
-// pictures drawn on a canvas.
+// against each server of servers.mjs, the stub and then the real server, in
+// headless Chrome, at a phone's size, 390 by 844 points at a scale of 3,
+// and at a desktop's, 1280 by 800, each in light and in dark. Every file is
+// made here for the purpose: a plan of a week of nobody's, a packing list,
+// a document past the reader's limit, and pictures drawn on a canvas. Each
+// journey runs against every server that can make it happen; one that
+// needs the stub's script runs on the stub alone, and JOURNEYS says why.
 //
 // 1. A Markdown file and a text file, each from its card to the reader and
 //    back. The card stands mid-screen; a tap or a click opens the reader,
 //    a fourth view of the frame, with the way back in the top and, once
-//    the file's bytes are read, the share control at the row's end: while
-//    they arrive the reader says so, and draws them when they come, read
-//    once. The Markdown is drawn whole by the replies' renderer, its
+//    the file's bytes are read, the share control at the row's end. On the
+//    stub alone, its bytes held, the reader says that they are arriving.
+//    It draws them when they come, read once. The Markdown is drawn whole by the replies' renderer, its
 //    headings, list, table, code and quotation in the theme's look; a
 //    relative link is its words, a link to a heading takes the reader to
 //    it, a relative picture is its alternative text, and a remote picture,
@@ -31,37 +33,46 @@
 //    stop wholly below the top, placed by the browser with no view moved by
 //    the App.
 // 3. Every state, each said in one container that stays, a status, a
-//    failure an alert of its own standing after it: a file that could not be read, by a
-//    refusal and by a connection dropped, with Retry, which reads it again;
-//    a file the server could not find, a 404, and one no longer on it, a
-//    410, each with its sentence and no retry; a Markdown document past its
-//    kind's limit, known at its headers while its body is still held: on a
-//    device that shares, its share control held with the kit's spinner until
-//    the bytes are in hand, then handing them to the share sheet, read once;
-//    on one that opens a tab, its control ready at once and its body
-//    abandoned; a text file past the same limit, in Hebrew, Arabic and Latin
+//    failure an alert of its own standing after it: a file no longer on the
+//    server, a 410, with its sentence and no retry; a Markdown document past
+//    its kind's limit, its band's control the one share control, ready once
+//    the bytes are in hand where it shares them, and at once where it opens
+//    a tab; a text file past the same limit, in Hebrew, Arabic and Latin
 //    mixed, too large; and a text file of those scripts at the limit, drawn
 //    whole in one pre, with the processor slowed four times, within 2 s of
-//    the tap. One share control at a time: the band's
-//    alone where a document is too large, the top's elsewhere, at once where
-//    it opens a tab and once the bytes are in hand where it shares.
+//    the tap. On the stub alone: a file that could not be read, by a
+//    refusal and by a connection dropped, with Retry, which reads it again;
+//    a file the server could not find, a 404, with its sentence and no
+//    retry; and the Markdown past the limit known at its headers while its
+//    body is still held: on a device that shares, its share control held
+//    with the kit's spinner until the bytes are in hand, then handing them
+//    to the share sheet, read once; on one that opens a tab, its control
+//    ready at once and its body abandoned. One share control at a time: the
+//    band's alone where a document is too large, the top's elsewhere, at
+//    once where it opens a tab and once the bytes are in hand where it
+//    shares.
 // 4. The picture's viewer, with the share control beside its close control:
-//    to the share sheet on a phone, a new tab on a desktop; and, where the
-//    picture's bytes could not be read to share it, a band that says so.
+//    to the share sheet on a phone, a new tab on a desktop; and, on the stub
+//    alone, where the picture's bytes could not be read to share it, a band
+//    that says so.
 //
 // Each new state is measured by audit(): the contrast of every word
 // against what is behind it, 4.5 to 1 at the least, every control 44 by
 // 44 points at the least, and nothing past the window's side; and its look
 // is read from computed style against the theme. A link is no control to
-// audit(), so the share control's size is measured where it stands. Nothing
-// may be written to the console or break the page's policy but what a
-// step declares. The pictures of each state, named by what they show, the
-// size and the theme, go to READER_SHOTS, or to e2e/shots: every state at a
-// phone's width, and the Markdown at a desktop's, in light.
+// audit(), so the share control's size is measured where it stands. How
+// often the App read a file is heard from the browser's side, by
+// exchanges(), whichever server answered. Nothing may be written to the
+// console or break the page's policy but what a step declares. The
+// pictures of each state, named by what they show, the size and the theme,
+// go to READER_SHOTS, or to e2e/shots, the real server's to its folder
+// `real` there: every state at a phone's width, and the Markdown at a
+// desktop's, in light.
 //
 // Chrome is the one on this machine (CHROME_PATH), started headless with a
-// profile of its own in a temporary folder; it opens no window. Run after
-// `npm run build`: node e2e/reader.mjs.
+// profile of its own in a temporary folder; it opens no window. The real
+// server is started with PYTHON, as servers.mjs says. Run after `npm run
+// build`: node e2e/reader.mjs.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -69,12 +80,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
-import { createStub } from './stub.mjs'
+import { SERVERS, exchanges, runJourneys } from './servers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const APP = path.resolve(HERE, '../../src/theophilus/app_files')
 const SHOTS = path.resolve(process.env.READER_SHOTS ?? path.join(HERE, 'shots'))
-const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
 // The reader's one limit, as lib/reader.ts sets it, for Markdown and text
 // alike.
@@ -232,19 +241,20 @@ function mixedOf(bytes) {
 // A file object, as the server gives one.
 const fileObject = (id, name, type, bytes, sides = null, direction = 'presented') => ({ id, name, media_type: type, bytes, width: sides?.[0] ?? null, height: sides?.[1] ?? null, direction })
 
-// The App over a conversation, against a stub of its own, with its names
-// confirmed, and `files` served at their paths. The browser can share any
-// file, through a sheet of the drive's, which keeps what it was given, in
-// place of headless Chrome's own; the App uses it on a phone's coarse
+// Where a journey is: its server, the size and the theme.
+const whereOf = (server, mode) => `${server.name}, ${mode.size}, ${mode.theme}`
+
+// The App over a conversation, against a server of its own, begun with its
+// names confirmed, and `files` served at their paths. The browser can share
+// any file, through a sheet of the drive's, which keeps what it was given,
+// in place of headless Chrome's own; the App uses it on a phone's coarse
 // pointer alone. Every scroll position the page's scripts set is counted.
-async function open({ size, viewport, theme }, { messages, files = {} }) {
-  const stub = createStub({ root: APP, fixtures: { ...fixtures, files } })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.messages = messages
-  const url = await stub.start()
+async function open(server, { size, viewport, theme }, { messages, files = {} }) {
+  const served = await server.begin({ messages, files })
   const context = await chrome.browser.createBrowserContext()
   const page = await context.newPage()
-  await listen(page, { label: `${size}, ${theme}` })
+  const heard = await exchanges(page)
+  await listen(page, { label: whereOf(server, { size, theme }) })
   await measure(page)
   await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
@@ -265,15 +275,16 @@ async function open({ size, viewport, theme }, { messages, files = {} }) {
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => Array.isArray(data?.files) })
     Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => void window.__shared.push(data.files.map((file) => ({ name: file.name, type: file.type, size: file.size }))) })
   })
-  await page.goto(url, { waitUntil: 'load' })
+  await page.goto(served.url, { waitUntil: 'load' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, messages.length)
   await sleep(SETTLED)
   const touch = viewport.hasTouch
   return {
     page,
-    stub,
+    served,
     context,
+    server,
     // A press on what the selector finds, as the mode presses: a tap, or a
     // click and the pointer away. It is brought into view first only where
     // it is not in view already, so that a card pressed stands where it
@@ -293,10 +304,10 @@ async function open({ size, viewport, theme }, { messages, files = {} }) {
       }
     },
     // How many times the App read a file's bytes.
-    reads: (id) => stub.log.filter((entry) => entry.method === 'GET' && entry.path === `/api/files/${id}`).length,
+    reads: heard.reads,
     close: async () => {
       await context.close()
-      await stub.stop()
+      await served.end()
     },
   }
 }
@@ -317,17 +328,19 @@ function conversation(hers, his) {
   return messages
 }
 
-// A picture of the window, named by what it shows, the size and the
-// theme; at a desktop's size, only those asked for, in light.
-async function shoot(page, { size, theme }, what, { desktop = false } = {}) {
+// A picture of the window of `app`, named by what it shows, the size and
+// the theme, in its server's folder; at a desktop's size, only those asked
+// for, in light.
+async function shoot(app, { size, theme }, what, { desktop = false } = {}) {
   if (size === 'desktop' && (!desktop || theme !== 'light')) return
-  await page.screenshot({ path: path.join(SHOTS, `${what}-${size}-${theme}.png`) })
+  await app.page.screenshot({ path: path.join(SHOTS, app.server.pictures, `${what}-${size}-${theme}.png`) })
 }
 
-// The screen as audit() measures it, as a check of the state named.
-async function audited(page, mode, state) {
-  const found = await page.evaluate(() => window.e2e.audit())
-  record(`${mode.size}, ${mode.theme}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`,
+// The screen of `app` as audit() measures it, as a check of the state
+// named.
+async function audited(app, mode, state) {
+  const found = await app.page.evaluate(() => window.e2e.audit())
+  record(`${whereOf(app.server, mode)}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`,
     found.problems.length === 0, found.problems.join(' | '))
 }
 
@@ -624,29 +637,35 @@ async function tabBack(page) {
 // Waits until the reader stands in the state given, by the part it draws.
 const readerIs = (page, part) => page.waitForSelector(`${READER} [data-testid=${part}]`, { timeout: 15000 })
 
-// 1. A Markdown file and a text file, from the card to the reader and back.
-async function walk(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
-  const phone = mode.size === 'phone'
+// The walk's conversation: her packing list, sent, and his week, presented,
+// near its end.
+function walked(samples) {
   const week = fileObject('a1b2c3d4e5f60718', 'week.md', 'text/markdown', samples.sizes.week)
   const packing = fileObject('1122334455667788', 'packing.txt', 'text/plain', samples.sizes.packing, null, 'sent')
-  const app = await open(mode, {
+  return {
+    week,
+    packing,
     messages: conversation([packing], [week]),
     files: {
       [`/api/files/${week.id}`]: { type: week.media_type, path: samples.at('week.md'), direction: 'presented' },
       [`/api/files/${packing.id}`]: { type: packing.media_type, path: samples.at('packing.txt'), direction: 'sent' },
     },
-  })
-  const { page, stub, context } = app
+  }
+}
+
+// 1a. The reader while a file's bytes arrive, held.
+async function loading(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const phone = mode.size === 'phone'
+  const { week, messages, files } = walked(samples)
+  const app = await open(server, mode, { messages, files })
+  const { page } = app
   const weekAt = `/api/files/${week.id}`
-  const packingAt = `/api/files/${packing.id}`
   try {
-    // The card mid-screen, pressed, its bytes held while they arrive.
     await page.evaluate(cardToMiddle, weekAt)
     await sleep(SETTLED)
-    const stood = await page.evaluate(cardAt, weekAt)
     let release = () => {}
-    stub.read(week.id, (read) => new Promise((resolve) => (release = () => resolve(read.answer()))))
+    app.served.stub.read(week.id, (read) => new Promise((resolve) => (release = () => resolve(read.answer()))))
     await app.press('[data-chosen=card]')
     await readerIs(page, 'reader-loading')
     await sleep(SETTLED)
@@ -657,15 +676,39 @@ async function walk(mode, samples) {
       JSON.stringify(loading))
     const spinner = await page.$eval(`${READER} [data-testid=reader-loading]`, (said) => ({ spinner: Boolean(said.querySelector('[data-slot=spinner]')), role: said.closest('[data-testid=reader-outcome]')?.getAttribute('role'), colour: getComputedStyle(said).color === window.e2e.colour('muted-foreground') }))
     record(`${where}: the loading's sentence stands in the reader's outcome, a status, in grey, after the kit's spinner`, spinner.spinner && spinner.role === 'status' && spinner.colour, JSON.stringify(spinner))
-    await audited(page, mode, 'the reader while a file loads')
-    await shoot(page, mode, 'reader-loading')
+    await audited(app, mode, 'the reader while a file loads')
+    await shoot(app, mode, 'reader-loading')
     release()
+    await readerIs(page, 'reader-document')
+  } catch (error) {
+    record(`${where}: the reader while a file loads, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// 1. A Markdown file and a text file, from the card to the reader and back.
+async function walk(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const phone = mode.size === 'phone'
+  const { week, packing, messages, files } = walked(samples)
+  const app = await open(server, mode, { messages, files })
+  const { page, context } = app
+  const weekAt = `/api/files/${week.id}`
+  const packingAt = `/api/files/${packing.id}`
+  try {
+    // The card mid-screen, pressed.
+    await page.evaluate(cardToMiddle, weekAt)
+    await sleep(SETTLED)
+    const stood = await page.evaluate(cardAt, weekAt)
+    await app.press('[data-chosen=card]')
     await readerIs(page, 'reader-document')
     await sleep(SETTLED)
     const drawn = await page.evaluate(readerHolds)
     const blocks = await page.$eval(`${READER} [data-testid=reader-document]`, (document_) => [...document_.children].slice(0, 8).map((block) => block.localName))
-    record(`${where}: once its bytes come the reader draws the Markdown whole, its heading, paragraph, heading, list, table, code and quotation in order, and puts the share control at the top's row's end, named by what it does`,
-      drawn.drawn && !drawn.loading && JSON.stringify(blocks) === JSON.stringify(['h1', 'p', 'h2', 'ul', 'div', 'pre', 'blockquote', 'h2']) &&
+    record(`${where}: a press on the Markdown's card opens the reader, a view of the frame of its own with the way back in its top, which names the file and its facts, has the focus on the file's name, and, once its bytes come, draws the Markdown whole, its heading, paragraph, heading, list, table, code and quotation in order, and puts the share control at the top's row's end, named by what it does`,
+      drawn.shown && !drawn.conversation && drawn.title === 'week.md' && drawn.facts === WORDS.facts('Markdown', sizeWords(week.bytes)) && drawn.back === WORDS.back && drawn.focus === 'reader-title' &&
+        drawn.drawn && !drawn.loading && JSON.stringify(blocks) === JSON.stringify(['h1', 'p', 'h2', 'ul', 'div', 'pre', 'blockquote', 'h2']) &&
         drawn.share?.name === (phone ? WORDS.share('week.md') : WORDS.openInTab('week.md')) && drawn.share?.href === weekAt && drawn.share?.last,
       JSON.stringify({ drawn, blocks }))
     record(`${where}: the reader read the file's bytes once for the opening`, app.reads(week.id) === 1, `read ${app.reads(week.id)} times`)
@@ -673,8 +716,8 @@ async function walk(mode, samples) {
     record(`${where}: the Markdown is drawn in the theme's look: the name and its facts, the words in the ink, the headings at 2xl and xl in the heading's weight, the list's marks in grey, the table in a box that scrolls across, the code in a muted well in the code face, its lines together, and the quotation edged and in grey`, look.length === 0, look.join(' | '))
     const shareLook = await page.evaluate(topShareLook)
     record(`${where}: the share control is a target of 44 whose face is the round outline's, level with the way back, at the end of the top's room`, shareLook.length === 0, shareLook.join(' | '))
-    await audited(page, mode, 'the reader with a Markdown file')
-    await shoot(page, mode, 'reader-markdown', { desktop: true })
+    await audited(app, mode, 'the reader with a Markdown file')
+    await shoot(app, mode, 'reader-markdown', { desktop: true })
 
     // What a document points at.
     const pointed = await page.evaluate(pointings)
@@ -703,8 +746,8 @@ async function walk(mode, samples) {
     const crossing = await page.evaluate(underTheTop, READER, '[data-testid=document-table]')
     record(`${where}: scrolled, the table crosses the top's lower edge and is stacked beneath the top there`, crossing.crosses && crossing.stacked, JSON.stringify(crossing))
     await sleep(SETTLED)
-    await audited(page, mode, 'the reader scrolled under the top')
-    if (mode.theme === 'light' && phone) await shoot(page, mode, 'reader-markdown-scrolled')
+    await audited(app, mode, 'the reader scrolled under the top')
+    if (mode.theme === 'light' && phone) await shoot(app, mode, 'reader-markdown-scrolled')
     const walked = await tabBack(page)
     record(`${where}: Tab backwards from the end of the document leaves every stop, each of its links, wholly below the top, placed by the browser with no view moved by the App, and goes on to the share control in the top`,
       walked.stops >= 11 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'reader-share', JSON.stringify(walked))
@@ -734,7 +777,7 @@ async function walk(mode, samples) {
     const gone = await page.evaluate(readerHolds)
     record(`${where}: the way back returns to the conversation, the card where it stood and the focus on it`,
       !gone.shown && gone.conversation && back && Math.abs(back.top - stood.top) <= 1 && back.focused, JSON.stringify({ stood, back }))
-    await audited(page, mode, 'the conversation, back from the reader')
+    await audited(app, mode, 'the conversation, back from the reader')
 
     if (!phone) {
       await page.evaluate(cardToMiddle, weekAt)
@@ -765,8 +808,8 @@ async function walk(mode, samples) {
     record(`${where}: a text file is drawn as its text, every character of it and nothing made of it, never as Markdown, in a pre that wraps it, in the code face at the small size, in the ink, and nothing of it runs past its side`,
       text.text === PACKING && text.tag === 'pre' && text.made === 0 && JSON.stringify(text.look) === JSON.stringify([true, true, 'pre-wrap', 'anywhere', true]) && text.wide && textHolds.facts === WORDS.facts('Text', sizeWords(packing.bytes)),
       JSON.stringify({ text, facts: textHolds.facts }))
-    await audited(page, mode, 'the reader with a text file')
-    await shoot(page, mode, 'reader-text')
+    await audited(app, mode, 'the reader with a text file')
+    await shoot(app, mode, 'reader-text')
     await app.press('#back-to-conversation')
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
@@ -779,41 +822,77 @@ async function walk(mode, samples) {
   }
 }
 
-// 3. Every state of a reading.
-async function states(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
-  const phone = mode.size === 'phone'
-  const week = fileObject('a1b2c3d4e5f60718', 'week.md', 'text/markdown', samples.sizes.week)
-  const lost = fileObject('2233445566778899', 'lost.md', 'text/markdown', 812)
-  const moved = fileObject('3344556677889900', 'moved.txt', 'text/plain', 120, null, 'sent')
-  const month = fileObject('4455667788990011', 'month.md', 'text/markdown', samples.sizes.month)
-  const day = fileObject('66778899aabbccdd', 'day.txt', 'text/plain', samples.sizes.day, null, 'sent')
-  const mixed = fileObject('5566778899aabbcc', 'mixed.txt', 'text/plain', samples.sizes.mixed, null, 'sent')
-  const app = await open(mode, {
-    messages: conversation([moved, mixed, day], [week, lost, month]),
-    files: {
-      [`/api/files/${week.id}`]: { type: week.media_type, path: samples.at('week.md'), direction: 'presented' },
-      [`/api/files/${moved.id}`]: { type: moved.media_type, path: samples.at('no-such-file.txt'), direction: 'sent' },
-      [`/api/files/${month.id}`]: { type: month.media_type, path: samples.at('month.md'), direction: 'presented' },
-      [`/api/files/${mixed.id}`]: { type: mixed.media_type, path: samples.at('mixed.txt'), direction: 'sent' },
-      [`/api/files/${day.id}`]: { type: day.media_type, path: samples.at('day.txt'), direction: 'sent' },
-    },
+// The files of the states, each with where its bytes lie: her file whose
+// bytes are gone, a text at the limit and one past it; and his, a week, a
+// file the server holds no record of, whose bytes lie nowhere, and a month
+// past the limit.
+function stateFiles(samples) {
+  const file = (id, name, type, bytes, at, direction = 'presented') => ({ ...fileObject(id, name, type, bytes, null, direction), at })
+  return {
+    week: file('a1b2c3d4e5f60718', 'week.md', 'text/markdown', samples.sizes.week, samples.at('week.md')),
+    lost: file('2233445566778899', 'lost.md', 'text/markdown', 812, null),
+    moved: file('3344556677889900', 'moved.txt', 'text/plain', 120, samples.at('no-such-file.txt'), 'sent'),
+    month: file('4455667788990011', 'month.md', 'text/markdown', samples.sizes.month, samples.at('month.md')),
+    day: file('66778899aabbccdd', 'day.txt', 'text/plain', samples.sizes.day, samples.at('day.txt'), 'sent'),
+    mixed: file('5566778899aabbcc', 'mixed.txt', 'text/plain', samples.sizes.mixed, samples.at('mixed.txt'), 'sent'),
+  }
+}
+
+// The App over a conversation of the states' files, her `hers` and his
+// `his`, by their names in stateFiles(), with what a journey of the states
+// does: open a card, and go back.
+async function opened(server, mode, samples, hers, his) {
+  const files = stateFiles(samples)
+  const shown = (names) => names.map((name) => fileObject(files[name].id, files[name].name, files[name].media_type, files[name].bytes, null, files[name].direction))
+  const app = await open(server, mode, {
+    messages: conversation(shown(hers), shown(his)),
+    files: Object.fromEntries([...hers, ...his].filter((name) => files[name].at).map((name) => [`/api/files/${files[name].id}`, { type: files[name].media_type, path: files[name].at, direction: files[name].direction }])),
   })
-  const { page, stub, context } = app
-  const openCard = async (file) => {
-    await page.evaluate(cardToMiddle, `/api/files/${file.id}`)
-    await sleep(SETTLED)
-    await app.press('[data-chosen=card]')
+  return {
+    ...app,
+    files,
+    openCard: async (file) => {
+      await app.page.evaluate(cardToMiddle, `/api/files/${file.id}`)
+      await sleep(SETTLED)
+      await app.press('[data-chosen=card]')
+    },
+    backHome: async () => {
+      await app.press('#back-to-conversation')
+      await app.page.waitForSelector(CONVERSATION)
+      await sleep(SETTLED)
+    },
+    alertLook: (testid, fill) => app.page.$eval(`${READER} [data-testid=${testid}]`, (band, fill) => ({ fill: getComputedStyle(band).backgroundColor === window.e2e.colour(fill), role: band.getAttribute('role') }), fill),
+    // The band's share control, as it is drawn.
+    control: () => app.page.$eval(`${READER} [data-testid=reader-large-share]`, (link) => {
+      const box = link.getBoundingClientRect()
+      return {
+        words: link.textContent.trim(),
+        href: link.getAttribute('href'),
+        target: link.getAttribute('target'),
+        height: box.height,
+        held: link.getAttribute('aria-disabled'),
+        spinner: link.querySelector('[data-slot=spinner]') !== null,
+        // Ready, the outline pill on the card; held, the kit's held pill,
+        // clear and dashed.
+        drawn: link.hasAttribute('aria-disabled')
+          ? getComputedStyle(link).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(link).borderTopStyle === 'dashed'
+          : getComputedStyle(link).backgroundColor === window.e2e.colour('card') && getComputedStyle(link).borderTopStyle === 'solid',
+      }
+    }),
   }
-  const backHome = async () => {
-    await app.press('#back-to-conversation')
-    await page.waitForSelector(CONVERSATION)
-    await sleep(SETTLED)
-  }
-  const alertLook = (testid, fill) => page.$eval(`${READER} [data-testid=${testid}]`, (band, fill) => ({ fill: getComputedStyle(band).backgroundColor === window.e2e.colour(fill), role: band.getAttribute('role') }), fill)
+}
+
+// 3a. A file that could not be read, by a refusal and by a connection
+// dropped, and read again; and a file the server holds no record of.
+async function failures(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const phone = mode.size === 'phone'
+  const app = await opened(server, mode, samples, [], ['week', 'lost'])
+  const { page, openCard, backHome, alertLook } = app
+  const { stub } = app.served
+  const { week, lost } = app.files
   try {
-    // Failed, by a refusal and by a connection dropped, and read again. A
-    // browser sends a GET again of its own on an empty answer from a
+    // A browser sends a GET again of its own on an empty answer from a
     // connection it had kept, once for each it kept, so every read is
     // dropped until the drive lets them through, before Retry.
     let dropping = false
@@ -831,8 +910,8 @@ async function states(mode, samples) {
         failed.failed === WORDS.notOpened('week.md') && band.fill && band.role === 'alert' && failed.outcome === 'status' && failed.failureAfter && !failed.drawn && (phone ? failed.share === null : failed.share?.name === WORDS.openInTab('week.md')),
         JSON.stringify({ failed, band }))
       if (how === 'refused') {
-        await audited(page, mode, 'the reader with a file that could not be read')
-        await shoot(page, mode, 'reader-failed')
+        await audited(app, mode, 'the reader with a file that could not be read')
+        await shoot(app, mode, 'reader-failed')
       }
       dropping = false
       const reads = app.reads(week.id)
@@ -845,77 +924,68 @@ async function states(mode, samples) {
       await backHome()
     }
 
-    // A 404 and a 410.
-    for (const [file, status, said, shot] of [[lost, 404, WORDS.missing('lost.md'), 'reader-not-found'], [moved, 410, WORDS.gone('moved.txt'), 'reader-gone']]) {
-      refuse(status, `/api/files/${file.id}`)
-      await openCard(file)
-      await readerIs(page, 'reader-gone')
-      await sleep(SETTLED)
-      const holds = await page.evaluate(readerHolds)
-      const band = await alertLook('reader-gone', 'warning-subtle')
-      const retry = await page.$(`${READER} [data-testid=reader-gone] button`)
-      record(`${where}: a file the server answers with ${status} has its own sentence, in the kit's band of warning, said by the reader's status, with no retry, nothing drawn and no share control`,
-        holds.gone === said && band.fill && band.role === 'note' && holds.outcome === 'status' && !retry && !holds.drawn && holds.share === null, JSON.stringify({ holds, band }))
-      await audited(page, mode, `the reader with a file the server answers with ${status}`)
-      await shoot(page, mode, shot)
-      await backHome()
-    }
+    // A 404.
+    await unread(app, mode, lost, 404, WORDS.missing('lost.md'), 'reader-not-found')
+  } catch (error) {
+    record(`${where}: the reader's failures, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
 
-    // Too large to draw, known at the headers while the body is held.
-    let held = null
-    stub.read(month.id, (read) => {
-      held = read.hold()
-      return held.answered
-    })
+// A file the server answers with `status`, a 404 or a 410, opened: its
+// sentence, in the band of warning, said by the status, with no retry,
+// nothing drawn and no share control; its picture `shot`.
+async function unread(app, mode, file, status, said, shot) {
+  const { page, openCard, backHome, alertLook } = app
+  refuse(status, `/api/files/${file.id}`)
+  await openCard(file)
+  await readerIs(page, 'reader-gone')
+  await sleep(SETTLED)
+  const holds = await page.evaluate(readerHolds)
+  const band = await alertLook('reader-gone', 'warning-subtle')
+  const retry = await page.$(`${READER} [data-testid=reader-gone] button`)
+  record(`${whereOf(app.server, mode)}: a file the server answers with ${status} has its own sentence, in the kit's band of warning, said by the reader's status, with no retry, nothing drawn and no share control`,
+    holds.gone === said && band.fill && band.role === 'note' && holds.outcome === 'status' && !retry && !holds.drawn && holds.share === null, JSON.stringify({ holds, band }))
+  await audited(app, mode, `the reader with a file the server answers with ${status}`)
+  await shoot(app, mode, shot)
+  await backHome()
+}
+
+// 3. A file no longer on the server; a Markdown document and a text past
+// the limit; and a text at the limit, drawn within 2 s of the tap.
+async function states(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const phone = mode.size === 'phone'
+  const app = await opened(server, mode, samples, ['moved', 'mixed', 'day'], ['week', 'month'])
+  const { page, context, openCard, backHome, control } = app
+  const { moved, month, day, mixed } = app.files
+  try {
+    // A 410.
+    await unread(app, mode, moved, 410, WORDS.gone('moved.txt'), 'reader-gone')
+
+    // Too large to draw: the band's control alone, ready once the bytes
+    // are in hand where it shares them, and at once where it opens a tab.
     await openCard(month)
     await readerIs(page, 'reader-large')
+    await page.waitForFunction((selector) => !document.querySelector(selector)?.hasAttribute('aria-disabled'), { timeout: 5000 }, `${READER} [data-testid=reader-large-share]`)
     await sleep(SETTLED)
     const sharing = phone ? 'share' : 'tab'
-    const control = () => page.$eval(`${READER} [data-testid=reader-large-share]`, (link) => {
-      const box = link.getBoundingClientRect()
-      return {
-        words: link.textContent.trim(),
-        href: link.getAttribute('href'),
-        target: link.getAttribute('target'),
-        height: box.height,
-        held: link.getAttribute('aria-disabled'),
-        spinner: link.querySelector('[data-slot=spinner]') !== null,
-        // Ready, the outline pill on the card; held, the kit's held pill,
-        // clear and dashed.
-        drawn: link.hasAttribute('aria-disabled')
-          ? getComputedStyle(link).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(link).borderTopStyle === 'dashed'
-          : getComputedStyle(link).backgroundColor === window.e2e.colour('card') && getComputedStyle(link).borderTopStyle === 'solid',
-      }
-    })
-    const atHeaders = await page.evaluate(readerHolds)
-    const first = await control()
-    record(`${where}: a Markdown document past its limit of ${LIMIT / 1024} KiB is said too large at its headers, while its body is still held, by the reader's status, nothing drawn, and its band's control is the one share control, the top holding none`,
-      atHeaders.large === WORDS.tooLarge('month.md', sharing) && atHeaders.outcome === 'status' && !atHeaders.drawn && atHeaders.share === null && atHeaders.bandControls === 1 &&
-        first.words === (phone ? WORDS.shareWords : WORDS.openInTabWords) && first.href === `/api/files/${month.id}` && first.target === '_blank' && first.height >= 43.5 && first.drawn,
-      JSON.stringify({ atHeaders, first }))
+    const large = await page.evaluate(readerHolds)
+    const ready = await control()
+    record(`${where}: a Markdown document past its limit of ${LIMIT / 1024} KiB is said too large by the reader's status, nothing drawn, and its band's control is the one share control, the top holding none, ready, its mark what it does`,
+      large.large === WORDS.tooLarge('month.md', sharing) && large.outcome === 'status' && !large.drawn && large.share === null && large.bandControls === 1 &&
+        ready.words === (phone ? WORDS.shareWords : WORDS.openInTabWords) && ready.href === `/api/files/${month.id}` && ready.target === '_blank' && ready.height >= 43.5 && ready.held === null && !ready.spinner && ready.drawn,
+      JSON.stringify({ large, ready }))
+    await audited(app, mode, 'the reader with a document too large')
+    await shoot(app, mode, 'reader-too-large', { desktop: true })
     if (phone) {
-      record(`${where}: where it shares, the band's control is held, with the kit's spinner in its mark's place, while the bytes are not yet in hand`, first.held === 'true' && first.spinner, JSON.stringify(first))
-      await audited(page, mode, 'the reader with a document too large, its bytes arriving')
-      await shoot(page, mode, 'reader-too-large-arriving')
-      held.release()
-      await page.waitForFunction((selector) => !document.querySelector(selector)?.hasAttribute('aria-disabled'), { timeout: 5000 }, `${READER} [data-testid=reader-large-share]`)
-      await sleep(SETTLED)
-      const ready = await control()
-      record(`${where}: once the bytes are in hand the band's control is ready, its mark the share mark, and still the only share control`,
-        ready.held === null && !ready.spinner && ready.drawn && (await page.evaluate(readerHolds)).share === null, JSON.stringify(ready))
-      await audited(page, mode, 'the reader with a document too large, its bytes in hand')
-      await shoot(page, mode, 'reader-too-large')
       await app.press(`${READER} [data-testid=reader-large-share]`)
       await page.waitForFunction(() => window.__shared.length === 1, { timeout: 5000 })
       const shared = await page.evaluate(() => window.__shared)
-      record(`${where}: the band's control hands the whole of it to the share sheet, read once, its body read to its end, with nothing fetched again`,
-        app.reads(month.id) === 1 && (await held.cut) === false && JSON.stringify(shared) === JSON.stringify([[{ name: 'month.md', type: 'text/markdown', size: month.bytes }]]), JSON.stringify({ reads: app.reads(month.id), shared }))
+      record(`${where}: the band's control hands the whole of it to the share sheet, read once, with nothing fetched again`,
+        app.reads(month.id) === 1 && JSON.stringify(shared) === JSON.stringify([[{ name: 'month.md', type: 'text/markdown', size: month.bytes }]]), JSON.stringify({ reads: app.reads(month.id), shared }))
     } else {
-      const cut = await Promise.race([held.cut, sleep(5000).then(() => 'not cut')])
-      record(`${where}: where it opens a tab, the band's control is ready at once, and the body is abandoned at the headers`, first.held === null && !first.spinner && cut === true, JSON.stringify({ first, cut }))
-      held.release()
-      await audited(page, mode, 'the reader with a document too large')
-      await shoot(page, mode, 'reader-too-large', { desktop: true })
       const tab = context.waitForTarget((target) => target.url().endsWith(`/api/files/${month.id}`), { timeout: 5000 })
       await app.press(`${READER} [data-testid=reader-large-share]`)
       await (await (await tab).page())?.close()
@@ -930,8 +1000,8 @@ async function states(mode, samples) {
     const textLarge = await page.evaluate(readerHolds)
     record(`${where}: a text file of ${Math.round(day.bytes / 1024)} KiB in Hebrew, Arabic and Latin, past the one limit of ${LIMIT / 1024} KiB, is too large, with its sentence and its band's control alone, nothing drawn`,
       textLarge.large === WORDS.tooLarge('day.txt', sharing) && !textLarge.drawn && textLarge.share === null && textLarge.bandControls === 1, JSON.stringify(textLarge))
-    await audited(page, mode, 'the reader with a text file too large')
-    await shoot(page, mode, 'reader-text-too-large')
+    await audited(app, mode, 'the reader with a text file too large')
+    await shoot(app, mode, 'reader-text-too-large')
     await backHome()
 
     // A text file of those scripts at the limit, drawn whole in one pre,
@@ -973,20 +1043,81 @@ async function states(mode, samples) {
   }
 }
 
-// 4. The picture's viewer, with the share control.
-async function viewer(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
+// 3b. Too large to draw, known at the headers while the body is held.
+async function heldAtHeaders(server, mode, samples) {
+  const where = whereOf(server, mode)
   const phone = mode.size === 'phone'
+  const app = await opened(server, mode, samples, [], ['week', 'month'])
+  const { page, context, openCard, control } = app
+  const { stub } = app.served
+  const { month } = app.files
+  try {
+    let held = null
+    stub.read(month.id, (read) => {
+      held = read.hold()
+      return held.answered
+    })
+    await openCard(month)
+    await readerIs(page, 'reader-large')
+    await sleep(SETTLED)
+    const sharing = phone ? 'share' : 'tab'
+    const atHeaders = await page.evaluate(readerHolds)
+    const first = await control()
+    record(`${where}: a Markdown document past its limit of ${LIMIT / 1024} KiB is said too large at its headers, while its body is still held, by the reader's status, nothing drawn, and its band's control is the one share control, the top holding none`,
+      atHeaders.large === WORDS.tooLarge('month.md', sharing) && atHeaders.outcome === 'status' && !atHeaders.drawn && atHeaders.share === null && atHeaders.bandControls === 1 &&
+        first.words === (phone ? WORDS.shareWords : WORDS.openInTabWords) && first.href === `/api/files/${month.id}` && first.target === '_blank' && first.height >= 43.5 && first.drawn,
+      JSON.stringify({ atHeaders, first }))
+    if (phone) {
+      record(`${where}: where it shares, the band's control is held, with the kit's spinner in its mark's place, while the bytes are not yet in hand`, first.held === 'true' && first.spinner, JSON.stringify(first))
+      await audited(app, mode, 'the reader with a document too large, its bytes arriving')
+      await shoot(app, mode, 'reader-too-large-arriving')
+      held.release()
+      await page.waitForFunction((selector) => !document.querySelector(selector)?.hasAttribute('aria-disabled'), { timeout: 5000 }, `${READER} [data-testid=reader-large-share]`)
+      await sleep(SETTLED)
+      const ready = await control()
+      record(`${where}: once the bytes are in hand the band's control is ready, its mark the share mark, and still the only share control`,
+        ready.held === null && !ready.spinner && ready.drawn && (await page.evaluate(readerHolds)).share === null, JSON.stringify(ready))
+      await audited(app, mode, 'the reader with a document too large, its bytes in hand')
+      await app.press(`${READER} [data-testid=reader-large-share]`)
+      await page.waitForFunction(() => window.__shared.length === 1, { timeout: 5000 })
+      const shared = await page.evaluate(() => window.__shared)
+      record(`${where}: the band's control hands the whole of it to the share sheet, read once, its body read to its end, with nothing fetched again`,
+        app.reads(month.id) === 1 && (await held.cut) === false && JSON.stringify(shared) === JSON.stringify([[{ name: 'month.md', type: 'text/markdown', size: month.bytes }]]), JSON.stringify({ reads: app.reads(month.id), shared }))
+    } else {
+      const cut = await Promise.race([held.cut, sleep(5000).then(() => 'not cut')])
+      record(`${where}: where it opens a tab, the band's control is ready at once, and the body is abandoned at the headers`, first.held === null && !first.spinner && cut === true, JSON.stringify({ first, cut }))
+      held.release()
+      const tab = context.waitForTarget((target) => target.url().endsWith(`/api/files/${month.id}`), { timeout: 5000 })
+      await app.press(`${READER} [data-testid=reader-large-share]`)
+      await (await (await tab).page())?.close()
+    }
+  } catch (error) {
+    record(`${where}: too large at the headers, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// The viewer's conversation: her hill, sent, and his sea, presented; and
+// the App over it.
+function overPictures(server, mode, samples) {
   const hill = fileObject('5566778899001122', 'hill.png', 'image/png', samples.sizes.hill, [1200, 800], 'sent')
   const sea = fileObject('6677889900112233', 'sea.png', 'image/png', samples.sizes.sea, [1200, 800])
-  const app = await open(mode, {
+  return open(server, mode, {
     messages: conversation([hill], [sea]),
     files: {
       [`/api/files/${hill.id}`]: { type: hill.media_type, path: samples.at('hill.png'), direction: 'sent' },
       [`/api/files/${sea.id}`]: { type: sea.media_type, path: samples.at('sea.png'), direction: 'presented' },
     },
-  })
-  const { page, stub, context } = app
+  }).then((app) => ({ ...app, hill, sea }))
+}
+
+// 4. The picture's viewer, with the share control.
+async function viewer(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const phone = mode.size === 'phone'
+  const app = await overPictures(server, mode, samples)
+  const { page, context, hill } = app
   try {
     await page.waitForFunction(() => [...document.querySelectorAll('img')].every((img) => img.complete && img.naturalWidth > 0), { timeout: 15000 })
     await app.press(`[data-testid=file-picture][aria-label="View ${I('hill.png')}"]`)
@@ -1012,8 +1143,8 @@ async function viewer(mode, samples) {
     record(`${where}: the viewer has the share control at the close control's left, a target of 44 whose face is the round outline's, a link to the picture's bytes in a new tab, named by what it does, and opens with the focus on its close control`,
       look.name === (phone ? WORDS.share('hill.png') : WORDS.openInTab('hill.png')) && look.href === `/api/files/${hill.id}` && look.target === '_blank noopener noreferrer' && look.size.join(' ') === '44 44' && look.face && look.beside && look.focus === 'viewer-close',
       JSON.stringify(look))
-    await audited(page, mode, 'the viewer with its share control')
-    await shoot(page, mode, 'viewer-share')
+    await audited(app, mode, 'the viewer with its share control')
+    await shoot(app, mode, 'viewer-share')
     if (phone) {
       await app.press('[data-testid=viewer-share]')
       await page.waitForFunction(() => window.__shared.length === 1, { timeout: 5000 })
@@ -1028,23 +1159,6 @@ async function viewer(mode, samples) {
     }
     await page.keyboard.press('Escape')
     await sleep(SETTLED)
-    if (phone) {
-      // A presented picture is read again to be shared; its read refused,
-      // a band at the viewer's foot says so.
-      await app.press(`[data-testid=file-picture][aria-label="View ${I('sea.png')}"]`)
-      await page.waitForSelector('[data-testid=picture-viewer][open]')
-      await sleep(SETTLED)
-      stub.read(sea.id, (read) => read.fail())
-      refuse(500, `/api/files/${sea.id}`)
-      await app.press('[data-testid=viewer-share]')
-      await page.waitForSelector('[data-testid=viewer-unshared]', { timeout: 5000 })
-      await sleep(SETTLED)
-      const band = await page.$eval('[data-testid=viewer-unshared]', (said) => ({ words: said.querySelector('[data-slot=alert-description]').textContent.trim(), role: said.getAttribute('role'), fill: getComputedStyle(said).backgroundColor === window.e2e.colour('destructive-subtle') }))
-      record(`${where}: where the picture's bytes could not be read to share it, a band of alarm at the viewer's foot says so`, band.words === WORDS.notOpened('sea.png') && band.role === 'alert' && band.fill, JSON.stringify(band))
-      await audited(page, mode, 'the viewer, its picture not shared')
-      await page.keyboard.press('Escape')
-      await sleep(SETTLED)
-    }
   } catch (error) {
     record(`${where}: the viewer's share control, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -1052,15 +1166,52 @@ async function viewer(mode, samples) {
   }
 }
 
+// 4b. A presented picture is read again to be shared; its read refused, a
+// band at the viewer's foot says so.
+async function viewerUnshared(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await overPictures(server, mode, samples)
+  const { page, sea } = app
+  try {
+    await page.waitForFunction(() => [...document.querySelectorAll('img')].every((img) => img.complete && img.naturalWidth > 0), { timeout: 15000 })
+    await app.press(`[data-testid=file-picture][aria-label="View ${I('sea.png')}"]`)
+    await page.waitForSelector('[data-testid=picture-viewer][open]')
+    await sleep(SETTLED)
+    app.served.stub.read(sea.id, (read) => read.fail())
+    refuse(500, `/api/files/${sea.id}`)
+    await app.press('[data-testid=viewer-share]')
+    await page.waitForSelector('[data-testid=viewer-unshared]', { timeout: 5000 })
+    await sleep(SETTLED)
+    const band = await page.$eval('[data-testid=viewer-unshared]', (said) => ({ words: said.querySelector('[data-slot=alert-description]').textContent.trim(), role: said.getAttribute('role'), fill: getComputedStyle(said).backgroundColor === window.e2e.colour('destructive-subtle') }))
+    record(`${where}: where the picture's bytes could not be read to share it, a band of alarm at the viewer's foot says so`, band.words === WORDS.notOpened('sea.png') && band.role === 'alert' && band.fill, JSON.stringify(band))
+    await audited(app, mode, 'the viewer, its picture not shared')
+    await page.keyboard.press('Escape')
+    await sleep(SETTLED)
+  } catch (error) {
+    record(`${where}: the viewer, its picture not shared, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// Each journey, at every size unless it names its own, and, for one the
+// real server cannot make happen, why: it runs on the stub alone.
+const JOURNEYS = [
+  { run: walk },
+  { run: loading, scripted: 'a read held while its bytes arrive is the stub\'s script, and the real server answers a read at once' },
+  { run: states },
+  { run: failures, scripted: 'a read refused with a 500 or dropped is a fault, and the memory never forgets a file a message holds, so the real server never answers 404 for one' },
+  { run: heldAtHeaders, scripted: 'a body held after its headers is the stub\'s script, and only it can say whether the App cut the body off' },
+  { run: viewer },
+  { run: viewerUnshared, sizes: ['phone'], scripted: 'a read refused with a 500 is a fault' },
+]
+
 // The run, once every step above is defined.
 try {
   const samples = await makeSamples()
   record(`the reader's one limit is read from lib/reader.ts, ${LIMIT / 1024} KiB`, Number.isSafeInteger(LIMIT) && LIMIT > 0, String(LIMIT))
-  for (const mode of MODES) {
-    await walk(mode, samples)
-    await states(mode, samples)
-    await viewer(mode, samples)
-  }
+  for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
+  await runJourneys(JOURNEYS, MODES, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)
