@@ -51,8 +51,9 @@
 //
 // A file a test serves itself: fixtures.files maps a path, its query
 // aside, to the file's type and where it is on disk, {type, path}, and a
-// GET of that path answers it, before any route of the API. The App's own
-// fixtures give none.
+// GET of that path answers it, before any route of the API; under
+// /api/files/<id>, a path of null is a file whose bytes are gone. The App's
+// own fixtures give none.
 //
 // A message's files, as the baseline of 0.2.0 has them (its HTTP section):
 // - POST /api/files takes a file's bytes as the raw body, its length
@@ -68,16 +69,20 @@
 //   stub is kept in `uploads`.
 // - POST /api/messages takes {id, text} or {id, text, files}, files a list
 //   of one to ten distinct IDs, and refuses any other body as malformed.
-//   Then, in the order the baseline settles: busy, and wrapping_up where
-//   the turn's script refuses so, as today; and only then, as the turn
-//   records her message, since the memory decides both, message_refused
-//   for text of white space alone with no files, and unknown_file for a
-//   file that is neither unattached nor attached at the same place to the
-//   message of this ID: each a 400 before the stream, or an error event
-//   once it has begun. Recording the message attaches its files, and keeps
-//   words of white space alone, sent with files, as empty. later() lets a
-//   day pass: every file not yet attached is forgotten, as the server
-//   forgets one after 24 hours.
+//   Then, in the order the baseline settles: wrapping_up while a wrap-up
+//   holds the turn (state.wrappingUp), or where the turn's script refuses
+//   so, and busy, as today; and only then, as the turn records her
+//   message, since the memory decides both, message_refused for text of
+//   white space alone with no files, and unknown_file for a file that is
+//   neither unattached nor attached at the same place to the message of
+//   this ID: each a 400 before the stream, or an error event once it has
+//   begun. An ID her message holds already, with other words or other
+//   files, is id_taken, an error event, as the server's turn refuses it.
+//   Recording the message attaches its files, and keeps words of white
+//   space alone, sent with files, as empty. later() lets a day pass: every
+//   file not yet attached is forgotten, as the server forgets one after 24
+//   hours, its bytes no longer served, and it gives how many it forgot.
+//   lose() loses the record of a file a message holds, as no server can.
 // - Every message of GET /api/messages and of its earlier pages carries
 //   `files`, empty when it has none. A reply may be recorded with files,
 //   and with no words.
@@ -91,8 +96,9 @@
 //   a presented file's tag, read as the server reads If-None-Match, with the
 //   same headers but its length. A test's file is named by its entry's
 //   `name`, or the base name of its path. 404 not_found for an ID not of
-//   the form the server gives one, which is never looked up, or no such
-//   file, and 410 gone for one whose bytes are gone. What each read of a
+//   the form the server gives one, as it stands in the path and never
+//   percent-decoded, which is never looked up, or no such file, and 410
+//   gone for one whose bytes are gone. What each read of a
 //   file does may be scripted by the test, by the file's ID, one read at a
 //   time, as an upload is: a script may hold it, fail it with a 500, drop
 //   its connection with no answer, or send its headers and its first byte
@@ -171,6 +177,7 @@ const FILE_REFUSED = {
 const MESSAGE_REFUSED = {
   message_refused: "a message's text holds more than white space, or the message has files",
   unknown_file: 'A file this message names is not one the server holds for it: it was never received, has expired, or belongs to another message.',
+  id_taken: "Another message holds this message's ID.",
 }
 
 // A name as RFC 5987 writes it in filename*=UTF-8'': percent-encoded as
@@ -221,7 +228,7 @@ function tagHeld(given, tag) {
 }
 
 // A file's ID, of the form the server gives one: 16 hexadecimal digits.
-const FILE_ID = /^[0-9a-f]{16}$/
+export const FILE_ID = /^[0-9a-f]{16}$/
 
 // A file's name from X-File-Name, or null when it is not one: missing,
 // not percent-encoded UTF-8, empty, over 255 characters, or holding a
@@ -344,6 +351,9 @@ export function createStub({ root, fixtures }) {
     turn: null,
     newSessionDelay: 0,
     afterNewSession: null,
+    // Whether a wrap-up holds the turn, as the Scheduler's does: a message
+    // is then refused wrapping_up.
+    wrappingUp: false,
     // The real server's KEEP_ALIVE, in milliseconds.
     keepAlive: 15000,
     // The names the memory holds for another, by field.
@@ -506,7 +516,14 @@ export function createStub({ root, fixtures }) {
           } else turn.refuse(400, kind, told)
           return false
         }
-        record('user', body.files && !body.text.trim() ? '' : body.text, body.id, (body.files ?? []).map((id) => held.get(id).object))
+        const words = body.files && !body.text.trim() ? '' : body.text
+        const holding = state.messages.find((message) => message.sender === 'user' && message.id === body.id)
+        if (holding && (holding.text.trim() !== words.trim() || JSON.stringify((holding.files ?? []).map((file) => file.id)) !== JSON.stringify(body.files ?? []))) {
+          turn.event('error', { error: 'id_taken', message: MESSAGE_REFUSED.id_taken })
+          turn.end()
+          return false
+        }
+        record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object))
         return true
       },
       event(name, data) {
@@ -596,6 +613,7 @@ export function createStub({ root, fixtures }) {
     if (!shaped(body)) {
       return refuse(res, 400, 'bad_request', `The body is a JSON object with exactly id and text, each a string, and files if it has any, a list of 1 to ${FILES_MOST} distinct file IDs.`)
     }
+    if (state.wrappingUp) return refuse(res, 409, 'wrapping_up', fixtures.told.wrapping_up)
     if (state.turn || state.writing) return refuse(res, 409, 'busy', fixtures.told.busy)
     const script = turns.shift() ?? defaultTurn
     const turn = turnFor(req, res, body)
@@ -715,7 +733,7 @@ export function createStub({ root, fixtures }) {
   const refused = (kind) => [FILE_REFUSED[kind][0], kind, FILE_REFUSED[kind][1]]
 
   // GET /api/files/<id>: a file's bytes, with the route's headers, or what
-  // the read's script does.
+  // the read's script does. Its ID is tested as it stands in the path.
   async function fileBytes(req, res, pathname, id) {
     if (!FILE_ID.test(id)) return refuse(res, 404, 'not_found', 'No file has that ID.')
     const script = readScripts.get(pathname)?.shift()
@@ -888,7 +906,8 @@ export function createStub({ root, fixtures }) {
     if (!methods.includes(req.method)) {
       return refuse(res, 405, 'method_not_allowed', `This route takes ${methods.join(' and ')} alone.`, { Allow: methods.join(', ') })
     }
-    const id = idOf(pathname.match(pattern)[1] ?? '')
+    const raw = pathname.match(pattern)[1] ?? ''
+    const id = idOf(raw)
     const key = `${req.method} ${pattern.source}`
     switch (key) {
       case `GET ${ROUTES[0][0].source}`:
@@ -1017,7 +1036,7 @@ export function createStub({ root, fixtures }) {
       case `POST ${ROUTES[16][0].source}`:
         return uploadFile(req, res)
       case `GET ${ROUTES[17][0].source}`:
-        return fileBytes(req, res, pathname, id)
+        return fileBytes(req, res, pathname, raw)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1129,9 +1148,22 @@ export function createStub({ root, fixtures }) {
       readScripts.get(at).push(script)
     },
     // A day passes: every file not yet attached is forgotten, as the server
-    // forgets one after 24 hours, so that a message naming it is refused.
+    // forgets one after 24 hours, so that a message naming it is refused
+    // and its bytes are not served; gives how many it forgot.
     later() {
-      for (const [id, upload] of held) if (upload.message === null) held.delete(id)
+      let forgot = 0
+      for (const [id, upload] of held) {
+        if (upload.message !== null) continue
+        held.delete(id)
+        served.delete(`/api/files/${id}`)
+        forgot += 1
+      }
+      return forgot
+    },
+    // Loses the record of a file a message holds, as no server loses one, so
+    // that a read of it is 404.
+    lose(id) {
+      served.delete(`/api/files/${id}`)
     },
     // The agent's first words, the next time they are due.
     firstWords(script) {
