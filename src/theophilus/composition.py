@@ -70,6 +70,17 @@ What the parts share:
   memory. The Scheduler forgets those no message named in time, at start
   and at the start of each day, and sweeps uploads/ at start, before the
   API server serves.
+- A file the agent presents: the Tool server's present tool reads it
+  through the Files port, records it in the memory for the message the
+  API server is answering, the one it names in "answering", and publishes
+  it to the file board, which the stream of that message's reply watches.
+  The Tool server's tools the agent calls unasked, UNASKED, are given to
+  Guardrails and to the Chat turn's provider from that one constant.
+- The Workspace's outputs/: Guardrails is given the Workspace, and allows
+  a Write or an Edit under its outputs/ unasked. Nothing here makes the
+  folder: the agent's first Write there does, as Claude Code's Write makes
+  the folders a file's path needs, so that it is the agent's own folder,
+  made only once the agent has something to put in it.
 
 The environment:
 
@@ -185,6 +196,7 @@ from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.agent_photo import AgentPhoto
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
+from theophilus.file_board import FileBoard
 from theophilus.guardrails import Guardrails
 from theophilus.http_guard import LOOPBACK
 from theophilus.notices import NoticeBoard
@@ -194,7 +206,12 @@ from theophilus.ports.notices import SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
-from theophilus.tool_server import SEARCH_TOOL, ToolServer
+from theophilus.tool_server import (
+    PRESENT_TOOL,
+    SEARCH_TOOL,
+    UNASKED,
+    ToolServer,
+)
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.forgetting import forgetting
@@ -399,7 +416,9 @@ class Theophilus:
         self.log = log
         self.recorder = Recorder(log, clock=clock,
                                  search_tool=tool_prefix(TOOL_SERVER) +
-                                 SEARCH_TOOL)
+                                 SEARCH_TOOL,
+                                 present_tool=tool_prefix(TOOL_SERVER) +
+                                 PRESENT_TOOL)
         self.recorder.record("theophilus", "starting", fields={
             "version": __version__, "connectors": configuration.connectors,
             "model": configuration.model})
@@ -466,15 +485,23 @@ class Theophilus:
         self._memory_of = memory_of
 
         # A message's files, in the Workspace, behind a proxy for each
-        # caller: the API server, which stores and serves them, and the
-        # Scheduler, which forgets them.
+        # caller: the API server, which stores and serves them, the
+        # Scheduler, which forgets them, and the Tool server, which presents
+        # the agent's.
         files = WorkspaceFiles(configuration.workspace)
         self._files_of = {caller: recorder.proxy(files, caller, "files")
-                          for caller in ("api_server", "scheduler")}
+                          for caller in ("api_server", "scheduler",
+                                         "tool_server")}
+        # The file board: each file the agent presents, published by the
+        # Tool server and watched by the stream of the reply it goes with.
+        self.board = FileBoard()
 
         self.guardrails = Guardrails(
             settings_of["guardrails"], own_tools=tool_prefix(TOOL_SERVER),
             search_tool=tool_prefix(TOOL_SERVER) + SEARCH_TOOL,
+            unasked=tuple(tool_prefix(TOOL_SERVER) + name
+                          for name in UNASKED),
+            workspace=configuration.workspace,
             turn_limit=CHAT_TIMEOUT, clock=seconds, now=clock,
             log=recorder.stamped())
         if runner is None:
@@ -669,20 +696,24 @@ class Theophilus:
             port=self.configuration.port, hosts=self.configuration.hosts,
             notices=self.notices, files=self._files_of["api_server"],
             record_attachment=api.record_attachment,
-            attachment=api.attachment, clock=self._clock)
+            attachment=api.attachment, clock=self._clock, board=self.board)
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
             # holds this memory.
         if self.configuration.run_dir is not None:
             clear_run_files(str(self.configuration.run_dir))
+        api_server = self.api
         self.tools = ToolServer(
             self._memory_of["tool_server"], permission_tool=PERMISSION_TOOL,
             permissions=recorder.permissions(self.guardrails.request),
-            log=recorder.stamped(), begin=recorder.bound)
+            log=recorder.stamped(), begin=recorder.bound,
+            files=self._files_of["tool_server"],
+            board=recorder.presenting(self.board),
+            turn=lambda: api_server.answering, clock=self._clock)
         self._unwatch = self.guardrails.watch(recorder.watcher)
         self.provider.tool_server = self.tools.url
         self.provider.permission_tool = PERMISSION_TOOL
-        self.provider.search_tool = SEARCH_TOOL
+        self.provider.unasked = UNASKED
         names = self._theophilus_names()
         if names is not None:
             self.memory.set_parties(names)

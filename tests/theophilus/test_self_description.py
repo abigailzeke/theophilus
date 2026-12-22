@@ -26,8 +26,10 @@ from theophilus.adapters.outbound.claude_code import (
     ClaudeCodeProvider,
 )
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.composition import PERMISSION_TOOL, Theophilus
-from theophilus.ports.files import UPLOADS
+from theophilus.guardrails import OUTPUTS_WRITE, Decided, allow
+from theophilus.ports.files import OUTPUTS, UPLOADS
 from theophilus.ports.memory import (
     ContextPart,
     Message,
@@ -36,7 +38,7 @@ from theophilus.ports.memory import (
 )
 from theophilus.ports.provider import Attached, Reply
 from theophilus.ports.secret_store import MemoryKey
-from theophilus.tool_server import SEARCH_TOOL
+from theophilus.tool_server import PRESENT_TOOL, SEARCH_TOOL
 from theophilus.use_cases import chat_turn as chat_turn_module
 from theophilus.use_cases import first_words as first_words_module
 from theophilus.use_cases.chat_turn import chat_turn, self_description
@@ -62,8 +64,8 @@ def test_it_ships_with_the_package_beside_the_use_cases():
     assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
 
 
-def test_it_is_under_152_words():
-    assert len(DESCRIPTION.split()) < 152
+def test_it_is_under_157_words():
+    assert len(DESCRIPTION.split()) < 157
 
 
 def test_it_opens_with_a_heading_of_its_own_as_the_memorys_parts_do():
@@ -149,7 +151,7 @@ def started(tmp_path):
 
 def test_it_claims_the_memorys_search_and_the_permissions_as_wired(started):
     assert "You can search the memory" in DESCRIPTION
-    assert started.provider.inner.search_tool == SEARCH_TOOL
+    assert SEARCH_TOOL in started.provider.inner.unasked
     assert "some ask the user's permission first" in DESCRIPTION
     assert started.provider.inner.permission_tool == PERMISSION_TOOL
     assert started.api.permissions is not None
@@ -181,7 +183,8 @@ def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them():
     assert ("Files the user sends are listed with the message, each by its "
             "path in the Workspace: read each with the Read tool before "
             "answering, and write what you make for the user under outputs/ "
-            "in the Workspace.") in DESCRIPTION
+            "in the Workspace and present it with present_file.") \
+        in DESCRIPTION
     # A file reaches the server by its two routes alone, and is kept under
     # uploads/ in the Workspace.
     assert {route: methods for route, methods in ROUTES.items()
@@ -210,13 +213,45 @@ def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
             "message.") in DESCRIPTION
     # No tool that schedules, and no Notifier port: the Notice port tells
     # an open App to read again, and sends no notification.
-    assert set(started.tools.table) == {SEARCH_TOOL, PERMISSION_TOOL}
+    assert list(started.tools.table) == [SEARCH_TOOL, PRESENT_TOOL,
+                                         PERMISSION_TOOL]
     assert not any(tool in TOOLS for tool in ("CronCreate", "ScheduleWakeup",
                                               "PushNotification", "Agent"))
     port_modules = {path.stem for path in
                     Path(ports.__file__).parent.glob("*.py")}
     assert port_modules == {"__init__", "files", "log", "memory", "notices",
                             "provider", "secret_store"}
+
+
+def test_the_folder_it_says_to_write_under_is_the_one_a_write_is_allowed_in(
+        started):
+    # The folder by its one constant: the sentence names it, and Guardrails
+    # allows a Write in it, under the Workspace the run works in, unasked,
+    # and in no other.
+    assert (f"write what you make for the user under {OUTPUTS}/ in the "
+            f"Workspace and present it with {PRESENT_TOOL}.") in DESCRIPTION
+    workspace = Path(started.provider.inner.workspace)
+    folder = workspace / OUTPUTS
+
+    def decided(path):
+        asked = started.guardrails.request(
+            "Write", {"file_path": str(path), "content": "The week."})
+        return asked.by if isinstance(asked, Decided) else None
+
+    allowed = started.guardrails.request(
+        "Edit", {"file_path": str(folder / "plan.md"), "old_string": "a",
+                 "new_string": "b"})
+    assert isinstance(allowed, Decided) and allowed.result == allow()
+    assert decided(folder / "plan.md") == OUTPUTS_WRITE
+    assert decided(folder / "2026" / "plan.md") == OUTPUTS_WRITE
+    for other in (workspace / f"{OUTPUTS}x" / "plan.md",
+                  workspace / "plan.md", workspace.parent / OUTPUTS / "x.md"):
+        assert decided(other) != OUTPUTS_WRITE
+    # The tool it names is served, and called unasked.
+    assert PRESENT_TOOL in started.tools.table
+    assert PRESENT_TOOL in started.provider.inner.unasked
+    assert tool_prefix(TOOL_SERVER) + PRESENT_TOOL in \
+        started.guardrails.unasked
 
 
 def test_it_says_seven_sentences_each_held_by_a_test_here():

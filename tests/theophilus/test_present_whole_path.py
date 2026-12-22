@@ -1,0 +1,209 @@
+"""A file the agent makes, on the whole path, through the composition root:
+Theophilus, made in a temporary folder and started on port 0, answers a
+message with a run that replays message-present-file.json, which does
+what the recorded run did at each of its tool calls: its Write sends its
+permission request to the Tool server's permission tool, and writes the
+file once allowed; its present_file calls the Tool server. The Write under
+outputs/ is allowed with nothing put to the user, the file is presented,
+the reply's stream carries it as a "file" event before the reply, the
+reply is recorded with it, the conversation's route lists it, its bytes
+are served, and the log keeps the decision and the file presented by its
+path, and nothing of its name or its words."""
+
+import http.client
+import json
+import re
+import threading
+from pathlib import Path
+
+import pytest
+
+from test_claude_code import lines, recorded, value
+from test_claude_code import events as recorded_events
+from test_composition import placed, request
+from theophilus.composition import Theophilus
+from theophilus.guardrails import Waiting
+from theophilus.ports.memory import Parties
+from theophilus.user_settings import UserSettings
+
+RECORDED_WORKSPACE = "/workspace"
+WRITTEN = "outputs/kestrel-notes.md"
+WORDS = "# Kestrel\n\nThe boathouse opens at nine.\n"
+
+
+def tool_call(url, name, arguments):
+    """Calls a tool of the Tool server at url, as Claude Code does, and
+    gives its result's text and whether it is an error."""
+    found = re.fullmatch(r"http://([0-9.]+):([0-9]+)(/mcp)", url)
+    connection = http.client.HTTPConnection(found.group(1),
+                                            int(found.group(2)), timeout=20)
+    connection.request("POST", "/mcp", body=json.dumps(
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+         "params": {"name": name, "arguments": arguments}}).encode(),
+        headers={"Content-Type": "application/json",
+                 "mcp-protocol-version": "2025-11-25"})
+    result = json.loads(connection.getresponse().read())["result"]
+    connection.close()
+    return result["content"][0]["text"], result["isError"]
+
+
+class PresentingRun:
+    """The recording, with each tool call done as the recorded run did it,
+    in the run's own Workspace: what each was answered is kept."""
+
+    def __init__(self, args, cwd):
+        self.args, self.cwd = args, cwd
+        self.recording = recorded("message-present-file")
+        self.done = []
+        self.stopped = threading.Event()
+
+    def output(self):
+        url = json.loads(value(self.args, "--mcp-config"))["mcpServers"][
+            "theophilus"]["url"]
+        approve = value(self.args, "--permission-prompt-tool").removeprefix(
+            "mcp__theophilus__")
+        # The recorded run's Workspace is this run's.
+        for event in json.loads(json.dumps(recorded_events(
+                self.recording)).replace(RECORDED_WORKSPACE, self.cwd)):
+            if self.stopped.is_set():
+                return
+            for call in tool_calls(event):
+                given = call["input"]
+                if call["name"] == "Write":
+                    answer = json.loads(tool_call(url, approve, {
+                        "tool_name": "Write", "input": given,
+                        "tool_use_id": call["id"]})[0])
+                    if answer["behavior"] == "allow":
+                        # As Claude Code's Write does, the folders the path
+                        # needs are made: outputs/ among them.
+                        written = Path(given["file_path"])
+                        written.parent.mkdir(parents=True, exist_ok=True)
+                        written.write_text(given["content"])
+                    self.done.append(("Write", answer))
+                else:
+                    self.done.append((call["name"], tool_call(
+                        url, call["name"].removeprefix("mcp__theophilus__"),
+                        given)))
+            yield from lines([event])
+
+    def wait(self):
+        return self.recording["code"]
+
+    def errors(self):
+        return ""
+
+    def stop(self):
+        self.stopped.set()
+
+
+def tool_calls(event):
+    if event.get("type") != "assistant":
+        return []
+    return [block for block in event["message"]["content"]
+            if block["type"] == "tool_use"]
+
+
+class Runner:
+    def __init__(self):
+        self.runs = []
+
+    def start(self, args, input, cwd):
+        if "--resume" in args:
+            from test_claude_code import Replay
+            return Replay(recorded("message-resume-not-found"))
+        run = PresentingRun(list(args), cwd)
+        self.runs.append(run)
+        return run
+
+
+@pytest.fixture
+def started(tmp_path):
+    config = placed(tmp_path)
+    config.settings_dir.mkdir(mode=0o700)
+    UserSettings(config.settings_dir).save_names(Parties("Lark", "Ana Lima"))
+    runner = Runner()
+    theophilus = Theophilus(config, runner=runner)
+    theophilus.start()
+    asked = []
+    theophilus.guardrails.watch(
+        lambda event: asked.append(event) if isinstance(event, Waiting)
+        else None)
+    yield theophilus, runner, asked, config
+    theophilus.stop()
+
+
+def test_a_file_written_under_outputs_is_presented_with_the_reply(started):
+    theophilus, runner, asked, config = started
+    assert not (config.workspace / "outputs").exists()
+    status, stream = request(theophilus, "POST", "/api/messages",
+                             {"id": "m-1", "text": "Note when the boathouse "
+                              "opens."})
+    assert status == 200
+    [run] = runner.runs
+    assert [name for name, _ in run.done] == [
+        "Write", "mcp__theophilus__present_file"]
+    assert run.done[0][1] == {"behavior": "allow"}
+    assert run.done[1][1] == ("The file is presented: the user sees it with "
+                              "your reply, and can open it.", False)
+    assert asked == []
+    assert (config.workspace / WRITTEN).read_text() == WORDS
+
+    # The stream: the file, then the reply, which carries none.
+    names = [event for event, _ in stream]
+    assert names.count("file") == 1
+    assert names[names.index("file"):] == ["file", "text", "reply"]
+    [shown] = [data for event, data in stream if event == "file"]
+    assert re.fullmatch(r"[0-9a-f]{16}", shown["id"])
+    assert shown == {"id": shown["id"], "name": "kestrel-notes.md",
+                     "media_type": "text/markdown",
+                     "bytes": len(WORDS.encode()), "width": None,
+                     "height": None, "direction": "presented"}
+    assert stream[-1] == ("reply", {"text": "Done.", "context_tokens":
+                                    stream[-1][1]["context_tokens"],
+                                    "context_window":
+                                    stream[-1][1]["context_window"]})
+
+    # The record: the reply holds it, and the route lists it.
+    status, listed = request(theophilus, "GET", "/api/messages")
+    assert status == 200
+    reply = listed["messages"][0]
+    assert (reply["sender"], reply["text"], reply["files"]) == (
+        "agent", "Done.", [shown])
+    held = theophilus.memory.attachment(shown["id"])
+    assert (held.path, held.turn) == (WRITTEN, "m-1")
+
+    # Its bytes, as a presented file's.
+    connection = http.client.HTTPConnection(*theophilus.api.address,
+                                            timeout=10)
+    connection.request("GET", f"/api/files/{shown['id']}")
+    response = connection.getresponse()
+    assert (response.status, response.read().decode()) == (200, WORDS)
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    connection.close()
+
+
+def test_the_log_keeps_the_decision_and_the_file_by_its_path_alone(started):
+    theophilus, _, _, config = started
+    request(theophilus, "POST", "/api/messages",
+            {"id": "m-1", "text": "Note when the boathouse opens."})
+    entries = theophilus.log.read_message("m-1")
+    found = [(kept.entry.component, kept.entry.name, dict(kept.entry.fields))
+             for kept in entries]
+    written = str(config.workspace / WRITTEN)
+    assert ("guardrails", "decided", {
+        "by": "outputs", "answer": "allow", "call": "toolu_recorded01",
+        "tool": "Write", "path": written}) in found
+    assert ("tool_server", "file_presented", {"path": WRITTEN}) in found
+    assert ("agent", "tool_called", {
+        "tool": "mcp__theophilus__present_file", "call": "toolu_recorded02",
+        "path": written}) in found
+    assert not any(name == "waiting" for _, name, _ in found)
+    kept = json.dumps(found)
+    assert "boathouse" not in kept and "Kestrel" not in kept
+
+
+def test_a_message_answered_with_no_file_draws_none(started, tmp_path):
+    theophilus, _, _, _ = started
+    status, listed = request(theophilus, "GET", "/api/messages")
+    assert status == 200 and listed["messages"] == []
+    assert theophilus.board._watchers == {}
