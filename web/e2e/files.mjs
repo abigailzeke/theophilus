@@ -1699,15 +1699,17 @@ async function underTheTop(server, mode, samples) {
 // refusal; the reads of each, a presented file's 304 by its tag, weak or
 // "*", a file gone, one unknown and IDs of other forms, one in capitals,
 // one percent-encoded and one not UTF-8; the methods a route does not
-// take; messages refused before their stream, then sent with files, and
-// the conversation read; and a day passing, then the read of a file no
-// message named and a message naming it. Alike is the same status, every
-// header with the same value, the connection ended alike, and the same
-// body: the same bytes, or the same JSON, a file's ID the server made held
-// to its form, or a reply's stream the same events; and of the
-// conversation, the same files on each message; but for the differences
-// STANDING lets stand, each named. A JSON body's Content-Length is held to
-// that body's own length, on each side.
+// take; messages refused before their stream, then sent with files, then
+// one whose reply presents a Markdown file and a picture, and the
+// conversation read; and a day passing, then the read of a file no message
+// named and a message naming it. Alike is the same status, every header
+// with the same value, the connection ended alike, and the same body: the
+// same bytes, or the same JSON, a file's ID the server made held to its
+// form, or a reply's stream the same events, each file presented among
+// them in its place and with its file object; and of the conversation, the
+// same files on each message; but for the differences STANDING lets
+// stand, each named. A JSON body's Content-Length is held to that body's
+// own length, on each side.
 async function alike(samples) {
   const plan = await readFile(samples['plan.md'])
   const conversation = {
@@ -1800,6 +1802,8 @@ async function askedOf(served, asked, { picture, plan, bytes, samples }) {
   await message('a message with files', { id: 'f1', text: 'The hill and the plan.', files: [ids.picture, ids.markdown] })
   await message('a message of files alone', { id: 'f2', text: ' ', files: [ids.pdf] })
   await message('a message naming a file another holds', { id: 'f3', text: 'Again', files: [ids.pdf] })
+  await served.presenting({ words: 'Here they are.', files: [samples['plan.md'], samples['hill.png']] })
+  await message('a message whose reply presents a Markdown file and a picture', { id: 'p1', text: 'Write it up, with the view.' })
   await ask('the conversation, as it is read', 'GET', '/api/messages')
   asked.set('the conversation\'s files', { value: (await served.read()).messages.map((each) => [each.sender, each.text.length > 0, each.files.map(({ id, ...file }) => file)]) })
   // A day passing: the files no message named are forgotten, the one
@@ -1826,8 +1830,10 @@ async function askedOf(served, asked, { picture, plan, bytes, samples }) {
 //   Connection and Keep-Alive; `kept`, the stub's connection kept after a
 //   JSON answer, where the real server ends it; `streamed`, in a reply's
 //   stream, its `text` pieces and the reply's own words, which are each
-//   provider's own, its events' names in order, each error's kind and the
-//   reply's keys held alike; and `read`, of the conversation read,
+//   provider's own, and the ID of each file presented, which each server
+//   makes at random, held to its form instead: its events' names in order,
+//   each error's kind, each file's object, field by field, and the reply's
+//   keys held alike; and `read`, of the conversation read,
 //   everything but its messages' files, which are compared apart: its
 //   session, its times and its replies are each server's own.
 const STANDING = {
@@ -1841,8 +1847,9 @@ class RouteUnlisted extends Error {
 }
 
 // A reply's stream as alike() compares it: its events in order, each by its
-// name, a run of `text` pieces as one, an error by its kind and a reply by
-// its keys; a comment, the keep-alive's, is no event.
+// name, a run of `text` pieces as one, an error by its kind, a file
+// presented by its file object, its fields by name and its ID held to its
+// form, and a reply by its keys; a comment, the keep-alive's, is no event.
 function eventsOf(body) {
   const events = []
   for (const block of body.toString('utf8').split('\n\n')) {
@@ -1856,10 +1863,18 @@ function eventsOf(body) {
       // Not JSON: compared by its name alone.
     }
     if (name === 'text' && events.at(-1) === 'text') continue
-    events.push(name === 'error' ? `error: ${data?.error}` : name === 'reply' ? `reply: ${Object.keys(data ?? {}).sort().join(', ')}` : name)
+    events.push(name === 'error' ? `error: ${data?.error}` : name === 'reply' ? `reply: ${Object.keys(data ?? {}).sort().join(', ')}` : name === 'file' ? `file: ${fieldsOf(data)}` : name)
   }
   return events
 }
+
+// A file object's fields, by name, each with its value, an ID of the
+// server's form said as such.
+const fieldsOf = (file) =>
+  Object.entries(file ?? {})
+    .map(([name, value]) => `${name} ${name === 'id' && FILE_ID.test(value) ? '<a file ID>' : JSON.stringify(value)}`)
+    .sort()
+    .join(', ')
 
 // How the stub's answer differs from the real server's, as alike() reads
 // them: each difference said.
