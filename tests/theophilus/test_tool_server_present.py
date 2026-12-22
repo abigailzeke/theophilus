@@ -6,6 +6,8 @@ sentence the Model reads for each, word for word."""
 
 import io
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -15,13 +17,14 @@ from fakes import FakeLog, FakeMemory
 from test_tool_server import Server
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MIB
-from theophilus.ports.files import Opened, is_id
+from test_workspace_files import SPELLINGS, spelled_alike
+from theophilus.ports.files import UPLOADS, Opened, is_id
 from theophilus.ports.memory import Attachment
 from theophilus.tool_server import (
     PRESENT_DESCRIPTION,
     PRESENT_SCHEMA,
+    PRESENT_RESULTS,
     PRESENT_TOOL,
-    PRESENTED,
     RESULTS,
     SEARCH_TOOL,
     UNASKED,
@@ -38,29 +41,30 @@ PDF = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\n%%EOF\n"
 SENTENCES = {
     "presented": "The file is presented: the user sees it with your reply, "
                  "and can open it.",
-    "bad_arguments": "present_file takes path alone, a string: the file's "
-                     "path, absolute or relative to the Workspace.",
-    "no_turn": "Nothing was presented: no message is being answered, and a "
-               "file is presented only with a reply.",
-    "not_found": "Nothing was presented: the path names no regular file "
-                 "inside the Workspace. A link, a folder and anything outside "
-                 "it are not presented.",
-    "uploads": "Nothing was presented: a file under uploads/ is one the user "
-               "sent, and is not presented back.",
+    "bad_arguments": "Nothing was presented: present_file takes one "
+                     "argument, path, a string: the file's path, absolute or "
+                     "relative to the Workspace.",
+    "no_turn": "Nothing was presented: no message is being answered. A file "
+               "can be presented only while you reply to one.",
+    "not_found": "Nothing was presented: the path is not a regular file "
+                 "inside the Workspace. Symbolic links, folders and files "
+                 "outside the Workspace cannot be presented.",
+    "uploads": "Nothing was presented: files under uploads/ were sent by the "
+               "user and cannot be presented back.",
     "bad_name": "Nothing was presented: the file's name is over 255 "
-                "characters or holds a control character.",
+                "characters or contains a control character or a backslash.",
     "too_large": "Nothing was presented: the file is over 20 MiB, or a "
                  "picture over 8 MiB.",
-    "too_many": "Nothing was presented: a reply carries at most 10 files, "
-                "and this one has as many.",
-    "unsupported_type": "Nothing was presented: only a JPEG, PNG or WebP "
-                        "picture, a PDF, or UTF-8 text with no NUL is "
-                        "presented.",
-    "unreadable": "Nothing was presented: the picture cannot be read whole.",
+    "too_many": "Nothing was presented: this reply already carries 10 files, "
+                "the most a reply can carry.",
+    "unsupported_type": "Nothing was presented: only JPEG, PNG and WebP "
+                        "pictures, PDFs, and UTF-8 text without NUL bytes can "
+                        "be presented.",
+    "unreadable": "Nothing was presented: the picture could not be decoded; "
+                  "it may be truncated or corrupt.",
     "too_many_pixels": "Nothing was presented: the picture has a side over "
                        "4,096 pixels.",
-    "memory_unavailable": "The memory is unavailable, and nothing was "
-                          "presented.",
+    "memory_unavailable": "Nothing was presented: the memory is unavailable.",
 }
 
 
@@ -136,12 +140,13 @@ def test_it_is_listed_after_the_search_with_its_description_and_schema(
                                 "the Workspace."}},
         "required": ["path"], "additionalProperties": False}
     assert PRESENT_DESCRIPTION == (
-        "Shows the user a file you made, with the reply you are writing: it "
-        "appears in the conversation, where the user can open it. path is "
-        "the file's path, absolute or relative to the Workspace. The file "
-        "is a JPEG, PNG or WebP picture, a PDF, or text such as Markdown, of "
-        "at most 20 MiB, inside the Workspace and not under uploads/; a "
-        "reply carries at most 10.")
+        "Shows the user a file you made, alongside the reply you are "
+        "writing; it appears in the conversation, where the user can open "
+        "it. path: the file's path, absolute or relative to the Workspace. "
+        "Accepted: JPEG, PNG or WebP pictures (at most 8 MiB and 4,096 "
+        "pixels a side), PDFs, and UTF-8 text such as Markdown or CSV, up to "
+        "20 MiB, inside the Workspace and not under uploads/. A reply "
+        "carries at most 10 files.")
 
 
 def test_the_tools_called_unasked_are_the_search_and_this_one():
@@ -164,8 +169,8 @@ def test_it_is_served_with_the_files_the_board_and_the_turn_or_not_at_all(
 
 
 def test_every_word_it_comes_to_is_a_result_the_log_keeps():
-    assert set(PRESENTED) <= RESULTS
-    assert PRESENTED == SENTENCES
+    assert set(PRESENT_RESULTS) <= RESULTS
+    assert PRESENT_RESULTS == SENTENCES
 
 
 # What a file presented becomes.
@@ -271,14 +276,29 @@ def test_a_file_under_uploads_is_not_presented_back(world, path):
     assert refused(world, "uploads")
 
 
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_a_sent_file_by_another_spelling_of_uploads_is_not_presented_back(
+        world, tmp_path, spelling):
+    path = f"{UPLOADS}/2026-12-22/0123456789abcdef.jpg"
+    world.put(path, (PHOTOS / "small.jpg").read_bytes())
+    spelled_alike(world.workspace, spelling)
+    other = path.replace(UPLOADS, spelling, 1)
+    os.symlink(world.workspace, tmp_path / "Linked")
+    for given in (other, str(world.workspace / other),
+                  str(tmp_path / "Linked" / other),
+                  str(tmp_path / "Linked" / path)):
+        assert world.present(given) == (SENTENCES["uploads"], True), given
+    assert refused(world, "uploads")
+
+
 def test_a_file_named_uploads_beside_it_is_presented(world):
     world.put("uploads.md")
     assert world.present("uploads.md") == (SENTENCES["presented"], False)
 
 
 @pytest.mark.parametrize("name", ["plan\x7f.md", "plan\x01.md",
-                                  "plan\u0085.md"],
-                         ids=["DEL", "C0", "C1"])
+                                  "plan\u0085.md", "plan\\week.md"],
+                         ids=["DEL", "C0", "C1", "a backslash"])
 def test_a_name_no_file_may_have_is_refused(world, name):
     world.put(f"outputs/{name}")
     assert world.present(f"outputs/{name}") == (SENTENCES["bad_name"], True)
@@ -311,6 +331,9 @@ class Large:
 
     def resolve(self, path):
         return "outputs/big.pdf"
+
+    def sent(self, path):
+        return False
 
     def open(self, path):
         return Opened(Unread(), 20 * MIB + 1, 0)
@@ -366,6 +389,47 @@ def test_an_eleventh_file_in_a_turn_is_refused_and_one_of_the_ten_is_not(
     # Another turn counts its own.
     world.turn = "m-8"
     assert world.present("outputs/note-11.md")[1] is False
+
+
+class SlowToRecord(FakeMemory):
+    """The fake memory, slow to record an attachment, so that two calls
+    that were not held apart would both count the files before either
+    recorded."""
+
+    def record_attachment(self, attachment):
+        time.sleep(0.2)
+        return super().record_attachment(attachment)
+
+
+def test_two_calls_at_once_with_nine_held_make_ten_published_in_order(
+        tmp_path):
+    workspace = tmp_path / "Workspace"
+    (workspace / "outputs").mkdir(parents=True)
+    for number in range(1, 12):
+        (workspace / "outputs" / f"note-{number}.md").write_bytes(PLAN)
+    memory, board = SlowToRecord(), Board()
+    served = Server(memory, files=WorkspaceFiles(workspace), board=board,
+                    turn=lambda: TURN)
+    try:
+        for number in range(1, 10):
+            served.call({"path": f"outputs/note-{number}.md"},
+                        name=PRESENT_TOOL)
+        said = []
+        calls = [threading.Thread(target=lambda number=number: said.append(
+            served.call({"path": f"outputs/note-{number}.md"},
+                        name=PRESENT_TOOL))) for number in (10, 11)]
+        for call in calls:
+            call.start()
+        for call in calls:
+            call.join(10)
+        assert sorted(said) == sorted([(SENTENCES["presented"], False),
+                                       (SENTENCES["too_many"], True)])
+        held = memory.turn_attachments(TURN)
+        assert len(held) == 10
+        assert [attachment for _, attachment in board.published] == \
+            list(held)
+    finally:
+        served.stop()
 
 
 def test_a_memory_unavailable_is_refused_in_words_of_its_own(world):

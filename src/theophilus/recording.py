@@ -64,6 +64,7 @@ from theophilus.http_guard import BodyRefused
 from theophilus.ports.files import Files
 from theophilus.ports.log import WORD, Entry, Log, Value, fits
 from theophilus.ports.memory import (
+    Attachment,
     AttachmentRefused,
     ConversationIdTaken,
     Memory,
@@ -76,6 +77,7 @@ from theophilus.ports.memory import (
 from theophilus.ports.notices import Notices
 from theophilus.ports.provider import CallFailed, Provider, Unavailable
 from theophilus.ports.secret_store import SecretStore
+from theophilus.tool_server import Board
 from theophilus.use_cases.chat_turn import AlreadySent, MessageRefused, NoNames
 from theophilus.use_cases.first_words import (
     FIRST_WORDS,
@@ -545,6 +547,7 @@ FILES = Table(Files, "files", (FileRefused, BodyRefused), {
     "open": Member(
         "debug", lambda call: {"present": call.result is not None}
         if _ok(call) else {}),
+    "sent": Member("debug"),
     "remove": Member(
         "info", lambda call: {"removed": call.result} if _ok(call) else {}),
     "uploads": Member(
@@ -754,7 +757,7 @@ class Recorder:
                 else None
         return None if found is None else found[0]
 
-    def presenting(self, board: Any) -> "Presenting":
+    def presenting(self, board: Board) -> "Presenting":
         """Return the file board for the Tool server: each file presented is
         recorded as it is published."""
         return Presenting(board, self)
@@ -1250,15 +1253,14 @@ class Presenting:
     tool's path is, and never its name, its ID or its bytes. The entry is
     stamped with the message the Tool server's request belongs to."""
 
-    def __init__(self, board: Any, recorder: Recorder) -> None:
+    def __init__(self, board: Board, recorder: Recorder) -> None:
         self._board = board
         self._recorder = recorder
 
-    def publish(self, turn: str, attachment: Any) -> None:
+    def publish(self, turn: str, attachment: Attachment) -> None:
         self._recorder.record(
             "tool_server", "file_presented", stamp="context",
-            fields={"path": _bounded(getattr(attachment, "path", None),
-                                     PATH_CUT)})
+            fields={"path": _bounded(attachment.path, PATH_CUT)})
         self._board.publish(turn, attachment)
 
 
