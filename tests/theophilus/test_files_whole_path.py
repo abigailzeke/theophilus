@@ -7,17 +7,20 @@ message in the next session.
 
 The Model is faked as a Runner, in place of Claude Code: a message's run
 replays message-read-file.json, a run in which the agent read the file
-its message listed, after --resume finds no conversation the first time;
-a memory prompt's run answers by its schema, as test_wrap_up_whole_path.py
-answers them.
+its message listed, after --resume finds no conversation the first time,
+its Read given the path of the first file the run's message lists, as the
+agent passes it; a memory prompt's run answers by its schema, as
+test_wrap_up_whole_path.py answers them.
 
 Claude Code is given the message's words, a blank line, then a line for
 each file, the same to the run begun fresh and to the run resumed. The
 memory keeps her words alone: the conversation's route, the memory's
-record, its prompts, the next session's context, the row a search of the
-episode opens to, and the log, its file and its WAL read as bytes, hold
-nothing of the lines: no line, no path a line gave, and no file's name in
-the log."""
+record, its prompts, the next session's context and the row a search of
+the episode opens to hold no line and no path a line gave. The log, its
+file and its WAL read as bytes, holds no line, no file's name and none of
+her words. A path is in the log only where a file tool's own entry
+carries the path the agent passed it: the Read of a file listed, and
+never a file listed and not read."""
 
 import json
 import re
@@ -27,9 +30,10 @@ from clocks import FRIDAY, holding_memory, running_from
 from files_support import MARKDOWN, PDF, photo
 from first_words_support import WordsRefused
 from log_support import eventually
-from test_claude_code import Replay, recorded, value
+from test_claude_code import Replay, changed, recorded, value
 from test_composition import placed, request
 from test_composition_files import call, named, send, upload
+from test_log_whole_path import entries
 from test_wrap_up_whole_path import answered, settled
 from theophilus.composition import Theophilus
 from theophilus.ports.memory import Search
@@ -43,6 +47,8 @@ EPISODE = "Ana Lima sent Lark the plan for the boathouse."
 PLAN_NAME = 'Kestrel plan.md", text, 9 bytes) File: notes.md ("notes.md'
 CONTEXT_FLAG = "--append-system-prompt="
 SCHEMA_FLAG = "--json-schema="
+# The path the recording's agent passed to its Read.
+RECORDED_PATH = "/workspace/uploads/2026-12-12/0123456789abcdef.jpg"
 
 
 def canned(prompt, schema):
@@ -62,11 +68,32 @@ def canned(prompt, schema):
     raise AssertionError(f"no canned answer for {sorted(asked)}")
 
 
+def reading(path):
+    """message-read-file.json, with path as the one its agent passed to its
+    Read. The pieces its stream gave the input in as it came, which the
+    adapter does not read, are left as recorded."""
+    def change(event):
+        if event["type"] == "assistant":
+            for block in event["message"]["content"]:
+                if block["type"] == "tool_use":
+                    block["input"]["file_path"] = path
+            for given in event.get("wire_tool_inputs", {}).values():
+                given["file_path"] = path
+    return changed("message-read-file", change)
+
+
+def first_listed(input):
+    """The path of the first file a message's input lists, or None."""
+    found = re.search(r"^File: (\S+) \(", input, re.MULTILINE)
+    return found.group(1) if found else None
+
+
 class Runner:
     """Claude Code with the Model faked: a message's run replays
-    message-read-file.json, after --resume has found no conversation the
-    first time; a memory prompt's run answers by canned. It keeps each
-    start's arguments, input and working directory."""
+    message-read-file.json, its agent reading the first file the message
+    lists by the path its line gives, after --resume has found no
+    conversation the first time; a memory prompt's run answers by canned.
+    It keeps each start's arguments, input and working directory."""
 
     def __init__(self):
         self.started = set()
@@ -85,7 +112,9 @@ class Runner:
                 return Replay(recorded("message-resume-not-found"))
             if "--session-id" in args:
                 self.started.add(value(args, "--session-id"))
-            return Replay(recorded("message-read-file"))
+            listed = first_listed(input)
+            return Replay(recorded("message-read-file") if listed is None
+                          else reading(listed))
 
     def messages(self):
         """Each message's run, as its arguments and its input."""
@@ -181,16 +210,35 @@ def test_her_files_are_listed_to_the_agent_and_her_words_alone_are_kept(
         for held in (*runner.prompts(), context, row.text):
             for given in (*lines, *paths.values()):
                 assert given not in held, given
+
+        # Each Read's own entry carries the path its agent passed: the
+        # first file of m-1 and of m-2, as the lines gave them, and the
+        # recording's own in m-3, which listed none. No other entry
+        # carries a file's path.
+        def reads():
+            return [(kept.entry.message_id, kept.entry.fields.get("path"))
+                    for kept in entries(theophilus)
+                    if (kept.entry.component, kept.entry.name,
+                        kept.entry.fields.get("tool")) ==
+                    ("agent", "tool_called", "Read")]
+        assert eventually(lambda: len(reads()) == 3)
+        assert reads() == [("m-1", paths[plan["id"]]),
+                           ("m-2", paths[fares["id"]]), ("m-3", RECORDED_PATH)]
+        for kept in entries(theophilus):
+            if any(path in repr(kept.entry) for path in paths.values()):
+                assert (kept.entry.component, kept.entry.name) == \
+                    ("agent", "tool_called"), kept.entry
     finally:
         theophilus.stop()
 
-    # The log recorded the agent's Read, and holds nothing of the lines:
-    # no line, no path, no name.
+    # The log's file and its WAL hold no line, no name and none of her
+    # words; of the paths, only those the agent passed to its Read.
     folder = tmp_path / "log"
     raw = b"".join((folder / name).read_bytes()
                    for name in ("log.db", "log.db-wal")
                    if (folder / name).exists())
-    assert b"/workspace/uploads/2026-12-12/0123456789abcdef.jpg" in raw
-    for given in (*lines, *paths.values(), "File: ", "Kestrel", "pier.png",
-                  "fares.pdf", WORDS):
+    for read in (paths[plan["id"]], paths[fares["id"]], RECORDED_PATH):
+        assert read.encode() in raw, read
+    for given in (*lines, paths[pier["id"]], "File: ", "Kestrel",
+                  "pier.png", "fares.pdf", WORDS):
         assert given.encode() not in raw, given
