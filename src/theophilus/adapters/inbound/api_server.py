@@ -1429,9 +1429,12 @@ class _Handler(BaseHTTPRequestHandler):
         nothing: it applies from the next message's run. The events come
         from Guardrails' thread, and every one queued is written before the
         reply. A stream that has gone withdraws nothing, since another
-        device may answer. The files come from the file board, on the
-        thread that presents them, and none comes after the reply. The
-        "reply" event carries no files: the conversation's messages do.
+        device may answer. The files come from the file board, on a thread
+        of the stream's own, as the permission events do, from the first
+        presented to the last before the reply is written; one presented
+        later reaches the reply through its record alone, and none comes
+        after the reply. The "reply" event carries no files: the
+        conversation's messages do.
         Only this stream is sent the words and the files: an App that
         joins the turn on another device, or after a reload, is told by
         GET /api/messages that the message is being answered, and reads
@@ -1498,7 +1501,8 @@ class _Handler(BaseHTTPRequestHandler):
             events.headers[NOTICE_HEADER] = str(api.notices.number())
         api.answering = body["id"]
         unwatch = api.permissions.watch(_announcing(api, events.permission))
-        unwatch_files = api.board.watch(body["id"], events.file)
+        unwatch_files = api.board.watch(body["id"],
+                                        _recorded_failure(api, events.file))
         try:
             if not events.begun:
                 events.begin()
@@ -1515,11 +1519,11 @@ class _Handler(BaseHTTPRequestHandler):
                 api.last_context.hold(body["id"], reply.context_tokens,
                                       reply.context_window)
             finally:
-                # Write the queued permission events before the reply; each
-                # write may wait as long as any write of this stream. Once
-                # the files are unwatched, none is written after it.
+                # Write the queued permission events and files before the
+                # reply; each write may wait as long as any write of this
+                # stream. Once unwatched, nothing is written after it.
                 unwatch(drain=api.socket_timeout)
-                unwatch_files()
+                unwatch_files(drain=api.socket_timeout)
                 events.end()
                 api.answering = None
                 api.announce(noticed.REPLY_ENDED)
@@ -2235,6 +2239,18 @@ def _announcing(api: ApiServer, watcher: Callable[[Any], None]
     def watching(event: Any) -> None:
         api.announce(noticed.PERMISSION)
         watcher(event)
+    return watching
+
+
+def _recorded_failure(api: ApiServer, watcher: Callable[[Any], None]
+                      ) -> Callable[[Any], None]:
+    """Wrap a stream's watcher so that what it raises, which nothing it
+    writes should, is recorded as an unexpected failure is, and dropped."""
+    def watching(event: Any) -> None:
+        try:
+            watcher(event)
+        except Exception as error:
+            _failed(api, error)
     return watching
 
 

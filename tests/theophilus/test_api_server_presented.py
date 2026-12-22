@@ -1,8 +1,11 @@
 """The reply's stream and the files presented in its turn, over real HTTP:
 one "file" event for each file the board is given for the message being
 answered, carrying the file object, its direction "presented", as it comes
-and before the reply; none for another turn's; none after the reply; and
-the "reply" event as before, with no files."""
+and before the reply; none for another turn's; none once the Chat turn
+has closed the turn's files, the file then reaching the reply through its
+record alone; none after the reply; what the stream's watcher raises
+recorded as a failure, and the reply sent all the same; and the "reply"
+event as before, with no files."""
 
 import http.client
 import json
@@ -12,13 +15,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from functools import partial
+
 from api_server_support import parts
+from fakes import FakeMemory, FakeProvider
 from test_api_server import events
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.conversation import file_shown
 from theophilus.file_board import FileBoard
-from theophilus.ports.memory import Attachment
+from theophilus.ports.memory import Attachment, Parties
 from theophilus.ports.provider import Reply
+from theophilus.use_cases.chat_turn import chat_turn
 
 AT = datetime(2026, 12, 22, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 PLAN = Attachment("a1b2c3d4e5f60718", "presented", "outputs/plan.md",
@@ -149,3 +156,44 @@ def test_a_stream_whose_caller_has_gone_takes_its_files_and_ends(made):
         assert world.server.wait_for_turn(10)
     finally:
         world.stop()
+
+
+def test_a_file_presented_once_the_reply_is_written_reaches_it_by_its_record(
+        made):
+    board, memory = FileBoard(), FakeMemory()
+    late = Attachment("5566778899aabbcc", "presented", "outputs/late.md",
+                      "late.md", "text/markdown", 9, AT, turn="m-1")
+
+    def written(turn):
+        # The composition root closes the turn's files; then, before the
+        # record, a file is presented, as a program of the agent's might.
+        board.close(turn)
+        board.publish(turn, memory.record_attachment(late))
+
+    world = made(board=board)
+    world.server.chat = partial(
+        chat_turn, memory=memory, provider=FakeProvider([Reply(
+            "Here.", 900, 200000)]), names=lambda: Parties("Lark", "Ana"),
+        new_session=lambda: "s-1", clock=lambda: AT, written=written)
+    sent = events(world.send())
+    assert [event for event, _ in sent] == ["text", "reply"]
+    [reply] = [message for message in memory.messages
+               if message.sender == "agent"]
+    assert reply.attachments == (late,)
+
+
+def test_what_the_streams_watcher_raises_is_recorded_and_the_reply_sent(
+        made):
+    # A size that is not JSON: what the stream writes of it raises.
+    broken = Attachment("99aabbccddeeff00", "presented", "outputs/x.md",
+                        "x.md", "text/markdown", object(), AT, turn="m-1")
+    world = made(board=FileBoard(), presenting=[("m-1", broken),
+                                                ("m-1", PLAN)])
+    sent = events(world.send())
+    assert sent[1:] == [("file", file_shown(PLAN)), (
+        "reply", {"text": "Here is the plan.", "context_tokens": 900,
+                  "context_window": 200000})]
+    failed = [entry for entry in world.server.log.entries
+              if entry.name == "failed"]
+    assert [(entry.component, entry.level, entry.fields["error"])
+            for entry in failed] == [("api_server", "error", "TypeError")]

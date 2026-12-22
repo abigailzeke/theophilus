@@ -24,14 +24,14 @@ def test_a_file_published_is_recorded_by_its_path_then_published():
     log = FakeLog()
     board = FileBoard()
     heard = []
-    board.watch("m-1", heard.append)
+    unwatch = board.watch("m-1", heard.append)
     plan = presented("outputs/Kestrel plan.md", "Kestrel plan.md")
     Recorder(log).presenting(board).publish("m-1", plan)
     [entry] = log.entries
     assert (entry.component, entry.name, entry.level) == (
         "tool_server", "file_presented", "info")
     assert dict(entry.fields) == {"path": "outputs/Kestrel plan.md"}
-    assert heard == [plan]
+    assert unwatch(drain=5) and heard == [plan]
     # Nothing else of the file: not its ID, its type or its size.
     assert (entry.message_id, entry.session, entry.outcome) == (None, None,
                                                                 None)

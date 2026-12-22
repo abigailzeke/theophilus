@@ -6,6 +6,7 @@ and the reply recorded with the files presented in its turn, with or
 without words."""
 
 from datetime import timedelta
+from functools import partial
 
 import pytest
 
@@ -245,3 +246,34 @@ def test_the_message_kept_is_the_users_own_words(memory):
         "new-1", AT, "user", "Look at the pier.", "m-1",
         attachments=(PIER,))
     assert memory.messages[1].time == AT + timedelta(minutes=1)
+
+
+# Written: told once the reply is written, before its files are read.
+
+
+def test_written_is_told_the_turn_once_the_reply_is_written_before_its_files(
+        memory):
+    told = []
+    made = presented("2123456789abcdef", "outputs/plan.md")
+    late = presented("3123456789abcdef", "outputs/late.md")
+
+    def written(turn_):
+        # Every file the run presented is held; then one more is presented
+        # before the record, and the record carries it.
+        told.append((turn_, [each.id for each in
+                             memory.turn_attachments(turn_)]))
+        memory.record_attachment(late)
+
+    provider = Presenting(memory, [REPLY], [[made]])
+    partial(turn(memory, provider), written=written)("Write the plan.", "m-1")
+    assert told == [("m-1", [made.id])]
+    assert [each.id for each in memory.messages[-1].attachments] == [
+        made.id, late.id]
+
+
+def test_written_is_not_told_when_the_provider_fails(memory):
+    told = []
+    with pytest.raises(Unavailable):
+        partial(turn(memory, FakeProvider([Unavailable("signed out")])),
+                written=told.append)("Write the plan.", "m-1")
+    assert told == []

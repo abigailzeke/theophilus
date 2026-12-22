@@ -30,8 +30,11 @@ of a file's ID's form, or one it will not attach to this message, raises
 the memory's AttachmentRefused before anything is submitted. A turn begins by forgetting the presented
 attachments of its own conversation ID that no reply holds, left by a
 turn of the same message that failed, so a turn sent again starts clean.
-The reply is recorded with the presented attachments of its turn, with
-or without words; a reply with neither is not recorded.
+Once the reply is written, written is told the message's conversation
+ID, before the presented attachments of its turn are read: what is
+presented from then on reaches the App through the record alone. The
+reply is recorded with the presented attachments of its turn, with or
+without words; a reply with neither is not recorded.
 
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
@@ -144,7 +147,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               names: Callable[[], Parties | None],
               new_session: Callable[[], str],
               clock: Callable[[], datetime],
-              notices: Notices = UNHEARD) -> Reply:
+              notices: Notices = UNHEARD,
+              written: Callable[[str], None] = lambda turn: None) -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
 
@@ -152,7 +156,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     the attachments it carries, in order. names returns the confirmed
     names, or None; new_session returns a new session's ID; clock returns
     the time, an aware datetime; notices is the Notices port, which hears
-    each change."""
+    each change; written is told the conversation ID once the reply is
+    written, before the files presented in its turn are read."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
@@ -184,6 +189,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
         Submission(session, _joined(description, context), text,
                    attachments=_attached(recorded.message.attachments)),
         on_text)
+    written(conversation_id)
     presented = memory.turn_attachments(conversation_id)
     if reply.text.strip() or presented:
         _record_reply(memory, Message(

@@ -73,7 +73,8 @@ What the parts share:
 - A file the agent presents: the Tool server's present tool reads it
   through the Files port, records it in the memory for the message the
   API server is answering, the one it names in "answering", and publishes
-  it to the file board, which the stream of that message's reply watches.
+  it to the file board, which the stream of that message's reply watches
+  until the Chat turn closes the turn's files, once the reply is written.
   The Tool server's tools the agent calls unasked, UNASKED, are given to
   Guardrails and to the Chat turn's provider from that one constant.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
@@ -587,7 +588,8 @@ class Theophilus:
                     provider=self.provider,
                     names=_names_of(settings_of["chat_turn"]),
                     new_session=new_session, clock=clock,
-                    notices=notices_of["chat_turn"]), self.guardrails))
+                    notices=notices_of["chat_turn"],
+                    written=self.board.close), self.guardrails))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],
             provider=self.first_words_provider,
@@ -702,14 +704,13 @@ class Theophilus:
             # holds this memory.
         if self.configuration.run_dir is not None:
             clear_run_files(str(self.configuration.run_dir))
-        api_server = self.api
         self.tools = ToolServer(
             self._memory_of["tool_server"], permission_tool=PERMISSION_TOOL,
             permissions=recorder.permissions(self.guardrails.request),
             log=recorder.stamped(), begin=recorder.bound,
             files=self._files_of["tool_server"],
             board=recorder.presenting(self.board),
-            turn=lambda: api_server.answering, clock=self._clock)
+            turn=lambda: self.api.answering, clock=self._clock)
         self._unwatch = self.guardrails.watch(recorder.watcher)
         self.provider.tool_server = self.tools.url
         self.provider.permission_tool = PERMISSION_TOOL
