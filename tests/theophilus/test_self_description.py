@@ -173,19 +173,20 @@ def test_it_names_no_control_the_app_does_not_have():
     assert "wrapped up" not in DESCRIPTION
 
 
-def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them(
-        started):
+def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them():
+    # The tools that read and write them are held by
+    # test_it_claims_only_the_tools_a_messages_run_is_given, and the
+    # Workspace as the run's working directory by
+    # test_it_names_the_workspace_as_theophilus_folder_and_never_the_users.
     assert ("Files the user sends are listed with the message, each by its "
             "path in the Workspace: read each with the Read tool before "
             "answering, and write what you make for the user under outputs/ "
             "in the Workspace.") in DESCRIPTION
     # A file reaches the server by its two routes alone, and is kept under
-    # uploads/ in the Workspace, the message's run's working directory.
+    # uploads/ in the Workspace.
     assert {route: methods for route, methods in ROUTES.items()
             if "file" in route or "upload" in route} == {
         "/api/files": ("POST",), "/api/files/<id>": ("GET",)}
-    assert started.provider.inner.workspace == str(started.configuration
-                                                   .workspace)
     # The adapter lists it after the message's words, by that path, and
     # runs the message as it runs the same words with no file.
     pier = Attached(f"{UPLOADS}/2026-12-12/0123456789abcdef.jpg", "pier.jpg",
@@ -200,8 +201,6 @@ def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them(
     assert (with_args, with_cwd) == (args, cwd) == (with_args, "/workspace")
     assert with_words == f"{words}\n\nFile: {pier.path} (\"pier.jpg\", " \
         "image/jpeg, 48213 bytes)"
-    # Its own tools read it, and write what it makes.
-    assert {"Read", "Write", "Edit"} <= set(TOOLS)
 
 
 def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
