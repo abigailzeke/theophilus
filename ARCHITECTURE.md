@@ -2,27 +2,28 @@
 
 ## Bird's-eye view
 
-Theophilus is a self-hosted personal AI agent for one user. One Python process, the package `theophilus`, serves the App, runs the agent through Claude Code, decides its permission requests, and keeps its memory in Mind Palace, the package `mindpalace`, an in-process library over an encrypted SQLite database. Claude Code, the one provider, runs as a child process.
+Theophilus is a self-hosted personal AI agent for one user. One Python process, the package `theophilus`, serves the App, runs the agent through Claude Code, decides its permission requests, and keeps its memory in Mind Palace, the package `mindpalace`, an in-process library over an encrypted SQLite database. Claude Code, the one provider, runs as a child process. The files that messages carry lie in the Workspace, behind the Files port, and the memory records each as an attachment of its message.
 
 The path of one message:
 
-1. The App sends it to `POST /api/messages` on the API server.
-2. The Chat turn holds the turn lock, so one message is answered at a time, gets the session context by `build_context`, and records the message.
-3. The Claude Code adapter starts Claude Code in the Workspace, in the session's conversation, with the context, a fixed list of built-in tools, the Tool server and the user's MCP servers.
+1. The App sends it to `POST /api/messages` on the API server. Its files go first, each by `POST /api/files`, which stores the file under `uploads/` in the Workspace and records it as an attachment that no message holds yet; the message names them by their IDs.
+2. The Chat turn holds the turn lock, so one message is answered at a time, gets the session context by `build_context`, and records the message. Recording it attaches the files it names, in its own transaction; one it cannot name refuses the message as `unknown_file`, before anything is submitted.
+3. The Claude Code adapter starts Claude Code in the Workspace, in the session's conversation, with the context, a fixed list of built-in tools, the Tool server and the user's MCP servers. Each file is a line after the message's words, with its path in the Workspace, its name, its type and its size, and the self-description tells the agent to read it with Claude Code's Read tool.
 4. Each permission request goes through the Tool server's permission tool to Guardrails: allowed by a saved grant, put to the user in the App, or denied.
-5. The reply streams to the App as server-sent events, and is recorded.
+5. The reply streams to the App as server-sent events, and is recorded. A file the agent presents by `present_file` is recorded as an attachment of the turn and published to the file board, and the stream of the request that sent the message writes a `file` event for it. The reply is recorded with the files presented in its turn; the `reply` event carries none, and another device reads them with the recorded reply.
 6. A wrap-up, at the hour a day starts or on the user's request, closes the session; the Worker then runs the memory's tasks through a second Claude Code provider, with no tools, and the memory checks each answer before writing it.
 
 ## Code map
 
 - `src/theophilus/`: the orchestrator, as ports and adapters.
-  - `use_cases/`: `chat_turn`, `first_words`, `naming`, `wrap_up` and `memory_task`, on ports alone.
-  - `ports/`: `Memory`, `Provider`, `SecretStore`, `Log` and `Notices`.
+  - `use_cases/`: `chat_turn`, `first_words`, `naming`, `wrap_up`, `memory_task` and `forgetting`, on ports alone.
+  - `ports/`: `Memory`, `Provider`, `Files`, `SecretStore`, `Log` and `Notices`.
   - `adapters/inbound/`: `ApiServer`, the HTTP server for the App; `Scheduler`, the timer for wrap-ups and rollups; `Worker`, which runs the memory's tasks.
-  - `adapters/outbound/`: `MindPalaceMemory`, `ClaudeCodeProvider` with `ChildProcessRunner`, `KeyFileSecretStore`, `SqliteLog` and `ClaudeCodeServers`.
+  - `adapters/outbound/`: `MindPalaceMemory`, `ClaudeCodeProvider` with `ChildProcessRunner`, `WorkspaceFiles`, `KeyFileSecretStore`, `SqliteLog` and `ClaudeCodeServers`.
   - `composition.py`: the composition root, which wires every part; `__main__.py` calls it.
   - `guardrails.py`: `Guardrails`, which decides each permission request.
-  - `tool_server.py`: `ToolServer`, the loopback MCP server for `search_memory` and the permission tool.
+  - `tool_server.py`: `ToolServer`, the loopback MCP server for `search_memory`, `present_file` and the permission tool.
+  - `file_types.py`: what a file may be, decided from its bytes, and the limits; `file_board.py`: `FileBoard`, which carries each presented file to the stream of its turn's reply.
   - `user_settings.py`: `UserSettings`, over `settings.json`: names, grants, MCP servers.
   - `recording.py`: the log's recording proxies and `Recorder`.
   - `notices.py` (`NoticeBoard`), `connections.py`, `agent_photo.py`, `conversation.py`, `first_words_runner.py`, `http_guard.py` and `claude_code_tools.py`: smaller parts, each named for what it holds.
@@ -33,6 +34,7 @@ The path of one message:
   - `prompts/`: one template per model step.
   - `store/port.py`: `Store` and `Unit`; `store/sqlite/`: `SqliteStore`, over `palace.db`, with SQLCipher and FTS5.
 - `web/`: the App, in Vue and TypeScript, built by Vite into `src/theophilus/app_files/`.
+  - `src/components/ReaderView.vue`, with `src/lib/reader.ts`: the reader, a view of the frame of its own, which draws a Markdown or text file of at most 64 KiB, Markdown by the renderer the replies use, in `src/lib/markdown.ts`.
 - `deploy/mac/`: `install.py`, `remove.py`, their shared `deployment.py`, and `consents.py`, which asks macOS for privacy consents.
 - `deploy/docker/`: `Dockerfile`, `compose.yaml` and `Dockerfile.dockerignore`.
 - `evals/`: the evaluation set of the memory's prompts.
@@ -40,7 +42,7 @@ The path of one message:
 
 ## Mind Palace
 
-**What it stores.** Messages, in sessions between wrap-ups; episodes, each one thing that happened or was stated, tied to its message; entities and relationships; events, episodes that changed an entity or a relationship; patterns, what was told of an entity on two or more days of a week; profiles; summaries of days, weeks, months and years; and tasks, one model call each.
+**What it stores.** Messages, in sessions between wrap-ups; episodes, each one thing that happened or was stated, tied to its message; entities and relationships; events, episodes that changed an entity or a relationship; patterns, what was told of an entity on two or more days of a week; profiles; summaries of days, weeks, months and years; tasks, one model call each; and attachments, each a file a message carries, by its path in the Workspace, its name, its type and its size. A message's attachments are rendered by their name and type wherever the message is, for extraction, in the context and as a search's row, and nothing reads a file's content.
 
 **A wrap-up.**
 
