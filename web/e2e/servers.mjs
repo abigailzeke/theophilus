@@ -8,29 +8,45 @@
 //   fake memory, with its Files port over a Workspace of its own and Claude
 //   Code's stand-in, started as real.mjs starts it, by startReal().
 //
-// A server is begun with { messages, earlier, files }, as the stub's state
-// takes them: the open session's messages, oldest first; the earlier
-// sessions' messages, newest first, each session wrapped up by the user and
-// its update done; and, by the path each file is served at, { type, path,
-// direction, name }, where its bytes lie, a path where none do for a file
-// whose bytes are gone. The names are NAMES, confirmed. Begun, each gives,
-// alike:
+// A server is begun with { messages, earlier, files }: the open session's
+// messages, oldest first, and the earlier sessions' messages, newest first,
+// each session wrapped up by the user and its update done, each message as
+// GET /api/messages gives one, its files as it gives them; and `files`, by
+// each file's ID, the path its bytes lie at, or null for a file whose bytes
+// are gone. A file's type, name and direction are its object's alone, and
+// begin() refuses, before either server starts, a file of a message with no
+// path given and a path given for a file no message holds. The names are
+// NAMES, confirmed. Begun, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is
-//   forgotten, as the server forgets one after 24 hours;
-// - held(), the turn held by a message being answered, until the release
-//   it resolves to is called, which waits for that message's answer;
+//   forgotten, as the server forgets one after 24 hours, resolving to
+//   { forgot }, how many it forgot;
+// - held(), the turn held by a message being answered, and wrapping(), the
+//   turn held by a wrap-up, each until the release it resolves to is
+//   called;
+// - unreachable(), Claude Code unreachable for the next message, so that
+//   its reply fails, the message recorded, as Claude Code's failure fails
+//   it;
+// - uploads(), how many uploads of a file the server received, and
+//   reads(id), how many times it read the bytes of the file of that ID, each
+//   as the server itself can say it;
 // - read(), the conversation, as GET /api/messages gives it;
 // - end().
 // The stub's own handle, `stub`, is the stub's alone: a journey that
-// scripts it runs on the stub alone, and says why (`scripted`).
+// scripts it runs on the stub alone, and says why (`stubAlone`).
+//
+// Nothing that can stall waits without a deadline: each throws an error
+// named for what did not come in time (AnswerStalled, AnswerBroken,
+// TurnNotHeld, CommandStalled, ServerNotStopped).
 //
 // runJourneys() runs a drive's journeys against each server that can make
-// them happen, and exchanges() hears, from the browser's side, what the App
-// asked of the server and was answered, whichever server answered it.
+// them happen; exchanges() hears, from the browser's side, what the App
+// asked of the server and was answered, whichever server answered it; and
+// exchanged() makes one exchange with a server on a socket of its own.
 
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -47,15 +63,84 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // The names a server's conversation is begun with, confirmed.
 export const NAMES = { agent: 'Rowan', user: 'Ines' }
 
+// Where a journey is: its server, and the size and the theme of its mode.
+export const whereOf = (server, mode) => `${server.name}, ${mode.size}, ${mode.theme}`
+
+// A file object, as the server gives one.
+export const fileObject = (id, name, type, bytes, sides = null, direction = 'presented') => ({ id, name, media_type: type, bytes, width: sides?.[0] ?? null, height: sides?.[1] ?? null, direction })
+
+// An error named for what did not come in time, or came broken: each kind
+// is a class of its own, and its name is its class's.
+class Late extends Error {
+  constructor(message) {
+    super(message)
+    this.name = new.target.name
+  }
+}
+// An answer that did not come, or did not end, in time.
+export class AnswerStalled extends Late {}
+// A connection broken before its answer was whole.
+export class AnswerBroken extends Late {}
+// A turn that was not held in time.
+export class TurnNotHeld extends Late {}
+// A command of the real server's that it did not answer in time, or its
+// start.
+export class CommandStalled extends Late {}
+// A real server that did not stop in time, and was killed.
+export class ServerNotStopped extends Late {}
+
+// How long a deadline waits, in milliseconds: an answer's silence and its
+// whole, a turn's holding, a command's answer, and a server's stopping.
+const SILENCE = 5000
+const WHOLE = 20000
+const HOLDING = 15000
+const COMMAND = 30000
+const STOPPING = 5000
+
+// What `promise` resolves to, or `late`, thrown once `ms` milliseconds pass.
+async function within(promise, ms, late) {
+  let timer
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => (timer = setTimeout(() => reject(late()), ms)))])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// Polls `found` until it gives something, or throws TurnNotHeld after
+// HOLDING milliseconds, saying `what`.
+async function awaited(found, what) {
+  for (const started = Date.now(); Date.now() - started < HOLDING; await sleep(25)) {
+    const given = await found()
+    if (given) return given
+  }
+  throw new TurnNotHeld(`${what} within ${HOLDING} ms`)
+}
+
 const posted = (url, route, body) => fetch(`${url}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const read = (url) => async () => (await fetch(`${url}/api/messages`)).json()
+
+// The files of a conversation, as begin() takes them, held to its rule:
+// every file of every message has its path, null where its bytes are gone,
+// and every path given is of a file a message holds. Gives each file by its
+// ID with where its bytes lie.
+function filesOf({ messages, earlier, files }) {
+  const held = new Map([...messages, ...earlier].flatMap((message) => message.files ?? []).map((file) => [file.id, file]))
+  const unknown = Object.keys(files).filter((id) => !held.has(id))
+  if (unknown.length) throw new Error(`a path is given for a file no message holds: ${unknown.join(', ')}`)
+  const pathless = [...held.keys()].filter((id) => !Object.hasOwn(files, id) || (files[id] !== null && typeof files[id] !== 'string'))
+  if (pathless.length) throw new Error(`a message holds a file with no path given, or null for one whose bytes are gone: ${pathless.join(', ')}`)
+  return [...held.values()].map((file) => ({ file, at: files[file.id] }))
+}
 
 // Starts the real server, real_server.py, in a folder of its own, as every
 // drive of it starts it: with PYTHON, and PYTHONPATH set here to the
 // repository's src and tests/theophilus. It gives its address, what it has
 // written to its standard error, each line, command(), which sends it one of
-// its commands and resolves to its answer, and stop(), which closes its
-// standard input, waits for it to end and removes its folder.
+// its commands and resolves to its answer within COMMAND milliseconds, and
+// stop(), which closes its standard input and waits STOPPING milliseconds
+// for it to end; where it has not, kills it by its PID and throws
+// ServerNotStopped; and either way removes its folder.
 export async function startReal() {
   const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-real-'))
   const server = spawn(python(), [path.join(HERE, 'real_server.py'), folder], {
@@ -66,26 +151,48 @@ export async function startReal() {
   readline.createInterface({ input: server.stderr }).on('line', (line) => log.push(line))
   const ended = new Promise((resolve) => server.once('exit', resolve))
   const lines = readline.createInterface({ input: server.stdout })[Symbol.asyncIterator]()
-  const next = async () => {
-    const line = await Promise.race([lines.next(), ended.then((code) => ({ done: true, code }))])
+  const next = async (what) => {
+    const line = await within(Promise.race([lines.next(), ended.then((code) => ({ done: true, code }))]), COMMAND, () => new CommandStalled(`the real server did not answer ${what} within ${COMMAND} ms`))
     if (line.done) throw new Error(`the server ended with ${line.code}: ${log.join('\n')}`)
     return JSON.parse(line.value)
   }
-  const [host, port] = (await next()).address
+  const stop = async () => {
+    server.stdin.end()
+    try {
+      await within(ended, STOPPING, () => new ServerNotStopped(`the real server, PID ${server.pid}, did not stop within ${STOPPING} ms, and was killed`))
+    } catch (error) {
+      try {
+        process.kill(server.pid, 'SIGKILL')
+      } catch {
+        // It ended as it was killed.
+      }
+      await ended
+      throw error
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  }
+  let address
+  try {
+    address = (await next('its start')).address
+  } catch (error) {
+    await stop().catch(() => {})
+    throw error
+  }
   let commands = Promise.resolve()
   return {
-    url: `http://${host}:${port}`,
+    url: `http://${address[0]}:${address[1]}`,
     log,
     // One command at a time, each answered in turn.
-    command: (given) => (commands = commands.then(() => {
-      server.stdin.write(`${JSON.stringify(given)}\n`)
-      return next()
-    })),
-    stop: async () => {
-      server.stdin.end()
-      await ended
-      await rm(folder, { recursive: true, force: true })
+    command: (given) => {
+      const answered = commands.then(() => {
+        server.stdin.write(`${JSON.stringify(given)}\n`)
+        return next(`the command ${Object.keys(given)[0]}`)
+      })
+      commands = answered.catch(() => {})
+      return answered
     },
+    stop,
   }
 }
 
@@ -95,7 +202,8 @@ export const stubServer = {
   // The folder its pictures go to, within a drive's own.
   pictures: '',
   async begin({ messages = [], earlier = [], files = {} } = {}) {
-    const stub = createStub({ root: APP, fixtures: { ...fixtures, files } })
+    const served = Object.fromEntries(filesOf({ messages, earlier, files }).map(({ file, at }) => [`/api/files/${file.id}`, { type: file.media_type, path: at, direction: file.direction, name: file.name }]))
+    const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
     stub.state.names = { confirmed: true, ...NAMES }
     stub.state.messages = structuredClone(messages)
     stub.state.earlier = structuredClone(earlier)
@@ -104,7 +212,7 @@ export const stubServer = {
     return {
       url,
       stub,
-      later: async () => stub.later(),
+      later: async () => ({ forgot: stub.later() }),
       // A turn of its own: her message recorded, and its reply held.
       held: async () => {
         let release
@@ -115,12 +223,22 @@ export const stubServer = {
           turn.reply('Noted.')
         })
         const answer = posted(url, '/api/messages', { id: 'held', text: 'Hold the turn.' })
-        while (!stub.state.turn) await sleep(10)
+        await awaited(() => stub.state.turn, 'the stub held no turn')
         return async () => {
           release()
-          await (await answer).text()
+          await within(answer.then((given) => given.text()), HOLDING, () => new TurnNotHeld(`the held message was not answered within ${HOLDING} ms`))
         }
       },
+      // A wrap-up holding the turn, as the Scheduler's does.
+      wrapping: async () => {
+        stub.state.wrappingUp = true
+        return async () => (stub.state.wrappingUp = false)
+      },
+      unreachable: async () => stub.script(async (turn) => {
+        if (turn.record()) turn.error('provider_unavailable', fixtures.told.provider_unavailable)
+      }),
+      uploads: async () => stub.uploads.length,
+      reads: async (id) => stub.log.filter((entry) => entry.method === 'GET' && entry.path === `/api/files/${id}`).length,
       read: read(url),
       end: () => stub.stop(),
     }
@@ -132,11 +250,13 @@ export const realServer = {
   scripted: false,
   pictures: 'real',
   async begin({ messages = [], earlier = [], files = {} } = {}) {
+    filesOf({ messages, earlier, files })
     const server = await startReal()
     try {
-      await server.command({ conversation: { names: NAMES, messages, earlier, files } })
+      const { kept } = await server.command({ conversation: { names: NAMES, messages, earlier, files } })
+      if (kept !== messages.length + earlier.length) throw new Error(`the real server kept ${kept} messages of the ${messages.length + earlier.length} given`)
     } catch (error) {
-      await server.stop()
+      await server.stop().catch(() => {})
       throw error
     }
     const { url } = server
@@ -148,13 +268,19 @@ export const realServer = {
       // answered: denied, at the release.
       held: async () => {
         const answer = posted(url, '/api/messages', { id: 'held', text: 'Run the tests, please.' })
-        let waiting
-        while (!(waiting = (await (await fetch(`${url}/api/permissions`)).json()).permissions[0])) await sleep(25)
+        const waiting = await awaited(async () => (await (await fetch(`${url}/api/permissions`)).json()).permissions[0], 'the real server\'s stand-in asked nothing')
         return async () => {
           await posted(url, `/api/permissions/${waiting.id}`, { answer: 'deny' })
-          await (await answer).text()
+          await within(answer.then((given) => given.text()), HOLDING, () => new TurnNotHeld(`the held message was not answered within ${HOLDING} ms`))
         }
       },
+      wrapping: async () => {
+        await server.command({ wrapping: true })
+        return () => server.command({ wrapping: false })
+      },
+      unreachable: () => server.command({ unreachable: {} }),
+      uploads: async () => (await server.command({ received: {} })).uploads,
+      reads: async (id) => (await server.command({ reads: id })).reads,
       read: read(url),
       end: () => server.stop(),
     }
@@ -168,56 +294,70 @@ export const SERVERS = [stubServer, realServer]
 // happen, server by server: a journey `once` once, given the server and
 // `given`, and every other at each of `modes` whose size it takes, every
 // size unless it names its `sizes`, given the server, the mode and
-// `given`. A journey `scripted` needs the stub's script, and runs on the
-// stub alone: its reason, why the real server cannot make it happen, is
-// said once, first.
-export async function runJourneys(journeys, modes, ...given) {
-  for (const journey of journeys.filter((each) => each.scripted)) console.log(`on the stub alone: ${journey.run.name}, since ${journey.scripted}`)
+// `given`. A journey that needs the stub's script says why the real server
+// cannot make it happen (`stubAlone`), and runs on the stub alone: that
+// reason is said once, first. A journey that throws is a failure recorded
+// by `record` under its name, and the journeys after it still run.
+export async function runJourneys(journeys, modes, record, ...given) {
+  for (const journey of journeys.filter((each) => each.stubAlone)) console.log(`on the stub alone: ${journey.run.name}, since ${journey.stubAlone}`)
+  const run = async (where, journey, ...args) => {
+    try {
+      await journey.run(...args)
+    } catch (error) {
+      record(`${where}: the journey ${journey.run.name}`, false, String(error.stack ?? error).split('\n').slice(0, 3).join(' '))
+    }
+  }
   for (const server of SERVERS) {
-    const taken = journeys.filter((journey) => server.scripted || !journey.scripted)
-    for (const journey of taken.filter((each) => each.once)) await journey.run(server, ...given)
+    const taken = journeys.filter((journey) => server.scripted || !journey.stubAlone)
+    for (const journey of taken.filter((each) => each.once)) await run(server.name, journey, server, ...given)
     for (const mode of modes) {
-      for (const journey of taken.filter((each) => !each.once && (each.sizes ?? [mode.size]).includes(mode.size))) await journey.run(server, mode, ...given)
+      for (const journey of taken.filter((each) => !each.once && (each.sizes ?? [mode.size]).includes(mode.size))) await run(whereOf(server, mode), journey, server, mode, ...given)
     }
   }
 }
 
 // What `page` asked of the server about files and was answered, as the
 // browser heard it, from its next document on: each upload that was
-// answered, its name and its answer, the file's ID or the refusal's kind,
-// in the order they were answered, heard in the page as the App's own
-// request hears it; the body of each message sent; and each read of a
-// file's bytes, by the file's ID. Called before the page opens the App.
+// answered, its name, the bytes it sent and its answer, the file's ID or
+// the refusal's kind, in the order they were answered, heard in the page as
+// the App's own request hears it; and the body of each message sent. Called before the
+// page opens the App. Nothing it hooks throws, into the App or into the
+// browser's events: what it cannot read, it hears as null.
 export async function exchanges(page) {
   const sent = []
-  const reads = []
   page.on('request', (request) => {
-    const { pathname } = new URL(request.url())
-    if (request.method() === 'POST' && pathname === '/api/messages') sent.push(JSON.parse(request.postData()))
-    else if (request.method() === 'GET' && pathname.startsWith('/api/files/')) reads.push(decodeURIComponent(pathname.slice('/api/files/'.length)))
+    if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/messages') return
+    try {
+      sent.push(JSON.parse(request.postData()))
+    } catch {
+      sent.push(null)
+    }
   })
   await page.evaluateOnNewDocument(() => {
     window.__uploads = []
     const { open, setRequestHeader, send } = XMLHttpRequest.prototype
+    const heard = (read) => {
+      try {
+        return read()
+      } catch {
+        return null
+      }
+    }
     Object.assign(XMLHttpRequest.prototype, {
       open(method, url, ...rest) {
-        this.__upload = method === 'POST' && new URL(url, location.href).pathname === '/api/files'
+        this.__upload = heard(() => method === 'POST' && new URL(url, location.href).pathname === '/api/files')
         return open.call(this, method, url, ...rest)
       },
       setRequestHeader(name, value) {
-        if (this.__upload && name.toLowerCase() === 'x-file-name') this.__name = decodeURIComponent(value)
+        if (this.__upload && heard(() => name.toLowerCase() === 'x-file-name')) this.__name = heard(() => decodeURIComponent(value))
         return setRequestHeader.call(this, name, value)
       },
       send(body) {
         if (this.__upload) {
+          const bytes = heard(() => body.size)
           this.addEventListener('load', () => {
-            let given = null
-            try {
-              given = JSON.parse(this.responseText)
-            } catch {
-              // Not the server's answer: heard as none.
-            }
-            window.__uploads.push({ name: this.__name, answered: given?.id ?? given?.error ?? null })
+            const given = heard(() => JSON.parse(this.responseText))
+            window.__uploads.push({ name: this.__name, bytes, answered: given?.id ?? given?.error ?? null })
           })
         }
         return send.call(this, body)
@@ -227,6 +367,72 @@ export async function exchanges(page) {
   return {
     uploads: () => page.evaluate(() => window.__uploads),
     sent: () => sent,
-    reads: (id) => reads.filter((each) => each === id).length,
   }
+}
+
+// One exchange with the server at `port`, on a socket of its own: the
+// request's head, then its body where it has one. Where the answer's
+// headers say the server ends the connection after it, HTTP/1.0's or a
+// Connection of close, the answer is whole once it has, and its body is
+// every byte after its head, so that a Content-Length that says otherwise
+// shows; and where they say it keeps it, whole at its Content-Length, none
+// for HEAD, a 304 or a 204. Gives its status, its version, its headers by
+// their names in lower case, its body, and whether the server ended the
+// connection. Throws AnswerStalled where SILENCE milliseconds pass with no
+// byte, from the request's writing on, or WHOLE milliseconds pass in all,
+// and AnswerBroken where the connection breaks before the answer is whole.
+export function exchanged(port, head, body = null) {
+  const [method, target] = head.split(' ')
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1')
+    const chunks = []
+    let answer = null
+    let ended = false
+    let silence
+    const stop = (error) => {
+      clearTimeout(silence)
+      clearTimeout(whole)
+      socket.destroy()
+      if (error) reject(error)
+    }
+    const stalled = (what) => () => stop(new AnswerStalled(`${method} ${target}: ${what}`))
+    const whole = setTimeout(stalled(`no whole answer within ${WHOLE} ms`), WHOLE)
+    const heard = () => {
+      clearTimeout(silence)
+      silence = setTimeout(stalled(`${SILENCE} ms without a byte`), SILENCE)
+    }
+    const settle = () => {
+      const raw = Buffer.concat(chunks)
+      if (!answer) {
+        const at = raw.indexOf('\r\n\r\n')
+        if (at < 0) return false
+        const [line, ...fields] = raw.subarray(0, at).toString('latin1').split('\r\n')
+        const headers = Object.fromEntries(fields.map((field) => [field.slice(0, field.indexOf(':')).toLowerCase(), field.slice(field.indexOf(':') + 1).trim()]))
+        const [version, status] = line.split(' ')
+        const length = method === 'HEAD' || ['304', '204'].includes(status) ? 0 : headers['content-length'] === undefined ? null : Number(headers['content-length'])
+        const closes = version === 'HTTP/1.0' ? headers.connection?.toLowerCase() !== 'keep-alive' : headers.connection?.toLowerCase() === 'close'
+        answer = { at: at + 4, status: Number(status), version, headers, length, closes }
+      }
+      const got = raw.length - answer.at
+      if (answer.closes || answer.length === null ? !ended : got < answer.length) return false
+      stop()
+      resolve({ status: answer.status, version: answer.version, headers: answer.headers, body: raw.subarray(answer.at, answer.closes || answer.length === null ? raw.length : answer.at + answer.length), closed: ended })
+      return true
+    }
+    socket.on('data', (chunk) => {
+      chunks.push(chunk)
+      heard()
+      settle()
+    })
+    socket.on('end', () => {
+      ended = true
+      if (!settle()) stop(new AnswerBroken(`${method} ${target}: the connection ended before the answer was whole`))
+    })
+    socket.on('error', (error) => {
+      if (!answer || !settle()) stop(new AnswerBroken(`${method} ${target}: ${error.code ?? error.message} before the answer was whole`))
+    })
+    heard()
+    socket.write(head)
+    if (body) socket.write(body)
+  })
 }

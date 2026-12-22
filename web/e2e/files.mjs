@@ -40,9 +40,10 @@
 //    could pass.
 // 4. A message whose file the server no longer has, a day having passed,
 //    goes back to the box, its words in it and its files uploaded again,
-//    and is then sent. On the stub alone, a message sent again names the
-//    same files, and one sent as new uploads them again, so that no file
-//    is named by two messages.
+//    and is then sent. A message whose reply failed, Claude Code
+//    unreachable, is sent again naming the same files, and kept once; and
+//    one whose ID another device took first is sent as new, its files
+//    uploaded again, so that no file is named by two messages.
 // 5. On a desktop, files dropped on the conversation and pasted into the
 //    box go to the tray.
 // 6. The rules of under-the-top.mjs over a conversation of files: its
@@ -51,7 +52,9 @@
 //    from the box to the start leaving every stop, each picture's and
 //    each card's among them, wholly below the top, placed by the browser
 //    with no view moved by the App.
-// 7. The routes' rules, as the baseline settles them, of each server.
+// 7. The routes' rules, as the baseline settles them, of each server, and
+//    a message refused as wrapping up while a wrap-up holds the turn, before
+//    its file is judged.
 // 8. The stub's answers about files, the same exchanges of both servers,
 //    are the real server's.
 //
@@ -72,19 +75,19 @@
 // server is started with PYTHON, as servers.mjs says. Run after `npm run
 // build`: node e2e/files.mjs.
 
+import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
-import { SERVERS, exchanges, runJourneys } from './servers.mjs'
+import { SERVERS, exchanged, exchanges, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { FILE_ID } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SHOTS = path.resolve(process.env.FILES_SHOTS ?? path.join(HERE, 'shots'))
-const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -148,9 +151,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // a PDF of one page and a Markdown note; a file over 20 MiB; a picture no
 // browser can decode; bytes that are no type the server takes, under a
 // plain name, under a name of over 240 characters, and under one that
-// holds U+202E; and eleven notes, the tenth with a long name. And, in
-// base64, the bytes of two pictures the server refuses: a PNG cut short,
-// and one a pixel wider than the server takes.
+// holds U+202E; and eleven notes, the tenth with a long name. And a
+// picture of noise, which no encoder compresses, so that its prepared JPEG
+// runs to megabytes; and, in base64, the bytes of two pictures the server
+// refuses: a PNG cut short, and one a pixel wider than the server takes.
 async function makeSamples() {
   const page = await chrome.browser.newPage()
   const at = (name) => path.join(scratch, name)
@@ -236,6 +240,8 @@ async function makeSamples() {
       await writeFile(name, `Note ${index}.\n`)
       files.notes.push(name)
     }
+    files['noise.png'] = at('noise.png')
+    await writeFile(files['noise.png'], png(1600, 1000, { noise: true }))
     files.refused = { cut: png(64, 48).subarray(0, 40).toString('base64'), wide: png(4097, 1).toString('base64') }
     return files
   } finally {
@@ -243,9 +249,9 @@ async function makeSamples() {
   }
 }
 
-// A PNG of `width` by `height` pixels of one grey, whole: its signature, its
-// header, its pixels and its end, each chunk with its CRC.
-function png(width, height) {
+// A PNG of `width` by `height` pixels of one grey, or of noise, whole: its
+// signature, its header, its pixels and its end, each chunk with its CRC.
+function png(width, height, { noise = false } = {}) {
   const chunk = (type, data) => {
     const length = Buffer.alloc(4)
     length.writeUInt32BE(data.length)
@@ -259,9 +265,12 @@ function png(width, height) {
   header.writeUInt32BE(height, 4)
   header[8] = 8
   header[9] = 2
-  const row = Buffer.alloc(1 + width * 3, 0x80)
-  row[0] = 0
-  const pixels = zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))
+  const row = () => {
+    const each = noise ? randomBytes(1 + width * 3) : Buffer.alloc(1 + width * 3, 0x80)
+    each[0] = 0
+    return each
+  }
+  const pixels = zlib.deflateSync(Buffer.concat(Array.from({ length: height }, row)))
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
 }
 
@@ -288,19 +297,31 @@ function pdfOf(words) {
   return Buffer.from(body, 'latin1')
 }
 
-// Where a journey is: its server, the size and the theme.
-const whereOf = (server, mode) => `${server.name}, ${mode.size}, ${mode.theme}`
-
 // The App over a conversation, against a server of its own, begun with
 // its names confirmed: `messages`, the open session's, `earlier`, the pages
-// before it, and `files`, the files the server serves at their paths. What
-// the App asks of it is heard (`heard`), by exchanges(). In every mode the
+// before it, and `files`, by each file's ID, where its bytes lie. What the
+// App asks of it is heard (`heard`), by exchanges(). In every mode the
 // browser can share a PDF, through a sheet of the drive's, which keeps what
 // it was given, in place of headless Chrome's own, which would answer
-// nothing; the App uses it on a phone's coarse pointer alone.
+// nothing; the App uses it on a phone's coarse pointer alone. Where
+// anything after the server's beginning throws, the server is ended, and
+// the error thrown on.
 async function open(server, { size, viewport, theme }, { messages = conversation(), earlier = [], files = {} } = {}) {
   const served = await server.begin({ messages, earlier, files })
-  const context = await chrome.browser.createBrowserContext()
+  let context
+  try {
+    context = await chrome.browser.createBrowserContext()
+    return await openedIn(context, served, server, { size, viewport, theme }, messages.length + earlier.length)
+  } catch (error) {
+    await context?.close().catch(() => {})
+    await served.end().catch(() => {})
+    throw error
+  }
+}
+
+// The App opened in `context`, over `served`, once it shows `count`
+// messages: see open().
+async function openedIn(context, served, server, { size, viewport, theme }, count) {
   const page = await context.newPage()
   const heard = await exchanges(page)
   await listen(page, { label: whereOf(server, { size, theme }) })
@@ -328,7 +349,7 @@ async function open(server, { size, viewport, theme }, { messages = conversation
   })
   await page.goto(served.url, { waitUntil: 'load' })
   await page.waitForSelector('#composer-text')
-  await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, messages.length + earlier.length)
+  await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, count)
   await sleep(SETTLED)
   const touch = viewport.hasTouch
   return {
@@ -350,8 +371,11 @@ async function open(server, { size, viewport, theme }, { messages = conversation
       }
     },
     close: async () => {
-      await context.close()
-      await served.end()
+      try {
+        await context.close()
+      } finally {
+        await served.end()
+      }
     },
   }
 }
@@ -651,21 +675,25 @@ async function pickerToViewer(server, mode, samples) {
     await audited(app, mode, 'the box with its control')
     await shoot(app, mode, 'box-with-control')
 
-    // The picker gives a picture and a PDF, every upload slowed: the PDF,
-    // of a few hundred bytes, arrives, and the picture is still arriving.
+    // The picker gives a picture of noise and a PDF, every upload slowed to
+    // 64 KiB a second: the PDF, of a few hundred bytes, arrives, and the
+    // picture, whose prepared JPEG is over a megabyte, is still arriving for
+    // ten seconds and more between a tenth of it and nine tenths, until the
+    // drive lifts the throttle and the rest of it goes at once.
     const network = await page.createCDPSession()
     await network.send('Network.enable')
-    await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 24 * 1024 })
-    await choose(app, [samples['hill.png'], samples['itinerary.pdf']])
+    const uploading = (bytes) => network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: bytes })
+    await uploading(64 * 1024)
+    await choose(app, [samples['noise.png'], samples['itinerary.pdf']])
     await trayIs(page, 'uploading', 'arrived')
     await page.waitForFunction(() => {
       const value = Number(document.querySelector('[data-testid=tray-progress]')?.getAttribute('aria-valuenow'))
       return value >= 10 && value <= 90
-    }, { timeout: 15000 })
+    }, { timeout: 30000, polling: 'raf' })
     const arriving = await trayHolds(page)
-    record(`${where}: the tray holds the picture arriving, its progress a progress bar, and the PDF arrived, each with its remove control, no sentence under the tray, and Send held`,
-      JSON.stringify(arriving.items.map(({ progress, ...rest }) => ({ ...rest, progressing: progress !== null }))) === JSON.stringify([
-        { state: 'uploading', face: 'div', named: null, mark: false, remove: WORDS.remove('hill.jpg'), progressing: true },
+    record(`${where}: the tray holds the picture arriving, its progress a progress bar between a tenth and nine tenths, and the PDF arrived, each with its remove control, no sentence under the tray, and Send held`,
+      JSON.stringify(arriving.items.map(({ progress, ...rest }) => ({ ...rest, progressing: progress !== null && Number(progress) >= 10 && Number(progress) <= 90 }))) === JSON.stringify([
+        { state: 'uploading', face: 'div', named: null, mark: false, remove: WORDS.remove('noise.jpg'), progressing: true },
         { state: 'arrived', face: 'div', named: null, mark: false, remove: WORDS.remove('itinerary.pdf'), progressing: false },
       ]) && arriving.said.length === 0 && arriving.held,
       JSON.stringify(arriving))
@@ -674,12 +702,13 @@ async function pickerToViewer(server, mode, samples) {
       look.length === 0, look.join(' | '))
     await audited(app, mode, 'the tray with a picture arriving and a document arrived')
     await shoot(app, mode, 'tray-picture-arriving', { desktop: true })
-    await network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await uploading(-1)
     await network.detach()
     await trayIs(page, 'arrived', 'arrived')
     const arrived = await trayHolds(page)
-    record(`${where}: once both have arrived, Send is free and no sentence stands`,
-      !arrived.held && arrived.said.length === 0 && arrived.items.every((item) => !item.mark && item.progress === null), JSON.stringify(arrived))
+    const noise = (await heard.uploads()).find((upload) => upload.name === 'noise.jpg')
+    record(`${where}: once both have arrived, Send is free and no sentence stands, the picture's prepared JPEG over a megabyte, so that it was arriving for ten seconds and more`,
+      !arrived.held && arrived.said.length === 0 && arrived.items.every((item) => !item.mark && item.progress === null) && noise?.bytes > 1024 * 1024, JSON.stringify({ arrived, noise }))
 
     // The picture removed by its control, by the keyboard: the focus goes on
     // to the next item's control, and nothing is sent. The PDF is then
@@ -972,9 +1001,6 @@ async function openDocument(app, mode, id) {
   }
 }
 
-// A file object, as the server gives one, of a sample made here.
-const fileObject = (id, name, type, bytes, sides = null, direction = 'presented') => ({ id, name, media_type: type, bytes, width: sides?.[0] ?? null, height: sides?.[1] ?? null, direction })
-
 // Runs in the page: her last message as it is drawn: its words, and each
 // of its files, a picture by its name and where its bytes are, a card by
 // its name, its facts and where its bytes are.
@@ -1054,10 +1080,10 @@ async function presented(server, mode, samples) {
       { session: 's0', id: 'e1', sender: 'user', text: 'The view this morning, and the tickets.', time: new Date(t - 26 * 3600000 - 60000).toISOString(), files: [dawn, tickets] },
     ],
     files: {
-      [`/api/files/${plan.id}`]: { type: plan.media_type, path: samples['plan.md'], direction: 'presented' },
-      [`/api/files/${dawn.id}`]: { type: dawn.media_type, path: samples['dawn.jpg'], direction: 'sent' },
-      [`/api/files/${notes.id}`]: { type: notes.media_type, path: samples['itinerary.pdf'], direction: 'presented' },
-      [`/api/files/${tickets.id}`]: { type: tickets.media_type, path: samples['itinerary.pdf'], direction: 'sent', name: 'tickets.pdf' },
+      [plan.id]: samples['plan.md'],
+      [dawn.id]: samples['dawn.jpg'],
+      [notes.id]: samples['itinerary.pdf'],
+      [tickets.id]: samples['itinerary.pdf'],
     },
   })
   const { page, context } = app
@@ -1139,7 +1165,7 @@ async function goneUnderMessage(server, mode) {
       { id: 'm1', sender: 'user', text: 'The old itinerary, please.', time: new Date(t - 3 * 60000).toISOString() },
       { id: null, sender: 'agent', text: 'Here it is.', time: new Date(t - 2 * 60000).toISOString(), files: [gone] },
     ],
-    files: { [`/api/files/${gone.id}`]: { type: gone.media_type, path: path.join(scratch, 'no such file.pdf'), direction: 'presented' } },
+    files: { [gone.id]: null },
   })
   const { page } = app
   try {
@@ -1169,17 +1195,18 @@ async function refusals(server, mode, samples) {
     await choose(own, [samples['scan.tiff'], samples['broken.png']])
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-sentences] li').length === 2 && !document.querySelector('[data-testid=tray-item]'))
     const first = await trayHolds(page)
-    const none = await heard.uploads()
-    record(`${where}: a file over 20 MiB and a picture the browser cannot decode are refused before any upload, each with its sentence`,
-      JSON.stringify(first.said) === JSON.stringify([WORDS.tooLarge('scan.tiff'), WORDS.undecodable('broken.png')]) && first.items.length === 0 && none.length === 0, JSON.stringify({ first, uploads: none }))
+    const none = await own.served.uploads()
+    record(`${where}: a file over 20 MiB and a picture the browser cannot decode are refused before any upload, each with its sentence, and the server received none`,
+      JSON.stringify(first.said) === JSON.stringify([WORDS.tooLarge('scan.tiff'), WORDS.undecodable('broken.png')]) && first.items.length === 0 && none === 0, JSON.stringify({ first, received: none }))
     await audited(own, mode, 'two files refused by the App')
     await choose(own, samples.notes)
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=tray-item]').length > 0)
     await traySettled(page)
     const eleven = await trayHolds(page)
     const ten = await heard.uploads()
-    record(`${where}: of eleven files chosen, ten are taken and uploaded, and the eleventh is refused with its sentence`,
-      JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && ten.length === 10 && !ten.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, uploads: ten.map((upload) => upload.name) }))
+    const received = await own.served.uploads()
+    record(`${where}: of eleven files chosen, ten are taken and uploaded, the server receiving ten, and the eleventh is refused with its sentence, its upload never made`,
+      JSON.stringify(eleven.said) === JSON.stringify([WORDS.tooMany]) && eleven.items.length === 10 && received === 10 && ten.length === 10 && !ten.some((upload) => upload.name === 'note-11.txt'), JSON.stringify({ said: eleven.said, received, heard: ten.map((upload) => upload.name) }))
     const look = await page.evaluate(trayLook)
     record(`${where}: a full tray keeps the tray's look, its row scrolling sideways within the box's card`, look.length === 0 && (await page.$eval('[data-testid=file-tray] ul', (row) => row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === 'auto')), look.join(' | '))
     await audited(own, mode, 'a full tray, and the eleventh refused')
@@ -1315,13 +1342,10 @@ async function resends(server, mode, samples) {
   const where = whereOf(server, mode)
   const app = await open(server, mode)
   const { page, heard } = app
-  const { stub } = app.served
   try {
-    // Sent again after the agent failed it: the same ID and the same files.
-    stub.script(async (turn) => {
-      turn.record()
-      turn.error('provider_unavailable')
-    })
+    // Sent again after its reply failed, Claude Code unreachable: the same
+    // ID and the same files, which the server takes again.
+    await app.served.unreachable()
     await choose(app, [samples['hill.png'], samples['plan.md']])
     await trayIs(page, 'arrived', 'arrived')
     await page.$eval('#composer-text', (box) => box.focus())
@@ -1330,22 +1354,37 @@ async function resends(server, mode, samples) {
     await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAgain)
     await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
     const resent = heard.sent().slice(-2)
-    record(`${where}: "${WORDS.sendAgain}" sends the message again with the same ID, words and files, in their order`,
-      resent[0].id === resent[1].id && JSON.stringify(resent[0]) === JSON.stringify(resent[1]) && resent[0].files.length === 2, JSON.stringify(resent))
+    const kept = (await app.served.read()).messages.filter((message) => message.id === resent[0].id)
+    record(`${where}: "${WORDS.sendAgain}" sends the message again with the same ID, words and files, in their order, and the server keeps it once, with its files, and answers it`,
+      resent[0].id === resent[1].id && JSON.stringify(resent[0]) === JSON.stringify(resent[1]) && resent[0].files.length === 2 &&
+        kept.length === 1 && JSON.stringify(kept[0].files.map((file) => file.id)) === JSON.stringify(resent[0].files) && !(await page.$('[data-testid=message-failure]')),
+      JSON.stringify({ resent, kept }))
 
-    // Sent as new, its ID taken: a new ID, and its files uploaded again.
-    stub.script((turn) => turn.error('id_taken'))
+    // Sent as new, its ID taken first by another device, with other words:
+    // a new ID, and its files uploaded again.
     await choose(app, [samples['sea.jpg']])
     await trayIs(page, 'arrived')
+    let taken = null
+    const another = async (request) => {
+      if (taken === null && request.method() === 'POST' && new URL(request.url()).pathname === '/api/messages') {
+        taken = JSON.parse(request.postData()).id
+        await (await fetch(`${app.served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: taken, text: 'Sent from another device.' }) })).text()
+      }
+      await request.continue()
+    }
+    await page.setRequestInterception(true)
+    page.on('request', another)
     await app.press('[data-testid=composer-send]')
-    await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), {}, WORDS.sendAsNew)
+    await page.waitForFunction((label) => [...document.querySelectorAll('[data-testid=message-failure] button')].some((button) => button.textContent.trim() === label), { timeout: 15000 }, WORDS.sendAsNew)
     await sentAgain(app, () => app.press('[data-testid=message-failure] button'))
+    page.off('request', another)
+    await page.setRequestInterception(false)
     const asNew = heard.sent().slice(-2)
     const named = new Map()
     for (const body of heard.sent()) for (const file of body.files ?? []) named.set(file, new Set([...(named.get(file) ?? []), body.id]))
     const uploads = await heard.uploads()
-    record(`${where}: "${WORDS.sendAsNew}" uploads its files again and sends a new ID naming them, so that no file is named by two messages`,
-      asNew[0].id !== asNew[1].id && asNew[0].files[0] !== asNew[1].files[0] && [...named.values()].every((ids) => ids.size === 1) && uploads.filter((upload) => upload.name === 'sea.jpg').length === 2,
+    record(`${where}: a message whose ID another device took first is refused as taken, and "${WORDS.sendAsNew}" uploads its files again and sends a new ID naming them, so that no file is named by two messages`,
+      asNew[0].id === taken && asNew[0].id !== asNew[1].id && asNew[0].files[0] !== asNew[1].files[0] && [...named.values()].every((ids) => ids.size === 1) && uploads.filter((upload) => upload.name === 'sea.jpg').length === 2,
       JSON.stringify({ asNew, uploads: uploads.map((upload) => upload.name) }))
   } catch (error) {
     record(`${where}: the resends, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
@@ -1450,18 +1489,15 @@ async function routeRules(server) {
     record(`${server.name}: the name rules: a name missing, empty, not percent-encoded UTF-8, over 255 code points, or holding a C0 or C1 control character, DEL, / or \\ is 400 bad_name; one of 255 code points, and one holding U+202E, is taken`,
       Object.entries(meant).every(([name, kind]) => names[name][1] === kind && names[name][0] === (kind === 'taken' ? 201 : 400)), JSON.stringify(names))
 
-    // The length: none, as a chunked body, and one that is no number.
-    const raw = (text) =>
-      new Promise((resolve) => {
-        const socket = net.connect(Number(new URL(url).port), '127.0.0.1')
-        let answer = ''
-        socket.on('data', (chunk) => (answer += chunk))
-        socket.on('end', () => resolve([Number(answer.split(' ')[1]), JSON.parse(answer.slice(answer.indexOf('{'))).error]))
-        socket.write(text)
-      })
+    // The length: none, its head alone saying its body is chunked, so that
+    // no byte is left unread, and one that is no number.
+    const raw = async (head) => {
+      const answer = await exchanged(Number(new URL(url).port), head)
+      return [answer.status, JSON.parse(answer.body.toString('utf8')).error]
+    }
     const host = `Host: 127.0.0.1:${new URL(url).port}`
     const lengths = {
-      missing: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n0\r\n\r\n`),
+      missing: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n`),
       notANumber: await raw(`POST /api/files HTTP/1.1\r\n${host}\r\nX-File-Name: a.txt\r\nContent-Length: abc\r\nConnection: close\r\n\r\n`),
     }
     record(`${server.name}: the length rules: an upload with no length is 411 length_required, and one whose length is no number 400 bad_request`,
@@ -1511,10 +1547,18 @@ async function routeRules(server) {
 async function wrappingUp(server) {
   const served = await server.begin()
   try {
-    served.stub.script((turn) => turn.refuse(409, 'wrapping_up', fixtures.told.wrapping_up))
-    const response = await fetch(`${served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'x4', text: 'Hi', files: ['0000000000000000'] }) })
-    const refused = [response.status, (await response.json()).error]
-    record(`${server.name}: a message naming a file it cannot name, sent while a wrap-up holds the turn, is refused as wrapping up`, refused.join(' ') === '409 wrapping_up', JSON.stringify(refused))
+    const release = await served.wrapping()
+    let refused
+    try {
+      const response = await fetch(`${served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'x4', text: 'Hi', files: ['0000000000000000'] }) })
+      refused = [response.status, (await response.json()).error]
+    } finally {
+      await release()
+    }
+    const after = await fetch(`${served.url}/api/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'x5', text: 'Hi', files: ['0000000000000000'] }) })
+    const then = [after.status, (await after.json()).error]
+    record(`${server.name}: a message naming a file it cannot name, sent while a wrap-up holds the turn, is refused as wrapping up, and once the wrap-up has let go, as naming a file it cannot`,
+      refused.join(' ') === '409 wrapping_up' && then.join(' ') === '400 unknown_file', JSON.stringify({ refused, then }))
   } catch (error) {
     record(`${server.name}: a message refused as wrapping up, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -1528,11 +1572,11 @@ async function underTheTop(server, mode, samples) {
   const t = Date.now()
   const files = {}
   const picture = (id, name, sides) => {
-    files[`/api/files/${id}`] = { type: name.endsWith('.png') ? 'image/png' : 'image/jpeg', path: samples[name], direction: 'sent' }
+    files[id] = samples[name]
     return fileObject(id, name, name.endsWith('.png') ? 'image/png' : 'image/jpeg', 100000, sides, 'sent')
   }
   const card = (id) => {
-    files[`/api/files/${id}`] = { type: 'application/pdf', path: samples['itinerary.pdf'], direction: 'presented' }
+    files[id] = samples['itinerary.pdf']
     return fileObject(id, 'itinerary.pdf', 'application/pdf', 613)
   }
   const sides = { 'hill.png': [1600, 1000], 'sea.jpg': [1000, 1500], 'fields.png': [1200, 1200], 'dawn.jpg': [1800, 1200] }
@@ -1618,150 +1662,167 @@ async function underTheTop(server, mode, samples) {
 // does. Each server is begun with one conversation, an agent's reply of a
 // presented Markdown file, one whose bytes are gone, and one recorded under
 // an ID in capitals, which no file of the server's has; and each is asked
-// the same, each on a socket of its own: uploads, of a picture, a Markdown
-// file, a PDF and a file of an odd name, and of every refusal; the reads
-// of each, a presented file's 304 by its tag, weak or "*", a file gone, one
-// unknown and IDs of other forms; the methods a route does not take; and
-// messages refused before their stream, then one sent with files and the
-// conversation read. Alike is the same status; on a route of files, every
-// header with the same value but its date and its connection, its tag of
-// the same size and form, and its length where its body is JSON, and the
-// connection ended by the server after it; the body the same bytes, or the
-// same JSON, an ID the server made held to its form, but a reply's stream,
-// whose words are the provider's; and of the conversation, the same files
-// on each message. A message's route answers as the stub answers every
-// route but those of files, which are no part of its files.
+// the same, each on a socket of its own, by exchanged(): uploads, of a
+// picture, a Markdown file, a PDF and a file of an odd name, and of every
+// refusal; the reads of each, a presented file's 304 by its tag, weak or
+// "*", a file gone, one unknown and IDs of other forms, one in capitals,
+// one percent-encoded and one not UTF-8; the methods a route does not
+// take; messages refused before their stream, then sent with files, and
+// the conversation read; and a day passing, then the read of a file no
+// message named and a message naming it. Alike is the same status, every
+// header with the same value, the connection ended alike, and the same
+// body: the same bytes, or the same JSON, a file's ID the server made held
+// to its form; and of the conversation, the same files on each message;
+// but for the differences STANDING lets stand, each named. A JSON body's
+// Content-Length is held to that body's own length, on each side.
 async function alike(samples) {
+  const plan = await readFile(samples['plan.md'])
   const conversation = {
     messages: [
       { id: 'm1', sender: 'user', text: 'Write it up.', time: new Date(Date.now() - 120000).toISOString() },
-      { id: null, sender: 'agent', text: '', time: new Date(Date.now() - 60000).toISOString(), files: [fileObject('abcdefabcdef0001', 'plan.md', 'text/markdown', (await readFile(samples['plan.md'])).length), fileObject('abcdefabcdef0002', 'gone.md', 'text/markdown', 20), fileObject('ABCDEFABCDEF0003', 'capitals.md', 'text/markdown', (await readFile(samples['plan.md'])).length)] },
+      { id: null, sender: 'agent', text: '', time: new Date(Date.now() - 60000).toISOString(), files: [fileObject('abcdefabcdef0001', 'plan.md', 'text/markdown', plan.length), fileObject('abcdefabcdef0002', 'gone.md', 'text/markdown', 20), fileObject('ABCDEFABCDEF0003', 'capitals.md', 'text/markdown', plan.length)] },
     ],
-    files: {
-      '/api/files/abcdefabcdef0001': { type: 'text/markdown', path: samples['plan.md'], direction: 'presented' },
-      '/api/files/abcdefabcdef0002': { type: 'text/markdown', path: path.join(scratch, 'no such file.md'), direction: 'presented' },
-      '/api/files/ABCDEFABCDEF0003': { type: 'text/markdown', path: samples['plan.md'], direction: 'presented' },
-    },
+    files: { abcdefabcdef0001: samples['plan.md'], abcdefabcdef0002: null, ABCDEFABCDEF0003: samples['plan.md'] },
   }
   const picture = await readFile(samples['hill.png'])
   const bytes = (base64) => Buffer.from(base64, 'base64')
   const answers = {}
   for (const server of SERVERS) {
-    const served = await server.begin(conversation)
-    const port = Number(new URL(served.url).port)
     const asked = (answers[server.name] = new Map())
-    const ask = async (label, method, route, headers = {}, body = null) => {
-      const lines = [`${method} ${route} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)]
-      if (body !== null && !('Content-Length' in headers) && !('Transfer-Encoding' in headers)) lines.push(`Content-Length: ${body.length}`)
-      const answer = { ...(await exchanged(port, `${lines.join('\r\n')}\r\n\r\n`, body)), files: route.startsWith('/api/files') }
-      asked.set(label, answer)
-      return answer
+    try {
+      const served = await server.begin(conversation)
+      try {
+        await askedOf(served, asked, { picture, plan, bytes, samples })
+      } finally {
+        await served.end()
+      }
+    } catch (error) {
+      record(`${server.name}: the exchanges of the comparison`, false, String(error.stack ?? error).split('\n').slice(0, 3).join(' '))
+      return
     }
-    const upload = (label, name, data, headers = {}) => ask(label, 'POST', '/api/files', { 'X-File-Name': name, Origin: served.url, ...headers }, data)
-    const id = async (label, ...given) => JSON.parse((await upload(label, ...given)).body).id
-    const ids = {
-      picture: await id('an upload of a picture', 'hill.png', picture),
-      markdown: await id('an upload of a Markdown file', 'plan.md', await readFile(samples['plan.md'])),
-      pdf: await id('an upload of a PDF', 'itinerary.pdf', await readFile(samples['itinerary.pdf'])),
-      odd: await id('an upload of an odd name', encodeURIComponent("it's (a) *note* é.txt"), Buffer.from('A note.\n')),
-    }
-    await upload('an upload of nothing', 'empty.txt', Buffer.alloc(0))
-    await ask('an upload with no name', 'POST', '/api/files', { Origin: served.url }, Buffer.from('A note.\n'))
-    await upload('an upload of a name not percent-encoded', '%E0%A4%A.txt', Buffer.from('A note.\n'))
-    await upload('an upload of no type the server takes', 'archive.zip', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81]))
-    await upload('an upload of a picture cut short', 'cut.png', bytes(samples.refused.cut))
-    await upload('an upload of a picture too wide', 'wide.png', bytes(samples.refused.wide))
-    await ask('an upload past 20 MiB by its length', 'POST', '/api/files', { 'X-File-Name': 'big.txt', 'Content-Length': String(20 * 1024 * 1024 + 1), Origin: served.url })
-    await ask('an upload with no length', 'POST', '/api/files', { 'X-File-Name': 'a.txt', 'Transfer-Encoding': 'chunked', Origin: served.url }, Buffer.from('3\r\nabc\r\n0\r\n\r\n'))
-    await ask('an upload whose length is no number', 'POST', '/api/files', { 'X-File-Name': 'a.txt', 'Content-Length': 'abc', Origin: served.url })
-    const read = (label, id, headers) => ask(label, 'GET', `/api/files/${id}`, headers)
-    for (const [kind, each] of Object.entries(ids)) await read(`a read of the ${kind} sent`, each)
-    await read('a read of a sent file, with If-None-Match *', ids.picture, { 'If-None-Match': '*' })
-    const tag = (await read('a read of a presented file', 'abcdefabcdef0001')).headers.etag
-    await read('a read of a presented file by its tag', 'abcdefabcdef0001', { 'If-None-Match': tag })
-    await read('a read of a presented file by its tag, weak', 'abcdefabcdef0001', { 'If-None-Match': `W/${tag}` })
-    await read('a read of a presented file by "*"', 'abcdefabcdef0001', { 'If-None-Match': '*' })
-    await read('a read of a file whose bytes are gone', 'abcdefabcdef0002')
-    await read('a read of a file the server has no record of', '0000000000000000')
-    await read('a read of a file recorded under an ID in capitals', 'ABCDEFABCDEF0003')
-    await read('a read of an ID not percent-encoded UTF-8', '%E0')
-    await ask('HEAD of a file', 'HEAD', `/api/files/${ids.picture}`)
-    await ask('DELETE of a file', 'DELETE', `/api/files/${ids.picture}`, { Origin: served.url })
-    await ask('GET of the route of uploads', 'GET', '/api/files')
-    const message = (label, body) => ask(label, 'POST', '/api/messages', { 'Content-Type': 'application/json', Origin: served.url }, Buffer.from(JSON.stringify(body)))
-    await message('a message whose files are none', { id: 'b1', text: 'Hi', files: [] })
-    await message('a message naming a file the server has not', { id: 'u1', text: 'Hi', files: ['0000000000000000'] })
-    await message('a message naming a file by an ID of another form', { id: 'u2', text: 'Hi', files: ['XYZ'] })
-    await message('a message of white space alone', { id: 's1', text: '  ' })
-    await message('a message with files', { id: 'f1', text: 'The hill and the plan.', files: [ids.picture, ids.markdown] })
-    await message('a message of files alone', { id: 'f2', text: ' ', files: [ids.pdf] })
-    await message('a message naming a file another holds', { id: 'f3', text: 'Again', files: [ids.pdf] })
-    asked.set('the conversation read', { files: (await served.read()).messages.map((each) => [each.sender, each.text.length > 0, each.files.map(({ id, ...file }) => file)]) })
-    await served.end()
   }
   const [stub, real] = SERVERS.map((server) => answers[server.name])
   for (const [label, theirs] of real) {
     const ours = stub.get(label)
-    const differences = label === 'the conversation read' ? (JSON.stringify(ours.files) === JSON.stringify(theirs.files) ? [] : [`files ${JSON.stringify(ours.files)} against ${JSON.stringify(theirs.files)}`]) : unlike(ours, theirs)
+    const differences = 'value' in theirs ? (JSON.stringify(ours.value) === JSON.stringify(theirs.value) ? [] : [`${JSON.stringify(ours.value)} against ${JSON.stringify(theirs.value)}`]) : unlike(ours, theirs)
     record(`the stub answers ${label} as the real server does`, differences.length === 0, differences.join(' | '))
   }
 }
 
-// One exchange on a socket of its own: the request's head, then its body,
-// and the answer as it came, until the server ended the connection or a
-// second passed without a byte: its status, its headers by their names in
-// lower case, its body, and whether the server ended the connection.
-function exchanged(port, head, body) {
-  return new Promise((resolve) => {
-    const socket = net.connect(port, '127.0.0.1')
-    const chunks = []
-    let timer
-    const done = (closed) => {
-      clearTimeout(timer)
-      socket.destroy()
-      const raw = Buffer.concat(chunks)
-      const at = raw.indexOf('\r\n\r\n')
-      const [line, ...fields] = raw.subarray(0, at).toString('latin1').split('\r\n')
-      const headers = Object.fromEntries(fields.map((field) => [field.slice(0, field.indexOf(':')).toLowerCase(), field.slice(field.indexOf(':') + 1).trim()]))
-      resolve({ status: Number(line?.split(' ')[1]), headers, body: raw.subarray(at + 4), closed })
-    }
-    socket.on('data', (chunk) => {
-      chunks.push(chunk)
-      clearTimeout(timer)
-      timer = setTimeout(() => done(false), 1000)
-    })
-    socket.on('end', () => done(true))
-    socket.on('error', () => done(true))
-    socket.write(head)
-    if (body) socket.write(body)
-  })
+// What alike() asks of one server begun, each answer kept in `asked` by
+// its label, and what is no answer kept as { value }.
+async function askedOf(served, asked, { picture, plan, bytes, samples }) {
+  const port = Number(new URL(served.url).port)
+  const ask = async (label, method, route, headers = {}, body = null) => {
+    const lines = [`${method} ${route} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)]
+    if (body !== null && !('Content-Length' in headers)) lines.push(`Content-Length: ${body.length}`)
+    const answer = { ...(await exchanged(port, `${lines.join('\r\n')}\r\n\r\n`, body)), method, route }
+    asked.set(label, answer)
+    return answer
+  }
+  const upload = (label, name, data, headers = {}) => ask(label, 'POST', '/api/files', { 'X-File-Name': name, Origin: served.url, ...headers }, data)
+  const id = async (label, ...given) => JSON.parse((await upload(label, ...given)).body).id
+  const ids = {
+    picture: await id('an upload of a picture', 'hill.png', picture),
+    markdown: await id('an upload of a Markdown file', 'plan.md', plan),
+    pdf: await id('an upload of a PDF', 'itinerary.pdf', await readFile(samples['itinerary.pdf'])),
+    odd: await id('an upload of an odd name', encodeURIComponent("it's (a) *note* é.txt"), Buffer.from('A note.\n')),
+  }
+  await upload('an upload of nothing', 'empty.txt', Buffer.alloc(0))
+  await ask('an upload with no name', 'POST', '/api/files', { Origin: served.url }, Buffer.from('A note.\n'))
+  await upload('an upload of a name not percent-encoded', '%E0%A4%A.txt', Buffer.from('A note.\n'))
+  await upload('an upload of no type the server takes', 'archive.zip', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x00, 0x81]))
+  await upload('an upload of a picture cut short', 'cut.png', bytes(samples.refused.cut))
+  await upload('an upload of a picture too wide', 'wide.png', bytes(samples.refused.wide))
+  await ask('an upload past 20 MiB by its length', 'POST', '/api/files', { 'X-File-Name': 'big.txt', 'Content-Length': String(20 * 1024 * 1024 + 1), Origin: served.url })
+  // Its head alone, saying its body is chunked, so that no byte is left
+  // unread.
+  await ask('an upload with no length', 'POST', '/api/files', { 'X-File-Name': 'a.txt', 'Transfer-Encoding': 'chunked', Origin: served.url })
+  await ask('an upload whose length is no number', 'POST', '/api/files', { 'X-File-Name': 'a.txt', 'Content-Length': 'abc', Origin: served.url })
+  const read = (label, id, headers) => ask(label, 'GET', `/api/files/${id}`, headers)
+  for (const [kind, each] of Object.entries(ids)) await read(`a read of the ${kind} sent`, each)
+  await read('a read of a sent file, with If-None-Match *', ids.picture, { 'If-None-Match': '*' })
+  const tag = (await read('a read of a presented file', 'abcdefabcdef0001')).headers.etag
+  await read('a read of a presented file by its tag', 'abcdefabcdef0001', { 'If-None-Match': tag })
+  await read('a read of a presented file by its tag, weak', 'abcdefabcdef0001', { 'If-None-Match': `W/${tag}` })
+  await read('a read of a presented file by "*"', 'abcdefabcdef0001', { 'If-None-Match': '*' })
+  await read('a read of a file whose bytes are gone', 'abcdefabcdef0002')
+  await read('a read of a file the server has no record of', '0000000000000000')
+  await read('a read of a file recorded under an ID in capitals', 'ABCDEFABCDEF0003')
+  await read('a read of a presented file by its ID percent-encoded', '%61bcdefabcdef0001')
+  await read('a read of an ID not percent-encoded UTF-8', '%E0')
+  await ask('HEAD of a file', 'HEAD', `/api/files/${ids.picture}`)
+  await ask('DELETE of a file', 'DELETE', `/api/files/${ids.picture}`, { Origin: served.url })
+  await ask('GET of the route of uploads', 'GET', '/api/files')
+  const message = (label, body) => ask(label, 'POST', '/api/messages', { 'Content-Type': 'application/json', Origin: served.url }, Buffer.from(JSON.stringify(body)))
+  await message('a message whose files are none', { id: 'b1', text: 'Hi', files: [] })
+  await message('a message naming a file the server has not', { id: 'u1', text: 'Hi', files: ['0000000000000000'] })
+  await message('a message naming a file by an ID of another form', { id: 'u2', text: 'Hi', files: ['XYZ'] })
+  await message('a message of white space alone', { id: 's1', text: '  ' })
+  await message('a message with files', { id: 'f1', text: 'The hill and the plan.', files: [ids.picture, ids.markdown] })
+  await message('a message of files alone', { id: 'f2', text: ' ', files: [ids.pdf] })
+  await message('a message naming a file another holds', { id: 'f3', text: 'Again', files: [ids.pdf] })
+  await ask('the conversation, as it is read', 'GET', '/api/messages')
+  asked.set('the conversation\'s files', { value: (await served.read()).messages.map((each) => [each.sender, each.text.length > 0, each.files.map(({ id, ...file }) => file)]) })
+  // A day passing: the files no message named are forgotten, the one
+  // uploaded last among them.
+  const kept = await id('an upload no message names', 'kept.txt', Buffer.from('Kept a day.\n'))
+  asked.set('a day passing', { value: await served.later() })
+  await read('a read of a file no message named, a day on', kept)
+  await message('a message naming a file no message named, a day on', { id: 'd1', text: 'A day on.', files: [kept] })
+}
+
+// The differences alike() lets stand between the stub's answers and the
+// real server's, each named, by the route asked; anything else that
+// differs fails, a header the real server gains among them.
+// - On every route, five: the date's value; the status line's version,
+//   HTTP/1.1 against HTTP/1.0, and its reason phrase, neither compared;
+//   JSON's spacing, and so a JSON body's Content-Length, which each side
+//   holds to its own body instead, but for HEAD, whose answer has none; and
+//   Server's trailing space, read trimmed.
+// - On the routes of files, `headers`: the stub's Connection: close, by
+//   which its HTTP/1.1 ends the connection, as HTTP/1.0 ends it unsaid.
+// - On the route of messages, which is no part of the stub's files and
+//   answers as every route of the stub does: `headers`, the real server's
+//   Server, X-Content-Type-Options and Theophilus-Notice, the stub's
+//   Connection and Keep-Alive; `kept`, the stub's connection kept after a
+//   JSON answer, where the real server ends it; `streamed`, a reply's
+//   words, which are each provider's own; and `read`, of the conversation
+//   read, everything but its messages' files, which are compared apart:
+//   its session, its times and its replies are each server's own.
+const STANDING = {
+  '/api/files': { headers: ['connection'] },
+  '/api/messages': { headers: ['server', 'x-content-type-options', 'theophilus-notice', 'connection', 'keep-alive'], kept: true, streamed: true, read: true },
 }
 
 // How the stub's answer differs from the real server's, as alike() reads
 // them: each difference said.
 function unlike(ours, theirs) {
+  const standing = STANDING[Object.keys(STANDING).find((route) => theirs.route.startsWith(route))]
   const differences = []
   if (ours.status !== theirs.status) differences.push(`status ${ours.status} against ${theirs.status}`)
-  if ((theirs.headers['content-type'] ?? '').startsWith('text/event-stream')) return differences
   const isJson = (answer) => (answer.headers['content-type'] ?? '').startsWith('application/json')
-  const json = isJson(theirs)
-  // A body as it is compared: its JSON, an ID the server made held to its
-  // form, or its bytes.
+  const streamed = (theirs.headers['content-type'] ?? '').startsWith('text/event-stream')
+  for (const answer of [ours, theirs]) {
+    if (isJson(answer) && answer.method !== 'HEAD' && Number(answer.headers['content-length']) !== answer.body.length) differences.push(`a JSON body of ${answer.body.length} bytes said to be ${answer.headers['content-length']}`)
+  }
+  if (ours.closed !== theirs.closed && !(standing.kept && !ours.closed && theirs.closed)) differences.push(`the connection ended by the server: ${ours.closed} against ${theirs.closed}`)
+  const tagged = (value) => value?.replace(/^"(\d+)-\d{18,}"$/, '"$1-<time>"')
+  const valueOf = (answer, name) => (name === 'etag' ? tagged(answer.headers[name]) : name === 'content-length' && isJson(answer) ? '<its body\'s>' : answer.headers[name])
+  const names = new Set([...Object.keys(ours.headers), ...Object.keys(theirs.headers)])
+  names.delete('date')
+  const unalike = [...names].filter((name) => valueOf(ours, name) !== valueOf(theirs, name) && !standing.headers.includes(name)).sort()
+  if (unalike.length) differences.push(`headers ${unalike.map((name) => `${name}: ${valueOf(ours, name) ?? 'none'} against ${valueOf(theirs, name) ?? 'none'}`).join('; ')}`)
+  if ((streamed && standing.streamed) || (theirs.method === 'GET' && standing.read)) return differences
+  // A body as it is compared: its JSON, a file's ID the server made held to
+  // its form, or its bytes.
   const compared = (answer) => {
     if (!isJson(answer) || !answer.body.length) return answer.body.toString('base64')
     const given = JSON.parse(answer.body.toString('utf8'))
-    if (typeof given.id === 'string' && /^[0-9a-f]{16}$/.test(given.id)) given.id = '<a file ID>'
+    if (typeof given.id === 'string' && FILE_ID.test(given.id)) given.id = '<a file ID>'
     return given
   }
   if (JSON.stringify(compared(ours)) !== JSON.stringify(compared(theirs))) differences.push(`body ${ours.body.toString('utf8').slice(0, 160)} against ${theirs.body.toString('utf8').slice(0, 160)}`)
-  if (!theirs.files) return differences
-  if (!ours.closed || !theirs.closed) differences.push(`the connection ended by the server: ${ours.closed} against ${theirs.closed}`)
-  const tagged = (value) => value?.replace(/^"(\d+)-\d{18,}"$/, '"$1-<time>"')
-  const kept = (headers) => Object.entries(headers).filter(([name]) => !['date', 'connection'].includes(name) && !(json && name === 'content-length')).map(([name, value]) => `${name}: ${name === 'etag' ? tagged(value) : value}`).sort()
-  const [mine, yours] = [kept(ours.headers), kept(theirs.headers)]
-  const missing = yours.filter((header) => !mine.includes(header))
-  const extra = mine.filter((header) => !yours.includes(header))
-  if (missing.length || extra.length) differences.push(`headers it lacks: ${missing.join('; ') || 'none'}; headers it adds: ${extra.join('; ') || 'none'}`)
   return differences
 }
 
@@ -1769,15 +1830,15 @@ function unlike(ours, theirs) {
 // real server cannot make happen, why: it runs on the stub alone.
 const JOURNEYS = [
   { run: routeRules, once: true },
-  { run: wrappingUp, once: true, scripted: 'a wrap-up holds the real server\'s turn only while the memory closes a session, too short to send a message within' },
+  { run: wrappingUp, once: true },
   { run: pickerToViewer },
-  { run: failedUpload, scripted: 'an upload answered 500 is a fault, which the real server gives only for an error of its own' },
+  { run: failedUpload, stubAlone: 'an upload answered 500 is a fault, which the real server gives only for an error of its own' },
   { run: reloaded },
   { run: presented },
   { run: goneUnderMessage, sizes: ['phone'] },
   { run: refusals },
   { run: expired },
-  { run: resends, scripted: 'a reply that fails, and a message ID another message holds, come only from Claude Code failing and from another device, and the real server\'s stand-in for Claude Code never fails' },
+  { run: resends },
   { run: dropAndPaste, sizes: ['desktop'] },
   { run: underTheTop },
 ]
@@ -1787,7 +1848,7 @@ try {
   const samples = await makeSamples()
   for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
   await alike(samples)
-  await runJourneys(JOURNEYS, MODES, samples)
+  await runJourneys(JOURNEYS, MODES, record, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)
