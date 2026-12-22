@@ -22,6 +22,10 @@
 //    Escape and by its control, and gives the focus back to its tile. The
 //    PDF goes to the share sheet, where the browser can share a file, and
 //    to a new tab otherwise, served as itself with no sandbox.
+// 1c. A message of a picture, a Markdown file and a PDF, sent, and read
+//    again from the server after a reload: drawn as it was sent, its
+//    picture loaded from the server, and its Markdown opened in the reader
+//    from the bytes the server keeps.
 // 2. What the agent presented, read with the conversation: a reply of a
 //    Markdown file's card and no words, drawn with no empty tile, which
 //    opens in the reader (e2e/reader.mjs drives it), its bytes served as
@@ -969,6 +973,67 @@ async function openDocument(app, mode, id) {
 // A file object, as the server gives one, of a sample made here.
 const fileObject = (id, name, type, bytes, sides = null, direction = 'presented') => ({ id, name, media_type: type, bytes, width: sides?.[0] ?? null, height: sides?.[1] ?? null, direction })
 
+// Runs in the page: her last message as it is drawn: its words, and each
+// of its files, a picture by its name and where its bytes are, a card by
+// its name, its facts and where its bytes are.
+function herLast() {
+  const hers = [...document.querySelectorAll('[data-testid=user-message]')].at(-1)
+  return {
+    words: hers.querySelector('[data-testid=message-text]')?.textContent.trim() ?? null,
+    files: [...hers.querySelectorAll('[data-testid=file-picture], [data-testid=file-document]')].map((each) => (each.matches('[data-testid=file-picture]')
+      ? { picture: each.getAttribute('aria-label'), at: each.querySelector('img').getAttribute('src'), loaded: each.querySelector('img').naturalWidth }
+      : { card: each.querySelector('[data-testid=file-name]').textContent, facts: each.querySelector('[data-testid=file-facts]').textContent, at: each.getAttribute('href') })),
+  }
+}
+
+// 1c. A message of a picture, a Markdown file and a PDF, sent and reloaded.
+async function reloaded(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
+  const { page, heard } = app
+  try {
+    await choose(app, [samples['hill.png'], samples['plan.md'], samples['itinerary.pdf']])
+    await trayIs(page, 'arrived', 'arrived', 'arrived')
+    await send(app, 'The hill, the plan and the itinerary.')
+    const body = heard.sent().at(-1)
+    const uploads = await heard.uploads()
+    const named = ['hill.jpg', 'plan.md', 'itinerary.pdf'].map((name) => uploads.find((upload) => upload.name === name)?.answered)
+    record(`${where}: a picture, a Markdown file and a PDF are sent with words as one message, naming each file once, in the order chosen`,
+      JSON.stringify(body.files) === JSON.stringify(named) && named.every((id) => id?.length === 16), JSON.stringify({ body, uploads }))
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')?.complete)
+    const sent = await page.evaluate(herLast)
+    await page.reload({ waitUntil: 'load' })
+    await page.waitForSelector('#composer-text')
+    await page.waitForFunction((words) => [...document.querySelectorAll('[data-testid=user-message]')].at(-1)?.querySelector('[data-testid=message-text]')?.textContent.trim() === words, { timeout: 15000 }, body.text)
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector('img')?.complete)
+    await sleep(SETTLED)
+    const read = await page.evaluate(herLast)
+    const at = (id) => `/api/files/${id}`
+    record(`${where}: after a reload her message is drawn from the server's conversation as it was sent: its words, its picture loaded from the server whole, and its Markdown's and its PDF's cards by their names, types and sizes, each where the server keeps its bytes`,
+      JSON.stringify(read) === JSON.stringify(sent) && read.words === body.text &&
+        JSON.stringify(read.files.map((file) => file.at).sort()) === JSON.stringify(named.map(at).sort()) &&
+        read.files.some((file) => file.picture === WORDS.view('hill.jpg') && file.loaded === 1600) &&
+        read.files.some((file) => file.card === 'plan.md' && /^Markdown · \d+ bytes$/.test(file.facts)) && read.files.some((file) => file.card === 'itinerary.pdf' && /^PDF · \d+ bytes$/.test(file.facts)),
+      JSON.stringify({ sent, read }))
+    await audited(app, mode, 'her message of three files, after a reload')
+
+    // The Markdown, opened from her card, read from the server.
+    await page.evaluate((href) => [...document.querySelectorAll('[data-testid=user-message]')].at(-1).querySelector(`[data-testid=file-document][href="${href}"]`).setAttribute('data-chosen', 'plan'), at(named[1]))
+    await app.press('[data-chosen=plan]')
+    await page.waitForSelector('[data-testid=reader-document]', { timeout: 15000 })
+    await sleep(SETTLED)
+    const drawn = await page.evaluate(() => ({ title: document.querySelector('[data-testid=reader-title]')?.textContent.trim(), heading: document.querySelector('[data-testid=reader-document] h1')?.textContent.trim(), items: [...document.querySelectorAll('[data-testid=reader-document] li')].map((item) => item.textContent.trim()) }))
+    record(`${where}: her Markdown, opened from its card after the reload, is drawn in the reader from the bytes the server keeps`,
+      drawn.title === 'plan.md' && drawn.heading === 'The week' && JSON.stringify(drawn.items) === JSON.stringify(['Monday: the Uffizi at 8:15.', 'Tuesday: the train to Pisa.']), JSON.stringify(drawn))
+    await app.press('#back-to-conversation')
+    await page.waitForSelector(CONVERSATION)
+  } catch (error) {
+    record(`${where}: sent and reloaded, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
 // 2. What the agent presented, and an earlier session's files.
 async function presented(server, mode, samples) {
   const where = whereOf(server, mode)
@@ -1554,6 +1619,7 @@ const JOURNEYS = [
   { run: wrappingUp, once: true, scripted: 'a wrap-up holds the real server\'s turn only while the memory closes a session, too short to send a message within' },
   { run: pickerToViewer },
   { run: failedUpload, scripted: 'an upload answered 500 is a fault, which the real server gives only for an error of its own' },
+  { run: reloaded },
   { run: presented },
   { run: goneUnderMessage, sizes: ['phone'] },
   { run: refusals },
