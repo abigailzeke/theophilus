@@ -4,6 +4,7 @@ and a board that keeps what is published: its place in the table, what a
 file presented becomes, the same path twice, and each refusal, with the one
 sentence the Model reads for each, word for word."""
 
+import io
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,7 +15,7 @@ from fakes import FakeLog, FakeMemory
 from test_tool_server import Server
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MIB
-from theophilus.ports.files import is_id
+from theophilus.ports.files import Opened, is_id
 from theophilus.ports.memory import Attachment
 from theophilus.tool_server import (
     PRESENT_DESCRIPTION,
@@ -296,6 +297,33 @@ def test_a_file_over_twenty_mib_is_refused_before_it_is_read(world):
                                                 False)
     assert [(each.media_type, each.bytes) for each in world.held()] == [
         ("application/pdf", 20 * MIB)]
+
+
+class Unread(io.BytesIO):
+    """A file's bytes that are never to be read."""
+
+    def read(self, *given):
+        raise AssertionError("a file over the limit was read")
+
+
+class Large:
+    """The Files port over one file, over 20 MiB by its size."""
+
+    def resolve(self, path):
+        return "outputs/big.pdf"
+
+    def open(self, path):
+        return Opened(Unread(), 20 * MIB + 1, 0)
+
+
+def test_a_file_over_twenty_mib_by_its_size_is_never_read(tmp_path):
+    served = Server(FakeMemory(), files=Large(), board=Board(),
+                    turn=lambda: TURN)
+    try:
+        assert served.call({"path": "outputs/big.pdf"}, name=PRESENT_TOOL) \
+            == (SENTENCES["too_large"], True)
+    finally:
+        served.stop()
 
 
 def test_a_picture_over_eight_mib_is_refused_as_too_large(world):
