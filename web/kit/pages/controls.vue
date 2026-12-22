@@ -199,6 +199,16 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           <p class="text-xs text-muted-foreground">with words, to a new tab</p>
         </div>
       </div>
+      <div class="flex flex-wrap items-start gap-4">
+        <div data-testid="kit-share-round-waiting" class="flex flex-col items-start gap-2 p-2">
+          <ShareControl href="/kit-share.txt" opens="share" :ready="false" aria-label="Share notes.txt" />
+          <p class="text-xs text-muted-foreground">round, not ready</p>
+        </div>
+        <div data-testid="kit-share-words-waiting" class="flex flex-col items-start gap-2 p-2">
+          <ShareControl href="/kit-share.txt" opens="share" size="default" :ready="false">Share</ShareControl>
+          <p class="text-xs text-muted-foreground">with words, not ready</p>
+        </div>
+      </div>
     </section>
 
     <section class="flex flex-col gap-3">

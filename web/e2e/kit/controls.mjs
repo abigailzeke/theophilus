@@ -51,11 +51,15 @@ const ARIA_HELD = [
   { state: 'button-round-aria-held', control: 'button', look: 'muted face' },
   { state: 'button-round-outline-aria-held', control: 'button', look: 'dashed face' },
   { state: 'switch-aria-held', control: '[role=switch]', look: 'track' },
+  { state: 'share-round-waiting', control: 'a', look: 'dashed face' },
+  { state: 'share-words-waiting', control: 'a', look: 'edge' },
 ]
 
 // The share control's states: round, or with its words, to the share sheet
-// and to a new tab.
+// and to a new tab; and, not ready, held with the spinner in its mark's
+// place.
 const SHARES = ['share-round', 'share-round-tab', 'share-words', 'share-words-tab']
+const WAITING = ['share-round-waiting', 'share-words-waiting']
 
 // The open menu, which sits outside the page's section, in a portal.
 const OPENED = '[data-testid=kit-dropdown-menu-opened]'
@@ -229,6 +233,23 @@ export default async function controls(kit) {
     await page.keyboard.press('Enter')
     const pressed = await page.evaluate(() => window.kitShares)
     check(`the ${each.replace(/-/g, ' ')} takes a press and Enter`, pressed === 2, `pressed ${pressed} times`)
+  }
+  for (const each of WAITING) {
+    const link = `${state(each)} a`
+    await page.evaluate(() => (window.kitShares = 0))
+    await press(link)
+    await tabTo(link)
+    await page.keyboard.press('Enter')
+    await settle()
+    const waiting = await page.$eval(link, (control) => ({
+      spinner: control.querySelector('[data-slot=spinner]') !== null,
+      marks: control.querySelectorAll('svg').length,
+      held: [control.getAttribute('aria-disabled'), control.getAttribute('aria-busy')],
+      focused: document.activeElement === control,
+      shares: window.kitShares,
+    }))
+    check(`${each}: not ready, the kit's spinner stands in its mark's place, it is held and busy, and it takes no press and no Enter, keeping its focus`,
+      waiting.spinner && waiting.marks === 1 && waiting.held.join(' ') === 'true true' && waiting.focused && waiting.shares === 0, JSON.stringify(waiting))
   }
   const marks = await page.$$eval(SHARES.map((each) => `${state(each)} a svg`).join(', '), (drawn) => drawn.map((svg) => svg.innerHTML))
   check('the share control draws the share mark where it shares and another, the new tab\'s, where it opens one, the same with words or without',
