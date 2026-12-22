@@ -80,6 +80,10 @@
 // - Every message of GET /api/messages and of its earlier pages carries
 //   `files`, empty when it has none. A reply may be recorded with files,
 //   and with no words.
+// - A reply's stream carries a `file` event for each file the agent
+//   presents as it writes the reply, the file object, its direction
+//   "presented", as the server's stream does, when the turn's script sends
+//   one; the reply event carries no files.
 // - GET /api/files/<id>, GET alone: a test's file or an upload, by its
 //   path in the files the stub serves, with the route's headers: nosniff,
 //   same-origin, its length, and Content-Disposition inline with its name
@@ -450,6 +454,10 @@ export function createStub({ root, fixtures }) {
       },
       piece(text) {
         turn.event('text', { text })
+      },
+      // A file the agent presents, as the reply is written.
+      file(object) {
+        turn.event('file', object)
       },
       permission(shown) {
         // As the server lists a request: of a run under the setting only
