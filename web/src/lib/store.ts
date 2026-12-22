@@ -41,7 +41,7 @@ import {
   type UnsavedSession,
   type WordsOutcome,
 } from './api'
-import { filesOf, withFiles, type Attachment } from './files'
+import { filesOf, withFiles, type AttachedFile, type Attachment } from './files'
 import type { Words } from './grants'
 import { createLive, type Read } from './live'
 import { modelLabel, refusedModel, shapeModels } from './models'
@@ -68,6 +68,9 @@ export interface Pending {
   files?: Attachment[]
   status: 'sending' | 'streaming' | 'answered' | 'failed' | 'waiting'
   reply: string
+  // The files the agent presented with the reply, in the order they first
+  // came, once each by its ID, while only this device holds the reply.
+  presented?: AttachedFile[]
   // How much of the reply, from its start, is sure while it streams,
   // whatever the hold of lib/markdown.ts would keep back of it.
   sure?: number
@@ -1068,6 +1071,7 @@ export function createStore(deps: Deps) {
     pending.status = 'sending'
     pending.failure = null
     pending.reply = ''
+    delete pending.presented
     pending.sure = 0
     // Pieces accumulate here and are drawn at most once per DRAW_EVERY.
     const drawing = { gathered: '', at: -Infinity, cancel: null as (() => void) | null }
@@ -1118,6 +1122,13 @@ export function createStore(deps: Deps) {
           else if (!drawing.cancel) drawing.cancel = later(DRAW_EVERY - since, draw)
           hush()
           hush = later(QUIET, () => (pending.sure = pending.reply.length))
+        },
+        file: (file) => {
+          if (!live) return
+          // A file presented again stands where it first came.
+          const presented = pending.presented ?? []
+          const at = presented.findIndex((each) => each.id === file.id)
+          pending.presented = at < 0 ? [...presented, file] : presented.map((each, index) => (index === at ? file : each))
         },
         permission: (request) => {
           if (!live) return
@@ -1176,7 +1187,10 @@ export function createStore(deps: Deps) {
       await Promise.all([readUnsaved(), readPermissions(), ...(newestTakenIn() ? [readMessages()] : [])])
       return
     }
+    // The reply was not recorded, and the files presented with it go with
+    // its words.
     pending.reply = ''
+    delete pending.presented
     // A file the message names is one the server no longer has, so the
     // message was not recorded: it goes back to the box to type in, and
     // its files are uploaded again.

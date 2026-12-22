@@ -10,8 +10,9 @@
 //   reply drawn on this device, is followed by an empty streaming reply.
 // - A reply streaming on this device carries its message's `sure`.
 // - A message carries its files, in either direction, where it has any:
-//   the server's, or, until the server holds it, those it was sent with.
-//   A reply with files and no words is not empty.
+//   the server's, or, until the server holds it, those it was sent with,
+//   and for a reply, those presented with it as it was written. A reply
+//   with files and no words is not empty.
 //
 // entryTime(entry) returns an entry's time: the server's, or, until the
 // server holds the message, the time this device first drew it.
@@ -152,10 +153,11 @@ export function buildEntries(
   // A message's reply while only this device holds it: still streaming,
   // or empty, which the server never records.
   const localReply = (each: Pending, key: string, about: About) => {
+    const files = carried(each.presented)
     if (each.status === 'streaming') {
-      entries.push({ type: 'agent', key, text: each.reply, streaming: true, empty: false, about, sure: each.sure }, drawnAt(`${each.id} reply`))
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: true, empty: false, about, sure: each.sure }, drawnAt(`${each.id} reply`))
     } else if (each.status === 'answered') {
-      entries.push({ type: 'agent', key, text: each.reply, streaming: false, empty: emptyReply(each.reply), about }, drawnAt(`${each.id} reply`))
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about }, drawnAt(`${each.id} reply`))
     }
   }
 

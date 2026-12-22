@@ -191,6 +191,9 @@ export interface StreamHandlers {
   // message.
   started?: () => void
   text?: (piece: string) => void
+  // Called with each file the agent presents in the turn, as it does,
+  // shaped as the conversation's files are, its direction `presented`.
+  file?: (file: AttachedFile) => void
   permission?: (request: PermissionRequest) => void
   settled?: (settled: Settled) => void
   // Called with the number of the last notice announced before this turn
@@ -508,6 +511,11 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
       case 'text':
         if (typeof shaped.text === 'string') handlers.text?.(shaped.text)
         return false
+      case 'file': {
+        const file = fileOf(shaped)
+        if (file?.direction === 'presented') handlers.file?.(file)
+        return false
+      }
       case 'permission':
         if (typeof shaped.id === 'string') handlers.permission?.(shaped as unknown as PermissionRequest)
         return false
