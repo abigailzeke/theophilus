@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { replyTiles, sureSoFar } from '../../src/lib/markdown'
+import { documentHtml, HEADING_ID, replyTiles, slugOf, sureSoFar } from '../../src/lib/markdown'
 
 // HTML in a fresh element, as the App puts it on the page.
 function element(html: string): HTMLElement {
@@ -227,5 +227,68 @@ describe('what is sure of a reply while it arrives', () => {
     expect(sureSoFar('I’ll look it up now.\n\nThe 9:10 from', 20)).toBe('I’ll look it up now.\n\n')
     expect(sureSoFar('The 9:10 from Santa Maria', 19)).toBe('The 9:10 from Santa')
     expect(replyTiles('I’ll look it up now.\n\nThe 9:10 from', false, 20).length).toBe(1)
+  })
+})
+
+// A document, whole, as the reader draws it.
+const drawn = (text: string) => element(documentHtml(text))
+
+describe('a document’s Markdown, in the reader', () => {
+  it('draws a relative link as its words, and no link, its words’ own marks kept', () => {
+    const box = drawn('See [the notes](./notes.md), [**the plan**](plan/week.md?v=2#friday) and [the list][list].\n\n[list]: ../list.txt')
+    expect(box.querySelector('a')).toBeNull()
+    expect(box.textContent?.trim()).toBe('See the notes, the plan and the list.')
+    expect(box.querySelector('strong')?.textContent).toBe('the plan')
+  })
+
+  it('makes a link to a heading of the document a link within the page to that heading, and draws one to a heading it lacks as its words', () => {
+    const box = drawn('Go to [Friday](#friday), [the café](#Le-Café), [Friday again](#friday-1) or [Sunday](#sunday).\n\n## Friday\n\n## Le café\n\n## Friday')
+    expect([...box.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('target')])).toEqual([
+      ['Friday', `#${HEADING_ID}friday`, null],
+      ['the café', `#${HEADING_ID}le-café`, null],
+      ['Friday again', `#${HEADING_ID}friday-1`, null],
+    ])
+    expect(box.textContent).toContain('or Sunday.')
+    expect([...box.querySelectorAll('h2')].map((heading) => [heading.id, heading.getAttribute('tabindex')])).toEqual([
+      [`${HEADING_ID}friday`, '-1'],
+      [`${HEADING_ID}le-café`, '-1'],
+      [`${HEADING_ID}friday-1`, '-1'],
+    ])
+  })
+
+  it('names a heading as GitHub does, from its words and its code, with no mark but a hyphen', () => {
+    expect(slugOf('Trains & `fares`, 2026!')).toBe('trains--fares-2026')
+    expect(drawn('# Trains & `fares`, 2026!').querySelector('h1')?.id).toBe(`${HEADING_ID}trains--fares-2026`)
+    expect(drawn('# !!!').querySelector('h1')?.hasAttribute('id')).toBe(false)
+  })
+
+  it('draws a relative picture as its alternative text, and loads nothing', () => {
+    const box = drawn('Before ![the route, drawn](./route.png) after, and ![](img/blank.png) none.')
+    expect(box.querySelector('img, a')).toBeNull()
+    expect(box.textContent?.trim()).toBe('Before the route, drawn after, and  none.')
+  })
+
+  it('draws an absolute link, a remote picture, an address of any other scheme and raw HTML exactly as a reply is drawn', () => {
+    for (const text of [
+      'Book at [Trenitalia](https://www.trenitalia.com/) or <mailto:help@example.net>.',
+      '![a cat](https://example.com/cat.png)',
+      '![dot](data:image/png;base64,iVBORw0KGgo=)',
+      '[click](javascript:alert(1)) and <javascript:alert(1)> and [x](//example.com/a) and [y]()',
+      'Hello <script>window.ran = true</script> <img src=x onerror="window.ran = true"> <a href="./x">x</a>',
+    ]) {
+      expect(documentHtml(text)).toBe(replyTiles(text, true).join(''))
+    }
+  })
+
+  it('gives no element a style, and puts a table in a box of its own', () => {
+    const box = drawn('| a | b |\n|:-:|--:|\n| 1 | 2 |')
+    expect(attributes(box)).not.toContain('style')
+    expect(box.querySelector('[data-testid=document-table] > table')).not.toBeNull()
+    expect(box.querySelector('th')?.className).toBe('text-center')
+  })
+
+  it('keeps every block whole, with no tile, and draws its rules', () => {
+    const box = drawn('# Plan\n\nA line.\n\n---\n\n- One\n\n```\ncode\n```\n\n> said')
+    expect([...box.children].map((block) => block.localName)).toEqual(['h1', 'p', 'hr', 'ul', 'pre', 'blockquote'])
   })
 })
