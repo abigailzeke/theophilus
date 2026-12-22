@@ -1700,8 +1700,8 @@ async function underTheTop(server, mode, samples) {
 // "*", a file gone, one unknown and IDs of other forms, one in capitals,
 // one percent-encoded and one not UTF-8; the methods a route does not
 // take; messages refused before their stream, then sent with files, then
-// one whose reply presents a Markdown file and a picture, and the
-// conversation read; and a day passing, then the read of a file no message
+// one whose reply presents a Markdown file and a picture, and the read of
+// each, and the conversation read; and a day passing, then the read of a file no message
 // named and a message naming it. Alike is the same status, every header
 // with the same value, the connection ended alike, and the same body: the
 // same bytes, or the same JSON, a file's ID the server made held to its
@@ -1802,8 +1802,11 @@ async function askedOf(served, asked, { picture, plan, bytes, samples }) {
   await message('a message with files', { id: 'f1', text: 'The hill and the plan.', files: [ids.picture, ids.markdown] })
   await message('a message of files alone', { id: 'f2', text: ' ', files: [ids.pdf] })
   await message('a message naming a file another holds', { id: 'f3', text: 'Again', files: [ids.pdf] })
-  await served.presenting({ words: 'Here they are.', files: [samples['plan.md'], samples['hill.png']] })
+  const presenting = await served.presenting({ words: 'Here they are.', files: [samples['plan.md'], samples['hill.png']] })
   await message('a message whose reply presents a Markdown file and a picture', { id: 'p1', text: 'Write it up, with the view.' })
+  const [markdown, view] = await presenting.presented()
+  await read('a read of the Markdown file the reply presented', markdown.id)
+  await read('a read of the picture the reply presented', view.id)
   await ask('the conversation, as it is read', 'GET', '/api/messages')
   asked.set('the conversation\'s files', { value: (await served.read()).messages.map((each) => [each.sender, each.text.length > 0, each.files.map(({ id, ...file }) => file)]) })
   // A day passing: the files no message named are forgotten, the one

@@ -136,6 +136,15 @@ async function awaited(found, what, Kind = TurnNotHeld) {
   throw new Kind(`${what} within ${HOLDING} ms`)
 }
 
+// The file objects `found()` gives once they are as many as the files
+// `given`, the files presented, within HOLDING milliseconds; fewer throw
+// FilesNotPresented, saying of `whom`.
+const presentedOf = (found, given, whom) =>
+  awaited(async () => {
+    const files = await found()
+    return files?.length === given.length ? files : null
+  }, `${whom} presented not every one of ${given.length} files`, FilesNotPresented)
+
 // How many uploads a server counted, `count()`, once it has counted at
 // least the `made` the page made, within HOLDING milliseconds; a shortfall
 // throws UploadsUncounted.
@@ -287,7 +296,7 @@ export const stubServer = {
           turn.reply(words, 1200, 200000)
         })
         return {
-          presented: () => awaited(() => presented, 'the stub presented not every file', FilesNotPresented),
+          presented: () => presentedOf(() => presented, given, 'the stub'),
           land: async () => land(),
         }
       },
@@ -340,7 +349,7 @@ export const realServer = {
       presenting: async ({ words = '', files: given, held = false }) => {
         await server.command({ presenting: { words, files: given, held } })
         return {
-          presented: () => awaited(async () => (await server.command({ presented: {} })).files, 'the real server\'s stand-in presented not every file', FilesNotPresented),
+          presented: () => presentedOf(async () => (await server.command({ presented: {} })).files, given, 'the real server\'s stand-in'),
           land: () => server.command({ land: {} }),
         }
       },

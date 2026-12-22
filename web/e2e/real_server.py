@@ -8,11 +8,12 @@ notice board. The memory and the provider are the project's fakes, built
 as the server's own tests build them. A message's files are kept by the
 real Files port's adapter over a Workspace of the server's own, in the
 folder it is given, and recorded in the fake memory, so that the file
-routes are the server's. The real Tool server serves the present tool,
-over the same Workspace through a Files port of its own, as the
-composition gives each caller its own, and the memory, publishing each
-file presented to the real file board, which the reply's stream watches
-and the Chat turn closes once the reply is written, as the composition
+routes are the server's. The real Tool server serves the present tool
+over the same memory, and over the same Workspace by a Files port of its
+own, as the composition gives each caller its own, so that the reads
+counted are the API server's alone. Each file presented is published to
+the real file board, which the reply's stream watches until the Chat turn
+closes the turn's files once the reply is written, as the composition
 wires them. Every other part is a stand-in from
 tests/theophilus/api_server_support.py that holds nothing, but the log,
 which the server's own requests are counted from. No model and no Claude
