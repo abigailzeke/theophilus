@@ -10,7 +10,11 @@
 // unchosen; and the focus ring, of the ring's colour and 3 to 1 against what
 // it is drawn on. Its parts are worked by the keyboard and by a press: a
 // button of each kind, the switch, the segments, the input, the textarea,
-// the select and the menu, which opens on top of the page. A control held by
+// the select and the menu, which opens on top of the page. The share
+// control is a link to a new tab with no opener and no referrer, round with
+// the round outline's face or the outline pill with its words, its mark the
+// share mark or the new tab's, hidden from a screen reader, and taken by a
+// press and by Enter. A control held by
 // disabled takes no press, no input and no focus, and the keyboard passes
 // over it; one held by aria-disabled takes no press and no key, and keeps
 // its focus. Every switch is named by its words alone, as Chrome's
@@ -48,6 +52,10 @@ const ARIA_HELD = [
   { state: 'button-round-outline-aria-held', control: 'button', look: 'dashed face' },
   { state: 'switch-aria-held', control: '[role=switch]', look: 'track' },
 ]
+
+// The share control's states: round, or with its words, to the share sheet
+// and to a new tab.
+const SHARES = ['share-round', 'share-round-tab', 'share-words', 'share-words-tab']
 
 // The open menu, which sits outside the page's section, in a portal.
 const OPENED = '[data-testid=kit-dropdown-menu-opened]'
@@ -204,6 +212,27 @@ export default async function controls(kit) {
   // at 24 in its middle, and its icon at 14.
   const smallRound = await page.$eval(`${state('button-round-small')} button`, smallRoundLook)
   check('button-round-small: a target of 44 whose face is the round outline\'s, the card under the theme\'s edge, 24 across in its middle, its icon 14', smallRound.length === 0, smallRound.join(' | '))
+
+  // The share control: each a link to a new tab, of its look, taken by a
+  // press and by Enter, which the page's own listener stops, as the App
+  // stops it where it shares the file, so that no tab opens here.
+  await page.evaluate(countShares)
+  for (const each of SHARES) {
+    const link = `${state(each)} a`
+    const round = each.startsWith('share-round')
+    const drawn = await page.$eval(link, shareLook, round)
+    check(`${each}: a link to the bytes in a new tab with no opener and no referrer, its mark hidden, ${round ? "a target of 44 whose face is the round outline's, the card under the theme's edge, 36 across, its mark 20" : "the outline pill on the card in the control's edge, 44 high at the least, its mark 16 before its words"}`,
+      drawn.length === 0, drawn.join(' | '))
+    await page.evaluate(() => (window.kitShares = 0))
+    await press(link)
+    await focusByKeyboard(link, each)
+    await page.keyboard.press('Enter')
+    const pressed = await page.evaluate(() => window.kitShares)
+    check(`the ${each.replace(/-/g, ' ')} takes a press and Enter`, pressed === 2, `pressed ${pressed} times`)
+  }
+  const marks = await page.$$eval(SHARES.map((each) => `${state(each)} a svg`).join(', '), (drawn) => drawn.map((svg) => svg.innerHTML))
+  check('the share control draws the share mark where it shares and another, the new tab\'s, where it opens one, the same with words or without',
+    marks.length === 4 && marks[0] === marks[2] && marks[1] === marks[3] && marks[0] !== marks[1], JSON.stringify(marks.map((mark) => mark.length)))
 
   // The switch: drawn otherwise when on, and turned on and off.
   const off = await switchState(page, state('switch-off'))
@@ -551,6 +580,49 @@ export function fieldErrorLook(error) {
   const icon = getComputedStyle(error.querySelector('svg'))
   const found = [getComputedStyle(error).color, getComputedStyle(error).fontWeight, icon.color, icon.strokeWidth]
   return JSON.stringify(found) === JSON.stringify([red, '500', red, '1.75px']) ? [] : [`a field's error: ${JSON.stringify(found)}`]
+}
+
+// Runs in the page: counts each press of a share control's link, as
+// window.kitShares, and stops the link.
+function countShares() {
+  window.kitShares = 0
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-testid^=kit-share] a')) return
+    event.preventDefault()
+    window.kitShares += 1
+  })
+}
+
+// Runs in the page, on a share control: what is not drawn as a link to a
+// new tab with no opener and no referrer, its mark hidden; round, as the
+// target of 44 with the round outline's face of 36 and a mark of 20; or as
+// the outline pill, 44 high at the least, with its mark of 16 before its
+// words.
+function shareLook(link, round) {
+  const kit = window.kit
+  const problems = []
+  if (!link.getAttribute('href') || link.getAttribute('target') !== '_blank' || link.getAttribute('rel') !== 'noopener noreferrer') problems.push(`its link ${link.getAttribute('href')} ${link.getAttribute('target')} ${link.getAttribute('rel')}`)
+  const mark = link.querySelector('svg')
+  if (mark.getAttribute('aria-hidden') !== 'true') problems.push('its mark is heard')
+  const box = link.getBoundingClientRect()
+  const icon = mark.getBoundingClientRect()
+  if (round) {
+    const face = getComputedStyle(link, '::before')
+    if (Math.abs(box.width - 44) > 0.5 || Math.abs(box.height - 44) > 0.5) problems.push(`its target ${box.width} by ${box.height}`)
+    if (Math.abs(parseFloat(face.width) - 36) > 0.5 || Math.abs(parseFloat(face.height) - 36) > 0.5 || face.top !== '4px' || face.left !== '4px') problems.push(`its face ${face.width} by ${face.height} at ${face.left}, ${face.top}`)
+    if (face.backgroundColor !== kit.token('card') || face.borderTopColor !== kit.token('border')) problems.push(`its face ${face.backgroundColor} under ${face.borderTopColor}`)
+    if (Math.abs(icon.width - 20) > 0.5) problems.push(`its mark ${icon.width} across`)
+  } else {
+    const style = getComputedStyle(link)
+    const said = [...link.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+    const words = document.createRange()
+    if (said) words.selectNodeContents(said)
+    if (box.height < 43.5) problems.push(`its height ${box.height}`)
+    if (style.backgroundColor !== kit.token('card') || style.borderTopColor !== kit.token('input')) problems.push(`its fill ${style.backgroundColor} in ${style.borderTopColor}`)
+    if (Math.abs(icon.width - 16) > 0.5) problems.push(`its mark ${icon.width} across`)
+    if (!said || words.getBoundingClientRect().left < icon.right) problems.push('its words not after its mark')
+  }
+  return problems
 }
 
 // Runs in the page: counts each press that reaches the page from a button,

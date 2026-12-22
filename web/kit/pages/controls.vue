@@ -27,6 +27,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { ShareControl } from '@/components/ui/share'
 import { Switch } from '@/components/ui/switch'
 import SettingsIndex from '@/components/SettingsIndex.vue'
 import { Textarea } from '@/components/ui/textarea'
@@ -174,6 +175,28 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
         <div data-testid="kit-button-tall-held" class="flex flex-col items-start gap-2 p-2">
           <Button size="tall" disabled>Allow</Button>
           <p class="text-xs text-muted-foreground">tall, held</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">share</h2>
+      <div class="flex flex-wrap items-start gap-4">
+        <div data-testid="kit-share-round" class="flex flex-col items-start gap-2 p-2">
+          <ShareControl href="/kit-share.txt" opens="share" aria-label="Share notes.txt" />
+          <p class="text-xs text-muted-foreground">round, to the share sheet</p>
+        </div>
+        <div data-testid="kit-share-round-tab" class="flex flex-col items-start gap-2 p-2">
+          <ShareControl href="/kit-share.txt" opens="tab" aria-label="Open notes.txt in a new tab" />
+          <p class="text-xs text-muted-foreground">round, to a new tab</p>
+        </div>
+        <div data-testid="kit-share-words" class="flex flex-col items-start gap-2 p-2">
+          <ShareControl href="/kit-share.txt" opens="share" size="default">Share</ShareControl>
+          <p class="text-xs text-muted-foreground">with words, to the share sheet</p>
+        </div>
+        <div data-testid="kit-share-words-tab" class="flex flex-col items-start gap-2 p-2">
+          <ShareControl href="/kit-share.txt" opens="tab" size="default">Open in a new tab</ShareControl>
+          <p class="text-xs text-muted-foreground">with words, to a new tab</p>
         </div>
       </div>
     </section>
