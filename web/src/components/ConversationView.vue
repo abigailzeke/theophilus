@@ -366,6 +366,7 @@ function bringBack(find: () => { control: HTMLElement; place: HTMLElement } | nu
     element.scrollTop += found.place.getBoundingClientRect().top - at(element)
     found.control.focus({ preventScroll: true })
     onScroll()
+    kept = sizeOf(element)
   })
 }
 function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
@@ -426,16 +427,26 @@ watch(
 )
 // When the view resizes, as when MessageComposer grows or the phone is
 // rotated, keep the end in view if it was, and otherwise see whether the
-// way back is offered.
+// way back is offered. A notice of the size the view had when it mounted,
+// or when a way back placed it, as the one an observer gives as it begins,
+// is no resize, and moves nothing, so that the place a way back gave the
+// view is not undone.
 let resized: ResizeObserver | null = null
+const sizeOf = (element: HTMLElement) => `${element.clientWidth} ${element.clientHeight}`
+let kept = ''
 onMounted(() => {
   void nextTick(toEnd)
-  if (scroller.value) {
+  const element = scroller.value
+  if (element) {
+    kept = sizeOf(element)
     resized = new ResizeObserver(() => {
+      const size = sizeOf(element)
+      if (size === kept) return
+      kept = size
       if (following) toEnd()
       else seeLatest(following)
     })
-    resized.observe(scroller.value)
+    resized.observe(element)
   }
 })
 onBeforeUnmount(() => {

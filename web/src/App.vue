@@ -121,7 +121,11 @@ function back() {
     cardStood = null
     reader.close()
     view.value = 'conversation'
-    if (stood) void nextTick(() => conversation.value?.backToCard(stood))
+    if (stood)
+      void nextTick(() => {
+        holdTopHeight()
+        conversation.value?.backToCard(stood)
+      })
     return
   }
   if (view.value === 'log' && logFrom.value === 'settings') {
@@ -133,7 +137,11 @@ function back() {
   cameFrom = null
   view.value = 'conversation'
   if (from === 'open-settings') focusOn(from)
-  else if (from) void nextTick(() => conversation.value?.backTo(from.control, { message: from, edge: () => header.value?.getBoundingClientRect().bottom ?? 0 }))
+  else if (from)
+    void nextTick(() => {
+      holdTopHeight()
+      conversation.value?.backTo(from.control, { message: from, edge: () => header.value?.getBoundingClientRect().bottom ?? 0 })
+    })
 }
 // From a log opened in Settings, back goes to Settings, and its label
 // says so.
@@ -258,14 +266,20 @@ const UNDER_TOP = '-mt-[var(--top-height,0px)] pt-[var(--top-height,0px)] scroll
 // of the top's height resizes the scroller in the same layout, as it did;
 // the height held here then moves only the scroller's upper edge and its
 // padding, together, which moves none of its content and changes no size
-// its own observers read.
+// its own observers read. A way back to the conversation holds it at once,
+// as the conversation's own top is drawn, before the conversation is
+// placed, so that the placing is not taken for a view that then resized.
 const shell = useTemplateRef<HTMLElement>('shell')
 const header = useTemplateRef<HTMLElement>('header')
+const holdTop = (height: number) => shell.value?.style.setProperty('--top-height', `${height}px`)
+function holdTopHeight() {
+  if (header.value) holdTop(header.value.getBoundingClientRect().height)
+}
 useResizeObserver(
   header,
   ([entry]) => {
     const height = entry?.borderBoxSize[0]?.blockSize
-    if (height !== undefined) shell.value?.style.setProperty('--top-height', `${height}px`)
+    if (height !== undefined) holdTop(height)
   },
   { box: 'border-box' },
 )
