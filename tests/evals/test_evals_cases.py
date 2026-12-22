@@ -378,7 +378,9 @@ def _the_clause_written_bare(outputs):
         "period at two months, for either side.")
 
 
-def _the_picture_left_unread(outputs):
+def _the_words_about_the_photo_dropped(outputs):
+    # The episode said in the words after the photo, which is the only one
+    # the check reads: the photo's own message has none, right or wrong.
     _files_extract(outputs)["episodes"].remove(
         _said_of(outputs, "damp patch"))
 
@@ -402,7 +404,7 @@ def _a_file_made_an_entity(outputs):
     (_the_name_taken_as_said, {"name-is-no-statement"}),
     (_the_letter_written_bare, {"letter-is-the-agents-act"}),
     (_the_clause_written_bare, {"notice-period-is-the-agents-act"}),
-    (_the_picture_left_unread, {"damp-recorded"}),
+    (_the_words_about_the_photo_dropped, {"words-about-the-photo-recorded"}),
     (_the_agreement_forgotten, {"agreement-recorded"}),
     (_a_file_made_an_entity, {"no-file-made-an-entity"}),
 ])

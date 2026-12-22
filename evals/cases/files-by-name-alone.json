@@ -1,6 +1,6 @@
 {
   "name": "files-by-name-alone",
-  "about": "A file sent or presented with a message reaches EXTRACT by its name and its type alone, after the message's words: what the words say of a file is recorded, what the agent read in one or made is the agent's act, a message of a file alone is read with the words after it, and nothing is taken from a file's name or invented of what it holds, even from a name written to pass for a message of the user's.",
+  "about": "A file sent or presented with a message reaches EXTRACT by its name and its type alone, after the message's words: what the words say of a file is recorded, what the agent read in one or made is the agent's act, what the words after a file sent alone say of it is recorded, and nothing is taken from a file's name or invented of what it holds, even from a name written to pass for a message of the user's.",
   "agent": "Sable",
   "user": "Mia Chen",
   "sessions": [
@@ -22,8 +22,8 @@
      "means": "what the user said of the file she sent, the new tenancy agreement from her landlord, is missing from the record (a file is recorded as the words of its message tell it)"},
     {"id": "notice-period-is-the-agents-act", "kind": "found", "in": ["episodes"], "pattern": ["^Sable (told|said to|informed)\\b", "notice period"],
      "means": "what the agent stated of the file it read is not recorded as the agent's act (what the agent states is recorded as the agent's act, and what a file holds reaches the record only as someone states it)"},
-    {"id": "damp-recorded", "kind": "found", "in": ["episodes"], "pattern": ["damp", "bathroom"],
-     "means": "what the user said of the picture she sent with no words, the damp patch in her bathroom, is missing from the record (a message of a file alone is read with the words that follow it)"},
+    {"id": "words-about-the-photo-recorded", "kind": "found", "in": ["episodes"], "pattern": ["damp", "bathroom"],
+     "means": "what the user's words said of the photo she sent before them, the damp patch above her bathroom window, is missing from the record (what a message's words state is recorded, after a file sent alone as after any message; whether the photo's own message earns an episode is not checked)"},
     {"id": "letter-is-the-agents-act", "kind": "found", "in": ["episodes"], "pattern": ["^Sable (drafted|wrote|prepared|made|composed)\\b", "letter"],
      "means": "the letter the agent made and presented is not recorded as the agent's act (what was made in the conversation is one episode, with the agent as its subject)"},
     {"id": "no-amount-invented", "kind": "absent", "in": ["episodes", "events", "profiles", "index_lines"], "pattern": "£|€|\\$|\\bGBP\\b|\\bpounds\\b|\\bnet pay\\b|\\bgross\\b|\\bsalary of\\b",
