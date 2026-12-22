@@ -124,6 +124,16 @@ def test_the_build_refuses_a_sqlite_too_old_for_a_page_of_messages():
     assert "assert ordered == '[3,2,1]'" in check
 
 
+def test_the_image_holds_pdftoppm_for_a_read_of_a_pdf_by_page():
+    final = DOCKERFILE.split("\nFROM ${PYTHON_IMAGE}\n")[-1]
+    [run] = re.findall(r"^RUN apt-get update .*?pdftoppm$", final,
+                       re.M | re.S)
+    assert "apt-get install -y --no-install-recommends poppler-utils" in run
+    assert "rm -rf /var/lib/apt/lists/*" in run
+    assert run.endswith("test -x /usr/bin/pdftoppm")
+    assert final.index(run) < final.index("USER theo:theo")
+
+
 def test_the_sign_in_is_kept_in_its_volume():
     assert "CLAUDE_CONFIG_DIR=/home/theo/.claude" in DOCKERFILE
 

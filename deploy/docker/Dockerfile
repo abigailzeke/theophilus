@@ -69,6 +69,14 @@ FROM ${NODE_IMAGE} AS node
 
 FROM ${PYTHON_IMAGE}
 
+# poppler's pdftoppm, from Debian's own repository, which Claude Code's
+# Read renders a PDF's pages with: without it, a Read of a PDF by page
+# fails, whatever its length.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && test -x /usr/bin/pdftoppm
+
 # The version of Claude Code the Claude Code adapter has been run with.
 ARG CLAUDE_CODE_VERSION=2.1.341
 
