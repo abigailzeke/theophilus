@@ -17,9 +17,12 @@
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
 // - The reader opens from a document's card, and its top holds the way
-//   back and the share control, once the file's bytes are read. The way
-//   back, and Escape, return to the conversation where it stood, with the
-//   focus on the card, and the reader lets go of the file (lib/reader.ts).
+//   back and, where the reading says (lib/reader.ts), the share control
+//   (ReaderShare). The way back, and Escape, return to the conversation
+//   where it stood, with the focus on the card, and the reader lets go of
+//   the file. Nothing here holds a reading's bytes or text: the top asks
+//   only where the control stands, and the control reads the bytes at the
+//   press.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -34,19 +37,18 @@ import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ShareControl } from '@/components/ui/share'
 import { store } from './app'
 import type { Answer } from './lib/api'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
-import { filePath, type AttachedFile } from './lib/files'
+import type { AttachedFile } from './lib/files'
 import type { About } from './lib/log'
 import { W } from './lib/words'
 import { updateHeld } from './lib/top'
 import { createFrameReader, takesText } from './lib/viewport'
 import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
-import { shared, sharingOf } from './lib/open'
-import { createReader } from './lib/reader'
+import { sharingOf } from './lib/open'
+import { createReader, shareStands } from './lib/reader'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
@@ -55,6 +57,7 @@ import MessageComposer from './components/MessageComposer.vue'
 import NamesForm from './components/NamesForm.vue'
 import PermissionDialog from './components/PermissionDialog.vue'
 import PictureViewer from './components/PictureViewer.vue'
+import ReaderShare from './components/ReaderShare.vue'
 import ReaderView from './components/ReaderView.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import UpdateQuestion from './components/UpdateQuestion.vue'
@@ -106,14 +109,9 @@ function openReader(file: AttachedFile, card: HTMLElement) {
   reader.open(file)
   view.value = 'reader'
 }
-// What the share control in the top does: the reader's file, shared from
-// the bytes it read, or opened in a new tab.
-const reading = computed(() => reader.reading.value)
-const sharable = computed(() => (reading.value.state === 'drawn' || reading.value.state === 'large' ? reading.value.bytes : null))
-const sharing = computed(() => (reader.state.file ? sharingOf(reader.state.file) : 'tab'))
-function shareRead(event: MouseEvent) {
-  if (reader.state.file && sharable.value) void shared(event, reader.state.file, { bytes: sharable.value })
-}
+// Whether the share control stands in the top: a question of the reading's
+// state alone.
+const topShares = computed(() => reader.state.file !== null && shareStands(reader.reading.value, sharingOf(reader.state.file)) === 'top')
 
 function back() {
   if (view.value === 'reader') {
@@ -378,19 +376,12 @@ onBeforeUnmount(() => {
             id="back-to-conversation"
             variant="ghost"
             class="gap-1 pr-4 pl-2 text-base font-semibold"
-            :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : W.settings.back"
+            :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : view === 'reader' ? W.reader.back : W.settings.back"
             @click="back"
           >
             <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : W.settings.backShort }}
           </Button>
-          <ShareControl
-            v-if="view === 'reader' && reader.state.file && sharable"
-            data-testid="reader-share"
-            :href="filePath(reader.state.file.id)"
-            :opens="sharing"
-            :aria-label="sharing === 'share' ? W.files.share(reader.state.file.name) : W.files.openInTab(reader.state.file.name)"
-            @click="shareRead"
-          />
+          <ReaderShare v-if="view === 'reader' && topShares" data-testid="reader-share" :reader="reader" />
         </div>
       </header>
 

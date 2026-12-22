@@ -14,6 +14,7 @@ import { MOST_BYTES, MOST_FILES } from './files'
 import { grantWords, mcpParts, type Said } from './grants'
 import { capText, marksIn } from './logtext'
 import type { Facts } from './log'
+import type { Sharing } from './open'
 import { sessionWhen, timeOf } from './when'
 
 // Log sentences. Each Say builds one entry's sentence from its Facts. A
@@ -989,10 +990,12 @@ export const W = {
   // no record of it or no longer its bytes, and when it is too large to
   // draw, with what the share control does in its place.
   reader: {
-    loading: 'Loading the file…',
-    missing: (name: string) => `The server has no record of ${isolated(name)}.`,
-    gone: (name: string) => `${isolated(name)} has been moved or deleted on the server.`,
-    tooLarge: (name: string, sharing: 'share' | 'tab') =>
+    // The way back's name, from the reader.
+    back: 'Back to the conversation',
+    loading: 'Loading…',
+    missing: (name: string) => `${isolated(name)} could not be found on the server.`,
+    gone: (name: string) => `${isolated(name)} is no longer on the server.`,
+    tooLarge: (name: string, sharing: Sharing) =>
       `${isolated(name)} is too large to show here. ${sharing === 'share' ? 'Share it to open it in another app.' : 'Open it in a new tab instead.'}`,
   },
 

@@ -1,0 +1,41 @@
+<script setup lang="ts">
+// ReaderShare: the reader's share control, written once for both places it
+// stands (lib/reader.ts, shareStands()): round, named by what it does, in
+// the frame's top; and with its words, `size` default, as the one control
+// of a document too large to draw. It is the kit's ShareControl, a link to
+// the file's bytes, which shared() stops where the file goes to the share
+// sheet, handing it the bytes the reading holds at the press, read there
+// and kept nowhere else. Where it shares and the bytes are not yet in hand,
+// it is not ready.
+import { computed } from 'vue'
+import { ShareControl } from '@/components/ui/share'
+import { filePath } from '../lib/files'
+import { shared, sharingOf } from '../lib/open'
+import { bytesOf, type Reader } from '../lib/reader'
+import { W } from '../lib/words'
+
+const props = withDefaults(defineProps<{ reader: Reader; size?: 'round' | 'default' }>(), { size: 'round' })
+
+const file = computed(() => props.reader.state.file)
+const sharing = computed(() => (file.value ? sharingOf(file.value) : 'tab'))
+const ready = computed(() => sharing.value === 'tab' || bytesOf(props.reader.reading.value) !== null)
+
+function share(event: MouseEvent) {
+  const bytes = bytesOf(props.reader.reading.value)
+  if (file.value) void shared(event, file.value, { bytes: bytes ?? undefined })
+}
+</script>
+
+<template>
+  <ShareControl
+    v-if="file"
+    :href="filePath(file.id)"
+    :opens="sharing"
+    :size="props.size"
+    :ready="ready"
+    :aria-label="props.size === 'round' ? (sharing === 'share' ? W.files.share(file.name) : W.files.openInTab(file.name)) : undefined"
+    @click="share"
+  >
+    <template v-if="props.size === 'default'">{{ sharing === 'share' ? W.files.shareWords : W.files.openInTabWords }}</template>
+  </ShareControl>
+</template>

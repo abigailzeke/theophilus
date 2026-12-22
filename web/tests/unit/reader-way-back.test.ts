@@ -1,14 +1,20 @@
-// The reader in the App, as jsdom sees it: opened from a document's card,
-// with the frame's way back in its top and, once the file's bytes are read,
-// the share control at the row's end, named by what it does; and the way
+// The reader in the App, as jsdom sees it, on a fine pointer, where the
+// share control opens a tab: opened from a document's card, with the
+// frame's way back in its top, named by the reader's own words, and the
+// share control at the row's end from the moment it opens, named by what it
+// does; where the document is too large, the band's control alone; the way
 // back, by that control and by Escape, to the conversation, with the focus
-// on the card it was opened from, the reader letting go of the file. jsdom
+// on the card it was opened from, the reader letting go of the file; and,
+// once it has, nothing any component of the App keeps referring to the
+// document's bytes or its text, as Vue holds them in each component's
+// setup state, its refs and its computeds' last values among them. jsdom
 // lays nothing out, so where the card stands again is held in a browser,
 // by e2e/reader.mjs.
 
-import { createApp, nextTick } from 'vue'
+import { createApp, isRef, nextTick, type App, type ComponentInternalInstance, type VNode } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
+import { MOST_DRAWN } from '../../src/lib/reader'
 import { W } from '../../src/lib/words'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
@@ -30,11 +36,15 @@ const flush = async () => {
 
 const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' }
 
-// Each read of a file's bytes, held until the test lets it go.
+// The words of the document every read answers with, unlike any other words
+// of the App's, and each read of it, held until the test lets it go.
+const WORDS = '# The week the reader kept nothing of\n'
 let reads: Array<() => void> = []
+let answer = () => new Response(WORDS)
 beforeEach(() => {
   reads = []
-  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => reads.push(() => resolve(new Response('# The week\n')))))
+  answer = () => new Response(WORDS)
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => reads.push(() => resolve(answer()))))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -67,24 +77,92 @@ async function app() {
 const card = (root: Element) => root.querySelector<HTMLAnchorElement>('[data-testid=file-document]')!
 const shown = (root: Element) => ({ reader: root.querySelector('[data-testid=reader-view]') !== null, conversation: root.querySelector('[data-testid=conversation-view]') !== null })
 
+// Where in every component of the App a value is kept that is a Blob or a
+// string holding `words`: each component's raw setup state, walked through
+// its objects, arrays, maps and sets, and through each ref to the value it
+// holds, a computed's last value among them, read where Vue keeps it, so
+// that nothing is computed again by the reading.
+function keeping(app: App, words: string): string[] {
+  const found: string[] = []
+  const seen = new Set<object>()
+  const walk = (value: unknown, where: string, depth: number): void => {
+    if (typeof value === 'string') {
+      if (value.includes(words)) found.push(where)
+      return
+    }
+    if (value === null || typeof value !== 'object' || seen.has(value) || depth > 12 || value instanceof Node) return
+    seen.add(value)
+    if (value instanceof Blob) return void found.push(where)
+    if (isRef(value)) return walk((value as unknown as { _value: unknown })._value, `${where}.value`, depth + 1)
+    if (value instanceof Map || value instanceof Set) return [...value.values()].forEach((each, at) => walk(each, `${where}[${at}]`, depth + 1))
+    for (const key of Object.keys(value)) walk((value as Record<string, unknown>)[key], `${where}.${key}`, depth + 1)
+  }
+  const instances = (vnode: VNode | null | undefined, into: ComponentInternalInstance[]) => {
+    if (!vnode) return into
+    if (vnode.component) {
+      into.push(vnode.component)
+      instances(vnode.component.subTree, into)
+    }
+    if (Array.isArray(vnode.children)) for (const child of vnode.children) instances(child as VNode, into)
+    return into
+  }
+  const root = (app as unknown as { _instance: ComponentInternalInstance })._instance
+  for (const instance of [root, ...instances(root.subTree, [])]) {
+    const name = instance.type.__name ?? 'component'
+    walk((instance as unknown as { devtoolsRawSetupState: unknown }).devtoolsRawSetupState, name, 0)
+    walk(instance.props, `${name}.props`, 0)
+  }
+  return found
+}
+
 describe('the reader in the App', () => {
-  it('opens from a card, with the way back in its top, and the share control at its end once the bytes are read, named by what it does', async () => {
+  it('opens from a card, with the way back in its top, named by the reader’s own words, and where the control opens a tab, the share control at its end at once, named by what it does', async () => {
     const { root, mounted } = await app()
     card(root).click()
     await flush()
-    const before = { ...shown(root), back: root.querySelector('#back-to-conversation')?.getAttribute('aria-label'), share: root.querySelector('[data-testid=reader-share]') }
-    reads.shift()?.()
-    await flush()
-    const share = root.querySelector('[data-testid=reader-share]')!
-    const after = {
-      share: [share.localName, share.getAttribute('href'), share.getAttribute('target'), share.getAttribute('aria-label')],
-      last: share === root.querySelector('[data-testid=top-row]')?.lastElementChild,
+    const share = root.querySelector('[data-testid=reader-share]')
+    const opened = {
+      ...shown(root),
+      back: root.querySelector('#back-to-conversation')?.getAttribute('aria-label'),
+      read: reads.length,
+      share: share ? [share.localName, share.getAttribute('href'), share.getAttribute('target'), share.getAttribute('aria-label')] : null,
+      last: share !== null && share === root.querySelector('[data-testid=top-row]')?.lastElementChild,
     }
     mounted.unmount()
-    expect({ before, after }).toEqual({
-      before: { reader: true, conversation: false, back: W.settings.back, share: null },
-      after: { share: ['a', '/api/files/a1b2c3d4e5f60718', '_blank', W.files.openInTab('plan.md')], last: true },
+    expect(opened).toEqual({
+      reader: true,
+      conversation: false,
+      back: W.reader.back,
+      read: 1,
+      share: ['a', '/api/files/a1b2c3d4e5f60718', '_blank', W.files.openInTab('plan.md')],
+      last: true,
     })
+  })
+
+  it('has one share control where a document is too large to draw: the band’s, and none in the top', async () => {
+    answer = () => new Response(new Uint8Array(MOST_DRAWN.markdown + 1).fill(65), { headers: { 'Content-Length': String(MOST_DRAWN.markdown + 1) } })
+    const { root, mounted } = await app()
+    card(root).click()
+    await flush()
+    reads.shift()?.()
+    await flush()
+    const controls = { top: root.querySelector('[data-testid=reader-share]'), band: root.querySelectorAll('[data-testid=reader-large-share]').length }
+    mounted.unmount()
+    expect(controls).toEqual({ top: null, band: 1 })
+  })
+
+  it('keeps nothing that refers to the document’s bytes or its text once the reader has closed', async () => {
+    const { root, mounted } = await app()
+    card(root).click()
+    await flush()
+    reads.shift()?.()
+    await flush()
+    const open = keeping(mounted, WORDS.trim())
+    ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+    await flush()
+    const closed = keeping(mounted, WORDS.trim())
+    mounted.unmount()
+    expect({ open: open.length > 0, closed }).toEqual({ open: true, closed: [] })
   })
 
   it('goes back by its control, and by Escape, to the conversation, with the focus on the card, reading the file afresh at each opening', async () => {

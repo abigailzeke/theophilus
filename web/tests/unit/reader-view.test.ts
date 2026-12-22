@@ -1,13 +1,16 @@
 // The reader, as jsdom sees it: the file's name, isolated, and its facts,
-// with the focus on its name; while its bytes arrive, a status that says
-// so; a Markdown file drawn as its HTML, and any other text as its text,
-// never as Markdown; a file that could not be read, with Retry, which reads
-// it again and gives the focus back to its name; a file the server has no
-// record of, and one whose bytes are gone, each with its sentence; one too
-// large to draw, with its sentence and the share control in its place, and
-// nothing drawn; and a link to a heading of the document, which brings that
-// heading into view and gives it the focus, and leaves the page's address
-// as it was. How it looks is held in a browser, by e2e/reader.mjs.
+// with the focus on its name; its outcomes in one container that stays, a
+// status, a failure an alert of its own within it: while its bytes arrive,
+// that they are loading; a Markdown file drawn as its HTML, and any other
+// text as its text, never as Markdown; a file that could not be read, with
+// Retry, which reads it again and gives the focus back to its name; a file
+// the server could not find, and one no longer on it, each with its
+// sentence; one too large to draw, known at its headers, with its sentence
+// and the share control in its place, which where it shares is not ready
+// until the bytes are in hand, and nothing drawn; and a link to a heading
+// of the document, which brings that heading into view and gives it the
+// focus, and leaves the page's address as it was. How it looks is held in
+// a browser, by e2e/reader.mjs.
 
 import { h } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -53,10 +56,21 @@ describe('the reader', () => {
     }).toEqual({ title: 'plan.md', facts: 'Markdown · 2 KB', focused: true, named: 'reader-title' })
   })
 
-  it('says so while the bytes arrive', async () => {
-    const { root } = await reading(PLAN, () => new Promise<Response>(() => {}))
-    const loading = root.querySelector('[data-testid=reader-loading]')
-    expect([loading?.getAttribute('role'), loading?.textContent?.trim(), root.querySelector('[data-testid=reader-document], [data-testid=reader-text]')]).toEqual(['status', W.reader.loading, null])
+  it('says so while the bytes arrive, in a container that is a status, and that stays as each outcome arrives in it', async () => {
+    let fail = true
+    let answer: (response: Response) => void = () => {}
+    const { root, reader } = await reading(PLAN, () => new Promise<Response>((resolve) => (answer = resolve)))
+    const outcome = root.querySelector('[data-testid=reader-outcome]')
+    const loading = [outcome?.getAttribute('role'), outcome?.querySelector('[data-testid=reader-loading]')?.textContent?.trim(), root.querySelector('[data-testid=reader-document], [data-testid=reader-text]')]
+    answer(fail ? new Response('{}', { status: 500 }) : new Response('Words.'))
+    await settle()
+    const failed = [root.querySelector('[data-testid=reader-outcome]') === outcome, outcome?.querySelector('[data-testid=reader-failed]')?.getAttribute('role')]
+    fail = false
+    reader.retry()
+    answer(new Response('Words.'))
+    await settle()
+    const drawn = [root.querySelector('[data-testid=reader-outcome]') === outcome, outcome?.textContent?.trim(), sentence(root, 'reader-document')]
+    expect({ loading, failed, drawn }).toEqual({ loading: ['status', W.reader.loading, null], failed: [true, 'alert'], drawn: [true, '', 'Words.'] })
   })
 
   it('draws a Markdown file as its HTML', async () => {
@@ -90,29 +104,73 @@ describe('the reader', () => {
     })
   })
 
-  it('says the server has no record of a file for a 404, and that it was moved or deleted for a 410, with no way to read it again', async () => {
+  it('says the server could not find a file for a 404, and that it is no longer on it for a 410, each a note within the status, with no way to read it again', async () => {
     const missing = await reading(PLAN, () => new Response('{}', { status: 404 }))
-    const saidMissing = [sentence(missing.root, 'reader-gone'), missing.root.querySelector('[data-testid=reader-gone] button')]
+    const told = (root: Element) => [sentence(root, 'reader-gone'), root.querySelector('[data-testid=reader-gone] button'), root.querySelector('[data-testid=reader-outcome] > [data-testid=reader-gone]')?.getAttribute('role')]
+    const saidMissing = told(missing.root)
     made?.unmount()
     const gone = await reading(PLAN, () => new Response('{}', { status: 410 }))
-    expect([saidMissing, [sentence(gone.root, 'reader-gone'), gone.root.querySelector('[data-testid=reader-gone] button')]]).toEqual([
-      [`The server has no record of ${isolated('plan.md')}.`, null],
-      [`${isolated('plan.md')} has been moved or deleted on the server.`, null],
+    expect([saidMissing, told(gone.root)]).toEqual([
+      [`${isolated('plan.md')} could not be found on the server.`, null, 'note'],
+      [`${isolated('plan.md')} is no longer on the server.`, null, 'note'],
     ])
   })
 
-  it('draws nothing of a file too large to draw, and says so, with the share control in its place', async () => {
-    const { root } = await reading(PLAN, () => new Response(new Uint8Array(MOST_DRAWN + 1).fill(35)))
+  it('draws nothing of a file too large to draw, and says so within the status, with the share control in its place, ready where it opens a tab', async () => {
+    const { root } = await reading(PLAN, () => new Response(new Uint8Array(MOST_DRAWN.markdown + 1).fill(35)))
     const control = root.querySelector('[data-testid=reader-large-share]')!
     expect({
-      said: root.querySelector('[data-testid=reader-large] [data-slot=alert-description]')?.textContent?.trim(),
-      control: [control.localName, control.getAttribute('href'), control.getAttribute('target'), control.textContent?.trim()],
+      said: root.querySelector('[data-testid=reader-outcome] [data-testid=reader-large] [data-slot=alert-description]')?.textContent?.trim(),
+      control: [control.localName, control.getAttribute('href'), control.getAttribute('target'), control.textContent?.trim(), control.getAttribute('aria-disabled')],
       drawn: root.querySelector('[data-testid=reader-document], [data-testid=reader-text]'),
     }).toEqual({
       said: W.reader.tooLarge('plan.md', 'tab'),
-      control: ['a', '/api/files/a1b2c3d4e5f60718', '_blank', W.files.openInTabWords],
+      control: ['a', '/api/files/a1b2c3d4e5f60718', '_blank', W.files.openInTabWords, null],
       drawn: null,
     })
+  })
+
+  it('where it shares, says a document is too large at its headers, holds the share control not ready until the bytes are in hand, then shares those bytes, read once', async () => {
+    const was = { matchMedia: window.matchMedia, canShare: Object.getOwnPropertyDescriptor(navigator, 'canShare'), share: Object.getOwnPropertyDescriptor(navigator, 'share') }
+    const shared: Array<[string, number]> = []
+    window.matchMedia = ((query: string) => ({ matches: query.includes('coarse'), media: query })) as unknown as typeof window.matchMedia
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }: { files: File[] }) => void shared.push([files[0].name, files[0].size]) })
+    try {
+      const length = MOST_DRAWN.markdown + 1
+      let release = () => {}
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(1).fill(35))
+          release = () => {
+            controller.enqueue(new Uint8Array(length - 1).fill(35))
+            controller.close()
+          }
+        },
+      })
+      const { root, reads } = await reading(PLAN, () => new Response(body, { headers: { 'Content-Length': String(length) } }))
+      const control = () => root.querySelector('[data-testid=reader-large-share]') as HTMLElement
+      const atHeaders = { said: sentence(root, 'reader-large') !== null, held: control().getAttribute('aria-disabled'), spinner: control().querySelector('[data-slot=spinner]') !== null }
+      release()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await settle()
+      const ready = { held: control().getAttribute('aria-disabled'), words: control().textContent?.trim() }
+      control().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      await settle()
+      expect({ atHeaders, ready, shared, reads: reads() }).toEqual({
+        atHeaders: { said: true, held: 'true', spinner: true },
+        ready: { held: null, words: W.files.shareWords },
+        shared: [['plan.md', length]],
+        reads: 1,
+      })
+    } finally {
+      window.matchMedia = was.matchMedia
+      for (const name of ['canShare', 'share'] as const) {
+        const given = was[name]
+        if (given) Object.defineProperty(navigator, name, given)
+        else delete (navigator as unknown as Record<string, unknown>)[name]
+      }
+    }
   })
 
   it('brings a heading the document links to into view, with the focus on it, and leaves the address as it was', async () => {

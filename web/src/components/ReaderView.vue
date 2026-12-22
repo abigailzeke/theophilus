@@ -3,7 +3,8 @@
 // or text file of the conversation is drawn whole, in the column the log
 // is drawn in: its name and its facts, then the file. The App holds the
 // reader (lib/reader.ts), which reads the file's bytes once; the frame's
-// top holds the way back and the share control.
+// top holds the way back and, where lib/reader.ts says, the share control
+// (ReaderShare).
 //
 // Markdown is drawn by the renderer the replies use (lib/markdown.ts,
 // documentHtml()), in the typography of a reply's tile set for a page:
@@ -18,8 +19,10 @@
 // While its bytes arrive it says so beside the spinner. When they could not
 // be read it says so, with a way to read them again; when the server has
 // no record of the file, or no longer its bytes, it says which; and when
-// they are more than the reader draws, it says so and offers the share
-// control in their place, and draws nothing.
+// they are more than the reader draws of their kind, it says so and offers
+// the share control in their place, its only one, and draws nothing. These
+// outcomes stand in one container that stays, a status, so that each is
+// said as it arrives; a failure is an alert of its own.
 //
 // The view opens with the focus on the file's name, so that keyboard and
 // screen reader users start where the screen does, and a retry gives it
@@ -28,13 +31,12 @@ import { CircleAlertIcon, InfoIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ShareControl } from '@/components/ui/share'
 import { Spinner } from '@/components/ui/spinner'
-import { filePath } from '../lib/files'
 import { documentHtml } from '../lib/markdown'
-import { shared, sharingOf } from '../lib/open'
+import { sharingOf } from '../lib/open'
 import { isMarkdown, type Reader } from '../lib/reader'
 import { W } from '../lib/words'
+import ReaderShare from './ReaderShare.vue'
 
 const props = defineProps<{ reader: Reader }>()
 
@@ -60,12 +62,6 @@ onMounted(toTitle)
 function retry() {
   props.reader.retry()
   toTitle()
-}
-
-// The share control in place of a document too large to draw.
-function share(event: MouseEvent) {
-  const given = reading.value
-  if (file.value) void shared(event, file.value, { bytes: given.state === 'large' ? given.bytes : undefined })
 }
 
 // A link to a heading of the document: the heading is brought to the top's
@@ -94,29 +90,27 @@ function follow(event: MouseEvent) {
         <h1 :id="TITLE_ID" ref="title" data-testid="reader-title" class="font-heading text-base font-semibold wrap-anywhere" tabindex="-1"><bdi>{{ file.name }}</bdi></h1>
         <p data-testid="reader-facts" class="text-sm text-muted-foreground tabular-nums">{{ W.files.facts(W.files.type(file.media_type), W.files.size(file.bytes)) }}</p>
       </header>
-      <p v-if="reading.state === 'reading'" data-testid="reader-loading" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner />{{ W.reader.loading }}
-      </p>
-      <Alert v-else-if="reading.state === 'failed'" data-testid="reader-failed" variant="destructive" role="alert">
-        <CircleAlertIcon />
-        <AlertDescription class="wrap-anywhere">{{ W.files.notOpened(file.name) }}</AlertDescription>
-        <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
-      </Alert>
-      <Alert v-else-if="reading.state === 'missing' || reading.state === 'gone'" data-testid="reader-gone" variant="warning" role="status">
-        <TriangleAlertIcon />
-        <AlertDescription class="wrap-anywhere">{{ reading.state === 'missing' ? W.reader.missing(file.name) : W.reader.gone(file.name) }}</AlertDescription>
-      </Alert>
-      <Alert v-else-if="reading.state === 'large'" data-testid="reader-large" role="note">
-        <InfoIcon />
-        <AlertDescription class="wrap-anywhere">{{ W.reader.tooLarge(file.name, sharing) }}</AlertDescription>
-        <AlertAction>
-          <ShareControl data-testid="reader-large-share" size="default" :href="filePath(file.id)" :opens="sharing" @click="share">
-            {{ sharing === 'share' ? W.files.shareWords : W.files.openInTabWords }}
-          </ShareControl>
-        </AlertAction>
-      </Alert>
-      <div v-else-if="html !== null" data-testid="reader-document" :class="PROSE" v-html="html"></div>
-      <pre v-else data-testid="reader-text" class="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{{ text }}</pre>
+      <div data-testid="reader-outcome" role="status">
+        <p v-if="reading.state === 'reading'" data-testid="reader-loading" class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />{{ W.reader.loading }}
+        </p>
+        <Alert v-else-if="reading.state === 'failed'" data-testid="reader-failed" variant="destructive" role="alert">
+          <CircleAlertIcon />
+          <AlertDescription class="wrap-anywhere">{{ W.files.notOpened(file.name) }}</AlertDescription>
+          <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
+        </Alert>
+        <Alert v-else-if="reading.state === 'missing' || reading.state === 'gone'" data-testid="reader-gone" variant="warning" role="note">
+          <TriangleAlertIcon />
+          <AlertDescription class="wrap-anywhere">{{ reading.state === 'missing' ? W.reader.missing(file.name) : W.reader.gone(file.name) }}</AlertDescription>
+        </Alert>
+        <Alert v-else-if="reading.state === 'large'" data-testid="reader-large" role="note">
+          <InfoIcon />
+          <AlertDescription class="wrap-anywhere">{{ W.reader.tooLarge(file.name, sharing) }}</AlertDescription>
+          <AlertAction><ReaderShare data-testid="reader-large-share" :reader="props.reader" size="default" /></AlertAction>
+        </Alert>
+      </div>
+      <div v-if="html !== null" data-testid="reader-document" :class="PROSE" v-html="html"></div>
+      <pre v-else-if="text !== null" data-testid="reader-text" class="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{{ text }}</pre>
     </article>
   </main>
 </template>
