@@ -7,7 +7,7 @@ At the end of this prompt:
 1. <day_start>: the hour at which a day begins in this memory, such as 04:00. A day runs from that hour until the same hour the next day.
 2. <entity_index>: every person, place and thing the memory already knows, one line each: its ID in square brackets, its name, any other names it goes by after "also:", and a short description. The agent and the user are entities like any other, and are marked as such. After the entities come the relationships the memory knows between pairs of them, for your understanding only.
 3. <context_messages>: the last messages before this part of the conversation, for context only, so that a name or a pronoun in <messages> can be understood. Record nothing from them: they belong to the part before. For the first part, it says that nothing comes before.
-4. <messages>: this part of the conversation, in order. Each message has an ID, the local time it was sent with the day of the week, and its sender by name. A message marked scheduled="true" was written earlier by the agent and delivered at that time by a scheduler.
+4. <messages>: this part of the conversation, in order. Each message has an ID, the local time it was sent with the day of the week, and its sender by name. A message marked scheduled="true" was written earlier by the agent and delivered at that time by a scheduler. A file sent with a message is listed after its words, one line each, as <attachment name="..." type="..."/>: its name and its type, and never what it holds.
 
 # The first rule: record, never infer
 
