@@ -8,10 +8,12 @@
 //   fake memory, with its Files port over a Workspace of its own and Claude
 //   Code's stand-in, started as real.mjs starts it, by startReal().
 //
-// A server is begun with { messages, earlier, files }: the open session's
-// messages, oldest first, and the earlier sessions' messages, newest first,
-// each session wrapped up by the user and its update done, each message as
-// GET /api/messages gives one, its files as it gives them; and `files`, by
+// A server is begun with { messages, earlier, files, takingIn }: the open
+// session's messages, oldest first, and the earlier sessions' messages,
+// newest first, each session wrapped up by the user and its update done,
+// but, `takingIn`, the newest, wrapped up by the schedule and its update
+// still running, as while the memory takes it in; each message as GET
+// /api/messages gives one, its files as it gives them; and `files`, by
 // each file's ID, the path its bytes lie at, or null for a file whose bytes
 // are gone. A file's type, name and direction are its object's alone, and
 // begin() refuses, before either server starts, a file of a message with no
@@ -29,6 +31,14 @@
 // - unreachable(), Claude Code unreachable for the next message, so that
 //   its reply fails, the message recorded, as Claude Code's failure fails
 //   it;
+// - presenting({ words, files, held }), the next message's reply saying
+//   `words`, then presenting each of `files`, given by where its bytes lie,
+//   in turn, as the agent presents a file it wrote under outputs/, each
+//   sent in the reply's stream as a `file` event and recorded with the
+//   reply; `held`, the reply then waits to be let land. It resolves to
+//   presented(), the file objects of the files presented, once every one
+//   is, as the reply's stream carries them, and land(), the reply let
+//   land;
 // - uploads(made), how many uploads of a file the server received, every
 //   POST /api/files, refused or not, once it has counted the `made` that the
 //   page was heard to make (exchanges().posted()), and reads(id), how many
@@ -41,7 +51,8 @@
 //
 // Nothing that can stall waits without a deadline: each throws an error
 // named for what did not come in time (AnswerStalled, AnswerBroken,
-// TurnNotHeld, UploadsUncounted, CommandStalled, ServerNotStopped).
+// TurnNotHeld, UploadsUncounted, FilesNotPresented, CommandStalled,
+// ServerNotStopped).
 //
 // runJourneys() runs a drive's journeys against each server that can make
 // them happen; exchanges() hears, from the browser's side, what the App
@@ -89,6 +100,8 @@ export class AnswerBroken extends Late {}
 export class TurnNotHeld extends Late {}
 // Uploads the page made that the server had not counted in time.
 export class UploadsUncounted extends Late {}
+// Files a reply was to present that were not presented in time.
+export class FilesNotPresented extends Late {}
 // A command of the real server's that it did not answer in time, or its
 // start.
 export class CommandStalled extends Late {}
@@ -113,14 +126,14 @@ async function within(promise, ms, late) {
   }
 }
 
-// Polls `found` until it gives something, or throws TurnNotHeld after
-// HOLDING milliseconds, saying `what`.
-async function awaited(found, what) {
+// Polls `found` until it gives something, or throws a Kind, TurnNotHeld
+// unless given, after HOLDING milliseconds, saying `what`.
+async function awaited(found, what, Kind = TurnNotHeld) {
   for (const started = Date.now(); Date.now() - started < HOLDING; await sleep(25)) {
     const given = await found()
     if (given) return given
   }
-  throw new TurnNotHeld(`${what} within ${HOLDING} ms`)
+  throw new Kind(`${what} within ${HOLDING} ms`)
 }
 
 // How many uploads a server counted, `count()`, once it has counted at
@@ -218,13 +231,14 @@ export const stubServer = {
   scripted: true,
   // The folder its pictures go to, within a drive's own.
   pictures: '',
-  async begin({ messages = [], earlier = [], files = {} } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false } = {}) {
     const served = Object.fromEntries(filesOf({ messages, earlier, files }).map(({ file, at }) => [`/api/files/${file.id}`, { type: file.media_type, path: at, direction: file.direction, name: file.name }]))
     const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
     stub.state.names = { confirmed: true, ...NAMES }
     stub.state.messages = structuredClone(messages)
     stub.state.earlier = structuredClone(earlier)
     stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
+    if (takingIn) stub.state.earlierSessions[earlier[0].session] = { consolidation: 'pending', wrapped_up_at: new Date().toISOString(), wrapped_up_by: 'schedule' }
     const url = await stub.start()
     return {
       url,
@@ -254,6 +268,29 @@ export const stubServer = {
       unreachable: async () => stub.script(async (turn) => {
         if (turn.record()) turn.error('provider_unavailable', fixtures.told.provider_unavailable)
       }),
+      // A turn of its own: her message recorded, the words said, and each
+      // file presented in turn, a moment apart.
+      presenting: async ({ words = '', files: given, held = false }) => {
+        let land = () => {}
+        const landing = held ? new Promise((resolve) => (land = resolve)) : null
+        let presented = null
+        stub.script(async (turn) => {
+          if (!turn.record()) return
+          if (words) turn.piece(words)
+          const objects = []
+          for (const where of given) {
+            await turn.wait(60)
+            objects.push(await turn.present(where))
+          }
+          presented = objects
+          await landing
+          turn.reply(words, 1200, 200000)
+        })
+        return {
+          presented: () => awaited(() => presented, 'the stub presented not every file', FilesNotPresented),
+          land: async () => land(),
+        }
+      },
       // Every POST /api/files it was sent, refused by its length or not, from
       // its log, which is written before any route is taken.
       uploads: (made) => counted(async () => stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/files').length, made),
@@ -268,11 +305,11 @@ export const realServer = {
   name: 'the real server',
   scripted: false,
   pictures: 'real',
-  async begin({ messages = [], earlier = [], files = {} } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false } = {}) {
     filesOf({ messages, earlier, files })
     const server = await startReal()
     try {
-      const { kept } = await server.command({ conversation: { names: NAMES, messages, earlier, files } })
+      const { kept } = await server.command({ conversation: { names: NAMES, messages, earlier, files, taking_in: takingIn } })
       if (kept !== messages.length + earlier.length) throw new Error(`the real server kept ${kept} messages of the ${messages.length + earlier.length} given`)
     } catch (error) {
       await server.stop().catch(() => {})
@@ -298,6 +335,15 @@ export const realServer = {
         return () => server.command({ wrapping: false })
       },
       unreachable: () => server.command({ unreachable: {} }),
+      // Its stand-in told what to say and present, each file through the
+      // Tool server's present tool.
+      presenting: async ({ words = '', files: given, held = false }) => {
+        await server.command({ presenting: { words, files: given, held } })
+        return {
+          presented: () => awaited(async () => (await server.command({ presented: {} })).files, 'the real server\'s stand-in presented not every file', FilesNotPresented),
+          land: () => server.command({ land: {} }),
+        }
+      },
       // From its own log of requests, whose entry is written just after the
       // answer: asked again until it has counted the uploads the page made.
       uploads: (made) => counted(async () => (await server.command({ received: {} })).uploads, made),

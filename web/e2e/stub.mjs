@@ -88,8 +88,12 @@
 //   and with no words.
 // - A reply's stream carries a `file` event for each file the agent
 //   presents as it writes the reply, the file object, its direction
-//   "presented", as the server's stream does, when the turn's script sends
-//   one; the reply event carries no files.
+//   "presented", as the server's stream does, when the turn's script
+//   presents one where the agent wrote it: its object found from its bytes
+//   and its ID of the server's form, as the server's present tool makes
+//   one, and the file served as a presented one. The reply is recorded
+//   with every file its turn presented, as the server records it; the
+//   reply event carries no files.
 // - GET /api/files/<id>, GET alone: a test's file or an upload, by its
 //   path in the files the stub serves, with the headers fileHeaders()
 //   gives, as the server serves a file, and its length; a 304 on a match of
@@ -227,8 +231,10 @@ function tagHeld(given, tag) {
   return parts.includes('*') || parts.some((part) => (part.startsWith('W/') ? part.slice(2) : part) === tag)
 }
 
-// A file's ID, of the form the server gives one: 16 hexadecimal digits.
+// A file's ID, of the form the server gives one: 16 hexadecimal digits,
+// and a new one, made at random as the server makes one.
 export const FILE_ID = /^[0-9a-f]{16}$/
+const fileId = () => randomBytes(8).toString('hex')
 
 // A file's name from X-File-Name, or null when it is not one: missing,
 // not percent-encoded UTF-8, empty, over 255 characters, or holding a
@@ -497,6 +503,8 @@ export function createStub({ root, fixtures }) {
     const beat = setInterval(() => {
       if (Date.now() - last >= state.keepAlive) write(': keep-alive\n\n')
     }, Math.min(250, state.keepAlive))
+    // The files the agent has presented in this turn, in order.
+    const presented = []
     const turn = {
       id: body.id,
       text: body.text,
@@ -532,9 +540,21 @@ export function createStub({ root, fixtures }) {
       piece(text) {
         turn.event('text', { text })
       },
-      // A file the agent presents, as the reply is written.
-      file(object) {
+      // A file the agent presents as the reply is written, where it wrote
+      // it: its object found from its bytes, as the server's present tool
+      // finds one, its name its base name and its ID of the server's form,
+      // served as a presented file, and sent as a `file` event. The reply
+      // is recorded with it. Resolves to its object.
+      async present(where) {
+        const data = await readFile(where)
+        const name = path.basename(where)
+        const found = typeOf(data, name)
+        if (found.refused) throw new Error(`${name} is not presented, as the server refuses it: ${found.refused}`)
+        const object = { id: fileId(), name, media_type: found.type, bytes: data.length, width: found.width, height: found.height, direction: 'presented' }
+        served.set(`/api/files/${object.id}`, { type: found.type, path: where, direction: 'presented', name })
+        presented.push(object)
         turn.event('file', object)
+        return object
       },
       permission(shown) {
         // As the server lists a request: of a run under the setting only
@@ -553,12 +573,12 @@ export function createStub({ root, fixtures }) {
       settled: (id, settled) => settle(id, settled),
       answered: (id) => state.waiting.get(id)?.done ?? Promise.resolve(null),
       wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-      // The reply, recorded with the files given, each a file object of
-      // the direction "presented", which the reply event does not carry.
-      reply(text, tokens = null, window = null, files = []) {
+      // The reply, recorded with every file its turn presented, as the
+      // server records one, which the reply event does not carry.
+      reply(text, tokens = null, window = null) {
         if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
-        if (text.trim() || files.length) record('agent', text, null, files)
+        if (text.trim() || presented.length) record('agent', text, null, [...presented])
         state.context = { tokens, window }
         turn.event('reply', { text, context_tokens: tokens, context_window: window })
         turn.end()
@@ -710,7 +730,7 @@ export function createStub({ root, fixtures }) {
         return found.refused ? given.refuse(found.refused) : given.accept(found)
       },
       accept: async ({ type, width, height }) => {
-        const object = { id: randomBytes(8).toString('hex'), name, media_type: type, bytes: data.length, width, height, direction: 'sent' }
+        const object = { id: fileId(), name, media_type: type, bytes: data.length, width, height, direction: 'sent' }
         folder ??= mkdtemp(path.join(tmpdir(), 'theophilus-stub-files-'))
         const where = path.join(await folder, object.id)
         await writeFile(where, data)

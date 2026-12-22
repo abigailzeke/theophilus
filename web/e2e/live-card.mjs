@@ -1,6 +1,10 @@
 // The live card: the files the agent presents while it writes a reply,
-// drawn on the reply as each `file` event comes, against the stub, in
-// headless Chrome, at a phone's size in light and dark and at a desktop's.
+// drawn on the reply as each `file` event comes, against each server of
+// servers.mjs, the stub and then the real server, in headless Chrome, at a
+// phone's size in light and dark and at a desktop's. Each server presents
+// the files as the agent presents them, the real server's stand-in through
+// the Tool server's present tool, and gives each its own ID; the files are
+// first the file objects their bytes make.
 //
 // 1. A reply of words, a picture and two documents: while it is written,
 //    the words, the picture's tile and the documents' cards are drawn in
@@ -14,7 +18,9 @@
 // 2. A reply of files alone: its cards, and no tile of words and no empty
 //    reply, while it is written and after.
 //
-// It writes its pictures to LIVE_CARD_SHOTS, or to e2e/shots.
+// It writes its pictures to LIVE_CARD_SHOTS, or to e2e/shots, the real
+// server's to its folder `real` there. The real server is started with
+// PYTHON, as servers.mjs says.
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -22,12 +28,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
-import { createStub } from './stub.mjs'
+import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { FILE_ID } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const APP = path.resolve(HERE, '../../src/theophilus/app_files')
 const SHOTS = path.resolve(process.env.LIVE_CARD_SHOTS ?? path.join(HERE, 'shots'))
-const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -44,7 +49,6 @@ const WORDS = 'Here is the week, with the view from the hill.'
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-live-card-e2e-'))
 const chrome = await launchChrome('theophilus-live-card')
-await mkdir(SHOTS, { recursive: true })
 
 const results = []
 function record(name, ok, detail) {
@@ -108,90 +112,93 @@ function pdfOf(words) {
   return Buffer.from(body, 'latin1')
 }
 
-const fileObject = (id, name, type, bytes, sides = null) => ({ id, name, media_type: type, bytes, width: sides?.[0] ?? null, height: sides?.[1] ?? null, direction: 'presented' })
-
-async function filesOf(samples) {
-  return {
-    hill: fileObject('0718f6e5d4c3b2a1', 'hill.png', 'image/png', (await readFile(samples['hill.png'])).length, [1600, 1000]),
-    plan: fileObject('a1b2c3d4e5f60718', 'plan.md', 'text/markdown', (await readFile(samples['plan.md'])).length),
-    pdf: fileObject('1122334455667788', 'itinerary.pdf', 'application/pdf', (await readFile(samples['itinerary.pdf'])).length),
-  }
+// The file objects the files at `paths` make, in order, each under the ID
+// the server gave it in `presented`, by the facts of each file made here:
+// its type, and a picture's sides.
+async function madeOf(paths, presented) {
+  const facts = { 'hill.png': ['image/png', [1600, 1000]], 'plan.md': ['text/markdown'], 'itinerary.pdf': ['application/pdf'] }
+  return Promise.all(paths.map(async (at, index) => {
+    const name = path.basename(at)
+    return fileObject(presented[index]?.id, name, facts[name][0], (await readFile(at)).length, facts[name][1])
+  }))
 }
 
-// The App over a short conversation, with an earlier session still being
-// taken into the memory, so that the App reads the conversation again
-// once its reply has landed, as it does then; with the files the stub
-// serves at their paths, and a share sheet of the drive's.
-async function open({ size, viewport, theme }, served) {
+// Records whether the files a reply `presented`, given by where their bytes
+// lie (`paths`), are the file objects their bytes make, in order, each
+// under an ID of the server's form, no two alike.
+async function heldFiles(where, paths, presented) {
+  const made = await madeOf(paths, presented)
+  record(`${where}: the reply presents each file as the file object its bytes make, in order, each under an ID of the server's own form, no two alike`,
+    JSON.stringify(presented) === JSON.stringify(made) && presented.every((file) => FILE_ID.test(file.id)) && new Set(presented.map((file) => file.id)).size === presented.length,
+    JSON.stringify({ presented, made }))
+}
+
+// The App over a short conversation, against a server of its own, with an
+// earlier session still being taken into the memory, so that the App reads
+// the conversation again once its reply has landed, as it does then; and a
+// share sheet of the drive's. Where anything after the server's beginning
+// throws, the server is ended, and the error thrown on.
+async function open(server, { size, viewport, theme }) {
   const t = Date.now()
-  const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.messages = [
-    { id: 'm0', sender: 'user', text: 'Plan the week in Florence, please.', time: new Date(t - 5 * 60000).toISOString() },
-    { id: null, sender: 'agent', text: 'Gladly. I will write it up.', time: new Date(t - 4 * 60000).toISOString() },
-  ]
-  stub.state.earlier = [{ session: 's0', id: 'e1', sender: 'user', text: 'We land on Sunday.', time: new Date(t - 26 * 3600000).toISOString() }]
-  stub.state.earlierSessions = { s0: { consolidation: 'pending', wrapped_up_at: new Date(t - 20 * 3600000).toISOString(), wrapped_up_by: 'schedule' } }
-  const url = await stub.start()
-  const context = await chrome.browser.createBrowserContext()
-  const page = await context.newPage()
-  await listen(page, { label: `${size}, ${theme}` })
-  await measure(page)
-  await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
-  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
-  await page.evaluateOnNewDocument(() => {
-    window.__shared = []
-    Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => Array.isArray(data?.files) && data.files.every((file) => file.type === 'application/pdf') })
-    Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => void window.__shared.push(data.files.map((file) => ({ name: file.name, type: file.type }))) })
+  const served = await server.begin({
+    messages: [
+      { id: 'm0', sender: 'user', text: 'Plan the week in Florence, please.', time: new Date(t - 5 * 60000).toISOString() },
+      { id: null, sender: 'agent', text: 'Gladly. I will write it up.', time: new Date(t - 4 * 60000).toISOString() },
+    ],
+    earlier: [{ session: 's0', id: 'e1', sender: 'user', text: 'We land on Sunday.', time: new Date(t - 26 * 3600000).toISOString() }],
+    takingIn: true,
   })
-  const reads = []
-  page.on('request', (request) => {
-    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/messages') reads.push(Date.now())
-  })
-  await page.goto(url, { waitUntil: 'load' })
-  await page.waitForSelector('#composer-text')
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message]').length >= 1)
-  await sleep(SETTLED)
-  const touch = viewport.hasTouch
-  return {
-    page,
-    stub,
-    context,
-    reads,
-    press: async (selector) => {
-      const element = await page.waitForSelector(selector)
-      await element.scrollIntoView()
-      const box = await element.boundingBox()
-      if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
-      else {
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-        await page.mouse.move(0, 0)
-      }
-    },
-    close: async () => {
-      await context.close()
-      await stub.stop()
-    },
-  }
-}
-
-// A turn the drive holds: its script records her message, says `words`,
-// presents each file in turn, and waits for the drive to let the reply
-// land, recorded with the files.
-function heldTurn(app, words, presented, recorded = presented) {
-  let land = () => {}
-  const landing = new Promise((resolve) => (land = resolve))
-  app.stub.script(async (turn) => {
-    if (!turn.record()) return
-    if (words) turn.piece(words)
-    for (const file of presented) {
-      await turn.wait(60)
-      turn.file(file)
+  let context
+  try {
+    context = await chrome.browser.createBrowserContext()
+    const page = await context.newPage()
+    await listen(page, { label: whereOf(server, { size, theme }) })
+    await measure(page)
+    await page.emulate({ viewport, userAgent: await chrome.browser.userAgent() })
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+    await page.evaluateOnNewDocument(() => {
+      window.__shared = []
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: (data) => Array.isArray(data?.files) && data.files.every((file) => file.type === 'application/pdf') })
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => void window.__shared.push(data.files.map((file) => ({ name: file.name, type: file.type }))) })
+    })
+    const reads = []
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/messages') reads.push(Date.now())
+    })
+    await page.goto(served.url, { waitUntil: 'load' })
+    await page.waitForSelector('#composer-text')
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message]').length >= 1)
+    await sleep(SETTLED)
+    const touch = viewport.hasTouch
+    return {
+      page,
+      served,
+      server,
+      context,
+      reads,
+      press: async (selector) => {
+        const element = await page.waitForSelector(selector)
+        await element.scrollIntoView()
+        const box = await element.boundingBox()
+        if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+        else {
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+          await page.mouse.move(0, 0)
+        }
+      },
+      close: async () => {
+        try {
+          await context.close()
+        } finally {
+          await served.end()
+        }
+      },
     }
-    await landing
-    turn.reply(words, 1200, 200000, recorded)
-  })
-  return { land: () => land() }
+  } catch (error) {
+    await context?.close().catch(() => {})
+    await served.end().catch(() => {})
+    throw error
+  }
 }
 
 async function send(app, words) {
@@ -245,31 +252,26 @@ function startSampling() {
   requestAnimationFrame(take)
 }
 
-async function audited(page, mode, state) {
+async function audited(page, where, state) {
   const found = await page.evaluate(() => window.e2e.audit())
-  record(`${mode.size}, ${mode.theme}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`, found.problems.length === 0, found.problems.join(' | '))
+  record(`${where}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`, found.problems.length === 0, found.problems.join(' | '))
 }
 
-async function shoot(page, { size, theme }, what) {
+async function shoot(app, { size, theme }, what) {
   if (size !== 'phone') return
-  await page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight))
+  await app.page.$eval(CONVERSATION, (view) => (view.scrollTop = view.scrollHeight))
   await sleep(SETTLED)
-  await page.screenshot({ path: path.join(SHOTS, `${what}-${size}-${theme}.png`) })
+  await app.page.screenshot({ path: path.join(SHOTS, app.server.pictures, `${what}-${size}-${theme}.png`) })
 }
 
 // 1. A reply of words, a picture and two documents.
-async function arriving(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
-  const { hill, plan, pdf } = await filesOf(samples)
-  const served = {
-    [`/api/files/${hill.id}`]: { type: hill.media_type, path: samples['hill.png'], direction: 'presented' },
-    [`/api/files/${plan.id}`]: { type: plan.media_type, path: samples['plan.md'], direction: 'presented' },
-    [`/api/files/${pdf.id}`]: { type: pdf.media_type, path: samples['itinerary.pdf'], direction: 'presented' },
-  }
-  const app = await open(mode, served)
+async function arriving(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
   const { page, context } = app
   try {
-    const turn = heldTurn(app, WORDS, [hill, plan, pdf])
+    const paths = [samples['hill.png'], samples['plan.md'], samples['itinerary.pdf']]
+    const turn = await app.served.presenting({ words: WORDS, files: paths, held: true })
     await send(app, 'Write the week up, please.')
     await page.waitForFunction((selector) => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
@@ -277,6 +279,9 @@ async function arriving(mode, samples) {
       // piece (QUIET, lib/store.ts).
       return his.querySelectorAll('[data-testid=reply-tile]').length && his.querySelectorAll('[data-testid=file-card]').length === 2 && [...his.querySelectorAll('[data-testid=file-picture] img')].every((img) => img.complete && img.naturalWidth > 0) && his.querySelector('[data-testid=replying]')
     }, { timeout: 10000 })
+    const presented = await turn.presented()
+    await heldFiles(where, paths, presented)
+    const [hill, plan, pdf] = presented
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
     record(`${where}: while the reply is written, the reply's bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, under the typing indicator's place, and no empty reply`,
@@ -288,8 +293,8 @@ async function arriving(mode, samples) {
       return { words: top('[data-testid=reply-tile]'), files: top('[data-testid=message-files]'), typing: top('[data-testid=replying]') }
     })
     record(`${where}: the reply's files stand after its words and before the typing indicator`, order.words < order.files && order.files < order.typing, JSON.stringify(order))
-    await audited(page, mode, 'a reply being written with a picture and two documents')
-    await shoot(page, mode, 'live-card-arriving')
+    await audited(page, where, 'a reply being written with a picture and two documents')
+    await shoot(app, mode, 'live-card-arriving')
 
     // Each opens while the reply is still written, as it does afterwards.
     await app.press(`${LAST_REPLY} [data-testid=file-picture]`)
@@ -328,7 +333,7 @@ async function arriving(mode, samples) {
     const readsBefore = app.reads.length
     await page.evaluate(startSampling)
     await sleep(100)
-    turn.land()
+    await turn.land()
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       return !his.querySelector('[data-testid=replying]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
@@ -349,8 +354,8 @@ async function arriving(mode, samples) {
     record(`${where}: nothing jumps: in every frame from before the reply landed to after the conversation was read again, the reply stands at one place in the conversation, each file at one place and size in the reply, and every picture is drawn whole`,
       samples_.length > 5 && places.size === 1 && replyAt.size === 1 && samples_.every((sample) => sample.whole && sample.places.length === 3),
       JSON.stringify({ frames: samples_.length, places: [...places].slice(0, 3), replyAt: [...replyAt], whole: samples_.filter((sample) => !sample.whole).length }))
-    await audited(page, mode, 'the reply landed and read again')
-    await shoot(page, mode, 'live-card-read-again')
+    await audited(page, where, 'the reply landed and read again')
+    await shoot(app, mode, 'live-card-read-again')
   } catch (error) {
     record(`${where}: a reply with a picture and documents arriving, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -359,31 +364,28 @@ async function arriving(mode, samples) {
 }
 
 // 2. A reply of files alone.
-async function filesAlone(mode, samples) {
-  const where = `${mode.size}, ${mode.theme}`
-  const { plan, pdf } = await filesOf(samples)
-  const served = {
-    [`/api/files/${plan.id}`]: { type: plan.media_type, path: samples['plan.md'], direction: 'presented' },
-    [`/api/files/${pdf.id}`]: { type: pdf.media_type, path: samples['itinerary.pdf'], direction: 'presented' },
-  }
-  const app = await open(mode, served)
+async function filesAlone(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
   const { page } = app
   try {
-    const turn = heldTurn(app, '', [plan, pdf])
+    const paths = [samples['plan.md'], samples['itinerary.pdf']]
+    const turn = await app.served.presenting({ words: '', files: paths, held: true })
     await send(app, 'Just the files, please.')
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       return his.querySelectorAll('[data-testid=file-card]').length === 2 && his.querySelector('[data-testid=replying]')
     }, { timeout: 10000 })
+    await heldFiles(where, paths, await turn.presented())
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
     record(`${where}: a reply of files alone, while it is written, draws its cards and no tile of words and no empty reply`,
       writing.writing && writing.words === 0 && writing.empty === 0 && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']), JSON.stringify(writing))
     const end = await page.$eval(CONVERSATION, (view) => view.scrollHeight - view.scrollTop - view.clientHeight)
     record(`${where}: the conversation followed each card to its end as it came`, end < 2, String(end))
-    await audited(page, mode, 'a reply of files alone being written')
-    await shoot(page, mode, 'live-card-files-alone')
-    turn.land()
+    await audited(page, where, 'a reply of files alone being written')
+    await shoot(app, mode, 'live-card-files-alone')
+    await turn.land()
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       return !his.querySelector('[data-testid=replying]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
@@ -394,8 +396,8 @@ async function filesAlone(mode, samples) {
     record(`${where}: once it lands and is read again, it is still its cards alone, with no tile of words and no empty reply`,
       !after.writing && after.words === 0 && after.empty === 0 && JSON.stringify(after.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && !said.includes('The reply was empty.'),
       JSON.stringify(after))
-    await audited(page, mode, 'a reply of files alone, landed')
-    await shoot(page, mode, 'live-card-files-alone-landed')
+    await audited(page, where, 'a reply of files alone, landed')
+    await shoot(app, mode, 'live-card-files-alone-landed')
   } catch (error) {
     record(`${where}: a reply of files alone, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
@@ -403,12 +405,13 @@ async function filesAlone(mode, samples) {
   }
 }
 
+// Each journey, on every server: none needs the stub's script.
+const JOURNEYS = [{ run: arriving }, { run: filesAlone }]
+
 try {
   const samples = await makeSamples()
-  for (const mode of MODES) {
-    await arriving(mode, samples)
-    await filesAlone(mode, samples)
-  }
+  for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
+  await runJourneys(JOURNEYS, MODES, record, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
   console.error(error)

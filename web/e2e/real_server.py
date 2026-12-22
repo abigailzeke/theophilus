@@ -44,13 +44,14 @@ answered by one line of JSON:
 
   conversation  Begins the server with a conversation, as a drive begins
                 its stub (see conversation()): its names confirmed, the
-                open session's messages and an earlier session's, and the
-                files they carry, each kept in the Workspace and recorded
-                in the memory. A seeded file's facts, its type, size and
-                sides, are the drive's own, recorded as given and never
-                found from its bytes; a journey that proves an upload sends
-                it through POST /api/files. Answers {"kept": <the messages
-                kept>}.
+                open session's messages and the earlier sessions', the
+                newest still being taken into the memory where it says
+                so, and the files they carry, each kept in the Workspace
+                and recorded in the memory. A seeded file's facts, its
+                type, size and sides, are the drive's own, recorded as
+                given and never found from its bytes; a journey that
+                proves an upload sends it through POST /api/files.
+                Answers {"kept": <the messages kept>}.
   later         A day passes: the forgetting runs as the Scheduler runs it
                 at a day's start, its clock a day and an hour on, so that
                 every file no message has named is forgotten and a sent
@@ -294,13 +295,18 @@ def conversation(given, *, memory, name, workspace):
     OUTPUTS, in a folder of its own ID, by its name, as the agent writes
     one, for the turn of the user's message before it. Each file and each
     message is recorded as given, and each earlier session is then wrapped
-    up by the user, its update done."""
+    up by the user, its update done; but, given "taking_in", the newest,
+    wrapped up by the schedule, its update begun and not yet done."""
     name(Parties(**given["names"]))
     earlier = {}
     for each in sorted(given.get("earlier", ()), key=lambda each: each["time"]):
         earlier.setdefault(each["session"], []).append(each)
+    newest = list(earlier)[-1:] if given.get("taking_in") else []
     for session, messages in earlier.items():
         _kept(messages, session, given["files"], memory, workspace)
+        if session in newest:
+            memory.begin_consolidation(session, requested_by="schedule")
+            continue
         memory.begin_consolidation(session, requested_by="user")
         memory.complete_task(memory.next_task().id, "{}")
     _kept(given.get("messages", ()), str(uuid.uuid4()), given["files"],
