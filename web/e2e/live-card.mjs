@@ -4,13 +4,13 @@
 //
 // 1. A reply of words, a picture and two documents: while it is written,
 //    the words, the picture's tile and the documents' cards are drawn in
-//    his bubble, under the typing indicator's place, each once, and each
-//    opens as it does afterwards: the picture in the viewer, the Markdown
-//    in the reader, the PDF in the share sheet on a phone and in a new tab
-//    on a desktop. When the reply lands and the conversation is read
-//    again, the same files are drawn from `files`, with no second copy,
-//    and nothing that moves: every frame between holds each file at the
-//    same place, every picture drawn whole.
+//    the reply's bubble, under the typing indicator's place, each once,
+//    and each opens as it does afterwards: the picture in the viewer,
+//    the Markdown in the reader, the PDF in the share sheet on a phone and
+//    in a new tab on a desktop. When the reply lands and the conversation
+//    is read again, the same files are drawn from `files`, with no second
+//    copy, and nothing that moves: every frame between holds each file at
+//    the same place, every picture drawn whole.
 // 2. A reply of files alone: its cards, and no tile of words and no empty
 //    reply, while it is written and after.
 //
@@ -281,7 +281,7 @@ async function arriving(mode, samples) {
     }, { timeout: 10000 })
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
-    record(`${where}: while the reply is written, his bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, under the typing indicator's place, and no empty reply`,
+    record(`${where}: while the reply is written, the reply's bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, under the typing indicator's place, and no empty reply`,
       writing.writing && writing.words >= 1 && JSON.stringify(writing.pictures) === JSON.stringify([`/api/files/${hill.id}`]) && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && writing.empty === 0,
       JSON.stringify(writing))
     const order = await page.evaluate(() => {

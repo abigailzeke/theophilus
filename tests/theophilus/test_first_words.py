@@ -177,11 +177,10 @@ def test_what_it_can_do_is_what_every_install_does_and_no_more():
         "that each day you begin where you left off" in instruction
     assert "a trip to plan, a document to draft or something to find out" \
         in instruction
-    assert "you see to it once they allow it, since you read the files in " \
-        "your Workspace and keep what you make for them in its outputs " \
-        "folder without asking, but run commands and change any other file " \
-        "only with their permission, and the log shows what you did" in \
-        instruction
+    assert "you see to it once they allow it, since you read files in your " \
+        "Workspace and write to its outputs folder without asking, but run " \
+        "commands and change other files only with their permission, and " \
+        "the log shows what you did" in instruction
     assert "Promise nothing else: no reminders, no schedules, no messages " \
         "of your own unasked, and no app or service of theirs." in \
         instruction

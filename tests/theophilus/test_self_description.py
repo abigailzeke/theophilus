@@ -38,7 +38,7 @@ from theophilus.ports.memory import (
 )
 from theophilus.ports.provider import Attached, Reply
 from theophilus.ports.secret_store import MemoryKey
-from theophilus.tool_server import PRESENT_TOOL, SEARCH_TOOL
+from theophilus.tool_server import PRESENT_TOOL, SEARCH_TOOL, UNASKED
 from theophilus.use_cases import chat_turn as chat_turn_module
 from theophilus.use_cases import first_words as first_words_module
 from theophilus.use_cases.chat_turn import chat_turn, self_description
@@ -151,7 +151,7 @@ def started(tmp_path):
 
 def test_it_claims_the_memorys_search_and_the_permissions_as_wired(started):
     assert "You can search the memory" in DESCRIPTION
-    assert SEARCH_TOOL in started.provider.inner.unasked
+    assert started.provider.inner.unasked == UNASKED
     assert "some ask the user's permission first" in DESCRIPTION
     assert started.provider.inner.permission_tool == PERMISSION_TOOL
     assert started.api.permissions is not None
@@ -182,8 +182,8 @@ def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them():
     # test_it_names_the_workspace_as_theophilus_folder_and_never_the_users.
     assert ("Files the user sends are listed with the message, each by its "
             "path in the Workspace: read each with the Read tool before "
-            "answering, and write what you make for the user under outputs/ "
-            "in the Workspace and present it with present_file.") \
+            "answering; write what you make for the user under outputs/ in "
+            "the Workspace, and present each file with present_file.") \
         in DESCRIPTION
     # A file reaches the server by its two routes alone, and is kept under
     # uploads/ in the Workspace.
@@ -229,7 +229,8 @@ def test_the_folder_it_says_to_write_under_is_the_one_a_write_is_allowed_in(
     # allows a Write in it, under the Workspace the run works in, unasked,
     # and in no other.
     assert (f"write what you make for the user under {OUTPUTS}/ in the "
-            f"Workspace and present it with {PRESENT_TOOL}.") in DESCRIPTION
+            f"Workspace, and present each file with {PRESENT_TOOL}.") \
+        in DESCRIPTION
     workspace = Path(started.provider.inner.workspace)
     folder = workspace / OUTPUTS
 

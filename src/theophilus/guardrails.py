@@ -910,7 +910,8 @@ def outputs_write(tool_name: str, input: dict[str, Any],
     real path lies under the Workspace's real path followed by
     /OUTPUTS/, both read now. The folder OUTPUTS is never resolved by
     itself, so that a link at its place leads out of it. The file need not
-    exist yet."""
+    exist yet. A loop of links under OUTPUTS, which a real path that need
+    not exist leaves unresolved, is allowed, and its write then fails."""
     if tool_name not in WRITING_TOOLS or \
             not set(input) <= KNOWN_FIELDS[tool_name]:
         return False

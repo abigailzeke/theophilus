@@ -168,7 +168,7 @@ function act(facts: Facts): Said {
     case 'mcp__theophilus__search_memory':
       return [t('search the memory'), ...searchedBy(facts)]
     case 'mcp__theophilus__present_file':
-      return path !== null ? [t('present '), s(path), t(' to you')] : [t('present a file to you')]
+      return path !== null ? [t('show you '), s(path)] : [t('show you a file')]
   }
   if (tool === null) return [t('use a tool')]
   const mcp = mcpParts(tool)
@@ -195,7 +195,7 @@ const period = (facts: Facts): Said => {
 const DECIDED_BY: Record<string, string> = {
   own_tool: ' (one of Theophilus’s own tools)',
   not_callable: ' (a Theophilus tool the agent may not call)',
-  outputs: ' (a file in the Workspace’s outputs folder)',
+  outputs: ' (in the Workspace’s outputs folder)',
   grant: ' (saved permission)',
   stopped: ' (Theophilus is stopping)',
   unreadable: ' (unreadable request)',
@@ -303,7 +303,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     request_failed: (f) => [t('Could not handle a request'), ...error(f), t('.')],
     file_presented: (f) => {
       const path = f.text('path')
-      return path !== null ? [t('Showed you a file the agent made: '), s(path), t('.')] : [t('Showed you a file the agent made.')]
+      return path !== null ? [t('Showed you a file the agent presented: '), s(path), t('.')] : [t('Showed you a file the agent presented.')]
     },
   },
   chat_turn: {
