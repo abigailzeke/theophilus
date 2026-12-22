@@ -31,7 +31,7 @@
 //    stop wholly below the top, placed by the browser with no view moved by
 //    the App.
 // 3. Every state, each said in one container that stays, a status, a
-//    failure an alert of its own: a file that could not be read, by a
+//    failure an alert of its own standing after it: a file that could not be read, by a
 //    refusal and by a connection dropped, with Retry, which reads it again;
 //    a file the server could not find, a 404, and one no longer on it, a
 //    410, each with its sentence and no retry; a Markdown document past its
@@ -39,8 +39,10 @@
 //    device that shares, its share control held with the kit's spinner until
 //    the bytes are in hand, then handing them to the share sheet, read once;
 //    on one that opens a tab, its control ready at once and its body
-//    abandoned; and a text file past its own limit, and one past Markdown's
-//    and short of its own, drawn. One share control at a time: the band's
+//    abandoned; a text file past the same limit, in Hebrew, Arabic and Latin
+//    mixed, too large; and a text file of those scripts at the limit, drawn
+//    whole in one pre, with the processor slowed four times, within 2 s of
+//    the tap. One share control at a time: the band's
 //    alone where a document is too large, the top's elsewhere, at once where
 //    it opens a tab and once the bytes are in hand where it shares.
 // 4. The picture's viewer, with the share control beside its close control:
@@ -74,10 +76,9 @@ const APP = path.resolve(HERE, '../../src/theophilus/app_files')
 const SHOTS = path.resolve(process.env.READER_SHOTS ?? path.join(HERE, 'shots'))
 const fixtures = JSON.parse(await readFile(path.join(HERE, 'fixtures.json'), 'utf8'))
 
-// The reader's limits, as lib/reader.ts sets them, by kind.
-const MOST = /export const MOST_DRAWN = \{ markdown: (\d+) \* 1024, text: (\d+) \* 1024 \}/.exec(await readFile(path.join(HERE, '../src/lib/reader.ts'), 'utf8'))
-const LIMIT = 1024 * Number(MOST?.[1])
-const TEXT_LIMIT = 1024 * Number(MOST?.[2])
+// The reader's one limit, as lib/reader.ts sets it, for Markdown and text
+// alike.
+const LIMIT = 1024 * Number(/export const MOST_DRAWN = (\d+) \* 1024\b/.exec(await readFile(path.join(HERE, '../src/lib/reader.ts'), 'utf8'))?.[1])
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
@@ -176,18 +177,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
 // The samples, each written to the scratch folder: the plan, the packing
-// list, a Markdown document of half as much again as Markdown's limit, a
-// log past text's own limit, and one past Markdown's and short of text's,
-// and two pictures drawn on a canvas, a hill and a sea.
+// list, a Markdown document of half as much again as the limit, a note in
+// Hebrew, Arabic and Latin mixed in each line of half as much again as the
+// limit, and one of those scripts at the limit to the byte, and two
+// pictures drawn on a canvas, a hill and a sea.
 async function makeSamples() {
   const at = (name) => path.join(scratch, name)
   await writeFile(at('week.md'), weekOf())
   await writeFile(at('packing.txt'), PACKING)
   const line = 'A line of the month written up, long enough to fill a page, and no more than words.\n\n'
   await writeFile(at('month.md'), Buffer.from(`# The month\n\n${line.repeat(Math.ceil((LIMIT * 1.5) / line.length) + 1)}`).subarray(0, LIMIT * 1.5))
-  const logLine = '2026-12-22 09:15:00 the train to Pisa, on time, and the Uffizi booked for 8:15.\n'
-  await writeFile(at('long.log'), logLine.repeat(Math.ceil((TEXT_LIMIT * 1.2) / logLine.length)))
-  await writeFile(at('day.log'), logLine.repeat(Math.ceil((LIMIT * 1.5) / logLine.length)))
+  await writeFile(at('day.txt'), mixedOf(LIMIT * 1.5))
+  await writeFile(at('mixed.txt'), mixedOf(LIMIT))
   const page = await chrome.browser.newPage()
   try {
     for (const [name, colours] of [['hill.png', ['#f3d6c4', '#a6cdb8', '#1d3d30']], ['sea.png', ['#1c2f4a', '#6e8fb3', '#0e2238']]]) {
@@ -215,7 +216,17 @@ async function makeSamples() {
     await page.close()
   }
   const size = async (name) => (await readFile(at(name))).length
-  return { at, sizes: { week: await size('week.md'), packing: await size('packing.txt'), month: await size('month.md'), long: await size('long.log'), day: await size('day.log'), hill: await size('hill.png'), sea: await size('sea.png') } }
+  return { at, sizes: { week: await size('week.md'), packing: await size('packing.txt'), month: await size('month.md'), day: await size('day.txt'), mixed: await size('mixed.txt'), hill: await size('hill.png'), sea: await size('sea.png') } }
+}
+
+// A note in Hebrew, Arabic and Latin mixed in each line, as a note written
+// in two languages is, of `bytes` bytes to the byte: whole lines, filled to
+// the size with spaces.
+function mixedOf(bytes) {
+  const lines = ['שלום, the train to Pisa leaves at 9:10 מהרציף השני\n', 'مرحبا، the Uffizi at 8:15، والتذاكر مطبوعة today\n', 'Lunch near the market, ואחר כך המוזיאון עד 18:30\n']
+  let text = ''
+  for (let at = 0; Buffer.byteLength(text + lines[at % lines.length]) <= bytes; at += 1) text += lines[at % lines.length]
+  return text + ' '.repeat(bytes - Buffer.byteLength(text))
 }
 
 // A file object, as the server gives one.
@@ -356,6 +367,8 @@ function readerHolds() {
     gone: said('reader-gone'),
     large: said('reader-large'),
     outcome: reader?.querySelector('[data-testid=reader-outcome]')?.getAttribute('role') ?? null,
+    // Whether a failure stands after the status, and not inside it.
+    failureAfter: Boolean(reader?.querySelector('[data-testid=reader-failed]')) && reader.querySelector('[data-testid=reader-outcome]').nextElementSibling === reader.querySelector('[data-testid=reader-failed]'),
     bandControls: reader?.querySelectorAll('[data-testid=reader-large-share]').length ?? 0,
     drawn: Boolean(reader?.querySelector('[data-testid=reader-document], [data-testid=reader-text]')),
     back: document.querySelector('#back-to-conversation')?.getAttribute('aria-label') ?? null,
@@ -774,16 +787,16 @@ async function states(mode, samples) {
   const lost = fileObject('2233445566778899', 'lost.md', 'text/markdown', 812)
   const moved = fileObject('3344556677889900', 'moved.txt', 'text/plain', 120, null, 'sent')
   const month = fileObject('4455667788990011', 'month.md', 'text/markdown', samples.sizes.month)
-  const long = fileObject('5566778899aabbcc', 'long.log', 'text/plain', samples.sizes.long, null, 'sent')
-  const day = fileObject('66778899aabbccdd', 'day.log', 'text/plain', samples.sizes.day, null, 'sent')
+  const day = fileObject('66778899aabbccdd', 'day.txt', 'text/plain', samples.sizes.day, null, 'sent')
+  const mixed = fileObject('5566778899aabbcc', 'mixed.txt', 'text/plain', samples.sizes.mixed, null, 'sent')
   const app = await open(mode, {
-    messages: conversation([moved, long, day], [week, lost, month]),
+    messages: conversation([moved, mixed, day], [week, lost, month]),
     files: {
       [`/api/files/${week.id}`]: { type: week.media_type, path: samples.at('week.md'), direction: 'presented' },
       [`/api/files/${moved.id}`]: { type: moved.media_type, path: samples.at('no-such-file.txt'), direction: 'sent' },
       [`/api/files/${month.id}`]: { type: month.media_type, path: samples.at('month.md'), direction: 'presented' },
-      [`/api/files/${long.id}`]: { type: long.media_type, path: samples.at('long.log'), direction: 'sent' },
-      [`/api/files/${day.id}`]: { type: day.media_type, path: samples.at('day.log'), direction: 'sent' },
+      [`/api/files/${mixed.id}`]: { type: mixed.media_type, path: samples.at('mixed.txt'), direction: 'sent' },
+      [`/api/files/${day.id}`]: { type: day.media_type, path: samples.at('day.txt'), direction: 'sent' },
     },
   })
   const { page, stub, context } = app
@@ -814,8 +827,8 @@ async function states(mode, samples) {
       await sleep(SETTLED)
       const failed = await page.evaluate(readerHolds)
       const band = await alertLook('reader-failed', 'destructive-subtle')
-      record(`${where}: a file whose read was ${how} is said not to open, in the kit's band of alarm with Retry, an alert within the reader's status, with nothing drawn, and ${phone ? 'where its control shares, no share control' : 'where its control opens a tab, the share control in the top'}`,
-        failed.failed === WORDS.notOpened('week.md') && band.fill && band.role === 'alert' && failed.outcome === 'status' && !failed.drawn && (phone ? failed.share === null : failed.share?.name === WORDS.openInTab('week.md')),
+      record(`${where}: a file whose read was ${how} is said not to open, in the kit's band of alarm with Retry, an alert standing after the reader's status and not within it, with nothing drawn, and ${phone ? 'where its control shares, no share control' : 'where its control opens a tab, the share control in the top'}`,
+        failed.failed === WORDS.notOpened('week.md') && band.fill && band.role === 'alert' && failed.outcome === 'status' && failed.failureAfter && !failed.drawn && (phone ? failed.share === null : failed.share?.name === WORDS.openInTab('week.md')),
         JSON.stringify({ failed, band }))
       if (how === 'refused') {
         await audited(page, mode, 'the reader with a file that could not be read')
@@ -910,24 +923,48 @@ async function states(mode, samples) {
     }
     await backHome()
 
-    // A text file past its own limit, and one past Markdown's and short of
-    // its own, drawn.
-    await openCard(long)
+    // A text file of mixed scripts past the limit, too large.
+    await openCard(day)
     await readerIs(page, 'reader-large')
     await sleep(SETTLED)
     const textLarge = await page.evaluate(readerHolds)
-    record(`${where}: a text file past its own limit of ${TEXT_LIMIT / 1024} KiB is too large, with its sentence and its band's control alone, nothing drawn`,
-      textLarge.large === WORDS.tooLarge('long.log', sharing) && !textLarge.drawn && textLarge.share === null && textLarge.bandControls === 1, JSON.stringify(textLarge))
+    record(`${where}: a text file of ${Math.round(day.bytes / 1024)} KiB in Hebrew, Arabic and Latin, past the one limit of ${LIMIT / 1024} KiB, is too large, with its sentence and its band's control alone, nothing drawn`,
+      textLarge.large === WORDS.tooLarge('day.txt', sharing) && !textLarge.drawn && textLarge.share === null && textLarge.bandControls === 1, JSON.stringify(textLarge))
     await audited(page, mode, 'the reader with a text file too large')
     await shoot(page, mode, 'reader-text-too-large')
     await backHome()
-    await openCard(day)
-    await readerIs(page, 'reader-text')
+
+    // A text file of those scripts at the limit, drawn whole in one pre,
+    // timed from the tap to the first frame painted with it, with the
+    // processor slowed four times.
+    await page.evaluate(cardToMiddle, `/api/files/${mixed.id}`)
     await sleep(SETTLED)
-    const dayHolds = await page.evaluate(readerHolds)
-    const dayLength = await page.$eval(`${READER} [data-testid=reader-text]`, (drawn) => drawn.textContent.length)
-    record(`${where}: a text file past Markdown's limit and short of its own is drawn whole, with the share control in the top alone`,
-      dayHolds.drawn && dayLength === day.bytes && dayHolds.share !== null && dayHolds.bandControls === 0, JSON.stringify({ dayLength, bytes: day.bytes, share: dayHolds.share }))
+    await page.evaluate(() => {
+      window.__drawn = new Promise((resolve) => {
+        document.addEventListener('pointerdown', () => (window.__tapped = performance.now()), { capture: true, once: true })
+        const watch = new MutationObserver(() => {
+          if (!document.querySelector('[data-testid=reader-text]')) return
+          watch.disconnect()
+          requestAnimationFrame(() => setTimeout(() => resolve(performance.now()), 0))
+        })
+        watch.observe(document.body, { childList: true, subtree: true })
+      })
+    })
+    const cdp = await page.createCDPSession()
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    let took
+    try {
+      await app.press('[data-chosen=card]')
+      took = Math.round(await page.evaluate(async () => (await window.__drawn) - window.__tapped))
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+      await cdp.detach()
+    }
+    await sleep(SETTLED)
+    const mixedDrawn = await page.$eval(`${READER} [data-testid=reader-text]`, (drawn) => ({ tag: drawn.localName, text: drawn.textContent }))
+    const meant = await readFile(samples.at('mixed.txt'), 'utf8')
+    record(`${where}: a text file at the limit, ${LIMIT / 1024} KiB to the byte, in Hebrew, Arabic and Latin mixed in each line, is drawn whole in one pre, with the processor slowed four times, within 2 s of the tap (${took} ms)`,
+      mixed.bytes === LIMIT && mixedDrawn.tag === 'pre' && mixedDrawn.text === meant && took < 2000, JSON.stringify({ took, bytes: mixed.bytes, tag: mixedDrawn.tag, whole: mixedDrawn.text === meant }))
     await backHome()
   } catch (error) {
     record(`${where}: every state of a reading, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
@@ -1018,7 +1055,7 @@ async function viewer(mode, samples) {
 // The run, once every step above is defined.
 try {
   const samples = await makeSamples()
-  record(`the reader's limits are read from lib/reader.ts, ${LIMIT / 1024} KiB for Markdown and ${TEXT_LIMIT / 1024} KiB for text`, Number.isSafeInteger(LIMIT) && LIMIT > 0 && Number.isSafeInteger(TEXT_LIMIT) && TEXT_LIMIT > LIMIT * 1.5, `${LIMIT} ${TEXT_LIMIT}`)
+  record(`the reader's one limit is read from lib/reader.ts, ${LIMIT / 1024} KiB`, Number.isSafeInteger(LIMIT) && LIMIT > 0, String(LIMIT))
   for (const mode of MODES) {
     await walk(mode, samples)
     await states(mode, samples)
