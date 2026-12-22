@@ -23,16 +23,31 @@ could not be saved can be seen. That failure is the harness's, not the
 server's.
 
 Listens on 127.0.0.1 on a port the system picks, prints one line of JSON
-with its address, and serves until standard input closes. Run it with
-PYTHONPATH set to the repository's src and tests/theophilus.
+with its address, and serves until standard input closes. Each line it
+reads there before then is a command, a JSON object of one member,
+answered by one line of JSON:
+
+  conversation  Begins the server with a conversation, as a drive gives
+                its stub one (see conversation()): its names confirmed,
+                the open session's messages and an earlier session's, and
+                the files they carry, each kept in the Workspace and
+                recorded as the server records one. Answers {"kept": <the
+                messages kept>}.
+  later         A day passes: the forgetting runs as the Scheduler runs it
+                at a day's start, its clock a day and an hour on, so that
+                every file no message has named is forgotten and a sent
+                one's bytes removed. Answers {"forgot": <how many>}.
+
+Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
 
 import json
+import shutil
 import sys
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -42,11 +57,15 @@ from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.adapters.outbound.claude_code import CHOICES
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
 from theophilus.notices import NoticeBoard
+from theophilus.ports.files import UPLOADS
+from theophilus.ports.memory import Attachment, Message, Parties
 from theophilus.ports.provider import ROLES, Reply
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
+from theophilus.use_cases.forgetting import KEPT_FOR, forgetting
 from theophilus.use_cases.naming import naming
 from theophilus.use_cases.wrap_up import wrap_up
 from theophilus.connections import Connections
@@ -127,6 +146,61 @@ class Provider:
                      context_window=1000000)
 
 
+def conversation(given, *, memory, name, workspace):
+    """Keeps a conversation as a drive gives its stub one, and returns how
+    many messages it kept.
+
+    given holds "names", {"agent", "user"}, confirmed through Naming first;
+    "earlier", the messages of the sessions before the open one, newest
+    first, each with its "session", and "messages", the open session's,
+    oldest first, each {"id", "sender", "text", "time", "files"}, a file as
+    GET /api/messages gives one; and "files", by the path the server serves
+    each file at, {"path"}: where its bytes lie, or none for a file whose
+    bytes are gone. A sent file is kept under uploads/ as POST /api/files
+    keeps one, and a presented one under outputs/ by its name, as the agent
+    writes one, for the turn of the user's message before it. Each file and
+    each message is recorded as given, and each earlier session is then
+    wrapped up by the user, its update done."""
+    name(Parties(**given["names"]))
+    earlier = {}
+    for each in sorted(given.get("earlier", ()), key=lambda each: each["time"]):
+        earlier.setdefault(each["session"], []).append(each)
+    for session, messages in earlier.items():
+        _kept(messages, session, given["files"], memory, workspace)
+        memory.begin_consolidation(session, requested_by="user")
+        memory.complete_task(memory.next_task().id, "{}")
+    _kept(given.get("messages", ()), str(uuid.uuid4()), given["files"],
+          memory, workspace)
+    return sum(len(messages) for messages in earlier.values()) + \
+        len(given.get("messages", ()))
+
+
+def _kept(messages, session, served, memory, workspace):
+    """Records messages, oldest first, in a session, each with its files."""
+    turn = None
+    for each in messages:
+        when = datetime.fromisoformat(each["time"].replace("Z", "+00:00"))
+        if each["sender"] == "user":
+            turn = each["id"]
+        held = []
+        for file in each.get("files", ()):
+            source = Path(served[f"/api/files/{file['id']}"]["path"])
+            path = f"{UPLOADS}/{when.date()}/{file['id']}." \
+                   f"{EXTENSIONS[file['media_type']]}" \
+                if file["direction"] == "sent" else f"outputs/{file['name']}"
+            if source.exists():
+                (workspace / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, workspace / path)
+            held.append(memory.record_attachment(Attachment(
+                file["id"], file["direction"], path, file["name"],
+                file["media_type"], file["bytes"], when,
+                turn=turn if file["direction"] == "presented" else None,
+                width=file["width"], height=file["height"])))
+        memory.record_message(Message(
+            session, when, each["sender"], each["text"], each.get("id"),
+            attachments=tuple(held)))
+
+
 def main():
     folder = Path(sys.argv[1])
     (folder / "settings").mkdir(mode=0o700, exist_ok=True)
@@ -179,14 +253,24 @@ def main():
         threading.Thread(target=fail_or_finish, daemon=True).start()
         return True
 
+    name = partial(naming, memory=memory, save_names=settings.save_names,
+                   names=names)
+    files = WorkspaceFiles(folder / "workspace")
+    commands = {
+        "conversation": lambda given: {"kept": conversation(
+            given, memory=memory, name=name, workspace=folder / "workspace")},
+        "later": lambda given: {"forgot": forgetting(
+            memory=memory, files=files,
+            clock=lambda: datetime.now().astimezone() + KEPT_FOR +
+            timedelta(hours=1))},
+    }
     server = ApiServer(
         chat=chat,
-        naming=partial(naming, memory=memory, save_names=settings.save_names,
-                       names=names),
+        naming=name,
         names=names, default_agent_name="Theo",
         open_session=memory.open_session, read_messages=memory.read_messages,
         app_files=APP_FILES, address="127.0.0.1", port=0,
-        files=WorkspaceFiles(folder / "workspace"),
+        files=files,
         record_attachment=memory.record_attachment,
         attachment=memory.attachment,
         clock=lambda: datetime.now().astimezone(),
@@ -215,7 +299,9 @@ def main():
             notices=notices))
     server.start()
     print(json.dumps({"address": list(server.address)}), flush=True)
-    sys.stdin.read()
+    for line in sys.stdin:
+        (command, given), = json.loads(line).items()
+        print(json.dumps(commands[command](given)), flush=True)
     server.stop()
 
 
