@@ -37,6 +37,11 @@ presented from then on reaches the App through the record alone. The
 reply is recorded with the presented attachments of its turn, with or
 without words; a reply with neither is not recorded.
 
+The provider is given, with each message, what opening returns: what the
+agent is told, and the user did not write, when the message begins the
+provider's conversation for its session. The message is recorded without
+it.
+
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
 provider failed it and nothing has come after it. The Chat turn knows
@@ -149,7 +154,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               new_session: Callable[[], str],
               clock: Callable[[], datetime],
               notices: Notices = UNHEARD,
-              written: Callable[[str], None] = lambda turn: None) -> Reply:
+              written: Callable[[str], None] = lambda turn: None,
+              opening: Callable[[], str] = lambda: "") -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
 
@@ -158,7 +164,9 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     names, or None; new_session returns a new session's ID; clock returns
     the time, an aware datetime; notices is the Notices port, which hears
     each change; written is told the conversation ID once the reply is
-    written, before the files presented in its turn are read."""
+    written, before the files presented in its turn are read; opening
+    returns what the agent is told as the provider's conversation begins,
+    or the empty text."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
@@ -188,7 +196,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     notices.announce(REPLY_BEGUN)
     reply = provider.submit(
         Submission(session, _joined(description, context), text,
-                   attachments=_attached(recorded.message.attachments)),
+                   attachments=_attached(recorded.message.attachments),
+                   opening=opening()),
         on_text)
     written(conversation_id)
     presented = memory.turn_attachments(conversation_id)

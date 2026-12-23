@@ -18,7 +18,9 @@ run:
 No run loads a settings source of Claude Code's own, keeps Claude
 Code's memory or runs a hook. Message and first-words runs never
 compact their conversation. A message's files are listed after its
-words, a line each, for the agent to read with its own tools (listed).
+words, a line each, for the agent to read with its own tools (listed);
+and what a submission opens a conversation with comes after both, in the
+run that begins it alone (opened).
 A message Claude Code would read as a command is passed as text
 (as_message). A run Claude Code answers itself all the same raises
 Unavailable, and a model the API refuses raises ModelUnavailable.
@@ -651,14 +653,15 @@ class ClaudeCodeProvider:
                              clock=self.clock if submission.tools else None)
             for name, reason in skipped:
                 stream.skipped(name, reason)
-            text = as_message(listed(submission.text,
-                                     submission.attachments))
+            text = listed(submission.text, submission.attachments)
             outcome = self._run([*args, "--resume", conversation],
-                                text, self.workspace, stream)
+                                as_message(text), self.workspace, stream)
             if outcome.no_conversation():
                 stream.started_anew()
                 outcome = self._run([*args, "--session-id", conversation],
-                                    text, self.workspace, stream)
+                                    as_message(opened(text,
+                                                      submission.opening)),
+                                    self.workspace, stream)
             try:
                 result = outcome.checked(model)
             except (Unavailable, CallFailed) as error:
@@ -1034,6 +1037,13 @@ def listed(text: str, attachments: Sequence[Attached]) -> str:
     if not lines:
         return text
     return f"{text}{BEFORE_FILES}{lines}" if text else lines
+
+
+def opened(text: str, opening: str) -> str:
+    """Return the text of the message that begins a conversation, its files
+    listed, with what the submission opens it with after a blank line; or as
+    it is, for an opening that is empty."""
+    return f"{text}\n\n{opening}" if opening else text
 
 
 def quoted(name: str) -> str:

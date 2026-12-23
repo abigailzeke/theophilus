@@ -126,6 +126,22 @@ def test_the_message_is_submitted_with_its_session_and_the_context_as_one(
         Submission("new-1", JOINED, "Book the train to Florence.")]
 
 
+def test_what_opens_a_conversation_goes_with_each_message_and_no_record(
+        memory):
+    said, provider = iter(("Open: item 1.", "")), FakeProvider([REPLY,
+                                                                REPLY])
+    answer = turn(memory, provider)
+    answer("Good morning.", "m-1", opening=lambda: next(said))
+    answer("And today?", "m-2", opening=lambda: next(said))
+    answered = provider.submissions
+    assert [(each.text, each.opening) for each in answered] == [
+        ("Good morning.", "Open: item 1."), ("And today?", "")]
+    # It is no part of the context, which is the same for every message of
+    # the session, nor of what is recorded.
+    assert {each.context for each in answered} == {JOINED}
+    assert not any("item 1" in message.text for message in memory.messages)
+
+
 def test_an_empty_context_is_submitted_as_the_self_description_alone():
     provider = FakeProvider([REPLY])
     turn(FakeMemory(), provider)("Good morning.", "m-1")

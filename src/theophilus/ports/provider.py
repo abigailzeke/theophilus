@@ -66,13 +66,16 @@ class Submission:
     the agent has its tools for it: False for an instruction of
     Theophilus's own that the agent answers in words only, such as its
     first words. attachments are the files the message carries, in their
-    order, none unless given; how they reach the agent is the adapter's
-    own."""
+    order, none unless given. opening is what the agent is told by
+    Theophilus, and not by the user, when the message begins the provider's
+    conversation for its session, and only then; the empty text for nothing.
+    How the last two reach the agent is the adapter's own."""
     session: str
     context: str
     text: str
     tools: bool = True
     attachments: tuple[Attached, ...] = ()
+    opening: str = ""
 
 
 @dataclass(frozen=True)
