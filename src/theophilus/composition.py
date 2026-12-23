@@ -56,7 +56,8 @@ What the parts share:
   the one the API server serves, until its window starts again by the
   clock. The holder keeps each through the Usage store port, beside the
   Settings file, and reads it back once, as it is made, so that a restart
-  loses none. What it says is never logged.
+  loses none. What it says is never logged. The API server is told too
+  whether either provider reports one, as each declares.
 - Servers seen: the MCP servers each message's run names as it starts,
   with the time, each server's tools and whether the run had the
   account's connectors on. Held in the process only, and announced as
@@ -696,6 +697,8 @@ class Theophilus:
                             SUBAGENTS: None},
             models_used=self.models_used.read,
             usage=self.usage.read,
+            reports_usage=self.provider.reports_usage or
+            self.memory_provider.reports_usage,
             mcp_servers=self.servers_seen.read,
             connections=self.connections,
             seconds=self._seconds,

@@ -571,6 +571,9 @@ class ClaudeCodeProvider:
     ended, and two sessions never wait for each other. An argument longer
     than Linux takes is refused before anything starts."""
 
+    # Claude Code reports the account's usage, through on_usage.
+    reports_usage = True
+
     def __init__(self, runner: Runner, *, tool_server: str | None = None,
                  permission_tool: str | None = None,
                  unasked: Sequence[str] = (),

@@ -1,9 +1,10 @@
 """The account's usage, through the API server, over real HTTP: GET
-/api/usage gives the usage a run of the provider last reported, the
-window's length, the share spent and when it resets, in UTC whatever the
-process's own zone, or says there is none; it is read again by the App on
-a notice, as the other reads are, so it carries Theophilus-Notice; it is
-held to the checks of every other route; and nothing of it is logged."""
+/api/usage says whether the provider's runs report the usage, and gives
+the one a run last reported, the window's length, the share spent and when
+it resets, in UTC whatever the process's own zone, or says there is none;
+it is read again by the App on a notice, as the other reads are, so it
+carries Theophilus-Notice; it is held to the checks of every other route;
+and nothing of it is logged."""
 
 import inspect
 import json
@@ -75,19 +76,32 @@ def test_before_any_run_has_reported_one_it_says_there_is_none(world):
     assert status == 200
     assert headers["Content-Type"] == "application/json"
     assert headers["Cache-Control"] == "no-store"
-    assert data == {"usage": None}
+    assert data == {"reports_usage": True, "usage": None}
+
+
+def test_with_a_provider_whose_runs_report_none_it_says_so_and_gives_none(
+        world, held):
+    world.server.reports_usage = False
+    assert world.request("GET", "/api/usage")[2] == \
+        {"reports_usage": False, "usage": None}
+    # One kept from another provider's run is not this one's.
+    held.usage = WEEK
+    assert world.request("GET", "/api/usage")[2] == \
+        {"reports_usage": False, "usage": None}
 
 
 def test_the_server_takes_its_usage_as_it_takes_its_neighbours():
     given = inspect.signature(ApiServer).parameters
-    assert given["usage"].default is inspect.Parameter.empty
-    assert given["usage"].kind is given["mcp_servers"].kind
+    for name in ("usage", "reports_usage"):
+        assert given[name].default is inspect.Parameter.empty
+        assert given[name].kind is given["mcp_servers"].kind
 
 
 def test_it_gives_the_window_the_share_and_when_it_resets(world, held):
     held.usage = WEEK
     status, _, data = world.request("GET", "/api/usage")
     assert status == 200
+    assert data["reports_usage"] is True
     assert set(data["usage"]) == {"window", "used", "resets_at"}
     assert (data["usage"]["window"], data["usage"]["used"]) == (604800, 0.42)
     resets = datetime.fromisoformat(data["usage"]["resets_at"])

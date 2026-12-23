@@ -680,7 +680,9 @@ class FakeProvider:
     word with the spaces kept, so that the pieces joined are its text.
     Kept for a test to read: every submission, and every prompt with its
     schema. models gives the choices it is given, "Default" first unless
-    a test gives others."""
+    a test gives others. It reports no usage."""
+
+    reports_usage = False
 
     def __init__(self, replies: Iterable[Reply | Exception] = (),
                  answers: Iterable[Answer | Exception] = (),

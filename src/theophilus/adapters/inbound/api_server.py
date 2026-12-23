@@ -566,8 +566,9 @@ class ApiServer:
         not named has none.
     models_used: returns the model each role last ran on, by role.
     usage: returns the account's Usage, as a run of the provider last
-        reported it, or None: before any run has, once its window has
-        started again, and always with a provider that reports none.
+        reported it, or None: before any run has, and once its window has
+        started again.
+    reports_usage: whether the provider's runs report the account's Usage.
     mcp_servers: returns (seen_at, servers, connectors) for the latest
         message's run, or None before any. seen_at is an aware datetime,
         servers a tuple of {"name", "status", "source", "from", "tools"},
@@ -631,6 +632,7 @@ class ApiServer:
                  model_defaults: dict[str, str | None],
                  models_used: Callable[[], dict[str, str]],
                  usage: Callable[[], Usage | None],
+                 reports_usage: bool,
                  mcp_servers: Callable[[], tuple[datetime, tuple[
                      dict[str, Any], ...], bool | None] | None],
                  connections: Connections,
@@ -681,6 +683,7 @@ class ApiServer:
         self.model_defaults = dict(model_defaults)
         self.models_used = models_used
         self.usage = usage
+        self.reports_usage = reports_usage
         self.mcp_servers = mcp_servers
         self.connections = connections
         self.seconds = seconds
@@ -2546,21 +2549,23 @@ def _memory(api: ApiServer) -> dict[str, Any]:
 def _usage(api: ApiServer) -> dict[str, Any]:
     """GET /api/usage: how much of the account's usage window is spent.
 
-    Returns {"usage": {"window", "used", "resets_at"}}, as a run of the
-    provider last reported it:
+    Returns {"reports_usage", "usage": {"window", "used", "resets_at"}}:
 
-      window     the window's length, in seconds
-      used       the share of it spent, from 0 to 1
-      resets_at  when the window starts again, in UTC (ISO 8601 with its
-                 offset, +00:00), whatever the process's own zone
-
-    or {"usage": null} when usage gives none."""
-    usage = api.usage()
-    if usage is None:
-        return {"usage": None}
-    return {"usage": {"window": usage.window, "used": usage.used,
-                      "resets_at": usage.resets_at.astimezone(
-                          timezone.utc).isoformat(timespec="seconds")}}
+      reports_usage  whether the provider's runs report the usage at all
+      usage          it, as a run last reported it: null before any run
+                     has, once the window has started again, and with a
+                     provider whose runs do not
+        window       the window's length, in seconds
+        used         the share of it spent, from 0 to 1
+        resets_at    when the window starts again, in UTC (ISO 8601 with
+                     its offset, +00:00), whatever the process's own zone
+    """
+    usage = api.usage() if api.reports_usage else None
+    return {"reports_usage": api.reports_usage,
+            "usage": None if usage is None else {
+                "window": usage.window, "used": usage.used,
+                "resets_at": usage.resets_at.astimezone(
+                    timezone.utc).isoformat(timespec="seconds")}}
 
 
 def _models(api: ApiServer) -> dict[str, Any]:

@@ -113,6 +113,24 @@ def test_a_class_without_every_operation_is_not_a_port():
     assert not isinstance(Partial(), Provider)
 
 
+def test_a_provider_that_does_not_say_whether_it_reports_usage_is_none():
+    class Unsaid:
+        def submit(self, submission: Submission, on_text=None) -> Reply: ...
+
+        def background(self, prompt: str, schema: dict) -> Answer: ...
+
+        def models(self) -> tuple: ...
+
+    assert not isinstance(Unsaid(), Provider)
+    Unsaid.reports_usage = False
+    assert isinstance(Unsaid(), Provider)
+
+
+def test_claude_code_says_it_reports_usage_and_the_fake_that_it_does_not():
+    assert ClaudeCodeProvider.reports_usage is True
+    assert FakeProvider().reports_usage is False
+
+
 def test_the_fake_memory_keeps_what_it_is_given():
     part = ContextPart("the user's profile", "stable",
                        "# The profile of Ana Lima, the user")
