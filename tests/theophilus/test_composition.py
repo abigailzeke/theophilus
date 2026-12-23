@@ -254,6 +254,22 @@ def test_with_no_names_saved_the_start_names_no_party(tmp_path):
     assert log == [("recover_tasks",)]
 
 
+def test_a_feature_the_settings_file_turns_on_reaches_the_app_at_its_next_start(
+        tmp_path, started):
+    config = placed(tmp_path)
+    config.settings_dir.mkdir(mode=0o700)
+    settings = UserSettings(config.settings_dir)
+    settings.save_names(Parties("Lark", "Ana Lima"))
+    theophilus = started(config)
+    assert "features" not in request(theophilus, "GET", "/api/names")[1]
+    # Written by the user's hand while the server runs.
+    settings.path.write_text(json.dumps({
+        **json.loads(settings.path.read_text()),
+        "features": {"paced_bubbles": True}}))
+    assert request(theophilus, "GET", "/api/names")[1]["features"] == [
+        "paced_bubbles"]
+
+
 def test_a_memory_the_key_does_not_open_stops_the_start(tmp_path, started):
     config = placed(tmp_path)
     started(config).stop()

@@ -617,6 +617,9 @@ class ApiServer:
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
         its own, to which nothing is published.
+    features: returns the names of the features on trial that the settings
+        file turns on, which the App is told with the names. None by
+        default.
     """
 
     def __init__(self, *,
@@ -668,8 +671,11 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
-                 board: FileBoard | None = None) -> None:
+                 board: FileBoard | None = None,
+                 features: Callable[[], tuple[str, ...]] =
+                 lambda: ()) -> None:
         self.chat = chat
+        self.features = features
         self.board = board if board is not None else FileBoard()
         self.files = files
         self.outputs = None if files is None else Outputs(files)
@@ -2884,14 +2890,19 @@ def _names(api: ApiServer) -> dict[str, Any]:
     """GET /api/names: {"confirmed", "agent", "user", "photo"}.
 
     Before the names are confirmed, "agent" is the default label and
-    "user" null. "photo" is the photo's version, or null."""
+    "user" null. "photo" is the photo's version, or null. While the
+    settings file turns on any feature on trial, "features" lists the names
+    of those that are on: the App reads this answer first of all as it
+    starts. With none on, the answer has no such member."""
     names = api.names()
     if names is None:
         read = {"confirmed": False, "agent": api.default_agent_name,
                 "user": None}
     else:
         read = {"confirmed": True, "agent": names.agent, "user": names.user}
-    return {**read, **_photo_member(api)}
+    features = api.features()
+    return {**read, **_photo_member(api),
+            **({"features": list(features)} if features else {})}
 
 
 def _photo_member(api: ApiServer) -> dict[str, str | None]:
