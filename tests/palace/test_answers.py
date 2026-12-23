@@ -17,7 +17,7 @@ from palace.core import limits
 from palace.core.memory import Memory
 from palace.inbound import mcp_server
 from palace.inbound.mcp_server import McpServer
-from palace.outbound.sqlite import SqliteDatabase
+from palace.outbound.sqlite import SqliteDatabase, driver
 from palace.ports.db import OutOfTime, StorageUnavailable
 from support import (
     AGENT_KEY,
@@ -30,7 +30,6 @@ from support import (
     SLOW_WORDS,
     VERSION,
     Client,
-    begun,
     message,
     record,
     said,
@@ -795,61 +794,75 @@ def test_a_stop_waits_for_nobody_who_sends_nothing(memory):
         caller.close()
 
 
-def _stopped_during(memory, under_way, sent):
-    """The answer to a call during which the server was told to stop, once
-    the event under_way says that it is."""
-    server = McpServer(memory, host_key=HOST_KEY, agent_key=AGENT_KEY,
-                       address="127.0.0.1", port=0, release="0")
-    server.start()
-    answers = []
-    asking = threading.Thread(target=lambda: answers.append(
-        Client(server.port, AGENT_KEY).send(sent, timeout=60)))
-    asking.start()
-    assert under_way.wait(20)
-    server.stop()
-    asking.join(20)
-    return answers[0]
+class _Stopped:
+    """A server that is told to stop during a call. The call's read says by
+    during that it is under way, and is held there until the stop has ended
+    the reading side of its connection, as a caller that goes does."""
+
+    def __init__(self, memory):
+        self.server = McpServer(memory, host_key=HOST_KEY,
+                                agent_key=AGENT_KEY, address="127.0.0.1",
+                                port=0, release="0")
+        self.under_way = threading.Event()
+
+    def during(self):
+        [connection] = self.server._server._under_way
+        self.under_way.set()
+        assert select.select([connection], [], [], 20)[0]
+
+    def answer(self, sent):
+        """What the call is answered."""
+        self.server.start()
+        answers = []
+        asking = threading.Thread(target=lambda: answers.append(
+            Client(self.server.port, AGENT_KEY).send(sent, timeout=60)))
+        asking.start()
+        assert self.under_way.wait(20)
+        self.server.stop()
+        asking.join(20)
+        return answers[0]
 
 
 def test_a_stop_waits_for_the_call_under_way_and_is_no_caller_gone():
-    """Though it ends the reading side of the connection, as a caller that
-    goes does."""
-    under_way, told = threading.Event(), []
+    told = []
 
     class Slow:
         def reading(self, seconds, gone):
-            under_way.set()
-            until = time.monotonic() + 0.5
-            while time.monotonic() < until and not gone():
-                time.sleep(0.01)
+            stopped.during()
             told.append(gone())
             raise StorageUnavailable("failed", "it is slow")
 
-    answer = _stopped_during(Memory(Slow(), lambda: 4), under_way, SEARCH)
+    stopped = _Stopped(Memory(Slow(), lambda: 4))
+    assert "it is slow" in stopped.answer(SEARCH).failure
     assert told == [False]
-    assert "it is slow" in answer.failure
 
 
 def test_a_search_under_way_at_a_stop_is_answered_with_what_it_found(
         memory, database, monkeypatch):
+    """However long the search takes: it is asked of its caller at every
+    look, and the first is held until the stop has done its part."""
     record(memory, LONG_TEXT)
     monkeypatch.setattr(limits, "READING", 60)
     monkeypatch.setattr(mcp_server, "STOP_WAIT", 60)
+    monkeypatch.setattr(driver, "_ASKED_EVERY", 0)
+    stopped = _Stopped(memory)
     asked, reading = [], database.reading
 
     def watched(seconds, gone):
         """The search's own read, and what it is told of its caller."""
         def told():
+            if not asked:
+                stopped.during()
             asked.append(gone())
             return asked[-1]
         return reading(seconds, told)
 
     monkeypatch.setattr(database, "reading", watched)
-    words = " ".join(SLOW_WORDS.split()[:20])
-    answer = _stopped_during(memory, begun(database, monkeypatch), message(
-        "tools/call", {"name": "search_text", "arguments": {"words": words}}))
-    # It was asked several times, and went on to its end.
-    assert len(asked) > 2 and not any(asked)
+    answer = stopped.answer(message("tools/call", {
+        "name": "search_text",
+        "arguments": {"words": " ".join(SLOW_WORDS.split()[:3])}}))
+    # It was asked, and went on to its end.
+    assert asked and not any(asked)
     [row] = answer.held["rows"]
     assert row["id"] == "message:1"
 

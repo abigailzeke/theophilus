@@ -5,6 +5,7 @@ are to wait for it do."""
 
 import threading
 import time
+from contextlib import nullcontext
 
 import pytest
 
@@ -165,17 +166,17 @@ def test_a_read_that_is_ended_says_whether_its_wait_took_the_time(
     def read():
         try:
             with database.reading(60, _waiting):
-                if not held:
-                    time.sleep(0.3)
+                time.sleep(0 if held else 0.3)
                 raise OutOfTime
         except OutOfTime as error:
             ended.append(error.waited)
 
     reading = threading.Thread(target=read, daemon=True)
-    with database.writing():
+    with database.writing() if held else nullcontext():
         reading.start()
-        _until(lambda: database._turns._reads)
-        time.sleep(held)
+        if held:
+            _until(lambda: database._turns._reads)
+            time.sleep(held)
     reading.join(20)
     assert ended == [waited]
 

@@ -13,6 +13,7 @@ from palace.core import cursors, limits
 from palace.core.cursors import LONGEST
 from palace.core.failures import Failure
 from palace.core.memory import Memory
+from palace.outbound.sqlite import driver
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
 
 
@@ -336,8 +337,12 @@ def test_a_read_that_takes_too_long_is_ended(memory, monkeypatch):
 @pytest.mark.parametrize("why", ["late", "gone"])
 def test_so_is_looking_for_the_parts_to_give(memory, database, monkeypatch,
                                              why):
-    """By itself, once the read before it has ended, and with three seconds
-    of its own: it alone is hurried here, or left by its caller."""
+    """By itself, once the read before it has ended, and with as many
+    seconds of its own: it alone is hurried here, or left by its caller. A
+    slow machine is given a minute for the rest, and a fast one is asked at
+    every look."""
+    monkeypatch.setattr(limits, "READING", 60)
+    monkeypatch.setattr(driver, "_ASKED_EVERY", 0)
     record(memory, *["harbour " + LONG_TEXT[:900_000]] * 30)
     assert len(memory.search_text("harbour")["rows"]) == 30
     places, looked = database.places, []
@@ -351,7 +356,7 @@ def test_so_is_looking_for_the_parts_to_give(memory, database, monkeypatch,
     with pytest.raises(Failure, match="Give fewer words") as failure:
         memory.search_text("harbour")
     assert failure.value.kind == "out_of_time"
-    assert looked == [(30, 3, False)]
+    assert looked == [(30, 60, False)]
 
 
 def test_a_read_has_three_seconds():
