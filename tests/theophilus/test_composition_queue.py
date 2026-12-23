@@ -169,8 +169,10 @@ def test_it_outlasts_a_restart_in_its_owners_file_beside_the_settings(world):
 
 
 def test_the_open_items_are_told_at_the_first_message_of_each_session(world):
-    told = ("Added by Theophilus, not written by the user. Waiting in the "
-            f"work queue:\nItem 1, to answer: {DINNER['question']}")
+    told = ("Added by Theophilus, not written by the user. These are "
+            "questions you asked, which wait for the user's answer. Do "
+            "nothing about them until the user answers:\n"
+            f'Item 1, for the user to answer: "{DINNER["question"]}"')
     world.message(("queue_item", DINNER), ("queue_item", MAP),
                   ("settle_item", {"item": 2, "outcome": "Printed."}))
     world.message(text="And then?")

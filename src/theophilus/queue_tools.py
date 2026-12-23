@@ -167,11 +167,15 @@ IN_SHORT = ("item", "kind", "question")
 
 # What the agent is told of the open items, as a conversation of its own
 # begins: who wrote the lines, since they stand under the user's words, and
-# a line for each item, with what it asks for, by its kind.
-OPENING = ("Added by Theophilus, not written by the user. Waiting in the "
-           "work queue:")
-OPENING_LINE = "Item {id}, {asks}: {question}"
-ASKS = {ANSWER: "to answer", REVIEW: "to review", COMMENT: "to comment on"}
+# that they ask nothing of the agent; and a line for each item, with what it
+# waits for, by its kind, and its question as a JSON string, so that it reads
+# as quoted.
+OPENING = ("Added by Theophilus, not written by the user. These are "
+           "questions you asked, which wait for the user's answer. Do "
+           "nothing about them until the user answers:")
+OPENING_LINE = "Item {id}, {waits}: {question}"
+WAITS = {ANSWER: "for the user to answer", REVIEW: "for the user to review",
+         COMMENT: "for the user to comment on"}
 
 
 @dataclass(frozen=True)
@@ -298,9 +302,10 @@ def opening(unsettled: Callable[[], Iterable[Item]],
     if not shown():
         return ""
     try:
-        lines = [OPENING_LINE.format(id=item.id, asks=ASKS[item.kind],
-                                     question=item.question)
-                 for item in unsettled()]
+        lines = [OPENING_LINE.format(
+            id=item.id, waits=WAITS[item.kind],
+            question=json.dumps(item.question, ensure_ascii=False))
+            for item in unsettled()]
     except QueueUnread:
         return ""
     return "\n".join([OPENING, *lines]) if lines else ""
