@@ -25,6 +25,28 @@ describe('how long a tile waits', () => {
     expect(waits('Two trains:\n\n- the 9:10\n- the 10:10')).toEqual([2100])
     expect(waits('你好。今天好吗？')).toEqual([1600])
   })
+
+  it('is by the words as they are read, and never by how their HTML writes a mark', () => {
+    expect(waits('She said “no!”')).toEqual([1100])
+    expect(waits('She said "no!"')).toEqual([1100])
+    expect(waits('Is `x > y?`')).toEqual([1100])
+  })
+
+  it('is by the marks and the lines that end a sentence in a browser with no segmenter, where the module loads as in any other', async () => {
+    const { Segmenter } = Intl
+    Reflect.deleteProperty(Intl, 'Segmenter')
+    try {
+      vi.resetModules()
+      const pace = await import('../../src/lib/pace')
+      const plain = (text: string) => replyTiles(text, true).map(pace.waitOf)
+      expect(plain('One. Two? Three!')).toEqual([2100])
+      expect(plain('The 9:10 costs €9.90.')).toEqual([1100])
+      expect(plain('Two trains:\n\n- the 9:10\n- the 10:10')).toEqual([2100])
+      expect(plain('你好。今天好吗？')).toEqual([1600])
+    } finally {
+      Object.defineProperty(Intl, 'Segmenter', { value: Segmenter, configurable: true, writable: true })
+    }
+  })
 })
 
 let scope = effectScope()

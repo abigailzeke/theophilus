@@ -20,14 +20,20 @@ import { computed, onScopeDispose, reactive, watch } from 'vue'
 // waited `reply` in all, the rest of it is drawn at once.
 export const PACE = { tile: 600, sentence: 500, most: 2500, reply: 10000 } as const
 
-const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+// The sentences of some words, by the browser's own segmenter, or, in a
+// browser that has none, by the marks and the lines that end one.
+function sentencesOf(words: string): string[] {
+  if (!('Segmenter' in Intl)) return words.split(/[.!?]+\s+|[。！？]+|\n/)
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+  return [...segmenter.segment(words)].map(({ segment }) => segment)
+}
 
-// How long a tile waits, from its HTML as lib/markdown.ts gives it, in
-// which every < that is not a tag's is escaped. Each line of a list or of
-// code counts as a sentence.
+// How long a tile waits, by the words of its HTML, as lib/markdown.ts gives
+// it. Each line of a list or of code counts as a sentence.
 export function waitOf(tile: string): number {
-  const words = tile.replace(/<[^>]*>/g, '')
-  const count = [...sentences.segment(words)].filter(({ segment }) => segment.trim()).length
+  const read = document.createElement('template')
+  read.innerHTML = tile
+  const count = sentencesOf(read.content.textContent).filter((sentence) => sentence.trim()).length
   return Math.min(PACE.tile + PACE.sentence * count, PACE.most)
 }
 
