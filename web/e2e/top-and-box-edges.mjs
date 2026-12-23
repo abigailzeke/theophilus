@@ -3,7 +3,7 @@
 // round Send and Update now, and what a tap on the card outside its text
 // does; a click and a drag in the text, which stay the text's; the focus
 // on the card in each theme and with forced colours, and the edge the top's
-// glasses have then; a model's name of
+// glasses have then, and where more contrast is asked for; a model's name of
 // forty characters with no space, at 320 points with the text raised by
 // half; what the App counts as covered at its foot while the page is
 // pinch-zoomed with no keyboard; and the foot's room for the home
@@ -54,7 +54,7 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A conversation with something to update, a model and the context known.
-async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false, reportsUsage = true, usage = null } = {}) {
+async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, contrast = false, raised = false, reportsUsage = true, usage = null } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent, user: 'Ines' }
   if (model) stub.state.models.chosen = { conversation: model }
@@ -77,6 +77,7 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const features = [{ name: 'prefers-color-scheme', value: theme }]
   if (forced) features.push({ name: 'forced-colors', value: 'active' })
+  if (contrast) features.push({ name: 'prefers-contrast', value: 'more' })
   await page.emulateMediaFeatures(features)
   await page.emulateTimezone('Asia/Singapore')
   await page.goto(url, { waitUntil: 'networkidle0' })
@@ -84,6 +85,22 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
   if (raised) await page.evaluate(() => (document.documentElement.style.fontSize = '150%'))
   await sleep(400)
   return { page, stub, close: async () => { await ctx.close(); await stub.stop() } }
+}
+
+// The top's glasses, over the conversation and then over Settings: what each
+// holds, the line round it, the text's colour and its shadow; and whether
+// they are the agent, the controls and the way back, each inside a line of
+// that colour.
+async function glassEdges(page) {
+  const edges = () => page.$$eval('[data-testid=top] [data-slot=glass]', (glasses) => glasses.map((glass) => {
+    const drawn = getComputedStyle(glass)
+    return { holds: glass.querySelector('button').id, edge: `${drawn.outlineWidth} ${drawn.outlineStyle} ${drawn.outlineColor}`, text: getComputedStyle(document.body).color, shadow: drawn.boxShadow }
+  }))
+  const glasses = await edges()
+  await page.click('#open-settings')
+  await page.waitForSelector('#back-to-conversation')
+  glasses.push(...(await edges()))
+  return { glasses, lined: glasses.map((glass) => glass.holds).join() === 'open-agent,update-now,back-to-conversation' && glasses.every((glass) => glass.edge === `1px solid ${glass.text}`) }
 }
 
 const rect = (page, where) => page.$eval(where, (element) => {
@@ -285,16 +302,23 @@ try {
       // The glasses of the top, over the conversation and over Settings,
       // whose edge is otherwise a shadow, which these colours do not draw.
       await blur(page)
-      const edges = () => page.$$eval('[data-testid=top] [data-slot=glass]', (glasses) => glasses.map((glass) => {
-        const drawn = getComputedStyle(glass)
-        return { holds: glass.querySelector('button').id, edge: `${drawn.outlineWidth} ${drawn.outlineStyle} ${drawn.outlineColor}`, text: getComputedStyle(document.body).color, shadow: drawn.boxShadow }
-      }))
-      const glasses = await edges()
-      await page.click('#open-settings')
-      await page.waitForSelector('#back-to-conversation')
-      glasses.push(...(await edges()))
+      const { glasses, lined } = await glassEdges(page)
       record('with forced colours, the agent, the controls and the way back each stand inside an edge, a line in the text\'s colour',
-        glasses.map((glass) => glass.holds).join() === 'open-agent,update-now,back-to-conversation' && glasses.every((glass) => glass.shadow === 'none' && glass.edge === `1px solid ${glass.text}`), JSON.stringify(glasses))
+        lined && glasses.every((glass) => glass.shadow === 'none'), JSON.stringify(glasses))
+    } finally {
+      await close()
+    }
+  }
+
+  // The same edge where more contrast is asked for, in each theme, since the
+  // glass has the colour of the page's ground there.
+  for (const theme of ['light', 'dark']) {
+    const { page, close } = await open(PHONE, theme, { contrast: true })
+    try {
+      const asked = await page.evaluate(() => matchMedia('(prefers-contrast: more)').matches)
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, `edges-more-contrast-${theme}.png`) })
+      const { glasses, lined } = await glassEdges(page)
+      record(`${theme}: with more contrast asked for, the agent, the controls and the way back each stand inside an edge, a line in the text's colour`, asked && lined, JSON.stringify(glasses))
     } finally {
       await close()
     }

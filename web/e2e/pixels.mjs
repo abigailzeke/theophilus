@@ -158,6 +158,24 @@ export async function edgeDrawn(page, selector) {
   return { dark: Math.round(dark), bright: Math.round(bright) }
 }
 
+// How well a line round a part is seen: the least contrast that it has with
+// what lies 4 outside it and with what lies 4 inside, read across the middle
+// of the part's upper edge and of its lower one, where the line is the point
+// between the two that stands out most from both.
+export async function lineSeen(page, selector) {
+  const { x, top, bottom } = await page.$eval(selector, (part) => {
+    const box = part.getBoundingClientRect()
+    return { x: Math.round((box.left + box.right) / 2 + window.scrollX), top: box.top + window.scrollY, bottom: box.bottom + window.scrollY }
+  })
+  const seen = []
+  for (const y of [top - 4, bottom - 5]) {
+    const rows = await page.evaluate(rowsOf, await page.screenshot({ clip: { x, y, width: 1, height: 9 }, encoding: 'base64' }))
+    const [first, last] = [rows[0], rows.at(-1)]
+    seen.push(Math.max(...rows.slice(1, -1).map((row) => Math.min(ratioOf(row, first), ratioOf(row, last)))))
+  }
+  return Math.round(Math.min(...seen) * 100) / 100
+}
+
 // The least contrast a round part has with what it lies on: at each of its
 // four sides, the colour drawn 2 inside its edge against the colour drawn 2
 // outside it.

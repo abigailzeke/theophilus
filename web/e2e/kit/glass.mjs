@@ -9,14 +9,16 @@
 // one filled with amber keeping its fill, while one held lights for neither;
 // and the circle of an initial holds
 // 3 to 1 against the glass it lies on. Its edge is seen, a dark line all
-// round and a bright one along the top, over grey and over the page itself. A control in one draws nothing of its own
+// round and a bright one along the top, over grey and over the page itself,
+// and where more contrast is asked for it is a line in the text's colour,
+// which holds 3 to 1 there. A control in one draws nothing of its own
 // at rest, and focused it is filled with the page's ground, on which its
 // ring holds 3 to 1 over black and over white. The scroll edge lets no
 // letter of what passes be read, but in the theme's top-foot at its foot, of
 // whatever size that is. glassLook is
 // exported, and the drives of the App read its glasses by it.
 
-import { edgeDrawn, inksBack, inksOff, leastRound, leastUnder, ringSeen, sharpest } from '../pixels.mjs'
+import { edgeDrawn, inksBack, inksOff, leastRound, leastUnder, lineSeen, ringSeen, sharpest } from '../pixels.mjs'
 
 const STATES = ['glass-named', 'glass-named-long', 'glass-controls', 'glass-control', 'glass-words', 'glass-spinner']
 const two = (value) => Math.round(value * 100) / 100
@@ -95,6 +97,23 @@ export default async function glass(kit) {
     check(`with ${asked.name}: ${asked.value}, the glass and the scroll edge are stronger, and over black and over white the words of every state hold 4.5 to 1, and the marks and the circle of an initial 3 to 1`,
       strong.every((strength, at) => strength > rest[at]) && drawn.length === 0 && round.every(({ ratio }) => ratio >= 3), `${rest} to ${strong}; ${drawn.join(' | ')}; ${JSON.stringify(round)}`)
   }
+
+  // Where more contrast is asked for, the glass has the colour of the page's
+  // own ground, and a line round it, in the text's colour, tells the two
+  // apart.
+  await page.emulateMediaFeatures([scheme, { name: 'prefers-contrast', value: 'more' }])
+  await page.$eval(`${state('glass-words')} [data-testid=under]`, (ground) => ground.style.setProperty('background-color', 'var(--color-background)'))
+  await page.$eval(state('glass-words'), (element) => element.scrollIntoView({ block: 'center' }))
+  await settle()
+  const lines = await page.$$eval(STATES.map((each) => `${state(each)} [data-slot=glass]`).join(), (glasses) => glasses.map((glass) => {
+    const drawn = getComputedStyle(glass)
+    return [`${drawn.outlineWidth} ${drawn.outlineStyle} ${drawn.outlineColor} at ${drawn.outlineOffset}`, `1px solid ${window.e2e.colour('foreground')} at -1px`]
+  }))
+  const seen = await lineSeen(page, `${state('glass-words')} [data-slot=glass]`)
+  await shoot(state('glass-words'), 'kit-glass-words-more-contrast')
+  await page.$eval(`${state('glass-words')} [data-testid=under]`, (ground) => ground.style.removeProperty('background-color'))
+  check('with prefers-contrast: more, a line in the text\'s colour stands round every glass, just inside its edge, and over the page\'s own ground holds 3 to 1 against it and against the glass', lines.length === STATES.length && lines.every(([drawn, meant]) => drawn === meant) && seen >= 3, JSON.stringify({ lines: lines.filter(([drawn, meant]) => drawn !== meant), seen }))
+  console.log(`  ${kit.mode.name}: with more contrast, the line round the glass ${seen} to 1 over the page`)
   await page.emulateMediaFeatures([scheme])
   await settle()
 

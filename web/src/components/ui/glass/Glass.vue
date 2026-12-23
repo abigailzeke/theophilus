@@ -11,11 +11,11 @@ import { GLASS } from '.'
 // view that passes beneath it: what passes is seen through it, blurred and
 // tinted, or, where the theme has it solid, hidden by the tint alone. Its
 // edge is a bright line along the top and a fine dark one all round, and,
-// with forced colours, which draw no shadow, an outline. It is as tall as a
-// control's target, or as what it holds where large text makes that taller,
-// and round at its ends. Over any content, black in light and white in dark
-// among it, the theme's ink holds 4.5 to 1 on it, and a control's mark 3 to
-// 1.
+// with forced colours, which draw no shadow, or where the user asks for more
+// contrast, a line in the text's colour. It is as tall as a control's
+// target, or as what it holds where large text makes that taller, and round
+// at its ends. Over any content, black in light and white in dark among it,
+// the theme's ink holds 4.5 to 1 on it, and a control's mark 3 to 1.
 const props = withDefaults(defineProps<PrimitiveProps & {
   class?: HTMLAttributes['class']
 }>(), {
@@ -37,7 +37,7 @@ const HELD_THERE = '[--color-meter-track:--alpha(currentcolor/20%)] [--color-met
   <Primitive
     data-slot="glass"
     v-bind="delegatedProps"
-    :class="cn('flex min-h-target w-fit max-w-full min-w-0 items-center rounded-control bg-glass/glass shadow-glass backdrop-blur-glass backdrop-saturate-180 forced-colors:outline forced-colors:-outline-offset-1', HELD_THERE, props.class)"
+    :class="cn('flex min-h-target w-fit max-w-full min-w-0 items-center rounded-control bg-glass/glass shadow-glass backdrop-blur-glass backdrop-saturate-180 forced-colors:outline forced-colors:-outline-offset-1 contrast-more:outline contrast-more:-outline-offset-1 contrast-more:outline-foreground', HELD_THERE, props.class)"
   >
     <slot />
   </Primitive>
