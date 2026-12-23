@@ -36,8 +36,9 @@ export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings'
 // whose end reply_ended tells, and a memory task's, whose end memory tells.
 // The files under outputs/ change with a reply, whose agent may write
 // there, and with a file deleted from the App, which outputs tells.
-// The dashboard shows what each of these changes, and which panels are
-// shown, which panels tells.
+// The dashboard shows what each of these changes, the open items of the
+// work queue, which queue tells, and the panels the user has chosen and
+// their order, which panels tells.
 export const READS_FOR: Record<string, readonly Read[]> = {
   message: ['messages'],
   reply_begun: ['messages'],
@@ -52,6 +53,7 @@ export const READS_FOR: Record<string, readonly Read[]> = {
   servers: ['settings', 'dashboard'],
   outputs: ['outputs', 'dashboard'],
   panels: ['dashboard'],
+  queue: ['dashboard'],
 }
 
 // The reads a notice kind needs. A kind READS_FOR does not list needs none,
@@ -68,10 +70,12 @@ const OPENED = '#open'
 // OWN: the kinds of a turn that its own stream already showed, which the
 // device that holds the stream passes over. AFTER_OWN: the reads still
 // made for them there, which no stream shows: the usage, the files under
-// outputs/, and the dashboard. A read added to an own kind in READS_FOR is made there
-// only once named here.
+// outputs/, and the dashboard. A read added to an own kind in READS_FOR is
+// made there only once named here.
 // HELD: the kinds that wait while this device holds a stream, since they
-// read the conversation.
+// read the conversation. The queue's is none of them: an item the agent
+// adds during its reply is read then, and stands in the dashboard beside
+// the reply.
 export const OWN: ReadonlySet<string> = new Set(['message', 'reply_begun', 'reply_ended', 'permission'])
 export const AFTER_OWN: ReadonlySet<Read> = new Set(['usage', 'outputs', 'dashboard'])
 const HELD = new Set(['message', 'reply_begun', 'reply_ended', 'permission', 'session', 'memory'])
