@@ -128,10 +128,16 @@
 // a presented one, refused as an upload is where its bytes are refused, and
 // 404 once it is no longer listed. What each read of the list does may be
 // scripted by the test, one read at a time: a script may hold it, fail it
-// with a 500, or drop its connection with no answer.
+// with a 500, or drop its connection with no answer. DELETE
+// /api/outputs/<path>, its path one segment percent-encoded, deletes a
+// listed file as the server does, its bytes removed from disk, so that a
+// card that shares them is then gone, and answers {deleted}; 410 gone for
+// none there, 400 not_a_file for a folder, a path some listed file lies
+// under, and 400 bad_request for a path not of the form. What each
+// deletion does may be scripted as a read of the list is.
 
 import http from 'node:http'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -175,6 +181,7 @@ const ROUTES = [
   [/^\/api\/files$/, ['POST'], ANSWERED],
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
+  [/^\/api\/outputs\/([^/]*)$/, ['DELETE'], ANSWERED],
 ]
 
 // The most a file holds, and a picture; the most pixels on a picture's
@@ -434,6 +441,7 @@ export function createStub({ root, fixtures }) {
   // in order; and of the next reads of the files under outputs/.
   const readScripts = new Map()
   const listScripts = []
+  const deleteScripts = []
   // The folder the uploads are kept in, made at the first.
   let folder = null
   const turns = []
@@ -897,6 +905,37 @@ export function createStub({ root, fixtures }) {
     }, stub)
   }
 
+  // DELETE /api/outputs/<path>, or what the deletion's script does.
+  async function outputDeleted(res, raw) {
+    let where = null
+    try {
+      where = decodeURIComponent(raw)
+    } catch {
+      where = null
+    }
+    if (!where || where.includes('\0') || where.split('/').some((part) => ['', '.', '..'].includes(part))) {
+      return refuse(res, 400, 'bad_request', 'This is not the path of a file under outputs/: one segment, percent-encoded as UTF-8, its parts joined by /, none of them empty, . or ...')
+    }
+    const at = state.outputs.findIndex((each) => each.path === where)
+    if (at < 0) {
+      if (state.outputs.some((each) => each.path.startsWith(`${where}/`))) return refuse(res, 400, 'not_a_file', 'Only a file under outputs/ is deleted, never a folder or a link.')
+      return refuse(res, 410, 'gone', 'This file is no longer there.')
+    }
+    const [output] = state.outputs.splice(at, 1)
+    await unlink(output.at).catch(() => {})
+    return json(res, 200, { deleted: where })
+  }
+  async function outputDelete(req, res, raw) {
+    const script = deleteScripts.shift()
+    if (!script) return outputDeleted(res, raw)
+    await script({
+      wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      answer: () => outputDeleted(res, raw),
+      fail: () => refuse(res, 500, 'not_removed', 'The file could not be removed.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
+  }
+
   // The page of earlier messages from the one at from, newest first, with
   // where each of its sessions stands.
   function earlierPage(from) {
@@ -1150,6 +1189,8 @@ export function createStub({ root, fixtures }) {
         return fileBytes(req, res, pathname, raw)
       case `GET ${ROUTES[18][0].source}`:
         return outputsRead(req, res)
+      case `DELETE ${ROUTES[19][0].source}`:
+        return outputDelete(req, res, raw)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1254,9 +1295,13 @@ export function createStub({ root, fixtures }) {
     upload(script) {
       uploadScripts.push(script)
     },
-    // The next read of the files under outputs/'s script.
+    // The next read of the files under outputs/'s script, and the next
+    // deletion's.
     readOutputs(script) {
       listScripts.push(script)
+    },
+    deleteOutput(script) {
+      deleteScripts.push(script)
     },
     // The next read of the file of this ID's script.
     read(id, script) {
