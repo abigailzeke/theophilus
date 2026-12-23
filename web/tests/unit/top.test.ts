@@ -372,7 +372,7 @@ describe('the top, drawn', () => {
       'Memory update due',
       [
         ['Update due', ['@named/agent:hidden']],
-        ['Memory update due', ['@named/agent:not-sr-only', '@named/agent:select-auto']],
+        ['Memory update due', ['@named/agent:not-sr-only', '@named/agent:whitespace-nowrap', '@named/agent:select-auto']],
       ],
     ])
   })

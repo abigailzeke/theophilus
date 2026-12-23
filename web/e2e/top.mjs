@@ -12,7 +12,8 @@
 // Update now filled with amber, with the model and the context in the box to
 // type in; the memory's line at its widest in each state, at the widths of
 // four phones, each half that is drawn whole, and its first half alone,
-// never cut, where there is no room for both; the two glasses' outer edges,
+// never cut, where there is no room for both, and cut with an ellipsis, no
+// word of it lost, in letters wider than the theme's; the two glasses' outer edges,
 // a band's under them and the way back's from another view, in line with his
 // messages' and hers, at every width of a phone's; "Update
 // now", hidden until there is something to update, held while a reply is
@@ -102,6 +103,7 @@ try {
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
   passed.push(await widestLine())
   passed.push(await oneHalf())
+  passed.push(await widerLetters())
   passed.push(await sides())
   passed.push(await noEarlierMessage())
   passed.push(await stillSpinner())
@@ -638,6 +640,41 @@ async function oneHalf() {
     }
     assert.deepEqual(heard, [])
     return 'the memory\'s line at the widths of phones: both halves from 388 points with Update now and from 332 without, and under them the first alone, whole, its glass closed round it'
+  } finally {
+    await close()
+    await stub.stop()
+  }
+}
+
+// The first half that names the memory, in letters wider than the theme
+// reckons with, as another device's font may have them: it keeps to its one
+// line and is cut with an ellipsis, and no word of it falls below the line,
+// where it would not be seen.
+async function widerLetters() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.session = 'open'
+  stub.state.memory = { latest: 'failed', updated_at: seconds(Date.now() - 30 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
+  stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
+  await stub.start()
+  const { page: tab, close } = await page(PHONE, 'light', stub)
+  try {
+    await tab.waitForSelector('#update-now')
+    const drawn = () => tab.evaluate(() => {
+      const half = document.querySelector('[data-testid=memory-last]')
+      const form = [...half.children].find((each) => !window.e2e.unseen(each))
+      const words = document.createRange()
+      words.selectNodeContents(form)
+      return { words: form.textContent, lines: new Set([...words.getClientRects()].map((box) => Math.round(box.top))).size, cut: getComputedStyle(half).textOverflow === 'ellipsis' && half.scrollWidth > half.clientWidth }
+    })
+    assert.deepEqual(await drawn(), { words: 'Memory update failed', lines: 1, cut: false }, 'in the theme\'s letters, on one line, whole')
+    await tab.$eval('[data-testid=memory-line]', (line) => (line.style.letterSpacing = '0.5em'))
+    await sleep(100)
+    assert.deepEqual(await drawn(), { words: 'Memory update failed', lines: 1, cut: true }, 'in wider letters, on one line, cut with an ellipsis')
+    await oneRow(tab)
+    await tab.screenshot({ path: path.join(SHOTS, 'top-14-wider-letters-phone-light.png') })
+    assert.deepEqual(heard, [])
+    return 'the memory\'s line in letters wider than the theme\'s: its first half on one line, cut with an ellipsis, no word of it lost'
   } finally {
     await close()
     await stub.stop()

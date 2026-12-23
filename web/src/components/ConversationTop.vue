@@ -67,8 +67,10 @@ const line = computed<MemoryLine | null>(() => {
 // after the first where that place has the room for the two: the most where
 // the first names the memory, less where a time in either is a wide one, in
 // minutes or months, "44m", or an hour of the day, and the least where both
-// count in hours or days.
-const NAMED = { short: '@named/agent:hidden', long: '@named/agent:not-sr-only @named/agent:select-auto' }
+// count in hours or days. The long form keeps to one line, so that in
+// letters wider than the theme reckons with it is cut with an ellipsis, and
+// loses no word below the line, unseen.
+const NAMED = { short: '@named/agent:hidden', long: '@named/agent:not-sr-only @named/agent:whitespace-nowrap @named/agent:select-auto' }
 const both = computed(() => {
   if (line.value?.named) return '@both-named/agent:not-sr-only'
   const drawn = `${line.value?.first.short} ${line.value?.second?.short}`
