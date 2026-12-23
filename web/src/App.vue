@@ -139,8 +139,8 @@ function openFiles() {
   outputs.open()
   view.value = 'files'
 }
-function readFromFiles(file: AttachedFile, link: HTMLElement) {
-  rowStood = filesView.value?.standingOf(link) ?? null
+function readFromFiles(file: AttachedFile, stood: RowStanding) {
+  rowStood = stood
   readerFrom.value = 'files'
   reader.open(file)
   view.value = 'reader'

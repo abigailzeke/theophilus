@@ -13,9 +13,8 @@
 // and a press with a key held, or by another button, is the link's own,
 // which opens a new tab. A file the server would not serve is no link,
 // drawn in the same place by the same part: it says why it cannot be
-// opened, and offers nothing that would fail. The
-// link carries the file's ID as a handle of the App's own, data-output, by
-// which the way back from a file opened finds it again.
+// opened, and offers nothing that would fail. The link carries the file's
+// ID as a handle of the App's own, data-output.
 //
 // The delete control, which a file that cannot be deleted has none of,
 // stands apart from the link, a round control of its own, named by its
@@ -29,7 +28,8 @@
 // where it failed (`failure`) the question says why, and its Delete reads
 // Retry.
 //
-// The elements' ids are the row's own. The view gives the focus, by what
+// The elements' ids are the row's own. The view finds the row's link again
+// by link(), on the way back from a file read, and gives the focus by what
 // the row exposes: toRow(), to its link, or its control where it has none,
 // saying whether it had either;
 // toQuestion(), to the question's Delete, the whole question brought into
@@ -48,7 +48,7 @@ import { W } from '../lib/words'
 
 const props = defineProps<{ output: Output; asking: boolean; deleting: boolean; held: boolean; failure: string | null }>()
 const emit = defineEmits<{
-  view: [file: AttachedFile, link: HTMLElement]
+  view: [file: AttachedFile]
   read: [file: AttachedFile, link: HTMLElement]
   ask: []
   cancel: []
@@ -75,7 +75,7 @@ function open(event: MouseEvent) {
   if (!opened) return
   const link = event.currentTarget as HTMLElement
   unopened.value = false
-  void pressed(event, opened, { view: (each) => emit('view', each, link), read: (each) => emit('read', each, link) }).then((read) => {
+  void pressed(event, opened, { view: (each) => emit('view', each), read: (each) => emit('read', each, link) }).then((read) => {
     if (!read) unopened.value = true
   })
 }
@@ -90,9 +90,11 @@ function cancel() {
 }
 
 const element = (id: string) => document.getElementById(id)
+const link = () => element(ids.value.link)
 defineExpose({
+  link,
   toRow: (): boolean => {
-    const taker = element(ids.value.link) ?? element(ids.value.remove)
+    const taker = link() ?? element(ids.value.remove)
     taker?.focus()
     return taker !== null
   },

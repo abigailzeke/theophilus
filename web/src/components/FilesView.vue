@@ -10,11 +10,10 @@
 // It knows of the App only what it is given: the list (lib/outputs.ts),
 // which reads a page and deletes a file through the one function given it
 // for each, and which the App reads again at each notice that the files may
-// have changed. A file opens
-// as a card opens it, by lib/open.ts, the viewer and the reader being the
-// App's, which it is asked to open (`view`, `read`), with the row's link
-// that asked, so that the way back finds it again (standingOf(),
-// backToRow()).
+// have changed. A file opens as a card opens it, by lib/open.ts, the viewer
+// and the reader being the App's, which it is asked to open (`view`,
+// `read`): for the reader, with where the row stood that asked, which the
+// App gives back on the way back (backToRow()).
 //
 // While the first page arrives it says so beside the spinner; when it could
 // not be read it says so, with a way to read it again; and with no file
@@ -47,7 +46,7 @@ import { W } from '../lib/words'
 import FileRow from './FileRow.vue'
 
 const props = defineProps<{ list: Outputs }>()
-const emit = defineEmits<{ view: [file: AttachedFile]; read: [file: AttachedFile, link: HTMLElement] }>()
+const emit = defineEmits<{ view: [file: AttachedFile]; read: [file: AttachedFile, stood: RowStanding] }>()
 
 const TITLE_ID = 'files-title'
 
@@ -67,29 +66,25 @@ function retry() {
   title.value?.focus({ preventScroll: true })
 }
 
-// Where a file's link stood when a file was opened from it, and the way
-// back to it: the row stands again where it stood, with the focus on its
-// link; or, where it is no longer listed, the view's title has it.
-function standingOf(link: HTMLElement): RowStanding {
-  return { output: link.dataset.output ?? '', top: link.getBoundingClientRect().top }
-}
-function backToRow({ output, top }: RowStanding) {
-  void nextTick(() => {
-    const element = scroller.value
-    const link = [...(element?.querySelectorAll<HTMLElement>('[data-output]') ?? [])].find((each) => each.dataset.output === output)
-    if (!element || !link) return title.value?.focus({ preventScroll: true })
-    element.scrollTop += link.getBoundingClientRect().top - top
-    link.focus({ preventScroll: true })
-  })
-}
-defineExpose({ standingOf, backToRow })
-
 // The rows drawn, by their files' IDs, which take the focus.
 const rows = new Map<string, InstanceType<typeof FileRow>>()
 function hold(output: Output, row: unknown) {
   if (row) rows.set(output.id, row as InstanceType<typeof FileRow>)
   else rows.delete(output.id)
 }
+
+// The way back from a file read, to where its link stood as it was opened:
+// the row stands there again, with the focus on its link; or, where it is no
+// longer listed, or no longer opens, the view's title has it.
+function backToRow({ output, top }: RowStanding) {
+  void nextTick(() => {
+    const link = rows.get(output)?.link()
+    if (!scroller.value || !link) return title.value?.focus({ preventScroll: true })
+    scroller.value.scrollTop += link.getBoundingClientRect().top - top
+    link.focus({ preventScroll: true })
+  })
+}
+defineExpose({ backToRow })
 
 // Deleting: the one question open, the file being deleted, and why each
 // file was not.
@@ -173,7 +168,7 @@ async function confirm(output: Output) {
                 :held="deleting !== null"
                 :failure="failures[output.id] ?? null"
                 @view="(file) => emit('view', file)"
-                @read="(file, link) => emit('read', file, link)"
+                @read="(file, link) => emit('read', file, { output: output.id, top: link.getBoundingClientRect().top })"
                 @ask="ask(output)"
                 @cancel="cancel(output)"
                 @confirm="confirm(output)"

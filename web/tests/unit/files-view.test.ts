@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import FilesView from '../../src/components/FilesView.vue'
 import type { Result } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
-import { createOutputs } from '../../src/lib/outputs'
+import { createOutputs, type RowStanding } from '../../src/lib/outputs'
 import { isolated, W } from '../../src/lib/words'
 import { mount, pastTheMountingMillisecond, settle as settled } from './kit-mount'
 
@@ -77,7 +77,7 @@ async function viewed(pages: Record<string, Result<unknown> | (() => Promise<Res
   )
   const opened: string[] = []
   list.open()
-  const props = { list, onView: (file: AttachedFile) => opened.push(`view ${file.name}`), onRead: (file: AttachedFile, link: HTMLElement) => opened.push(`read ${file.name} ${link.dataset.output}`) }
+  const props = { list, onView: (file: AttachedFile) => opened.push(`view ${file.name}`), onRead: (file: AttachedFile, stood: RowStanding) => opened.push(`read ${file.name} ${stood.output}`) }
   made = await mount(() => h(FilesView, props))
   await settle()
   return { root: made.root, list, asked, deleted, opened }
@@ -153,7 +153,7 @@ describe('the Files view', () => {
     expect({ link: root.querySelector('[data-testid=file-link]'), said: said(root, 'file-row-refused') }).toEqual({ link: null, said: sentence })
   })
 
-  it('asks the App to open Markdown in the reader and a picture in the viewer, from the link that asked', async () => {
+  it('asks the App to open Markdown in the reader, with where its row stood, and a picture in the viewer', async () => {
     const { root, opened } = await viewed({ '': ok({ files: [given('plan.md', 1), given('hill.png', 2, { type: 'image/png' })], before: null }) })
     for (const link of root.querySelectorAll('[data-testid=file-link]')) press(link)
     expect(opened).toEqual([`read plan.md ${idOf('plan.md')}`, 'view hill.png'])
