@@ -43,6 +43,7 @@ gives its request and response.
   GET    /api/outputs/<path>                one of them
   DELETE /api/outputs/<path>                deletes one
   GET    /api/dashboard                     the dashboard's panels
+  PUT    /api/dashboard                     puts them in an order
   PUT    /api/dashboard/<id>                shows or hides one
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
@@ -585,8 +586,8 @@ class ApiServer:
         or None if unknown.
     connections: Connections, whose reads and changes the connection
         routes carry.
-    dashboard: the Dashboard, whose panels the dashboard's routes give, and
-        show or hide.
+    dashboard: the Dashboard, whose panels the dashboard's routes give, show
+        or hide, and put in an order.
     seconds: a monotonic clock, for the pause after First words fails.
     log: the Log port. Every request except the log routes' own is
         recorded in it, and the log routes read it.
@@ -1196,6 +1197,40 @@ class _Handler(BaseHTTPRequestHandler):
         if not found:
             return self._refuse(404, "unknown_panel",
                                 "No panel has that ID now.")
+        api.announce(noticed.PANELS)
+        self._json(200, _dashboard(api))
+
+    def _arrange_panels(self, api: ApiServer) -> None:
+        """PUT /api/dashboard: put the dashboard's panels in the user's
+        order.
+
+        Takes {"order": [<panel ID>, ...]}, each ID once, which is kept
+        until the user makes another. The panels it names come first, in its
+        order, and every other follows in the default order, so that none
+        named is the default order whole. Announces "panels" and returns
+        what GET /api/dashboard returns. Refusals keep nothing, and are
+        those of PUT /api/dashboard/<id>: 400 "bad_request" for a body of
+        another shape or an ID twice; 404 "unknown_panel" for an ID that no
+        panel of the dashboard has at that moment; 409 "newer_version"; and
+        500 "failed"."""
+        body = self._body()
+        if body is None:
+            return
+        order = body.get("order") if isinstance(body, dict) else None
+        if not isinstance(order, list) or set(body) != {"order"} or \
+                not all(isinstance(panel, str) for panel in order) or \
+                len(set(order)) != len(order):
+            return self._refuse(400, "bad_request", "The body is a JSON "
+                                "object with exactly order, a list of "
+                                "panels' IDs, each once.")
+        try:
+            found = api.dashboard.arrange(order)
+        except ChoiceRefused as refused:
+            return self._refuse(409, refused.reason,
+                                TOLD_CHOICE[refused.reason])
+        if not found:
+            return self._refuse(404, "unknown_panel",
+                                "No panel has one of those IDs now.")
         api.announce(noticed.PANELS)
         self._json(200, _dashboard(api))
 
@@ -2249,6 +2284,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
         handler._change_connections(api, ACCOUNT_CONNECTORS, ident),
     (DASHBOARD, "GET"): lambda handler, api, ident:
         handler._json(200, _dashboard(api)),
+    (DASHBOARD, "PUT"): lambda handler, api, ident:
+        handler._arrange_panels(api),
     (PANEL, "PUT"): lambda handler, api, ident:
         handler._show_panel(api, ident),
     (LOG, "GET"): lambda handler, api, ident:
@@ -2718,7 +2755,8 @@ def _connections(api: ApiServer) -> dict[str, Any]:
 
 def _dashboard(api: ApiServer) -> dict[str, Any]:
     """GET /api/dashboard: the dashboard's panels, in the order they are
-    shown, those that are hidden among them.
+    shown, the user's and then the default, those that are hidden among
+    them.
 
     Returns {"panels": [{"id", "title", "mark", "lead", "tool", "state",
     "shown", "failure", "blocks"}, ...]}, as theophilus.dashboard joins them:

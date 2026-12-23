@@ -1,6 +1,6 @@
 """The dashboard's own file (theophilus.dashboard_file): what the user has
-chosen to show and to hide, kept beside the settings, written whole; and
-each thing in its place that counts as no choice made."""
+chosen to show and to hide, and in what order, kept beside the settings,
+written whole; and each thing in its place that counts as no choice made."""
 
 import json
 import os
@@ -105,6 +105,89 @@ def test_a_member_this_version_does_not_know_is_kept_by_a_write(kept):
         "interval": 15}
 
 
+# The order.
+
+MAIL = "account:claude.ai Example Mail"
+
+
+def held(kept):
+    return json.loads(kept.path.read_text())
+
+
+def test_an_order_is_read_back_by_another_start_beside_what_is_shown(
+        kept, tmp_path):
+    kept.show("usage", False)
+    kept.arrange([MAIL, "usage"])
+    kept.arrange(["usage", MAIL, "memory"])
+    assert DashboardFile(tmp_path).read() == Chosen(
+        {"usage": False}, order=("usage", MAIL, "memory"))
+    assert held(kept) == {"version": 1, "shown": {"usage": False},
+                          "order": ["usage", MAIL, "memory"]}
+
+
+def test_an_order_chosen_first_makes_a_file_every_version_reads(kept):
+    # Without its shown, the file would count as no choice made.
+    kept.arrange(["files", "memory"])
+    assert held(kept) == {"version": 1, "shown": {},
+                          "order": ["files", "memory"]}
+    assert kept.read() == Chosen({}, order=("files", "memory"))
+
+
+def test_each_choice_keeps_the_other_and_what_it_does_not_know(kept):
+    kept.path.write_text(json.dumps({
+        "version": 1, "shown": {"usage": False}, "interval": 15}))
+    kept.arrange(["files"])
+    kept.show("memory", False)
+    assert held(kept) == {
+        "version": 1, "shown": {"usage": False, "memory": False},
+        "interval": 15, "order": ["files"]}
+
+
+@pytest.mark.parametrize("order", [
+    None, "memory", {"memory": 1}, ["memory", "memory"], ["memory", 3],
+    ["memory", None], [["memory"]], 7], ids=repr)
+def test_an_order_of_another_shape_is_none_and_what_is_shown_holds(kept,
+                                                                   order):
+    kept.path.write_text(json.dumps({
+        "version": 1, "shown": {"usage": False}, "order": order}))
+    assert kept.read() == Chosen({"usage": False})
+    kept.show("memory", False)
+    assert held(kept) == {
+        "version": 1, "shown": {"usage": False, "memory": False},
+        "order": order}
+    kept.arrange(["memory"])
+    assert kept.read() == Chosen({"usage": False, "memory": False},
+                                 order=("memory",))
+
+
+def test_an_order_takes_an_id_of_any_length_as_a_tool_may_have(kept):
+    order = (f"account:claude.ai {'x' * 300}", "account:two\nlines")
+    kept.arrange(order)
+    assert kept.read().order == order
+
+
+def test_a_broken_file_is_replaced_by_an_order_as_by_any_choice(kept):
+    kept.path.write_text('{"version": 1, "order": ["memory"]}')
+    assert kept.read() == Chosen({}, NOT_CHOICES)
+    kept.arrange(["usage"])
+    assert held(kept) == {"version": 1, "shown": {}, "order": ["usage"]}
+
+
+def test_choices_of_both_kinds_made_at_once_are_all_kept(kept):
+    panels = [f"connection:server-{at}" for at in range(12)]
+    makers = [threading.Thread(target=kept.show, args=(panel, True))
+              for panel in panels] + [
+        threading.Thread(target=kept.arrange, args=([panel],))
+        for panel in panels]
+    for maker in makers:
+        maker.start()
+    for maker in makers:
+        maker.join()
+    chosen = kept.read()
+    assert chosen.shown == dict.fromkeys(panels, True)
+    assert len(chosen.order) == 1 and chosen.order[0] in panels
+
+
 @pytest.mark.parametrize("text", [
     b"", b"{", b"[]", b"null", b"\xff\xfe", b"[" * 200_000,
     b'{"shown": {}}', b'{"version": 0, "shown": {}}', b'{"version": 1}',
@@ -167,6 +250,8 @@ def test_a_read_that_fails_once_erases_no_choice(kept, monkeypatch):
     assert kept.read() == Chosen({}, CANNOT_READ)
     with pytest.raises(OSError, match="Too many open files"):
         kept.show("files", False)
+    with pytest.raises(OSError, match="Too many open files"):
+        kept.arrange(["files"])
     monkeypatch.undo()
     assert kept.read() == Chosen({"memory": False, "usage": False})
 
@@ -178,8 +263,10 @@ def test_a_read_that_fails_once_erases_no_choice(kept, monkeypatch):
 def test_a_file_of_a_newer_version_is_no_choice_here_and_is_kept(kept, text):
     kept.path.write_bytes(text)
     assert kept.read() == Chosen({}, NEWER_VERSION)
-    with pytest.raises(ChoiceRefused) as refused:
-        kept.show("memory", True)
-    assert refused.value.reason == NEWER_VERSION
+    for choose in (lambda: kept.show("memory", True),
+                   lambda: kept.arrange(["memory"])):
+        with pytest.raises(ChoiceRefused) as refused:
+            choose()
+        assert refused.value.reason == NEWER_VERSION
     assert kept.path.read_bytes() == text
     assert os.listdir(kept.path.parent) == [FILE_NAME]

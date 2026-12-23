@@ -1,14 +1,18 @@
 """The dashboard's own file: which panels the user has chosen to show or
-to hide, by panel ID.
+to hide, and the order the user has put them in, each by panel ID.
 
 It is FILE_NAME in the directory it is given, the Settings file's, and
 apart from the settings: an earlier version, which does not know it,
 passes it over. It is JSON, {"version": 1, "shown": {"<panel ID>": true or
-false}}, readable by its owner only, and written whole and atomically
-(theophilus.whole_file), so a reader never finds half of one. Only what
-the user chose is in it: an ID it does not hold takes its panel's default,
-and one whose panel is gone stays, and shows nothing. Any other member of
-the object is kept as it is by a write.
+false}, "order": ["<panel ID>", ...]}, readable by its owner only, and
+written whole and atomically (theophilus.whole_file), so a reader never
+finds half of one. Only what the user chose is in it: an ID that shown does
+not hold takes its panel's default, and one whose panel is gone stays, and
+shows nothing. order came after shown, and the version is the same: a file
+without one is of no order chosen, and so is one whose order is not a list
+of distinct strings, whose shown holds all the same. Any member of the
+object that a choice is not about is kept as it is by its write, so that an
+earlier version, which knows no order, keeps it.
 
 A file that cannot be read counts as no choice made, with the reason, and
 reading never raises. What the next choice does with it depends on what
@@ -22,7 +26,7 @@ choices this module cannot tell."""
 import contextlib
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -62,10 +66,12 @@ class _Unread(Exception):
 @dataclass(frozen=True)
 class Chosen:
     """What the user has chosen: whether each panel is shown, by its ID,
-    for those chosen; and why the file counts as no choice made, a word
-    above, or None for one that was read or is missing."""
+    for those chosen; why the file counts as no choice made, a word above,
+    or None for one that was read or is missing; and the IDs of the panels
+    in the order chosen, none for no order."""
     shown: Mapping[str, bool] = field(default_factory=dict)
     reason: str | None = None
+    order: tuple[str, ...] = ()
 
 
 class DashboardFile:
@@ -79,7 +85,8 @@ class DashboardFile:
     def read(self) -> Chosen:
         """Return the choices as the file holds them now."""
         try:
-            return Chosen(self._data().get("shown", {}))
+            data = self._data()
+            return Chosen(data.get("shown", {}), order=_order(data))
         except _Unread as unread:
             return Chosen(reason=unread.reason)
         except OSError:
@@ -91,14 +98,27 @@ class DashboardFile:
         ChoiceRefused when it is of a newer version, each with what was
         there left as it was."""
         with self._lock:
-            try:
-                data = self._data()
-            except _Unread as unread:
-                if unread.reason == NEWER_VERSION:
-                    raise ChoiceRefused(NEWER_VERSION) from None
-                data = {}
-            self._write({**data, "version": VERSION, "shown": {
-                **data.get("shown", {}), panel: shown}})
+            data = self._to_change()
+            self._write({**data, "shown": {**data["shown"], panel: shown}})
+
+    def arrange(self, order: Sequence[str]) -> None:
+        """Keep order, the IDs of panels, each once, as the user's order, in
+        place of the one before. Raises what show does."""
+        with self._lock:
+            self._write({**self._to_change(), "order": list(order)})
+
+    def _to_change(self) -> dict[str, Any]:
+        """Return the object the next choice is written into: the file's,
+        or, where it is missing or broken, one of no choice made. It always
+        has its version and its shown, without which no version reads it.
+        Raises OSError, and ChoiceRefused for one of a newer version."""
+        try:
+            data = self._data()
+        except _Unread as unread:
+            if unread.reason == NEWER_VERSION:
+                raise ChoiceRefused(NEWER_VERSION) from None
+            data = {}
+        return {"version": VERSION, "shown": {}, **data}
 
     def _data(self) -> dict[str, Any]:
         """Return the object the file holds, or an empty one when it is
@@ -128,3 +148,16 @@ class DashboardFile:
         text = json.dumps(data, indent=2) + "\n"
         with contextlib.suppress(NotFlushed):
             write_whole(self.path, text.encode("utf-8"))
+
+
+def _order(data: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the order an object of choices holds, or none for one that is
+    not a list of distinct strings. Any string is taken, as any is of
+    shown: a tool's panel has the tool's own ID, to the letter, which may
+    be longer than a line or hold what no line does."""
+    order = data.get("order")
+    if not isinstance(order, list) or \
+            not all(isinstance(id, str) for id in order) or \
+            len(set(order)) != len(order):
+        return ()
+    return tuple(order)

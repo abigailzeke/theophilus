@@ -2,12 +2,14 @@
 panel definitions, the tool registry, what the user has chosen, and what
 fills each panel's source.
 
-The panels are, in order: each one defined; then one for every other
-registered tool, by the generic definition, in the registry's order; then
-one for each tool the user has chosen to show that no source of the
-registry names now, though it may name it again, as one of the account's
-connectors after a restart. A panel is shown as the user chose, or as its
-definition has it.
+The panels are, in their default order: each one defined; then one for
+every other registered tool, by the generic definition, in the registry's
+order; then one for each tool the user has chosen to show that no source of
+the registry names now, though it may name it again, as one of the
+account's connectors after a restart. Those the user has put in an order
+come first, in that order, and every other follows in the default one, so
+that a tool added later stands last until it is moved. A panel is shown as
+the user chose, or as its definition has it.
 
 Only a panel that is shown is filled, each time the dashboard is read, and
 nothing of it is kept. One that cannot be filled holds no block and says
@@ -18,7 +20,7 @@ tool is found, where a panel's data comes from, or how a choice is kept.
 fill is handed to the class with its sources bound, so that a source added
 later changes nothing here."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Protocol
 
 from theophilus.panel_blocks import Fitted, NotFilled, fitted
@@ -48,12 +50,18 @@ class Choices(Protocol):
 
     def read(self) -> Any:
         """Return what the user has chosen: an object whose shown holds
-        whether each panel is shown, by its ID, for those chosen."""
+        whether each panel is shown, by its ID, for those chosen, and whose
+        order holds the IDs of panels in the order chosen, each once."""
         ...
 
     def show(self, panel: str, shown: bool) -> None:
         """Keep whether the panel whose ID is panel is shown. Raises
         ChoiceRefused, or OSError, with every choice kept as it was."""
+        ...
+
+    def arrange(self, order: Sequence[str]) -> None:
+        """Keep order, the IDs of panels, each once, in place of the order
+        before. Raises what show does."""
         ...
 
 
@@ -72,7 +80,8 @@ class Dashboard:
     registry: returns every registered tool's entry.
     unseen: given the ID of a tool the registry does not hold now, returns
         the entry of one it may hold again, with its state, or None.
-    choices: keeps which panels the user has chosen to show or to hide.
+    choices: keeps which panels the user has chosen to show or to hide, and
+        in what order.
     fill: fills a panel, given its definition and its tool's entry or None:
         fill, above, with its sources bound."""
 
@@ -99,9 +108,13 @@ class Dashboard:
         is None, or a word for why it could not be filled; blocks are those
         that fit, and [] for a panel that is hidden, that has nothing to say
         or that could not be filled."""
-        chosen = self._choices.read().shown
-        return {"panels": [self._panel(definition, tool, chosen)
-                           for definition, tool in self._listed(chosen)]}
+        chosen = self._choices.read()
+        places = {id: at for at, id in enumerate(chosen.order)}
+        # Those with no place stay last, and as they are listed.
+        listed = sorted(self._listed(chosen.shown), key=lambda pair:
+                        places.get(pair[0].id, len(places)))
+        return {"panels": [self._panel(definition, tool, chosen.shown)
+                           for definition, tool in listed]}
 
     def show(self, panel: str, shown: bool) -> bool:
         """Show or hide the panel whose ID is panel, as the user's choice.
@@ -111,6 +124,31 @@ class Dashboard:
                    self._listed(self._choices.read().shown)):
             return False
         self._choices.show(panel, shown)
+        return True
+
+    def arrange(self, order: Sequence[str]) -> bool:
+        """Put the panels whose IDs are order, each once, first and in that
+        order, as the user's choice. Returns whether each is a panel's now;
+        with one that is not, nothing is kept. Raises what Choices.arrange
+        does.
+
+        An ID of the order before that no panel has now is kept in its
+        place, after the one it followed: whoever arranges the panels has
+        no such ID to give, and its panel may be back, as one of the
+        account's connectors is once a run names it."""
+        chosen = self._choices.read()
+        listed = {definition.id for definition, _ in
+                  self._listed(chosen.shown)}
+        if not listed.issuperset(order):
+            return False
+        kept, at = list(order), 0
+        for id in chosen.order:
+            if id in kept:
+                at = kept.index(id) + 1
+            elif id not in listed:
+                kept.insert(at, id)
+                at += 1
+        self._choices.arrange(kept)
         return True
 
     def shown(self, panel: str) -> bool:
@@ -123,7 +161,8 @@ class Dashboard:
 
     def _listed(self, chosen: Mapping[str, bool]
                 ) -> list[tuple[Definition, Entry | None]]:
-        """Every panel's definition, in order, with its tool's entry."""
+        """Every panel's definition, in the default order, with its tool's
+        entry."""
         held = {entry.id: entry for entry in self._registry()}
 
         def entry_of(id: str | None) -> Entry | None:

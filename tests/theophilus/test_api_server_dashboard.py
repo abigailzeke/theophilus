@@ -1,9 +1,10 @@
 """The dashboard's routes, over real HTTP: GET /api/dashboard, which gives
-the panels as the Dashboard joins them, and PUT /api/dashboard/<id>, which
-shows or hides one, each refusal by its own case; both held to the checks
-of every other route, and neither with a word of a panel in the log. The
-Dashboard is the real one, over the definitions that ship, tools made up
-here, and a file of its own."""
+the panels as the Dashboard joins them; PUT /api/dashboard/<id>, which
+shows or hides one; and PUT /api/dashboard, which puts them in an order,
+each refusal by its own case; all held to the checks of every other route,
+and none with a word of a panel in the log. The Dashboard is the real one,
+over the definitions that ship, tools made up here, and a file of its
+own."""
 
 import json
 import os
@@ -69,6 +70,10 @@ class Panels(World):
         return self.request("PUT", f"/api/dashboard/{quote(panel, safe='')}",
                             {"shown": shown}, **given)
 
+    def arrange(self, *order, **given):
+        return self.request("PUT", "/api/dashboard", {"order": order},
+                            **given)
+
     def logged(self, name):
         return [entry for entry in self.log.entries
                 if (entry.component, entry.name) == ("dashboard", name)]
@@ -84,7 +89,8 @@ def world(tmp_path):
 
 def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
         world):
-    assert ROUTES[DASHBOARD] == ("GET",) and ROUTES[PANEL] == ("PUT",)
+    assert ROUTES[DASHBOARD] == ("GET", "PUT")
+    assert ROUTES[PANEL] == ("PUT",)
     assert DASHBOARD in NOTICED_READS
     world.server.notices.announce("panels")
     _, headers, _ = world.request("GET", "/api/dashboard")
@@ -137,6 +143,52 @@ def test_a_body_of_another_shape_is_refused_and_nothing_kept(world, body):
     assert world.server.notices.number() == 0
 
 
+def test_the_panels_are_put_in_an_order_and_the_dashboard_given_back(world):
+    status, headers, body = world.arrange("files", MAIL)
+    assert status == 200 and body == {"panels": world.panels()}
+    assert headers["Cache-Control"] == "no-store"
+    assert [(panel["id"], panel["shown"]) for panel in body["panels"]] == [
+        ("files", True), (MAIL, False), ("queue", True), ("memory", True),
+        ("usage", True)]
+    assert json.loads((world.folder / FILE_NAME).read_text()) == {
+        "version": 1, "shown": {}, "order": ["files", MAIL]}
+    assert world.server.notices.number() == 1
+    # Showing or hiding one moves none.
+    _, _, body = world.show("usage", False)
+    assert [panel["id"] for panel in body["panels"]] == [
+        "files", MAIL, "queue", "memory", "usage"]
+    assert [panel["id"] for panel in world.arrange()[2]["panels"]] == [
+        "queue", "memory", "usage", "files", MAIL]
+
+
+@pytest.mark.parametrize("body", [
+    None, True, [], {}, ["memory"], {"order": None}, {"order": "memory"},
+    {"order": {"memory": 1}}, {"order": ["memory", 1]},
+    {"order": ["memory", None]}, {"order": [["memory"]]},
+    {"order": ["memory", "usage", "memory"]}, {"panels": ["memory"]},
+    {"order": ["memory"], "shown": True}], ids=json.dumps)
+def test_an_order_of_another_shape_is_refused_and_nothing_kept(world, body):
+    status, _, data = world.request("PUT", "/api/dashboard",
+                                    raw=json.dumps(body).encode())
+    assert (status, data) == (400, {
+        "error": "bad_request", "message": "The body is a JSON object with "
+                                           "exactly order, a list of panels' "
+                                           "IDs, each once."})
+    assert not (world.folder / FILE_NAME).exists()
+    assert world.server.notices.number() == 0
+
+
+def test_an_order_with_an_id_no_panel_has_is_refused_and_not_logged(world):
+    status, _, data = world.arrange("memory", f"connection:{WORD}")
+    assert (status, data) == (404, {
+        "error": "unknown_panel",
+        "message": "No panel has one of those IDs now."})
+    assert not (world.folder / FILE_NAME).exists()
+    assert world.server.notices.number() == 0
+    assert requests_logged(world.log) == ["PUT /api/dashboard 404"]
+    assert WORD not in repr(world.log.entries)
+
+
 @pytest.mark.parametrize("path", [
     f"/api/dashboard/{WORD}", "/api/dashboard/", "/api/dashboard/%FF",
     "/api/dashboard/memory%00", "/api/dashboard/Memory",
@@ -153,20 +205,25 @@ def test_an_id_no_panel_has_is_refused_kept_nowhere_and_not_logged(world,
 
 
 @pytest.mark.parametrize("method, path, allowed", [
-    ("PUT", "/api/dashboard", "GET"), ("HEAD", "/api/dashboard", "GET"),
-    ("POST", "/api/dashboard", "GET"), ("GET", "/api/dashboard/memory", "PUT"),
+    ("DELETE", "/api/dashboard", "GET, PUT"),
+    ("HEAD", "/api/dashboard", "GET, PUT"),
+    ("POST", "/api/dashboard", "GET, PUT"),
+    ("GET", "/api/dashboard/memory", "PUT"),
     ("DELETE", "/api/dashboard/memory", "PUT")])
-def test_each_route_takes_its_own_method_alone(world, method, path, allowed):
+def test_each_route_takes_its_own_methods_alone(world, method, path,
+                                               allowed):
     status, headers, _ = world.request(method, path)
     assert (status, headers["Allow"]) == (405, allowed)
 
 
-def test_both_are_held_to_the_host_and_the_write_to_the_origin(world):
+def test_all_are_held_to_the_host_and_the_writes_to_the_origin(world):
     elsewhere = {"Host": "elsewhere.example"}
+    another = {"Origin": "https://attacker.example"}
     assert world.request("GET", "/api/dashboard", headers=elsewhere)[0] == 421
     assert world.show("memory", False, headers=elsewhere)[0] == 421
-    assert world.show("memory", False, headers={
-        "Origin": "https://attacker.example"})[0] == 403
+    assert world.show("memory", False, headers=another)[0] == 403
+    assert world.arrange("memory", headers=elsewhere)[0] == 421
+    assert world.arrange("memory", headers=another)[0] == 403
     assert not (world.folder / FILE_NAME).exists()
 
 
@@ -180,9 +237,10 @@ def test_a_settings_file_that_cannot_be_read_is_said_as_everywhere(world):
 
 def test_a_choice_that_cannot_be_kept_fails_and_announces_nothing(world):
     (world.folder / FILE_NAME).mkdir()
-    status, _, data = world.show("memory", False)
-    assert (status, data["error"]) == (500, "failed")
-    assert str(world.folder) not in data["message"]
+    for status, _, data in (world.show("memory", False),
+                            world.arrange("memory")):
+        assert (status, data["error"]) == (500, "failed")
+        assert str(world.folder) not in data["message"]
     assert world.server.notices.number() == 0
 
 
@@ -210,16 +268,19 @@ def test_a_file_of_a_newer_version_is_kept_and_the_choice_refused(world):
     newer = b'{"version": 2, "shown": {"usage": false}, "interval": 15}'
     (world.folder / FILE_NAME).write_bytes(newer)
     assert [panel["shown"] for panel in world.panels()][:4] == [True] * 4
-    status, _, data = world.show("memory", False)
-    assert (status, data) == (409, {
-        "error": "newer_version",
-        "message": "These choices were saved by a newer version of "
-                   "Theophilus, and this version cannot change them."})
+    for status, _, data in (world.show("memory", False),
+                            world.arrange("memory")):
+        assert (status, data) == (409, {
+            "error": "newer_version",
+            "message": "These choices were saved by a newer version of "
+                       "Theophilus, and this version cannot change them."})
     assert (world.folder / FILE_NAME).read_bytes() == newer
     assert world.server.notices.number() == 0
-    [entry] = world.logged("dashboard.show")
-    assert (entry.level, entry.outcome, entry.fields["reason"]) == (
-        "warning", "ChoiceRefused", "newer_version")
+    [shown], [arranged] = (world.logged("dashboard.show"),
+                           world.logged("dashboard.arrange"))
+    for entry in (shown, arranged):
+        assert (entry.level, entry.outcome, entry.fields["reason"]) == (
+            "warning", "ChoiceRefused", "newer_version")
 
 
 # The log.
@@ -233,6 +294,18 @@ def test_a_choice_is_logged_by_the_panels_id_and_what_was_chosen(world):
     assert requests_logged(world.log) == ["PUT /api/dashboard/<id> 200"]
     # A file that was read, or is missing, leaves no entry of its reading.
     assert world.logged("dashboard.read") == []
+
+
+def test_an_order_is_logged_by_how_many_it_names_and_none_of_their_ids(
+        world):
+    assert world.arrange(MAIL, "usage", "memory")[0] == 200
+    [entry] = world.logged("dashboard.arrange")
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "info", "ok", {"caller": "api_server", "count": 3})
+    assert requests_logged(world.log) == ["PUT /api/dashboard 200"]
+    kept = [entry for entry in world.log.entries
+            if entry.name != "panel_filled"]
+    assert "Example Mail" not in repr(kept) and "usage" not in repr(kept)
 
 
 def test_a_file_that_counts_as_no_choice_is_logged_with_why(world):

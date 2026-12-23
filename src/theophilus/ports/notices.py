@@ -20,7 +20,8 @@ one source: the reads.
   servers      the MCP servers a message's run named as it started, kept
                as the latest seen
   outputs      a file under outputs/ deleted from the App
-  panels       a panel of the dashboard shown or hidden
+  panels       a panel of the dashboard shown or hidden, or the panels put
+               in another order
   queue        an item of the work queue added, changed or settled
 
 A change is announced where it is made, after it is made, so a read begun

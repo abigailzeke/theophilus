@@ -116,7 +116,7 @@ def test_every_member_of_the_dashboards_file_has_its_describer():
     table = TABLES["dashboard"]
     assert table.interface is DashboardFile and table.own
     assert members(DashboardFile) == sorted(table.members) == \
-        ["read", "show"]
+        ["arrange", "read", "show"]
 
 
 def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
@@ -210,6 +210,37 @@ def test_a_restart_keeps_what_was_chosen_and_forgets_what_a_run_said(
         (False, [])
     assert given["usage"]["blocks"] == [
         {"kind": "text", "text": "No usage reported yet."}]
+
+
+def arrange(theophilus, *order):
+    """The IDs of the dashboard's panels, once they are put in order."""
+    status, body = request(theophilus, "PUT", "/api/dashboard",
+                           {"order": order})
+    assert status == 200, body
+    return [panel["id"] for panel in body["panels"]]
+
+
+def test_a_connectors_place_waits_for_the_run_that_names_it_again(tmp_path,
+                                                                  started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    assert arrange(theophilus, "files", BOARD, "memory")[:4] == \
+        ["files", BOARD, "memory", "queue"]
+    theophilus.stop()
+    # It is hidden, so nothing names it after the restart. Meanwhile the
+    # panels are arranged by an App that has not heard of it.
+    again, _ = begun(tmp_path, started, a_run())
+    assert BOARD not in panels(again)
+    status, body = request(again, "PUT", "/api/dashboard",
+                           {"order": ["memory", BOARD]})
+    assert (status, body["error"]) == (404, "unknown_panel")
+    assert arrange(again, "usage", "files", "memory")[:4] == \
+        ["usage", "files", "memory", "queue"]
+    status, stream = request(again, "POST", "/api/messages",
+                             {"id": "m-2", "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert list(panels(again))[:5] == ["usage", "files", BOARD, "memory",
+                                       "queue"]
 
 
 def test_a_connection_removed_is_gone_at_once_and_the_connectors_off(

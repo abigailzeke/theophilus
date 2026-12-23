@@ -105,6 +105,9 @@ class NoDashboard:
     def show(self, panel: str, shown: bool) -> bool:
         return False
 
+    def arrange(self, order: list[str]) -> bool:
+        return not order
+
 
 def parts(**given: Any) -> dict[str, Any]:
     """Every part an ApiServer requires beside chat, naming, names,

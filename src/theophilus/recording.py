@@ -553,7 +553,8 @@ AGENT_PHOTO = Table(AgentPhoto, "agent_photo", (PhotoRefused,), {
 
 # The dashboard's file records its own entries too. Recorded: a panel shown
 # or hidden, by its ID, which the dashboard has found to be one before it
-# is given here, so that no word taken from a route's ID is kept; and a
+# is given here, so that no word taken from a route's ID is kept; the
+# panels put in an order, by how many it names and none of their IDs; and a
 # reading of a file that counts as no choice made, with the word for why.
 DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
     "read": Member(
@@ -564,6 +565,8 @@ DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
     "show": Member(
         "info", lambda call: {"panel": _panel(call.arg(0, "panel")),
                               "on": call.arg(1, "shown")}),
+    "arrange": Member(
+        "info", lambda call: {"count": len(call.arg(0, "order"))}),
 }, own=True)
 
 

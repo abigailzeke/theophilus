@@ -39,12 +39,16 @@ class Kept:
 
     def __init__(self, **shown):
         self.shown = dict(shown)
+        self.order = ()
 
     def read(self):
         return self
 
     def show(self, panel, shown):
         self.shown[panel] = shown
+
+    def arrange(self, order):
+        self.order = tuple(order)
 
 
 class World:
@@ -77,6 +81,9 @@ class World:
 
     def panels(self):
         return self.dashboard.read()["panels"]
+
+    def ids(self):
+        return [panel["id"] for panel in self.panels()]
 
     def panel(self, id):
         [found] = [panel for panel in self.panels() if panel["id"] == id]
@@ -183,6 +190,84 @@ def test_a_tool_that_is_gone_is_not_listed_and_its_choice_stands(world):
 def test_a_shown_tool_with_a_definition_is_listed_once(world):
     world.kept.shown[DIARY.id] = True
     assert [panel["tool"] for panel in world.panels()].count(DIARY.id) == 1
+
+
+# The user's order.
+
+
+TRAINS = Entry("connection:trains", CONNECTION, "trains", CONNECTED, ())
+
+
+def test_the_panels_put_in_an_order_come_first_and_the_others_follow(world):
+    world.tools = [FARES, TRAINS]
+    assert world.ids() == ["weather", "events", FARES.id, TRAINS.id]
+    assert world.dashboard.arrange([TRAINS.id, "events"]) is True
+    assert world.kept.order == (TRAINS.id, "events")
+    assert world.ids() == [TRAINS.id, "events", "weather", FARES.id]
+    # Each is the panel it was, but for its place.
+    assert world.panel("weather")["blocks"] == [LINE]
+    assert world.filled == [("weather", None)] * 3
+
+
+def test_a_tool_added_later_stands_last_until_it_is_moved(world):
+    assert world.dashboard.arrange([FARES.id, "events", "weather"])
+    world.tools = [TRAINS, FARES]
+    assert world.ids() == [FARES.id, "events", "weather", TRAINS.id]
+    assert world.dashboard.arrange([TRAINS.id, FARES.id])
+    assert world.ids() == [TRAINS.id, FARES.id, "weather", "events"]
+
+
+def test_no_order_is_the_default_one(world):
+    assert world.dashboard.arrange(["events", "weather"])
+    assert world.dashboard.arrange([]) is True
+    assert world.ids() == ["weather", "events", FARES.id]
+
+
+def test_a_hidden_panel_keeps_its_place_and_a_choice_moves_none(world):
+    world.dashboard.arrange(["events", FARES.id, "weather"])
+    for panel, shown in ((FARES.id, True), ("events", True),
+                         ("weather", False)):
+        assert world.dashboard.show(panel, shown)
+        assert world.ids() == ["events", FARES.id, "weather"]
+
+
+@pytest.mark.parametrize("order", [
+    ["events", "connection:trains"], ["Weather"], [""],
+    ["account:claude.ai Unknown", "weather"]])
+def test_no_order_is_kept_that_names_a_panel_there_is_not(world, order):
+    world.dashboard.arrange(["events"])
+    assert world.dashboard.arrange(order) is False
+    assert world.kept.order == ("events",)
+
+
+def test_an_id_no_panel_has_is_passed_over_and_has_its_place_again(world):
+    # As one of the account's connectors, hidden, from a restart until a
+    # run names it.
+    world.tools = [FARES, DIARY, TRAINS]
+    world.dashboard.arrange(["events", TRAINS.id, "weather", FARES.id])
+    world.tools = [FARES, DIARY]
+    assert world.ids() == ["events", "weather", FARES.id]
+    world.tools = [FARES, DIARY, TRAINS]
+    assert world.ids() == ["events", TRAINS.id, "weather", FARES.id]
+
+
+@pytest.mark.parametrize("before, order, after", [
+    # It stays after the one it followed, wherever that is moved.
+    (["events", "gone:a", "weather"], ["weather", "events"],
+     ["weather", "events", "gone:a"]),
+    (["gone:a", "events"], ["weather", "events"],
+     ["gone:a", "weather", "events"]),
+    (["events", "gone:a", "gone:b", "weather"], ["events", "weather"],
+     ["events", "gone:a", "gone:b", "weather"]),
+    # One that a panel has, and the new order leaves out, has none.
+    (["events", "weather", "gone:a"], ["events"], ["events", "gone:a"]),
+    (["events", "gone:a"], [], ["gone:a"])])
+def test_the_place_of_a_panel_that_is_away_outlives_another_order(
+        world, before, order, after):
+    # Whoever arranges the panels meanwhile has no ID of it to give.
+    world.kept.order = tuple(before)
+    assert world.dashboard.arrange(order) is True
+    assert world.kept.order == tuple(after)
 
 
 def test_a_panel_that_cannot_be_filled_says_why_and_stops_no_other(world):
