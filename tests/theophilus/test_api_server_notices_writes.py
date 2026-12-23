@@ -145,7 +145,8 @@ WRITES = {
         200, ["session"]),
     ("POST", "/api/permissions/<id>"): (
         named, lambda w: w.asking("allow"),
-        200, ["message", "reply_begun", "permission", "permission"]),
+        200, ["message", "reply_begun", "permission", "permission",
+              "message", "reply_ended"]),
     ("DELETE", "/api/grants/<id>"): (
         granted, lambda w: w.http(
             "DELETE",
@@ -253,10 +254,12 @@ def test_each_write_is_announced_as_it_is_made(world, write):
     assert status == expected
     if not wanted:
         assert world.board.number() == before
-    # The notices of a request settled come on Guardrails' watcher's
-    # thread, so its settling may be heard before or after the reply.
+    # The notice of a request settled comes on Guardrails' watcher's
+    # thread, so it may be heard before or after the reply is recorded, and
+    # always before the reply has ended.
     if write == ("POST", "/api/permissions/<id>"):
         assert sorted(told) == sorted(wanted)
+        assert told[-1] == "reply_ended"
     else:
         assert told == wanted
 
