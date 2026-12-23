@@ -12,11 +12,11 @@ removes it and syncs the folder. Each folder it makes is readable,
 writable and searchable by its owner only. A file is removed, a
 temporary one among them, only by remove's own rule. The files under
 OUTPUTS are walked as those under UPLOADS are, with no link followed, and
-no folder is_output does not take; each is listed only when its real path, read as it is listed, lies under
-the Workspace's real path followed by /OUTPUTS/; and one is opened, and
-removed, by the same rule, read again as it is. A known limit, as for a
-sent file: a folder swapped for a link between that reading and the
-unlinking.
+no folder is_output does not take; each is listed only when its real path,
+read as it is listed, lies under the Workspace's real path followed by
+/OUTPUTS/; and one is opened, and removed, by the same rule, read again as
+it is. A known limit, as for a sent file: a folder swapped for a link
+between that reading and the unlinking.
 
 A known limit: a folder swapped for a link between the resolving and the
 removing of a file under it, or between the checking of the day's folder

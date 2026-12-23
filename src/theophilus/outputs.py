@@ -16,12 +16,12 @@ Whether a file can be opened is decided by the rules a file presented is
 held to (theophilus.file_types): its name, its size, and what its bytes
 are. One that cannot be is listed with the kind of its refusal, a word of
 those rules, or the port's NOT_READ for one the server cannot read. Only
-the files of a page are read, and only as far as their type
-needs: a PDF to its head, any other file whole. What a file's bytes are is
-then kept in the process, by its path, its size and when it was changed, so
-that one version of a file is read for it once, however often it is listed
-or served: for at most VERDICTS_KEPT files, the one asked for longest ago
-let go of first. Nothing else is kept, and nothing is read but through the
+the files of a page are read, and only as far as their type needs: a PDF
+to its head, any other file whole. What a file's bytes are is then kept in
+the process, by its path, its size and when it was changed, so that one
+version of a file is read for it once, however often it is listed or
+served: for at most VERDICTS_KEPT files, the one asked for longest ago let
+go of first. Nothing else is kept, and nothing is read but through the
 port."""
 
 import hashlib

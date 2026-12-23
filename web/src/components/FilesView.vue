@@ -73,9 +73,10 @@ function hold(output: Output, row: unknown) {
   else rows.delete(output.id)
 }
 
-// The way back from a file read, to where its link stood as it was opened:
+// Where a file's link stands as it is opened to be read, and the way back:
 // the row stands there again, with the focus on its link; or, where it is no
 // longer listed, or no longer opens, the view's title has it.
+const standing = (output: Output): RowStanding => ({ output: output.id, top: rows.get(output.id)?.link()?.getBoundingClientRect().top ?? 0 })
 function backToRow({ output, top }: RowStanding) {
   void nextTick(() => {
     const link = rows.get(output)?.link()
@@ -168,7 +169,7 @@ async function confirm(output: Output) {
                 :held="deleting !== null"
                 :failure="failures[output.id] ?? null"
                 @view="(file) => emit('view', file)"
-                @read="(file, link) => emit('read', file, { output: output.id, top: link.getBoundingClientRect().top })"
+                @read="(file) => emit('read', file, standing(output))"
                 @ask="ask(output)"
                 @cancel="cancel(output)"
                 @confirm="confirm(output)"

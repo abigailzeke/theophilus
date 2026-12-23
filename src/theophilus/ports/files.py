@@ -17,15 +17,16 @@ between its parts; a path it takes may also be absolute. A path names a
 file only when it is a regular file, not a link, whose real path lies
 inside the Workspace's real path. A link, a folder, anything else that is
 not a regular file, a path that leads outside the Workspace and one that
-is missing name none, and are never opened or removed. Only a file under
-UPLOADS is ever removed: a presented file is the agent's own. Whether a
-file lies under UPLOADS is decided by the folder it lies in on disk, never
-by how a path spells it, since a file system that ignores case or folds
-Unicode takes more than one spelling of the same folder. An UPLOADS that
-is a link is no folder of the Workspace's own, and holds no sent file.
+is missing name none, and are never opened or removed. remove removes a
+sent file alone: a presented one is the agent's own. Whether a file lies
+under UPLOADS is decided by the folder it lies in on disk, never by how a
+path spells it, since a file system that ignores case or folds Unicode
+takes more than one spelling of the same folder. An UPLOADS that is a link
+is no folder of the Workspace's own, and holds no sent file.
 
-The files under OUTPUTS are listed, opened and removed by one rule. The
-path is one is_output takes; what is there is a regular file, not a link;
+The files under OUTPUTS are listed, opened and removed by one rule, by
+outputs, open_output and remove_output. The path is one is_output takes,
+which names nothing hidden; what is there is a regular file, not a link;
 and its real path lies under the Workspace's real path followed by
 /OUTPUTS/, the rule by which a write there is allowed unasked. An OUTPUTS
 that is a link, like an UPLOADS that is one, is no folder of the

@@ -18,22 +18,21 @@
 //
 // The delete control, which a file that cannot be deleted has none of,
 // stands apart from the link, a round control of its own, named by its
-// file, and asks before it deletes, in the manner
-// Settings asks before it removes a connection: the question on a line of
-// its own under the row, on the sunken fill, naming the file and what
-// deleting means, and put away by Cancel, or Escape, or the control again.
+// file, and asks before it deletes, in the manner Settings asks before it
+// removes a connection: the question on a line of its own under the row, on
+// the sunken fill, naming the file and what deleting means, and put away by
+// Cancel, or Escape, or the control again.
 // The deleting is the view's (`confirm`). While it runs (`deleting`) the
 // question's answers are held, and while any file's does (`held`) the
 // control is, each by aria-disabled, so that it keeps the focus it has; and
 // where it failed (`failure`) the question says why, and its Delete reads
 // Retry.
 //
-// The elements' ids are the row's own. The view finds the row's link again
-// by link(), on the way back from a file read, and gives the focus by what
-// the row exposes: toRow(), to its link, or its control where it has none,
-// saying whether it had either;
-// toQuestion(), to the question's Delete, the whole question brought into
-// view; and toControl(), to the control.
+// The elements' ids are the row's own, and the view reaches them by what
+// the row exposes alone: link(), the row's link, or null; and, to give the
+// focus, toRow(), to that link, or to the control where there is none,
+// saying whether there was either; toQuestion(), to the question's Delete,
+// the whole question brought into view; and toControl(), to the control.
 import { FileIcon, FileTextIcon, ImageIcon, Trash2Icon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -49,7 +48,7 @@ import { W } from '../lib/words'
 const props = defineProps<{ output: Output; asking: boolean; deleting: boolean; held: boolean; failure: string | null }>()
 const emit = defineEmits<{
   view: [file: AttachedFile]
-  read: [file: AttachedFile, link: HTMLElement]
+  read: [file: AttachedFile]
   ask: []
   cancel: []
   confirm: []
@@ -73,9 +72,8 @@ const unopened = ref(false)
 function open(event: MouseEvent) {
   const opened = file.value
   if (!opened) return
-  const link = event.currentTarget as HTMLElement
   unopened.value = false
-  void pressed(event, opened, { view: (each) => emit('view', each), read: (each) => emit('read', each, link) }).then((read) => {
+  void pressed(event, opened, { view: (each) => emit('view', each), read: (each) => emit('read', each) }).then((read) => {
     if (!read) unopened.value = true
   })
 }
