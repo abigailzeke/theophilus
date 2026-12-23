@@ -117,13 +117,19 @@ def world(tmp_path, started):  # noqa: F811
     return World(tmp_path, started)
 
 
-def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
+def kinds(stream):
+    """The kinds of the notices an open App has heard and not taken."""
     heard = []
-    announce = world.theophilus.notices.announce
-    world.theophilus.notices.announce = lambda kind: heard.append(
-        kind) or announce(kind)
+    while isinstance(notice := stream.next(0.2), tuple):
+        heard.append(notice[1])
+    return heard
+
+
+def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
+    stream = world.theophilus.notices.listen()
     said = world.message(("queue_item", DINNER), ("queue_item", MAP))
     assert [error for _, error in said] == [False, False]
+    heard = kinds(stream)
     assert heard.count("queue") == 2
     # While the reply is written, before it has ended.
     assert "reply_ended" in heard[heard.index("queue"):]
@@ -139,7 +145,7 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
         text="Thursday suits.")
     assert error is False
     assert [item["title"] for item in world.asked()] == [MAP["question"]]
-    assert heard.count("queue") == 3
+    assert kinds(stream).count("queue") == 1
 
 
 def test_a_call_with_no_message_being_answered_changes_nothing(world):

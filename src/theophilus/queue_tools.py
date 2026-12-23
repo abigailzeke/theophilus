@@ -29,7 +29,7 @@ from typing import Any
 
 from theophilus.outputs import Outputs
 from theophilus.panel_blocks import LINE_LENGTH, is_line
-from theophilus.ports.files import OUTPUTS, Files, is_output
+from theophilus.ports.files import OUTPUTS, Files
 from theophilus.ports.notices import QUEUE, Notices
 from theophilus.work_queue import (
     ABOUT_A_FILE,
@@ -282,16 +282,14 @@ class QueueTools:
 
     def _file(self, given: Mapping[str, Any]) -> str | None:
         """The path, relative to the Workspace, of the file an item is
-        about: one under OUTPUTS that the user can open. None for an item
-        that names none and needs none."""
+        about: one that Outputs opens, which is under OUTPUTS. None for an
+        item that names none and needs none."""
         path = given.get("file")
         if path is None and given["kind"] not in ABOUT_A_FILE:
             return None
         found = None if path is None else self._files.resolve(path)
-        if not is_output(found):
-            raise _Refused(NO_FILE)
-        opened = self._outputs.open(found)
-        if isinstance(opened, str):
+        opened = None if found is None else self._outputs.open(found)
+        if opened is None or isinstance(opened, str):
             raise _Refused(NO_FILE)
         opened[0].stream.close()
         return found
