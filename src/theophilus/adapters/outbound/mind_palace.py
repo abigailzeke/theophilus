@@ -179,10 +179,6 @@ class MindPalaceMemory:
                                                 part.text)
                                     for part in parts))
 
-    def agent_profile(self) -> str | None:
-        with self._open() as palace:
-            return palace.agent_profile()
-
     def record_message(self, message: Message) -> Recorded:
         with self._open() as palace:
             try:

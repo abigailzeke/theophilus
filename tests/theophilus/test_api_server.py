@@ -17,6 +17,7 @@ from fakes import FakeLog, FakeMemory, FakeProvider
 from log_support import requests_logged
 from theophilus.adapters.inbound.api_server import (
     BODY_LIMIT,
+    ROUTES,
     TOLD,
     ApiServer,
 )
@@ -619,6 +620,14 @@ def test_json_with_a_charset_is_taken(world):
 @pytest.mark.parametrize("path", ["/", "/api", "/api/names/x", "/messages"])
 def test_a_route_that_does_not_exist_is_404(world, path):
     status, _, data = world.request("GET", path)
+    assert (status, data["error"]) == (404, "not_found")
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
+def test_no_route_gives_the_memorys_profile_of_the_agent(world, method):
+    assert not [route for route in ROUTES if "profile" in route]
+    status, _, data = world.request(method, "/api/agent-profile")
+    assert (status, data) == world.request(method, "/api/no-such-route")[::2]
     assert (status, data["error"]) == (404, "not_found")
 
 

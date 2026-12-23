@@ -276,19 +276,6 @@ class Memory(Protocol):
         returns them unchanged."""
         ...
 
-    def agent_profile(self) -> str | None:
-        """Return the profile the memory keeps of the agent, as it is kept:
-        Markdown, headings over lists of statements.
-
-        Returns None while there is none: before the parties are named;
-        until the memory, as it takes a session in, finds that something
-        the user said changes what is true of the agent, which many
-        sessions may not; and again once a correction of the user's leaves
-        nothing in it standing. It holds nothing of the user's own
-        profile, nor of the one the memory keeps of the agent and the user
-        together. Nothing is written."""
-        ...
-
     def record_message(self, message: Message) -> Recorded:
         """Record one message, the user's or the agent's, and return what
         was recorded.

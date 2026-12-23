@@ -153,7 +153,6 @@ def main():
             consolidation_state=memory.consolidation_state,
             consolidation_begun=memory.consolidation_begun,
             consolidation_requested_by=memory.consolidation_requested_by,
-            agent_profile=memory.agent_profile,
             day_start_hour=memory.day_start_hour,
             first_words=partial(
                 first_words, memory=memory,
