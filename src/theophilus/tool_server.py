@@ -865,7 +865,8 @@ class _Handler(BaseHTTPRequestHandler):
                 if len(held) >= file_types.MOST_FILES:
                     return TOO_MANY
                 try:
-                    kind = found_in(name, opened.stream, PIECE)
+                    kind = found_in(name, opened.stream, opened.bytes,
+                                    PIECE)
                 except FileRefused as refused:
                     return refused.kind
                 attachment = tools.memory.record_attachment(Attachment(

@@ -169,12 +169,16 @@ class Checking:
         return self.found
 
 
-def found_in(name: str, stream: BinaryIO, piece: int) -> Found:
-    """What a file of that name is, decided by Checking from its bytes,
-    read from stream to its end, at most piece bytes at a time, piece at
-    least HEAD. Raises FileRefused as soon as they are refused."""
+def found_in(name: str, stream: BinaryIO, size: int, piece: int) -> Found:
+    """What a file of that name and size is, the size at most MOST_BYTES,
+    decided by Checking from its bytes, read from stream at most piece bytes
+    at a time, piece at least HEAD: a PDF's from the first piece alone,
+    which holds its signature, and any other file's to its end. Raises
+    FileRefused as soon as they are refused."""
     first = stream.read(piece)
     checking = Checking(name, first)
+    if checking.media_type == PDF:
+        return Found(PDF, size)
     checking.feed(first)
     while more := stream.read(piece):
         checking.feed(more)

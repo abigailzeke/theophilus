@@ -1,23 +1,31 @@
 """The files under OUTPUTS, the folder the agent writes what it makes for
-the user to, as the App lists them: a read model over the Files port.
+the user to, as the App lists and opens them: a read model over the Files
+port.
 
-outputs_page gives a page of them, newest first by when each was last
+Outputs.page gives a page of them, newest first by when each was last
 changed, then by ID, at most OUTPUTS_PAGE, with the cursor of the page
 after it. Each is the one object a file is given as everywhere, with
 what a list adds, its own cursor among it: its place in the order, to the
 nanosecond, by which the App puts a page read again over what it holds.
-Its ID, output_id of its path, is what the App tells one
-file of the list from another by, and what orders files changed at one
-instant; no route takes it. Whether a file can be opened is decided from
-its bytes by the rules a file presented is held to
-(theophilus.file_types): its name, its size, and what its bytes are. Only
-the files of the page are read, each once. output_opened opens a listed
-file by its path for its bytes to be served, as a message's file is, held
-to the same rules. Both read nothing but through the port, and keep
-nothing."""
+Its ID, output_id of its path, is what the App tells one file of the list
+from another by, and what orders files changed at one instant; no route
+takes it. Outputs.open opens one by its path for its bytes to be served,
+as a message's file is.
+
+Whether a file can be opened is decided by the rules a file presented is
+held to (theophilus.file_types): its name, its size, and what its bytes
+are. Only the files of a page are read, and only as far as their type
+needs: a PDF to its head, any other file whole. What a file's bytes are is
+then kept in the process, by its path, its size and when it was changed, so
+that one version of a file is read for it once, however often it is listed
+or served: for at most VERDICTS_KEPT files, the one asked for longest ago
+let go of first. Nothing else is kept, and nothing is read but through the
+port."""
 
 import hashlib
 import re
+import threading
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from typing import Any
@@ -28,6 +36,10 @@ from theophilus.ports.files import OUTPUTS, Files, Opened, Output
 
 # The files of a page.
 OUTPUTS_PAGE = 50
+
+# The most files whose bytes are known from an earlier reading: twenty
+# pages, each file a path and a few words.
+VERDICTS_KEPT = 1000
 
 # The bytes read at a time, of a file whose type is decided.
 PIECE = 64 * 1024
@@ -45,6 +57,10 @@ class UnknownPage(Exception):
     """A cursor not of the form a page gives."""
 
 
+class _Gone(Exception):
+    """A file listed that is no longer there to be read."""
+
+
 def output_id(path: str) -> str:
     """The ID of the file under OUTPUTS at path, relative to the Workspace:
     the first ID_DIGITS hexadecimal digits of the SHA-256 of the path, the
@@ -58,85 +74,148 @@ def cursor_of(output: Output) -> str:
     return f"{output.changed}.{output_id(output.path)}"
 
 
-def outputs_page(files: Files, before: str | None = None) -> dict[str, Any]:
-    """Return {"files", "before"}: the files after the cursor before, or
-    from the newest with none, at most OUTPUTS_PAGE, each as output_shown
-    gives it; and the cursor of the next page, or None when no file is
-    left after this one. A file gone between its listing and its reading
-    is left out. Raises UnknownPage for a cursor not of the form a page
-    gives."""
-    after = None if before is None else _place(before)
-    listed = sorted(((_place(cursor_of(each)), each)
-                     for each in files.outputs()), key=lambda pair: pair[0])
-    if after is not None:
-        listed = [pair for pair in listed if pair[0] > after]
-    page = [output for _, output in listed[:OUTPUTS_PAGE]]
-    shown = [output_shown(files, output) for output in page]
-    return {"files": [each for each in shown if each is not None],
-            "before": cursor_of(page[-1]) if len(listed) > len(page)
-            else None}
+class Outputs:
+    """The files under OUTPUTS, read through files, the Files port. It may
+    be called from any thread."""
+
+    def __init__(self, files: Files) -> None:
+        self._files = files
+        # What each file's bytes are, by its path, with the version of it
+        # they were read of: its size and when it was changed. The lock is
+        # held while a file is read, one at a time, so that two callers
+        # never read one version twice.
+        self._verdicts: OrderedDict[str, tuple[tuple[int, int],
+                                               Found | str]] = OrderedDict()
+        self._reading = threading.Lock()
+
+    def page(self, before: str | None = None) -> dict[str, Any]:
+        """Return {"files", "before"}: the files after the cursor before, or
+        from the newest with none, at most OUTPUTS_PAGE, each as _shown
+        gives it; and the cursor of the next page, or None when no file is
+        left after this one. A file gone between its listing and its
+        reading is left out. Raises UnknownPage for a cursor not of the form
+        a page gives."""
+        after = None if before is None else _place(before)
+        listed = sorted(((_place(cursor_of(each)), each)
+                         for each in self._files.outputs()),
+                        key=lambda pair: pair[0])
+        if after is not None:
+            listed = [pair for pair in listed if pair[0] > after]
+        page = [output for _, output in listed[:OUTPUTS_PAGE]]
+        shown = [self._shown(output) for output in page]
+        return {"files": [each for each in shown if each is not None],
+                "before": cursor_of(page[-1]) if len(listed) > len(page)
+                else None}
+
+    def open(self, path: str) -> tuple[Opened, Found, str] | str:
+        """Open the file under OUTPUTS at path, relative to the Workspace,
+        with what its bytes are and its name, for its bytes to be served
+        from the start of its stream; or return GONE or NOT_A_FILE, as the
+        port's open_output does. Nothing of a version known already is read
+        for it. Raises FileRefused, with the stream closed, for a file that
+        cannot be opened by the rules a listed one is held to, and OSError
+        for one that cannot be read."""
+        name = PurePosixPath(path).name
+        opened = self._files.open_output(path)
+        if isinstance(opened, str):
+            return opened
+        try:
+            _refused(name, opened.bytes)
+            found = self._found(path, name, opened)
+            opened.stream.seek(0)
+        except BaseException:
+            opened.stream.close()
+            raise
+        return opened, found, name
+
+    def _shown(self, output: Output) -> dict[str, Any] | None:
+        """Return a file under OUTPUTS as the App lists it, or None when it
+        cannot be opened to be read: {"id", "name", "media_type", "bytes",
+        "width", "height", "direction", "folder", "changed", "cursor",
+        "refused"}.
+
+        The first seven are a file's object, as a presented file's: its
+        name is its path's last part, its type what its bytes were found to
+        be, its size its folder's, and its direction "presented". folder is
+        the path of the folder it lies in under OUTPUTS, or "" for OUTPUTS
+        itself; changed, when it was last changed, to the second, in ISO
+        8601 with its offset; cursor, its place in the order, as cursor_of
+        gives it; and refused, None, or the kind of refusal, a word of
+        file_types, for a file that cannot be opened, whose type and sides
+        are then None."""
+        path = PurePosixPath(output.path)
+        found: Found | None = None
+        refused: str | None = None
+        try:
+            found = self._listed(output, path.name)
+        except FileRefused as refusal:
+            refused = refusal.kind
+        except _Gone:
+            return None
+        return {"id": output_id(output.path), "name": path.name,
+                "media_type": found.media_type if found else None,
+                "bytes": output.bytes,
+                "width": found.width if found else None,
+                "height": found.height if found else None,
+                "direction": "presented",
+                "folder": "/".join(path.parent.relative_to(OUTPUTS).parts),
+                "changed": datetime.fromtimestamp(
+                    output.changed // 10 ** 9, timezone.utc).isoformat(),
+                "cursor": cursor_of(output),
+                "refused": refused}
+
+    def _listed(self, output: Output, name: str) -> Found:
+        """What a listed file's bytes are, the file opened only where its
+        version is not known yet. Raises FileRefused, or _Gone when it
+        cannot be opened."""
+        _refused(name, output.bytes)
+        with self._reading:
+            known = self._known(output.path, (output.bytes, output.changed))
+        if known is not None:
+            return _given(known)
+        try:
+            opened = self._files.open_output(output.path)
+        except OSError:
+            raise _Gone() from None
+        if isinstance(opened, str):
+            raise _Gone()
+        with opened.stream:
+            return self._found(output.path, name, opened)
+
+    def _found(self, path: str, name: str, opened: Opened) -> Found:
+        """What an opened file's bytes are, read from its stream only where
+        its version is not known yet. Raises FileRefused."""
+        version = (opened.bytes, opened.changed)
+        with self._reading:
+            known = self._known(path, version)
+            if known is None:
+                try:
+                    known = found_in(name, opened.stream, opened.bytes, PIECE)
+                except FileRefused as refused:
+                    known = refused.kind
+                self._verdicts[path] = version, known
+                self._verdicts.move_to_end(path)
+                if len(self._verdicts) > VERDICTS_KEPT:
+                    self._verdicts.popitem(last=False)
+        return _given(known)
+
+    def _known(self, path: str, version: tuple[int, int]) \
+            -> Found | str | None:
+        """What a version of the file at path was found to be, or the kind
+        it was refused by; None when it is not known."""
+        held, known = self._verdicts.get(path, (None, None))
+        if held != version:
+            return None
+        self._verdicts.move_to_end(path)
+        return known
 
 
-def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
-    """Return a file under OUTPUTS as the App lists it, or None when it
-    cannot be opened to be read: {"id", "name", "media_type", "bytes",
-    "width", "height", "direction", "folder", "changed", "cursor",
-    "refused"}.
-
-    The first seven are a file's object, as a presented file's: its name
-    is its path's last part, its type what its bytes were found to be, its
-    size its folder's, and its direction "presented". folder is the path of the
-    folder it lies in under OUTPUTS, or "" for OUTPUTS itself; changed,
-    when it was last changed, to the second, in ISO 8601 with its offset;
-    cursor, its place in the order, as cursor_of gives it; and refused,
-    None, or the kind of refusal, a word of file_types, for a file that
-    cannot be opened, whose type and sides are then None."""
-    path = PurePosixPath(output.path)
-    name = path.name
-    found: Found | None = None
-    refused: str | None = None
-    try:
-        found = _found(files, output, name)
-    except FileRefused as refusal:
-        refused = refusal.kind
-    except _Gone:
-        return None
-    return {"id": output_id(output.path), "name": name,
-            "media_type": found.media_type if found else None,
-            "bytes": output.bytes,
-            "width": found.width if found else None,
-            "height": found.height if found else None,
-            "direction": "presented",
-            "folder": "/".join(path.parent.relative_to(OUTPUTS).parts),
-            "changed": datetime.fromtimestamp(
-                output.changed // 10 ** 9, timezone.utc).isoformat(),
-            "cursor": cursor_of(output),
-            "refused": refused}
-
-
-def output_opened(files: Files, path: str) -> tuple[Opened, Found, str] | str:
-    """Open the file under OUTPUTS at path, relative to the Workspace, with
-    what its bytes are and its name, for its bytes to be served from the
-    start of its stream; or return GONE or NOT_A_FILE, as the port's
-    open_output does. Raises FileRefused, with the stream closed, for a
-    file that cannot be opened by the rules a listed one is held to, and
-    OSError for one that cannot be read."""
-    name = PurePosixPath(path).name
-    opened = files.open_output(path)
-    if isinstance(opened, str):
-        return opened
-    try:
-        _refused(name, opened.bytes)
-        found = found_in(name, opened.stream, PIECE)
-        opened.stream.seek(0)
-    except BaseException:
-        opened.stream.close()
-        raise
-    return opened, found, name
-
-
-class _Gone(Exception):
-    """A file listed that could not be opened to be read."""
+def _given(known: Found | str) -> Found:
+    """What a file was found to be. Raises FileRefused for the kind of a
+    refusal."""
+    if isinstance(known, str):
+        raise FileRefused(known)
+    return known
 
 
 def _refused(name: str, size: int) -> None:
@@ -146,20 +225,6 @@ def _refused(name: str, size: int) -> None:
         raise FileRefused(file_types.BAD_NAME)
     if size > file_types.MOST_BYTES:
         raise FileRefused(file_types.TOO_LARGE)
-
-
-def _found(files: Files, output: Output, name: str) -> Found:
-    """What a listed file is, from its bytes. Raises FileRefused, or _Gone
-    when it cannot be opened."""
-    _refused(name, output.bytes)
-    try:
-        opened = files.open_output(output.path)
-    except OSError:
-        raise _Gone() from None
-    if isinstance(opened, str):
-        raise _Gone()
-    with opened.stream as stream:
-        return found_in(name, stream, PIECE)
 
 
 def _place(cursor: str) -> tuple[int, str]:

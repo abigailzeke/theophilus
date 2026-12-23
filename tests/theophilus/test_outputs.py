@@ -16,13 +16,8 @@ from fakes import FakeFiles
 from files_support import CSV, MARKDOWN, PDF, png
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MOST_BYTES, FileRefused, Found
-from theophilus.outputs import (
-    OUTPUTS_PAGE,
-    UnknownPage,
-    output_id,
-    output_opened,
-    outputs_page,
-)
+from theophilus import outputs
+from theophilus.outputs import OUTPUTS_PAGE, Outputs, UnknownPage, output_id
 from theophilus.ports.files import GONE, NOT_A_FILE, OUTPUTS, Output
 
 AT = datetime(2026, 12, 12, 9, 30, tzinfo=timezone.utc)
@@ -57,7 +52,7 @@ def test_a_page_is_newest_first_each_as_a_presented_files_object(files):
     put(files, "week/days/fares.csv", CSV, 3)
     put(files, "pier.png", png(9, 11), 2)
     put(files, "tickets.pdf", PDF, 0)
-    page = outputs_page(files)
+    page = Outputs(files).page()
     assert page["before"] is None
     assert [(each["name"], each["folder"], each["media_type"], each["bytes"],
              each["width"], each["height"]) for each in page["files"]] == [
@@ -84,13 +79,13 @@ def test_a_listed_files_id_is_of_its_path_alone():
 def test_none_are_listed_with_no_outputs(files):
     files.put("uploads/2026-12-12/0123456789abcdef.md", MARKDOWN)
     files.put("notes.md", MARKDOWN)
-    assert outputs_page(files) == {"files": [], "before": None}
+    assert Outputs(files).page() == {"files": [], "before": None}
 
 
 def test_files_changed_at_the_same_time_are_in_the_order_of_their_ids(files):
     for name in ("a.md", "b.md", "c.md", "d.md"):
         put(files, name, MARKDOWN)
-    assert [each["id"] for each in outputs_page(files)["files"]] == \
+    assert [each["id"] for each in Outputs(files).page()["files"]] == \
         sorted(output_id(f"{OUTPUTS}/{name}")
                for name in ("a.md", "b.md", "c.md", "d.md"))
 
@@ -98,14 +93,14 @@ def test_files_changed_at_the_same_time_are_in_the_order_of_their_ids(files):
 def test_more_files_than_a_page_holds_are_reached_by_its_cursor(files):
     for at in range(OUTPUTS_PAGE + 3):
         put(files, f"day-{at:02}.md", MARKDOWN, at)
-    first = outputs_page(files)
+    first = Outputs(files).page()
     newest = OUTPUTS_PAGE + 2
     assert [each["name"] for each in first["files"]] == \
         [f"day-{at:02}.md" for at in range(newest, 2, -1)]
     last = first["files"][-1]
     assert first["before"] == last["cursor"] == \
         f"{nanoseconds(3)}.{last['id']}"
-    second = outputs_page(files, first["before"])
+    second = Outputs(files).page(first["before"])
     assert [each["name"] for each in second["files"]] == \
         ["day-02.md", "day-01.md", "day-00.md"]
     assert second["before"] is None
@@ -116,7 +111,7 @@ def test_a_page_after_a_cursor_takes_up_a_tie_after_its_file(files):
         put(files, name, MARKDOWN)
     ids = sorted(output_id(f"{OUTPUTS}/{name}")
                  for name in ("a.md", "b.md", "c.md"))
-    after = outputs_page(files, f"{nanoseconds(0)}.{ids[0]}")
+    after = Outputs(files).page(f"{nanoseconds(0)}.{ids[0]}")
     assert [each["id"] for each in after["files"]] == ids[1:]
 
 
@@ -129,19 +124,19 @@ def test_each_file_has_its_own_cursor_to_the_nanosecond(tmp_path):
         (tmp_path / OUTPUTS / name).write_bytes(MARKDOWN)
         os.utime(tmp_path / OUTPUTS / name, ns=(1, second + nanoseconds))
     adapter = WorkspaceFiles(tmp_path)
-    page = outputs_page(adapter)
+    page = Outputs(adapter).page()
     assert [(each["name"], each["cursor"]) for each in page["files"]] == [
         (name, f"{second + nanoseconds}.{output_id(f'{OUTPUTS}/{name}')}")
         for name, nanoseconds in (("b.md", 999_999_999), ("c.md", 5),
                                   ("a.md", 1))]
-    assert [each["name"] for each in outputs_page(
-        adapter, page["files"][0]["cursor"])["files"]] == ["c.md", "a.md"]
+    assert [each["name"] for each in Outputs(adapter).page(
+        page["files"][0]["cursor"])["files"]] == ["c.md", "a.md"]
 
 
 def test_exactly_a_page_of_files_leaves_no_cursor(files):
     for at in range(OUTPUTS_PAGE):
         put(files, f"day-{at:02}.md", MARKDOWN, at)
-    page = outputs_page(files)
+    page = Outputs(files).page()
     assert len(page["files"]) == OUTPUTS_PAGE and page["before"] is None
 
 
@@ -150,11 +145,11 @@ def test_exactly_a_page_of_files_leaves_no_cursor(files):
     f"1:{'0' * 16}", f"{'1' * 21}.{'0' * 16}", f" 1.{'0' * 16}"])
 def test_a_cursor_not_of_the_form_a_page_gives_is_unknown(files, cursor):
     with pytest.raises(UnknownPage):
-        outputs_page(files, cursor)
+        Outputs(files).page(cursor)
 
 
 def test_a_cursor_before_1970_is_of_the_form(files):
-    assert outputs_page(files, f"-5.{'0' * 16}") == \
+    assert Outputs(files).page(f"-5.{'0' * 16}") == \
         {"files": [], "before": None}
 
 
@@ -166,7 +161,7 @@ def test_a_cursor_before_1970_is_of_the_form(files):
 def test_a_file_that_cannot_be_opened_says_why_and_has_no_type(files, data,
                                                                kind):
     put(files, "itinerary.docx", data)
-    shown, = outputs_page(files)["files"]
+    shown, = Outputs(files).page()["files"]
     assert (shown["refused"], shown["media_type"], shown["bytes"],
             shown["width"], shown["height"]) == (kind, None, len(data), None,
                                                  None)
@@ -178,7 +173,7 @@ def test_a_file_over_the_limit_is_refused_by_its_size_unread(files):
     files.outputs = lambda: tuple(
         Output(each.path, MOST_BYTES + 1, each.changed) for each in listed)
     opened = opened_of(files)
-    shown, = outputs_page(files)["files"]
+    shown, = Outputs(files).page()["files"]
     assert (shown["refused"], shown["bytes"], opened) == \
         ("too_large", MOST_BYTES + 1, [])
 
@@ -186,13 +181,13 @@ def test_a_file_over_the_limit_is_refused_by_its_size_unread(files):
 def test_a_file_over_the_limit_is_refused_as_it_is_opened(files):
     put(files, "film.txt", b"x" * (MOST_BYTES + 1))
     with pytest.raises(FileRefused) as refused:
-        output_opened(files, f"{OUTPUTS}/film.txt")
+        Outputs(files).open(f"{OUTPUTS}/film.txt")
     assert refused.value.kind == "too_large"
 
 
 def test_a_name_no_file_may_have_is_refused_unread(files):
     put(files, "plan\x07.md", MARKDOWN)
-    shown, = outputs_page(files)["files"]
+    shown, = Outputs(files).page()["files"]
     assert shown["refused"] == "bad_name" and shown["name"] == "plan\x07.md"
 
 
@@ -202,7 +197,7 @@ def test_a_file_gone_between_its_listing_and_its_reading_is_left_out(files):
     reading = files.open_output
     files.open_output = lambda path: GONE if path.endswith("gone.md") else \
         reading(path)
-    assert [each["name"] for each in outputs_page(files)["files"]] == \
+    assert [each["name"] for each in Outputs(files).page()["files"]] == \
         ["plan.md"]
 
 
@@ -210,14 +205,110 @@ def test_only_the_files_of_the_page_are_read_each_once(files):
     for at in range(OUTPUTS_PAGE + 5):
         put(files, f"day-{at:02}.md", MARKDOWN, at)
     opened = opened_of(files)
-    outputs_page(files)
+    Outputs(files).page()
     assert len(opened) == len(set(opened)) == OUTPUTS_PAGE
     assert f"{OUTPUTS}/day-00.md" not in opened
 
 
+# What is read of a file, and what is kept of it.
+
+
+def read_of(files):
+    """How many bytes are read of each file under outputs/ from now on, by
+    its path."""
+    read = {}
+    opening = files.open_output
+
+    def opened(path):
+        given = opening(path)
+        if isinstance(given, str):
+            return given
+        stream, reading = given.stream, given.stream.read
+
+        def counted(size=-1):
+            data = reading(size)
+            read[path] = read.get(path, 0) + len(data)
+            return data
+        stream.read = counted
+        return given
+    files.open_output = opened
+    return read
+
+
+def test_a_pdf_is_listed_from_its_head_and_any_other_file_from_the_whole(
+        files):
+    put(files, "tickets.pdf", PDF + b"\x00" * outputs.PIECE * 3)
+    put(files, "plan.md", MARKDOWN * 5000)
+    read = read_of(files)
+    listed = {each["name"]: each for each in Outputs(files).page()["files"]}
+    assert (listed["tickets.pdf"]["media_type"],
+            listed["tickets.pdf"]["bytes"]) == (
+        "application/pdf", len(PDF) + outputs.PIECE * 3)
+    assert read == {f"{OUTPUTS}/tickets.pdf": outputs.PIECE,
+                    f"{OUTPUTS}/plan.md": len(MARKDOWN) * 5000}
+
+
+def test_a_version_of_a_file_is_read_once_however_often_it_is_asked_for(
+        files):
+    put(files, "plan.md", MARKDOWN)
+    put(files, "itinerary.docx", b"PK\x03\x04\x00")
+    made = Outputs(files)
+    first = made.page()
+    read, opened = read_of(files), opened_of(files)
+    # Listed again, a refusal as a type: no file is opened.
+    assert made.page() == first and opened == []
+    # Opened to be served, and refused: nothing is read for it.
+    made.open(f"{OUTPUTS}/plan.md")[0].stream.close()
+    with pytest.raises(FileRefused) as refused:
+        made.open(f"{OUTPUTS}/itinerary.docx")
+    assert refused.value.kind == "unsupported_type" and read == {}
+
+
+def test_a_file_opened_first_is_listed_unread(files):
+    put(files, "plan.md", MARKDOWN)
+    made = Outputs(files)
+    made.open(f"{OUTPUTS}/plan.md")[0].stream.close()
+    opened = opened_of(files)
+    assert made.page()["files"][0]["media_type"] == "text/markdown"
+    assert opened == []
+
+
+@pytest.mark.parametrize(("data", "minutes"), [
+    (png(9, 11), 0), (b"\x00" * len(MARKDOWN), 1)])
+def test_a_file_written_again_is_read_again_by_its_size_or_its_time(
+        files, data, minutes):
+    put(files, "plan.md", MARKDOWN)
+    made = Outputs(files)
+    before, = made.page()["files"]
+    put(files, "plan.md", data, minutes)
+    after, = made.page()["files"]
+    assert before["media_type"] == "text/markdown"
+    assert after["media_type"] == ("image/png" if minutes == 0 else None)
+    # And the version kept is the newer alone.
+    opened = opened_of(files)
+    assert made.page()["files"] == [after] and opened == []
+
+
+def test_the_files_known_are_bounded_the_longest_unasked_let_go_first(
+        files, monkeypatch):
+    monkeypatch.setattr(outputs, "VERDICTS_KEPT", 2)
+    for at, name in enumerate(("a.md", "b.md", "c.md")):
+        put(files, name, MARKDOWN, at)
+    made = Outputs(files)
+
+    def ask(name):
+        """Whether the file is read to be opened."""
+        read = read_of(files)
+        made.open(f"{OUTPUTS}/{name}")[0].stream.close()
+        return read != {}
+    assert [ask(name) for name in ("a.md", "b.md", "a.md", "c.md", "a.md",
+                                   "b.md")] == \
+        [True, True, False, True, False, True]
+
+
 def test_a_listed_file_is_opened_by_its_path_at_its_start(files):
     put(files, "week/pier.png", png(9, 11))
-    opened, found, name = output_opened(files, f"{OUTPUTS}/week/pier.png")
+    opened, found, name = Outputs(files).open(f"{OUTPUTS}/week/pier.png")
     with opened.stream as stream:
         assert stream.read() == png(9, 11)
     assert (found, name) == (Found("image/png", len(png(9, 11)), 9, 11),
@@ -227,9 +318,9 @@ def test_a_listed_file_is_opened_by_its_path_at_its_start(files):
 def test_a_path_no_file_under_outputs_has_opens_none(files):
     put(files, "week/plan.md", MARKDOWN)
     files.put("notes.md", MARKDOWN)
-    assert output_opened(files, f"{OUTPUTS}/plan.md") == GONE
-    assert output_opened(files, f"{OUTPUTS}/week") == NOT_A_FILE
-    assert output_opened(files, "notes.md") == NOT_A_FILE
+    assert Outputs(files).open(f"{OUTPUTS}/plan.md") == GONE
+    assert Outputs(files).open(f"{OUTPUTS}/week") == NOT_A_FILE
+    assert Outputs(files).open("notes.md") == NOT_A_FILE
 
 
 def test_a_listed_file_refused_by_its_bytes_is_closed_as_it_is_refused(
@@ -244,7 +335,7 @@ def test_a_listed_file_refused_by_its_bytes_is_closed_as_it_is_refused(
         return opened
     files.open_output = kept
     with pytest.raises(FileRefused) as refused:
-        output_opened(files, f"{OUTPUTS}/itinerary.docx")
+        Outputs(files).open(f"{OUTPUTS}/itinerary.docx")
     assert refused.value.kind == "unsupported_type"
     assert [stream.closed for stream in streams] == [True]
 
@@ -256,9 +347,9 @@ def test_the_adapter_serves_what_it_lists_and_follows_no_link(tmp_path):
     (tmp_path / "secret.md").write_bytes(b"the key")
     (workspace / OUTPUTS / "secret.md").symlink_to(tmp_path / "secret.md")
     adapter = WorkspaceFiles(workspace)
-    assert [each["name"] for each in outputs_page(adapter)["files"]] == \
+    assert [each["name"] for each in Outputs(adapter).page()["files"]] == \
         ["plan.md"]
-    opened, _, _ = output_opened(adapter, f"{OUTPUTS}/plan.md")
+    opened, _, _ = Outputs(adapter).open(f"{OUTPUTS}/plan.md")
     with opened.stream as stream:
         assert stream.read() == MARKDOWN
-    assert output_opened(adapter, f"{OUTPUTS}/secret.md") == NOT_A_FILE
+    assert Outputs(adapter).open(f"{OUTPUTS}/secret.md") == NOT_A_FILE

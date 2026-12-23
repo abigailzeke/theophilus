@@ -295,18 +295,36 @@ def test_bad_name_is_a_kind_of_its_own():
     assert BAD_NAME == "bad_name"
 
 
-def test_a_file_read_whole_from_a_stream_is_what_its_bytes_are():
-    reads = []
+class Counted(io.BytesIO):
+    """A stream that keeps the size each read of it asked for."""
 
-    class Counted(io.BytesIO):
-        def read(self, size=-1):
-            reads.append(size)
-            return super().read(size)
-    assert found_in("pier.png", Counted(png(9, 11)), HEAD) == \
-        Found(PNG, len(png(9, 11)), 9, 11)
+    def __init__(self, data):
+        super().__init__(data)
+        self.reads = []
+
+    def read(self, size=-1):
+        self.reads.append(size)
+        return super().read(size)
+
+
+def found(name, data, piece=64 * 1024):
+    """What found_in finds of a file of data, and the reads it made."""
+    stream = Counted(data)
+    return found_in(name, stream, len(data), piece), stream.reads
+
+
+def test_a_file_read_from_a_stream_is_what_its_bytes_are():
+    pier, reads = found("pier.png", png(9, 11), HEAD)
+    assert pier == Found(PNG, len(png(9, 11)), 9, 11)
     assert set(reads) == {HEAD} and len(reads) > 2
-    assert found_in("plan.md", io.BytesIO(MARKDOWN), 64 * 1024) == \
+    assert found("plan.md", MARKDOWN)[0] == \
         Found(MARKDOWN_TYPE, len(MARKDOWN))
     with pytest.raises(FileRefused) as refused:
-        found_in("plan.md", io.BytesIO(b"# Plan\x00"), 4)
+        found("plan.md", b"# Plan\x00", 4)
     assert refused.value.kind == UNSUPPORTED_TYPE
+
+
+def test_a_pdf_in_a_stream_is_known_from_its_head_and_read_no_further():
+    whole = PDF + b"\x00" * 1000
+    assert found("fares.pdf", whole, 64) == \
+        (Found(PDF_TYPE, len(whole)), [64])

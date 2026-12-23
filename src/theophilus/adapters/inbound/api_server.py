@@ -107,7 +107,7 @@ from theophilus.http_guard import (
     streamed_body,
 )
 from theophilus.notices import NoticeBoard
-from theophilus.outputs import UnknownPage, output_opened, outputs_page
+from theophilus.outputs import Outputs, UnknownPage
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
@@ -656,6 +656,7 @@ class ApiServer:
         self.chat = chat
         self.board = board if board is not None else FileBoard()
         self.files = files
+        self.outputs = None if files is None else Outputs(files)
         self.record_attachment = record_attachment
         self.attachment = attachment
         self.clock = clock
@@ -2042,7 +2043,7 @@ class _Handler(BaseHTTPRequestHandler):
         first by when each was last changed, then by ID, each {"id",
         "name", "media_type", "bytes", "width", "height", "direction",
         "folder", "changed", "cursor", "refused"} (theophilus.outputs,
-        output_shown), its bytes at GET /api/outputs/<path>, by its folder
+        Outputs), its bytes at GET /api/outputs/<path>, by its folder
         and its name; and "before", the cursor of the page's last file, or
         null when none is left after it. With ?before=<cursor>, the page
         after that cursor. A folder outputs/ that does not exist yet, or is
@@ -2051,7 +2052,7 @@ class _Handler(BaseHTTPRequestHandler):
         400 "bad_request" for a cursor not of the form a page gives, or
         given twice; 404, as an unknown route is, for a server that keeps
         no files. GET alone."""
-        if api.files is None:
+        if api.outputs is None:
             return self._refuse(404, "not_found", "There is no such route.")
         cursors = [value for key, value in parse_qsl(
             urlsplit(self.path).query, keep_blank_values=True)
@@ -2059,7 +2060,7 @@ class _Handler(BaseHTTPRequestHandler):
         if len(cursors) > 1:
             return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
         try:
-            page = outputs_page(api.files, cursors[0] if cursors else None)
+            page = api.outputs.page(cursors[0] if cursors else None)
         except UnknownPage:
             return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
         self._json(200, page)
@@ -2085,13 +2086,13 @@ class _Handler(BaseHTTPRequestHandler):
           500 "not_read"     a file that cannot be read
 
         404, as an unknown route is, for a server that keeps no files."""
-        if api.files is None:
+        if api.outputs is None:
             return self._refuse(404, "not_found", "There is no such route.")
         path = _output_path(ident)
         if path is None:
             return self._refuse_output("bad_request")
         try:
-            found = output_opened(api.files, path)
+            found = api.outputs.open(path)
         except FileRefused as refused:
             status, told = FILE_REFUSED[refused.kind]
             return self._refuse(status, refused.kind, told)

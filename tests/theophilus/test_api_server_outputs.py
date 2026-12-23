@@ -8,6 +8,8 @@ memory. The harness is test_api_server_files.py's. Every file is made here,
 and none is of anybody."""
 
 import os
+from dataclasses import replace
+from unittest.mock import MagicMock
 from urllib.parse import quote
 
 import pytest
@@ -171,6 +173,27 @@ def test_a_files_version_in_its_address_is_accepted_and_ignored(world,
     status, headers, body = fetched(world, f"{path}?{query}")
     assert (status, body, headers["ETag"]) == (200, MARKDOWN, plain["ETag"])
     assert requests_logged(world.log)[-1] == "GET /api/outputs/<path> 200"
+
+
+def test_a_304_of_a_file_already_known_reads_nothing_of_it(world):
+    written(world, "plan.md", MARKDOWN)
+    _, headers, _ = fetched(world, "plan.md")
+    opening, read = world.server.files.open_output, []
+
+    def counted(path):
+        opened = opening(path)
+        reading = opened.stream.read
+        stream = MagicMock(wraps=opened.stream)
+        stream.__enter__ = lambda self: self
+        stream.__exit__ = lambda self, *raised: opened.stream.close()
+        stream.read = lambda size: read.append(size) or reading(size)
+        return replace(opened, stream=stream)
+    world.server.files.open_output = counted
+    status, again, body = fetched(world, "plan.md",
+                                  {"If-None-Match": headers["ETag"]})
+    assert (status, body, read) == (304, b"", [])
+    assert again["Content-Type"] == headers["Content-Type"]
+    assert fetched(world, "plan.md")[2] == MARKDOWN and read != []
 
 
 def test_a_listed_file_has_every_header_a_presented_one_has(world):
