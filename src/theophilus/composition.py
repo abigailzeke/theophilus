@@ -671,6 +671,7 @@ class Theophilus:
             consolidation_state=api.consolidation_state,
             consolidation_begun=api.consolidation_begun,
             consolidation_requested_by=api.consolidation_requested_by,
+            agent_profile=api.agent_profile,
             # The memory's line at the top of the conversation: the hour a
             # day starts, and the next start of a day, reckoned as the
             # Scheduler reckons it.

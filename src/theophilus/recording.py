@@ -307,6 +307,11 @@ MEMORY = Table(Memory, "memory", (
         session=lambda call: call.arg(0, "session"),
         correlate=lambda call, held: _set_session(
             call.arg(0, "session"), held)),
+    # Whether there is one, and never a word of it.
+    "agent_profile": Member(
+        "debug",
+        lambda call: {"present": call.result is not None} if _ok(call)
+        else {}),
     "record_message": Member(
         "info",
         lambda call: {"sender": _word_in(call.arg(0, "message").sender,

@@ -1,7 +1,8 @@
 """Small fakes of the API server's parts, for a test that builds a server
 and has no use for some of them. Each holds nothing and changes nothing:
 no permission request waits, no photo is kept, no connection is listed,
-no session's wrap-up has begun, and First words records nothing."""
+no session's wrap-up has begun, the memory keeps no profile of the agent,
+and First words records nothing."""
 
 import threading
 import time
@@ -109,6 +110,7 @@ def parts(**given: Any) -> dict[str, Any]:
         "consolidation_state": lambda session: None,
         "consolidation_begun": lambda session: None,
         "consolidation_requested_by": lambda session: None,
+        "agent_profile": lambda: None,
         "day_start_hour": lambda: DAY_START,
         "next_day_start": lambda hour: NEXT_DAY_START,
         "first_words": lambda *, on_text: None,

@@ -169,7 +169,8 @@ class FakeMemory:
     set_parties refuses, with NameTaken, a name that one of entities holds
     once the parties are named; before then, a party takes the entity that
     holds its name. build_context gives context to each session, kept at
-    its first call. record_message records a message once: a message whose
+    its first call. agent_profile gives profile, once the parties are
+    named. record_message records a message once: a message whose
     conversation ID it holds, with the same sender, text and job, comes
     back as it was held, with created False, in whatever session; with
     another sender, text or job, it is refused with ConversationIdTaken. It
@@ -237,8 +238,10 @@ class FakeMemory:
     def __init__(self, context: SessionContext = SessionContext(()),
                  rows: Iterable[Row] = (),
                  search_tool: SearchTool = SEARCH_TOOL,
-                 entities: Iterable[str] = ()) -> None:
+                 entities: Iterable[str] = (),
+                 profile: str | None = None) -> None:
         self.context = context
+        self.profile = profile
         self.rows = tuple(rows)
         self.tool = search_tool
         self.entities = list(entities)
@@ -293,6 +296,10 @@ class FakeMemory:
         _check_session(session)
         self.contexts.append(session)
         return self._built.setdefault(session, self.context)
+
+    def agent_profile(self) -> str | None:
+        self._check_open()
+        return None if self.parties is None else self.profile
 
     def record_message(self, message: Message) -> Recorded:
         self._check_open()

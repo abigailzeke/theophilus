@@ -6,13 +6,16 @@ tasks is written here.
 
 Where the two are arranged differently, a Subject says how: an entity
 besides the parties is made in the fake by naming it, and in Mind Palace by
-the wrap-up of a session that names it."""
+the wrap-up of a session that names it; and the agent's profile is given to
+the fake, and written in Mind Palace by the wrap-up of a session in which
+the user says what it holds."""
 
 import json
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import pytest
 
@@ -48,18 +51,57 @@ NOTHING_FOUND = json.dumps({"new_entities": [], "episodes": []})
 
 SEARCH_KEYS = {"entity", "date", "words", "of", "before"}
 
+# What the user says of the agent, and the profile the memory then keeps of
+# it.
+OF_THE_AGENT = "Lark keeps Ana Lima's diary."
+AGENT_PROFILE = (f"## Facts\n\n- {OF_THE_AGENT}\n\n"
+                 "## State\n\nNothing recorded.\n\n"
+                 "## Essence\n\nNothing recorded.")
+
 
 @dataclass
 class Subject:
-    """The memory under test, and how to make an entity besides the
-    parties hold a name, once the parties are named."""
+    """The memory under test; how to make an entity besides the parties
+    hold a name, and how to have it keep AGENT_PROFILE of the agent, each
+    once the parties are named."""
     memory: Memory
     hold: Callable[[str], None]
+    describe: Callable[[], None]
 
 
 def faked() -> Subject:
     memory = FakeMemory()
-    return Subject(memory, memory.entities.append)
+    return Subject(memory, memory.entities.append,
+                   lambda: setattr(memory, "profile", AGENT_PROFILE))
+
+
+def describe_the_agent(memory: Memory) -> None:
+    """Has Mind Palace keep AGENT_PROFILE of the agent, entity 1, by the
+    wrap-up of a session in which the user says what it holds, each of
+    whose tasks is answered here: one episode, the event it makes, and the
+    profile the event changes."""
+    memory.record_message(said("about the agent", OF_THE_AGENT))
+    memory.begin_consolidation("about the agent")
+
+    def only(task, rows, field):
+        """The one ID a task's schema takes in a field of its rows."""
+        place = task.schema["properties"][rows]["items"]["properties"][field]
+        [id] = place.get("items", place)["enum"]
+        return id
+
+    answers = {
+        "extract": lambda task: {"new_entities": [], "episodes": [{
+            "sentence": OF_THE_AGENT, "kind": "happening", "entities": [1],
+            "message": only(task, "episodes", "message"), "when": None}]},
+        "decide": lambda task: {"events": [{
+            "text": OF_THE_AGENT, "entities": [1], "pairs": [],
+            "episodes": [only(task, "events", "episodes")]}]},
+        "update": lambda task: {
+            "facts": [OF_THE_AGENT], "state": [], "essence": [],
+            "index_line": "The assistant."}}
+    while (task := memory.next_task()) is not None:
+        assert memory.complete_task(task.id,
+                                    json.dumps(answers[task.kind](task)))
 
 
 def mind_palace(directory) -> Subject:
@@ -83,7 +125,7 @@ def mind_palace(directory) -> Subject:
                           "kind": "happening", "entities": [name],
                           "message": message, "when": None}]}))
 
-    return Subject(memory, hold)
+    return Subject(memory, hold, partial(describe_the_agent, memory))
 
 
 @pytest.fixture(params=["fake", "mind palace"])
@@ -657,10 +699,33 @@ def test_closing_twice_does_nothing(memory):
     memory.close()
 
 
+# The agent's own profile.
+
+
+def test_the_agent_has_no_profile_before_the_parties_are_named(memory):
+    assert memory.agent_profile() is None
+
+
+def test_the_agent_has_no_profile_until_the_memory_has_written_one(memory):
+    task = wrapped_up(memory)
+    assert memory.agent_profile() is None
+    assert memory.complete_task(task.id, NOTHING_FOUND)
+    assert memory.consolidation_state("s-1") == "done"
+    assert memory.agent_profile() is None
+
+
+def test_the_agents_profile_is_read_as_it_is_kept(subject):
+    subject.memory.set_parties(LARK_AND_ANA)
+    subject.describe()
+    assert subject.memory.agent_profile() == AGENT_PROFILE
+    assert subject.memory.agent_profile() == AGENT_PROFILE
+
+
 # Every operation but close, with arguments it would otherwise take.
 EVERY_OPERATION = {
     "set_parties": lambda memory: memory.set_parties(LARK_AND_ANA),
     "build_context": lambda memory: memory.build_context("s-1"),
+    "agent_profile": lambda memory: memory.agent_profile(),
     "record_message": lambda memory: memory.record_message(
         said("s-2", "Good morning.")),
     "read_messages": lambda memory: memory.read_messages(),
