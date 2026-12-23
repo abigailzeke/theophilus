@@ -10,7 +10,7 @@ import pytest
 
 from palace.core import limits
 from palace.core.failures import Failure
-from palace.outbound.sqlite import turns
+from palace.outbound.sqlite import driver, turns
 from palace.ports.db import OutOfTime, StorageUnavailable
 from support import record
 
@@ -135,6 +135,23 @@ def test_the_wait_for_a_turn_is_part_of_a_reads_time(database):
     # It waits no more, and the turn goes to who asks next.
     with database.reading(60, _waiting) as unit:
         assert unit.newest_message() == 0
+
+
+def test_a_read_that_waited_has_what_is_left_of_its_time(database,
+                                                         monkeypatch):
+    left, ended_after = [], driver.ended_after
+
+    def seen(connection, seconds, gone):
+        left.append(seconds)
+        return ended_after(connection, seconds, gone)
+
+    monkeypatch.setattr(driver, "ended_after", seen)
+    asking = Asking(database)
+    with database.writing():
+        asking.read("read", seconds=60)
+        time.sleep(0.2)
+    assert asking.ended() == ["read"]
+    assert 0 < left[0] <= 59.8
 
 
 def test_a_turn_that_comes_as_the_wait_ends_is_taken_and_handed_on(

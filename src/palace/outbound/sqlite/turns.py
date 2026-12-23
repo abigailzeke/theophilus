@@ -1,8 +1,8 @@
 """Whose turn it is on the database's one connection.
 
 One unit has it at a time. A write goes before the reads that wait, so that
-it is held up by the read under way and by no other. Writes go in the order
-they asked, and so do reads."""
+no more than the one read under way holds it up. Writes go in the order they
+asked, and so do reads."""
 
 import threading
 from collections import deque
