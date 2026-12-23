@@ -70,9 +70,10 @@ message is submitted, that a reply has begun. A message sent again and
 not recorded again announces no message.
 
 The context submitted opens with the self-description, SELF_DESCRIPTION
-beside this module, which says what the agent can do. It ships with the
-package and is only read. It comes ahead of the memory's parts in every
-session, so the agent knows itself in each."""
+beside this module, which says what the agent can do and how it writes, as
+in a messenger. It ships with the package and is only read. It comes ahead
+of the memory's parts in every session, whatever the provider, so the
+agent knows itself in each."""
 
 import functools
 from collections.abc import Callable, Sequence
