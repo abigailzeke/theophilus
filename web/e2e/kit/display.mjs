@@ -50,7 +50,8 @@ const BADGES = [
 ]
 
 // Each meter: its state, the percentage it reads out, or null for none,
-// what it says, and how much of it is drawn filled, in percent.
+// what it says, how much of it is drawn filled, in percent, and its name
+// where its label is short for one.
 const RINGS = [
   { state: 'meter-ring-0', value: 0, says: '0%', filled: 0 },
   { state: 'meter-ring-half', value: 50, says: '50%', filled: 50 },
@@ -58,6 +59,8 @@ const RINGS = [
   { state: 'meter-ring-full', value: 100, says: '100%', filled: 100 },
   { state: 'meter-ring-warn', value: 50, says: '50%', filled: 50, warn: true },
   { state: 'meter-ring-none', value: null, says: 'Nothing yet', filled: 0 },
+  { state: 'meter-ring-named', value: 50, says: '50%', filled: 50, name: 'A share by name' },
+  { state: 'meter-ring-named-none', value: null, says: 'Nothing yet', filled: 0, name: 'A share by name' },
 ]
 const BARS = [
   { state: 'meter-bar-0', value: 0, says: '0%', filled: 0 },
@@ -249,20 +252,21 @@ export default async function display(kit) {
       problems.length === 0, problems.join(' | '))
   }
 
-  // The meters: named by their labels in Chrome's accessibility tree, then
-  // each one's values and what it draws.
+  // The meters: named by their labels, or by the name a label is short for,
+  // in Chrome's accessibility tree, then each one's values and what it
+  // draws.
   const cdp = await page.createCDPSession()
   const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(section)})` })
   const { nodes } = await cdp.send('Accessibility.queryAXTree', { objectId: result.objectId, role: 'meter' })
   await cdp.detach()
   const named = nodes.map((node) => node.name?.value ?? '')
-  const meant = [...RINGS.filter((ring) => ring.value !== null).map(() => RING_LABEL), ...BARS.filter((bar) => bar.value !== null).map(() => BAR_LABEL)]
-  check('every meter with a share is a meter named by its label, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
+  const meant = [...RINGS.filter((ring) => ring.value !== null).map((ring) => ring.name ?? RING_LABEL), ...BARS.filter((bar) => bar.value !== null).map(() => BAR_LABEL)]
+  check('every meter with a share is a meter named by its label, or by the name it is short for, and none without one', JSON.stringify(named) === JSON.stringify(meant), `named ${JSON.stringify(named)}`)
   for (const ring of RINGS) {
     const said = await page.$eval(state(ring.state), meterSays, { ...ring, label: RING_LABEL })
     const looked = await page.$eval(state(ring.state), ringLook, { ...ring, theme })
     const problems = [...said, ...looked]
-    check(`${ring.state}: ${ring.value === null ? 'no meter, its words heard alone' : `a meter at ${ring.value} of 100`}, a ring 14 wide from the top, its stroke 3, its words 4 from it, filled to ${ring.filled}${ring.warn ? ' in amber' : ''}`,
+    check(`${ring.state}: ${ring.value === null ? `no meter, ${ring.name ? 'its name and ' : ''}its words heard and not drawn` : `a meter at ${ring.value} of 100`}, a ring 14 wide from the top, its stroke 3, its words 4 from it, filled to ${ring.filled}${ring.warn ? ' in amber' : ''}`,
       problems.length === 0, problems.join(' | '))
   }
   for (const bar of BARS) {
@@ -669,23 +673,32 @@ function sealLook(state, meant) {
 
 // Runs in the page, on a meter's state: what it says otherwise than meant.
 // With a share, a meter of 0 to 100 at its value, saying its words, named
-// by its label, its words drawn and kept from screen readers, which hear
-// the meter; with none, no meter, and its words heard and not drawn.
-function meterSays(state, { value, says, label }) {
+// by its label, or by its name with the label kept from screen readers,
+// its words drawn and kept from them too, since they hear the meter; with
+// none, no meter, its label drawn alone, and heard its label, or its name
+// in the label's place, then its words.
+function meterSays(state, { value, says, label, name: given }) {
   const problems = []
   const meter = state.querySelector('[role=meter]')
   const words = state.querySelector('[data-testid$=-says]')
+  const labelled = state.querySelector('[data-testid$=-label]')
   const drawn = !window.e2e.unseen(words)
+  if (window.e2e.unseen(labelled)) problems.push('its label not drawn')
+  if (labelled.getAttribute('aria-hidden') !== (given ? 'true' : null)) problems.push(`its label hidden from screen readers ${labelled.getAttribute('aria-hidden')}`)
   if (words.textContent.trim() !== says) problems.push(`it says "${words.textContent.trim()}"`)
   if (value === null) {
     if (meter) problems.push('a meter, where there is no share')
     if (drawn || words.hasAttribute('aria-hidden')) problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
+    const parts = [labelled, state.querySelector('[data-testid$=-name]'), words].filter((part) => part && !part.closest('[aria-hidden=true]'))
+    const heard = parts.map((part) => part.textContent.trim()).join(', ')
+    if (heard !== `${given ?? label}, ${says}`) problems.push(`heard as "${heard}"`)
+    if (parts.slice(given ? 0 : 1).some((part) => !window.e2e.unseen(part))) problems.push('its name or its words drawn')
     return problems
   }
   const values = meter ? ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map((name) => meter.getAttribute(name)) : null
   if (JSON.stringify(values) !== JSON.stringify(['0', '100', String(value), says])) problems.push(`its values ${JSON.stringify(values)}`)
-  const name = document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
-  if (name !== label) problems.push(`named by "${name}"`)
+  const name = given ? meter?.getAttribute('aria-label') : document.getElementById(meter?.getAttribute('aria-labelledby') ?? '')?.textContent.trim()
+  if (name !== (given ?? label)) problems.push(`named by "${name}"`)
   if (!drawn || words.getAttribute('aria-hidden') !== 'true') problems.push(`its words drawn ${drawn}, hidden from screen readers ${words.getAttribute('aria-hidden')}`)
   return problems
 }

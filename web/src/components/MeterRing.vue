@@ -3,8 +3,9 @@
 // as the composer's row shows the context and the week's usage. The ring
 // is a meter named by its label, or by `name` when the label is short for
 // one, and a screen reader then hears the name in the label's place. With
-// no value it is an empty ring, and only screen readers hear what it says.
-// `warn` turns the ring amber.
+// no value it is an empty ring after which the label alone is drawn, and
+// no meter: only screen readers hear what it says, after its label or its
+// name. `warn` turns the ring amber.
 import { useMeter } from '../lib/meter'
 
 const props = withDefaults(
@@ -23,7 +24,7 @@ const props = withDefaults(
   { name: undefined, filled: undefined, warn: false },
 )
 
-const { labelId, fill, meter, labelUnheard } = useMeter(props)
+const { labelId, fill, meter, labelUnheard, nameInWords } = useMeter(props)
 </script>
 
 <template>
@@ -48,6 +49,7 @@ const { labelId, fill, meter, labelUnheard } = useMeter(props)
     </span>
     <span class="flex gap-1">
       <span :id="labelId" data-testid="meter-ring-label" :aria-hidden="labelUnheard ? 'true' : undefined">{{ props.label }}</span>
+      <span v-if="nameInWords" data-testid="meter-ring-name" class="sr-only">{{ props.name }}</span>
       <span data-testid="meter-ring-says" :class="{ 'sr-only': props.value === null }" :aria-hidden="props.value === null ? undefined : 'true'">{{ props.says }}</span>
     </span>
   </span>

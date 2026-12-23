@@ -1,6 +1,7 @@
 // MeterRing: a share as a small ring, then its label and its percentage,
 // a meter named by its label, or by the name its label is short for, as
-// the box draws the context and the week's usage.
+// the box draws the context and the week's usage; and with no value, no
+// meter, its label or its name heard before its words.
 
 import { createApp } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -51,6 +52,18 @@ describe('the meter ring', () => {
     app.unmount()
     root.remove()
     expect(seen).toEqual({ name: 'Weekly usage', labelledBy: null, drawn: 'Week', labelHidden: 'true' })
+  })
+
+  it('with a name and no value, is no meter, and screen readers hear the name in its label’s place, then its words', () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(MeterRing, { label: 'Week', name: 'Weekly usage', value: null, says: 'Not reported yet' })
+    app.mount(root)
+    const heard = [...root.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !part.closest('[aria-hidden=true]')).map((part) => part.textContent)
+    const seen = { heard, meter: root.querySelector('[role=meter]'), fill: root.querySelector('circle[stroke-dasharray]'), label: root.querySelector('[data-testid=meter-ring-label]')!.textContent }
+    app.unmount()
+    root.remove()
+    expect(seen).toEqual({ heard: ['Weekly usage', 'Not reported yet'], meter: null, fill: null, label: 'Week' })
   })
 
   it('without a name, is named by its drawn label, which screen readers read', () => {
