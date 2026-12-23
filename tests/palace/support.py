@@ -63,6 +63,15 @@ def message(method, params=None, id=1, meta=META):
             "method": method, "params": params}
 
 
+def _written(message):
+    """A message as JSON in UTF-8, with nothing escaped that need not be:
+    half of a surrogate pair, which UTF-8 cannot hold, must be."""
+    try:
+        return json.dumps(message, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(message).encode("ascii")
+
+
 class Client:
     """A client of the server at port, with a key."""
 
@@ -95,7 +104,7 @@ class Client:
             if value is not None:
                 headers[name] = value
         if body is None:
-            body = json.dumps(message).encode() if message else b""
+            body = _written(message) if message else b""
         connection = http.client.HTTPConnection("127.0.0.1", self.port,
                                                 timeout=timeout)
         try:

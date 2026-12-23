@@ -44,7 +44,7 @@ def test_a_word_is_found_whatever_its_form(memory, words):
 
 @pytest.mark.parametrize("words", [
     "harb", "known-well", "won't", "5.3", "example.org", "\u4eac",
-    "\u0939\u0928"])
+    "\u0928\u093f\u0939"])
 def test_what_is_not_there_is_not_found(memory, words):
     """Nor are the parts of a word in another order, or by themselves."""
     record(memory, "The harbour, 3 or 5 km, a well known t: won "
@@ -71,6 +71,11 @@ def test_the_best_match_is_first_and_the_newest_among_equals(memory):
         ["message:4", "message:3", "message:2", "message:1"]
 
 
+def test_the_best_match_is_on_the_first_page_however_old_it_is(memory):
+    record(memory, "harbour harbour", *["the harbour once"] * 40)
+    assert memory.search_text("harbour")["rows"][0]["id"] == "message:1"
+
+
 def test_as_many_words_as_an_argument_can_hold(memory):
     record(memory, "the last is zz")
     assert len(memory.search_text(" ".join(
@@ -82,7 +87,7 @@ def test_as_many_words_as_an_argument_can_hold(memory):
 def _long(memory, before, after, word="harbour"):
     """The match of a word in a text with this much round it, and the
     text."""
-    text = f"{'left ' * before}{word} {'right ' * after}"
+    text = f"{'left ' * before}{word} {'starboard ' * after}"
     record(memory, text)
     [row] = memory.search_text(word)["rows"]
     return row, text
@@ -112,7 +117,7 @@ def test_the_part_given_is_the_one_round_the_word(memory, before, after):
     if before == after:
         assert abs(len(left) - len(right)) < 90
     # And no word of it is cut.
-    assert set(part.split()) <= {"left", "harbour", "right"}
+    assert set(part.split()) <= {"left", "harbour", "starboard"}
 
 
 def test_the_part_given_holds_the_most_of_the_words(memory):

@@ -115,11 +115,11 @@ def test_every_field_but_the_attachments_is_needed(host, missing):
     assert _refused(host, **given) == "invalid_argument"
 
 
-def test_the_largest_of_everything_is_taken(memory):
+def test_the_largest_of_everything_is_taken(host):
     given = said("k" * 200, "\U0001f600" * 1_000_000, name="n" * 200,
                  attachments=[{"name": "n" * 255, "media_type": "t" * 100}
                               ] * 10)
-    assert memory.record_message(**given)["created"]
+    assert host.call("record_message", **given).held["created"]
 
 
 def test_the_longest_message_fits_a_body_even_when_all_of_it_is_escaped(

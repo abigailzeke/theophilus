@@ -64,9 +64,16 @@ class Service:
         standard error."""
         if self.process is None:
             return None
-        process, self.process = self.process, None
+        process = self.process
         process.send_signal(how)
-        written, errors = process.communicate(timeout=20)
+        try:
+            written, errors = process.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise
+        finally:
+            self.process = None
         assert written == ""
         return process.returncode, errors
 
