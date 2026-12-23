@@ -23,6 +23,8 @@ from theophilus.guardrails import (
     TIMED_OUT,
     TOO_MANY,
     UNREADABLE,
+    WAITING_LIMIT,
+    WATCHER_QUEUE,
     AlreadyAnswered,
     Guardrails,
     NotOffered,
@@ -34,6 +36,7 @@ from theophilus.guardrails import (
     host_of,
     subjects_of,
 )
+from theophilus.notices import HELD
 from theophilus.user_settings import FILE_NAME, Grant, UserSettings
 
 NOW = datetime(2026, 12, 11, 9, 0, tzinfo=timezone(timedelta(hours=8)))
@@ -180,16 +183,38 @@ def test_during_a_turn_a_request_is_put_to_the_user_and_waits(kit):
         assert kit.events == [waiting]
 
 
-def test_a_ninth_request_waiting_is_denied_and_never_listed(kit):
+def test_thirty_two_requests_wait_and_one_more_is_denied_and_never_listed(
+        kit):
     with kit.guardrails.turn():
         asked = [kit.ask("Read", {"file_path": f"/etc/f{number}"})
-                 for number in range(8)]
+                 for number in range(32)]
         assert all(each.wait(0) is None for each in asked)
-        ninth = kit.ask("Read", {"file_path": "/etc/f8"})
-        assert is_deny(result(ninth), TOO_MANY)
-        assert len(kit.guardrails.waiting()) == 8
+        over = kit.ask("Read", {"file_path": "/etc/f32"})
+        assert is_deny(result(over), TOO_MANY)
+        assert len(kit.guardrails.waiting()) == 32
         kit.guardrails.answer(asked[0].id, "deny")
-        assert kit.ask("Read", {"file_path": "/etc/f9"}).wait(0) is None
+        assert kit.ask("Read", {"file_path": "/etc/f33"}).wait(0) is None
+
+
+def test_every_request_that_may_wait_is_told_to_a_watcher_that_is_behind(
+        kit):
+    """Each request that waits is an event as it is raised and another as it
+    is settled, one "Always allow" settling every one it covers: a watcher
+    that has delivered none of them yet is not dropped, nor is a stream of
+    notices closed as behind."""
+    assert 2 * WAITING_LIMIT < min(WATCHER_QUEUE, HELD)
+    held = threading.Event()
+    heard = []
+    unwatch = kit.guardrails.watch(
+        lambda event: (held.wait(5), heard.append(event)))
+    with kit.guardrails.turn():
+        asked = [kit.ask("Bash", {"command": f"git show {number}"})
+                 for number in range(WAITING_LIMIT)]
+        kit.guardrails.answer(asked[0].id, "always")
+        assert [result(each) for each in asked] == [ALLOW] * WAITING_LIMIT
+    held.set()
+    assert unwatch(drain=5)
+    assert len(heard) == 2 * WAITING_LIMIT
 
 
 # Answers.
@@ -426,7 +451,7 @@ def test_no_deny_has_an_empty_message_or_an_id(kit):
     denies.append(result(kit.ask(None, {})))
     with kit.guardrails.turn():
         asked = [kit.ask("Read", {"file_path": f"/etc/{n}"})
-                 for n in range(8)]
+                 for n in range(WAITING_LIMIT)]
         denies.append(result(kit.ask("Read", {"file_path": "/etc/x"})))
         kit.guardrails.answer(asked[0].id, "deny")
         asked[1].withdraw("connection_closed")

@@ -7,10 +7,10 @@ the Tool server's permission tool, with the call's tool_name and input.
 Guardrails cannot tell such a request from one a program of the agent's
 sends, so no answer gives a request more than the same request from
 Claude Code would get. A subagent's request has the form of the agent's
-own and names no subagent, so it is decided as the agent's own is. A grant is made from the request's tool_name and
-input as received, by a fixed table, and never taken from the request.
-It is matched by equality: never as a pattern, and never by comparing
-serialised text.
+own and names no subagent, so it is decided as the agent's own is. A
+grant is made from the request's tool_name and input as received, by a
+fixed table, and never taken from the request. It is matched by equality:
+never as a pattern, and never by comparing serialised text.
 
 A request is answered in this order:
 
@@ -169,7 +169,11 @@ from theophilus.user_settings import (
 )
 
 # How many requests may wait for the user at once; one more is denied.
-WAITING_LIMIT = 8
+# Subagents work side by side, so several may each be asking. Every watcher
+# is given two events of a request and every open App two notices, one as
+# it is raised and one as it is settled, so twice this many stay under
+# WATCHER_QUEUE and under notices.HELD.
+WAITING_LIMIT = 32
 
 # Seconds before the turn's own limit at which a waiting request is
 # withdrawn.
