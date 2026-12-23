@@ -40,49 +40,54 @@ export function memoryOf(given: unknown): MemoryUpdates | null {
   return { latest: latest as MemoryUpdates['latest'], updatedAt: at(read.updated_at), hour, next: at(read.next_update_at) }
 }
 
-// Words that read the same short and long.
-const alike = (words: string): Forms => ({ short: words, long: words })
-
 // When the next update is due, by this device's clock: the server's next
 // start of a day. If that has passed while the page was open, it moves on
 // a day at a time. Without one, the server's hour as a time of day.
 export function nextWords(memory: MemoryUpdates, now: Date): Forms {
   const given = timeOf(memory.next)
-  if (!given) return alike(W.top.atHour(`${String(memory.hour).padStart(2, '0')}:00`))
+  if (!given) {
+    const hour = `${String(memory.hour).padStart(2, '0')}:00`
+    return { short: W.top.atHour.short(hour), long: W.top.atHour.long(hour) }
+  }
   let next = given.getTime()
   if (next <= now.getTime()) next += Math.ceil((now.getTime() - next + 1) / DAY) * DAY
   return relativeTime(new Date(next), now, 'ahead')
 }
 
-// The memory line's parts. `lead` and `ago` describe the last update, and
-// `ago` is drawn in the ink colour. `next` says when the next update is
-// due. Each of the two is given short and long. `asks` is true when `next`
-// asks for an update instead.
+// The memory line's two halves, each short and long: how the memory
+// stands, and what is said after it, when there is anything. The first
+// stands alone where there is no room for both.
 export interface MemoryLine {
-  lead: string
-  ago: Forms | null
-  next: Forms | null
-  asks: boolean
+  first: Forms
+  second: Forms | null
 }
 
 // Builds the memory line from the latest update's state:
-// - running, per the read or on this device (`working`): says so, with
-//   when the next is due, and never asks for an update;
-// - otherwise, from half the context (`half`): asks for an update in
-//   place of when the next is due;
-// - done: counts from the latest successful update;
-// - failed: says so; the conversation's own line offers Retry.
+// - running, per the read or on this device (`working`): says so alone;
+// - failed: says so, with when the next is due; the conversation's own line
+//   offers Retry;
+// - from half the context (`half`): says that an update is due, with when
+//   the last was;
+// - none yet: says so, with when the first is due;
+// - done: counts from the latest successful update, with when the next is
+//   due.
 export function memoryLine(memory: MemoryUpdates, now: Date, given: { working?: boolean; half?: boolean } = {}): MemoryLine {
   const { working = false, half = false } = given
+  if (working || memory.latest === 'pending') return UPDATING
   const when = nextWords(memory, now)
-  const due = (say: (when: string) => string): Forms => ({ short: say(when.short), long: say(when.long) })
-  if (working || memory.latest === 'pending') return { lead: W.top.updating, ago: null, next: due(W.top.next), asks: false }
-  const ask = half ? alike(W.top.halfFull) : null
-  if (memory.latest === null) return { lead: W.top.notYet, ago: null, next: ask ?? due(W.top.first), asks: half }
-  if (memory.latest === 'failed') return { lead: W.top.failed, ago: null, next: ask ?? due(W.top.next), asks: half }
+  if (memory.latest === 'failed') return { first: W.top.failed, second: said(W.top.next, when) }
   const at = timeOf(memory.updatedAt)
-  return { lead: W.top.updated, ago: at ? relativeTime(at, now, 'behind') : null, next: ask ?? due(W.top.next), asks: half }
+  const ago = at ? relativeTime(at, now, 'behind') : null
+  if (half) return { first: W.top.due, second: ago && said(W.top.last, ago) }
+  if (memory.latest === null) return { first: W.top.notYet, second: said(W.top.first, when) }
+  return { first: ago ? said(W.top.updatedWhen, ago) : W.top.updated, second: said(W.top.next, when) }
 }
+
+// The line while an update runs.
+export const UPDATING: MemoryLine = { first: W.top.running, second: null }
+
+// A sentence with a time in it, each in its short form and in its long.
+const said = (say: { short: (when: string) => string; long: (when: string) => string }, when: Forms): Forms => ({ short: say.short(when.short), long: say.long(when.long) })
 
 // Whether an update is running, per the read or on this device. While it
 // is, "Update now" is not drawn.

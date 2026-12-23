@@ -4,13 +4,12 @@
    them. scan.test.ts holds the list to the parts the App imports. */
 @import './theme.css';
 @source not './components/ui/alert/AlertTitle.vue';
+@source not './components/ui/bubble/Bubble.vue';
 @source not './components/ui/card/CardAction.vue';
 @source not './components/ui/card/CardFooter.vue';
 @source not './components/ui/field/FieldGroup.vue';
 @source not './components/ui/field/FieldSeparator.vue';
 @source not './components/ui/field/FieldSet.vue';
-@source not './components/ui/glass/Glass.vue';
 @source not './components/ui/item/ItemFooter.vue';
 @source not './components/ui/item/ItemHeader.vue';
-@source not './components/ui/scroll-edge/ScrollEdge.vue';
 @source not './components/ui/separator/Separator.vue';

@@ -302,10 +302,14 @@ try {
         const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
         const past = window.e2e.pastTheSide(document.querySelectorAll('[data-testid=top] *, [data-testid=foot] *'))
-        return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, pageWidth: document.documentElement.scrollWidth }
+        // The agent's name and the memory's line, inside their glass.
+        const words = document.querySelector('[data-testid=who-text]').getBoundingClientRect()
+        const glass = document.querySelector('[data-testid=who-text]').closest('[data-slot=glass]').getBoundingClientRect()
+        const inside = words.top >= glass.top - 0.5 && words.bottom <= glass.bottom + 0.5 && words.right <= glass.right
+        return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, inside, glass: [glass.top, glass.bottom], pageWidth: document.documentElement.scrollWidth }
       })
-      record(`320 points, text raised by half, ${what}: Send in the card and nothing past the window`,
-        found.sendRight <= found.cardRight + 0.5 && found.sendRight <= found.width && found.past.length === 0 && found.pageWidth <= found.width,
+      record(`320 points, text raised by half, ${what}: Send in the card, the name and the memory's line inside their glass, and nothing past the window`,
+        found.inside && found.sendRight <= found.cardRight + 0.5 && found.sendRight <= found.width && found.past.length === 0 && found.pageWidth <= found.width,
         JSON.stringify(found))
     } finally {
       await close()

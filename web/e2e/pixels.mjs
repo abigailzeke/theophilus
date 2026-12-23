@@ -6,16 +6,11 @@
 // read by where it stands in the page and not in the window, since a picture
 // taken of a page that scrolls may move its window.
 
-// The kit's button round a figure that is its own face, as the agent's
-// portrait at the top is. What it holds is a picture, with its own ground,
-// and neither words nor a mark on another's.
-export const FIGURE = '[data-slot=button][data-size=figure]'
-
 // Takes the words and the marks of what `selector` finds off the page, and
 // gives each with its box, its ink and the least contrast it is held to:
-// each line of words, 4.5 to 1, and each icon, 3 to 1, but what a FIGURE holds. An ink is [red,
+// each line of words, 4.5 to 1, and each icon, 3 to 1. An ink is [red,
 // green, blue, its share], as it is drawn. inksBack() puts them back.
-export const inksOff = (page, selector) => page.$eval(selector, (root, figure) => {
+export const inksOff = (page, selector) => page.$eval(selector, (root) => {
   const g = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
   const inkOf = (element) => {
     g.clearRect(0, 0, 1, 1)
@@ -24,7 +19,7 @@ export const inksOff = (page, selector) => page.$eval(selector, (root, figure) =
     const [r, green, b, a] = g.getImageData(0, 0, 1, 1).data
     return [r, green, b, a / 255]
   }
-  const drawn = (element) => element && !window.e2e.unseen(element) && !element.closest(figure)
+  const drawn = (element) => element && !window.e2e.unseen(element)
   // A box, less what a part that cuts its words short cuts off.
   const seen = (box, element) => {
     let { left, top, right, bottom } = box
@@ -54,7 +49,7 @@ export const inksOff = (page, selector) => page.$eval(selector, (root, figure) =
     element.style.color = 'transparent'
   }
   return inks.filter((each) => each.width > 0 && each.height > 0)
-}, FIGURE)
+})
 export const inksBack = (page, selector) => page.$eval(selector, (root) => {
   const elements = [...root.querySelectorAll('*')]
   for (const element of elements) element.style.removeProperty('color')

@@ -10,18 +10,22 @@
 // and his, a log entry and a card of Settings each cross the top's lower
 // edge and are stacked beneath it: at a point of each under the top, the
 // browser hits the top first. Over each view, the top draws no ground and
-// no edge of its own: its ground is a layer of its own beneath its words,
-// no mask lies on the words, and every word and every control of the top
-// stands in a bubble of the kit's, but the agent's portrait, a button that
-// is its own face. Read from pixels over a view made black in light and
-// white in dark, that ground is the page's own at full strength at the
-// top's upper edge, the theme-color, falls without a step to the theme's
-// strength at the top's middle, is no stronger below it, and at its foot,
-// where no line is drawn, is at most 0.08; and each word of the top holds
-// 4.5 to 1 there, and each mark 3 to 1. They hold it too, the words and
-// marks taken off, against the least favourable pixel of their boxes while
-// his text, her tile, and a picture of his and one of hers, black in light
-// and white in dark, pass behind them; the memory line is in the ink. Tab
+// no edge of its own, and is as tall as over every other: its ground is a
+// layer of its own beneath its words, no mask lies on the words, and every
+// word and every control of the top stands on a glass of the kit's. Read
+// from pixels over a view made black in light and white in dark, that
+// ground is the page's own at full strength at the top's upper edge, the
+// theme-color, falls without a step to the theme's strength 40% of the way
+// down, is no stronger below it, and at its foot, where no line is drawn,
+// is at most 0.08. Over a view all black and all white each word of the top
+// holds 4.5 to 1, and each mark and the circle of the agent's initial 3 to
+// 1. The words and marks hold it too, taken off, against the least
+// favourable pixel of their boxes while his text, her tile, and a picture of
+// his and one of hers, black in light and white in dark, pass behind them;
+// the memory line is in the ink. No letter of his text or of her tile can be
+// read between the glasses as it passes beneath them. And each control of
+// the top, reached by the keyboard, draws the kit's ring, on whose inner
+// side is the page's ground, over a view all black and all white. Tab
 // backwards from the foot to the start of the conversation, and from the
 // end of the log and of Settings to theirs, leaves every focused control
 // wholly below the top, and so does Shift+Tab onto a link that lies across
@@ -49,10 +53,10 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
-import { inksBack, inksOff, leastUnder, pictureOf } from './pixels.mjs'
+import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
-import { atStart, frames, scrolled, tabBack, topLook, underTheTop } from './top-look.mjs'
+import { atStart, frames, lettersBetween, scrolled, tabBack, topLook, underTheTop, unread } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -213,10 +217,34 @@ async function wordsHeld(page, scroller, contents) {
   await inksBack(page, TOP)
   return least.map((each) => ({ ...each, ratio: Math.round(each.ratio * 100) / 100 }))
 }
-// The name, the memory line in its two parts and the next update, and the
-// marks of Update now, the folder and the gear, each held.
+// The initial, the name, the memory line in its two halves, and the marks of
+// Update now, the folder and the gear, each held.
 const heldWhole = (least) => least.length === 7 && least.every((each) => each.ratio >= each.held)
 const heldWords = (least) => least.map((each) => `${each.name} ${each.ratio} to 1 over ${each.over}`).join(', ')
+
+// The ring of each control of the top over the conversation, all black and
+// all white, reached by the keyboard from the first of them on.
+async function ringsSeen(page) {
+  const seen = []
+  for (const over of ['black', 'white']) {
+    await overColour(page, CONVERSATION, over, async () => {
+      await page.$eval('#open-agent', (first) => first.focus({ preventScroll: true }))
+      // Focused from here by the keyboard, which is what draws a ring.
+      await page.keyboard.press('Tab')
+      await page.keyboard.down('Shift')
+      await page.keyboard.press('Tab')
+      await page.keyboard.up('Shift')
+      for (const wanted of ['open-agent', 'update-now', 'open-files', 'open-settings']) {
+        await sleep(SETTLED)
+        const on = await page.evaluate(() => document.activeElement?.id)
+        seen.push({ on, over, ok: on === wanted, ...(await ringSeen(page)) })
+        await page.keyboard.press('Tab')
+      }
+    })
+  }
+  await page.evaluate(() => document.activeElement?.blur())
+  return seen
+}
 
 // Shift+Tab onto a link of a reply that lies across the top's lower edge,
 // half under it, from its message's own control, which follows it: whether
@@ -359,7 +387,7 @@ try {
       record(`${mode}: at the conversation's start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
       const control = await page.$eval('#earlier-messages', (button) => Math.round((button.getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
-      record(`${mode}: at the start, Show earlier messages stands clear of the top`, control >= 0, `${control} below it`)
+      record(`${mode}: at the start, Show earlier messages stands 32 below the top, 93 below the window's upper edge`, Math.abs(control - 32) <= 0.5, `${control} below it`)
 
       const back = await tabBack(page, CONVERSATION, '#composer-text')
       const atEdge = await tabOntoEdge(page)
@@ -390,8 +418,14 @@ try {
       const hisLook = await topLook(page, CONVERSATION)
       record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
-      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, falls without a step to the theme's strength at its middle, and is at most 0.08 at its foot, with no line; every word and control but the portrait stands in a bubble, and holds its contrast over a view of one colour; its memory line is in the ink`,
+      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, falls without a step to the theme's strength 40% of the way down, and is at most 0.08 at its foot, with no line; every word and control stands on a glass, and holds its contrast over a view all black and all white, the circle of the initial with them; its memory line is in the ink`,
         herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
+      const passing = [await lettersBetween(page, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9), await lettersBetween(page, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)]
+      console.log(`  ${mode}: between the glasses, his letters and then hers, ${passing.map((each) => `${each.between} as sharp where they are ${each.below} below the top, in ${each.room} across`).join('; ')}`)
+      record(`${mode}: as his text and her tile pass beneath the top, no letter of either can be read between its glasses, each less than a tenth as sharp there as below the top`, passing.every(unread), JSON.stringify(passing))
+      const rings = await ringsSeen(page)
+      record(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a view all black and all white`,
+        rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || !ring.onGround || ring.ratio < 3)))
       const held = await wordsHeld(page, CONVERSATION, [['his text', '[data-testid=agent-message] [data-testid=message-text]', -9], ['her tile', '[data-testid=user-message] [data-testid=message-text]', -6]])
       console.log(`  ${mode}: over his text and her tile, ${heldWords(held)}`)
       record(`${mode}: the top's words hold 4.5 to 1, and its marks 3 to 1, against the least favourable pixel of their boxes while his text and her tile pass behind them`, heldWhole(held), heldWords(held))
@@ -426,7 +460,7 @@ try {
       const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session [data-slot=card]', 0)
       const cardLook = await topLook(page, SETTINGS)
       record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is stacked beneath the top there`, card.crosses && card.stacked, JSON.stringify(card))
-      record(`${mode}: over Settings, the top's ground and its bubbles are as over the conversation`, cardLook.length === 0, cardLook.join('; '))
+      record(`${mode}: over Settings, the top's height, its ground and its glasses are as over the conversation`, cardLook.length === 0, cardLook.join('; '))
       if (size === 'desktop') {
         await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
         await sleep(100)
@@ -461,7 +495,7 @@ try {
       const entry = await page.evaluate(underTheTop, LOG, '[data-testid=log-entry-row]', 8)
       const entryLook = await topLook(page, LOG)
       record(`${mode}: scrolled, a log entry crosses the top's lower edge and is stacked beneath the top there`, entry.crosses && entry.stacked, JSON.stringify(entry))
-      record(`${mode}: over the log, the top's ground and its bubbles are as over the conversation`, entryLook.length === 0, entryLook.join('; '))
+      record(`${mode}: over the log, the top's height, its ground and its glasses are as over the conversation`, entryLook.length === 0, entryLook.join('; '))
       const logBack = await tabBack(page, LOG, '[data-testid=log-older]')
       console.log(`  ${mode}: the log, ${logBack.stops} stops by Shift+Tab, the nearest ${logBack.least} below the top, the last ${logBack.last}`)
       record(`${mode}: Tab backwards from the log's end to its start leaves every focused control wholly below the top`,

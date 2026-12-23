@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
 import { OPENS_WITHIN } from '../../src/lib/bio'
 import { isolated, W } from '../../src/lib/words'
+import { heard } from './forms'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -98,12 +99,12 @@ async function app() {
 }
 
 describe('the agent’s dialog', () => {
-  it('opens from the portrait at the top, a button named for it, which reads nothing until it is pressed', async () => {
+  it('opens from the agent at the top, one button named for it and by the agent, the portrait in it, which reads nothing until it is pressed', async () => {
     const { made, portrait, open, dialog, find } = await app()
-    const control = { tag: portrait().tagName, name: portrait().getAttribute('aria-label'), opens: portrait().getAttribute('aria-haspopup'), holds: portrait().firstElementChild?.getAttribute('data-size') }
+    const control = { tag: portrait().tagName, name: heard(portrait())?.startsWith(`${W.header.openAgent}: Rowan`), opens: portrait().getAttribute('aria-haspopup'), holds: portrait().firstElementChild?.getAttribute('data-size') }
     const before = [dialog.open, made.world.profilesRead]
     await open()
-    expect({ control, before }).toEqual({ control: { tag: 'BUTTON', name: W.header.openAgent, opens: 'dialog', holds: 'top' }, before: [false, 0] })
+    expect({ control, before }).toEqual({ control: { tag: 'BUTTON', name: true, opens: 'dialog', holds: 'top' }, before: [false, 0] })
     expect([dialog.open, made.world.profilesRead, document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.querySelector('bdi')?.textContent, document.activeElement === find('agent-name')]).toEqual([true, 1, 'Rowan', true])
   })
 

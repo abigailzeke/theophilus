@@ -900,7 +900,7 @@ export const W = {
     failed: 'Could not change the photo.',
   },
 
-  // The agent's dialog, which its portrait at the top opens: the control
+  // The agent's dialog, which the agent at the top opens: the control
   // that closes it, and the bio, the memory's profile of the agent, while it
   // loads, while there is none, and when it could not be read.
   agent: {
@@ -917,8 +917,8 @@ export const W = {
   },
 
   header: {
-    // Accessible name of the agent's portrait at the top of the
-    // conversation, a button that opens the agent's dialog.
+    // What the agent at the top of the conversation is heard to be, before
+    // its name and the memory's line: a button that opens its dialog.
     openAgent: 'Agent profile',
     // Accessible name of the gear button at the top of the conversation.
     // It does not include the agent's name.
@@ -1562,18 +1562,24 @@ export const W = {
     // Heard in place of its share, and of the share of the week's bar in
     // Settings, while there is no reading to show.
     usageNone: 'No reading yet',
-    updated: 'Memory updated',
-    notYet: 'Memory not updated yet',
-    // When the next update is due, or the first: "in 3h", or "at 04:00"
-    // where the server gives the hour alone.
-    next: (when: string) => `Next update ${when}`,
-    first: (when: string) => `First update ${when}`,
-    atHour: (time: string) => `at ${time}`,
+    // The line under the agent's name, in two halves, each as it is drawn
+    // and as a screen reader hears it: "Updated 6h ago · next in 3h".
+    updated: { short: 'Updated', long: 'Memory updated' },
+    updatedWhen: { short: (when: string) => `Updated ${when}`, long: (when: string) => `Memory updated ${when}` },
+    notYet: { short: 'Not updated yet', long: 'Memory not updated yet' },
+    failed: { short: 'Update failed', long: 'Memory update failed' },
+    running: { short: 'Updating…', long: 'Updating memory…' },
+    // From half the context, in place of the first half.
+    due: { short: 'Update due', long: 'Update memory to keep replies accurate' },
+    // The second half: when the next update is due, or the first, "in 3h",
+    // or "04:00" where the server gives the hour alone; or, once an
+    // update is due, when the last was.
+    next: { short: (when: string) => `next ${when}`, long: (when: string) => `next update ${when}` },
+    first: { short: (when: string) => `first ${when}`, long: (when: string) => `first update ${when}` },
+    last: { short: (when: string) => `last ${when}`, long: (when: string) => `last updated ${when}` },
+    atHour: { short: (time: string) => time, long: (time: string) => `at ${time}` },
     updating: 'Updating memory…',
-    failed: 'Memory update failed',
     updateNow: 'Update now',
-    // Shown in place of the next update once the context is half full.
-    halfFull: 'Update memory to keep replies accurate.',
   },
 
   // A time by its distance from now (lib/relative.ts), as it is drawn:

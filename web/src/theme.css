@@ -221,7 +221,7 @@
   --spacing-field: 3rem;
   --spacing-icon: 1.25rem;
   --spacing-icon-sm: 1rem;
-  --spacing-portrait-top: 40px;
+  --spacing-portrait-top: 36px;
   --spacing-portrait-message: 28px;
   --spacing-portrait-opening: 96px;
   --spacing-portrait-names: 112px;
@@ -231,9 +231,6 @@
   --spacing-top-foot: 9px;
   --aspect-portrait: 1;
 
-  /* How strong the top's ground is at its middle, on its way from full
-     strength at the upper edge to nothing at the foot. */
-  --opacity-top-ground: 40%;
   /* How strong a bubble's face is over whatever passes under it, black in
      light and white in dark at the worst. The ink holds 4.5 to 1 on it
      from 65%, every mark of a control at rest 3 to 1 from 73%, and the
@@ -258,6 +255,9 @@
   /* The App's own lines in the conversation, a note and the suggested
      answers: 30rem at the most, and never past the column. */
   --container-note: min(100%, 30rem);
+  /* The least room the agent's place at the top has for the memory line's
+     two halves beside the portrait. */
+  --container-both-times: 14.375rem;
 
   --radius-*: initial;
   --radius-xs: 4px;

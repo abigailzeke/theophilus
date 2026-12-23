@@ -5,10 +5,14 @@
 // name of thirty characters and a model's of twenty. It walks the first
 // start, with each field empty and its example dim; the agent's first
 // message, with the answers the App suggests under it, which fill the box
-// and send nothing, by a tap and by Enter and Space; the top, in one row,
-// with the round portrait, the name and the memory's line, on a device
-// that has loaded no earlier message, and from half of the context, in
-// amber, with the model and the context in the box to type in; "Update
+// and send nothing, by a tap and by Enter and Space; the top, in one row of
+// two glasses of the kit's, the round portrait, the name and the memory's
+// line in the one and the controls in the other, on a device
+// that has loaded no earlier message, and from half of the context, with
+// Update now filled with amber, with the model and the context in the box to
+// type in; the memory's line at its widest in each state that has two
+// halves, whole at 390 points, and its first half alone, never cut, where
+// there is no room for both; "Update
 // now", hidden until there is something to update, held while a reply is
 // being written, asking first, with the model and the context in view
 // under its question, and then updating the memory; the lines
@@ -33,7 +37,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
-import { bubblesLook } from './kit/bubble.mjs'
+import { glassLook } from './kit/glass.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -45,13 +49,16 @@ const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, h
 const NARROW = { ...PHONE, width: 320 }
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: false, hasTouch: false }
 const ZONE = 'Asia/Singapore'
-const HOUR = 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
 
 const GREETING = 'Good evening, Ines.\n\n'
 const FIRST = `${GREETING}I’m Rowan, and I’m at your service. I keep everything you tell me, so each day I begin where we left off. Hand me a task, a trip to plan, a document to draft, something to find, and I’ll see to it once you allow it. How would you like me to speak to you, and how far should I go before I check with you?`
 const LONG_AGENT = 'Bartholomew Fitzwilliam-Hughes'
 const LONG_MODEL = 'Claude Sonnet 5.5 1M'
-const HALF = 'Update memory to keep replies accurate.'
+// The memory's line from half the context, as it is heard.
+const HALF = 'Update memory to keep replies accurate'
 
 // A time as the server writes it, and the next update's, three hours and a
 // half from now, which stays "in 3h" for the length of a walk.
@@ -90,6 +97,8 @@ try {
   for (const theme of ['light', 'dark']) passed.push(await walk(theme, PHONE, `phone-${theme}`))
   passed.push(await walk('light', DESKTOP, 'desktop'))
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
+  passed.push(await widestLine())
+  passed.push(await oneHalf())
   passed.push(await noEarlierMessage())
   passed.push(await stillSpinner())
   assert.deepEqual(quiet(), [], QUIET)
@@ -205,7 +214,7 @@ async function walk(theme, viewport, name) {
       'Plain, like a colleague. Show me a plan before you start.',
     ])
     await round(tab, '[data-testid=opening] [data-testid=agent-portrait]', 96)
-    await round(tab, '[data-testid=top] [data-testid=agent-portrait]', 40)
+    await round(tab, '[data-testid=top] [data-testid=agent-portrait]', 36)
     // The top, before any update and before any message of the user's: the
     // memory's line, and no Update now; the model and the context are in
     // the box to type in.
@@ -213,9 +222,9 @@ async function walk(theme, viewport, name) {
     assert.equal(before.name, 'Rowan')
     assert.equal(before.model, 'Opus')
     assert.equal(before.context, 'Context')
-    assert.equal(before.last, 'Memory not updated yet')
-    assert.equal(before.next, 'First update in 3h')
-    assert.deepEqual(before.line, { eye: 'Memory not updated yet First update in 3h', heard: 'Memory not updated yet First update in 3 hours', copied: 'Memory not updated yet First update in 3h' }, 'the memory line\'s two parts, a space between them, short for the eye and for a copy and long for a screen reader')
+    assert.equal(before.last, 'Not updated yet')
+    assert.equal(before.next, 'first in 3h')
+    assert.equal(before.heard, 'Agent profile: Rowan Memory not updated yet · first update in 3 hours', 'the agent\'s button is named for what it opens, by the agent, and by the memory\'s line, short for the eye and long for a screen reader')
     assert.equal(before.update, null, 'nothing to update yet: Update now is not drawn')
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
@@ -277,16 +286,18 @@ async function walk(theme, viewport, name) {
     open()
     await waitText(tab, '[data-testid=agent-message] [data-testid=message-text]', 'Here is the plan')
 
-    // From half of the context: amber, and the line that says to update.
+    // From half of the context: Update now filled with amber, and the line
+    // that says an update is due, with no last one to say when it was.
     await waitText(tab, '[data-testid=context-ring] [data-testid=meter-ring-says]', '60%')
     await tab.waitForSelector('[data-testid=conversation-top][data-state=half]')
     const half = await top(tab)
-    assert.equal(half.next, HALF)
+    assert.deepEqual([half.last, half.next], ['Update due', null])
+    assert.equal(half.heard, `Agent profile: Rowan ${HALF}`)
     await sleep(300)
     const amber = await tab.evaluate(amberMeasure)
     assert.ok(amber.bar >= 3, `the amber ring against its track is ${amber.bar.toFixed(2)} to 1`)
-    assert.ok(amber.update >= 4.5, `Update now in amber is ${amber.update.toFixed(2)} to 1`)
-    assert.equal(amber.same, true, `the ring and Update now are the same amber: ${JSON.stringify(amber)}`)
+    assert.ok(amber.update >= 4.5, `Update now's icon on its amber is ${amber.update.toFixed(2)} to 1`)
+    assert.equal(amber.themed, true, `the ring is in the theme's amber and Update now filled with it: ${JSON.stringify(amber)}`)
     await looks(tab, 'amber')
     await screen('04-half-full', 'the context half full')
 
@@ -344,9 +355,9 @@ async function walk(theme, viewport, name) {
     await tab.waitForSelector('#update-go')
     await tab.click('#update-go')
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
-    // While it works, from half the context too: when the next update is
-    // due, never the line that asks for one, and no Update now.
-    assert.equal((await top(tab)).next, 'Next update in 3h')
+    // While it works, from half the context too, it says so alone, never
+    // that an update is due, and there is no Update now.
+    assert.deepEqual([(await top(tab)).last, (await top(tab)).next], ['Updating…', null])
     await oneRow(tab)
     await spinner(tab, true)
     await screen('06-updating', 'updating memory')
@@ -355,7 +366,7 @@ async function walk(theme, viewport, name) {
     // The memory's own read says it is still working: the top says so,
     // and never that the memory was updated just now.
     await sleep(300)
-    assert.equal((await top(tab)).last, 'Updating memory…')
+    assert.equal((await top(tab)).last, 'Updating…')
     assert.equal((await top(tab)).update, null)
     const pending = await plaque(tab)
     assert.match(pending.stamp ?? '', /^\d\d:\d\d$/, 'its time stands under it')
@@ -433,9 +444,9 @@ async function walk(theme, viewport, name) {
 }
 
 // 4, at 320 points: a name of thirty characters, a model's of twenty and
-// the half-full line, the name cut with an ellipsis, nothing past the side,
-// and the conversation reaching up beneath the top with no message under
-// it.
+// the half-full line, the name cut with an ellipsis, the line's first half
+// alone and whole, nothing past the side, and the conversation reaching up
+// beneath the top with no message under it.
 async function narrow(theme) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: LONG_AGENT, user: 'Ines' }
@@ -451,7 +462,7 @@ async function narrow(theme) {
   const { page: tab, close } = await page(NARROW, theme, stub)
   try {
     await tab.waitForSelector('#update-now')
-    await waitText(tab, '[data-testid=top] [data-testid=memory-next]', HALF)
+    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', HALF)
     await sleep(200)
     await oneRow(tab)
     const found = await tab.evaluate(() => window.e2e.audit())
@@ -460,11 +471,9 @@ async function narrow(theme) {
     const measured = await tab.evaluate(() => {
       const name = document.querySelector('[data-testid=who-name]')
       const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
-      const half = document.querySelector('[data-testid=memory-next]')
       const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
       const conversation = document.querySelector('[data-testid=conversation-view]').getBoundingClientRect()
       const first = document.querySelector('[data-testid=conversation-view] :is([data-testid=user-message], [data-testid=agent-message])').getBoundingClientRect()
-      const lines = Math.round(half.getBoundingClientRect().height / parseFloat(getComputedStyle(half).lineHeight))
       return {
         cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
         model: model.textContent.trim(),
@@ -474,7 +483,6 @@ async function narrow(theme) {
         conversationTop: Math.round(conversation.top),
         firstTop: Math.round(first.top),
         topHeight: Math.round(top.height),
-        lines,
       }
     })
     assert.equal(measured.cut, true, 'a long name is cut with an ellipsis')
@@ -482,11 +490,151 @@ async function narrow(theme) {
     assert.equal(measured.modelWhole, true, 'a model of twenty characters stands whole')
     assert.ok(measured.conversationTop <= measured.topTop + 1, `the conversation begins at ${measured.conversationTop}, below the top's upper edge at ${measured.topTop}, where it reaches up beneath the top`)
     assert.ok(measured.firstTop >= measured.topBottom, 'the top covers no message')
+    assert.equal(measured.topHeight, 61, 'the top is as tall here as at every width')
+    const said = await top(tab)
+    assert.deepEqual([said.last, said.next], ['Update due', null], 'the line\'s first half alone')
+    assert.equal(said.heard, `Agent profile: ${LONG_AGENT} ${HALF} · last updated 6 hours ago`, 'a screen reader hears both halves still')
     await tab.screenshot({ path: path.join(SHOTS, `top-10-narrow-${theme}.png`) })
-    return `320 points, ${theme}: a name of thirty characters cut, a model of twenty whole, the half-full line on ${measured.lines} line${measured.lines === 1 ? '' : 's'}, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`
+    return `320 points, ${theme}: a name of thirty characters cut, a model of twenty whole, the half-full line's first half alone, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`
   } finally {
     await close()
     await stub.stop()
+  }
+}
+
+// Every time the memory's line can give, in its short form: behind, as how
+// long ago the last update was, with how many milliseconds that is; and
+// ahead, as when the next is due, or an hour of the day where the server
+// gives that alone.
+function times() {
+  const counts = [['m', MINUTE, 59], ['h', HOUR, 23], ['d', DAY, 6], ['w', 7 * DAY, 4], ['mo', 30 * DAY, 12], ['y', 365 * DAY, 99]]
+    .flatMap(([unit, length, most]) => Array.from({ length: most }, (_, at) => ({ said: `${at + 1}${unit}`, apart: (at + 1.5) * length })))
+    // The twelfth month ends with the year.
+    .map((each) => (each.said === '12mo' ? { ...each, apart: 362 * DAY } : each))
+  return {
+    ago: [{ said: 'just now', apart: 0 }, ...counts.map((each) => ({ ...each, said: `${each.said} ago` }))],
+    // The next start of a day is never more than a day away.
+    ahead: [...counts.filter((each) => each.apart < DAY).map((each) => ({ ...each, said: `in ${each.said}` })), ...Array.from({ length: 24 }, (_, hour) => ({ said: `${String(hour).padStart(2, '0')}:00`, hour }))],
+  }
+}
+
+// The memory's line at 390 points at the widest that the times can make it,
+// in each state that has two halves, with Update now beside it: both halves
+// stand whole in one line, inside the agent's glass, which stands clear of
+// the controls'. The widest time of each kind is found in the page, in the
+// face its line is drawn in, so that it is the widest here whatever the face.
+async function widestLine() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.session = 'open'
+  stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
+  await stub.start()
+  const { page: tab, close } = await page(PHONE, 'light', stub)
+  try {
+    await tab.waitForSelector('#update-now')
+    const widest = await tab.evaluate(({ ago, ahead }) => {
+      const line = document.querySelector('[data-testid=memory-line]')
+      const widthOf = (said) => {
+        const probe = line.cloneNode()
+        probe.style.cssText = 'position: absolute; width: max-content'
+        probe.textContent = said
+        line.after(probe)
+        const { width } = probe.getBoundingClientRect()
+        probe.remove()
+        return width
+      }
+      const most = (each) => each.reduce((wide, one) => (widthOf(one.said) > widthOf(wide.said) ? one : wide))
+      return { ago: most(ago), ahead: most(ahead) }
+    }, times())
+    const now = Date.now()
+    const behind = seconds(now - widest.ago.apart)
+    // An hour of the day alone, where that is the widest of what is ahead.
+    const next = widest.ahead.apart ? { day_start_hour: 4, next_update_at: seconds(now + widest.ahead.apart) } : { day_start_hour: widest.ahead.hour, next_update_at: null }
+    const states = [
+      ['done', { latest: 'done', updated_at: behind }, 10000, [`Updated ${widest.ago.said}`, `next ${widest.ahead.said}`]],
+      ['failed', { latest: 'failed', updated_at: behind }, 10000, ['Update failed', `next ${widest.ahead.said}`]],
+      ['never', { latest: null, updated_at: null }, 10000, ['Not updated yet', `first ${widest.ahead.said}`]],
+      ['due', { latest: 'done', updated_at: behind }, 60000, ['Update due', `last ${widest.ago.said}`]],
+    ]
+    const rooms = []
+    for (const [state, memory, tokens, words] of states) {
+      stub.state.memory = { ...memory, ...next }
+      stub.state.context = { tokens, window: 100000 }
+      await tab.reload({ waitUntil: 'networkidle0' })
+      await tab.waitForSelector('#update-now')
+      await waitText(tab, '[data-testid=memory-last]', words[0])
+      const said = await top(tab)
+      assert.deepEqual([said.last, said.next], words, `${state}, at 390 points: the two halves, each drawn whole`)
+      const drawn = await tab.evaluate(lineDrawn)
+      assert.ok(drawn.whole && drawn.clear >= 4 && drawn.after >= 7.5, `${state}, at 390 points, “${words.join(' · ')}”: on one line, inside the glass, clear of the controls': ${JSON.stringify(drawn)}`)
+      await oneRow(tab)
+      if (state === 'done') await tab.screenshot({ path: path.join(SHOTS, 'top-13-widest-line-phone-light.png') })
+      rooms.push(`“${words.join(' · ')}” with ${drawn.spare} to spare`)
+    }
+    assert.deepEqual(heard, [])
+    return `the memory's line at its widest at 390 points, whole in each state of two halves: ${rooms.join(', ')}`
+  } finally {
+    await close()
+    await stub.stop()
+  }
+}
+
+// Where the memory's line has no room for its second half, that half leaves
+// whole, the first stands alone and whole, and the agent's glass closes
+// round it; and where it has room, both stand. With Update now beside it,
+// that is from 386 points on, and without it from 342.
+async function oneHalf() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.session = 'open'
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6.5 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
+  const hers = { id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }
+  await stub.start()
+  const { page: tab, close } = await page(PHONE, 'light', stub)
+  try {
+    for (const [messages, from] of [[[hers], 386], [[{ ...hers, id: 'first_words', sender: 'agent' }], 342]]) {
+      stub.state.messages = messages
+      await tab.reload({ waitUntil: 'networkidle0' })
+      await tab.waitForSelector('[data-testid=memory-line]')
+      assert.equal((await tab.$('#update-now')) !== null, from === 386)
+      for (const width of [320, from - 1, from, 390, 430]) {
+        await tab.setViewport({ ...PHONE, width })
+        await sleep(100)
+        const said = await top(tab)
+        assert.deepEqual([said.last, said.next], ['Updated 6h ago', width < from ? null : 'next in 3h'], `at ${width} points`)
+        assert.equal(said.heard, 'Agent profile: Rowan Memory updated 6 hours ago · next update in 3 hours', `at ${width} points, a screen reader hears both halves`)
+        const drawn = await tab.evaluate(lineDrawn)
+        assert.ok(drawn.whole && drawn.clear >= 4 && Math.abs(drawn.after - 12) <= 0.5, `at ${width} points, the line whole and the glass closed round it: ${JSON.stringify(drawn)}`)
+        await oneRow(tab)
+      }
+    }
+    assert.deepEqual(heard, [])
+    return 'the memory\'s line at the widths of phones: both halves from 386 points with Update now and from 342 without, and under them the first alone, whole, its glass closed round it'
+  } finally {
+    await close()
+    await stub.stop()
+  }
+}
+
+// Runs in the page: how the memory's line is drawn: whether what of it is
+// seen stands whole on its one line; the room from the end of its words to
+// the end of the agent's glass; the room from there to the controls' glass;
+// and how much wider the words could be before the last of them would leave.
+function lineDrawn() {
+  const line = document.querySelector('[data-testid=memory-line]')
+  const box = line.getBoundingClientRect()
+  const halves = [...line.children].filter((half) => !window.e2e.unseen(half)).map((half) => half.getBoundingClientRect())
+  const agent = document.querySelector('#open-agent').closest('[data-slot=glass]').getBoundingClientRect()
+  const controls = document.querySelector('#open-files').closest('[data-slot=glass]').getBoundingClientRect()
+  const place = document.querySelector('#open-agent').closest('[data-slot=glass]').parentElement.getBoundingClientRect()
+  const end = halves.at(-1).right
+  const tenth = (value) => Math.round(value * 10) / 10
+  return {
+    whole: halves.every((half) => Math.abs(half.top - box.top) < 0.5 && Math.abs(half.height - box.height) < 0.5 && half.right <= box.right + 0.01),
+    after: tenth(agent.right - end),
+    clear: tenth(controls.left - agent.right),
+    spare: tenth(place.right - end - 8),
   }
 }
 
@@ -533,47 +681,41 @@ async function noEarlierMessage() {
   try {
     await tab.waitForSelector('[data-testid=top] [data-testid=memory-last]')
     assert.equal(await tab.$('[data-testid=earlier]'), null, 'no earlier message is loaded')
-    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6h ago')
-    assert.deepEqual((await top(tab)).line, { eye: 'Memory updated 6h ago Next update in 3h', heard: 'Memory updated 6 hours ago Next update in 3 hours', copied: 'Memory updated 6h ago Next update in 3h' })
+    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updated 6h ago')
+    const said = await top(tab)
+    assert.deepEqual([said.last, said.next, said.heard], ['Updated 6h ago', 'next in 3h', 'Agent profile: Rowan Memory updated 6 hours ago · next update in 3 hours'])
     assert.deepEqual(heard, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
-    return 'the memory’s line on a device with no earlier message: Memory updated 6h ago, Next update in 3h, and to a screen reader 6 hours ago, in 3 hours'
+    return 'the memory’s line on a device with no earlier message: Updated 6h ago, next in 3h, and to a screen reader Memory updated 6 hours ago, next update in 3 hours'
   } finally {
     await close()
     await stub.stop()
   }
 }
 
-// What the top says, as the eye has it.
-function top(tab) {
-  return tab.evaluate(() => {
-    const text = (where) => window.e2e.said(document.querySelector(where)).eye
-    // What a selection of an element, taken whole, copies.
-    const copied = (element) => {
-      const selection = getSelection()
-      selection.selectAllChildren(element)
-      const words = selection.toString().replace(/\s+/g, ' ').trim()
-      selection.removeAllRanges()
-      return words
-    }
-    const line = document.querySelector('[data-testid=memory-last]')?.parentElement
+// What the top says, as the eye has it, and the name a screen reader hears
+// of the agent's button, from Chrome's own accessibility tree.
+async function top(tab) {
+  const node = await tab.accessibility.snapshot({ root: await tab.$('#open-agent'), interestingOnly: false })
+  const seen = await tab.evaluate(() => {
+    const text = (where) => window.e2e.said(document.querySelector(where)).eye || null
     return {
       name: text('[data-testid=who-name]'),
       model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
       context: text('[data-testid=context-ring] [data-testid=meter-ring-label]'),
       last: text('[data-testid=memory-last]'),
       next: text('[data-testid=memory-next]'),
-      // The line whole, as the eye, a screen reader and a copy have it.
-      line: line ? { ...window.e2e.said(line), copied: copied(line) } : null,
       update: document.querySelector('#update-now')?.textContent.trim() ?? null,
     }
   })
+  return { ...seen, heard: node?.name.replace(/\s+/g, ' ').trim() ?? null }
 }
 
 // The top's one row, at every size: the portrait, the name with the
 // memory's line, Update now where it is drawn, the folder and the gear,
 // every one of them there but Update now, centred on one line and each
-// inside the window; the row's one gap before the first control, whether
+// inside the window; the agent in one glass and the controls in another at
+// the row's end, with the row's gap between the two at the least, whether
 // Update now is drawn or not; and each control's target
 // beside the next's, Update now's, the folder's and the gear's, with none
 // between, as A draws their faces 8 apart.
@@ -588,12 +730,14 @@ async function oneRow(tab) {
       const box = element.getBoundingClientRect()
       return [{ where, middle: Math.round(box.top + box.height / 2), left: Math.round(box.left), right: Math.round(box.right), width: innerWidth }]
     })
-    const gap = parseFloat(getComputedStyle(document.querySelector('[data-testid=conversation-top]')).columnGap)
-    const text = document.querySelector('[data-testid=who-text]').getBoundingClientRect()
+    const row = document.querySelector('[data-testid=conversation-top]')
+    const gap = parseFloat(getComputedStyle(row).columnGap)
+    const held = [...document.querySelectorAll('[data-testid=conversation-top] [data-slot=glass]')].map((glass) => [...glass.querySelectorAll('button')].map((button) => button.id).join())
+    const [agent, last] = ['#open-agent', '#open-settings'].map((where) => document.querySelector(where).closest('[data-slot=glass]').getBoundingClientRect())
     const controls = ['#update-now', '#open-files', '#open-settings'].map((where) => document.querySelector(where)?.getBoundingClientRect()).filter(Boolean)
-    const before = controls[0].left - text.right
     const between = Math.max(0, ...controls.slice(1).map((box, at) => Math.abs(box.left - controls[at].right)))
-    return { missing, rows, gaps: { gap, before: Math.round(before * 10) / 10, between: Math.round(between * 10) / 10 } }
+    const tenth = (value) => Math.round(value * 10) / 10
+    return { missing, rows, gaps: { gap, held: held.join(' | '), start: tenth(agent.left - row.getBoundingClientRect().left), before: tenth(last.left - agent.right), between: tenth(between), end: tenth(row.getBoundingClientRect().right - last.right) } }
   })
   assert.deepEqual(missing.filter((where) => where !== '#update-now'), [], 'the parts missing from the top')
   const middle = rows[0].middle
@@ -601,14 +745,14 @@ async function oneRow(tab) {
     rows.every((row) => Math.abs(row.middle - middle) <= 2 && row.left >= 0 && row.right <= row.width),
     `the top in one row: ${JSON.stringify(rows)}`,
   )
-  assert.ok(Math.abs(gaps.before - gaps.gap) < 0.5 && Math.abs(gaps.between) < 0.5, `the row's gaps: ${JSON.stringify(gaps)}`)
+  assert.ok(/^open-agent \| (update-now,)?open-files,open-settings$/.test(gaps.held) && gaps.start === 0 && gaps.before >= gaps.gap && gaps.between === 0 && gaps.end === 0, `the row's two glasses and its gaps: ${JSON.stringify(gaps)}`)
 }
 
 // A band of the App's under the top's row, the refused update's or the
 // silent server's: under the gear, after it in the order a screen reader
-// reads, as A draws it: on a phone the row's width less 8 at its right, so
-// that it stands 16 from each side of the top; on a wide screen centred in
-// the row, at the column's width at most.
+// reads: on a phone the row's own width, from the edge of the one glass to
+// the edge of the other; on a wide screen centred in the row, at the
+// column's width at most.
 async function bandRow(tab, selector) {
   const found = await tab.evaluate((where) => {
     const element = document.querySelector(where)
@@ -619,7 +763,7 @@ async function bandRow(tab, selector) {
     const after = Boolean(gearElement.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
     const wide = matchMedia('(min-width: 48rem)').matches
     const column = 46 * parseFloat(getComputedStyle(document.documentElement).fontSize)
-    const width = wide ? Math.min(column, row.width) : row.width - 8
+    const width = wide ? Math.min(column, row.width) : row.width
     const left = wide ? row.left + (row.width - width) / 2 : row.left
     return { top: Math.round(band.top), gearBottom: Math.round(gear.bottom), left: Math.round(band.left), width: Math.round(band.width), meantLeft: Math.round(left), meantWidth: Math.round(width), after }
   }, selector)
@@ -656,9 +800,8 @@ function plaque(tab) {
 }
 
 // The amber of half the context: the context's ring in the box against
-// its track, Update now's icon against its bubble with nothing passing
-// beneath it, which is between the card and the page's ground, and whether
-// the ring, the icon and the round face's edge are one colour.
+// its track, Update now's icon against the amber its face is filled with,
+// and whether both ambers are the theme's.
 function amberMeasure() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
@@ -676,17 +819,17 @@ function amberMeasure() {
   const track = getComputedStyle(document.querySelector('[data-testid=context-ring] circle:not([stroke-dasharray])')).stroke
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
-  const grounds = ['card', 'background'].map((name) => parse(window.e2e.colour(name)))
-  return { bar: ratio(parse(fill), parse(track)), update: Math.min(...grounds.map((ground) => ratio(parse(update.color), ground))), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
+  const themed = fill === window.e2e.colour('warning') && face.backgroundColor === window.e2e.colour('warning-fill')
+  return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(face.backgroundColor)), themed, fill, icon: update.color, face: face.backgroundColor }
 }
-
 
 // The looks of the top and the foot a user would notice gone, read from
 // computed style against the theme's tokens, as `what` names them: the
-// top with no ground or edge of its own, its ground a layer of the page's
-// own in a gradient, with no filter, and the foot with neither ground nor
-// edge; each round button's face, at rest, held, or amber past half, on its
-// bubble's; a band's fill and role; the question's card; and the spinner,
+// top with no ground or edge of its own, its ground the kit's scroll edge,
+// whose last layer is the page's own in a gradient, and the foot with
+// neither ground nor edge; each round button's face, at rest, held, or
+// filled with amber past half, on its glass; a band's fill and role; the
+// question's card; and the spinner,
 // turning or still.
 async function looks(tab, what, where = '') {
   // The pointer off every control, and past the kit's transitions, the
@@ -722,8 +865,16 @@ async function looks(tab, what, where = '') {
         const shadowed = drawn.shadow ? before.boxShadow.includes(drawn.shadow) : !drawnShadow(before.boxShadow)
         if (!shadowed) problems.push(`${selector}'s face's shadow: ${before.boxShadow}, where ${drawn.shadow ? `the control's elevation ${drawn.shadow}` : 'none'} is drawn`)
       }
-      // A button in a bubble draws nothing at rest: the bubble's face, read
-      // below, is under it.
+      // The ink let through, as a held mark on a glass is drawn.
+      const faint = () => {
+        const probe = document.body.appendChild(document.createElement('i'))
+        probe.style.color = 'color-mix(in oklab, var(--color-foreground) 70%, transparent)'
+        const found = getComputedStyle(probe).color
+        probe.remove()
+        return found
+      }
+      // A button on a glass draws nothing at rest: the glass, read below,
+      // is under it.
       const rest = { fill: 'rgba(0, 0, 0, 0)', edge: 'rgba(0, 0, 0, 0)', style: 'solid', ink: colour('foreground'), shadow: null }
       if (what === 'rest') {
         // How the ground fades, and the words over it, under-the-top.mjs
@@ -731,12 +882,11 @@ async function looks(tab, what, where = '') {
         const top = getComputedStyle(document.querySelector('[data-testid=top]'))
         want('the top\'s own ground', `${top.backgroundColor} ${top.backgroundImage}`, 'rgba(0, 0, 0, 0) none')
         want('the top\'s edges', [top.borderTopWidth, top.borderRightWidth, top.borderBottomWidth, top.borderLeftWidth].join(' '), '0px 0px 0px 0px')
-        const layer = document.querySelector('[data-testid=top] > [data-testid=top-ground]')
+        const layer = document.querySelector('[data-testid=top] > [data-slot=scroll-edge]')?.lastElementChild
         if (!layer) problems.push('the top has no ground of its own')
         else {
-          const ground = getComputedStyle(layer)
-          want('the top\'s ground', ground.backgroundImage.startsWith(`linear-gradient(${colour('background')} `) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
-          want('the top\'s ground\'s filter', ground.backdropFilter, 'none')
+          const ground = getComputedStyle(layer).backgroundImage
+          want('the top\'s ground', ground.startsWith(`linear-gradient(${colour('background')} `) ? 'the page\'s, in a gradient' : ground, 'the page\'s, in a gradient')
         }
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
         want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')
@@ -744,8 +894,8 @@ async function looks(tab, what, where = '') {
         face('#update-now', rest)
         face('#open-settings', rest)
       }
-      if (what === 'held') face('#update-now', { fill: 'rgba(0, 0, 0, 0)', edge: colour('input'), style: 'dashed', ink: colour('muted-foreground'), shadow: null })
-      if (what === 'amber') face('#update-now', { ...rest, edge: colour('warning'), ink: colour('warning') })
+      if (what === 'held') face('#update-now', { ...rest, ink: faint() })
+      if (what === 'amber') face('#update-now', { ...rest, fill: colour('warning-fill'), ink: colour('warning-fill-foreground') })
       if (what === 'band') {
         const band = document.querySelector(where)
         const style = getComputedStyle(band)
@@ -777,7 +927,7 @@ async function looks(tab, what, where = '') {
     what,
     where,
   )
-  if (['rest', 'held', 'amber'].includes(what)) problems.push(...(await tab.$$eval('[data-testid=conversation-top] [data-slot=bubble]', bubblesLook)))
+  if (['rest', 'held', 'amber'].includes(what)) problems.push(...(await tab.$$eval('[data-testid=conversation-top] [data-slot=glass]', glassLook)))
   assert.deepEqual(problems, [], `the look of ${what}${where ? ` (${where})` : ''}`)
 }
 
@@ -792,7 +942,7 @@ async function spinner(tab, turning) {
     const drawn = svg.getBoundingClientRect()
     const middle = { x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 }
     const range = document.createRange()
-    range.selectNodeContents(svg.nextSibling)
+    range.selectNodeContents(svg.parentElement.querySelector('[aria-hidden=true]:not(svg)'))
     const words = range.getClientRects()[0]
     return {
       name: getComputedStyle(svg).animationName,

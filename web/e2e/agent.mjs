@@ -6,9 +6,9 @@
 // journey runs against every server that can make it happen; one that needs
 // the stub's script runs on the stub alone, and JOURNEYS says why.
 //
-// 1. The portrait at the top of the conversation is a button, named for
-//    what it opens, 44 points round the portrait of 40, which stands where
-//    it stood, at the top's own padding and 12 from the name. A tap, or a
+// 1. The agent at the top of the conversation is one button on a glass of
+//    the kit's, named for what it opens and by the agent, 44 points tall:
+//    his portrait of 36 at its start, his name and the memory line. A tap, or a
 //    click, opens the dialog, and so does Enter with the focus on it. The
 //    dialog is named by the agent, the focus on his name; it holds, from
 //    its top, his portrait, a circle of 112, his name, the controls of his
@@ -199,7 +199,7 @@ async function open(server, { size, viewport, theme }, profile) {
         const at = document.activeElement
         const dialog = document.querySelector(selector)
         if (!at || at === document.body) return 'the page'
-        const named = at.dataset.testid === 'agent-name' ? 'the name' : at.getAttribute('aria-label') || at.textContent.trim().slice(0, 40)
+        const named = at.dataset.testid === 'agent-name' ? 'the name' : at.id === 'open-agent' ? at.querySelector('[data-testid=who-text]').textContent.split(':')[0].trim() : at.getAttribute('aria-label') || at.textContent.trim().slice(0, 40)
         return dialog.open && !dialog.contains(at) ? `behind: ${named}` : named
       }, DIALOG),
       says: (testid) => page.evaluate((testid) => document.querySelector(`[data-testid=${testid}]`)?.textContent.replace(/\s+/g, ' ').trim() ?? null, testid),
@@ -301,17 +301,20 @@ const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) =>
     const top = document.querySelector('[data-testid=top]')
     return {
       tag: button.tagName,
-      name: button.getAttribute('aria-label'),
+      name: window.e2e.said(button).heard,
       target: [box(button).width, box(button).height],
       portrait: [portrait.width, portrait.height],
       left: portrait.left - box(top).left - parseFloat(getComputedStyle(top).paddingLeft),
+      above: portrait.top - box(button).top,
       gap: box(document.querySelector('[data-testid=who-text]')).left - portrait.right,
+      holds: ['who-name', 'memory-line'].every((part) => button.contains(document.querySelector(`[data-testid=${part}]`))),
+      glass: button.parentElement.dataset.slot,
       middle: (portrait.top + portrait.bottom) / 2 - (box(document.querySelector('#open-settings')).top + box(document.querySelector('#open-settings')).bottom) / 2,
       drawn: window.e2e.hairline(button.querySelector('[data-testid=agent-portrait]')) && getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(button).borderTopWidth === '0px' && getComputedStyle(button, '::before').content === 'none',
     }
   })
-  record(`${where}: the portrait at the top is a button named for what it opens, 44 round a portrait of 40 that stands where it stood, and draws nothing of its own`,
-    place.tag === 'BUTTON' && place.name === WORDS.open && place.target.join() === '44,44' && place.portrait.join() === '40,40' && place.left === 0 && place.gap === 12 && Math.abs(place.middle) < 0.51 && place.drawn, JSON.stringify(place))
+  record(`${where}: the agent at the top is one button on a glass, named for what it opens and by the agent, 44 tall, his portrait of 36 at its start with 4 round it, his name and the memory line after it, and draws nothing of its own`,
+    place.tag === 'BUTTON' && place.name.startsWith(`${WORDS.open}: Rowan`) && place.target[0] > 100 && place.target[1] === 44 && place.portrait.join() === '36,36' && place.left === 4 && place.above === 4 && place.gap === 5 && place.holds && place.glass === 'glass' && Math.abs(place.middle) < 0.51 && place.drawn, JSON.stringify(place))
 
   const stood = await scrolled()
   await openDialog()
@@ -357,13 +360,13 @@ const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) =>
     const at = document.activeElement
     const style = getComputedStyle(at)
     const box = at.getBoundingClientRect()
-    const portrait = at.querySelector('[data-testid=agent-portrait]')?.getBoundingClientRect()
-    const bubble = document.querySelector('[data-testid=who-text] [data-slot=bubble]')
-    const words = { bubble, left: bubble.getBoundingClientRect().left }
-    return { on: at.id, colour: style.outlineColor === window.e2e.colour('ring'), width: style.outlineWidth, style: style.outlineStyle, off: portrait ? portrait.left - box.left + parseFloat(style.outlineOffset) : null, clear: words.left + parseFloat(getComputedStyle(words.bubble, '::before').left) - box.right - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth) }
+    const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
+    const controls = document.querySelector('#open-files').closest('[data-slot=glass]').getBoundingClientRect()
+    const past = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+    return { on: at.id, colour: style.outlineColor === window.e2e.colour('ring'), width: style.outlineWidth, style: style.outlineStyle, filled: style.backgroundColor === window.e2e.colour('background'), off: parseFloat(style.outlineOffset), inside: [box.left - past - top.left, box.top - past - top.top, top.bottom - box.bottom - past].every((room) => room >= 0), clear: controls.left - box.right - past }
   })
-  await shoot(app, server, mode, 'the portrait focused')
-  record(`${where}: the portrait, reached by the keyboard, draws the kit's ring, 2 off the portrait and 1 clear of the bubble round the name`, ring.on === 'open-agent' && ring.colour && ring.width === '3px' && ring.style === 'solid' && ring.off === 2 && ring.clear === 1, JSON.stringify(ring))
+  await shoot(app, server, mode, 'the agent focused')
+  record(`${where}: the agent, reached by the keyboard, draws the kit's ring close about his glass, filled with the page's ground, whole inside the top and clear of the controls' glass`, ring.on === 'open-agent' && ring.colour && ring.width === '3px' && ring.style === 'solid' && ring.filled && ring.off === 0 && ring.inside && ring.clear >= 1, JSON.stringify(ring))
   await page.keyboard.press('Enter')
   await page.waitForFunction(() => document.querySelector('[data-testid=bio-text]')?.textContent.includes('the accounts too'), { timeout: 5000 }).catch(() => {})
   await sleep(SETTLED)

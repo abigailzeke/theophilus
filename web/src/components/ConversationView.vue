@@ -470,7 +470,7 @@ onBeforeUnmount(() => {
     <!-- The column: at its foot while the conversation is short, so that
          the newest message sits just above the box. -->
     <div
-      class="mx-auto mt-auto flex w-full max-w-column flex-col gap-1 pt-4 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-2 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-6"
+      class="mx-auto mt-auto flex w-full max-w-column flex-col gap-1 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-2 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pt-4 md:pointer-fine:pt-6"
     >
       <div v-if="opening" data-testid="opening" class="mt-6 mb-2 flex flex-col items-center gap-3 text-center">
         <AgentPortrait :name="agent" size="opening" />

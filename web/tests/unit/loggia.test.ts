@@ -16,6 +16,7 @@ import type { ServerMessage } from '../../src/lib/api'
 import type { Pending, Shown } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
+import { heard } from './forms'
 import { pastTheMountingMillisecond } from './kit-mount'
 
 // The store the conversation and Update now are drawn from: the fake
@@ -363,7 +364,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     fake.world.messages = { session: null, messages: [] }
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await nextTick()
-    const working = root.querySelector('[data-testid=memory-last]')?.textContent?.trim()
+    const working = heard(root.querySelector('[data-testid=memory-last]'))
     await flush()
     const box = (root.querySelector('[data-testid=composer]') as HTMLElement | null)?.style.display
     const question = root.querySelector('#update-question')

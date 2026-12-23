@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// AgentDialog: who the agent is, in the kit's dialog, which its portrait at
-// the top of the conversation opens: its portrait, large, its name, by
+// AgentDialog: who the agent is, in the kit's dialog, which the agent at the
+// top of the conversation opens: its portrait, large, its name, by
 // which the dialog is named, the controls of its photo (PhotoControl), and
 // its bio (AgentBio), by the reading it is given. A photo changed here is
 // in every portrait at once, since each takes it from the names the App
