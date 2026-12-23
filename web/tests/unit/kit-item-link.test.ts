@@ -36,4 +36,10 @@ describe('a row’s own link', () => {
       pressed: ['pressed'],
     })
   })
+
+  it('is a div in the same place, with the same classes, where its row leads nowhere', async () => {
+    made = await mount(() => h('ul', [h(Item, () => [h(ItemLink, { href: '#there', class: 'py-3' }, () => 'plan.md'), h(ItemLink, { as: 'div', class: 'py-3' }, () => 'itinerary.docx')])]))
+    const [link, none] = [...made.root.querySelectorAll('[data-slot=item-link]')]
+    expect({ tags: [link.localName, none.localName], alike: none.className === link.className, words: none.textContent, tabindex: none.getAttribute('tabindex') }).toEqual({ tags: ['a', 'div'], alike: true, words: 'itinerary.docx', tabindex: null })
+  })
 })

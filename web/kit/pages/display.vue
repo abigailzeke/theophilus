@@ -262,15 +262,16 @@ const LONG = 'word '.repeat(801)
         </Card>
       </div>
       <!-- Rows that are each a link, from the row's start to its action,
-           in a card of no padding of its own, as a list of files is. -->
+           in a card of no padding of its own, as a list of files is; and
+           one that leads nowhere, in the same place. -->
       <div data-testid="kit-item-row-link" class="max-w-column">
         <Card>
           <ItemGroup as="ol">
-            <Item v-for="row in ['first', 'second']" :key="row" align="center" class="gap-x-1 py-0 pr-2">
-              <ItemLink :href="`#kit-row-${row}`" class="py-3 pr-2 pl-4">
+            <Item v-for="row in ['first', 'second', 'third']" :key="row" align="center" class="gap-x-1 py-0 pr-2">
+              <ItemLink :as="row === 'third' ? 'div' : 'a'" :href="row === 'third' ? undefined : `#kit-row-${row}`" class="py-3 pr-2 pl-4">
                 <FileTextIcon class="size-icon shrink-0 text-muted-foreground" aria-hidden="true" />
                 <ItemContent>
-                  <ItemTitle>{{ row === 'first' ? 'A row that is a link' : 'Another row, whose line goes on until it wraps onto a second line on a phone' }}</ItemTitle>
+                  <ItemTitle>{{ { first: 'A row that is a link', second: 'Another row, whose line goes on until it wraps onto a second line on a phone', third: 'A row that leads nowhere' }[row] }}</ItemTitle>
                   <ItemDescription>A line about where it leads.</ItemDescription>
                 </ItemContent>
               </ItemLink>

@@ -210,10 +210,11 @@ export default async function display(kit) {
 
   // A row that is a link: from the row's start to its action, at least the
   // least target tall, its words in the text's colour and not underlined,
-  // the card's corner; and focused by the keyboard, the theme's ring drawn
+  // the card's corner; the last, which leads nowhere, drawn as they are and
+  // no link; and focused by the keyboard, the theme's ring drawn
   // inside the row, so that the card's edge leaves it whole.
   const rowLinks = await page.$eval(state('item-row-link'), rowLinkLook)
-  check('item-row-link: each row a link from its start to its action, at least 44 tall, its words in the text\'s colour and not underlined, with the card\'s corner',
+  check('item-row-link: each row a link, but the last, which leads nowhere, from its start to its action, at least 44 tall, its words in the text\'s colour and not underlined, with the card\'s corner',
     rowLinks.length === 0, rowLinks.join(' | '))
   await tabTo(`${state('item-row-link')} [data-slot=item-link]`)
   await settle()
@@ -568,11 +569,13 @@ function itemLook(state, meant) {
 function rowLinkLook(state) {
   const kit = window.kit
   const problems = []
-  for (const [at, row] of [...state.querySelectorAll('[data-slot=item]')].entries()) {
+  const rows = [...state.querySelectorAll('[data-slot=item]')]
+  for (const [at, row] of rows.entries()) {
     const link = row.querySelector(':scope > [data-slot=item-link]')
     const actions = row.querySelector(':scope > [data-slot=item-actions]')
-    if (!link || link.localName !== 'a') {
-      problems.push(`row ${at + 1} has no link of its own`)
+    const meant = at === rows.length - 1 ? 'div' : 'a'
+    if (link?.localName !== meant) {
+      problems.push(`row ${at + 1} is ${link?.localName}, where it is ${meant}`)
       continue
     }
     const [box, own, beside] = [link.getBoundingClientRect(), row.getBoundingClientRect(), actions.getBoundingClientRect()]

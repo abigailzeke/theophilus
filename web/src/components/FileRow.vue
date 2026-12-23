@@ -11,8 +11,9 @@
 // which the App holds (`view`, `read`), any other where shared() sends it,
 // saying so under the row when its bytes could not be read to share it;
 // and a press with a key held, or by another button, is the link's own,
-// which opens a new tab. A file the server would not serve is no link: it
-// says why it cannot be opened, and offers nothing that would fail. The
+// which opens a new tab. A file the server would not serve is no link,
+// drawn in the same place by the same part: it says why it cannot be
+// opened, and offers nothing that would fail. The
 // link carries the file's ID as a handle of the App's own, data-output, by
 // which the way back from a file opened finds it again.
 //
@@ -79,6 +80,11 @@ function open(event: MouseEvent) {
   })
 }
 
+// What makes the row's start a link, where the file opens.
+const leads = computed(() => {
+  const opened = file.value
+  return opened && { 'id': ids.value.link, 'data-output': props.output.id, 'href': opened.address, 'target': '_blank', 'rel': 'noopener noreferrer', 'onPointerdown': () => readied(opened), 'onClick': open }
+})
 function cancel() {
   if (!props.deleting) emit('cancel')
 }
@@ -100,34 +106,15 @@ defineExpose({
 
 <template>
   <Item data-testid="file-row" align="center" class="gap-x-1 gap-y-0 py-0 pr-2">
-    <ItemLink
-      v-if="file"
-      :id="ids.link"
-      data-testid="file-link"
-      :data-output="output.id"
-      :href="file.address"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="py-3 pr-2 pl-4"
-      @pointerdown="readied(file)"
-      @click="open"
-    >
+    <ItemLink :as="file ? 'a' : 'div'" :data-testid="file ? 'file-link' : 'file-unopenable'" class="py-3 pr-2 pl-4" v-bind="leads">
       <component :is="mark" class="size-icon shrink-0 text-muted-foreground" aria-hidden="true" />
       <ItemContent>
         <ItemTitle data-testid="file-row-name"><bdi>{{ output.name }}</bdi></ItemTitle>
         <ItemDescription v-if="output.folder" data-testid="file-row-folder">{{ W.outputs.folder(output.folder) }}</ItemDescription>
         <ItemDescription data-testid="file-row-facts" class="tabular-nums">{{ facts }}</ItemDescription>
+        <ItemDescription v-if="refusal" data-testid="file-row-refused">{{ refusal }}</ItemDescription>
       </ItemContent>
     </ItemLink>
-    <div v-else data-testid="file-unopenable" class="flex min-h-target min-w-0 flex-1 items-center gap-3 py-3 pr-2 pl-4">
-      <component :is="mark" class="size-icon shrink-0 text-muted-foreground" aria-hidden="true" />
-      <ItemContent>
-        <ItemTitle data-testid="file-row-name"><bdi>{{ output.name }}</bdi></ItemTitle>
-        <ItemDescription v-if="output.folder" data-testid="file-row-folder">{{ W.outputs.folder(output.folder) }}</ItemDescription>
-        <ItemDescription data-testid="file-row-facts" class="tabular-nums">{{ facts }}</ItemDescription>
-        <ItemDescription data-testid="file-row-refused">{{ refusal }}</ItemDescription>
-      </ItemContent>
-    </div>
     <ItemActions v-if="output.deletable">
       <Button
         :id="ids.remove"
