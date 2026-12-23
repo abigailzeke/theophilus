@@ -78,6 +78,7 @@ from theophilus.ports.log import (
     bounded,
     fits,
     mark,
+    trace_of,
     whole_text,
 )
 from theophilus.ports.memory import (
@@ -113,12 +114,11 @@ ID_LENGTH = 200
 REMEMBERED = 1000
 
 # Cuts: a masked command; a path, pattern, glob or subject; a host; the
-# servers a run saw; a trace.
+# servers a run saw.
 COMMAND_CUT = 2000
 PATH_CUT = PATH_LENGTH
 HOST_CUT = 255
 SERVERS_CUT = 500
-TRACE_CUT = 4000
 
 # Rollup kinds, message senders and consolidation states, as words.
 PERIODS = frozenset({"day", "week", "month", "year"})
@@ -1068,19 +1068,23 @@ class Recorder:
         panel_filled, by the panel's ID, how long it took, and how many
         blocks, items and pairs of it did not fit and were dropped, at
         warning when any was. One that could not be filled is recorded by
-        the error's class and its reason. Never a word of a panel."""
+        the error's class, with the reason of a NotFilled, and where any
+        other happened. Never a word of a panel."""
         def recorded_filling(definition: Any, tool: Any) -> Any:
             began = time.monotonic()
             panel = _panel(definition.id)
             try:
                 filled = fill(definition, tool)
             except BaseException as error:
+                expected = isinstance(error, NotFilled)
                 self.record("dashboard", "panel_filled",
-                            "warning" if isinstance(error, NotFilled)
-                            else "error", duration_ms=_milliseconds(began),
+                            "warning" if expected else "error",
+                            duration_ms=_milliseconds(began),
                             outcome=_class(error), stamp="context",
-                            fields={"panel": panel, "reason": _word(
-                                getattr(error, "reason", None))})
+                            fields={"panel": panel,
+                                    **({"reason": _word(error.reason)}
+                                       if expected else
+                                       {"trace": trace_of(error)})})
                 raise
             self.record("dashboard", "panel_filled",
                         "warning" if filled.dropped else "debug",

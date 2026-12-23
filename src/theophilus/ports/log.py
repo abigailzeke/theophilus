@@ -33,7 +33,9 @@ No string in an entry holds a NUL or half of a surrogate pair, and no
 message or session ID holds U+E000 or U+E001, between which Theophilus
 writes its own marks."""
 
+import os
 import re
+import traceback
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -134,6 +136,17 @@ def bounded(text: str, most: int) -> str:
         return text
     kept = most - len(mark(f"more:{len(text)}"))
     return text[:kept] + mark(f"more:{len(text) - kept}")
+
+
+def trace_of(error: BaseException) -> str | None:
+    """Return where an unexpected failure happened, as an entry keeps it
+    under "trace": its frames, the outermost first, each as file:line in
+    function, with no source line, no locals and no message, cut from its
+    start to the field's length; or None when it has none."""
+    frames = "\n".join(
+        f"{os.path.basename(frame.filename)}:{frame.lineno} in {frame.name}"
+        for frame in traceback.extract_tb(error.__traceback__))
+    return frames[-_TEXT["trace"]:] or None
 
 
 @dataclass(frozen=True)

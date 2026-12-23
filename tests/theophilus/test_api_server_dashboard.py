@@ -7,6 +7,7 @@ here, and a file of its own."""
 
 import json
 import os
+import re
 from functools import partial
 from urllib.parse import quote
 
@@ -25,6 +26,7 @@ from theophilus.adapters.inbound.api_server import (
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.notices import NoticeBoard
+from theophilus.panel_blocks import NotFilled
 from theophilus.panel_definitions import shipped
 from theophilus.ports.log import refused
 from theophilus.recording import Recorder
@@ -258,11 +260,29 @@ def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
     assert (first["blocks"], first["failure"]) == ([], "failed")
     assert (second["blocks"], second["failure"]) == ([LINE], None)
     memory, usage, _ = world.logged("panel_filled")
-    assert (memory.level, memory.outcome, dict(memory.fields)) == (
-        "error", "RuntimeError", {"panel": "memory"})
+    assert (memory.level, memory.outcome, memory.fields["panel"]) == (
+        "error", "RuntimeError", "memory")
+    # Where it failed, as any other unexpected failure is logged: by each
+    # frame's file, line and function, the last the one that raised.
+    assert set(memory.fields) == {"panel", "trace"}
+    assert re.fullmatch(r"(?:[\w.]+:\d+ in [\w<>]+\n?)+",
+                        memory.fields["trace"])
+    assert memory.fields["trace"].splitlines()[-1].startswith(
+        "test_api_server_dashboard.py:")
     assert (usage.level, usage.outcome, dict(usage.fields)) == (
         "warning", "ok", {"panel": "usage", "dropped": 2})
     assert WORD not in repr(world.log.entries)
+
+
+def test_a_panel_whose_failure_is_expected_is_logged_with_no_trace(world):
+    def own(definition):
+        raise NotFilled("memory_unavailable")
+    world.own = own
+    assert world.panels()[0]["failure"] == "memory_unavailable"
+    entry = world.logged("panel_filled")[0]
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "warning", "NotFilled", {"panel": "memory",
+                                 "reason": "memory_unavailable"})
 
 
 def test_a_panels_id_longer_than_a_name_is_cut_in_the_log(world):

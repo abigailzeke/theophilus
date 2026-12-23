@@ -58,7 +58,6 @@ import stat
 import sys
 import threading
 import time
-import traceback
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from functools import partial
@@ -120,6 +119,7 @@ from theophilus.ports.log import (
     Log,
     LogUnavailable,
     bounded,
+    trace_of,
 )
 from theophilus.ports.files import (
     GONE,
@@ -525,9 +525,6 @@ KINDS = (
     (AlreadySent, "already_sent"),
     (ConversationIdTaken, "id_taken"),
 )
-
-# Most characters of a failure's trace kept in its log entry.
-TRACE_CUT = 4000
 
 # Stands for a body of JSON null, so that None can mean "refused".
 NULL = object()
@@ -3017,15 +3014,10 @@ def _record(api: ApiServer, name: str, level: str,
 
 
 def _failed(api: ApiServer, error: BaseException) -> None:
-    """Record an unexpected failure: its class, and its frames, each as
-    file:line in function, with no source line, no locals and no message."""
-    frames = "\n".join(
-        f"{os.path.basename(frame.filename)}:{frame.lineno} in {frame.name}"
-        for frame in traceback.extract_tb(error.__traceback__))
-    if len(frames) > TRACE_CUT:
-        frames = frames[-TRACE_CUT:]
+    """Record an unexpected failure: its class, and where it happened, as
+    trace_of gives it."""
     _record(api, "failed", "error",
-            {"error": _class(error), "trace": frames or None})
+            {"error": _class(error), "trace": trace_of(error)})
 
 
 def _class(error: BaseException | None) -> str:
