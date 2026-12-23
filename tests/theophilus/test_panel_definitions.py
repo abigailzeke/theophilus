@@ -46,11 +46,20 @@ def test_each_that_ships_says_what_it_is_about_and_what_leads_its_list():
     definitions = shipped()
     assert [(panel.id, panel.mark, panel.lead)
             for panel in definitions.panels] == [
-        ("queue", "queue", "title"), ("memory", "memory", None),
+        ("queue", "queue", None), ("memory", "memory", None),
         ("context", "context", None), ("usage", "usage", None),
         ("files", "files", "picture")]
     made = definitions.of_tool("connection:fares", "fares")
     assert (made.mark, made.lead) == ("tool", None)
+
+
+def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
+    first, *others = shipped().panels
+    assert first.blocks == {"text": {"text"}, "questions": {
+        "number", "asks", "question", "suggestion", "why", "file", "picture",
+        "time"}}
+    # And no other panel's.
+    assert not any("questions" in panel.blocks for panel in others)
 
 
 def test_the_marks_and_the_leads_are_these():

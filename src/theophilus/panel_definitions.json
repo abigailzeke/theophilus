@@ -7,10 +7,10 @@
       "source": "own",
       "shown": true,
       "blocks": {
-        "list": ["title", "note", "detail", "time"],
+        "questions": ["number", "asks", "question", "suggestion", "why",
+                      "file", "picture", "time"],
         "text": ["text"]
-      },
-      "lead": "title"
+      }
     },
     {
       "id": "memory",

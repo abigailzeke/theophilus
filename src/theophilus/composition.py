@@ -918,7 +918,8 @@ class Theophilus:
             context=lambda: self.api.read_open_session().context,
             next_update=partial(next_update_at, reads),
             usage=self.usage.read,
-            newest=outputs.newest, is_picture=outputs.is_picture)
+            newest=outputs.newest, file_at=outputs.at,
+            is_picture=outputs.is_picture)
         sources = {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),

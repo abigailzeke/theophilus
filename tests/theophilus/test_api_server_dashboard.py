@@ -101,9 +101,9 @@ def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
 
 def test_every_panel_is_given_the_hidden_among_them(world):
     assert world.panels() == [
-        {"id": "queue", "title": "Work queue", "mark": "queue",
-         "lead": "title", "tool": None, "state": None, "shown": True,
-         "failure": None, "blocks": [LINE]},
+        {"id": "queue", "title": "Work queue", "mark": "queue", "lead": None,
+         "tool": None, "state": None, "shown": True, "failure": None,
+         "blocks": [LINE]},
         {"id": "memory", "title": "Memory", "mark": "memory", "lead": None,
          "tool": None, "state": None, "shown": True, "failure": None,
          "blocks": []},

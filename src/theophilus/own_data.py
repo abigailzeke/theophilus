@@ -2,9 +2,10 @@
 server knows by itself, as the blocks of its five panels, and of a tool,
 as those of the generic one.
 
-  queue    the open items of the work queue, in the order asked, each by
-           what is asked, the answer the agent recommends, what is to be
-           done with it and the file it is about, and when it was asked
+  queue    the open items of the work queue, in the order asked, each as a
+           question: its number, what it asks of the user, the answer the
+           agent recommends and why, the file it is about, with its picture
+           where it is one, and when it was asked
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
@@ -22,13 +23,15 @@ its blocks in that order. Each is read when it is asked for, through what
 the class is given, and nothing of it is kept. Where the server has nothing
 yet, a panel says so: the memory's says that it has not been updated, with
 its next update; each of the others holds one line of text. A file whose
-name leaves nothing to read is left out, and one that is no picture, that
-cannot be opened, that is larger than a list's picture may be, or whose path
-no block takes is listed without a picture. No model is called. Data that
-cannot be read raises NotFilled for a memory that is unavailable and for a
-queue that is unread, and whatever else was raised as it is. An unavailable
-memory fails the context's panel as it does its own, since which session is
-open is the memory's to say."""
+name leaves nothing to read is left out of the files, and one that is no
+picture, that is gone or cannot be opened, or that is larger than a panel's
+picture may be, is shown without a picture. A path that no block takes is
+never given: its file is listed without a picture, and a question about it
+is asked without its file. No model is called. Data that cannot be read
+raises NotFilled for a memory that is unavailable and for a queue that is
+unread, and whatever else was raised as it is. An unavailable memory fails
+the context's panel as it does its own, since which session is open is the
+memory's to say."""
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -40,8 +43,12 @@ from theophilus.panel_blocks import (
     LIST,
     METER,
     PAIRS,
+    QUESTIONS,
     STATUS,
     TEXT,
+    TO_ANSWER,
+    TO_COMMENT,
+    TO_REVIEW,
     WAITING,
     WRONG,
     NotFilled,
@@ -73,13 +80,14 @@ FILES = "files"
 FILES_SHOWN = 5
 EXTENSION_LENGTH = 16
 
-# The largest picture a list names: its bytes, and its pixels a side. There
-# is no smaller copy of a picture, so the App loads each file whole for a
-# square of 40 points, and FILES_SHOWN of the largest the server opens, 8
-# MiB each, would be 40 MiB to a phone. The side bounds what a phone must
-# hold of one once it is decoded, which its bytes do not tell.
-LIST_PICTURE_BYTES = 1024 * 1024
-LIST_PICTURE_SIDE = 2048
+# The largest picture a panel names, of a file listed or of one a question is
+# about: its bytes, and its pixels a side. There is no smaller copy of a
+# picture, so the App loads each file whole for a square of 40 points, and
+# FILES_SHOWN of the largest the server opens, 8 MiB each, would be 40 MiB
+# to a phone. The side bounds what a phone must hold of one once it is
+# decoded, which its bytes do not tell.
+PANEL_PICTURE_BYTES = 1024 * 1024
+PANEL_PICTURE_SIDE = 2048
 
 # The window of the usage that has a name of its own, in seconds.
 WEEK_SECONDS = 7 * 24 * 60 * 60
@@ -91,8 +99,9 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
              "done": (GOOD, "Updated"),
              "failed": (WRONG, "Update failed")}
 
-# What an item of the work queue is for, by its kind.
-ASKS = {ANSWER: "To answer", REVIEW: "To review", COMMENT: "To comment on"}
+# What an item of the work queue asks of the user, by its kind, in the words
+# of a block of questions.
+ASKS = {ANSWER: TO_ANSWER, REVIEW: TO_REVIEW, COMMENT: TO_COMMENT}
 
 # The other words a user reads.
 NO_ITEMS = "Nothing waiting."
@@ -136,9 +145,12 @@ class OwnData:
     usage: returns the account's latest Usage, or None.
     newest: given how many, returns the newest files under outputs/, the
         newest first.
-    is_picture: given one of those, and the most bytes and the most pixels
-        a side, returns whether it is a picture that can be opened and is
-        within both."""
+    file_at: given the path of a file under outputs/, relative to the
+        Workspace, returns that file, or None when it is not there or cannot
+        be opened.
+    is_picture: given a file of either, and the most bytes and the most
+        pixels a side, returns whether it is a picture that can be opened and
+        is within both."""
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
@@ -146,6 +158,7 @@ class OwnData:
                  next_update: Callable[[], str | None],
                  usage: Callable[[], Usage | None],
                  newest: Callable[[int], Sequence[Output]],
+                 file_at: Callable[[str], Output | None],
                  is_picture: Callable[[Output, int, int], bool]) -> None:
         self._queue = queue
         self._update = update
@@ -153,6 +166,7 @@ class OwnData:
         self._next_update = next_update
         self._usage = usage
         self._newest = newest
+        self._file_at = file_at
         self._is_picture = is_picture
         self._panels: Mapping[str, Callable[[], Blocks]] = {
             QUEUE: self._asked, MEMORY: self._memory,
@@ -169,10 +183,10 @@ class OwnData:
             raise NotFilled(QUEUE_UNREAD) from error
         if not items:
             return [{"kind": TEXT, "text": NO_ITEMS}]
-        return [{"kind": LIST, "items": [
-            {"title": item.question, "note": item.recommendation,
-             "detail": ASKS[item.kind] if item.file is None else
-             _name_shown(item.file, f"{ASKS[item.kind]}: "),
+        return [{"kind": QUESTIONS, "items": [
+            {"number": item.id, "asks": ASKS[item.kind],
+             "question": item.question, "suggestion": item.recommendation,
+             "why": item.why, **self._about(item.file),
              "time": item.asked.isoformat()} for item in items]}]
 
     def _memory(self) -> Blocks:
@@ -228,21 +242,38 @@ class OwnData:
              **self._picture(output)}
             for name, output in named if name]}]
 
+    def _about(self, path: str | None) -> dict[str, str]:
+        """The file a question is about, by its path under outputs/, and its
+        picture; or nothing for a question about none."""
+        shown = None if path is None else _path_shown(path)
+        if shown is None:
+            return {}
+        output = self._file_at(path)
+        return {"file": shown,
+                **({} if output is None else self._picture(output))}
+
     def _picture(self, output: Output) -> dict[str, str]:
         """The picture of a file, by its path under outputs/, or nothing for
         a file that has none to show."""
-        path = output.path.removeprefix(f"{OUTPUTS}/")
-        return {"picture": path} if is_path(path) and self._is_picture(
-            output, LIST_PICTURE_BYTES, LIST_PICTURE_SIDE) else {}
+        path = _path_shown(output.path)
+        return {"picture": path} if path is not None and self._is_picture(
+            output, PANEL_PICTURE_BYTES, PANEL_PICTURE_SIDE) else {}
 
 
-def _name_shown(path: str, before: str = "") -> str:
-    """The name of the file at path as one line, after before, with its
-    extension where it is cut; or "" for a name that leaves nothing to read,
-    as one of spaces alone, with nothing before it."""
+def _path_shown(path: str) -> str | None:
+    """The path of a file under outputs/ as a block holds it, without that
+    folder's name; or None for one that no block takes."""
+    shown = path.removeprefix(f"{OUTPUTS}/")
+    return shown if is_path(shown) else None
+
+
+def _name_shown(path: str) -> str:
+    """The name of the file at path as one line, with its extension where
+    it is cut; or "" for a name that leaves nothing to read, as one of spaces
+    alone."""
     named = PurePosixPath(path)
     extension = len(named.suffix)
-    return one_line(before + named.name,
+    return one_line(named.name,
                     extension if extension <= EXTENSION_LENGTH else 0)
 
 

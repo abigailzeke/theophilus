@@ -81,7 +81,7 @@ COMMENT = "comment"
 KINDS = (ANSWER, REVIEW, COMMENT)
 ABOUT_A_FILE = frozenset({REVIEW, COMMENT})
 
-# The most unsettled items: as many as a panel's list shows. And how many
+# The most unsettled items: as many as a block of a panel shows. And how many
 # settled ones are kept.
 MOST_OPEN = MOST_ITEMS
 SETTLED_KEPT = 100
