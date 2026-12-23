@@ -102,8 +102,8 @@ def check(message: Message, headers: Mapping[str, Sequence[str]]) -> None:
     if _header(headers, METHOD_HEADER) != message.method:
         raise _mismatch(METHOD_HEADER, "method")
     if message.method == CALL_TOOL:
-        name = _header(headers, NAME_HEADER)
-        if name is None or _decoded(name) != message.params.get("name"):
+        name = _decoded(_header(headers, NAME_HEADER))
+        if name is None or name != message.params.get("name"):
             raise _mismatch(NAME_HEADER, "params.name")
     if message.id is not None:
         if not isinstance(meta.get(META_VERSION), str) or \
@@ -148,10 +148,12 @@ def _header(headers: Mapping[str, Sequence[str]], name: str) -> str | None:
     return values[0].strip() if len(values) == 1 else None
 
 
-def _decoded(value: str) -> str | None:
-    """A header's value out of its Base64 form, when it is in it."""
+def _decoded(value: str | None) -> str | None:
+    """A header's value out of its Base64 form, when it is in it, or None
+    when there is no value or it cannot be decoded."""
     opening, closing = _BASE64
-    if not (value.startswith(opening) and value.endswith(closing)):
+    if value is None or not (value.startswith(opening) and
+                             value.endswith(closing)):
         return value
     try:
         return base64.b64decode(value[len(opening):-len(closing)],

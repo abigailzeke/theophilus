@@ -241,6 +241,19 @@ def test_a_header_missing_or_unlike_the_body_is_a_mismatch(agent, sent,
     assert answer.json["id"] == 1
 
 
+@pytest.mark.parametrize("name", [
+    "=?base64?!!!?=", "=?base64?/w==?=", "=?base64?", None, ""])
+@pytest.mark.parametrize("params", [{}, {"name": None}, {"name": 5}])
+def test_a_call_that_names_no_tool_is_a_mismatch_whatever_its_header(
+        agent, name, params):
+    """A header that cannot be decoded is not the same as no name."""
+    sent = message("tools/call", {"arguments": {}, **params})
+    headers = {**agent.headers(DISCOVER), "Mcp-Method": "tools/call"}
+    answer = agent.send(DISCOVER, body=json.dumps(sent).encode(),
+                        mcp_method=headers["Mcp-Method"], mcp_name=name)
+    assert (answer.status, answer.code) == (400, -32020)
+
+
 def test_a_header_sent_twice_is_a_mismatch(server):
     connection = http.client.HTTPConnection("127.0.0.1", server.port)
     body = json.dumps(DISCOVER)
