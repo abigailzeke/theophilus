@@ -237,16 +237,16 @@ async function main() {
         await unlink(server.kept)
         const gone = await device(server, { width, height: 844 }, theme)
         try {
-          await gone.page.evaluateOnNewDocument((v) => {
+          // Both answers that carry the photo's version still carry it, each
+          // the server's own in everything else, its notice's number among
+          // its headers: with one of them, or that number, left out, the App
+          // would take the photo away and ask for it again.
+          await gone.page.evaluateOnNewDocument((photo) => {
             const real = window.fetch
             window.fetch = async (...args) => {
               const response = await real(...args)
-              if (String(args[0]).startsWith('/api/names')) {
-                const data = await response.clone().json()
-                data.photo = v
-                return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
-              }
-              return response
+              if (!['/api/names', '/api/permissions'].includes(args[0])) return response
+              return new Response(JSON.stringify({ ...(await response.json()), photo }), { status: response.status, headers: response.headers })
             }
           }, version)
           // The server answers 404 for the photo that is gone, as it should.
