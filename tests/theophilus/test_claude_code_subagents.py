@@ -50,6 +50,7 @@ from theophilus.ports.provider import (
     CallFailed,
     Subagent,
     Submission,
+    Unavailable,
 )
 from theophilus.recording import Recorder
 
@@ -541,15 +542,27 @@ def test_the_tokens_of_every_result_and_every_model_are_added_up():
     assert tokens(ended) == dict(zip(TOKENS, (3, 25, 300, 4000)))
 
 
-@pytest.mark.parametrize("given", ["absent", None, 7])
-def test_where_there_is_no_such_count_the_agents_own_is_told_as_its_own(
+COUNTED = {"a": {"inputTokens": 1, "outputTokens": 20}}
+
+
+@pytest.mark.parametrize("given", [
+    ["absent"] * 3, [None] * 3, [7] * 3, [{}] * 3,
+    [{"a": {"tokensIn": 1, "tokensOut": 20}}, {}, {}],
+    [{"a": {"outputTokens": "20"}, "b": None}, {}, {}],
+    [COUNTED, "absent", COUNTED], ["absent", COUNTED, COUNTED],
+    [COUNTED, {}, None]],
+    ids=["no result has it", "null", "a number", "empty in each",
+         "its counts named otherwise", "no count a number",
+         "one result without it", "the first without it", "one null"])
+def test_where_not_every_result_counts_so_the_agents_own_is_told_as_its_own(
         given):
+    givens = iter(given)
+
     def change(event):
         if event["type"] == "result":
-            if given == "absent":
+            event["model_usage_since_last_result"] = since = next(givens)
+            if since == "absent":
                 del event["model_usage_since_last_result"]
-            else:
-                event["model_usage_since_last_result"] = given
 
     _, heard = run(changed("message-subagents-background", change))
     [ended] = heard.facts("run_ended")
@@ -557,6 +570,28 @@ def test_where_there_is_no_such_count_the_agents_own_is_told_as_its_own(
         "input_tokens": 12, "output_tokens": 374 + 77 + 43,
         "cache_read_tokens": 11542 + 12683 + 13231,
         "cache_write_tokens": 12683 + 548 + 587}
+
+
+def test_a_count_no_model_gives_is_no_zero():
+    def change(event):
+        if event["type"] == "result":
+            event["model_usage_since_last_result"] = COUNTED
+
+    _, heard = run(changed("message-subagent-one-level", change))
+    [ended] = heard.facts("run_ended")
+    assert tokens(ended) == {"total_input_tokens": 1,
+                             "total_output_tokens": 20}
+
+
+def test_a_run_that_used_nothing_reads_zero_by_the_agents_own_count():
+    log = FakeLog()
+    error, _ = run(recorded("message-slash-command"),
+                   on_activity=Recorder(log).activity)
+    assert isinstance(error, Unavailable)
+    [ended] = log.named("provider", "run_ended")
+    assert tokens(ended.fields) == dict.fromkeys(
+        ("input_tokens", "output_tokens", "cache_read_tokens",
+         "cache_write_tokens"), 0)
 
 
 def test_the_log_names_the_total_as_the_total():

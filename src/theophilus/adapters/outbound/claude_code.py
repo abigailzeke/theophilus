@@ -464,9 +464,9 @@ class Activity:
     it started and how many of them failed, and "unfinished" when it ended
     with work it had begun not done. The tokens are the run's total, under
     the names of TOTALS: the agent's, its subagents' and Claude Code's own.
-    Where Claude Code gives no such count (USED_SINCE), they are the agent's
-    own, under the names a "model_call" has. A run that gave no result has
-    neither."""
+    Where Claude Code gives no such count for the whole run (USED_SINCE),
+    they are the agent's own, under the names a "model_call" has. A run that
+    gave no result has neither."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -1601,26 +1601,28 @@ def _usage(usage):
                 usage.get("cache_creation_input_tokens"))}
 
 
-def _total(results, name):
-    """The sum of the number name over a run's results, each of which counts
-    only what came since the one before it; None when none gives one."""
-    numbers = [number for number in (_number(result.get(name))
-                                     for result in results)
+def _total(counted, name):
+    """The sum of the number name over what counted holds, a run's results
+    among them, each of which counts only what came since the one before it;
+    None when none gives one."""
+    numbers = [number for number in (_number(each.get(name))
+                                     for each in counted)
                if number is not None]
     return sum(numbers) if numbers else None
 
 
 def _used(results):
     """The token counts of a run, over its results: all that it used, by the
-    names of TOTALS, or, where no result says so, what the agent itself
-    used, by the names of _usage."""
-    since = [result[USED_SINCE] for result in results
-             if isinstance(result.get(USED_SINCE), dict)]
-    if since:
+    names of TOTALS, or what the agent itself used, by the names of _usage,
+    unless every result holds USED_SINCE and a model in it gives a
+    number."""
+    since = [result.get(USED_SINCE) for result in results]
+    if all(isinstance(each, dict) for each in since):
         models = [model for each in since for model in each.values()
                   if isinstance(model, dict)]
-        return {name: sum(_number(model.get(key)) or 0 for model in models)
-                for name, key in TOTALS.items()}
+        used = {name: _total(models, key) for name, key in TOTALS.items()}
+        if any(count is not None for count in used.values()):
+            return used
     counted = [_usage(result["usage"]) for result in results
                if isinstance(result.get("usage"), dict)] or [_usage({})]
     return {name: _total(counted, name) for name in counted[0]}
