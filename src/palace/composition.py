@@ -3,7 +3,8 @@ commands.
 
   python -m palace serve   runs the service until SIGTERM or SIGINT
   python -m palace check   exits 0 when the clients' keys can be used and
-                           the service answers
+                           the service answers, and tells of the faults it
+                           met in the settings
 
 Every command needs PALACE_DIR, which names the service's folder, and is the
 one module that reads the environment. A command exits with 2 when it is
@@ -93,13 +94,19 @@ def serve(folder: Folder, environ: Mapping[str, str]) -> int:
 
 
 def check(folder: Folder, environ: Mapping[str, str]) -> int:
-    """Exit 0 when the service answers the agent's key. A client's key that
-    is refused is why the service does not start, and is told of first."""
+    """Exit 0 when the service answers the agent's key. What is wrong is
+    told as a start tells it: the faults of the settings, which end nothing,
+    and then a client's key that is refused, which is why the service does
+    not start.
+
+    A service that was running before a slip in the settings goes on with the
+    port it had, and is looked for here at the one a start would take."""
+    read = SettingsReader(folder.settings, environ).read()
+    _faults_said(read.faults)
     try:
         _, agent_key = _client_keys(folder, keys.read_key)
     except _ClientRefused as refused:
         return _ended(str(refused), FAILED)
-    read = SettingsReader(folder.settings, environ).read()
     if not answers(_reached(read.address), read.port, agent_key):
         return _ended(f"{PRODUCT} does not answer at port {read.port}.",
                       FAILED)

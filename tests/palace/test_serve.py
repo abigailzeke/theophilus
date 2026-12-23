@@ -315,16 +315,16 @@ def test_a_clients_key_that_cannot_be_used_ends_the_start(service, client,
 
 def test_a_start_that_fails_again_and_again_adds_no_line_to_the_log(service):
     """A client's key that is refused beside a slip in the settings: each
-    has its line once, though the other is written between, and each start
-    tells of both."""
+    has its line once, though the other is written between, and a start and
+    check tell of both."""
     service.start()
     service.end()
     (service.folder / "settings.json").write_text('{"day_start_hour": 24}')
     key = service.folder / "clients" / "agent.key"
     held = key.read_text()
     key.write_text("short")
-    for _ in range(3):
-        ended = service.run("serve")
+    for command in ("serve", "serve", "serve", "check"):
+        ended = service.run(command)
         assert ended.returncode == 1
         [slip, refused] = ended.stderr.splitlines()
         assert "day_start_hour is not" in slip and str(key) in refused
@@ -334,6 +334,16 @@ def test_a_start_that_fails_again_and_again_adds_no_line_to_the_log(service):
     key.write_text(held)
     service.start()
     assert service.log()[4:] == ["started"]
+
+
+def test_check_tells_of_a_slip_in_the_settings_beside_its_answer(service):
+    service.folder.mkdir(mode=0o700)
+    (service.folder / "settings.json").write_text('{"hour": 3}')
+    service.start()
+    checked = service.run("check")
+    assert (checked.returncode, checked.stdout) == (0, "Mind Palace answers."
+                                                       "\n")
+    assert checked.stderr == 'settings.json, line 1: "hour" is no setting.\n'
 
 
 def test_a_port_that_is_taken_ends_the_start(service):
@@ -409,6 +419,24 @@ def test_an_address_that_others_can_reach_is_told_of_once(tmp_path, capfd,
     finally:
         for each, handler in before.items():
             signal.signal(each, handler)
+
+
+def test_check_says_why_it_looks_at_another_port_than_the_services(
+        service, monkeypatch, capfd):
+    """A service goes on with the port it had when a slip takes it from the
+    file, and check, which reads the file afresh, looks at the default."""
+    service.start()
+    service.end()
+    (service.folder / "settings.json").write_text('{"port": "9000"}')
+    looked = []
+    monkeypatch.setattr(composition, "answers",
+                        lambda address, port, key: looked.append(port))
+    assert composition.main(["check"], {
+        "PALACE_DIR": str(service.folder)}) == 1
+    assert looked == [8643]
+    [slip, silent] = capfd.readouterr().err.splitlines()
+    assert slip.startswith("settings.json, line 1: port is not a whole ")
+    assert silent == "Mind Palace does not answer at port 8643."
 
 
 class _Held:
