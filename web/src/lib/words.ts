@@ -230,20 +230,22 @@ const SKIPPED_FOR: Record<string, string> = {
   named_with_two_underscores: ': a name with two underscores in a row can give its tools another server’s names.',
 }
 
-const exitOrTime = (facts: Facts): Said => {
+// How a run of the agent ended: the time limit that stopped it, if one did,
+// then the exit code it left.
+const timedOut = (after: number) => `timed out after ${counted(after, 'second', 'seconds')}`
+const exitCode = (facts: Facts): string[] => {
   const exit = facts.count('exit_code')
+  return exit !== null ? [`exit code ${exit}`] : []
+}
+const limitAndExit = (facts: Facts): string[] => {
   const after = facts.count('timed_out_after')
-  if (exit !== null) return [t(`, exit code ${exit}`)]
-  if (after !== null) return [t(`, after ${counted(after, 'second', 'seconds')}`)]
-  return []
+  return [...(after !== null ? [timedOut(after)] : []), ...exitCode(facts)]
 }
 
 const providerFailed = (lead: string): Say => (facts) => {
   if (facts.text('reason') === 'model_unavailable') return [t(`${lead}: the model is not available.`)]
-  const exit = facts.count('exit_code')
-  const after = facts.count('timed_out_after')
-  if (exit !== null) return [t(`${lead}: exit code ${exit}.`)]
-  if (after !== null) return [t(`${lead}: timed out after ${counted(after, 'second', 'seconds')}.`)]
+  const ended = limitAndExit(facts)
+  if (ended.length) return [t(`${lead}: ${ended.join(', ')}.`)]
   return [t(`${lead}: `), raw(facts.outcome ?? ''), t('.')]
 }
 
@@ -377,7 +379,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
         t('A memory task attempt failed'),
         ...(f.text('failure') !== null ? [t(': '), s(f.text('failure') ?? '')] : []),
         ...(attempt !== null ? [t(`, attempt ${attempt}`)] : []),
-        ...exitOrTime(f),
+        ...limitAndExit(f).map((each) => t(`, ${each}`)),
         t('.'),
       ]
     },
@@ -477,12 +479,13 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const denials = f.count('denials')
       const subtype = f.text('subtype')
       const failed = f.count('subagents_failed')
+      const after = f.count('timed_out_after')
       return [
-        t('The agent finished'),
+        t(`The agent ${after !== null ? timedOut(after) : 'finished'}`),
         ...(turns !== null ? [t(` after ${counted(turns, 'turn', 'turns')}`)] : []),
         ...(denials ? [t(`, with ${counted(denials, 'denial', 'denials')}`)] : []),
         ...(subtype !== null && subtype !== 'success' ? [t(': '), s(subtype)] : []),
-        ...exitOrTime(f),
+        ...exitCode(f).map((each) => t(`, ${each}`)),
         t('.'),
         ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
         ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
@@ -1076,6 +1079,7 @@ export const W = {
     no_names: 'Enter both names before you send a message.',
     provider_unavailable: 'The agent is unavailable, so this message has no reply.',
     call_failed: 'The agent failed before replying, so this message has no reply.',
+    timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',

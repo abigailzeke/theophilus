@@ -43,6 +43,7 @@ from theophilus.ports.provider import (
     CallFailed,
     Reply,
     Submission,
+    TimedOut,
     Unavailable,
 )
 
@@ -993,9 +994,12 @@ def test_call_failed_when_the_program_fails_after_a_result():
 
 def test_a_run_longer_than_the_timeout_is_stopped():
     runner = FakeRunner(recorded("message-resumed"), hold=True)
-    with pytest.raises(CallFailed, match="stopped after 0.05 seconds"):
+    with pytest.raises(TimedOut, match="stopped after 0.05 seconds") as cut:
         provider(runner, timeout=0.05).submit(LATER)
     assert runner.runs[0].stopped.is_set()
+    assert isinstance(cut.value, CallFailed)
+    assert (cut.value.reason, cut.value.timed_out_after,
+            cut.value.exit_code) == ("timed_out", 0.05, 143)
 
 
 def test_a_run_that_ends_in_time_is_never_stopped_afterwards():

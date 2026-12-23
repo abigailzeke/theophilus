@@ -27,7 +27,12 @@ from theophilus.adapters.inbound.api_server import (
 )
 from theophilus.first_words_runner import FIRST_WORDS_PAUSE
 from theophilus.ports.memory import Message, Parties
-from theophilus.ports.provider import CallFailed, Reply, Unavailable
+from theophilus.ports.provider import (
+    CallFailed,
+    Reply,
+    TimedOut,
+    Unavailable,
+)
 from theophilus.recording import Recorder
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import FIRST_WORDS, first_words
@@ -387,8 +392,10 @@ def test_a_message_refused_for_its_form_after_waiting_is_an_event(made, text,
     (Unavailable("not started", reason="not_started"),
      "provider_unavailable"),
     (CallFailed("failed", reason="failed"), "call_failed"),
+    # The first words have no time limit of their own to tell of.
+    (TimedOut("stopped", timed_out_after=600), "call_failed"),
     (RuntimeError("something else"), "failed"),
-], ids=["unavailable", "call failed", "anything else"])
+], ids=["unavailable", "call failed", "timed out", "anything else"])
 def test_when_it_fails_the_watcher_is_told_and_nothing_is_recorded(
         made, error, kind):
     gate = Gate(error=error)

@@ -182,6 +182,23 @@ describe('a sentence for every entry of the design', () => {
     expect(says('agent', 'tool_returned', { tool: 'Agent', call: 'toolu_1', result: 'ok' })).toBe('The call to run a subagent returned.')
   })
 
+  it('names the time limit that stopped a run before the exit code it left', () => {
+    const cut = { timed_out_after: 600, exit_code: 143 }
+    expect(says('provider', 'run_ended', { ...cut, subagents: 1, unfinished: true }, 'TimedOut')).toBe(
+      'The agent timed out after 600 seconds, exit code 143. Some work was left unfinished. Outcome: TimedOut.',
+    )
+    expect(says('chat_turn', 'provider.submit', cut, 'TimedOut')).toBe('Sending your message to the agent failed: timed out after 600 seconds, exit code 143.')
+    expect(says('worker', 'attempt_failed', { failure: 'call_failed', attempt: 2, timed_out_after: 300, exit_code: 143 })).toBe(
+      'A memory task attempt failed: call_failed, attempt 2, timed out after 300 seconds, exit code 143.',
+    )
+    // With one of the two, as it was.
+    expect(says('chat_turn', 'provider.submit', { exit_code: 1 }, 'CallFailed')).toBe('Sending your message to the agent failed: exit code 1.')
+    expect(says('memory_task', 'provider.background', { timed_out_after: 300 }, 'TimedOut')).toBe(
+      'Sending a memory task’s prompt to the agent failed: timed out after 300 seconds.',
+    )
+    expect(says('provider', 'run_ended', { turns: 1, exit_code: 1 }, 'CallFailed')).toBe('The agent finished after 1 turn, exit code 1. Outcome: CallFailed.')
+  })
+
   it('says when the agent finished with work unfinished, or with a subagent that failed', () => {
     const ended = { subtype: 'success', turns: 3, denials: 0, exit_code: 0, subagents: 2 }
     expect(says('provider', 'run_ended', ended, 'ok')).toBe('The agent finished after 3 turns, exit code 0.')

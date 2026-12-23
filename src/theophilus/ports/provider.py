@@ -6,7 +6,8 @@ Model through background, one stateless completion with no tools.
 
 Errors: Unavailable when the provider could not make the call;
 CallFailed when the call was made and failed; ModelUnavailable, an
-Unavailable that names the model, when the provider refused the model.
+Unavailable that names the model, when the provider refused the model; and
+TimedOut, a CallFailed, when the call was stopped at its time limit.
 Each carries, besides its message, the facts the log keeps instead of
 the message's words, which may quote what was sent: a word for why, the
 exit code of the provider's run, and the time limit that stopped it,
@@ -192,6 +193,20 @@ class CallFailed(Exception):
         self.reason = reason
         self.exit_code = exit_code
         self.timed_out_after = timed_out_after
+
+
+class TimedOut(CallFailed):
+    """The call was made and stopped at its time limit, which is
+    timed_out_after, in seconds. What it had done by then is done. reason is
+    "timed_out"."""
+
+    def __init__(self, message: str,
+                 usage: dict[str, Any] | None = None, *,
+                 timed_out_after: float,
+                 exit_code: int | None = None) -> None:
+        super().__init__(message, usage, reason="timed_out",
+                         exit_code=exit_code,
+                         timed_out_after=timed_out_after)
 
 
 @runtime_checkable

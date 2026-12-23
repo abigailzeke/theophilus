@@ -152,6 +152,7 @@ from theophilus.ports.provider import (
     ModelUnavailable,
     Reply,
     Subagent,
+    TimedOut,
     Unavailable,
     Usage,
 )
@@ -461,6 +462,8 @@ TOLD = {
                             "nothing reached the Model.",
     "call_failed": "The provider's call failed, and the message has no "
                    "reply.",
+    "timed_out": "The agent reached the time limit, and the message has no "
+                 "reply.",
     "memory_unavailable": "The memory is unavailable.",
     "already_sent": "This message was sent before, and is not sent again.",
     "id_taken": "Another message holds this message's ID.",
@@ -522,6 +525,7 @@ KINDS = (
     (NoNames, "no_names"),
     (ModelUnavailable, "model_unavailable"),
     (Unavailable, "provider_unavailable"),
+    (TimedOut, "timed_out"),
     (CallFailed, "call_failed"),
     (MemoryUnavailable, "memory_unavailable"),
     (MemoryKeyUnavailable, "memory_unavailable"),

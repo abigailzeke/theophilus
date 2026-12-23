@@ -15,13 +15,15 @@ from test_claude_code import FakeRunner, Replay, recorded, value
 from test_composition import placed, request, started  # noqa: F401
 from test_composition_permissions import call
 from test_log_whole_path import entries
+from theophilus.adapters.inbound.api_server import TOLD
 
 QUESTION = "Start two subagents."
 
 
 class Paused(Replay):
-    """A run that waits, after its line number after, until it is let on;
-    asked, if given, is called there first, with the run's arguments."""
+    """A run that waits, after its line number after, until it is let on or
+    stopped; asked, if given, is called there first, with the run's
+    arguments."""
 
     def __init__(self, recording, args, after, asked=None):
         super().__init__(recording)
@@ -38,6 +40,10 @@ class Paused(Replay):
                     self.asked(self.args)
                 self.there.set()
                 assert self.on.wait(20)
+
+    def stop(self):
+        super().stop()
+        self.on.set()
 
 
 class PausedRunner:
@@ -172,6 +178,29 @@ def test_one_cut_off_with_its_run_is_not_left_at_work(tmp_path, started):
         "id": "m-1", "text": QUESTION})[1][-1][0] == "error"
     [cut] = subagents(theophilus)["subagents"]
     assert cut["state"] == "stopped" and cut["ended_at"] is not None
+
+
+def test_a_reply_stopped_at_the_time_limit_says_so_and_so_does_its_log(
+        tmp_path, started):
+    recording = recorded("message-subagent-one-level")
+    theophilus = started(placed(tmp_path), runner=WordsRefused(PausedRunner(
+        recording, where(recording, "task_progress", 1))))
+    confirmed(theophilus)
+    theophilus.provider.timeout = 1
+    status, stream = request(theophilus, "POST", "/api/messages", {
+        "id": "m-1", "text": QUESTION})
+    assert (status, stream[-1]) == (200, ("error", {
+        "error": "timed_out", "message": TOLD["timed_out"]}))
+    [cut] = subagents(theophilus)["subagents"]
+    assert cut["state"] == "stopped"
+    shown = {entry["name"]: entry for entry in request(
+        theophilus, "GET", "/api/log/messages/m-1")[1]["entries"]}
+    ended = shown["run_ended"]
+    assert (ended["level"], ended["outcome"]) == ("error", "TimedOut")
+    assert {name: ended["fields"].get(name) for name in (
+        "timed_out_after", "exit_code", "subagents", "unfinished")} == {
+        "timed_out_after": 1, "exit_code": 143, "subagents": 1,
+        "unfinished": True}
 
 
 def test_what_they_do_is_logged_and_no_word_of_theirs_and_a_restart_has_none(

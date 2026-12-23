@@ -79,6 +79,7 @@ from theophilus.ports.provider import (
     Reply,
     Subagent,
     Submission,
+    TimedOut,
     Unavailable,
     Usage,
 )
@@ -1716,7 +1717,8 @@ class _Outcome:
                    if isinstance(text, str))
 
     def checked(self, model=None):
-        """Return the run's result, or raise Unavailable or CallFailed.
+        """Return the run's result, or raise Unavailable or CallFailed, a
+        TimedOut when the run was stopped at its limit.
 
         Raises ModelUnavailable when the API refused the run's model. It
         names model, the name the run was given, or the model the run's
@@ -1724,11 +1726,11 @@ class _Outcome:
         """
         result = self.result()
         if self.stopped_after is not None:
-            raise CallFailed(f"Claude Code was stopped after "
-                             f"{self.stopped_after:g} seconds",
-                             (result or {}).get("usage"), reason="timed_out",
-                             exit_code=self.code,
-                             timed_out_after=self.stopped_after)
+            raise TimedOut(f"Claude Code was stopped after "
+                           f"{self.stopped_after:g} seconds",
+                           (result or {}).get("usage"),
+                           exit_code=self.code,
+                           timed_out_after=self.stopped_after)
         if result is None:
             if self.first("system", "init") is None:
                 raise Unavailable(f"Claude Code ended with exit code "

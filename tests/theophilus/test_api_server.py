@@ -23,7 +23,12 @@ from theophilus.adapters.inbound.api_server import (
 from theophilus.conversation import READ_LIMIT
 from theophilus.http_guard import LOOPBACK
 from theophilus.ports.memory import Message, Parties
-from theophilus.ports.provider import CallFailed, Reply, Unavailable
+from theophilus.ports.provider import (
+    CallFailed,
+    Reply,
+    TimedOut,
+    Unavailable,
+)
 from theophilus.recording import Recorder
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.naming import naming
@@ -307,8 +312,11 @@ class StreamsThenFails(FakeProvider):
                                f"{SECRET}")]), "provider_unavailable"),
     (dict(replies=[CallFailed(f"Claude Code's call failed: {SECRET}")]),
      "call_failed"),
+    (dict(replies=[TimedOut(f"Claude Code was stopped: {SECRET}",
+                            timed_out_after=600, exit_code=143)]),
+     "timed_out"),
     (dict(memory="closed"), "memory_unavailable"),
-], ids=["no names", "provider unavailable", "call failed",
+], ids=["no names", "provider unavailable", "call failed", "timed out",
         "memory unavailable"])
 def test_a_turn_that_fails_ends_with_one_error_event_of_its_kind(arranged,
                                                                  kind):
