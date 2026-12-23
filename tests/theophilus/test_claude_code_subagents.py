@@ -682,9 +682,13 @@ def test_the_command_a_run_that_was_cut_killed_is_logged_as_failed():
         ("tool_returned", "Bash", ONE, "error")]
 
 
-def test_one_claude_code_gives_no_id_of_goes_by_the_call_that_began_it():
+@pytest.mark.parametrize("ident", ["absent", None, "", 7])
+def test_one_claude_code_gives_no_id_of_goes_by_the_call_that_began_it(ident):
     def older(event):
-        event.pop("agent_id", None)
+        if "agent_id" in event:
+            event["agent_id"] = ident
+        if ident == "absent":
+            event.pop("agent_id", None)
 
     log = FakeLog()
     run(changed("message-subagent-one-level", older),

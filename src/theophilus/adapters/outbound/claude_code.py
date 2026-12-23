@@ -462,10 +462,11 @@ class Activity:
     run, over every result Claude Code gives of it: its turns, its tokens,
     its permission denials and the time it worked; with how many subagents
     it started and how many of them failed, and "unfinished" when it ended
-    with work it had begun not done. The tokens are the run's total, under the names of TOTALS: the
-    agent's, its subagents' and Claude Code's own. Where Claude Code gives
-    no such count (USED_SINCE), they are the agent's own, under the names a
-    "model_call" has. A run that gave no result has neither."""
+    with work it had begun not done. The tokens are the run's total, under
+    the names of TOTALS: the agent's, its subagents' and Claude Code's own.
+    Where Claude Code gives no such count (USED_SINCE), they are the agent's
+    own, under the names a "model_call" has. A run that gave no result has
+    neither."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -1246,10 +1247,10 @@ class _Stream:
     to the Model (once per message_delta), each tool call (once per ID), and
     each result; and each call and result of a subagent, which is all that
     is read of one here. No text block, thinking or tool result's content is
-    read for it. Given clock, a start that comes more than SLOW_START_S seconds
-    after the program's is reported to on_activity, with its servers'
-    states. subagents is given every event, before anything else is. What
-    on_activity and on_servers raise is dropped."""
+    read for it. Given clock, a start that comes more than SLOW_START_S
+    seconds after the program's is reported to on_activity, with its
+    servers' states. subagents is given every event, before anything else
+    is. What on_activity and on_servers raise is dropped."""
 
     def __init__(self, on_text, on_tools=None, on_activity=None,
                  on_servers=None, given=frozenset(), clock=None,
@@ -1558,7 +1559,9 @@ def _subagent_of(event):
     call then stands for the subagent, so that nothing one does is ever
     taken for the agent's."""
     parent = event.get("parent_tool_use_id")
-    return _text_of(event.get("agent_id") or parent) if parent else None
+    if not parent:
+        return None
+    return _text_of(event.get("agent_id")) or _text_of(parent)
 
 
 def _named_states(servers):
