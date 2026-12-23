@@ -182,6 +182,16 @@ describe('a sentence for every entry of the design', () => {
     expect(says('agent', 'tool_returned', { tool: 'Agent', call: 'toolu_1', result: 'ok' })).toBe('The call to run a subagent returned.')
   })
 
+  it('says when the agent finished with work unfinished, or with a subagent that failed', () => {
+    const ended = { subtype: 'success', turns: 3, denials: 0, exit_code: 0, subagents: 2 }
+    expect(says('provider', 'run_ended', ended, 'ok')).toBe('The agent finished after 3 turns, exit code 0.')
+    expect(says('provider', 'run_ended', { ...ended, unfinished: true }, 'ok')).toBe('The agent finished after 3 turns, exit code 0. Some work was left unfinished.')
+    expect(says('provider', 'run_ended', { ...ended, subagents_failed: 1 }, 'ok')).toBe('The agent finished after 3 turns, exit code 0. 1 subagent failed.')
+    expect(says('provider', 'run_ended', { ...ended, subagents_failed: 2, unfinished: true }, 'ok')).toBe(
+      'The agent finished after 3 turns, exit code 0. 2 subagents failed. Some work was left unfinished.',
+    )
+  })
+
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {
     expect(says('api_server', 'file_received', { media_type: 'image/jpeg', bytes: 812345, width: 2576, height: 1932 })).toBe('Received a file from the App: JPEG image, 2,576 × 1,932 pixels, 812,345 bytes.')
     expect(says('api_server', 'file_received', { media_type: 'text/markdown', bytes: 2048 })).toBe('Received a file from the App: Markdown, 2,048 bytes.')

@@ -1246,10 +1246,12 @@ class Recorder:
                                     "decision": _word(activity.source)})
             elif kind == "run_ended":
                 outcome = facts.get("outcome")
-                # A run that ended well with work it had begun not done is
-                # a warning, since its reply shows no sign of it.
+                # A run that ended well with work it had begun not done, or
+                # with a subagent that failed, is a warning, since its reply
+                # may show no sign of it.
                 unfinished = facts.get("unfinished") is True
-                level = ("warning" if unfinished else "info") \
+                lost = unfinished or _count(facts.get("subagents_failed"))
+                level = ("warning" if lost else "info") \
                     if outcome in (None, "ok") else \
                     "warning" if outcome == "Unavailable" else "error"
                 self.record("provider", "run_ended", level, stamp="context",
@@ -1262,6 +1264,7 @@ class Recorder:
                                         "turns", "api_error_status",
                                         "denials", "exit_code",
                                         "timed_out_after", "subagents",
+                                        "subagents_failed",
                                         "total_input_tokens",
                                         "total_output_tokens",
                                         "total_cache_read_tokens",

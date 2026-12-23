@@ -595,7 +595,38 @@ def test_so_is_one_whose_other_background_work_was_stopped():
     assert heard.facts("run_ended")[0]["unfinished"] is None
 
 
+def failing(event):
+    """A subagent of a recorded run, told to have failed where it was done."""
+    if event.get("subtype") == "task_updated":
+        event["patch"]["status"] = "failed"
+    if event.get("subtype") == "task_notification":
+        event["status"] = "failed"
+
+
+def test_a_run_whose_subagents_failed_tells_how_many():
+    _, heard = run(changed("message-subagents", failing))
+    assert [each.state for each in heard.lists[-1]] == [FAILED] * 3
+    [ended] = heard.facts("run_ended")
+    assert (ended["outcome"], ended["subagents"], ended["subagents_failed"],
+            ended["unfinished"]) == ("ok", 3, 3, None)
+    for name in ("message-subagents", "message-subagents-stopped",
+                 "message-resumed"):
+        [ended] = run(recorded(name))[1].facts("run_ended")
+        assert ended["subagents_failed"] is None, name
+
+
 # --------------------------------------------------------------------- the log
+
+def test_a_run_that_ended_well_with_a_failed_subagent_is_a_warning():
+    log = FakeLog()
+    reply, _ = run(changed("message-subagent-one-level", failing),
+                   on_activity=Recorder(log).activity)
+    assert reply.text
+    [ended] = log.named("provider", "run_ended")
+    assert (ended.level, ended.outcome, ended.fields["subagents"],
+            ended.fields["subagents_failed"]) == ("warning", "ok", 1, 1)
+    assert "unfinished" not in ended.fields
+
 
 @pytest.mark.parametrize("name, level, fields", [
     ("message-subagents", "info", {"subagents": 3, "turns": 3}),
@@ -610,7 +641,8 @@ def test_the_log_says_how_many_there_were_and_whether_work_was_left(
     [ended] = log.named("provider", "run_ended")
     assert ended.level == level
     assert {key: ended.fields[key] for key in (
-        "subagents", "turns", "unfinished") if key in ended.fields} == fields
+        "subagents", "subagents_failed", "turns", "unfinished")
+        if key in ended.fields} == fields
 
 
 def done(name):

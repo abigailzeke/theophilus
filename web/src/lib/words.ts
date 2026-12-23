@@ -476,6 +476,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const turns = f.count('turns')
       const denials = f.count('denials')
       const subtype = f.text('subtype')
+      const failed = f.count('subagents_failed')
       return [
         t('The agent finished'),
         ...(turns !== null ? [t(` after ${counted(turns, 'turn', 'turns')}`)] : []),
@@ -483,6 +484,8 @@ const BY_PART: Record<string, Record<string, Say>> = {
         ...(subtype !== null && subtype !== 'success' ? [t(': '), s(subtype)] : []),
         ...exitOrTime(f),
         t('.'),
+        ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
+        ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
       ]
     },
     slow_to_start: (f) => {

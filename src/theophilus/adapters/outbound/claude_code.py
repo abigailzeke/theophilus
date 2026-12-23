@@ -460,8 +460,8 @@ class Activity:
     "run_started" is told once for each run. "run_ended" counts the whole
     run, over every result Claude Code gives of it: its turns, its tokens,
     its permission denials and the time it worked; with how many subagents
-    it started, and "unfinished" when it ended with work it had begun not
-    done. The tokens are the run's total, under the names of TOTALS: the
+    it started and how many of them failed, and "unfinished" when it ended
+    with work it had begun not done. The tokens are the run's total, under the names of TOTALS: the
     agent's, its subagents' and Claude Code's own. Where Claude Code gives
     no such count (USED_SINCE), they are the agent's own, under the names a
     "model_call" has. A run that gave no result has neither."""
@@ -1292,7 +1292,7 @@ class _Stream:
             return
         results = outcome.results()
         last = results[-1] if results else {}
-        subagents = self.subagents.count if self.subagents else 0
+        states = self.subagents.states if self.subagents else []
         self._tell(Activity("run_ended", facts={
             "outcome": "ok" if error is None else type(error).__name__,
             "subtype": _text_of(last.get("subtype")),
@@ -1304,9 +1304,10 @@ class _Stream:
             "timed_out_after": None if outcome.stopped_after is None
             else int(outcome.stopped_after),
             "duration_ms": _total(results, "duration_ms"),
-            "subagents": subagents or None,
+            "subagents": len(states) or None,
+            "subagents_failed": states.count(FAILED) or None,
             "unfinished": True if outcome.work_stopped() or
-            (self.subagents and self.subagents.stopped) else None,
+            STOPPED in states else None,
             **_used(results)}))
 
     def __call__(self, event):
@@ -1469,14 +1470,9 @@ class _Subagents:
         self.held = {}
 
     @property
-    def count(self):
-        """How many the run has started."""
-        return len(self.held)
-
-    @property
-    def stopped(self):
-        """How many were stopped before their work was done."""
-        return sum(each.state == STOPPED for each in self.held.values())
+    def states(self):
+        """The state of each the run has started."""
+        return [each.state for each in self.held.values()]
 
     def __call__(self, event):
         if event.get("type") != "system":
