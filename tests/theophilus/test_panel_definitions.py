@@ -199,6 +199,24 @@ def test_a_panel_the_provider_fills_takes_no_picture(lead):
         "rows: a panel the provider fills takes no picture"
 
 
+@pytest.mark.parametrize("fields", [
+    ["number", "asks", "question", "time"],
+    ["number", "asks", "question", "time", "file", "picture"]],
+    ids=["no picture", "a picture"])
+def test_a_panel_the_provider_fills_asks_the_user_nothing(fields):
+    asking = {**ROWS, "source": "provider", "shown": False, "blocks": {
+        "text": ["text"], "questions": fields}}
+    del asking["lead"]
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of(asking)
+    assert str(raised.value) == (
+        "rows: a panel the provider fills takes no questions, since a "
+        "stranger's words can fill it, and it never asks the user for "
+        "anything")
+    # One the server fills by itself may ask, and has no lead.
+    assert definition_of({**asking, "source": "own"}).lead is None
+
+
 def test_a_tool_and_what_is_asked_may_be_left_out():
     made = definition_of({key: value for key, value in EVENTS.items()
                           if key not in ("tool", "asks")})

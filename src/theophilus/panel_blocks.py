@@ -2,38 +2,50 @@
 fields and their limits, and the check that every panel's blocks pass
 before they are answered, whatever filled them.
 
-  text    a line of text                 text
-  list    items                          title, and any of note, detail,
-                                         time, until and picture
-  pairs   pairs of a name and a value    name, and either value or time
-  meter   a share of something           label, share, and resets_at where
-                                         it starts again by itself
-  status  how something stands           tone, text, and any of note and
-                                         time, its second line
+  text       a line of text               text
+  list       items                        title, and any of note, detail,
+                                          time, until and picture
+  questions  what the agent asks the      number, asks, question, time, and
+             user, each to be answered    any of suggestion, why, file and
+             in the conversation          picture
+  pairs      pairs of a name and a value  name, and either value or time
+  meter      a share of something         label, share, and resets_at where
+                                          it starts again by itself
+  status     how something stands         tone, text, and any of note and
+                                          time, its second line
 
-A block is a JSON object of its kind, under "kind", and its fields; a list
-holds its items under "items" and a pairs its pairs under "pairs", each an
-object of its own fields. A field is one of five things:
+A block is a JSON object of its kind, under "kind", and its fields; those of
+a list and of a block of questions hold items under "items", and a pairs its
+pairs under "pairs", each an object of its own fields. A field is one of
+seven things:
 
-  a line   one line of plain text, as theophilus.plain_text has it
-  a time   ISO 8601 with its offset, or a date alone for a whole day
-  a share  a number from 0 to 1
-  a tone   one of TONES
-  a path   the path of a file under the Workspace's outputs/, without that
-           folder's name: a line whose parts, joined by "/", are none of
-           them empty and none beginning with a dot. It is no address: the
-           App makes one of it by its own route, so that nothing in a panel
-           leads anywhere else
+  a line      one line of plain text, as theophilus.plain_text has it
+  a time      ISO 8601 with its offset, or a date alone for a whole day
+  a share     a number from 0 to 1
+  a tone      one of TONES
+  a number    a whole number from 1
+  what for    one of ASKS
+  a path      the path of a file under the Workspace's outputs/, without
+              that folder's name: a line whose parts, joined by "/", are
+              none of them empty and none beginning with a dot. It is no
+              address: the App makes one of it by its own route, so that
+              nothing in a panel leads anywhere else
+
+Of a question, number is what tells it from the others, asks what it asks of
+the user, and time when it was asked; suggestion is the answer the agent
+suggests, and why its reason; file is the file it is about, and picture the
+same file, where that is a picture that can be opened. It is there to be
+read: nothing in a panel takes an answer.
 
 The first block of a panel is the one a glance at it shows. That is a rule
 of the order in which a source gives its blocks, which fitted keeps, and no
 field says it.
 
-A list or a pairs holds at most MOST_ITEMS, and a panel at most
-MOST_BLOCKS. fitted keeps what fits and drops the rest whole: a block, an
-item or a pair with one field that does not fit is dropped with all its
-fields, so that nothing is shown in part. This module knows nothing of
-panels but what they may hold."""
+A block holds at most MOST_ITEMS items or pairs, and a panel at most
+MOST_BLOCKS blocks. fitted keeps what fits and drops the rest whole: a
+block, an item or a pair with one field that does not fit is dropped with
+all its fields, so that nothing is shown in part. This module knows nothing
+of panels but what they may hold."""
 
 import re
 from collections.abc import Callable, Mapping
@@ -46,11 +58,12 @@ from theophilus.plain_text import is_line
 # The kinds of block.
 TEXT = "text"
 LIST = "list"
+QUESTIONS = "questions"
 PAIRS = "pairs"
 METER = "meter"
 STATUS = "status"
 
-# The field of a list's item that is a file's picture.
+# The field of a list's item, and of a question, that is a file's picture.
 PICTURE = "picture"
 
 # How something stands, as a status says it.
@@ -59,8 +72,14 @@ WAITING = "waiting"
 WRONG = "wrong"
 TONES = (GOOD, WAITING, WRONG)
 
-# The most items of a list, and pairs of a pairs; and the most blocks of a
-# panel.
+# What a question asks of the user: an answer; to review a file, and approve
+# it or send it back; or to comment on one.
+TO_ANSWER = "answer"
+TO_REVIEW = "review"
+TO_COMMENT = "comment"
+ASKS = (TO_ANSWER, TO_REVIEW, TO_COMMENT)
+
+# The most items, or pairs, of a block; and the most blocks of a panel.
 MOST_ITEMS = 10
 MOST_BLOCKS = 6
 
@@ -112,6 +131,16 @@ def is_tone(value: object) -> bool:
     return isinstance(value, str) and value in TONES
 
 
+def is_number(value: object) -> bool:
+    """Whether value is a whole number from 1."""
+    return type(value) is int and value >= 1
+
+
+def is_asks(value: object) -> bool:
+    """Whether value is one of ASKS."""
+    return isinstance(value, str) and value in ASKS
+
+
 def is_path(value: object) -> bool:
     """Whether value is the path of a file under outputs/, without that
     folder's name."""
@@ -136,6 +165,12 @@ KINDS: Mapping[str, Kind] = {
     LIST: Kind({"title": is_line, "note": is_line, "detail": is_line,
                 "time": is_time, "until": is_time, PICTURE: is_path},
                frozenset({"title"}), several="items"),
+    QUESTIONS: Kind({"number": is_number, "asks": is_asks,
+                     "question": is_line, "suggestion": is_line,
+                     "why": is_line, "file": is_path, PICTURE: is_path,
+                     "time": is_time},
+                    frozenset({"number", "asks", "question", "time"}),
+                    several="items"),
     PAIRS: Kind({"name": is_line, "value": is_line, "time": is_time},
                 frozenset({"name"}), frozenset({"value", "time"}),
                 several="pairs"),
@@ -155,8 +190,8 @@ def fitted(given: object, allowed: Mapping[str, frozenset[str]]) -> Fitted:
     object of its kind's own members; a block, an item or a pair with a
     field that is not taken, that does not pass its check, or that is
     missing; and every one past the limits. A field that is null is as one
-    left out. A list or a pairs with nothing in it says nothing, and is left
-    out without being counted. Never raises for what given holds."""
+    left out. A block of items or of pairs with none in it says nothing, and
+    is left out without being counted. Never raises for what given holds."""
     if not isinstance(given, (list, tuple)):
         return Fitted((), 1)
     kept: list[dict[str, Any]] = []
