@@ -213,8 +213,8 @@ function sentenceWords(entry: LogEntry): Said {
   }
   if (Object.hasOwn(calls, entry.name)) {
     const call = calls[entry.name]
-    // User settings and agent photo calls are logged under their own
-    // component, with the calling component in `caller`. The sentence
+    // User settings, agent photo and dashboard calls are logged under their
+    // own component, with the calling component in `caller`. The sentence
     // names the caller when the entry has one.
     const caller = OWN_PARTS.includes(entry.component) ? facts.text('caller') : null
     if (facts.outcome !== null) {
@@ -230,7 +230,7 @@ function sentenceWords(entry: LogEntry): Said {
 
 // Components whose calls are logged under their own name, with a `caller`
 // field.
-const OWN_PARTS: readonly string[] = ['user_settings', 'agent_photo']
+const OWN_PARTS: readonly string[] = ['user_settings', 'agent_photo', 'dashboard']
 
 // Held entries grouped by day, in held order, each day under a heading.
 // An entry with an invalid time joins the day of the entry before it, or
@@ -275,6 +275,7 @@ export const PARTS = [
   { key: 'scheduler', components: ['scheduler'] },
   { key: 'tool_server', components: ['tool_server'] },
   { key: 'requests', components: ['api_server'] },
+  { key: 'dashboard', components: ['dashboard'] },
   { key: 'settings', components: ['user_settings', 'naming', 'agent_photo'] },
   { key: 'theophilus', components: ['theophilus'] },
   { key: 'log', components: ['log'] },

@@ -4,7 +4,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { plain } from '../../src/lib/grants'
-import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
+import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
+import { W } from '../../src/lib/words'
+import server from '../../../src/theophilus/ports/log.py?raw'
 
 function entry(component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null): LogEntry {
   return {
@@ -98,6 +100,11 @@ const LISTED: Array<[string, string]> = [
   ['user_settings', 'user_settings.add_grants'],
   ['user_settings', 'user_settings.remove_grant'],
   ['user_settings', 'user_settings.set_every_shell_command'],
+  ['dashboard', 'panel_filled'],
+  ['dashboard', 'dashboard.show'],
+  ['dashboard', 'dashboard.read'],
+  ['dashboard', 'user_settings.read'],
+  ['dashboard', 'memory.open_session'],
   ['scheduler', 'at_start'],
   ['scheduler', 'at_day_start'],
   ['scheduler', 'waited_for_turn'],
@@ -166,6 +173,25 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+  })
+
+  it('says of the dashboard which panel, by its ID, and never what it holds', () => {
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: true }, 'ok')).toBe('The API server showed the dashboard panel usage.')
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'connection:fares', on: false }, 'ok')).toBe('The API server hid the dashboard panel connection:fares.')
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: false, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Hiding the dashboard panel usage for the API server failed: ChoiceRefused.')
+    expect(says('dashboard', 'dashboard.read', { caller: 'api_server', reason: 'not_choices' }, 'ok')).toBe('The API server could not read which dashboard panels to show, so the default ones are shown: not_choices.')
+    expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 0 }, 'ok')).toBe('Filled the dashboard panel files.')
+    expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 1 }, 'ok')).toBe('Filled the dashboard panel files, leaving out 1 item that did not fit.')
+    expect(says('dashboard', 'panel_filled', { panel: 'memory', reason: 'memory_unavailable' }, 'NotFilled')).toBe('Could not fill the dashboard panel memory: memory_unavailable.')
+    expect(says('dashboard', 'user_settings.read', {}, 'ok')).toBe('Read the settings.')
+    expect(says('user_settings', 'user_settings.read', { caller: 'dashboard' }, 'ok')).toBe('The Dashboard read the settings.')
+  })
+
+  it('has a component of its own for every component of the server’s log, which the filter offers in one part', () => {
+    const components = [...(server.match(/^COMPONENTS = frozenset\(\{([^}]*)\}\)/m)?.[1] ?? '').matchAll(/"(\w+)"/g)].map(([, name]) => name)
+    expect(components.length).toBeGreaterThan(15)
+    expect(PARTS.flatMap((part) => [...part.components]).sort()).toEqual([...components].sort())
+    expect(components.filter((name) => !Object.hasOwn(W.log.components, name))).toEqual([])
   })
 
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {

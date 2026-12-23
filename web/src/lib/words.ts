@@ -251,6 +251,13 @@ const REQUEST_LEAD: Record<string, string> = { refused: 'Rejected', failed: 'Fai
 const requestLead = (f: Facts) => (f.outcome !== null && Object.hasOwn(REQUEST_LEAD, f.outcome) ? REQUEST_LEAD[f.outcome] : 'Answered')
 const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? [t(' Outcome: '), raw(f.outcome), t('.')] : [])
 
+// The panel a dashboard entry is about, by its ID, as the words after "the
+// dashboard panel".
+const panelOf = (f: Facts): Said => {
+  const panel = f.text('panel')
+  return panel !== null ? [t(' '), s(panel)] : []
+}
+
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
@@ -285,6 +292,14 @@ const BY_PART: Record<string, Record<string, Say>> = {
     output_deleted: (f) => {
       const path = f.text('path')
       return path !== null ? [t('Deleted a file from Files at your request: '), s(path), t('.')] : [t('Deleted a file from Files at your request.')]
+    },
+  },
+  // A panel by its ID alone, which is all the log keeps of one.
+  dashboard: {
+    panel_filled: (f) => {
+      const dropped = f.count('dropped')
+      if (f.outcome !== null) return [t('Could not fill the dashboard panel'), ...panelOf(f), t(': '), raw(f.text('reason') ?? f.outcome), t('.')]
+      return [t('Filled the dashboard panel'), ...panelOf(f), ...(dropped ? [t(`, leaving out ${counted(dropped, 'item', 'items')} that did not fit`)] : []), t('.')]
     },
   },
   tool_server: {
@@ -551,7 +566,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
 
 // Entries whose sentence states their own outcome. Any other entry with an
 // outcome other than "ok" has the outcome appended.
-const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request']
+const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'dashboard panel_filled']
 
 interface Call {
   // What was done, without its full stop.
@@ -600,6 +615,7 @@ const CALLERS: Record<string, string> = {
   api_server: 'the API server',
   guardrails: 'Guardrails',
   provider: 'the agent runtime',
+  dashboard: 'the Dashboard',
   naming: 'Naming',
   theophilus: 'Theophilus',
   scheduler: 'the Scheduler',
@@ -794,6 +810,22 @@ const CALLS: Record<string, Call> = {
       return [t(removed === true ? 'Removed the agent photo' : removed === false ? 'Found no agent photo to remove' : 'Removed the agent photo, if there was one')]
     },
     doing: () => [t('Removing the agent photo')],
+  },
+  'dashboard.show': {
+    done: (f) => {
+      const on = f.flag('on')
+      return [t(on === true ? 'Showed the dashboard panel' : on === false ? 'Hid the dashboard panel' : 'Changed the dashboard panel'), ...panelOf(f)]
+    },
+    doing: (f) => [t(f.flag('on') === false ? 'Hiding the dashboard panel' : 'Showing the dashboard panel'), ...panelOf(f)],
+  },
+  // Recorded only where the choices kept could not be read, and count as
+  // none made.
+  'dashboard.read': {
+    done: (f) => {
+      const reason = f.text('reason')
+      return [t('Could not read which dashboard panels to show, so the default ones are shown'), ...(reason !== null ? [t(': '), s(reason)] : [])]
+    },
+    doing: () => [t('Reading which dashboard panels to show')],
   },
   'user_settings.set_every_shell_command': {
     done: (f) => {
@@ -1425,6 +1457,7 @@ export const W = {
       scheduler: 'Scheduler',
       tool_server: 'Tool server',
       requests: 'App requests',
+      dashboard: 'Dashboard',
       settings: 'Settings',
       theophilus: 'Theophilus',
       log: 'Log',
@@ -1467,6 +1500,7 @@ export const W = {
       guardrails: 'Guardrails',
       user_settings: 'User settings',
       agent_photo: 'Agent photo',
+      dashboard: 'Dashboard',
       memory: 'Memory',
       provider: 'Agent runtime',
       agent: 'Agent',
