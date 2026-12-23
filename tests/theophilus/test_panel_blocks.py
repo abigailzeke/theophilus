@@ -2,6 +2,8 @@
 fields and their limits, and what fitted keeps and drops, whatever it is
 given. Every text is made up."""
 
+import json
+
 import pytest
 
 from theophilus.panel_blocks import (
@@ -92,6 +94,12 @@ def test_a_pair_has_a_name_and_either_a_value_or_a_time(pair):
         Fitted(({"kind": "pairs", "pairs": [kept]},), 1)
 
 
+def test_a_number_too_large_for_a_float_drops_its_block_alone():
+    # JSON can carry it.
+    meter = json.loads(json.dumps({**METER, "share": 10 ** 400}))
+    assert fitted([meter, TEXT], ALL) == Fitted((TEXT,), 1)
+
+
 def test_a_field_that_is_null_is_as_one_left_out():
     assert fitted([items({"title": "Ferry", "note": None, "time": AT})],
                   ALL) == Fitted((items({"title": "Ferry", "time": AT}),), 0)
@@ -170,7 +178,9 @@ def test_a_time_has_its_offset_or_is_a_date_alone(time, fits):
 @pytest.mark.parametrize("share, fits", [
     (0, True), (1, True), (0.5, True), (-0.01, False), (1.01, False),
     (float("nan"), False), (float("inf"), False), (True, False),
-    ("0.5", False), (None, False)])
+    (-float("inf"), False), (10 ** 400, False), (-10 ** 400, False),
+    ("0.5", False), (None, False)],
+    ids=lambda given: repr(given)[:24])
 def test_a_share_is_a_number_from_0_to_1(share, fits):
     assert is_share(share) is fits
 

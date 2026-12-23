@@ -26,7 +26,6 @@ item or a pair with one field that does not fit is dropped with all its
 fields, so that nothing is shown in part. This module knows nothing of
 panels but what they may hold."""
 
-import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -102,10 +101,10 @@ def is_time(value: object) -> bool:
 
 
 def is_share(value: object) -> bool:
-    """Whether value is a number from 0 to 1."""
+    """Whether value is a number from 0 to 1. No comparison holds of what
+    is not a number, and an integer of any size can be compared."""
     return isinstance(value, (int, float)) and \
-        not isinstance(value, bool) and math.isfinite(value) and \
-        0 <= value <= 1
+        not isinstance(value, bool) and 0 <= value <= 1
 
 
 def is_tone(value: object) -> bool:
