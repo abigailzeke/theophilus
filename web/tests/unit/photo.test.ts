@@ -482,7 +482,7 @@ describe('the log', () => {
     expect(says('agent_photo.save', { caller: 'api_server', reason: 'too_many_pixels' }, 'PhotoRefused')).toBe(
       'Rejected an image as the agent photo: more than 4,096 pixels on a side.',
     )
-    expect(says('agent_photo.save', { caller: 'api_server' }, 'PermissionError')).toBe('Saving the agent photo failed: PermissionError.')
+    expect(says('agent_photo.save', { caller: 'api_server' }, 'PermissionError')).toBe('Saving the agent photo failed: access was denied.')
   })
 
   it('names the part, and finds it among the settings', () => {

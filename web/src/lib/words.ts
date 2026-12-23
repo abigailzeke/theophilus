@@ -38,9 +38,88 @@ const when = (text: string): Said => {
   const date = timeOf(text)
   return [t(date ? sessionWhen(date.toISOString()) : W.log.anUnknownTime)]
 }
+// What went wrong, by the class the server records it by, as the words
+// after "failed: "; the classes are the server's own, then the system's.
+// Any other class is an unexpected error, since its name says nothing to a
+// user; and a word that is no class is null.
+const UNEXPECTED = 'an unexpected error'
+const FAILURES: Record<string, string> = {
+  // A message, and the reply to it.
+  NoNames: 'the names are not confirmed yet',
+  MessageRefused: 'the message is not valid',
+  AlreadySent: 'the message was already sent',
+  ConversationIdTaken: 'another message has the same ID',
+  AttachmentRefused: 'the memory did not accept a file',
+  SessionClosed: 'the session is closed',
+  Unavailable: 'the agent is unavailable',
+  ModelUnavailable: 'the model is not available',
+  CallFailed: 'the agent stopped with an error',
+  TimedOut: 'the agent reached the time limit',
+  // The agent's first message, and the names.
+  NothingSaid: 'the agent wrote nothing',
+  NamesChanged: 'a name was changed while it was being written',
+  TemplateRefused: 'its instruction could not be prepared',
+  NameRefused: 'the name is not valid',
+  NameTaken: 'the name is already in use in the memory',
+  TakenName: 'the name is already in use in the memory',
+  NamesConfirmed: 'the names are already confirmed',
+  // The memory, its key and its tasks.
+  MemoryUnavailable: 'the memory is unavailable',
+  MemoryKeyUnavailable: 'the memory key cannot be read',
+  KeyFileRefused: 'the memory key cannot be read',
+  KeyExists: 'there is already a memory key',
+  SearchRefused: 'the search is not valid',
+  TaskNotRunning: 'the task was no longer running',
+  UnknownPage: 'there is no such page',
+  UnknownCursor: 'there is no such page',
+  // Files, the agent's photo and what a request carries.
+  FileRefused: 'the file is not supported',
+  PhotoRefused: 'the image is not supported',
+  BodyRefused: 'what was sent is incomplete or not valid',
+  NotRead: 'the file cannot be read',
+  NotFlushed: 'the disk did not confirm the change',
+  // The settings, the connections and the permissions.
+  SettingsUnreadable: 'the settings file cannot be read',
+  ConnectionRefused: 'the connection is not valid',
+  UnknownRequest: 'there is no such request',
+  AlreadyAnswered: 'the request was already answered',
+  Withdrawn: 'the request was withdrawn',
+  NotOffered: 'the answer was not one of those offered',
+  UnknownGrant: 'there is no such permission',
+  // The dashboard and the work queue.
+  ChoiceRefused: 'the dashboard’s file cannot be changed',
+  DefinitionRefused: 'a panel’s definition is not valid',
+  NotFilled: 'what it shows cannot be read',
+  QueueRefused: 'the work queue did not accept the change',
+  QueueUnread: 'the work queue cannot be read',
+  // Theophilus itself.
+  StartRefused: 'another Theophilus is using its memory, or its memory key is missing',
+  Stopping: 'Theophilus is stopping',
+  LogUnavailable: 'the log is unavailable',
+  // The system's.
+  OSError: 'the system reported an error',
+  PermissionError: 'access was denied',
+  FileNotFoundError: 'a file or a folder is missing',
+  FileExistsError: 'a file of that name already exists',
+  TimeoutError: 'it took too long',
+  BrokenPipeError: 'the connection was closed',
+  ConnectionResetError: 'the connection was closed',
+  ConnectionAbortedError: 'the connection was closed',
+  ConnectionRefusedError: 'the connection was refused',
+}
+const failureWords = (name: string): string | null => {
+  if (Object.hasOwn(FAILURES, name)) return FAILURES[name]
+  // A class's name begins with a capital, but for Python's few that end in
+  // "error", as zlib's does.
+  return /^_*[A-Z]|error$/.test(name) ? UNEXPECTED : null
+}
+const failure = (name: string) => {
+  const words = failureWords(name)
+  return words !== null ? t(words) : raw(name)
+}
 const error = (facts: Facts, field = 'error'): Said => {
   const given = facts.text(field)
-  return given !== null ? [t(': '), s(given)] : []
+  return given !== null ? [t(': '), failure(given)] : []
 }
 // A file's name, or any name the App did not write, isolated between
 // U+2068 and U+2069, so that a direction mark in it, U+202E among them,
@@ -246,15 +325,11 @@ const providerFailed = (lead: string): Say => (facts) => {
   if (facts.text('reason') === 'model_unavailable') return [t(`${lead}: the model is not available.`)]
   const ended = limitAndExit(facts)
   if (ended.length) return [t(`${lead}: ${ended.join(', ')}.`)]
-  return [t(`${lead}: `), raw(facts.outcome ?? ''), t('.')]
+  return [t(`${lead}: `), failure(facts.outcome ?? ''), t('.')]
 }
 
-// What stopped a reply, by the outcome of the Chat turn's entry. Any other
-// outcome is said as the entry gives it.
-const REPLY_STOPPED: Record<string, string> = { TimedOut: 'the agent reached the time limit' }
-
 // An entry's outcome, said after its sentence.
-const outcomeSaid = (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')]
+const outcomeSaid = (outcome: string): Said => [t(' Outcome: '), failure(outcome), t('.')]
 
 // A request entry's lead, by outcome: "ok", "refused" or "failed". Any
 // other outcome is appended after the sentence.
@@ -284,10 +359,11 @@ const QUEUE_REFUSED: Record<string, string> = {
   cannot_write: 'its file could not be saved',
 }
 // Why, from a table of an entry's reasons: in its words, or as the entry
-// gives it.
+// gives it; or, with no reason, by what went wrong.
 const why = (f: Facts, reasons: Record<string, string>) => {
   const reason = f.text('reason')
-  return reason !== null && Object.hasOwn(reasons, reason) ? t(reasons[reason]) : raw(reason ?? f.outcome ?? '')
+  if (reason === null) return failure(f.outcome ?? '')
+  return Object.hasOwn(reasons, reason) ? t(reasons[reason]) : raw(reason)
 }
 const queueRefused = (f: Facts): Said => [t(': '), why(f, QUEUE_REFUSED), t('.')]
 
@@ -309,7 +385,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
     starting: (f) => [t('Startup began'), ...(f.text('version') !== null ? [t(', version '), s(f.text('version') ?? '')] : []), t('.')],
     memory_key_made: () => [t('Created the memory key on first start.')],
-    start_refused: (f) => [t('Theophilus did not start'), ...error(f), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
+    start_refused: (f) => [t('Theophilus did not start'), ...(f.text('error') !== null || f.outcome === null ? error(f) : [t(': '), failure(f.outcome)]), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
     stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],
     stopped: (f) => [t(f.flag('in_time') === false ? 'Theophilus stopped before the reply in progress finished.' : 'Theophilus stopped.')],
@@ -375,14 +451,14 @@ const BY_PART: Record<string, Record<string, Say>> = {
   chat_turn: {
     began: () => [t('Started replying to your message.')],
     ended: (f) => {
-      if (f.outcome !== null) return [t('Stopped replying to your message: '), Object.hasOwn(REPLY_STOPPED, f.outcome) ? t(REPLY_STOPPED[f.outcome]) : raw(f.outcome), t('.')]
+      if (f.outcome !== null) return [t('Stopped replying to your message: '), failure(f.outcome), t('.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
   },
   first_words: {
     began: () => [t('Started the agent’s first message.')],
     ended: (f) => {
-      if (f.outcome !== null) return [t('The agent’s first message failed: '), raw(f.outcome), t('.')]
+      if (f.outcome !== null) return [t('The agent’s first message failed: '), failure(f.outcome), t('.')]
       const created = f.flag('created')
       if (created === true) return [t('Wrote the agent’s first message.')]
       if (created === false) return [t('Skipped the first message, as the conversation had started.')]
@@ -405,12 +481,12 @@ const BY_PART: Record<string, Record<string, Say>> = {
       if (f.outcome === null) return [t('Saved the names.')]
       const field = f.text('field')
       const which: Said = field === 'user' ? [t('your name')] : field === 'agent' ? [t('the agent name')] : field !== null ? [t('the names, field '), s(field)] : [t('the names')]
-      return [t('Rejected '), ...which, t(': '), raw(f.outcome), t('.')]
+      return [t('Rejected '), ...which, t(': '), failure(f.outcome), t('.')]
     },
   },
   wrap_up: {
     ran: (f) => {
-      if (f.outcome !== null) return [t('Could not close the session: '), raw(f.outcome), t('.')]
+      if (f.outcome !== null) return [t('Could not close the session: '), failure(f.outcome), t('.')]
       if (f.succeeded === null) return [t('Closing the session ended, outcome unknown.')]
       const caller = f.text('caller')
       if (caller === 'api_server') return [t('Closed the session at your request.')]
@@ -628,7 +704,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
 
 // Entries whose sentence states their own outcome. Any other entry with an
 // outcome other than "ok" has the outcome appended.
-const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'provider run_ended', 'dashboard panel_filled']
+const SAYS_OUTCOME: readonly string[] = ['theophilus start_refused', 'chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'provider run_ended', 'dashboard panel_filled']
 
 interface Call {
   // What was done, without its full stop.
@@ -932,7 +1008,7 @@ const CALLS: Record<string, Call> = {
     doing: () => [t('Saving the agent photo')],
     failed: (f) => {
       const reason = f.text('reason')
-      if (reason === null || !Object.hasOwn(PHOTO_REFUSED, reason)) return [t('Saving the agent photo failed: '), raw(f.outcome ?? ''), t('.')]
+      if (reason === null || !Object.hasOwn(PHOTO_REFUSED, reason)) return [t('Saving the agent photo failed: '), failure(f.outcome ?? ''), t('.')]
       const bytes = f.count('bytes')
       return [t(`Rejected an image${bytes !== null ? ` of ${counted(bytes, 'byte', 'bytes')}` : ''} as the agent photo: ${PHOTO_REFUSED[reason]}.`)]
     },
@@ -1720,6 +1796,9 @@ export const W = {
     timeUnknown: 'Unknown time',
     anUnknownTime: 'an unknown time',
     levelWord: { warning: 'Warning', error: 'Error' } as Record<string, string>,
+    // What went wrong in words, by the class an entry records it by, or
+    // null for a word that is no class.
+    failureWords,
     components: {
       theophilus: 'Theophilus',
       api_server: 'API server',
@@ -1782,8 +1861,8 @@ export const W = {
       // A User settings call with its caller: "Guardrails saved a
       // permission: …", or "Saving a permission for Guardrails failed: …".
       by: (caller: string, done: Said): Said => [...firstLetter(whom(caller), true), t(' '), ...firstLetter(done, false), t('.')],
-      failedFor: (caller: string, doing: Said, outcome: string): Said => [...doing, t(' for '), ...whom(caller), t(' failed: '), raw(outcome), t('.')],
-      failedWith: (outcome: string): Said => [t(' failed: '), raw(outcome), t('.')],
+      failedFor: (caller: string, doing: Said, outcome: string): Said => [...doing, t(' for '), ...whom(caller), t(' failed: '), failure(outcome), t('.')],
+      failedWith: (outcome: string): Said => [t(' failed: '), failure(outcome), t('.')],
       expand,
       forWhom: (caller: string): Said => [t(' for '), ...whom(caller)],
       unknownOutcome: [t(', outcome unknown.')] as Said,

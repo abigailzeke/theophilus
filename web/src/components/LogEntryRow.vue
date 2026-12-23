@@ -2,7 +2,8 @@
 // LogEntryRow: one log entry as one row of the log's list. It shows the
 // time, the level (as a word, for a warning or an error), the component,
 // and one plain sentence of what happened, cut at three lines. Pressed, it
-// opens to every field.
+// opens to every field, with what went wrong in words, and never by the name
+// the server records it by.
 // Every string of an entry is hostile: LogText draws it as text, with
 // every hidden and non-ASCII character marked, never as HTML, a link or a
 // style. Theophilus marks in a field's value are drawn as marks.
@@ -67,14 +68,17 @@ const rows = computed<Row[]>(() => {
   if (entry.session !== null) add('session', W.log.field.session, entry.session, true)
   if (entry.task !== null) add('task', W.log.field.task, String(entry.task), false)
   if (entry.duration_ms !== null) add('took', W.log.field.took, W.log.took(entry.duration_ms), false)
-  if (entry.outcome !== null) add('outcome', W.log.field.outcome, entry.outcome, true)
+  // What went wrong is said in words, never by the name of its class.
+  const outcome = entry.outcome !== null ? W.log.failureWords(entry.outcome) : null
+  if (entry.outcome !== null) add('outcome', W.log.field.outcome, outcome ?? entry.outcome, outcome === null)
   if (folded.value) {
     add('repeated', W.log.field.repeated, folded.value, false)
     if (entry.last_time !== null && !last.value) add('lastGiven', W.log.field.lastGiven, entry.last_time, true)
   }
   entry.fields.forEach(([name, value], index) => {
-    const hostile = typeof value === 'string'
-    const shown = typeof value === 'boolean' ? (value ? W.log.yes : W.log.no) : String(value)
+    const failed = name === 'error' && typeof value === 'string' ? W.log.failureWords(value) : null
+    const hostile = typeof value === 'string' && failed === null
+    const shown = failed ?? (typeof value === 'boolean' ? (value ? W.log.yes : W.log.no) : String(value))
     rows.push({ key: `f${index}`, label: name, named: true, value: shown, hostile, marks: hostile })
   })
   return rows

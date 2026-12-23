@@ -316,7 +316,7 @@ describe('the log, for the models', () => {
     expect(says('api_server', 'provider.models', { count: 5 })).toBe('Read the model choices: 5 choices.')
     expect(says('user_settings', 'user_settings.set_model', { caller: 'api_server', field: 'conversation', model: 'opus' })).toBe('The API server set the conversation model to opus.')
     expect(says('user_settings', 'user_settings.set_model', { caller: 'api_server', field: 'memory' })).toBe('The API server set the memory model to Default.')
-    expect(says('user_settings', 'user_settings.set_model', { caller: 'api_server', field: 'memory' }, 'SettingsUnreadable')).toBe('Setting the memory model for the API server failed: SettingsUnreadable.')
+    expect(says('user_settings', 'user_settings.set_model', { caller: 'api_server', field: 'memory' }, 'SettingsUnreadable')).toBe('Setting the memory model for the API server failed: the settings file cannot be read.')
     expect(says('chat_turn', 'provider.submit', { reason: 'model_unavailable' }, 'ModelUnavailable')).toBe('Sending your message to the agent failed: the model is not available.')
     expect(says('api_server', 'request', { method: 'PUT', route: '/api/models', status: 200 })).toBe('Answered the App’s request PUT /api/models: 200.')
     expect(W.log.components.provider).toBe('Agent runtime')

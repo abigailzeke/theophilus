@@ -86,7 +86,9 @@ const FACT_SETS: Array<Record<string, LogValue>> = [
   { wrapped: false, result: 'failed', caller: 'worker' },
   { wrapped: true, result: 'failed', caller: 'chat_turn' },
 ]
-const OUTCOMES = [null, 'ok', 'MemoryUnavailable']
+// A failure that says nothing of the memory, so that what is flagged is the
+// entry's own sentence.
+const OUTCOMES = [null, 'ok', 'OSError']
 
 function logSentences(): Array<[string, string]> {
   const byPart = W.log.sentences.byPart as Record<string, Record<string, unknown>>
@@ -176,7 +178,7 @@ describe('the Log’s sentences of a session’s memory update', () => {
 
   it('say update where they said save', () => {
     expect(says('wrap_up', 'memory.begin_consolidation')).toBe('Started updating memory from the session.')
-    expect(says('wrap_up', 'memory.begin_consolidation', {}, 'MemoryUnavailable')).toBe('Starting to update memory from the session failed: MemoryUnavailable.')
+    expect(says('wrap_up', 'memory.begin_consolidation', {}, 'MemoryUnavailable')).toBe('Starting to update memory from the session failed: the memory is unavailable.')
     expect(says('api_server', 'memory.failed_consolidations', { count: 2 })).toBe('Read the sessions whose memory update failed: 2.')
     expect(says('api_server', 'memory.failed_consolidations', {}, null)).toBe('Reading the sessions whose memory update failed, outcome unknown.')
     expect(says('api_server', 'memory.consolidation_state', { wrapped: false })).toBe('Checked the memory update of a session: the session was not closed.')
@@ -187,7 +189,7 @@ describe('the Log’s sentences of a session’s memory update', () => {
     expect(says('api_server', 'memory.retry_consolidation', { retried: true })).toBe('Retried the memory update of a session.')
     expect(says('api_server', 'memory.retry_consolidation', { retried: false })).toBe('Found no such session to retry.')
     expect(says('api_server', 'memory.retry_consolidation')).toBe('Asked to retry the memory update of a session.')
-    expect(says('api_server', 'memory.retry_consolidation', {}, 'MemoryUnavailable')).toBe('Retrying the memory update of a session failed: MemoryUnavailable.')
+    expect(says('api_server', 'memory.retry_consolidation', {}, 'MemoryUnavailable')).toBe('Retrying the memory update of a session failed: the memory is unavailable.')
   })
 
   it('say who closed a session without the name of a control', () => {

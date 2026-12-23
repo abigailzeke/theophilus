@@ -280,7 +280,7 @@ describe('the log of the first words, in the App’s words', () => {
     expect(says('first_words', 'began')).toBe('Started the agent’s first message.')
     expect(says('first_words', 'ended', { created: true })).toBe('Wrote the agent’s first message.')
     expect(says('first_words', 'ended', { created: false })).toBe('Skipped the first message, as the conversation had started.')
-    expect(says('first_words', 'ended', {}, 'Unavailable')).toBe('The agent’s first message failed: Unavailable.')
+    expect(says('first_words', 'ended', {}, 'Unavailable')).toBe('The agent’s first message failed: the agent is unavailable.')
     expect(says('first_words', 'provider.submit', { context_tokens: 9000, context_window: 200000 })).toBe(
       'Asked the agent for its first message, without tools. Context: 9,000 of 200,000 tokens.',
     )

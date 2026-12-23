@@ -162,7 +162,7 @@ describe('a sentence for every entry of the design', () => {
       const failed = says(component, name, {}, 'SessionClosed')
       expect(failed.startsWith(UNKNOWN)).toBe(false)
       expect(failed).toMatch(/\.$/)
-      expect(failed).toContain('SessionClosed')
+      expect(failed).toContain('the session is closed')
     })
   }
 
@@ -225,8 +225,8 @@ describe('a sentence for every entry of the design', () => {
       expect(says('dashboard', 'dashboard.read', { reason }, 'ok')).toBe(`Could not read the saved dashboard choices (${words}), so the default panels and order are shown.`)
       expect(says('dashboard', 'panel_filled', { panel: 'usage', reason }, 'NotFilled')).toBe(`Could not fill the dashboard panel usage: ${words}.`)
     }
-    expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: false }, 'OSError')).toBe('Could not hide the dashboard panel usage: OSError.')
-    expect(says('dashboard', 'panel_filled', { panel: 'usage' }, 'KeyError')).toBe('Could not fill the dashboard panel usage: KeyError.')
+    expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: false }, 'OSError')).toBe('Could not hide the dashboard panel usage: the system reported an error.')
+    expect(says('dashboard', 'panel_filled', { panel: 'usage' }, 'KeyError')).toBe('Could not fill the dashboard panel usage: an unexpected error.')
   })
 
   it('says of the work queue which item, by its number, and what was done, or why it was not', () => {
@@ -243,7 +243,7 @@ describe('a sentence for every entry of the design', () => {
     // A change that could not be written, as on a full disk.
     expect(says('work_queue', 'work_queue.add', { ...agent, reason: 'cannot_write', errno: 'ENOSPC' }, 'OSError')).toBe('Could not add an item to the work queue: its file could not be saved.')
     expect(says('work_queue', 'work_queue.settle', { ...agent, item: 9, reason: 'cannot_write', errno: 'EIO' }, 'OSError')).toBe('Could not settle item 9 of the work queue: its file could not be saved.')
-    expect(says('work_queue', 'work_queue.add', agent, 'OSError')).toBe('Could not add an item to the work queue: OSError.')
+    expect(says('work_queue', 'work_queue.add', agent, 'OSError')).toBe('Could not add an item to the work queue: the system reported an error.')
   })
 
   // What the server's own tables name, so that an entry added to any of them
@@ -356,7 +356,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('memory_task', 'provider.background', { timed_out_after: 300 }, 'TimedOut')).toBe(
       'Sending a memory task’s prompt to the agent failed: timed out after 300 seconds.',
     )
-    expect(says('provider', 'run_ended', { turns: 1, exit_code: 1 }, 'CallFailed')).toBe('The agent finished after 1 turn, exit code 1. Outcome: CallFailed.')
+    expect(says('provider', 'run_ended', { turns: 1, exit_code: 1 }, 'CallFailed')).toBe('The agent finished after 1 turn, exit code 1. Outcome: the agent stopped with an error.')
   })
 
   it('says when the agent finished with work unfinished, or with a subagent that failed', () => {
@@ -395,9 +395,9 @@ describe('a sentence for every entry of the design', () => {
       ...['it is no longer there', 'it is not a regular file', 'it cannot be read', 'odd'].map((why) => `Could not open a file in the outputs folder: ${why}.`),
     ])
     expect([done('files.remove_output', { result: 'removed' }), done('files.remove_output', { result: 'gone' })]).toEqual(['Deleted a file in the outputs folder.', 'Could not delete a file in the outputs folder: it is no longer there.'])
-    expect(says('api_server', 'files.store', {}, 'FileRefused')).toBe('Storing a file you sent failed: FileRefused.')
+    expect(says('api_server', 'files.store', {}, 'FileRefused')).toBe('Storing a file you sent failed: the file is not supported.')
     expect([says('scheduler', 'forgot', { count: 1 }), says('scheduler', 'forgot', { count: 4 })]).toEqual(['Removed 1 file that no message carries.', 'Removed 4 files that no message carries.'])
-    expect(says('scheduler', 'forgetting_failed', { error: 'OSError' })).toBe('Could not remove the files that no message carries: OSError.')
+    expect(says('scheduler', 'forgetting_failed', { error: 'OSError' })).toBe('Could not remove the files that no message carries: the system reported an error.')
   })
 
   it('says a file deleted from Files by its path in the Workspace, and nothing of it where the entry has none', () => {
@@ -427,9 +427,9 @@ describe('a sentence for every entry of the design', () => {
   })
 
   it('says a call across a port that failed by what it was doing and the kind of what went wrong', () => {
-    expect(says('chat_turn', 'memory.record_message', { sender: 'user' }, 'SessionClosed')).toBe('Recording your message failed: SessionClosed.')
-    expect(says('chat_turn', 'ended', {}, 'NoNames')).toBe('Stopped replying to your message: NoNames.')
-    expect(says('agent', 'model_call', {}, 'Odd')).toBe('Sent a prompt to the model. Outcome: Odd.')
+    expect(says('chat_turn', 'memory.record_message', { sender: 'user' }, 'SessionClosed')).toBe('Recording your message failed: the session is closed.')
+    expect(says('chat_turn', 'ended', {}, 'NoNames')).toBe('Stopped replying to your message: the names are not confirmed yet.')
+    expect(says('agent', 'model_call', {}, 'Odd')).toBe('Sent a prompt to the model. Outcome: an unexpected error.')
   })
 })
 
@@ -492,7 +492,7 @@ describe('a call of User settings, as an entry of its own part with its caller',
     const words = sentenceOf(entry('user_settings', 'user_settings.read', { caller: 'odd<b>' }, 'ok'))
     expect(plain(words)).toBe('The component odd<b> read the settings.')
     expect(words).toContainEqual({ subject: 'odd<b>' })
-    expect(says('user_settings', 'user_settings.add_grants', { caller: 'guardrails' }, 'SettingsUnreadable')).toBe('Saving a permission for Guardrails failed: SettingsUnreadable.')
+    expect(says('user_settings', 'user_settings.add_grants', { caller: 'guardrails' }, 'SettingsUnreadable')).toBe('Saving a permission for Guardrails failed: the settings file cannot be read.')
   })
 
   it('says no caller where the entry gives none', () => {
