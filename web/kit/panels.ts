@@ -61,6 +61,8 @@ export const again = { ...kept, refreshing: true }
 export const never = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable' }, { at: null })
 // Never read either, and its tool has a state to show.
 export const neverPending = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'pending', failure: 'failed' }, { at: null })
+// Never read, which a read that is answered fills.
+export const unread = held({ title: 'Weekly usage', mark: 'usage', failure: 'unreachable' }, { at: null })
 export const empty = held({ title: 'Recent files', mark: 'files', lead: 'picture', blocks: [text('No files yet.')] })
 export const nothing = held({ title: 'Reading list', mark: 'tool' })
 export const wanting = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', blocks: [text('4 tools')] })

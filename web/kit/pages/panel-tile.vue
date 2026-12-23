@@ -7,7 +7,7 @@
 import { reactive } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel } from '@/lib/dashboard'
-import { KINDS, LONGS, NOW, STATES, shareAlone } from '../panels'
+import { KINDS, LONGS, NOW, STATES, shareAlone, unread } from '../panels'
 
 type Size = 'small' | 'wide' | 'tall'
 const SPANS: Record<Size, string> = { small: '', wide: 'col-span-2', tall: 'row-span-2' }
@@ -22,11 +22,15 @@ const GROUPS = [...kinds, states, longs]
 // Six panels as a board would set them.
 const BOARD = [shown('time', KINDS.time, 'tall'), shown('picture', KINDS.picture), shown('status', KINDS.status), shown('who', KINDS.who, 'wide'), shown('share-alone', shareAlone), shown('share', KINDS.share)]
 
-// One whose control to try again is answered, a moment after it is pressed.
+// Two whose control to try again is answered when the drive says so, by an
+// event on what holds each: kit-answer, whose detail is the kind of the
+// failure it is answered with, or null for one that is read. One shows what
+// it held before, and one was never read.
 const answered = reactive({ ...STATES.kept })
-function retry() {
-  answered.refreshing = true
-  setTimeout(() => Object.assign(answered, { refreshing: false, failure: null, at: new Date(NOW) }), 400)
+const filled = reactive({ ...unread })
+const ask = (panel: HeldPanel) => (panel.refreshing = true)
+function answer(panel: HeldPanel, { detail: failure }: CustomEvent<string | null>, read: HeldPanel) {
+  Object.assign(panel, failure === null ? read : { failure, refreshing: false })
 }
 const pressed = reactive({ count: 0 })
 </script>
@@ -37,7 +41,8 @@ const pressed = reactive({ count: 0 })
     <div v-for="(group, index) in GROUPS" :key="index" class="grid grid-flow-dense grid-cols-2 gap-3 md:grid-cols-4">
       <div v-for="{ name, panel, size } in group" :key="name" :data-testid="`kit-tile-${name}`" :class="['grid min-w-0', SPANS[size]]"><PanelTile :panel="panel" :now="NOW" :size="size" /></div>
     </div>
-    <div data-testid="kit-tile-answered" class="grid" :data-pressed="pressed.count"><PanelTile :panel="answered" :now="NOW" size="wide" @press="pressed.count += 1" @retry="retry" /></div>
+    <div data-testid="kit-tile-answered" class="grid" :data-pressed="pressed.count" @kit-answer="answer(answered, $event, KINDS.who)"><PanelTile :panel="answered" :now="NOW" size="wide" @press="pressed.count += 1" @retry="ask(answered)" /></div>
+    <div data-testid="kit-tile-filled" class="grid grid-cols-2 gap-3" @kit-answer="answer(filled, $event, KINDS.share)"><PanelTile :panel="filled" :now="NOW" @retry="ask(filled)" /></div>
     <div data-testid="kit-tile-board" class="grid grid-flow-dense grid-cols-2 gap-3">
       <PanelTile v-for="{ name, panel, size } in BOARD" :key="name" :panel="panel" :now="NOW" :size="size" :class="SPANS[size]" />
     </div>

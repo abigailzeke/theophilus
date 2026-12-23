@@ -6,8 +6,9 @@
 // icon where it cannot be loaded; a panel being read, one that could not
 // be read again and one with nothing to say; its one control, which is the
 // whole of it, its name and its ring, and the control that asks for the
-// panel again; its words and its marks against what is behind them, from
-// pixels; and, on a phone, its controls and its sides at each width.
+// panel again, which the page answers when it is told to here; its words
+// and its marks against what is behind them, from pixels; and, on a phone,
+// its controls and its sides at each width.
 import { atWidths, fixtures, fromPixels, wholeWords } from './panel-look.mjs'
 
 export { fixtures }
@@ -99,13 +100,46 @@ export default async function panelTile(kit) {
   await shoot(answered, 'kit-tile-answered-focused')
   await page.keyboard.press('Tab')
   const reached = await page.evaluate(() => document.activeElement.dataset.testid)
+
+  // The control to try again, whose page answers when it is told to: with
+  // the kind of a failure, or with what was read.
+  const answer = async (where, failure) => {
+    await page.$eval(where, (root, detail) => root.dispatchEvent(new CustomEvent('kit-answer', { detail })), failure)
+    await settle()
+  }
+  const told = (where) => page.$eval(where, (root) => {
+    const again = root.querySelector('[data-testid=tile-retry]')
+    return { again: again && (again.getAttribute('aria-disabled') === 'true' ? 'held' : 'free'), focused: document.activeElement.dataset.testid ?? null, says: root.querySelector('[role=status]').textContent.replace(/[\u2068\u2069]/g, ''), ground: root.querySelector('[data-testid=panel-tile]').dataset.ground, leads: root.querySelector('[data-testid=tile-lead]')?.textContent.trim() ?? 'a shape', pressed: root.dataset.pressed }
+  })
+  const SHOWN = { focused: 'tile-retry', ground: 'plain', leads: (await told(answered)).leads, pressed: String(pressed) }
   await page.keyboard.press('Enter')
-  const held = await page.$eval(answered, (root) => ({ held: root.querySelector('[data-testid=tile-retry]')?.getAttribute('aria-disabled'), focused: document.activeElement.dataset.testid, says: root.querySelector('[role=status]').textContent, pressed: root.dataset.pressed }))
-  await page.waitForFunction((where) => !document.querySelector(`${where} [data-testid=tile-retry]`), {}, answered)
-  await settle()
-  const back = await page.$eval(answered, (root) => ({ focused: document.activeElement.dataset.testid, says: root.querySelector('[role=status]').textContent, ground: root.firstElementChild.dataset.ground }))
-  check('Tab goes on to the control that asks for it again; Enter holds it, focused, until the answer, and the focus is then the title\'s',
-    reached === 'tile-retry' && held.held === 'true' && held.focused === 'tile-retry' && held.says === 'Refreshing…' && held.pressed === String(pressed) && back.focused === 'tile-title' && back.says === '' && back.ground === 'plain', JSON.stringify({ reached, held, back }))
+  const asked = await told(answered)
+  await answer(answered, 'failed')
+  const missed = await told(answered)
+  await page.keyboard.press('Enter')
+  const askedAgain = await told(answered)
+  await answer(answered, null)
+  const read = await told(answered)
+  const isAs = (found, meant) => Object.entries(meant).every(([key, value]) => found[key] === value)
+  check('Tab goes on to the control that asks for it again; Enter holds it, focused, until the answer; one that failed again is said, the control free and still focused; and after one that did not, the focus is the title\'s and nothing is said',
+    reached === 'tile-retry' && [asked, askedAgain].every((each) => isAs(each, { ...SHOWN, again: 'held', says: 'Refreshing…' })) && isAs(missed, { ...SHOWN, again: 'free', says: 'Could not refresh.' }) && isAs(read, { ...SHOWN, again: null, focused: 'tile-title', says: '' }), JSON.stringify({ reached, asked, missed, askedAgain, read }))
+  await page.evaluate(() => document.activeElement?.blur())
+
+  // One never read stands on the failure's ground until it is read again,
+  // and returns to it where that fails too.
+  const filled = state('tile-filled')
+  const again = `${filled} [data-testid=tile-retry]`
+  const unread = await told(filled)
+  await press(again)
+  const first = await told(filled)
+  await answer(filled, 'unreachable')
+  const still = await told(filled)
+  await press(again)
+  await answer(filled, null)
+  const whole = await told(filled)
+  const WHY = 'The server is not responding.'
+  check('tile-filled: one never read is on the failure\'s ground, led by why; plain, a shape in place of its words, while it is read again; back on that ground, why it failed said, where it fails again; and plain, led by what it holds, once it is read',
+    isAs(unread, { again: 'free', ground: 'wrong', leads: WHY, says: '' }) && isAs(first, { again: 'held', ground: 'plain', leads: 'a shape', says: 'Weekly usage is loading' }) && isAs(still, { again: 'free', ground: 'wrong', leads: WHY, says: WHY }) && whole.again === null && whole.ground === 'plain' && whole.leads.startsWith('24%') && whole.says === '', JSON.stringify({ unread, first, still, whole }))
   await page.evaluate(() => document.activeElement?.blur())
 
   // Words and marks, from pixels.
