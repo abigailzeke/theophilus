@@ -4,8 +4,8 @@
 // could not be read, with Retry, which reads it again; each file a row
 // under the day it was last changed on, its name, isolated, its folder and
 // its facts, a file that opens a link to its bytes that asks the App to
-// open it, and one that does not no link, with why; older files at the
-// list's foot; the list read again at a notice. And deleting: the control
+// open it, and one that does not no link, with why; and older files at the
+// list's foot. And deleting: the control
 // named by its file asks first, its question naming the file and what
 // deleting means, its Delete with the focus; Cancel, Escape and the control
 // again put it away, the focus back on the control, and Escape takes the
@@ -60,7 +60,7 @@ afterEach(() => {
 // The view over a list whose reads answer from `pages`, by cursor, and
 // whose deletions answer from `deletions`, in turn, each a success past
 // them.
-async function viewed(pages: Record<string, Result<unknown> | (() => Promise<Result<unknown>>)>, { deletions = [] as Array<Result<unknown> | (() => Promise<Result<unknown>>)>, noticed = { value: 0 } } = {}) {
+async function viewed(pages: Record<string, Result<unknown> | (() => Promise<Result<unknown>>)>, { deletions = [] as Array<Result<unknown> | (() => Promise<Result<unknown>>)> } = {}) {
   const asked: string[] = []
   const deleted: string[] = []
   const list = createOutputs(
@@ -77,7 +77,7 @@ async function viewed(pages: Record<string, Result<unknown> | (() => Promise<Res
   )
   const opened: string[] = []
   list.open()
-  const props = { list, noticed: noticed.value, onView: (file: AttachedFile) => opened.push(`view ${file.name}`), onRead: (file: AttachedFile, link: HTMLElement) => opened.push(`read ${file.name} ${link.dataset.output}`) }
+  const props = { list, onView: (file: AttachedFile) => opened.push(`view ${file.name}`), onRead: (file: AttachedFile, link: HTMLElement) => opened.push(`read ${file.name} ${link.dataset.output}`) }
   made = await mount(() => h(FilesView, props))
   await settle()
   return { root: made.root, list, asked, deleted, opened }
@@ -152,22 +152,6 @@ describe('the Files view', () => {
     press(root.querySelector('[data-testid=files-older]'))
     await settle()
     expect({ control, rows: rows(root), foot: root.querySelector('[data-testid=files-older]'), asked }).toEqual({ control: { said: W.outputs.older }, rows: ['a.md', 'b.md'], foot: null, asked: ['', 'p2'] })
-  })
-
-  it('reads the list again at a notice', async () => {
-    const pages: Record<string, Result<unknown>> = { '': ok({ files: [given('a.md', 2)], before: null }) }
-    const asked: string[] = []
-    const list = createOutputs(async (before) => (asked.push(before ?? ''), pages[before ?? '']), async () => ok({}))
-    list.open()
-    const { ref } = await import('vue')
-    const noticed = ref(0)
-    made = await mount(() => h(FilesView, { list, noticed: noticed.value }))
-    await settle()
-    pages[''] = ok({ files: [given('new.md', 1), given('a.md', 2)], before: null })
-    noticed.value += 1
-    await settle()
-    await settle()
-    expect({ asked, rows: rows(made.root) }).toEqual({ asked: ['', ''], rows: ['new.md', 'a.md'] })
   })
 })
 

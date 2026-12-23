@@ -9,8 +9,8 @@
 //
 // It knows of the App only what it is given: the list (lib/outputs.ts),
 // which reads a page and deletes a file through the one function given it
-// for each, and `noticed`, a count the App raises at each notice that the
-// files may have changed, at which the list is read again. A file opens
+// for each, and which the App reads again at each notice that the files may
+// have changed. A file opens
 // as a card opens it, by lib/open.ts, the viewer and the reader being the
 // App's, which it is asked to open (`view`, `read`), with the row's link
 // that asked, so that the way back finds it again (standingOf(),
@@ -29,7 +29,7 @@
 // empty list. Not deleted, the row stays, and its question says why, with
 // a way to try again. Nothing is held for a reply being written.
 import { CircleAlertIcon } from '@lucide/vue'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -42,7 +42,7 @@ import { dayKey, dayLabel } from '../lib/when'
 import { W } from '../lib/words'
 import FileRow from './FileRow.vue'
 
-const props = defineProps<{ list: Outputs; noticed?: number }>()
+const props = defineProps<{ list: Outputs }>()
 const emit = defineEmits<{ view: [file: AttachedFile]; read: [file: AttachedFile, link: HTMLElement] }>()
 
 const TITLE_ID = 'files-title'
@@ -51,19 +51,12 @@ const EMPTY_ID = 'files-empty'
 const state = props.list.state
 const scroller = ref<HTMLElement | null>(null)
 const title = ref<HTMLElement | null>(null)
-const now = ref(new Date())
 
 const shown = computed(() => state.phase === 'shown')
-const days = computed(() => outputDays(state.outputs, (date) => dayKey(date)).map((day) => ({ ...day, label: dayLabel(day.outputs[0].changed, now.value, W.outputs) })))
+// Each day is named from today, as it is whenever the list changes.
+const days = computed(() => outputDays(state.outputs, (date) => dayKey(date)).map((day) => ({ ...day, label: dayLabel(day.outputs[0].changed, new Date(), W.outputs) })))
 
 onMounted(() => title.value?.focus({ preventScroll: true }))
-watch(
-  () => props.noticed,
-  () => {
-    now.value = new Date()
-    props.list.refresh()
-  },
-)
 
 function retry() {
   props.list.retry()

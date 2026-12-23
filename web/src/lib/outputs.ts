@@ -29,13 +29,16 @@
 //   then those held below it, each once, so that the older pages read stay
 //   read. Where no file of the page stands where one held did, more may
 //   have come than a page holds, and the page and its cursor are taken in
-//   place of the list. A refresh that fails changes nothing;
+//   place of the list. A refresh that fails changes nothing. One asked
+//   while the first page is being read is made once that read has answered,
+//   since what it reads may be older than the notice, and once for however
+//   many were asked; with no list held, nothing is read;
 // - remove() deletes a file, through the one function given that deletes
 //   one by its path under outputs/, and, deleted or already gone, takes it
 //   out of the list; otherwise it says why it could not (`Deletion`);
 // - close() lets go of every file held, and of any read in flight.
-// Only the newest read of the first page applies its answer, and an older
-// page applies only to the list it was asked of.
+// The first page is read once at a time, and an answer applies only to the
+// list it was asked of.
 //
 // The files stand in the server's order, by each one's own cursor: when it
 // was changed, in nanoseconds, and its ID. `changed` is the same time to the
@@ -87,7 +90,8 @@ export function outputOf(given: unknown): Output | null {
     const file = fileOf({ ...rest, media_type: type })
     if (!file || file.direction !== 'presented') return null
     const { id, name, bytes } = file
-    const address = pathOf`/api/outputs/${pathUnder(folder, name)}?version=${`${bytes}-${cursor.split('.')[0]}`}`
+    const version = `${bytes}-${cursor.split('.')[0]}`
+    const address = pathOf`/api/outputs/${pathUnder(folder, name)}?version=${version}`
     return address === null ? null : { id, name, bytes, folder, changed: date, cursor, file: { ...file, address }, refused: null }
   }
   const { id, name, bytes } = rest
@@ -160,29 +164,43 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
     olderBusy: false,
     olderFailed: false,
   })
-  // The number of the newest read of the first page, and of the list it
-  // applies to, which open() and close() begin again.
-  let firsts = 0
-  let lists = 0
+  // The number of the list held, which open() and close() begin again, so
+  // that an answer to an earlier one is passed over; whether one is held;
+  // whether its first page is being read; and whether a notice came
+  // meanwhile, for which it is read once more.
+  let list = 0
+  let isHeld = false
+  let isReading = false
+  let isDue = false
 
-  async function first(fresh: boolean) {
-    const mine = ++firsts
-    const list = lists
+  function begin(isOpened: boolean) {
+    list += 1
+    isHeld = isOpened
+    isReading = false
+    isDue = false
+    Object.assign(held, { phase: 'reading', outputs: [], before: null, olderBusy: false, olderFailed: false })
+  }
+
+  async function readFirst() {
+    const mine = list
+    isReading = true
+    isDue = false
     const result = await read()
-    if (mine !== firsts || list !== lists) return
+    if (mine !== list) return
+    isReading = false
     const page = result.ok ? pageOf(result.data) : null
-    if (!page) {
-      if (fresh) held.phase = 'failed'
-      return
-    }
-    if (fresh || held.phase !== 'shown') take(page)
-    else merge(page)
-    held.phase = 'shown'
+    if (page) {
+      if (held.phase === 'shown') merge(page)
+      else take(page)
+      held.phase = 'shown'
+    } else if (held.phase !== 'shown') held.phase = 'failed'
+    if (isDue) void readFirst()
   }
 
   function take(page: OutputsPage) {
     held.outputs = page.outputs
     held.before = page.before
+    held.olderFailed = false
   }
 
   // The first page read again, in place of the files held as far down as
@@ -200,30 +218,27 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
   return {
     state: held,
     open() {
-      lists += 1
-      held.phase = 'reading'
-      held.outputs = []
-      held.before = null
-      held.olderBusy = false
-      held.olderFailed = false
-      void first(true)
+      begin(true)
+      void readFirst()
     },
     retry() {
       if (held.phase !== 'failed') return
       held.phase = 'reading'
-      void first(true)
+      if (!isReading) void readFirst()
     },
     refresh() {
-      if (held.phase === 'shown') void first(false)
+      if (!isHeld) return
+      if (isReading) isDue = true
+      else void readFirst()
     },
     async older() {
       const before = held.before
       if (held.phase !== 'shown' || before === null || held.olderBusy) return
-      const list = lists
+      const mine = list
       held.olderBusy = true
       held.olderFailed = false
       const result = await read(before)
-      if (list !== lists) return
+      if (mine !== list) return
       held.olderBusy = false
       // A refresh took another list in this one's place meanwhile.
       if (held.before !== before) return
@@ -244,13 +259,7 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
       return 'deleted'
     },
     close() {
-      lists += 1
-      firsts += 1
-      held.phase = 'reading'
-      held.outputs = []
-      held.before = null
-      held.olderBusy = false
-      held.olderFailed = false
+      begin(false)
     },
   }
 }

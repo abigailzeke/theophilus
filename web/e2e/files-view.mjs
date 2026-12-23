@@ -49,7 +49,8 @@
 // 6. A card of the conversation for a file deleted in the view opens as a
 //    file the server no longer has, as 0.2.0 draws one.
 // 7. On the real server alone: the list read again on another device as a
-//    reply that presents a file ends, and as a file is deleted; and more
+//    reply that presents a file ends, as a file is deleted, and as one is
+//    deleted while a file of the view stands in the reader; and more
 //    files than a page, all of one second, every one still listed once a
 //    file is deleted and the list read again at the deletion's own notice.
 //
@@ -1125,6 +1126,19 @@ async function fresh(server, mode, samples) {
     await other.press(`${FILES} [data-testid=file-confirm]`)
     await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid=file-row-name]')].some((each) => each.textContent.trim() === 'plan.md'), { timeout: 15000 })
     record(`${where}: a file deleted on another device leaves this device's view, which reads its list again at the notice`, true, '')
+    // And while a file of the view stands in the reader.
+    await app.press(`${FILES} [data-output="${idOf('Florence/days/day-2.md')}"]`)
+    await readerIs(page, 'reader-document')
+    const again = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/outputs', { timeout: 15000 })
+    await other.press(`${FILES} #file-${idOf('map.png')}-delete`)
+    await other.page.waitForSelector(`${FILES} [data-testid=file-ask]`)
+    await sleep(SETTLED)
+    await other.press(`${FILES} [data-testid=file-confirm]`)
+    await again
+    const back = await backToRow(app, idOf('Florence/days/day-2.md'), 'control')
+    const left = (await page.evaluate(viewHolds)).rows.map((row) => row.name)
+    record(`${where}: a file deleted on another device while one of the view is in the reader is gone from the view on the way back, the focus on the row that was opened`,
+      JSON.stringify(left) === JSON.stringify(['fares.csv', 'day-2.md']) && back?.focused, JSON.stringify({ left, back }))
   } catch (error) {
     record(`${where}: the list read again at a notice, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {

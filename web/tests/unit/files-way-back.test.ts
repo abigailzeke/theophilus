@@ -164,14 +164,35 @@ describe('the Files view in the App', () => {
     expect({ asked, after }).toEqual({ asked: true, after: { asked: false, view: 'files', focused: `file-${idOf('plan.md')}-delete` } })
   })
 
-  it('reads the list again as the count of notices that the files may have changed rises, while the view is open', async () => {
+  it('reads the list again as the count of notices that the files may have changed rises, while the view is open and while a file of it is in the reader, and not from the conversation', async () => {
     const { root, mounted, made } = await app()
+    const names = () => [...root.querySelectorAll('[data-testid=file-row-name]')].map((name) => name.textContent)
+    const notice = async (...files: string[]) => {
+      made.world.outputs[''] = { files: files.map((name) => listed(name, 'text/markdown')), before: null }
+      made.store.state.outputsNoticed += 1
+      await flush()
+      return made.world.outputsAsked.length
+    }
+    const conversation = await notice('plan.md')
     ;(root.querySelector('#open-files') as HTMLButtonElement).click()
     await flush()
-    const before = made.world.outputsAsked.length
-    made.store.state.outputsNoticed += 1
+    const open = [made.world.outputsAsked.length, await notice('week.md', 'plan.md'), names()]
+    ;(root.querySelector(`[data-output="${idOf('plan.md')}"]`) as HTMLAnchorElement).click()
     await flush()
+    const reading = [shown(root), await notice('fares.md', 'week.md', 'plan.md')]
+    back(root).click()
+    await flush()
+    const after = [shown(root), names(), document.activeElement === root.querySelector(`[data-output="${idOf('plan.md')}"]`)]
+    back(root).click()
+    await flush()
+    const left = await notice('plan.md')
     mounted.unmount()
-    expect(made.world.outputsAsked.length).toBe(before + 1)
+    expect({ conversation, open, reading, after, left }).toEqual({
+      conversation: 0,
+      open: [1, 2, ['week.md', 'plan.md']],
+      reading: ['reader', 3],
+      after: ['files', ['fares.md', 'week.md', 'plan.md'], true],
+      left: 3,
+    })
   })
 })

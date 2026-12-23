@@ -24,9 +24,9 @@
 //   the file. Nothing here holds a reading's bytes or text: the top asks
 //   only where the control stands, and the control reads the bytes at the
 //   press.
-// - The Files view holds its list (lib/outputs.ts), read as it opens and
-//   again at each notice that the files may have changed, through the
-//   API's reads alone. A file of it opens as a card's does, in the viewer
+// - The Files view's list is held here (lib/outputs.ts), read as the view
+//   opens and again at each notice that the files may have changed, through
+//   the API's reads alone. A file of it opens as a card's does, in the viewer
 //   or the reader, or by a share or a new tab; from the reader, the way
 //   back, and Escape, return to the view where it stood, with the focus on
 //   the file's row; and from the view itself, to the conversation, with
@@ -123,10 +123,16 @@ function openReader(file: AttachedFile, card: HTMLElement) {
   view.value = 'reader'
 }
 
-// The Files view's list, read through the API alone.
+// The Files view's list, read through the API alone, and again at each
+// notice that the files may have changed, while a file of it stands in the
+// reader too.
 const outputs = createOutputs(
   (before) => api.outputs(before),
   (path) => api.deleteOutput(path),
+)
+watch(
+  () => state.outputsNoticed,
+  () => outputs.refresh(),
 )
 const filesView = ref<InstanceType<typeof FilesView> | null>(null)
 function openFiles() {
@@ -467,7 +473,6 @@ onBeforeUnmount(() => {
         ref="filesView"
         :class="UNDER_TOP"
         :list="outputs"
-        :noticed="state.outputsNoticed"
         @view="(file) => (viewing = file)"
         @read="readFromFiles"
       />

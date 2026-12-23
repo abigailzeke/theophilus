@@ -298,6 +298,53 @@ describe('the list', () => {
     })
   })
 
+  it('reads the first page once more after the read in flight, for however many notices came during it', async () => {
+    const pages: Record<string, unknown> = { '': ok({ files: [given('a.md', 1)], before: null }) }
+    const made = listOver(pages)
+    made.hold()
+    made.list.open()
+    made.list.refresh()
+    made.list.refresh()
+    pages[''] = ok({ files: [given('b.md', 2), given('a.md', 1)], before: null })
+    const during = made.asked.length
+    made.let()
+    await settle()
+    const first = { names: names(made.list.state.outputs), asked: made.asked.length }
+    // And during a read a notice asked for: one more again.
+    made.hold()
+    made.list.refresh()
+    made.list.refresh()
+    const again = made.asked.length
+    made.let()
+    await settle()
+    expect({ during, first, again, after: made.asked.length, names: names(made.list.state.outputs) }).toEqual({ during: 1, first: { names: ['b.md', 'a.md'], asked: 2 }, again: 3, after: 4, names: ['b.md', 'a.md'] })
+  })
+
+  it('reads the list a notice came for while its first read failed, and says so only where that fails too', async () => {
+    const pages: Record<string, unknown> = { '': { ok: false, kind: 'unreachable' } }
+    const made = listOver(pages)
+    made.hold()
+    made.list.open()
+    made.list.refresh()
+    pages[''] = ok({ files: [given('a.md', 1)], before: null })
+    made.let()
+    await settle()
+    expect({ phase: made.list.state.phase, names: names(made.list.state.outputs), asked: made.asked.length }).toEqual({ phase: 'shown', names: ['a.md'], asked: 2 })
+  })
+
+  it('reads nothing at a notice while no list is held, nor for a notice of a list let go of', async () => {
+    const made = listOver({ '': ok({ files: [], before: null }) })
+    made.list.refresh()
+    made.hold()
+    made.list.open()
+    made.list.refresh()
+    made.list.close()
+    made.list.refresh()
+    made.let()
+    await settle()
+    expect(made.asked.length).toBe(1)
+  })
+
   it('applies only the newest read of the first page, and nothing read for a list it has let go of', async () => {
     const pages: Record<string, unknown> = { '': ok({ files: [given('old.md', 1)], before: 'p2' }), p2: ok({ files: [given('older.md', 0)], before: null }) }
     const made = listOver(pages)
