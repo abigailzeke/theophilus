@@ -31,7 +31,7 @@ from .errors import ClosedError, ReentryError, StorageError
 from .interface import Attachment, Message, Part, Recorded, Row, Task
 from .keys import check_key
 from .logic import consolidation, context, conversation, kinds, parties, \
-    record, retrieval, rollups, settings, tasks
+    retrieval, rollups, settings, tasks
 from .logic.decide import Decide
 from .logic.decide_day import DecideDay
 from .logic.extract import Extract
@@ -445,19 +445,6 @@ class MindPalace:
         now = self._now() if now is None else checked_time(now)
         with self._writing() as unit:
             return context.build(unit, session, now)
-
-    def agent_profile(self) -> str | None:
-        """The agent's own profile as it is kept: Markdown, a heading of
-        the second level for each of its parts, Facts, State and Essence,
-        and under each a list of its statements, or "Nothing recorded."
-        None while it holds nothing: before set_parties names the agent;
-        until an UPDATE first writes it, which only what the user has
-        stated of the agent queues, so that a memory updated many times
-        may have none; and after an UPDATE that leaves nothing in it
-        standing. The user's own profile, and the one of the agent and the
-        user together, are not in it. Nothing is written."""
-        with self._reading() as unit:
-            return record.profile_of(unit, unit.settings().agent) or None
 
     def read_messages(self, before: str | None = None,
                       limit: int = 100) -> list[Message]:

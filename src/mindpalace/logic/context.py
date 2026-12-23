@@ -67,7 +67,6 @@ from .record import (
     index_entry,
     name_of,
     parties,
-    profile_of,
     profile_text,
     relationship_entry,
 )
@@ -141,11 +140,11 @@ def assemble(unit: Unit, session: str, now: datetime) -> list[Part]:
     user = _called(named.user, named.user_name, USER_ROLE)
     texts = {
         AGENT_PROFILE: _profile(f"The profile of {agent}, which is you",
-                                profile_of(unit, named.agent)),
+                                _entity_profile(unit, named.agent)),
         PARTIES: _profile(_parties_heading(named),
                           _parties_profile(unit, named)),
         USER_PROFILE: _profile(f"The profile of {user}",
-                               profile_of(unit, named.user)),
+                               _entity_profile(unit, named.user)),
         ENTITY_INDEX: _entity_index(unit, named,
                                     limits.entity_index_tokens),
         DAY_SUMMARIES: _day_summaries(unit, today, held,
@@ -248,6 +247,13 @@ def _profile(heading, profile):
     profile as it was written out, under headings of its own."""
     shown = break_structure(profile_text(profile), laid_out=True)
     return f"# {break_structure(heading)}\n\n{shown}"
+
+
+def _entity_profile(unit, entity):
+    if entity is None:
+        return ""
+    found = unit.entities([entity])
+    return found[0].profile if found else ""
 
 
 def _parties_heading(named: Parties) -> str:
