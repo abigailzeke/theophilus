@@ -76,7 +76,7 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const lead: Lead = first ? leadOf(first, panel.lead, now) : { kind: 'nothing', text: failure ?? W.dashboard.nothing }
   const items = first?.kind === 'list' ? first.items : []
   const after = items.slice(1).map(({ title, time }) => ({ title, time: apart(time, now) }))
-  const said = sentenceOf(lead, after, isLater(items[1]?.time, items[0]?.time))
+  const said = sentenceOf(lead, after, SAY_WHEN.has(panel.lead), isLater(items[1]?.time, items[0]?.time))
   const sentence = failure !== null && first ? `${closed(said)} ${failure}` : said
   return { title: panel.title, mark: panel.mark, lead, after, ground: groundOf(panel, lead), quiet: panel.tool === null && line !== null, failure, sentence }
 }
@@ -136,11 +136,15 @@ function secondLine({ note, time }: SecondLine): string[] {
   return [time ? `${isolated(note)} ${within(time)}.` : closed(isolated(note))]
 }
 
-// `isNext` is whether the second item's time comes after the first's, so
-// that it is what is next, and not only what follows in the list. The first
-// item's time is left out where its title leads, since after a question it
-// would be heard as the answer.
-function sentenceOf(lead: Lead, after: Glance['after'], isNext: boolean): string {
+// The leads a panel may name whose sentence says the first item's time,
+// whether or not that item has the field that leads. After a title that
+// leads, a question say, it would be heard as the answer.
+const SAY_WHEN: ReadonlySet<ListLead> = new Set<ListLead>(['time', 'picture'])
+
+// `when` is whether the first item's time is said, and `isNext` whether the
+// second item's comes after it, so that it is what is next, and not only
+// what follows in the list.
+function sentenceOf(lead: Lead, after: Glance['after'], when: boolean, isNext: boolean): string {
   switch (lead.kind) {
     case 'nothing':
       return lead.text
@@ -155,7 +159,7 @@ function sentenceOf(lead: Lead, after: Glance['after'], isNext: boolean): string
     case 'item': {
       const [name, [second]] = [isolated(lead.title), after]
       const wrote = lead.by === 'who' && lead.note !== null ? spoken.of(name, isolated(lead.note)) : name
-      const said = lead.by === 'who' || lead.by === 'title' ? closed(wrote) : dated(name, lead.time)
+      const said = when ? dated(name, lead.time) : closed(wrote)
       if (!second) return said
       if (lead.by !== 'time') return `${said} ${spoken.more(after.length)}.`
       const following = isolated(second.title)

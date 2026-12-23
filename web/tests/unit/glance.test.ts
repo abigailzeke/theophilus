@@ -118,8 +118,12 @@ describe('a glance’s sentence', () => {
     ['whoever wrote', { lead: 'who', blocks: [{ kind: 'list', items: MAIL }] }, 'Casa Lucerna: Your arrival on Monday. 2 more.'],
     ['whoever wrote, about nothing', { lead: 'who', blocks: [{ kind: 'list', items: [{ title: 'Casa Lucerna' }] }] }, 'Casa Lucerna.'],
     ['a picture', { lead: 'picture', blocks: [{ kind: 'list', items: FILES }] }, 'map.png, today at 08:10. 4 more.'],
-    ['a title, whose time a row alone shows', { blocks: [{ kind: 'list', items: FILES.slice(0, 2) }] }, 'map.png. 1 more.'],
-    ['a title where no picture leads', { lead: 'picture', blocks: [{ kind: 'list', items: FILES.slice(1) }] }, 'a.md. 3 more.'],
+    ['a title, whose time a row alone shows', { lead: 'title', blocks: [{ kind: 'list', items: FILES.slice(0, 2) }] }, 'map.png. 1 more.'],
+    // Its time is said as a picture's is: the panel names its lead, and the
+    // item only lacks it.
+    ['a title in a picture’s place', { lead: 'picture', blocks: [{ kind: 'list', items: [{ title: 'plan.md', time: at(15, 8, 10) }, ...FILES.slice(1)] }] }, 'plan.md, today at 08:10. 4 more.'],
+    ['a title in a picture’s place, with no time', { lead: 'picture', blocks: [{ kind: 'list', items: [{ title: 'plan.md' }] }] }, 'plan.md.'],
+    ['a title in a time’s place', { lead: 'time', blocks: [{ kind: 'list', items: [{ title: 'Lunch' }, ...CALENDAR.slice(0, 1)] }] }, 'Lunch. 1 more.'],
     ['a share', { blocks: [{ kind: 'meter', label: 'Week', share: 0.24, resets_at: at(18, 9) }] }, 'Week: 24%. Resets Sunday at 09:00.'],
     ['a share that never resets', { blocks: [{ kind: 'meter', label: 'Context', share: 0.09 }] }, 'Context: 9%.'],
     ['a status', { blocks: [status({ note: 'Next update', time: at(16, 4) })] }, 'Updated. Next update tomorrow at 04:00.'],
