@@ -2,7 +2,8 @@
 tool and a source all made up here, with an ID and a title drawn at random,
 give a panel that is read off the wire whole, with its mark, its lead and
 its blocks; and a tool with no definition has the generic one. And no part
-of the dashboard names a panel that ships, so that none is drawn, filled or
+of the dashboard names a panel that ships, and the join passes on a panel's
+mark and its lead and reads neither, so that none is drawn, filled or
 ordered by a case of its own."""
 
 import ast
@@ -150,6 +151,44 @@ def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
     for case in ('if definition.id == "memory": pass',
                  'WIDE = {"usage": 2}', 'title = f"{at} Recent files"'):
         assert named(f"{source}\n{case}\n", table) != []
+
+
+def passed_on(source, words=("mark", "lead")):
+    """Of source's code, by its syntax tree: which of words it returns as a
+    member of an object, by that name and as the definition has it; and
+    every other place that holds one of them, whether an attribute, a key, a
+    string or an argument."""
+    tree = ast.parse(source)
+    members = [(key, value) for node in ast.walk(tree)
+               if isinstance(node, ast.Return)
+               and isinstance(node.value, ast.Dict)
+               for key, value in zip(node.value.keys, node.value.values,
+                                     strict=True)
+               if isinstance(key, ast.Constant) and key.value in words
+               and ast.unparse(value) == f"definition.{key.value}"]
+    passed = {id(node) for member in members for node in member}
+
+    def holds(node):
+        held = [each for _, value in ast.iter_fields(node)
+                for each in (value if isinstance(value, list) else [value])]
+        return any(isinstance(each, str) and each in words for each in held)
+    return [key.value for key, _ in members], [
+        ast.unparse(node) for node in ast.walk(tree)
+        if holds(node) and id(node) not in passed]
+
+
+def test_the_join_passes_on_the_mark_and_the_lead_and_reads_neither():
+    source = KNOWN["theophilus.dashboard"].read_text(encoding="utf-8")
+    assert passed_on(source) == (["mark", "lead"], [])
+    # A case by either would be found, however it reads it.
+    for case in ('if definition.mark == "usage": pass',
+                 "first = [each for each in panels if each[0].lead]",
+                 'first = getattr(definition, "lead")',
+                 'wide = panel["mark"]',
+                 'made = replace(definition, mark="tool")',
+                 "match definition:\n    case Definition(mark=word): pass",
+                 'def again(definition): return {"mark": "tool"}'):
+        assert passed_on(f"{source}\n{case}\n") != (["mark", "lead"], [])
 
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():
