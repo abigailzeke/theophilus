@@ -1,0 +1,78 @@
+// What the drives of the kit's blocks read of them, each in the page, from
+// computed style against the theme (window.e2e): the block's room in its
+// card, and its words.
+
+// The blocks of a card, or of what holds one: each a group of the card as
+// wide as it is, padded 12 above and below its words and 16 beside them,
+// and closed by the card's hairline but for the last. Those of a list are
+// its rows, and those of a meter and of a status the thing itself and what
+// stands under it. Each block's own room is read from what holds its words.
+export function blocksLook(root) {
+  const { colour } = window.e2e
+  const problems = []
+  const card = root.matches('[data-slot=card]') ? root : root.querySelector('[data-slot=card]')
+  const inner = card.getBoundingClientRect()
+  const blocks = [...card.children]
+  const parted = ['block-meter', 'block-status']
+  if (!blocks.length || blocks.some((block) => !/^block-/.test(block.dataset.slot ?? ''))) problems.push(`the card holds ${blocks.map((block) => block.dataset.slot ?? block.localName).join(', ') || 'nothing'}`)
+  const lines = (group) => [...group.children].forEach((each, at, all) => {
+    const style = getComputedStyle(each)
+    const closed = style.borderBottomWidth === '1px' && style.borderBottomStyle === 'solid' && style.borderBottomColor === colour('border-subtle')
+    if (at < all.length - 1 ? !closed : style.borderBottomWidth !== '0px') problems.push(`${each.dataset.slot ?? each.localName} ${at + 1} closed by ${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`)
+  })
+  lines(card)
+  for (const block of blocks) {
+    const box = block.getBoundingClientRect()
+    if (Math.abs(box.left - inner.left - 1) > 0.5 || Math.abs(inner.right - 1 - box.right) > 0.5) problems.push(`${block.dataset.slot} from ${box.left} to ${box.right}, in a card from ${inner.left} to ${inner.right}`)
+    if (['block-list', ...parted].includes(block.dataset.slot)) lines(block)
+    const rooms = block.dataset.slot === 'block-list' ? [...block.querySelectorAll('[data-slot=item-link]')] : parted.includes(block.dataset.slot) ? [...block.children] : [block]
+    for (const room of rooms) {
+      const style = getComputedStyle(room)
+      const padded = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(' ')
+      if (padded !== '12px 16px 12px 16px') problems.push(`${block.dataset.slot} padded ${padded}`)
+    }
+  }
+  return problems
+}
+
+// The words of a card's blocks: a title in the control's size and semibold,
+// a note, a value and a line of text in the text's colour, facts and names
+// in grey, each of these in the small size.
+export function wordsLook(root) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const small = themed('font-size', '--text-sm')
+  const want = (selector, meant) => {
+    for (const element of root.querySelectorAll(selector)) {
+      const style = getComputedStyle(element)
+      const found = { size: style.fontSize, weight: style.fontWeight, colour: style.color }
+      for (const [name, value] of Object.entries(meant)) if (found[name] !== value) problems.push(`${selector}: its ${name} ${found[name]}, where the theme gives ${value}`)
+    }
+  }
+  want('[data-slot=block-text]', { size: small, weight: '400', colour: colour('foreground') })
+  want('[data-slot=block-list] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
+  want('[data-slot=block-list] [data-slot=item-text]', { size: small, weight: '400', colour: colour('foreground') })
+  want('[data-slot=block-list] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-pairs] dt', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-pairs] dd', { size: small, weight: '400', colour: colour('foreground') })
+  want('[data-slot=block-status] > dl:first-child dt', { size: small, weight: '400', colour: colour('muted-foreground') })
+  return problems
+}
+
+// Every line of names and values: the name from the line's start, and the
+// value, or the state's badge, to its end, whether they share the line or
+// the value has one of its own.
+export function endsLook(root) {
+  const problems = []
+  for (const dt of root.querySelectorAll('[data-slot=block-pairs] dt, [data-slot=block-status] dt')) {
+    const line = dt.parentElement
+    const style = getComputedStyle(line)
+    const box = line.getBoundingClientRect()
+    const [start, end] = [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)]
+    const [name, value] = [dt.getBoundingClientRect(), dt.nextElementSibling.getBoundingClientRect()]
+    if (Math.abs(name.left - start) > 0.5) problems.push(`"${dt.textContent.trim().slice(0, 12)}" from ${name.left}, its line from ${start}`)
+    if (Math.abs(value.right - end) > 0.5) problems.push(`the value of "${dt.textContent.trim().slice(0, 12)}" to ${value.right}, its line to ${end}`)
+    if (value.top < name.bottom && value.left < name.right) problems.push(`"${dt.textContent.trim().slice(0, 12)}" and its value drawn over each other`)
+  }
+  return problems
+}

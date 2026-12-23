@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96">
+  <!-- A picture of a list's item on the kit's page: a drawn placeholder,
+       wider than high, a map of no place, with a river, two roads and a
+       pin. -->
+  <rect width="160" height="96" fill="#efe9dc" />
+  <path d="M-4 26 C 40 10, 90 48, 164 20 V 44 C 96 68, 44 34, -4 50 Z" fill="#a9cfe0" />
+  <path d="M30 100 L 74 -4 M-4 78 L 164 66" fill="none" stroke="#ffffff" stroke-width="7" />
+  <circle cx="86" cy="70" r="9" fill="#c4513d" />
+  <circle cx="86" cy="70" r="3.5" fill="#ffffff" />
+</svg>
