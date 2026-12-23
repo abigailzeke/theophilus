@@ -82,9 +82,9 @@ What the parts share:
   server reads. The registry's sources are the Tool server's table without
   the permission tool, which is not the agent's; the user's connections;
   the servers seen; and the Chat turn's built-in tools. The Tool server's
-  table comes before the servers seen, whose tools of it are the run's
-  whole list. The own data is read through proxies of the dashboard's own,
-  so the log has what it reads under "dashboard". What fills a panel is
+  table comes before the servers seen, so that the agent's tools of it are
+  the table's, whatever a run lists. The own data is read through proxies
+  of the dashboard's own, so the log has what it reads under "dashboard". What fills a panel is
   bound to its sources here, each by its word in a definition, and no
   source is the provider's: no run is started for a panel.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows

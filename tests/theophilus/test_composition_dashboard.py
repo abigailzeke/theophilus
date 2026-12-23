@@ -46,8 +46,8 @@ RUN_TOOLS = ["Bash", "Read", "mcp__theophilus__approve",
 
 
 def a_run():
-    """A message's run that names SERVERS and RUN_TOOLS as it starts, and
-    reports the week's usage."""
+    """A message's run that names SERVERS and RUN_TOOLS as it starts, the
+    permission tool among them, and reports the week's usage."""
     def change(event):
         if event.get("type") == "system" and event.get("subtype") == "init":
             event.update(mcp_servers=SERVERS, tools=RUN_TOOLS)
@@ -167,7 +167,8 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
 
 @pytest.mark.parametrize("panel, blocks", [
     (MAIL, [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "2"}]}]),
-    # Its tools are the agent's two: the run lists the permission tool too.
+    # Its tools are the agent's two, from its own table: this run lists the
+    # permission tool too, which no recorded run of Claude Code does.
     ("own:theophilus",
      [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "2"}]}]),
     ("built-in:Read",

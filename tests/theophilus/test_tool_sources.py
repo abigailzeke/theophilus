@@ -187,7 +187,7 @@ def together(listed, seen):
         lambda: built_in(TOOLS))).read()
 
 
-def test_the_permission_tool_is_never_registered_though_a_run_lists_it():
+def test_the_permission_tool_is_not_registered_even_if_a_run_lists_it():
     entries = together([], [server(
         "theophilus", came_from=FROM_TOOL_SERVER,
         tools=["approve", "present_file", "search_memory"])])
