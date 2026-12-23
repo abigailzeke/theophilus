@@ -234,7 +234,16 @@ describe('what is sure of a reply while it arrives', () => {
 // A document, whole, as the reader draws it.
 const drawn = (text: string) => element(documentHtml(text))
 
-describe('a document’s Markdown, in the reader', () => {
+describe('a document’s Markdown', () => {
+  it('draws each heading as it is written, or, under a heading of the page, its highest one level below that one and the rest with it, to the sixth, under its name either way', () => {
+    const levels = (text: string, under?: number) => [...element(documentHtml(text, under)).querySelectorAll('[id]')].map((heading) => [heading.tagName, heading.id.slice(HEADING_ID.length)])
+    expect(levels('# One\n\n## Two\n\n##### Five')).toEqual([['H1', 'one'], ['H2', 'two'], ['H5', 'five']])
+    expect(levels('# One\n\n## Two\n\n##### Five', 3)).toEqual([['H4', 'one'], ['H5', 'two'], ['H6', 'five']])
+    expect(levels('### Three\n\n## Two', 3)).toEqual([['H5', 'three'], ['H4', 'two']])
+    expect(documentHtml('## Two', 3)).toBe(`<h4 id="${HEADING_ID}two" tabindex="-1">Two</h4>\n`)
+    expect(documentHtml('No heading.', 3)).toBe('<p>No heading.</p>\n')
+  })
+
   it('draws a relative link as its words, and no link, its words’ own marks kept', () => {
     const box = drawn('See [the notes](./notes.md), [**the plan**](plan/week.md?v=2#friday) and [the list][list].\n\n[list]: ../list.txt')
     expect(box.querySelector('a')).toBeNull()

@@ -8,7 +8,7 @@
 // positions its scripts set in window.__scrolled, where tabBack() is asked.
 
 import { bubblesLook } from './kit/bubble.mjs'
-import { inksBack, inksOff, leastUnder, rowsOf } from './pixels.mjs'
+import { FIGURE, inksBack, inksOff, leastUnder, rowsOf } from './pixels.mjs'
 
 // Two frames, so that what follows a move of the focus by a frame has run.
 export const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -61,10 +61,11 @@ export function underTheTop(selector, items, at = 0) {
 // Its ground is a layer of its own over the whole of the top and beneath
 // its words, as the browser stacks them at the first of them, and neither
 // blurs what passes nor is masked: that is left to the bubbles, so that
-// what passes between them is seen sharp. Every word and every
-// control stands in a bubble of the kit's, or in the band of an alert. Its
-// memory line, where it has one, is in the ink.
-export function topStyle() {
+// what passes between them is seen sharp. Every word and every control
+// stands in a bubble of the kit's, or in the band of an alert, but a button
+// round a `figure`, the agent's portrait, which is its own face. Its memory
+// line, where it has one, is in the ink.
+export function topStyle(figure) {
   const { colour } = window.e2e
   const header = document.querySelector('[data-testid=top]')
   const top = getComputedStyle(header)
@@ -91,7 +92,7 @@ export function topStyle() {
   want('the ground beneath the words', wordsAt >= 0 && stack.indexOf(ground) > wordsAt, true)
   want('the ground\'s own filter and mask', `${getComputedStyle(ground).backdropFilter} ${getComputedStyle(ground).maskImage}`, 'none none')
   for (const element of [...window.e2e.texts(header), ...header.querySelectorAll('button, a')]) {
-    if (!element.closest('[data-testid=agent-portrait], [data-slot=bubble], [data-slot=alert]')) problems.push(`in no bubble: ${element.id || element.textContent.trim()}`)
+    if (!element.closest(`${figure}, [data-slot=bubble], [data-slot=alert]`)) problems.push(`in no bubble: ${element.id || element.textContent.trim()}`)
   }
   const line = header.querySelector('[data-testid=who-text] p')
   if (line) want('the memory line', getComputedStyle(line).color, colour('foreground'))
@@ -150,7 +151,7 @@ async function drawnOver(page, scroller) {
 // 0.08, with no line there. And over a view black in light and white in
 // dark every word of the top holds 4.5 to 1 and every mark 3 to 1.
 export async function topLook(page, scroller) {
-  const problems = await page.evaluate(topStyle)
+  const problems = await page.evaluate(topStyle, FIGURE)
   problems.push(...(await page.$$eval(`${TOP} [data-slot=bubble]`, bubblesLook)))
   const { alpha, edge, themeColour, strength, inks } = await drawnOver(page, scroller)
   const at = (value) => Math.round(value * 1000) / 1000

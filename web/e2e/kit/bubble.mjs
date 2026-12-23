@@ -123,8 +123,8 @@ async function gapDrawn(page) {
 // Runs in the page: each of the bubbles given, against the theme. Its face
 // is its ::before, drawn beneath what it holds: the card at the bubble's
 // strength, in the theme's edge and the control's elevation, blurring what
-// passes under it; round words by 8 at each side and 4 above and below,
-// with a tile's corner, and inside a control's target by 4, with the
+// passes under it; round words by 6 at each side and 4 above and below,
+// with a card's corner, and inside a control's target by 4, with the
 // control's. The bubble itself draws nothing and takes no room.
 export function bubblesLook(bubbles) {
   const { colour, mixed, themed } = window.e2e
@@ -141,8 +141,8 @@ export function bubblesLook(bubbles) {
     want('its face', face.backgroundColor, mixed('card', 'bubble'))
     want('its edge', `${face.borderTopStyle} ${face.borderTopWidth} ${face.borderTopColor}`, `solid 1px ${colour('border')}`)
     want('what is beneath it', face.backdropFilter, 'blur(16px) saturate(1.4)')
-    want('its corner', face.borderTopLeftRadius, themed('border-top-left-radius', words ? '--radius-tile' : '--radius-control'))
-    want('its room round what it holds', [face.top, face.right, face.bottom, face.left].join(' '), words ? '-4px -8px -4px -8px' : '4px 4px 4px 4px')
+    want('its corner', face.borderTopLeftRadius, themed('border-top-left-radius', words ? '--radius-card' : '--radius-control'))
+    want('its room round what it holds', [face.top, face.right, face.bottom, face.left].join(' '), words ? '-4px -6px -4px -6px' : '4px 4px 4px 4px')
     want('its place', `${own.isolation} ${face.zIndex}`, 'isolate -1')
     if (!face.boxShadow.includes(themed('box-shadow', '--elevation-xs'))) problems.push(`the bubble round ${holds}, its elevation: ${face.boxShadow}`)
     // A control is as large in its bubble as out of it: the target of 44.

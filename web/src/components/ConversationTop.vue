@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ConversationTop: the top of the conversation, in one row:
-// - the agent's round portrait;
+// - the agent's round portrait, a button that opens the agent's dialog;
 // - its name, cut with an ellipsis when too long, and the memory line
 //   under it. The line says when the memory was last updated and when it
 //   next is, counted on this device and kept current while the page is
@@ -9,10 +9,11 @@
 // - "Update now", a round button with a circular arrow, named by its text;
 // - the folder button, named Files, which opens the Files view;
 // - the gear button, named Settings.
-// The name with the memory line stands in a Bubble, and each button in one
-// of its own, over the conversation passing beneath the top. A sentence
-// saying an update could not be made is a band below the row. The model
-// and context are shown in MessageComposer, by ConversationFacts.
+// The name with the memory line stands in a Bubble, and each button after
+// it in one of its own, over the conversation passing beneath the top; the
+// portrait is its own ground, and stands in none. A sentence saying an
+// update could not be made is a band below the row. The model and context
+// are shown in MessageComposer, by ConversationFacts.
 //
 // The memory line shows the latest update's state: done (counted from the
 // latest successful update), running, with a spinner before its words, or
@@ -40,7 +41,7 @@ import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 import TwoForms from './TwoForms'
 
-const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
+const emit = defineEmits<{ openAgent: []; openSettings: []; openFiles: []; update: [] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
@@ -71,7 +72,7 @@ function update() {
 
 <template>
   <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-3">
-    <AgentPortrait :name="agent" size="top" />
+    <Button id="open-agent" variant="ghost" size="figure" class="-m-0.5" aria-haspopup="dialog" :aria-label="W.header.openAgent" @click="emit('openAgent')"><AgentPortrait :name="agent" size="top" /></Button>
     <div data-testid="who-text" class="min-w-0 flex-1">
       <Bubble holds="words">
         <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>

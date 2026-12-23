@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // SettingsPanel: the Settings screen, in four sections, each with a
 // heading and a line describing it:
-// - Agent: the agent's portrait, name and photo, then ModelsGroup and
+// - Agent: the agent's portrait and name, then ModelsGroup and
 //   ConnectionsGroup;
 // - Session: the open session's context usage;
 // - You: the user's name, this device's appearance, and the permissions.
@@ -42,7 +42,6 @@ import AgentPortrait from './AgentPortrait.vue'
 import ConnectionsGroup from './ConnectionsGroup.vue'
 import MeterBar from './MeterBar.vue'
 import ModelsGroup from './ModelsGroup.vue'
-import PhotoControl from './PhotoControl.vue'
 import SettingsIndex from './SettingsIndex.vue'
 import WordsText from './WordsText'
 
@@ -298,17 +297,12 @@ const agent = computed(() => props.names?.agent ?? '')
           <p data-testid="settings-section-says" class="mt-1 text-sm text-muted-foreground">{{ W.settings.agentSays }}</p>
         </div>
         <Card>
-          <!-- The name's column beside the portrait, as wide as the room
-               allows, and under it only where its narrowest cannot fit. -->
-          <CardContent data-testid="profile" class="flex-row flex-wrap items-center">
+          <CardContent data-testid="profile" class="flex-row items-center">
             <AgentPortrait :name="agent" size="settings" :photo="names?.photo ?? null" />
-            <div class="flex w-min grow flex-col gap-2">
-              <dl>
-                <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
-                <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
-              </dl>
-              <PhotoControl :agent="agent" place="settings" :photo="names?.photo ?? null" />
-            </div>
+            <dl class="min-w-0 flex-1">
+              <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
+              <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
+            </dl>
           </CardContent>
           <ModelsGroup :noticed="props.noticed" />
           <!-- Connections draws its own groups of the card. -->

@@ -3,13 +3,17 @@
 // drawn beneath them, and a picture row by row. The page itself decodes the
 // pictures taken of it.
 
+// The kit's button round a figure that is its own face, as the agent's
+// portrait at the top is. What it holds is a picture, with its own ground,
+// and neither words nor a mark on another's.
+export const FIGURE = '[data-slot=button][data-size=figure]'
+
 // Takes the words and the marks of what `selector` finds off the page, and
 // gives each with its box, its ink and the least contrast it is held to:
-// each line of words, 4.5 to 1, and each icon, 3 to 1. The agent's
-// portrait, whose initial stands for a photo, is a picture and neither.
-// inksBack() puts them back.
-export const inksOff = (page, selector) => page.$eval(selector, (root) => {
-  const drawn = (element) => element && !window.e2e.unseen(element) && !element.closest('[data-testid=agent-portrait]')
+// each line of words, 4.5 to 1, and each icon, 3 to 1, but what a FIGURE
+// holds. inksBack() puts them back.
+export const inksOff = (page, selector) => page.$eval(selector, (root, figure) => {
+  const drawn = (element) => element && !window.e2e.unseen(element) && !element.closest(figure)
   // A box, less what a part that cuts its words short cuts off.
   const seen = (box, element) => {
     let { left, top, right, bottom } = box
@@ -39,7 +43,7 @@ export const inksOff = (page, selector) => page.$eval(selector, (root) => {
     element.style.color = 'transparent'
   }
   return inks.filter((each) => each.width > 0 && each.height > 0)
-})
+}, FIGURE)
 export const inksBack = (page, selector) => page.$eval(selector, (root) => {
   const elements = [...root.querySelectorAll('*')]
   for (const element of elements) element.style.removeProperty('color')

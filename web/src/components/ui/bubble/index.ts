@@ -18,8 +18,9 @@ export const bubbleVariants = cva(
     variants: {
       holds: {
         // Lines of words, as wide as they are: the face reaches past them on
-        // every side, 8 and 4, with a tile's corner.
-        words: 'w-fit max-w-full before:-inset-x-2 before:-inset-y-1 before:rounded-tile',
+        // every side, 6 and 4, with a card's corner, which cuts none of
+        // their box off, as a tile's would.
+        words: 'w-fit max-w-full before:-inset-x-1.5 before:-inset-y-1 before:rounded-card',
         // One control, a Button, round or slim, which draws no ground of its
         // own here: the face lies 4 inside its target, where the button
         // draws its hover, its held edge and its focus. The focus stands 2

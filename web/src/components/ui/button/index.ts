@@ -40,6 +40,12 @@ export const buttonVariants = cva(
         // A face of 24 inside the same target, for a control that stands
         // on what it acts on, as a tray's item's remove control does.
         'round-small': `${ROUND} before:inset-2.5 [&_svg:not([class*=size-])]:size-3.5`,
+        // The same target round a figure that is its own face, as a
+        // portrait of 40 is: its ring stands off the figure as far as a
+        // round button's does off its face, and the gap between them is
+        // filled with the page's ground, so that the ring is seen over
+        // whatever passes under it.
+        'figure': 'size-target border-0 p-0 focus-visible:bg-background focus-visible:outline-offset-0',
       },
     },
     compoundVariants: [

@@ -12,35 +12,35 @@
 // browser hits the top first. Over each view, the top draws no ground and
 // no edge of its own: its ground is a layer of its own beneath its words,
 // no mask lies on the words, and every word and every control of the top
-// stands in a bubble of the kit's. Read from pixels over a view made black
-// in light and white in dark, that ground is the page's own at full
-// strength at the top's upper edge, the theme-color, falls without a step
-// to the theme's strength at the top's middle, is no stronger below it, and
-// at its foot, where no line is drawn, is at most 0.08; and each word of
-// the top holds 4.5 to 1 there, and each mark 3 to 1. They hold it too, the
-// words and marks taken off, against the least favourable pixel of their
-// boxes while his text, her tile, and a picture of his and one of hers,
-// black in light and white in dark, pass behind them; the memory line is in
-// the ink. Tab backwards from the foot to
-// the start of the conversation, and from the end of the log and of
-// Settings to theirs, leaves every focused control wholly below the top,
-// and so does Shift+Tab onto a link that lies across the top's edge, which
-// the browser brings just below it; and on every stop it is the browser
-// that placed the control, from the scroll padding, with no view moved by
-// the App. The earlier messages, loaded from the start, keep the reading
-// place to the pixel, and their control stands clear of the top. The
-// conversation keeps its end in every frame while the top grows by the
-// banner, read as each frame is about to be painted. The log's pill stands
-// clear below the top. On a desktop Settings' index sticks below the top,
-// and a move by it brings its section's heading to the top's edge, less
-// the section's margin, with the focus on it. Back from the log opened
-// from a message far up the conversation, that message stands in view
-// again, its start at the top's lower edge, with the focus on its control;
-// and in a conversation shown whole, a reply that grows past the screen
-// after the way back from a message's log is followed to its end. No
-// ResizeObserver's notice is left for a later frame on the way. Each check is named, and a check
-// that fails says what it found. Run after `npm run build`:
-// node e2e/under-the-top.mjs.
+// stands in a bubble of the kit's, but the agent's portrait, a button that
+// is its own face. Read from pixels over a view made black in light and
+// white in dark, that ground is the page's own at full strength at the
+// top's upper edge, the theme-color, falls without a step to the theme's
+// strength at the top's middle, is no stronger below it, and at its foot,
+// where no line is drawn, is at most 0.08; and each word of the top holds
+// 4.5 to 1 there, and each mark 3 to 1. They hold it too, the words and
+// marks taken off, against the least favourable pixel of their boxes while
+// his text, her tile, and a picture of his and one of hers, black in light
+// and white in dark, pass behind them; the memory line is in the ink. Tab
+// backwards from the foot to the start of the conversation, and from the
+// end of the log and of Settings to theirs, leaves every focused control
+// wholly below the top, and so does Shift+Tab onto a link that lies across
+// the top's edge, which the browser brings just below it; and on every
+// stop it is the browser that placed the control, from the scroll padding,
+// with no view moved by the App. The earlier messages, loaded from the
+// start, keep the reading place to the pixel, and their control stands
+// clear of the top. The conversation keeps its end in every frame while
+// the top grows by the banner, read as each frame is about to be painted.
+// The log's pill stands clear below the top. On a desktop Settings' index
+// sticks below the top, and a move by it brings its section's heading to
+// the top's edge, less the section's margin, with the focus on it. Back
+// from the log opened from a message far up the conversation, that message
+// stands in view again, its start at the top's lower edge, with the focus
+// on its control; and in a conversation shown whole, a reply that grows
+// past the screen after the way back from a message's log is followed to
+// its end. No ResizeObserver's notice is left for a later frame on the
+// way. Each check is named, and a check that fails says what it found. Run
+// after `npm run build`: node e2e/under-the-top.mjs.
 
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -390,7 +390,7 @@ try {
       const hisLook = await topLook(page, CONVERSATION)
       record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
-      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, falls without a step to the theme's strength at its middle, and is at most 0.08 at its foot, with no line; every word and control stands in a bubble, and holds its contrast over a view of one colour; its memory line is in the ink`,
+      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, falls without a step to the theme's strength at its middle, and is at most 0.08 at its foot, with no line; every word and control but the portrait stands in a bubble, and holds its contrast over a view of one colour; its memory line is in the ink`,
         herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
       const held = await wordsHeld(page, CONVERSATION, [['his text', '[data-testid=agent-message] [data-testid=message-text]', -9], ['her tile', '[data-testid=user-message] [data-testid=message-text]', -6]])
       console.log(`  ${mode}: over his text and her tile, ${heldWords(held)}`)

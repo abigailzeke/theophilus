@@ -32,6 +32,7 @@ gives its request and response.
   GET    /api/unsaved-sessions              sessions whose memory update failed
   POST   /api/unsaved-sessions/<id>/retry   retries one
   GET    /api/memory                        how the memory's update stands
+  GET    /api/agent-profile                 the memory's profile of the agent
   GET    /api/log                           the log, a page at a time
   GET    /api/log/messages/<id>             one message's entries
   GET    /api/agent-photo                   the agent's photo
@@ -203,6 +204,7 @@ FOUND_CONNECTIONS = "/api/found-connections"
 ACCOUNT_CONNECTORS = "/api/account-connectors"
 NOTICES = "/api/notices"
 MEMORY = "/api/memory"
+AGENT_PROFILE = "/api/agent-profile"
 DASHBOARD = "/api/dashboard"
 PANEL = "/api/dashboard/<id>"
 
@@ -560,6 +562,8 @@ class ApiServer:
         datetime), and who requested the wrap-up ("user" or "schedule").
         Each returns None before the wrap-up has begun, and the last two
         also where the memory cannot tell.
+    agent_profile: returns the memory's profile of the agent, Markdown, or
+        None while there is none.
     day_start_hour: returns the memory's hour at which a day starts.
     next_day_start: returns the next start of a day after now for an
         hour, as an aware datetime.
@@ -633,6 +637,7 @@ class ApiServer:
                  consolidation_state: Callable[[str], str | None],
                  consolidation_begun: Callable[[str], datetime | None],
                  consolidation_requested_by: Callable[[str], str | None],
+                 agent_profile: Callable[[], str | None],
                  day_start_hour: Callable[[], int],
                  next_day_start: Callable[[int], datetime],
                  first_words: Callable[..., Reply | None],
@@ -686,6 +691,7 @@ class ApiServer:
         self.consolidation_state = consolidation_state
         self.consolidation_begun = consolidation_begun
         self.consolidation_requested_by = consolidation_requested_by
+        self.agent_profile = agent_profile
         self.day_start_hour = day_start_hour
         self.next_day_start = next_day_start
         self.first_words = first_words
@@ -2236,6 +2242,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
         handler._watch_notices(api),
     (MEMORY, "GET"): lambda handler, api, ident:
         handler._json(200, _memory(api)),
+    (AGENT_PROFILE, "GET"): lambda handler, api, ident:
+        handler._json(200, _agent_profile(api)),
     (MCP_SERVERS, "GET"): lambda handler, api, ident:
         handler._json(200, _mcp_servers(api)),
     (CONNECTIONS, "GET"): lambda handler, api, ident:
@@ -2594,6 +2602,15 @@ def _memory(api: ApiServer) -> dict[str, Any]:
     are examined for the latest done. An open App reads this again on the
     "session" and "memory" notices."""
     return memory_update(api)
+
+
+def _agent_profile(api: ApiServer) -> dict[str, Any]:
+    """GET /api/agent-profile: the profile the memory keeps of the agent.
+
+    Returns {"profile": <Markdown> or null}, as the memory keeps it, or
+    null while it keeps none. It holds nothing of the user's own profile,
+    nor of the one of the agent and the user together."""
+    return {"profile": api.agent_profile()}
 
 
 def _usage(api: ApiServer) -> dict[str, Any]:

@@ -7,7 +7,7 @@
 
 import { createApp, defineComponent, h, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LONGEST, cropOf, photoPath, removePhoto, sendPhoto } from '../../src/lib/photo'
+import { LONGEST, PHOTO_WAIT, cropOf, photoPath, removePhoto, sendPhoto } from '../../src/lib/photo'
 import { plain } from '../../src/lib/grants'
 import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { W } from '../../src/lib/words'
@@ -138,6 +138,25 @@ describe('the two calls', () => {
     ).toEqual({ ok: false, kind: 'unreachable' })
     expect(await sendPhoto(fetcher(() => new Response('<html>', { status: 502 })), prepared)).toMatchObject({ ok: false, error: 'unreadable', status: 502 })
     expect(await sendPhoto(fetcher(() => json(200, { photo: 7 })), prepared)).toMatchObject({ ok: false, error: 'unreadable' })
+  })
+
+  it('is "unreachable" once no answer has come within PHOTO_WAIT, set or removed, so that it always ends', async () => {
+    const waits: number[] = []
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds) => {
+      waits.push(milliseconds)
+      return AbortSignal.abort()
+    })
+    // A server that never answers: the browser gives up at the signal alone.
+    const silent = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        const { signal } = init!
+        if (signal!.aborted) reject(signal!.reason)
+        else signal!.addEventListener('abort', () => reject(signal!.reason))
+      })) as typeof fetch
+    const given = [await sendPhoto(silent, new Blob(['x'])), await removePhoto(silent)]
+    timeout.mockRestore()
+    expect(given).toEqual([{ ok: false, kind: 'unreachable' }, { ok: false, kind: 'unreachable' }])
+    expect(waits).toEqual([PHOTO_WAIT, PHOTO_WAIT])
   })
 
   it('removes the photo, and says whether there was one', async () => {
@@ -281,15 +300,16 @@ describe('the arch', () => {
 })
 
 describe('the controls', () => {
-  // The controls as the first start and Settings hold them: given the
-  // version the store holds, as it changes.
-  async function control(props: Record<string, unknown>) {
+  // The controls as the first start and the agent's dialog hold them:
+  // given the version the store holds, as it changes, and by the first
+  // start a line for while there is none.
+  async function control(props: { photo?: string; hint?: string; busy?: boolean[] }) {
     const fake = await theFake()
     await fake.store.start()
-    fake.store.photoChanged((props.photo as string | null) ?? null)
+    fake.store.photoChanged(props.photo ?? null)
     const { default: PhotoControl } = await import('../../src/components/PhotoControl.vue')
     const holder = defineComponent({
-      setup: () => () => h(PhotoControl, { agent: 'Rowan', place: 'names', ...props, photo: fake.store.state.names?.photo ?? null }),
+      setup: () => () => h(PhotoControl, { photo: fake.store.state.names?.photo ?? null, onBusy: (isBusy: boolean) => props.busy?.push(isBusy) }, props.hint ? { default: () => h('p', { 'data-testid': 'hint' }, props.hint) } : undefined),
     })
     const shown = mounted(holder)
     await pastTheMountingMillisecond()
@@ -304,22 +324,21 @@ describe('the controls', () => {
 
   const words = (root: Element) => [...root.querySelectorAll('button')].map((button) => button.textContent?.trim())
 
-  it('offers a photo at the first start word for word, with the agent’s name', async () => {
-    const { root, app } = await control({})
+  it('offers a photo word for word, with what its caller says of having none', async () => {
+    const { root, app } = await control({ hint: 'Optional.' })
     expect(words(root)).toEqual(['Add photo'])
-    expect(root.querySelector('[data-testid=names-hint]')?.textContent).toBe('Optional. Without one, Rowan’s initial is shown.')
+    expect(root.querySelector('[data-testid=hint]')?.textContent).toBe('Optional.')
     app.unmount()
+    const plain = await control({})
+    expect(plain.root.querySelector('[data-testid=hint]')).toBeNull()
+    plain.app.unmount()
   })
 
-  it('changes or removes one once there is one, in Settings word for word, with no hint', async () => {
-    const settings = await control({ photo: 'c'.repeat(32), place: 'settings' })
-    expect(words(settings.root)).toEqual(['Change photo', 'Remove photo'])
-    expect(settings.root.querySelector('[data-testid=names-hint]')).toBeNull()
-    settings.app.unmount()
-    const atStart = await control({ photo: 'c'.repeat(32), place: 'names' })
-    expect(words(atStart.root)).toEqual(['Change photo', 'Remove photo'])
-    expect(atStart.root.querySelector('[data-testid=names-hint]')).toBeNull()
-    atStart.app.unmount()
+  it('changes or removes one once there is one, word for word, with nothing said of having none', async () => {
+    const { root, app } = await control({ photo: 'c'.repeat(32), hint: 'Optional.' })
+    expect(words(root)).toEqual(['Change photo', 'Remove photo'])
+    expect(root.querySelector('[data-testid=hint]')).toBeNull()
+    app.unmount()
   })
 
   it('is a button for each control, reached by the keyboard, and the file’s own field is out of the way', async () => {
@@ -366,6 +385,36 @@ describe('the controls', () => {
     expect(fake.store.state.names?.photo).toBe('d'.repeat(32))
     expect(root.querySelector('[role=status]')?.textContent).toBe('Photo updated.')
     app.unmount()
+  })
+
+  it('says that it is busy from a picture chosen, or a removal, until its outcome is said, whichever it is', async () => {
+    held.prepare = async () => new Blob(['x'], { type: 'image/jpeg' })
+    const answers: Array<(response: Response) => void> = []
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+    const busy: boolean[] = []
+    const { root, app } = await control({ photo: 'e'.repeat(32), busy })
+    const said = () => [[...busy], root.querySelector('[role=alert]')?.textContent ?? null, root.querySelector('[role=status]')?.textContent]
+    const steps = [said()]
+    choose(root, new File(['x'], 'photo.jpg'))
+    await flush()
+    steps.push(said())
+    answers.shift()!(json(500, { error: 'failed', message: '' }))
+    await flush()
+    steps.push(said())
+    ;(root.querySelector('[data-testid=photo-remove]') as HTMLButtonElement).click()
+    await flush()
+    steps.push(said())
+    answers.shift()!(json(200, { photo: null, removed: true }))
+    await flush()
+    steps.push(said())
+    app.unmount()
+    expect(steps).toEqual([
+      [[false], null, ''],
+      [[false, true], null, ''],
+      [[false, true, false], W.photo.failed, ''],
+      [[false, true, false, true], null, ''],
+      [[false, true, false, true, false], null, W.photo.removed],
+    ])
   })
 
   it('says a picture the browser cannot read, and sends nothing', async () => {

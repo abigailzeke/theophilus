@@ -115,6 +115,7 @@ SIGNATURES = {
     "build_context": (
         "(session: str, now: datetime.datetime | None = None) "
         "-> list[mindpalace.interface.Part]"),
+    "agent_profile": "() -> str | None",
     "read_messages": (
         "(before: str | None = None, limit: int = 100) "
         "-> list[mindpalace.interface.Message]"),

@@ -1,7 +1,8 @@
 // Renders Markdown for the App: a reply, cut into the tiles it is drawn in,
-// and a document of the conversation, whole, for the reader. Both may have
-// been written at the instruction of a page the agent read, so both are
-// treated as hostile, by one set of rules (withRules()):
+// and a document, whole: a file of the conversation, for the reader, or the
+// agent's bio. Each may have been written at the instruction of a page the
+// agent read, so each is treated as hostile, by one set of rules
+// (withRules()):
 // - HTML is off, so no tag of their own reaches the page;
 // - only http, https and mailto links are links. Each opens in a new tab
 //   with no opener and no referrer;
@@ -12,12 +13,12 @@
 // With HTML off, markdown-it sets a style only for a table column's
 // alignment, which is turned into a class here, and never sets a handler.
 //
-// A document is one file, with nothing beside it, so the reader adds rules
-// of its own for what a document points at within itself and beside
-// itself (documentHtml()), and changes nothing of the rules above:
+// A document is one file, with nothing beside it, so it has rules of its
+// own for what it points at within itself and beside itself
+// (documentHtml()), which change nothing of the rules above:
 // - a relative link is drawn as its words, and is no link;
 // - a link to a heading of the same document is a link within the page,
-//   which the reader follows to the heading, and one to a heading the
+//   which DocumentText follows to the heading, and one to a heading the
 //   document lacks is drawn as its words;
 // - a relative picture is drawn as a reply draws a picture it does not
 //   load, "Image: " and its alternative text, and is no link.
@@ -311,17 +312,29 @@ doc.renderer.rules.link_close = (tokens, index, options, env, self) => {
 // A picture, relative or remote, is drawn by the reply's own rule: a link
 // for a remote one, and the words of one it does not load for any other.
 
-// A whole document's HTML, for the reader: each heading given an id from
-// its name, the first of a name as it is and each after it with -1, -2 and
-// on, as GitHub numbers them, and the focus it takes when a link brings
-// the reader to it. The number a name takes next is kept, so that a name
-// repeated costs no more than one said once: each count goes on from the
-// last its name took, past any id a heading of its own has taken.
-export function documentHtml(text: string): string {
+// Moves a document's headings to stand under one of the level given.
+function deepen(tokens: Token[], under: number) {
+  const levelOf = (token: Token) => Number(token.tag.slice(1))
+  const headings = tokens.filter((token) => token.type === 'heading_open' || token.type === 'heading_close')
+  const highest = headings.reduce((level, token) => Math.min(level, levelOf(token)), 6)
+  for (const token of headings) token.tag = `h${Math.min(6, levelOf(token) - highest + under + 1)}`
+}
+
+// A whole document's HTML: each heading given an id from its name, the
+// first of a name as it is and each after it with -1, -2 and on, as GitHub
+// numbers them, and the focus it takes when a link brings the user to it.
+// The number a name takes next is kept, so that a name repeated costs no
+// more than one said once: each count goes on from the last its name took,
+// past any id a heading of its own has taken. A document drawn `under` a
+// heading of the page, by that heading's level, has its own moved together,
+// so that its highest stands one level below that one, and none below the
+// sixth.
+export function documentHtml(text: string, under = 0): string {
   const headings = new Map<string, string>()
   const next = new Map<string, number>()
   const env: Env = { headings }
   const tokens = doc.parse(text, env)
+  if (under) deepen(tokens, under)
   tokens.forEach((token, index) => {
     if (token.type !== 'heading_open') return
     const slug = slugOf(wordsOf(tokens[index + 1]?.children ?? null))

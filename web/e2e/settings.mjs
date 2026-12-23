@@ -388,10 +388,10 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'off'), [], `${label}: the switch off`)
     if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
     // Each control focused by the keyboard, ringed by the theme's ring.
-    await page.focus('[data-testid=photo-choose]')
+    await page.focus('#settings-agent')
     await page.keyboard.press('Tab')
     await sleep(300)
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the photo to the first model')
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the agent\'s heading, past the portrait and the name, to the first model')
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], `${label}: the model's select, focused`)
     for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant-remove]', '#open-log']) {
       await focusByKeyboard(page, control)

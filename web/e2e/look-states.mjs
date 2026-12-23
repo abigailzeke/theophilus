@@ -86,6 +86,10 @@ const SCENES = {
   note: { before: (context) => askedUntilSettled(context, TEST_REQUEST, LINT_REQUEST), reach: alwaysAllowed },
   'note-refused': { before: (context) => askedUntilSettled(context, INSTALL_REQUEST), reach: timedOut },
 
+  // The agent's dialog.
+  agent: { before: inesWithBio, reach: agentShown },
+  'agent-no-bio': { before: ines, reach: agentWithNoBio },
+
   // Settings.
   settings: { before: ines, reach: settings },
   'settings-photo': { before: inesWithPhoto, reach: settingsPhotoShown },
@@ -336,6 +340,12 @@ function withPhoto({ stub, page }) {
 function inesWithPhoto(context) {
   ines(context)
   return withPhoto(context)
+}
+
+// The agent with his photo, and with the profile the memory keeps of him.
+function inesWithBio(context) {
+  context.stub.state.profile = '## Facts\n\n- Rowan has kept Ines’s diary since October 2026.\n- Rowan plans each of her journeys by train.\n\n## State\n\n- As of 11 December 2026, Rowan is planning five days in Florence for her.\n\n## Essence\n\nNothing recorded.'
+  return inesWithPhoto(context)
 }
 
 // The names sent, and never answered, so the form stays saving.
@@ -843,6 +853,23 @@ async function requestOverLog(context) {
   await armed(context.page)
 }
 
+async function agent({ page, quiet }) {
+  await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text]')
+  await page.click('#open-agent')
+  await page.waitForFunction(() => document.activeElement?.dataset.testid === 'agent-name')
+  await quiet()
+}
+
+async function agentShown(context) {
+  await agent(context)
+  await context.page.waitForFunction(() => document.querySelector('[data-testid=agent-dialog] [data-testid=portrait-photo]')?.naturalWidth > 0 && document.querySelector('[data-testid=bio-text]'))
+}
+
+async function agentWithNoBio(context) {
+  await agent(context)
+  await context.page.waitForSelector('[data-testid=bio-none]')
+}
+
 async function settings({ page, quiet }) {
   await page.waitForSelector('[data-testid=agent-message] [data-testid=message-text]')
   await page.click('#open-settings')
@@ -850,8 +877,7 @@ async function settings({ page, quiet }) {
   await quiet()
 }
 
-// Settings at the agent, its photo loaded in the portrait beside the
-// photo's controls.
+// Settings at the agent, its photo loaded in the portrait beside the name.
 async function settingsPhotoShown(context) {
   await settings(context)
   await context.page.waitForFunction(() => document.querySelector('[data-testid=profile] [data-testid=portrait-photo]')?.naturalWidth > 0)

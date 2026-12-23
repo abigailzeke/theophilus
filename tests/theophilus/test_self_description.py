@@ -190,7 +190,7 @@ def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them():
     # routes of the files under outputs/ list, serve and delete what the
     # agent wrote there, and take none in.
     assert {route: methods for route, methods in ROUTES.items()
-            if re.search("file|upload|output", route)} == {
+            if re.search(r"\bfile|upload|output", route)} == {
         "/api/files": ("POST",), "/api/files/<id>": ("GET",),
         "/api/outputs": ("GET",), "/api/outputs/<path>": ("GET", "DELETE")}
     # The adapter lists it after the message's words, by that path, and

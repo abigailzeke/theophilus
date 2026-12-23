@@ -17,6 +17,8 @@
 //   whatever view is shown; no view knows of it.
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
+// - The agent's portrait at the top opens AgentDialog, the agent's photo
+//   and bio, over the conversation, until it is closed.
 // - The reader opens from a document's card, and its top holds the way
 //   back and, where the reading says (lib/reader.ts), the share control
 //   (ReaderShare). The way back, and Escape, return to the conversation
@@ -39,7 +41,7 @@
 //   surface with the phone's status area, and falls from there, with no
 //   line at its foot. It holds no words: every word and every control of
 //   the top stands on a ground of its own, in the kit's Bubble, or in an
-//   Alert.
+//   Alert, but the agent's portrait, which is its own.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -58,6 +60,7 @@ import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
 import { createReader, shareStands } from './lib/reader'
 import { createOutputs, type RowStanding } from './lib/outputs'
+import AgentDialog from './components/AgentDialog.vue'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
@@ -270,6 +273,14 @@ watch(
 // The picture open in the viewer, or null.
 const viewing = ref<AttachedFile | null>(null)
 
+// Whether the agent's dialog is open. Once it closes, the focus is on the
+// portrait that opened it, in a browser too where a tap focuses nothing for
+// it to be given back to.
+const agentShown = ref(false)
+watch(agentShown, (open) => {
+  if (!open) focusOn('open-agent')
+})
+
 // Puts a suggested answer in MessageComposer.
 function answerWith(words: string) {
   composer.value?.fill(words)
@@ -433,7 +444,7 @@ onBeforeUnmount(() => {
              soften what passes under them. -->
         <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background from-1% via-background/top-ground to-transparent" />
         <template v-if="view === 'conversation'">
-          <ConversationTop @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
+          <ConversationTop @open-agent="agentShown = true" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
           <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
             <CircleAlertIcon />
             <AlertDescription>{{ state.banner }}</AlertDescription>
@@ -509,6 +520,7 @@ onBeforeUnmount(() => {
 
       <PermissionDialog :shown="shown" :more="state.requests.length - 1" :agent="agent" :now="now" @answer="answer" />
       <PictureViewer :file="viewing" @close="viewing = null" />
+      <AgentDialog v-model:open="agentShown" />
     </template>
   </div>
 </template>

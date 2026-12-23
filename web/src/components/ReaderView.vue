@@ -6,15 +6,9 @@
 // top holds the way back and, where lib/reader.ts says, the share control
 // (ReaderShare).
 //
-// Markdown is drawn by the renderer the replies use (lib/markdown.ts,
-// documentHtml()), in the typography of a reply's tile set for a page:
-// A's colours (prose-tile), its headings in A's weight and the theme's
-// sizes, and its code in wells of the muted fill, which reads on the
-// page's ground in both themes, where a reply's sunken one reads on his
-// tile. A link to a heading of the document brings that heading to the
-// top's lower edge, where the scroller's padding stands, and gives it the
-// focus, with no change to the page's address. Any other text is drawn as
-// its text, wrapped, in the theme's face for code, and never as Markdown.
+// Markdown is drawn as a document is, by DocumentText. Any other text is
+// drawn as its text, wrapped, in the theme's face for code, and never as
+// Markdown.
 //
 // While its bytes arrive it says so beside the spinner. When they could not
 // be read it says so, with a way to read them again; when the server has
@@ -32,29 +26,21 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { documentHtml } from '../lib/markdown'
 import { isMarkdown, type Reader } from '../lib/reader'
 import { W } from '../lib/words'
+import DocumentText from './DocumentText.vue'
 import ReaderShare from './ReaderShare.vue'
 
 const props = defineProps<{ reader: Reader }>()
 
 const TITLE_ID = 'reader-title'
 
-// A reply's typography, set for a page: the prose's own rhythm, A's colours
-// and weights, the theme's sizes, and code in muted wells, its code a block
-// in its well, so that its first line stands where the others do.
-const PROSE =
-  'prose prose-tile max-w-none text-base prose-headings:font-semibold prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg prose-h4:text-base prose-a:font-normal prose-pre:rounded-well prose-pre:bg-muted prose-pre:*:block prose-code:rounded-xs prose-code:bg-muted prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
-
 const file = computed(() => props.reader.state.file)
 const reading = computed(() => props.reader.reading.value)
-const html = computed(() => (reading.value.state === 'drawn' && file.value && isMarkdown(file.value) ? documentHtml(reading.value.text) : null))
-const text = computed(() => (reading.value.state === 'drawn' && html.value === null ? reading.value.text : null))
+const text = computed(() => (reading.value.state === 'drawn' ? reading.value.text : null))
 const sharing = computed(() => props.reader.state.sharing)
 
 const title = ref<HTMLElement | null>(null)
-const article = ref<HTMLElement | null>(null)
 const toTitle = () => void nextTick(() => title.value?.focus({ preventScroll: true }))
 onMounted(toTitle)
 
@@ -62,28 +48,14 @@ function retry() {
   props.reader.retry()
   toTitle()
 }
-
-// A link to a heading of the document: the heading is brought to the top's
-// lower edge and given the focus.
-function follow(event: MouseEvent) {
-  const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null
-  if (!link || !article.value?.contains(link)) return
-  event.preventDefault()
-  const heading = document.getElementById(link.getAttribute('href')!.slice(1))
-  if (!heading || !article.value.contains(heading)) return
-  heading.scrollIntoView({ block: 'start' })
-  heading.focus({ preventScroll: true })
-}
 </script>
 
 <template>
   <main data-testid="reader-view" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain" :aria-labelledby="TITLE_ID">
     <article
       v-if="file"
-      ref="article"
       data-testid="reader"
       class="mx-auto w-full max-w-column min-w-0 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-8 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pointer-fine:pt-10 md:pointer-fine:pb-16"
-      @click="follow"
     >
       <header data-testid="reader-head" class="mb-6 flex flex-col gap-1">
         <h1 :id="TITLE_ID" ref="title" data-testid="reader-title" class="font-heading text-base font-semibold wrap-anywhere" tabindex="-1"><bdi>{{ file.name }}</bdi></h1>
@@ -108,7 +80,7 @@ function follow(event: MouseEvent) {
         <AlertDescription class="wrap-anywhere">{{ W.files.notOpened(file.name) }}</AlertDescription>
         <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
       </Alert>
-      <div v-if="html !== null" data-testid="reader-document" :class="PROSE" v-html="html"></div>
+      <DocumentText v-if="text !== null && isMarkdown(file)" data-testid="reader-document" :text="text" />
       <pre v-else-if="text !== null" data-testid="reader-text" class="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{{ text }}</pre>
     </article>
   </main>

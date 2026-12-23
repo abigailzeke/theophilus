@@ -638,6 +638,11 @@ const CALLS: Record<string, Call> = {
     },
     doing: () => [t('Building the context from the memory')],
   },
+  // Whether the memory keeps a profile of the agent, never what it says.
+  'memory.agent_profile': {
+    done: (f) => [t(f.flag('present') === false ? 'Checked for the agent’s profile: none' : 'Read the agent’s profile')],
+    doing: () => [t('Reading the agent’s profile')],
+  },
   'memory.record_message': {
     done: (f) => [
       t(sender(f, 'Recorded your message', 'Recorded the agent’s reply', 'Recorded a message')),
@@ -878,7 +883,8 @@ export const W = {
     userMissing: 'Enter your name.',
   },
 
-  // The agent's photo controls, shared by the first start and Settings.
+  // The agent's photo controls, at the first start and in the agent's
+  // dialog.
   photo: {
     choose: 'Add photo',
     change: 'Change photo',
@@ -894,7 +900,26 @@ export const W = {
     failed: 'Could not change the photo.',
   },
 
+  // The agent's dialog, which its portrait at the top opens: the control
+  // that closes it, and the bio, the memory's profile of the agent, while it
+  // loads, while there is none, and when it could not be read.
+  agent: {
+    close: 'Close',
+    bio: 'Bio',
+    bioLoading: 'Loading…',
+    // True of a memory never updated, of one updated many times with
+    // nothing the user said of the agent, and of a bio that a correction
+    // left empty.
+    bioNone: (agent: string) => `No bio. Memory updates write it from what you say about ${agent ? isolated(agent) : 'the agent'}.`,
+    bioFailed: 'Could not load the bio.',
+    bioMemory: 'Could not load the bio. The memory is unavailable.',
+    bioUnreachable: 'Could not load the bio. The server is not responding.',
+  },
+
   header: {
+    // Accessible name of the agent's portrait at the top of the
+    // conversation, a button that opens the agent's dialog.
+    openAgent: 'Agent profile',
     // Accessible name of the gear button at the top of the conversation.
     // It does not include the agent's name.
     openSettings: 'Settings',

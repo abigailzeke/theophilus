@@ -117,6 +117,10 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           </Button>
           <p class="text-xs text-muted-foreground">round small</p>
         </div>
+        <div data-testid="kit-button-figure" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="ghost" size="figure" aria-label="A figure"><span class="size-10 rounded-full bg-primary-subtle" /></Button>
+          <p class="text-xs text-muted-foreground">figure</p>
+        </div>
       </div>
       <div class="flex flex-wrap items-start gap-4">
         <div data-testid="kit-button-default-held" class="flex flex-col items-start gap-2 p-2">

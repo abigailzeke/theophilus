@@ -40,6 +40,12 @@
 // an update by the user, still working until the test says how it ended,
 // as the server's wrap-up does.
 //
+// The agent's profile: GET /api/agent-profile answers state.profile, the
+// Markdown the memory keeps of the agent, which a test sets, or null; none
+// by default, as before a memory update writes one. What each read of it
+// does may be scripted by the test, as a read of the files under outputs/
+// is.
+//
 // The connections' read and the latest run's servers: GET
 // /api/connections and GET /api/mcp-servers, each answering what the state
 // holds, none of the user's own servers and no run by default, so that
@@ -185,6 +191,7 @@ const ROUTES = [
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
   [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
+  [/^\/api\/agent-profile$/, ['GET']],
 ]
 
 // The most a file holds, and a picture; the most pixels on a picture's
@@ -427,6 +434,8 @@ export function createStub({ root, fixtures }) {
     // the session last wrapped up, with when and by whom.
     memory: { latest: null, updated_at: null, day_start_hour: 4, next_update_at: null },
     wrappedUp: null,
+    // The profile the memory keeps of the agent, Markdown, or null.
+    profile: null,
     // The connections, and the servers of the latest run.
     connections: { servers: [], connectors: { on: true, chosen: null, deployment: true }, found: null },
     mcpServers: { servers: [], seen_at: null, connectors: null },
@@ -448,8 +457,10 @@ export function createStub({ root, fixtures }) {
   // The scripts of the next uploads, each run once, in order.
   const uploadScripts = []
   // The scripts of the next reads of a file, by its path, each run once,
-  // in order; and of the next reads of the files under outputs/.
+  // in order; and of the next reads of the files under outputs/, and of
+  // the agent's profile.
   const readScripts = new Map()
+  const profileScripts = []
   const listScripts = []
   const deleteScripts = []
   // The folder the uploads are kept in, made at the first.
@@ -912,6 +923,18 @@ export function createStub({ root, fixtures }) {
     }, stub)
   }
 
+  // GET /api/agent-profile, or what the read's script does.
+  async function profileRead(req, res) {
+    const answer = () => json(res, 200, { profile: state.profile })
+    const script = profileScripts.shift()
+    if (!script) return answer()
+    await script({
+      answer,
+      fail: () => refuse(res, 500, 'failed', 'Something went wrong.'),
+      drop: () => req.socket.destroy(),
+    })
+  }
+
   // The place in state.outputs of the file a route's segment names, or -1,
   // the request refused, where it names none.
   function outputAt(res, raw) {
@@ -977,7 +1000,7 @@ export function createStub({ root, fixtures }) {
   }
 
   // The routes that reach the memory, and those that read the settings.
-  const MEMORY = new Set(['GET /api/messages', 'POST /api/new-session', 'GET /api/unsaved-sessions', 'POST /api/unsaved-sessions/<id>/retry'])
+  const MEMORY = new Set(['GET /api/messages', 'GET /api/agent-profile', 'POST /api/new-session', 'GET /api/unsaved-sessions', 'POST /api/unsaved-sessions/<id>/retry'])
   const SETTINGS = new Set(['GET /api/grants', 'DELETE /api/grants/<id>', 'PUT /api/every-shell-command', 'POST /api/permissions/<id>'])
   const routeOf = (method, pathname) =>
     `${method} ${pathname.replace(/^\/api\/(permissions|grants)\/[^/]+$/, '/api/$1/<id>').replace(/^\/api\/unsaved-sessions\/[^/]+\/retry$/, '/api/unsaved-sessions/<id>/retry')}`
@@ -1216,6 +1239,8 @@ export function createStub({ root, fixtures }) {
         return outputsRead(req, res)
       case `GET ${ROUTES[19][0].source}`:
         return outputBytes(req, res, raw)
+      case `GET ${ROUTES[20][0].source}`:
+        return profileRead(req, res)
       case `DELETE ${ROUTES[19][0].source}`:
         return outputDelete(req, res, raw)
       case `POST ${ROUTES[9][0].source}`: {
@@ -1329,6 +1354,10 @@ export function createStub({ root, fixtures }) {
     },
     deleteOutput(script) {
       deleteScripts.push(script)
+    },
+    // The next read of the agent's profile's script.
+    readProfile(script) {
+      profileScripts.push(script)
     },
     // The next read of the file of this ID's script.
     read(id, script) {

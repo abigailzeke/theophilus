@@ -1,8 +1,8 @@
 """Reads that several kinds of task share, and the text they render: the
 parties' names, the episodes that are not the agent's, a message as
 EXTRACT reads it, the attachments of a message as every rendering of one
-lists them, the entity index, a profile as a prompt gives it, and an
-event's current row.
+lists them, the entity index, an entity's profile as it is kept and as a
+prompt gives it, and an event's current row.
 
 A message's attachment is shown by its name and its media type alone, as
 <attachment name="…" type="…"/>, after the message's words and inside
@@ -182,6 +182,15 @@ def entity_index(unit: Unit, parties: Parties) -> str:
             break_structure(relationship_entry(pair, names))
             for pair in pairs]
     return "\n".join(lines)
+
+
+def profile_of(unit: Unit, entity: int | None) -> str:
+    """An entity's profile as it is kept, or the empty text while it has
+    none, as a party with no entity yet has none."""
+    if entity is None:
+        return ""
+    found = unit.entities([entity])
+    return found[0].profile if found else ""
 
 
 def profile_text(profile: str) -> str:
