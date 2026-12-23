@@ -43,7 +43,7 @@ describe('a search of files', () => {
   })
   it('says the same in a decision of Guardrails', () => {
     expect(plain(sentenceOf(entry('guardrails', 'decided', { answer: 'allow', tool: 'Grep', glob: '*.md', path: '/w' })))).toBe(
-      'Allowed the agent to search files matching *.md in /w.',
+      'Allowed a request to search files matching *.md in /w.',
     )
   })
 })

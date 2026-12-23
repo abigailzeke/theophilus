@@ -196,7 +196,7 @@ const period = (facts: Facts): Said => {
 // Why Guardrails decided a request without asking the user.
 const DECIDED_BY: Record<string, string> = {
   own_tool: ' (one of Theophilus’s own tools)',
-  not_callable: ' (a Theophilus tool the agent may not call)',
+  not_callable: ' (a Theophilus tool that cannot be called)',
   outputs: ' (in the Workspace’s outputs folder)',
   grant: ' (saved permission)',
   stopped: ' (Theophilus is stopping)',
@@ -210,7 +210,7 @@ const DECIDED_BY: Record<string, string> = {
 const WITHDRAWN: Record<string, string> = {
   timed_out: 'nobody answered in time',
   turn_ended: 'the reply finished before an answer arrived',
-  connection_closed: 'the agent stopped waiting for an answer',
+  connection_closed: 'the connection closed before an answer arrived',
   stopping: 'Theophilus is stopping',
 }
 
@@ -419,16 +419,18 @@ const BY_PART: Record<string, Record<string, Say>> = {
     failed: (f) => [t('The Scheduler timer failed'), ...error(f), t('.')],
     stopped: () => [t('The Scheduler stopped while waiting for a reply to finish.')],
   },
+  // A permission request may be the agent's or a subagent's, and does not
+  // say which, so its sentences name neither.
   guardrails: {
     decided: (f) => {
       const answer = f.text('answer')
       const by = f.text('by')
-      const lead = answer === 'allow' ? 'Allowed the agent to ' : answer === 'deny' ? 'Denied the agent’s request to ' : 'Decided on the agent’s request to '
+      const lead = answer === 'allow' ? 'Allowed a request to ' : answer === 'deny' ? 'Denied a request to ' : 'Decided on a request to '
       const why: Said = by === null ? [] : Object.hasOwn(DECIDED_BY, by) ? [t(DECIDED_BY[by])] : [t(' (by '), s(by), t(')')]
       return [t(lead), ...act(f), ...why, t('.')]
     },
     waiting: (f) => [
-      t('Asked you whether the agent may '),
+      t('Asked you for permission to '),
       ...act(f),
       t(f.flag('run_under_setting') === true ? `, with ${SHELL_SETTING} on.` : '.'),
     ],
