@@ -9,9 +9,11 @@ import select
 import socket
 import threading
 import time
+from contextlib import contextmanager
 
 import pytest
 
+from palace.core import limits
 from palace.core.memory import Memory
 from palace.inbound import mcp_server
 from palace.inbound.mcp_server import McpServer
@@ -21,12 +23,15 @@ from support import (
     AGENT_KEY,
     CAPABILITIES,
     HOST_KEY,
+    LONG_TEXT,
     META,
     REVISION,
     SERVER,
+    SLOW_WORDS,
     VERSION,
     Client,
     message,
+    record,
     said,
 )
 
@@ -607,29 +612,67 @@ def test_a_stop_waits_for_nobody_who_sends_nothing(memory):
         caller.close()
 
 
-def test_a_stop_waits_for_the_call_under_way():
-    begun, end = threading.Event(), threading.Event()
+def _stopped_during(memory, begun, sent):
+    """The answer to a call during which the server was told to stop, once
+    begun says that the call is under way."""
+    server = McpServer(memory, host_key=HOST_KEY, agent_key=AGENT_KEY,
+                       address="127.0.0.1", port=0, release="0")
+    server.start()
+    answers = []
+    asking = threading.Thread(target=lambda: answers.append(
+        Client(server.port, AGENT_KEY).send(sent, timeout=60)))
+    asking.start()
+    assert begun.wait(20)
+    server.stop()
+    asking.join(20)
+    return answers[0]
+
+
+def test_a_stop_waits_for_the_call_under_way_and_is_no_caller_gone():
+    """Though it ends the reading side of the connection, as a caller that
+    goes does."""
+    begun, told = threading.Event(), []
 
     class Slow:
         def reading(self, seconds, gone):
             begun.set()
-            end.wait(5)
+            until = time.monotonic() + 0.5
+            while time.monotonic() < until and not gone():
+                time.sleep(0.01)
+            told.append(gone())
             raise StorageUnavailable("failed", "it is slow")
 
-    server = McpServer(Memory(Slow(), lambda: 4), host_key=HOST_KEY,
-                       agent_key=AGENT_KEY, address="127.0.0.1", port=0,
-                       release="0")
-    server.start()
-    answers = []
-    asking = threading.Thread(target=lambda: answers.append(
-        Client(server.port, AGENT_KEY).send(SEARCH)))
-    asking.start()
-    assert begun.wait(5)
-    threading.Timer(0.3, end.set).start()
-    server.stop()
-    assert end.is_set()
-    asking.join(5)
-    assert "it is slow" in answers[0].failure
+    answer = _stopped_during(Memory(Slow(), lambda: 4), begun, SEARCH)
+    assert told == [False]
+    assert "it is slow" in answer.failure
+
+
+def test_a_search_under_way_at_a_stop_is_answered_with_what_it_found(
+        memory, database, monkeypatch):
+    record(memory, LONG_TEXT)
+    monkeypatch.setattr(limits, "READING", 60)
+    monkeypatch.setattr(mcp_server, "STOP_WAIT", 60)
+    begun, asked, reading = threading.Event(), [], database.reading
+
+    @contextmanager
+    def watched(seconds, gone):
+        """The search's own read, and what it is told of its caller."""
+        def told():
+            asked.append(gone())
+            return asked[-1]
+
+        with reading(seconds, told) as unit:
+            begun.set()
+            yield unit
+
+    monkeypatch.setattr(database, "reading", watched)
+    words = " ".join(SLOW_WORDS.split()[:20])
+    answer = _stopped_during(memory, begun, message(
+        "tools/call", {"name": "search_text", "arguments": {"words": words}}))
+    # It was asked several times, and went on to its end.
+    assert len(asked) > 2 and not any(asked)
+    [row] = answer.held["rows"]
+    assert row["id"] == "message:1"
 
 
 # A caller that goes.
@@ -637,17 +680,19 @@ def test_a_stop_waits_for_the_call_under_way():
 @pytest.mark.parametrize("leaves", [False, True])
 def test_a_read_is_told_whether_its_caller_has_gone(leaves):
     """And a caller that waits, or that sends more than its request, has
-    not."""
-    asked, told = threading.Event(), []
+    not. The server is stopped only once the read has its answer, since a
+    stop is not taken for a caller that has gone."""
+    asked, ended, told = threading.Event(), threading.Event(), []
 
     class Watching:
         def reading(self, seconds, gone):
             told.append(gone())
             asked.set()
-            until = time.monotonic() + 1
+            until = time.monotonic() + (10 if leaves else 0.5)
             while time.monotonic() < until and not gone():
                 time.sleep(0.01)
             told.append(gone())
+            ended.set()
             raise OutOfTime
 
     server = McpServer(Memory(Watching(), lambda: 4), host_key=HOST_KEY,
@@ -667,6 +712,7 @@ def test_a_read_is_told_whether_its_caller_has_gone(leaves):
         caller.sendall(b"more")
         assert b"took too long" in caller.recv(65536)
         caller.close()
+    assert ended.wait(20)
     server.stop()
     assert told == [False, leaves]
 

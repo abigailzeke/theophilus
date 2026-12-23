@@ -25,7 +25,9 @@ is not itself counted.
 
 While a tool reads for a caller, the connection is looked at now and then,
 and the read is ended once the caller has closed it. A tool that writes is
-carried out whatever the caller does.
+carried out whatever the caller does. A stop, which ends the reading side of
+every connection, is not taken for a caller that has gone, and the read goes
+on.
 
 Nothing a request holds is ever written to standard error, where an
 unexpected fault is told by its class and its place in the code."""
@@ -350,10 +352,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             watched = select.poll()
             watched.register(self.connection, select.POLLIN)
-            return bool(watched.poll(0)) and \
+            closed = bool(watched.poll(0)) and \
                 not self.connection.recv(1, socket.MSG_PEEK)
         except (OSError, ValueError):
-            return True
+            closed = True
+        # A stop closes that side too. It is set before it does, so it is
+        # looked for after the connection was.
+        return closed and not self.server.stopping.is_set()
 
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose
