@@ -7,11 +7,12 @@
 // card (FileCard) in its sender's tone, quiet in an earlier session, her
 // pale green or his pale grey (lib/tiles.ts). A picture is a button that
 // opens it in the viewer, named by its file's name; a document a link to
-// its bytes, which opens as lib/open.ts says: Markdown and text in the
-// reader, which App.vue holds (`read`), and any other where shared()
-// sends it, saying so in a sentence under it when its bytes could not be
-// read to share it. A press with a key held, or by another button, is the
-// link's own, which opens a new tab. A card carries its file's ID as a
+// its bytes, which opens as lib/open.ts's pressed() opens it, as a file of
+// the Files view opens: Markdown and text in the reader, which App.vue
+// holds (`read`), and any other where shared() sends it, saying so in a
+// sentence under it when its bytes could not be read to share it. A press
+// with a key held, or by another button, is the link's own, which opens a
+// new tab. A card carries its file's ID as a
 // handle of the App's own, data-card, by which the way back from the
 // reader finds it again. Each picture's button takes the kit's focus ring.
 //
@@ -23,7 +24,7 @@
 import { computed, ref } from 'vue'
 import { FieldError } from '@/components/ui/field'
 import { filePath, isPicture, type AttachedFile } from '../lib/files'
-import { openingOf, shared, warm } from '../lib/open'
+import { pressed, readied } from '../lib/open'
 import { aloneSize, FOCUS, gridCorners, RING, toneOf, type Side } from '../lib/tiles'
 import { W } from '../lib/words'
 import FileCard from './FileCard.vue'
@@ -47,18 +48,10 @@ function tileOf(index: number): string {
 
 // The document whose bytes could not be read to share it.
 const unopened = ref<string | null>(null)
-function opening(file: AttachedFile) {
-  if (openingOf(file) === 'share') void warm(file)
-}
 function open(event: MouseEvent, file: AttachedFile) {
-  if (openingOf(file) === 'reader') {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    emit('read', file, event.currentTarget as HTMLElement)
-    return
-  }
+  const card = event.currentTarget as HTMLElement
   unopened.value = null
-  void shared(event, file).then((read) => {
+  void pressed(event, file, { read: (each) => emit('read', each, card) }).then((read) => {
     if (!read) unopened.value = file.id
   })
 }
@@ -94,7 +87,7 @@ function open(event: MouseEvent, file: AttachedFile) {
         target="_blank"
         rel="noopener noreferrer"
         :class="['flex w-64 max-w-full rounded-tile', props.ring && RING]"
-        @pointerdown="opening(file)"
+        @pointerdown="readied(file)"
         @click="open($event, file)"
       >
         <FileCard :name="file.name" :type="file.media_type" :bytes="file.bytes" :tone="tone" class="w-full" />

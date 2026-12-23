@@ -10,12 +10,16 @@
 //   file with no way back;
 // - in a new tab everywhere else, in the browser's own viewer.
 //
-// A card and the share control are each a link to the file's bytes that
-// opens in a new tab, and shared() is the one function behind a press on
-// either: where the file is shared, it stops the link and hands the file
-// to the share sheet. A share sheet opens only within the user's tap, and
-// needs the file's bytes. The reader has them, and gives them. Elsewhere
-// warm() begins to read them as the tap begins, and share() hands them on
+// A card, a file of the Files view and the share control are each a link
+// to the file's bytes that opens in a new tab. pressed() is the one
+// function behind a press on a card or a listed file, which opens a
+// picture in the viewer and Markdown or text in the reader, where its
+// caller holds them, and sends any other file where shared() does; and
+// shared() is the one behind a press on the share control: where the file
+// is shared, it stops the link and hands the file to the share sheet. A
+// share sheet opens only within the user's tap, and needs the file's
+// bytes. The reader has them, and gives them. Elsewhere readied() and
+// warm() begin to read them as the tap begins, and share() hands them on
 // once they are read, keeping the last file read, so that a tap the
 // browser no longer counts as the user's by then shares it at the next.
 // What the reader gives is never kept here.
@@ -101,4 +105,39 @@ export function shared(
   if ((sharing ?? sharingOf(file, nav, touch)) !== 'share') return Promise.resolve(true)
   event.preventDefault()
   return share(file, nav, fetcher, bytes)
+}
+
+// Where a press on a file's link opens it in the App: a picture in the
+// viewer, where the link's caller has one, and Markdown or text in the
+// reader.
+export interface Openers {
+  view?: (file: AttachedFile) => void
+  read: (file: AttachedFile) => void
+}
+
+// A pointer coming down on a file's link: where a press shares the file,
+// its bytes begin to be read, so that they are in hand within the tap the
+// share sheet needs.
+export function readied(file: AttachedFile, nav: Navigator = navigator, touch: boolean = coarse()): void {
+  if (openingOf(file, nav, touch) === 'share') void warm(file)
+}
+
+// A press on a link to a file's bytes, a card's or a listed file's: by a
+// plain press, a picture opens in the viewer and Markdown or text in the
+// reader, as `to` says, the link stopped; a press with a key held, or by
+// another button, and a picture with no viewer given, are the link's own,
+// which opens a new tab; and any other file goes where shared() sends it.
+// Resolves to false when the bytes to share could not be read, and to
+// true otherwise.
+export function pressed(event: MouseEvent, file: AttachedFile, to: Openers, { nav = navigator, touch = coarse() }: { nav?: Navigator; touch?: boolean } = {}): Promise<boolean> {
+  const opening = openingOf(file, nav, touch)
+  if (opening === 'viewer' || opening === 'reader') {
+    const open = opening === 'viewer' ? to.view : to.read
+    if (open && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault()
+      open(file)
+    }
+    return Promise.resolve(true)
+  }
+  return shared(event, file, { nav, touch, sharing: opening })
 }
