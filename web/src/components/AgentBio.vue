@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // AgentBio: the agent's bio, read only, under its heading: the profile the
 // memory keeps of the agent (lib/bio.ts), read as this is drawn, and drawn
-// as the reader draws Markdown (DocumentText). The profile's own headings
-// are of the second level, and stand here under this one, of the third.
+// as the reader draws Markdown (DocumentText), its own headings under this
+// one.
 //
 // While it is read it says so beside the spinner, and while the memory
 // keeps none it says when there is one: both in one container that stays,
@@ -37,15 +37,17 @@ function retry() {
 <template>
   <section data-testid="agent-bio" :aria-labelledby="TITLE_ID" class="flex flex-col gap-2">
     <h3 :id="TITLE_ID" ref="title" class="font-heading text-lg font-semibold" tabindex="-1">{{ W.agent.bio }}</h3>
-    <div data-testid="bio-outcome" role="status" class="text-sm text-muted-foreground">
-      <p v-if="bio.state === 'reading'" data-testid="bio-loading" class="flex items-center gap-2"><Spinner />{{ W.agent.bioLoading }}</p>
-      <p v-else-if="bio.state === 'none'" data-testid="bio-none" class="wrap-anywhere">{{ W.agent.bioNone(props.agent) }}</p>
+    <div>
+      <div data-testid="bio-outcome" role="status" class="text-sm text-muted-foreground">
+        <p v-if="bio.state === 'reading'" data-testid="bio-loading" class="flex items-center gap-2"><Spinner />{{ W.agent.bioLoading }}</p>
+        <p v-else-if="bio.state === 'none'" data-testid="bio-none" class="wrap-anywhere">{{ W.agent.bioNone(props.agent) }}</p>
+      </div>
+      <Alert v-if="bio.state === 'failed'" data-testid="bio-failed" variant="destructive" role="alert">
+        <CircleAlertIcon />
+        <AlertDescription>{{ FAILED[bio.why] }}</AlertDescription>
+        <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
+      </Alert>
+      <DocumentText v-else-if="bio.state === 'drawn'" data-testid="bio-text" class="wrap-anywhere" :text="bio.text" :under="3" />
     </div>
-    <Alert v-if="bio.state === 'failed'" data-testid="bio-failed" variant="destructive" role="alert">
-      <CircleAlertIcon />
-      <AlertDescription>{{ FAILED[bio.why] }}</AlertDescription>
-      <AlertAction><Button variant="outline" type="button" @click="retry">{{ W.tryAgain }}</Button></AlertAction>
-    </Alert>
-    <DocumentText v-else-if="bio.state === 'drawn'" data-testid="bio-text" class="wrap-anywhere" :text="bio.text" :deeper="2" />
   </section>
 </template>

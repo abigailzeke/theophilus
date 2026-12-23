@@ -312,23 +312,31 @@ doc.renderer.rules.link_close = (tokens, index, options, env, self) => {
 // A picture, relative or remote, is drawn by the reply's own rule: a link
 // for a remote one, and the words of one it does not load for any other.
 
+// Moves a document's headings to stand under one of the level given.
+function deepen(tokens: Token[], under: number) {
+  const levelOf = (token: Token) => Number(token.tag.slice(1))
+  const headings = tokens.filter((token) => token.type === 'heading_open' || token.type === 'heading_close')
+  const highest = headings.reduce((level, token) => Math.min(level, levelOf(token)), 6)
+  for (const token of headings) token.tag = `h${Math.min(6, levelOf(token) - highest + under + 1)}`
+}
+
 // A whole document's HTML: each heading given an id from its name, the
 // first of a name as it is and each after it with -1, -2 and on, as GitHub
 // numbers them, and the focus it takes when a link brings the user to it.
 // The number a name takes next is kept, so that a name repeated costs no
 // more than one said once: each count goes on from the last its name took,
-// past any id a heading of its own has taken. A document drawn under a
-// heading of the page has each of its own moved `deeper` by as many
-// levels, to the sixth at the most.
-export function documentHtml(text: string, deeper = 0): string {
+// past any id a heading of its own has taken. A document drawn `under` a
+// heading of the page, by that heading's level, has its own moved together,
+// so that its highest stands one level below that one, and none below the
+// sixth.
+export function documentHtml(text: string, under = 0): string {
   const headings = new Map<string, string>()
   const next = new Map<string, number>()
   const env: Env = { headings }
   const tokens = doc.parse(text, env)
+  if (under) deepen(tokens, under)
   tokens.forEach((token, index) => {
-    if (token.type !== 'heading_open' && token.type !== 'heading_close') return
-    token.tag = `h${Math.min(6, Number(token.tag.slice(1)) + deeper)}`
-    if (token.type === 'heading_close') return
+    if (token.type !== 'heading_open') return
     const slug = slugOf(wordsOf(tokens[index + 1]?.children ?? null))
     if (!slug) return
     let count = next.get(slug) ?? 0

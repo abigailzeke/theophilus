@@ -297,9 +297,9 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
       })
       if (on) { ring = on; break }
     }
-    // The top's first control, with a message of the user's
-    // to update the memory from, is Update now, before the gear.
-    record('with a keyboard the top’s controls are first, and a message’s control is reached and drawn round the message', first === 'update-now' && ring === 'solid', `first ${first}, ring ${ring}`)
+    // The top's first control is the portrait, which opens the agent's
+    // dialog.
+    record('with a keyboard the top’s controls are first, and a message’s control is reached and drawn round the message', first === 'open-agent' && ring === 'solid', `first ${first}, ring ${ring}`)
   } finally {
     await close()
   }
