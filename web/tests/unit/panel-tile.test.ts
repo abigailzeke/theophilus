@@ -153,7 +153,7 @@ describe('what leads a tile', () => {
 
 describe('a tile whose panel is being read', () => {
   it('for the first time has a shape in place of the words, and says once that it is loading, its title its whole name', async () => {
-    for (const given of [{ at: null }, { at: null, failure: 'memory_unavailable', refreshing: true }]) {
+    for (const given of [{ at: null }, { at: null, failure: 'memory_unavailable', refreshing: true }, { at: null, failure: 'failed', refreshing: true, tool: 'a', state: 'connected' }]) {
       const { root, part } = await tile({ title: 'Calendar of mine', ...given })
       expect(root.querySelectorAll('[data-slot=skeleton]').length).toBeGreaterThan(2)
       expect([part('tile-lead'), part('tile-kept'), part('panel-tile')!.dataset.ground]).toEqual([null, null, 'plain'])
