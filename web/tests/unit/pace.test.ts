@@ -1,7 +1,9 @@
 // The pace of a reply's bubbles, by itself, on a fake clock: how long a
-// tile waits, by its sentences; each tile after the first held for its own
-// time, one after another, to the reply's limit; which reply is followed,
-// and what lets it go for good, everything held then drawn at once.
+// tile waits, by its sentences, in a browser with no segmenter too; each
+// tile after the first held until its own time has passed since the one
+// before it was drawn, one after another, to the reply's limit; which reply
+// is followed, and what lets it go for good, everything held then drawn at
+// once.
 
 import { effectScope, nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -117,7 +119,44 @@ describe('a reply followed', () => {
     expect(await after(1100)).toEqual([3, false])
   })
 
-  it('has a tile that grows wait by its length as it stands, from when it came', async () => {
+  it('has a wait counted from when the tile before was drawn, so that the time spent writing a tile is credited to it', async () => {
+    const { world, seen, after } = told()
+    world.asked = 'm1'
+    await nextTick()
+    world.replies.m1 = { tiles: TILES(1), whole: false }
+    expect(await seen()).toEqual([1, false])
+    // Written in 800 ms of its 1,100, it waits the rest.
+    await after(800)
+    world.replies.m1 = { tiles: TILES(2), whole: false }
+    expect(await after(299)).toEqual([1, true])
+    expect(await after(1)).toEqual([2, false])
+    // Written in as long as its wait, it is drawn as it comes, and one that
+    // comes with it waits from then.
+    await after(1100)
+    world.replies.m1 = { tiles: TILES(4), whole: false }
+    expect(await seen()).toEqual([3, true])
+    expect(await after(1099)).toEqual([3, true])
+    expect(await after(1)).toEqual([4, false])
+  })
+
+  it('has only the time its tiles are held, once they have come, counted toward its 10 s', async () => {
+    const { world, seen, after } = told()
+    world.asked = 'm1'
+    await nextTick()
+    // Twelve tiles, each a second in the writing, and so held for 100 ms.
+    for (let count = 1; count <= 12; count += 1) {
+      world.replies.m1 = { tiles: TILES(count), whole: false }
+      await after(1000)
+    }
+    await after(100)
+    expect(await seen()).toEqual([12, false])
+    world.replies.m1 = { tiles: [...TILES(12), LONG, LONG], whole: true }
+    expect(await seen()).toEqual([12, true])
+    expect(await after(2500)).toEqual([13, true])
+    expect(await after(2500)).toEqual([14, false])
+  })
+
+  it('has a tile that grows wait by its length as it stands, counted from the same moment', async () => {
     const { world, after } = told()
     world.asked = 'm1'
     await nextTick()

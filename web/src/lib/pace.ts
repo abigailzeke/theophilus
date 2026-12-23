@@ -1,7 +1,8 @@
 // The pace of a reply's bubbles, as a person sends a run of messages: the
 // first is drawn as it comes, and each after it waits behind the three dots
-// for a time set by its own length. On trial, off unless the feature is on
-// (lib/features.ts).
+// for a time set by its own length, counted from when the one before it was
+// drawn, so that a tile that took as long to write waits no more. On trial,
+// off unless the feature is on (lib/features.ts).
 //
 // Only the drawing waits. The reply is in the store as it arrives, and what
 // is held is held here alone, as how many of its tiles may be drawn, never
@@ -16,8 +17,9 @@
 import { computed, onScopeDispose, reactive, watch } from 'vue'
 
 // The pace, in milliseconds: a tile waits `tile`, and `sentence` more for
-// each sentence in it, to `most`; and once the tiles of one reply have
-// waited `reply` in all, the rest of it is drawn at once.
+// each sentence in it, to `most`; and once the tiles of one reply have been
+// held, each from when it came, for `reply` in all, the rest of it is drawn
+// at once.
 export const PACE = { tile: 600, sentence: 500, most: 2500, reply: 10000 } as const
 
 // The sentences of some words, by the browser's own segmenter, or, in a
@@ -56,9 +58,11 @@ export function usePace(given: Paced) {
   // The reply followed, by its message, and how many of its tiles may be
   // drawn.
   const state = reactive({ id: null as string | null, drawn: 1 })
-  // The wait of the tile that comes next: when it began, and its timer.
+  // When the last tile drawn was, or null before the first.
+  let last: number | null = null
+  // The hold of the tile that comes next: since when, and its timer.
   let wait: { began: number; timer: ReturnType<typeof setTimeout> } | null = null
-  // How long the tiles of this reply have waited in all.
+  // How long the tiles of this reply have been held in all.
   let spent = 0
 
   const asked = computed(given.asked)
@@ -77,6 +81,7 @@ export function usePace(given: Paced) {
   function follow(message: string) {
     state.id = message
     state.drawn = 1
+    last = null
     spent = 0
   }
 
@@ -85,6 +90,7 @@ export function usePace(given: Paced) {
     if (state.id !== null && !free.value) letGo()
     if (state.id === null && asked.value !== null && free.value && !cut.value?.tiles.length) follow(asked.value)
     if (state.id === null) return
+    if (cut.value?.tiles.length) last ??= performance.now()
     const next = cut.value?.tiles[state.drawn]
     if (next !== undefined) hold(next)
     // Nothing waits, and nothing more will: the reply is whole, or it
@@ -92,17 +98,21 @@ export function usePace(given: Paced) {
     else if (cut.value ? cut.value.whole : asked.value === null) letGo()
   }
 
-  // Holds the next tile for its time, reckoned again from the same
-  // beginning as the tile grows.
+  // Holds the next tile until its time has passed since the one before it
+  // was drawn, reckoned again as the tile grows, and draws it at once where
+  // it has already.
   function hold(tile: string) {
-    const began = wait?.began ?? performance.now()
-    const time = Math.min(waitOf(tile), PACE.reply - spent)
+    const now = performance.now()
+    const began = wait?.began ?? now
+    const due = Math.min((last ?? now) + waitOf(tile), began + PACE.reply - spent)
     rest()
-    wait = { began, timer: setTimeout(() => release(time), began + time - performance.now()) }
+    if (due > now) wait = { began, timer: setTimeout(release, due - now, began) }
+    else release(began)
   }
-  function release(time: number) {
+  function release(began: number) {
     wait = null
-    spent += time
+    last = performance.now()
+    spent += last - began
     state.drawn += 1
     if (spent >= PACE.reply) letGo()
     else step()
