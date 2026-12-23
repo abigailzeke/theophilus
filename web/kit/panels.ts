@@ -55,9 +55,12 @@ export const KINDS = { time, who, picture, title, share, status, pair, line }
 // What is not as it should be, or not there yet.
 export const loading = held({ ...calendar, state: null, tool: null }, { at: null })
 export const kept = held({ ...mail, failure: 'failed', blocks: [LETTERS] }, { at: new Date(2027, 3, 15, 7, 56) })
-export const keptSmall = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }] })
+// A status that was good when it was read, and could not be read again.
+export const keptWell = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }] })
 export const again = { ...kept, refreshing: true }
 export const never = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable' }, { at: null })
+// Never read either, and its tool has a state to show.
+export const neverPending = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'pending', failure: 'failed' }, { at: null })
 export const empty = held({ title: 'Recent files', mark: 'files', lead: 'picture', blocks: [text('No files yet.')] })
 export const nothing = held({ title: 'Reading list', mark: 'tool' })
 export const wanting = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', blocks: [text('4 tools')] })
@@ -70,7 +73,7 @@ export const unlit = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'st
 export const lost = structuredClone(picture)
 if (lost.blocks[0].kind === 'list') lost.blocks[0].items[0].picture = NONE
 
-export const STATES = { loading, kept, again, never, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, off, unlit, lost }
+export const STATES = { loading, kept, keptWell, again, never, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, off, unlit, lost }
 
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })

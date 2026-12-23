@@ -16,9 +16,11 @@ const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'li
 const SIZES = ['small', 'wide', 'tall']
 const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
 // Each state, and the ground it stands on.
-const STATES = { loading: 'plain', kept: 'wrong', again: 'wrong', never: 'wrong', empty: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', connected: 'plain', off: 'plain', unlit: 'wrong', lost: 'plain', 'loading-tall': 'plain', 'kept-small': 'wrong', 'lost-wide': 'plain' }
+const STATES = { loading: 'plain', kept: 'plain', 'kept-well': 'plain', again: 'plain', never: 'wrong', 'never-pending': 'plain', empty: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', connected: 'plain', off: 'plain', unlit: 'wrong', lost: 'plain', 'loading-tall': 'plain', 'kept-small': 'plain', 'lost-wide': 'plain' }
 // Those whose mark stands large and faint behind them.
 const FAINT = ['wanting', 'wrong', 'unlit']
+// Those whose panel could not be read, and why, where that is in the head.
+const FAILED = { kept: 'Could not refresh.', 'kept-well': 'The memory is unavailable.', 'kept-small': 'Could not refresh.', never: null, 'never-pending': 'Could not load this panel.', 'wanting-kept': 'Could not refresh.', 'wrong-kept': 'Could not refresh.' }
 // Those whose words are as long as the server lets any be.
 const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-wide', 'long-who-wide']
 
@@ -67,8 +69,9 @@ export default async function panelTile(kit) {
     return [Math.round(width), Math.round(height)]
   }), state('tile-empty'), state('tile-connected'))
   check('tile-empty: with nothing to say it keeps the size it was given, as wide and as tall by itself as any other of that size', JSON.stringify(sizes[0]) === JSON.stringify(sizes[1]) && sizes[0][1] === 132, JSON.stringify(sizes))
-  const heads = [...await page.$eval(state('tile-kept'), headLook), ...await page.$eval(state('tile-kept-small'), headLook)]
-  check('tile-kept: why it is not newer stands in its head in the failure\'s colour, beside its title where there is room and under it where there is none, with the control to try again at the head\'s end', heads.length === 0, heads.join(' | '))
+  const heads = []
+  for (const [each, why] of Object.entries(FAILED)) heads.push(...(await page.$eval(state(`tile-${each}`), headLook, why)).map((problem) => `${each}: ${problem}`))
+  check('a tile that could not be read, on whatever ground, says why in its head, beside its title where there is room and under it where there is none, with the control to try again at the head\'s end, both in the failure\'s colour', heads.length === 0, heads.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
   const heard = await page.accessibility.snapshot({ root: await page.$(state('tile-time-tall')), interestingOnly: false })
@@ -243,17 +246,24 @@ function pictureLook(root, where, isLost = false) {
   return problems
 }
 
-// Runs in the page, on the state of a tile whose panel could not be read
-// again: its head, in one line where the tile has 320 of room inside it.
-function headLook(root) {
+// Runs in the page, on the state of a tile whose panel could not be read:
+// its head, in one line where the tile has 320 of room inside it; `meant` is
+// why it is not newer, or null where that leads the tile.
+function headLook(root, meant) {
   const problems = []
   const isBeside = root.querySelector('[data-testid=panel-tile]').clientWidth - 32 >= 320
   const head = root.querySelector('[data-testid=tile-head]')
   const why = head.querySelector('[data-testid=tile-kept]')
-  const [title, said, again, tile] = [head.querySelector('[data-testid=tile-title] bdi'), why, head.querySelector('[data-testid=tile-retry]'), root.querySelector('[data-testid=panel-tile]')].map((each) => each.getBoundingClientRect())
-  if (getComputedStyle(why).color !== window.e2e.colour('destructive') || !why.querySelector('svg')) problems.push('why it is not newer, not in the failure\'s colour')
-  if (isBeside ? Math.abs(said.top - title.top) > 0.5 || said.left < title.right || said.right > again.left + 0.5 : said.top < title.bottom || Math.abs(said.left - tile.left - 16) > 0.5) problems.push(`why it is not newer at ${said.left - tile.left}, ${said.top - tile.top}, its title at ${title.left - tile.left}, ${title.top - tile.top}`)
-  if (Math.abs(again.width - 44) > 0.5 || Math.abs(again.top + 22 - title.top - 8) > 0.5 || Math.abs(tile.right - again.right - 4) > 0.5) problems.push(`the control to try again ${again.width} wide, ${tile.right - again.right} from its side`)
+  const again = head.querySelector('[data-testid=tile-retry]')
+  const [title, control, tile] = [head.querySelector('[data-testid=tile-title] bdi'), again, root.querySelector('[data-testid=panel-tile]')].map((each) => each.getBoundingClientRect())
+  if ((why?.textContent.trim() ?? null) !== meant) problems.push(`it says "${why?.textContent.trim()}"`)
+  if (why) {
+    const said = why.getBoundingClientRect()
+    if (getComputedStyle(why).color !== window.e2e.colour('destructive') || !why.querySelector('svg')) problems.push('why it is not newer, not in the failure\'s colour')
+    if (isBeside ? Math.abs(said.top - title.top) > 0.5 || said.left < title.right || said.right > control.left + 0.5 : said.top < title.bottom || Math.abs(said.left - tile.left - 16) > 0.5) problems.push(`why it is not newer at ${said.left - tile.left}, ${said.top - tile.top}, its title at ${title.left - tile.left}, ${title.top - tile.top}`)
+  }
+  if (getComputedStyle(again).color !== window.e2e.colour('destructive')) problems.push(`the control to try again in ${getComputedStyle(again).color}`)
+  if (Math.abs(control.width - 44) > 0.5 || Math.abs(control.top + 22 - title.top - 8) > 0.5 || Math.abs(tile.right - control.right - 4) > 0.5) problems.push(`the control to try again ${control.width} wide, ${tile.right - control.right} from its side`)
   return problems
 }
 

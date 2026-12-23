@@ -25,7 +25,7 @@ import { Monogram } from '@/components/ui/monogram'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { drawnBlocks, type HeldPanel } from '../lib/dashboard'
-import { timed, type Glance } from '../lib/glance'
+import { timed, type Glance, type Ground } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
@@ -60,14 +60,10 @@ function saysOf({ title, lead }: Glance): Says {
 }
 const says = computed(() => saysOf(glance.value))
 
-// What a state gives the closed capsule for its ground and its words. One
-// that only could not be read again is no failure of what it shows.
-const TONES = { wanting: { ground: 'bg-warning-subtle text-warning', mark: 'text-warning' }, wrong: { ground: 'bg-destructive-subtle text-destructive', mark: 'text-destructive' } }
-const tone = computed(() => {
-  const { ground, lead } = glance.value
-  if (isFirstRead.value || (ground !== 'wanting' && ground !== 'wrong')) return null
-  return kept.value === null || (lead.kind === 'status' && lead.tone === ground) ? TONES[ground] : null
-})
+// What a ground of its own gives the closed capsule, for its words and for
+// its mark.
+const TONES: Partial<Record<Ground, { ground: string; mark: string }>> = { wanting: { ground: 'bg-warning-subtle text-warning', mark: 'text-warning' }, wrong: { ground: 'bg-destructive-subtle text-destructive', mark: 'text-destructive' } }
+const tone = computed(() => (isFirstRead.value ? undefined : TONES[glance.value.ground]))
 const blocks = computed(() => drawnBlocks(props.panel))
 </script>
 

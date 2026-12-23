@@ -65,6 +65,9 @@ describe('a tile', () => {
     const grounds = []
     for (const given of [status('good'), { tool: 'a', state: 'needs sign-in' }, { tool: 'a', state: 'failed' }, status('wrong'), status('waiting'), { tool: 'a', state: 'connected' }]) grounds.push((await tile(given)).part('panel-tile')!.dataset.ground)
     expect(grounds).toEqual(['well', 'wanting', 'wrong', 'wrong', 'plain', 'plain'])
+    // While it is read for the first time it has no ground of its own.
+    const never = { failure: 'failed', at: null }
+    expect([(await tile(never)).part('panel-tile')!.dataset.ground, (await tile({ ...never, refreshing: true })).part('panel-tile')!.dataset.ground]).toEqual(['wrong', 'plain'])
   })
 })
 

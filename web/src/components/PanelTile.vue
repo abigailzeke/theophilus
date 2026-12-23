@@ -14,9 +14,10 @@
 // may make it taller.
 //
 // Where the panel could not be filled the last time it was read, what it
-// showed before stays, its head says why, and a control at the head's end
-// asks for it again, by `retry`. The control is held while the panel is
-// read, and once it has gone the focus it had is the title's.
+// showed before stays, on the ground it has of its own accord. Its head says
+// why, and a control at the head's end asks for it again, by `retry`, both
+// in the failure's colour on whatever ground. The control is held while the
+// panel is read, and once it has gone the focus it had is the title's.
 import { RotateCwIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -90,7 +91,7 @@ watch(
           variant="ghost"
           size="round"
           type="button"
-          class="z-2 -my-3.5 -mr-3 before:border-transparent"
+          class="z-2 -my-3.5 -mr-3 text-destructive before:border-transparent hover:text-destructive"
           :aria-label="W.dashboard.refresh(panel.title)"
           :aria-disabled="panel.refreshing ? 'true' : undefined"
           @click="emit('retry')"

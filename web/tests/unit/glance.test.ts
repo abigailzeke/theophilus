@@ -88,14 +88,22 @@ describe('what leads a panel at a glance', () => {
 describe('a glance’s ground, and whether it is quiet', () => {
   const tool = (state: string, ...blocks: Given[]) => glance({ tool: 'connection:trains', state, blocks }).ground
 
-  it('is well for the server’s own that is good, wanting for a sign-in, wrong for a failure, and plain for the rest', () => {
+  it('is well for the server’s own that is good, wanting for a sign-in, wrong for a status that is, a tool’s that failed among them, and plain for the rest', () => {
     expect([glance({ blocks: [status()] }).ground, glance({ blocks: [status({ tone: 'waiting' })] }).ground, glance({ blocks: [status({ tone: 'wrong' })] }).ground]).toEqual(['well', 'plain', 'wrong'])
     expect(['needs sign-in', 'failed', 'pending', 'disabled', 'not seen', 'connected'].map((state) => tool(state, text('7 tools')))).toEqual(['wanting', 'wrong', 'plain', 'plain', 'plain', 'plain'])
     // A connected tool's own good status is no news either.
     expect(tool('connected', status(), text('7 tools'))).toBe('plain')
-    expect([glance({ failure: 'failed' }).ground, glance({ failure: 'failed', blocks: [status()] }).ground, glance({ blocks: [text('x')] }).ground, glance({}).ground]).toEqual(['wrong', 'wrong', 'plain', 'plain'])
-    // What needs the user is said first, whatever failed with it.
-    expect(glance({ tool: 'connection:trains', state: 'needs sign-in', failure: 'failed' }).ground).toBe('wanting')
+    expect([glance({ blocks: [text('x')] }).ground, glance({}).ground]).toEqual(['plain', 'plain'])
+  })
+
+  it('is, of a panel that could not be filled, wrong where it has nothing to show, read before or never, and else that of what it shows, which is never well', () => {
+    const failed = (given: Given) => glance({ failure: 'failed', ...given }).ground
+    expect([failed({}), failed({ at: null })]).toEqual(['wrong', 'wrong'])
+    expect([status(), status({ tone: 'waiting' }), text('No files yet.'), { kind: 'list', items: CALENDAR }, { kind: 'meter', label: 'Week', share: 0.2 }, { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }] }].map((block) => failed({ blocks: [block] }))).toEqual(Array(6).fill('plain'))
+    // What is itself wrong stays so, and what needs the user is said first.
+    expect(failed({ blocks: [status({ tone: 'wrong' })] })).toBe('wrong')
+    // A tool never read has a state to show.
+    for (const at of [NOW, null]) expect(['needs sign-in', 'failed', 'pending', 'disabled', 'not seen', 'connected'].map((state) => failed({ tool: 'connection:trains', state, at }))).toEqual(['wanting', 'wrong', 'plain', 'plain', 'plain', 'plain'])
   })
 
   it('is quiet with no tool and a line of text alone', () => {
