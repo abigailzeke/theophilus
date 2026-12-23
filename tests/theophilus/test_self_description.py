@@ -330,9 +330,11 @@ def test_it_tells_the_agent_to_write_as_in_a_messenger_to_one_person():
 
 
 def test_how_the_agent_writes_names_no_product():
-    # No word that holds a capital but the first of a sentence and the one
+    # A product's name holds a capital, wherever it stands. The words here
+    # that hold one are the first of each sentence, each named, and the one
     # format the App reads a reply's marks in.
-    assert re.findall(r"(?<!\. )(?<!^)\b\w*[A-Z]\w*", WRITES) == ["Markdown"]
+    assert re.findall(r"\w*[A-Z]\w*", WRITES) == [
+        "You", "Write", "If", "For", "Markdown"]
 
 
 def given_to_claude_code(use_case):
