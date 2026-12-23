@@ -2,7 +2,7 @@
 comment on, in a pile the user takes from when it suits, and the file it is
 kept in.
 
-An item has eight fields and four times. The fields:
+An item has seven fields and two times. The fields:
 
   id              its number, one more than the highest there is
   kind            one of KINDS: a question to answer, or a file to review
@@ -12,30 +12,28 @@ An item has eight fields and four times. The fields:
   why             why the agent recommends it, in one line, or None
   file            the file it is about, by its path under OUTPUTS, or None
                   for a question about none
-  answer          the user's answer, in one line or several, or None
   outcome         what came of it, in one line, once it is settled
 
-The times are asked, answered, sent and settled, each None until it
-happens, but the first. How an item stands is not kept: state tells it by
-the times it has. An item with no settled time is unsettled, and at most
-MOST_OPEN are. An answer is the user's words, and never a permission:
-nothing that decides a permission reads the queue.
+The times are asked and settled, the second None until it happens. An item
+with no settled time is unsettled, and at most MOST_OPEN are. The user
+answers in the conversation, and no item holds the answer. An answer is
+never a permission: nothing that decides a permission reads the queue.
 
 The file is FILE_NAME in the directory it is given, the Settings file's.
 It is JSON, {"version": 1, "items": [...]}, each item an object of its
-fields and its times, in the order they were asked. It holds the user's
-words and is not encrypted: it is readable by its owner only, as the
-settings are. It is written whole and atomically (theophilus.whole_file),
-so a reader never finds half of one, and holds every unsettled item and the
-SETTLED_KEPT settled last.
+fields and its times, in the order they were asked. What it holds may
+repeat what the user said, and is not encrypted: it is readable by its
+owner only, as the settings are. It is written whole and atomically
+(theophilus.whole_file), so a reader never finds half of one, and holds
+every unsettled item and the SETTLED_KEPT settled last.
 
-A file that cannot be read may hold the user's words, so it is never
-written over, and each read and each change of it raises QueueUnread. One
-that is broken, a link or anything else that is no regular file, one over
-LIMIT bytes, or one that does not hold what this module writes, is set
-aside by the next item added, under a name of its own beside it, and the
-queue begins again. One that may only be out of reach stays in its place,
-and nothing is added: one the system cannot read now, and one of a newer
+A file that cannot be read may hold unsettled items, so it is never written
+over, and each read and each change of it raises QueueUnread. One that is
+broken, a link or anything else that is no regular file, one over LIMIT
+bytes, or one that does not hold what this module writes, is set aside by
+the next item added, under a name of its own beside it, and the queue
+begins again. One that may only be out of reach stays in its place, and
+nothing is added: one the system cannot read now, and one of a newer
 version."""
 
 import contextlib
@@ -67,7 +65,7 @@ FILE_NAME = "work_queue.json"
 VERSION = 1
 
 # The most bytes read of it: several times what every item at its longest
-# takes, but for the answers.
+# takes.
 LIMIT = 4 * 1024 * 1024
 
 # What a broken file is named once it is set aside: its own name, this, and
@@ -80,12 +78,6 @@ REVIEW = "review"
 COMMENT = "comment"
 KINDS = (ANSWER, REVIEW, COMMENT)
 ABOUT_A_FILE = frozenset({REVIEW, COMMENT})
-
-# How an item stands, as its times tell it.
-OPEN = "open"
-ANSWERED = "answered"
-WITH_THE_AGENT = "with the agent"
-SETTLED = "settled"
 
 # The most unsettled items: as many as a panel's list shows. And how many
 # settled ones are kept.
@@ -100,10 +92,9 @@ NEWER_VERSION = "newer_version"
 BROKEN = frozenset({NOT_A_FILE, TOO_LARGE, NOT_A_QUEUE})
 
 # Why a change is refused, each a word the log keeps: MOST_OPEN items are
-# unsettled; no unsettled item has the number; and the user has answered it.
+# unsettled; and no unsettled item has the number.
 FULL = "full"
 NO_ITEM = "no_item"
-HAS_ANSWER = "has_answer"
 
 
 class QueueUnread(Exception):
@@ -136,7 +127,7 @@ class Asked:
 
 @dataclass(frozen=True)
 class Item:
-    """An item of the queue: its eight fields and its four times, each time
+    """An item of the queue: its seven fields and its two times, each time
     an aware datetime, as the module's docstring says."""
     id: int
     kind: str
@@ -144,21 +135,9 @@ class Item:
     recommendation: str | None
     why: str | None
     file: str | None
-    answer: str | None
     outcome: str | None
     asked: datetime
-    answered: datetime | None
-    sent: datetime | None
     settled: datetime | None
-
-    @property
-    def state(self) -> str:
-        """How the item stands, by the times it has."""
-        if self.settled is not None:
-            return SETTLED
-        if self.sent is not None:
-            return WITH_THE_AGENT
-        return OPEN if self.answered is None else ANSWERED
 
 
 @dataclass(frozen=True)
@@ -172,7 +151,7 @@ class Changed:
 
 
 # An item's times, and all of its members.
-TIMES = ("asked", "answered", "sent", "settled")
+TIMES = ("asked", "settled")
 _MEMBERS = frozenset(field.name for field in fields(Item))
 
 
@@ -210,9 +189,8 @@ class WorkQueue:
             if len(_not_settled(items)) >= MOST_OPEN:
                 raise QueueRefused(FULL)
             item = Item(id=1 + max((each.id for each in items), default=0),
-                        **asdict(asked), answer=None, outcome=None,
-                        asked=_to_the_second(at), answered=None, sent=None,
-                        settled=None)
+                        **asdict(asked), outcome=None,
+                        asked=_to_the_second(at), settled=None)
             _held_to_the_form(item)
             if broken is not None:
                 self._set_aside()
@@ -223,19 +201,17 @@ class WorkQueue:
     def change(self, id: int, asked: Asked) -> Changed:
         """Put asked in place of what the unsettled item whose number is id
         asks: its number, its place and the time it was asked stay. Raises
-        QueueRefused, NO_ITEM, or HAS_ANSWER for one the user has answered;
-        QueueUnread; and OSError when the file cannot be written."""
+        QueueRefused, NO_ITEM; QueueUnread; and OSError when the file cannot
+        be written."""
         with self._lock:
             items = self._read()
-            item = _unsettled(items, id)
-            if item.answered is not None:
-                raise QueueRefused(HAS_ANSWER)
-            return self._put(items, replace(item, **asdict(asked)))
+            return self._put(items, replace(
+                _unsettled(items, id), **asdict(asked)))
 
     def settle(self, id: int, outcome: str, at: datetime) -> Changed:
-        """Settle the unsettled item whose number is id, at at, answered or
-        not, with outcome, what came of it. Raises QueueRefused, NO_ITEM;
-        QueueUnread; and OSError when the file cannot be written."""
+        """Settle the unsettled item whose number is id, at at, with
+        outcome, what came of it. Raises QueueRefused, NO_ITEM; QueueUnread;
+        and OSError when the file cannot be written."""
         with self._lock:
             items = self._read()
             return self._put(items, replace(
@@ -353,11 +329,7 @@ def _held_to_the_form(item: Item) -> None:
                 (item.recommendation, item.why, item.outcome)) and
             (item.file is None and item.kind not in ABOUT_A_FILE or
              is_output(item.file) and is_utf8(item.file)) and
-            (item.answer is None or isinstance(item.answer, str) and
-             item.answer.strip() and is_utf8(item.answer)) and
             item.asked is not None and
             all(at is None or at.utcoffset() is not None for at in times) and
-            (item.answer is None) == (item.answered is None) and
-            (item.sent is None or item.answered is not None) and
             (item.outcome is None) == (item.settled is None)):
         raise ValueError("not an item of the form")

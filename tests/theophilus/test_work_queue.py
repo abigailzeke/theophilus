@@ -56,50 +56,21 @@ def held(queue):
     return json.loads(queue.path.read_text())["items"]
 
 
-def given(queue, number, **values):
-    """Give the item numbered number the values given, in the file itself,
-    as a later version's answer is."""
-    data = json.loads(queue.path.read_text())
-    [item] = [each for each in data["items"] if each["id"] == number]
-    item.update(values)
-    queue.path.write_text(json.dumps(data))
-
-
-ANSWER_GIVEN = {"answer": "Thursday,\nafter seven.",
-                "answered": later(5).isoformat()}
-
-
 # An item.
 
 
-def test_an_item_is_eight_fields_and_four_times_and_its_state_is_none(queue):
+def test_an_item_is_seven_fields_and_two_times_and_none_is_an_answer(queue):
     queue.add(DINNER, AT)
     assert [field.name for field in fields(Item)] == [
-        "id", "kind", "question", "recommendation", "why", "file", "answer",
-        "outcome", "asked", "answered", "sent", "settled"]
+        "id", "kind", "question", "recommendation", "why", "file", "outcome",
+        "asked", "settled"]
     assert held(queue) == [{
         "id": 1, "kind": "answer",
         "question": "Which night suits dinner with Nina?",
         "recommendation": "Tuesday at 20:00",
         "why": "Wednesday is before the early train.", "file": None,
-        "answer": None, "outcome": None,
-        "asked": "2026-12-12T09:30:00+01:00", "answered": None, "sent": None,
+        "outcome": None, "asked": "2026-12-12T09:30:00+01:00",
         "settled": None}]
-
-
-@pytest.mark.parametrize("values, state", [
-    ({}, "open"),
-    (ANSWER_GIVEN, "answered"),
-    ({**ANSWER_GIVEN, "sent": later(6).isoformat()}, "with the agent"),
-    ({"outcome": "Booked.", "settled": later(9).isoformat()}, "settled"),
-    ({**ANSWER_GIVEN, "sent": later(6).isoformat(), "outcome": "Booked.",
-      "settled": later(9).isoformat()}, "settled")],
-    ids=["open", "answered", "sent", "settled unanswered", "settled"])
-def test_how_it_stands_is_told_by_the_times_it_has(queue, values, state):
-    queue.add(DINNER, AT)
-    given(queue, 1, **values)
-    [item] = queue.unsettled() or queue.settled(1)
-    assert item.state == state
 
 
 def test_items_are_numbered_from_one_in_the_order_asked(queue):
@@ -182,18 +153,6 @@ def test_ten_items_are_open_at_most_and_a_settled_one_makes_room(queue):
     queue.change(4, MAP)
     queue.settle(4, "Printed.", later(21))
     assert queue.add(PACKING, later(22)).item.id == 11
-
-
-def test_an_item_the_user_has_answered_is_not_changed_and_can_be_settled(
-        queue):
-    queue.add(DINNER, AT)
-    given(queue, 1, **ANSWER_GIVEN)
-    before = queue.path.read_bytes()
-    assert refused(lambda: queue.change(1, MAP)) == "has_answer"
-    assert queue.path.read_bytes() == before
-    settled = queue.settle(1, "Booked for Thursday.", later(9)).item
-    assert (settled.answer, settled.question) == (ANSWER_GIVEN["answer"],
-                                                  DINNER.question)
 
 
 @pytest.mark.parametrize("number", [0, 2, 3, -1])
@@ -316,8 +275,8 @@ def test_changes_made_at_once_are_all_kept(queue):
 def an_item(**values):
     return {"id": 1, "kind": "answer", "question": "Which night?",
             "recommendation": None, "why": None, "file": None,
-            "answer": None, "outcome": None, "asked": AT.isoformat(),
-            "answered": None, "sent": None, "settled": None, **values}
+            "outcome": None, "asked": AT.isoformat(), "settled": None,
+            **values}
 
 
 def a_file(*items, **values):
@@ -338,7 +297,7 @@ NOT_QUEUES = {
     "a member more": a_file(shown=True), "no items": b'{"version": 1}',
     "items no list": a_file(items=7), "an item no object": a_file("Which?"),
     "an item's member missing": a_file(without("why")),
-    "an item's member more": a_file(an_item(state="open")),
+    "an item's member more": a_file(an_item(answer=None)),
     "an ID in words": a_file(an_item(id="1")),
     "ID 0": a_file(an_item(id=0)),
     "one ID twice": a_file(an_item(), an_item()),
@@ -353,13 +312,6 @@ NOT_QUEUES = {
     "a time of no zone": a_file(an_item(asked="2026-12-12T09:30:00")),
     "a time in words": a_file(an_item(asked="today")),
     "a time that is a number": a_file(an_item(asked=1765528200)),
-    "an answer never given": a_file(an_item(answer="Yes")),
-    "answered with nothing": a_file(an_item(answered=AT.isoformat())),
-    "an answer of spaces": a_file(an_item(answer=" ",
-                                          answered=AT.isoformat())),
-    "half a pair in an answer": a_file(an_item(answer="\ud800",
-                                               answered=AT.isoformat())),
-    "sent and not answered": a_file(an_item(sent=AT.isoformat())),
     "settled with no outcome": a_file(an_item(settled=AT.isoformat())),
     "an outcome and not settled": a_file(an_item(outcome="Done."))}
 
@@ -386,9 +338,11 @@ def test_the_form_these_files_break_is_read():
 
 
 def test_a_file_of_the_form_is_read(queue):
-    queue.path.write_bytes(a_file(an_item(), an_item(id=7, **ANSWER_GIVEN)))
-    assert [(item.id, item.state) for item in queue.unsettled()] == [
-        (1, "open"), (7, "answered")]
+    queue.path.write_bytes(a_file(an_item(), an_item(
+        id=7, outcome="Done.", settled=later(9).isoformat())))
+    assert [item.id for item in queue.unsettled()] == [1]
+    assert [(item.id, item.outcome, item.settled)
+            for item in queue.settled(5)] == [(7, "Done.", later(9))]
 
 
 @pytest.mark.parametrize("text", NOT_QUEUES.values(), ids=NOT_QUEUES)

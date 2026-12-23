@@ -5,7 +5,7 @@ the interface it is reached by and the writer of a whole file, and the join
 knows the three interfaces it joins and none of what is behind them. And
 what may know of the work queue: the tools that change it, the panel that
 shows it, the log that records it and the root that wires them, so that
-nothing that decides a permission reads an answer."""
+nothing that decides a permission reads an item."""
 
 import pytest
 

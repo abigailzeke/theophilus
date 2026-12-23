@@ -30,7 +30,6 @@ from theophilus.tool_server import SEARCH_TOOL, UNASKED
 from theophilus.work_queue import (
     FILE_NAME,
     FULL,
-    HAS_ANSWER,
     MOST_OPEN,
     NO_ITEM,
     QueueUnread,
@@ -178,7 +177,7 @@ def test_what_each_tool_takes():
 def test_every_word_a_call_comes_to_is_one_the_log_keeps():
     assert RESULTS <= LOGGED
     assert all(WORD.fullmatch(word) for word in RESULTS)
-    assert {FULL, NO_ITEM, HAS_ANSWER} <= set(TOLD)
+    assert {FULL, NO_ITEM} <= set(TOLD)
 
 
 # Adding and changing.
@@ -270,23 +269,6 @@ def test_an_eleventh_open_item_is_refused(world):
     assert world.added(**DINNER).startswith("Item 11 is in the work queue.")
 
 
-def test_an_item_the_user_has_answered_is_not_changed(world):
-    world.added(**DINNER)
-    data = json.loads(world.queue.path.read_text())
-    data["items"][0].update(answer="Thursday", answered=AT.isoformat())
-    world.queue.path.write_text(json.dumps(data))
-    assert world.unchanged(
-        lambda: world.call("queue_item", item=1, **PRINT)) == (
-        UNCHANGED + "the user has answered that item. Act on the answer and "
-        "settle it with settle_item, or add another.")
-    # The answer is read, and the item can be settled.
-    [item] = json.loads(world.call("read_queue")[0])
-    assert (item["state"], item["answer"], item["answered"]) == (
-        "answered", "Thursday", "2026-12-12T09:30+01:00")
-    assert world.call("settle_item", item=1, outcome="Booked.") == (
-        "Item 1 is settled, and off the work queue.", False)
-
-
 # The file an item is about.
 
 
@@ -365,10 +347,8 @@ def test_the_open_items_are_read_whole_in_the_order_asked(world):
     text, error = world.call("read_queue")
     assert error is False
     assert json.loads(text) == [
-        {"item": 1, "state": "open", **DINNER,
-         "asked": "2026-12-12T09:30+01:00"},
-        {"item": 2, "state": "open", **PRINT,
-         "asked": "2026-12-12T09:30+01:00"}]
+        {"item": 1, **DINNER, "asked": "2026-12-12T09:30+01:00"},
+        {"item": 2, **PRINT, "asked": "2026-12-12T09:30+01:00"}]
     assert world.notices.kinds == ["queue"] * 2
 
 
@@ -384,10 +364,12 @@ def test_a_settled_item_is_off_the_queue_and_read_with_its_outcome(world):
     assert [item["item"] for item in json.loads(world.call(
         "read_queue")[0])] == [3]
     settled = json.loads(world.call("read_queue", settled=5)[0])
-    assert [(item["item"], item["state"], item["outcome"], item["settled"])
-            for item in settled] == [
-        (1, "settled", "Done.", "2026-12-12T09:32+01:00"),
-        (2, "settled", "Done.", "2026-12-12T09:31+01:00")]
+    assert settled == [
+        {"item": number, **asked, "outcome": "Done.",
+         "asked": "2026-12-12T09:30+01:00", "settled": at}
+        for number, asked, at in (
+            (1, DINNER, "2026-12-12T09:32+01:00"),
+            (2, PRINT, "2026-12-12T09:31+01:00"))]
     assert len(json.loads(world.call("read_queue", settled=1)[0])) == 1
     assert world.notices.kinds == ["queue"] * 5
 

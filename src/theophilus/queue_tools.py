@@ -36,7 +36,6 @@ from theophilus.work_queue import (
     ANSWER,
     COMMENT,
     FULL,
-    HAS_ANSWER,
     KINDS,
     MOST_OPEN,
     NO_ITEM,
@@ -115,7 +114,7 @@ ENTRIES = (
 )
 
 # What a call may come to, each a word its log entry keeps: done, or why it
-# was not. FULL, NO_ITEM and HAS_ANSWER are the queue's own.
+# was not. FULL and NO_ITEM are the queue's own.
 QUEUED = "queued"
 CHANGED = "changed"
 SETTLED = "settled"
@@ -145,9 +144,6 @@ TOLD = {
                       "first, or ask in the conversation.",
     NO_ITEM: UNCHANGED + f"it has no open item of that number. {READ_TOOL} "
                          "gives the open ones.",
-    HAS_ANSWER: UNCHANGED + "the user has answered that item. Act on the "
-                            f"answer and settle it with {SETTLE_TOOL}, or "
-                            "add another.",
     NO_FILE: UNCHANGED + f"file is the path of a file under {OUTPUTS}/ in "
                          "the Workspace that can be presented to the user, "
                          f"and {REVIEW} and {COMMENT} need one.",
@@ -172,8 +168,7 @@ WHAT_IT_IS = {
 
 # What an item is listed by: its fields but its number, in their order; and
 # the open ones after a change, in short.
-FIELDS = ("kind", "question", "recommendation", "why", "file", "answer",
-          "outcome")
+FIELDS = ("kind", "question", "recommendation", "why", "file", "outcome")
 IN_SHORT = ("item", "kind", "question")
 
 # The line the agent is told of each open item, as a conversation of its
@@ -347,12 +342,12 @@ def _is_of(value: object, rule: Mapping[str, Any]) -> bool:
 def _listed(items: Iterable[Item],
             members: Iterable[str] | None = None) -> str:
     """Items as the Model reads them: one JSON array, each an object of its
-    number, how it stands, and every field and time it has, a time to the
-    minute with its offset; or of members alone. So nothing an item holds
-    can read as another item."""
+    number and every field and time it has, a time to the minute with its
+    offset; or of members alone. So nothing an item holds can read as
+    another item."""
     shown = []
     for item in items:
-        held = {"item": item.id, "state": item.state,
+        held = {"item": item.id,
                 **{name: getattr(item, name) for name in FIELDS},
                 **{name: None if (at := getattr(item, name)) is None
                    else at.isoformat(timespec="minutes") for name in TIMES}}
