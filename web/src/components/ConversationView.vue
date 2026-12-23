@@ -243,12 +243,6 @@ function aboutFiles(id: string): AttachedFile[] {
 // files alone has none.
 const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text.trim() !== '' || !entry.files
 
-// Whether the three dots stand for what comes next of a reply that is on
-// its way: one indication at a time, so not beside a file's card, which
-// shows what the agent has made, nor under a permission request, which says
-// what the agent wants to do.
-const awaited = (entry: Reply) => entry.streaming && !entry.files && !state.requests.length
-
 // The pace of a reply's bubbles, on trial (lib/pace.ts): a reply told to
 // this device, while the conversation is seen, motion is not reduced, and
 // nothing of his that is not words is drawn, a card or a request.
@@ -261,6 +255,22 @@ const pace = usePace({
     const reply = replyTo(id)
     return reply ? { tiles: replyTiles(reply.text, !reply.streaming, sureOf(reply)), whole: !reply.streaming } : null
   },
+})
+
+// Whether more of a reply is to come: it is still being written, or some of
+// it is held.
+const arriving = (entry: Reply) => entry.streaming || pace.holding(entry.about?.id)
+// Whether the three dots stand for what is to come: one indication at a
+// time, so not beside a file's card, which shows what the agent has made,
+// nor under a permission request, which says what the agent wants to do.
+const awaited = (entry: Reply) => arriving(entry) && !entry.files && !state.requests.length
+// What the conversation's one status says of a message on its way: that it
+// is being sent, and then that the agent is replying, to the reply's end,
+// whatever comes and goes of the dots.
+const status = computed(() => {
+  if (entries.value.some((entry) => entry.type === 'user' && entry.status === 'sending')) return W.conversation.sending
+  if (entries.value.some((entry) => entry.type === 'agent' && arriving(entry))) return W.conversation.replying(agent.value)
+  return ''
 })
 
 // Files dragged over the conversation are taken, and dropped go to the
@@ -603,7 +613,7 @@ onBeforeUnmount(() => {
             <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
           </p>
           <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
-          <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']" role="status">{{ W.conversation.sending }}</p>
+          <p v-if="entry.status === 'sending'" data-testid="message-status" :class="[STAMP, 'pt-1']">{{ W.conversation.sending }}</p>
           <div v-if="entry.failure" data-testid="message-failure" :data-state="entry.status === 'waiting' ? 'waiting' : undefined" class="mt-1 flex max-w-[82%] flex-col items-end gap-2" role="alert">
             <p class="text-right text-sm font-medium" :class="entry.status === 'waiting' ? 'text-warning' : 'text-destructive'">
               <CircleAlertIcon class="mr-1 inline size-icon-sm align-text-bottom" aria-hidden="true" />{{ entry.failure.sentence }}
@@ -620,18 +630,14 @@ onBeforeUnmount(() => {
             <div
               data-testid="message-text"
               :class="['flex min-w-0 flex-initial flex-col gap-1 rounded-tile', RING]"
-              :aria-busy="entry.empty ? undefined : entry.streaming || pace.holding(entry.about?.id) ? 'true' : 'false'"
+              :aria-busy="entry.empty ? undefined : arriving(entry) ? 'true' : 'false'"
               @click="tap($event, entry)"
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="awaited(entry) || pace.holding(entry.about?.id)" :drawn="pace.drawn(entry.about?.id)" />
+              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="awaited(entry)" :drawn="pace.drawn(entry.about?.id)" />
               <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
             </div>
-            <!-- Said once, from the server's having her message to the
-                 reply's end, whatever comes and goes of the dots, and beside
-                 the words, which are busy while they arrive. -->
-            <p v-if="entry.streaming" data-testid="replying" class="sr-only" role="status">{{ W.conversation.replying(agent) }}</p>
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"
@@ -653,8 +659,7 @@ onBeforeUnmount(() => {
           <p v-else-if="entry.about && !worded(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
             <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
           </p>
-          <!-- Under his last tile, so not while some are held. -->
-          <p v-else-if="stampOf(entry.key) && !pace.holding(entry.about?.id)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <p v-else-if="stampOf(entry.key) && !arriving(entry)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
       </template>
@@ -669,6 +674,9 @@ onBeforeUnmount(() => {
         <template #default>{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</template>
       </AppNote>
     </div>
+    <!-- On the page from the start, since a screen reader may pass over a
+         status that comes with its words in it. -->
+    <p data-testid="conversation-status" class="sr-only" role="status">{{ status }}</p>
     <JumpToLatest :shown="latestShown" @jump="toLatest(onScroll)" />
   </main>
 </template>

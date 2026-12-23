@@ -108,6 +108,8 @@ async function pass(milliseconds: number) {
   await nextTick()
 }
 
+const said = () => [...root.querySelectorAll('[role=status]')].map((each) => each.textContent)
+
 // His last reply, as drawn: its tiles, whether the dots stand after them,
 // whether its time stands under it, and whether it is still busy.
 function his() {
@@ -175,14 +177,17 @@ describe('with the feature on', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('says its one status while the reply arrives, and nothing more while the rest is held', async () => {
+  it('says its one status while the reply arrives, and for as long as some of it is held', async () => {
     await conversation(ON)
     const turn = await ask()
-    const said = () => [...root.querySelectorAll('[role=status]')].map((each) => each.textContent)
     await tell(turn, `${WHOLE}\n\n`)
     expect([his().tiles.length, said()]).toEqual([1, ['Rowan is replying']])
     await turn.end(reply(WHOLE))
-    expect([his().tiles.length, said()]).toEqual([1, []])
+    expect([his().tiles.length, said()]).toEqual([1, ['Rowan is replying']])
+    await pass(1600)
+    expect([his().tiles.length, said()]).toEqual([2, ['Rowan is replying']])
+    await pass(1100)
+    expect([his().tiles.length, said()]).toEqual([3, ['']])
   })
 
   it('goes on where it was when the conversation is read again', async () => {

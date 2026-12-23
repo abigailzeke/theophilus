@@ -449,7 +449,7 @@ async function send(app, words) {
     await app.page.keyboard.type(words)
   }
   await app.press('[data-testid=composer-send]')
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=replying]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
+  await app.page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]') && !document.querySelector('[data-testid=message-status]'), { timeout: 15000 })
   await sleep(SETTLED)
 }
 
@@ -468,7 +468,7 @@ async function sentAgain(app, selector) {
   for (const started = Date.now(); app.heard.sent().length === before; await sleep(25)) {
     if (Date.now() - started >= 15000) throw new NotSentAgain('the App did not send the message again within 15000 ms')
   }
-  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
+  await app.page.waitForFunction(() => !document.querySelector('[data-testid=message-failure]') && !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 15000 })
 }
 
 // Runs in the page: the look of the box's control, from computed style

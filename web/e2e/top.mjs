@@ -269,7 +269,7 @@ async function walk(theme, viewport, name) {
       turn.reply('Here is the plan: the Uffizi at 08:15, then Pisa.', 60000, 100000)
     })
     await send(tab, 'Plan Saturday for me.')
-    await tab.waitForSelector('[data-testid=replying]')
+    await tab.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     await tab.waitForFunction(() => document.getElementById('update-now')?.getAttribute('aria-disabled') === 'true')
     await tab.click('#update-now')
     await sleep(150)

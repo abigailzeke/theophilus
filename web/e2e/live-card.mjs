@@ -219,7 +219,7 @@ function replyDrawn() {
     pictures: [...his.querySelectorAll('[data-testid=file-picture]')].map((tile) => tile.querySelector('img')?.getAttribute('src')),
     cards: [...his.querySelectorAll('[data-testid=file-card]')].map((card) => card.querySelector('[data-testid=file-name]')?.textContent),
     documents: [...his.querySelectorAll('[data-testid=file-document]')].map(named),
-    writing: !!his.querySelector('[data-testid=replying]'),
+    writing: !!his.querySelector('[aria-busy=true]'),
     dots: his.querySelectorAll('[data-slot=typing-dots]').length,
     empty: his.querySelectorAll('[data-testid=empty-reply]').length,
     key: his.querySelector('[data-testid=message-more]')?.id ?? null,
@@ -279,7 +279,7 @@ async function arriving(server, mode, samples) {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       // Its words are drawn once they are sure, a moment after the last
       // piece (QUIET, lib/store.ts).
-      return his.querySelectorAll('[data-testid=reply-tile]').length && his.querySelectorAll('[data-testid=file-card]').length === 2 && [...his.querySelectorAll('[data-testid=file-picture] img')].every((img) => img.complete && img.naturalWidth > 0) && his.querySelector('[data-testid=replying]')
+      return his.querySelectorAll('[data-testid=reply-tile]').length && his.querySelectorAll('[data-testid=file-card]').length === 2 && [...his.querySelectorAll('[data-testid=file-picture] img')].every((img) => img.complete && img.naturalWidth > 0) && his.querySelector('[aria-busy=true]')
     }, { timeout: 10000 })
     const presented = await turn.presented()
     await heldFiles(where, paths, presented)
@@ -338,7 +338,7 @@ async function arriving(server, mode, samples) {
     await turn.land()
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
-      return !his.querySelector('[data-testid=replying]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
+      return !his.querySelector('[aria-busy=true]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
     }, { timeout: 10000 })
     await sleep(SETTLED)
     const samples_ = await page.evaluate(() => {
@@ -376,7 +376,7 @@ async function filesAlone(server, mode, samples) {
     await send(app, 'Just the files, please.')
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
-      return his.querySelectorAll('[data-testid=file-card]').length === 2 && his.querySelector('[data-testid=replying]')
+      return his.querySelectorAll('[data-testid=file-card]').length === 2 && his.querySelector('[aria-busy=true]')
     }, { timeout: 10000 })
     await heldFiles(where, paths, await turn.presented())
     await sleep(SETTLED)
@@ -390,7 +390,7 @@ async function filesAlone(server, mode, samples) {
     await turn.land()
     await page.waitForFunction(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
-      return !his.querySelector('[data-testid=replying]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
+      return !his.querySelector('[aria-busy=true]') && his.querySelector('[data-testid=message-more]')?.id.startsWith('more-s')
     }, { timeout: 10000 })
     await sleep(SETTLED)
     const after = await page.evaluate(replyDrawn)

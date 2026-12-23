@@ -58,7 +58,7 @@ describe('a reply on its way', () => {
     await nextTick()
     const seen = () => {
       const typing = root.querySelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=typing]')
-      const said = [...root.querySelectorAll('[data-testid=agent-message] [role=status]')]
+      const said = [...root.querySelectorAll('[role=status]')]
       return {
         dots: typing?.querySelectorAll('[data-slot=typing-dot]').length,
         hidden: typing?.getAttribute('aria-hidden'),
@@ -73,14 +73,14 @@ describe('a reply on its way', () => {
     const reply = root.querySelector('[data-testid=agent-message] [data-testid=reply-text]')?.textContent
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'answered', 'From 8:15.')]
     await nextTick()
-    const after = root.querySelector('[data-testid=typing], [role=status]')
+    const after = { typing: root.querySelector('[data-testid=typing]'), said: seen().said }
     app.unmount()
     fake.store.state.pending = []
     const indicator = { dots: 3, hidden: 'true', said: ['Rowan is replying'], busy: [false] }
     expect(before).toEqual(indicator)
     expect(under).toEqual(indicator)
     expect(reply).toContain('From 8:15.')
-    expect(after).toBeNull()
+    expect(after).toEqual({ typing: null, said: [''] })
     expect(root.textContent).not.toContain('The reply is being written.')
   })
 })

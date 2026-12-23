@@ -362,7 +362,7 @@ try {
         const reply = slowReply(stub)
         await forgetShown(page)
         await send(page, 'Could you write out the whole day?')
-        await page.waitForSelector('[data-testid=replying]')
+        await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
         await sleep(1200)
         const streaming = await view(page)
         record(`${mode}: while a reply streams in view, the conversation follows it and no way back is drawn`, streaming.below < 1 && !(await everShown(page)), JSON.stringify({ ...streaming, everShown: await everShown(page) }))
@@ -394,7 +394,7 @@ try {
           after.every((below) => below < 1) && grewMore > grew && !(await shown(page)), JSON.stringify({ after, grew, grewMore }))
         record(`${mode}: after a press, the focus is on neither the body nor the box`, !focus.body && !focus.box, JSON.stringify(focus))
         reply.ended = true
-        await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 5000 })
+        await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 5000 })
       } catch (error) {
         record(`${mode}: a press while a reply arrives, the walk`, false, error.message.split('\n')[0])
       } finally {

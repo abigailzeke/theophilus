@@ -147,7 +147,7 @@ describe('a reply, in every state', () => {
     fake.store.state.pending = [pending('streaming', 'The Baptistery opens at 8:15.\n\n')]
     await nextTick()
     const kind = (reply: Element) =>
-      reply.closest('[data-testid=earlier]') ? 'earlier' : reply.querySelector('[data-testid=empty-reply]') ? 'empty' : reply.querySelector('[data-testid=replying]') ? 'arriving' : 'whole'
+      reply.closest('[data-testid=earlier]') ? 'earlier' : reply.querySelector('[data-testid=empty-reply]') ? 'empty' : reply.querySelector('[aria-busy=true]') ? 'arriving' : 'whole'
     const seen = {
       replies: [...root.querySelectorAll('[data-testid=agent-message]')].map(kind),
       portraits: root.querySelectorAll('[data-testid=agent-message] [data-testid=agent-portrait]').length,

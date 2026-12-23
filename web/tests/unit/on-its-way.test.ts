@@ -1,9 +1,9 @@
 // A message and its reply on their way, as this device draws them from the
 // press on Send to the reply's end: "Sending…" under her message until the
-// reply's stream opens, which the server opens once it has the message;
-// from then on her message's time, and the three dots where his reply will
-// stand, until something of his is drawn; and one status said for it all.
-// A message that failed, and one a memory update holds, keep their words.
+// server says that it is recorded; from then on her message's time, and the
+// three dots where his reply will stand, until something of his is drawn;
+// and one status, on the page throughout, whose words change. A message
+// that failed, and one a memory update holds, keep their words.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +46,8 @@ async function sent() {
   const app = createApp(ConversationView)
   app.mount(root)
   unmount = () => app.unmount()
+  const status = root.querySelector('[role=status]')
+  const before = { status, said: status?.textContent }
   let turn: StreamHandlers = {}
   let end: (outcome: Outcome) => void = () => {}
   fake.world.steps.push((_id, _text, handlers) => {
@@ -70,31 +72,35 @@ async function sent() {
       dots: all('[data-testid=agent-message] [data-slot=typing-dot]').length,
       tiles: all('[data-testid=agent-message] [data-testid=reply-tile]').length,
       cards: all('[data-testid=agent-message] [data-testid=file-card]').length,
+      ended: all('[data-testid=agent-message] [data-testid=stamp]').length === 1,
       said: all('[role=status]').map((each) => each.textContent),
     }
   }
-  return { fake, root, all, drawn, turn: () => turn, end: (outcome: Outcome) => end(outcome) }
+  return { fake, before, root, all, drawn, turn: () => turn, end: (outcome: Outcome) => end(outcome) }
 }
 
 const REPLYING = ['Rowan is replying']
 
 describe('a message on its way', () => {
-  it('says that it is sending until the stream opens, and from then on shows its time, with the dots on his side', async () => {
+  it('says that it is sending until the server has it recorded, and from then on shows its time, with the dots on his side', async () => {
     const { drawn, turn } = await sent()
-    expect(await drawn()).toEqual({ sending: [W.conversation.sending], timed: false, dots: 0, tiles: 0, cards: 0, said: [W.conversation.sending] })
-    expect(await drawn(() => turn().started?.())).toEqual({ sending: [], timed: true, dots: 3, tiles: 0, cards: 0, said: REPLYING })
+    const none = { tiles: 0, cards: 0, ended: false }
+    expect(await drawn()).toEqual({ sending: [W.conversation.sending], timed: false, dots: 0, ...none, said: [W.conversation.sending] })
+    // A keep-alive of a stream that is open: heard, and no word of it.
+    expect(await drawn(() => turn().heard?.())).toEqual({ sending: [W.conversation.sending], timed: false, dots: 0, ...none, said: [W.conversation.sending] })
+    expect(await drawn(() => turn().started?.())).toEqual({ sending: [], timed: true, dots: 3, ...none, said: REPLYING })
   })
 
   it('that the server never had keeps its failure’s words, with no time and no dots', async () => {
     const { drawn, all, end } = await sent()
-    expect(await drawn(() => end({ kind: 'unreachable' }))).toMatchObject({ sending: [], timed: false, dots: 0 })
+    expect(await drawn(() => end({ kind: 'unreachable' }))).toMatchObject({ sending: [], timed: false, dots: 0, said: [''] })
     expect(all('[data-testid=message-failure] p').map((each) => each.textContent?.trim())).toEqual([W.failure.unreachable])
   })
 
   it('that a memory update holds keeps its own words, with no time and no dots', async () => {
     const { drawn, all, fake } = await sent()
     const held = () => Object.assign(fake.store.state.pending[0], { status: 'waiting', failure: { sentence: W.failure.wrapping_up, action: null } })
-    expect(await drawn(held)).toMatchObject({ sending: [], timed: false, dots: 0 })
+    expect(await drawn(held)).toMatchObject({ sending: [], timed: false, dots: 0, said: [''] })
     expect(all('[data-testid=message-failure]').map((each) => [each.dataset.state, each.textContent?.trim()])).toEqual([['waiting', W.failure.wrapping_up]])
   })
 })
@@ -110,7 +116,7 @@ describe('the dots on his side', () => {
     expect(first).toBe(true)
     // What comes next is still on its way, so the dots stand for it.
     expect(tiles).toEqual([['reply-tile', true], ['typing', false]])
-    expect(await drawn(() => end(reply('The Baptistery opens at 8:15.')))).toMatchObject({ dots: 0, tiles: 1, said: [] })
+    expect(await drawn(() => end(reply('The Baptistery opens at 8:15.')))).toMatchObject({ dots: 0, tiles: 1, ended: true, said: [''] })
   })
 
   it('give way to a card, and never stand beside one', async () => {
@@ -129,15 +135,17 @@ describe('the dots on his side', () => {
     expect(await drawn(() => turn().settled?.({ id: 'r-1', answer: 'allow', by: 'user', withdrawn: null }))).toMatchObject({ dots: 3, said: REPLYING })
   })
 
-  it('come and go with one status, the same one from the stream’s opening to the reply’s end, and never inside the words that are busy', async () => {
-    const { root, drawn, turn, end } = await sent()
+  it('come and go with one status, on the page before her message and after the reply, and never inside the words that are busy', async () => {
+    const { before, root, drawn, turn, end } = await sent()
     const { request } = await import('./fake')
-    const seen = new Set<Element | null>()
+    const seen = new Set<Element | null>([before.status])
+    expect(before.said).toBe('')
     const look = () => {
       const status = root.querySelector('[role=status]')
       expect(status?.closest('[aria-busy]')).toBeNull()
       seen.add(status)
     }
+    look()
     for (const act of [
       () => turn().started?.(),
       () => turn().text?.('I’ll look it up.'),
@@ -148,7 +156,8 @@ describe('the dots on his side', () => {
       await drawn(act)
       look()
     }
-    expect(seen.size).toBe(1)
-    expect((await drawn(() => end(reply('I’ll look it up.\n\nThe dome is free on Friday.')))).said).toEqual([])
+    expect((await drawn(() => end(reply('I’ll look it up.\n\nThe dome is free on Friday.')))).said).toEqual([''])
+    look()
+    expect([...seen]).toEqual([before.status])
   })
 })

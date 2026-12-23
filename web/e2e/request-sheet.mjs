@@ -230,7 +230,7 @@ try {
     })
     const before = (await page.metrics()).TaskDuration
     await send(page, 'Write a long plan.')
-    await page.waitForFunction(() => document.querySelector('[data-testid=agent-message] [data-testid=message-text]') && !document.querySelector('[data-testid=replying]'), { timeout: 180000, polling: 500 })
+    await page.waitForFunction(() => document.querySelector('[data-testid=agent-message] [data-testid=message-text]') && !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 180000, polling: 500 })
     const busy = (await page.metrics()).TaskDuration - before
     record(`a reply of ${Math.round((piece.length * pieces) / 1000)} kB in ${pieces} pieces keeps the main thread busy under two seconds on a desktop CPU`, busy < 2,
       `${busy.toFixed(1)} s of main-thread work while it streamed for about ${(pieces * 0.012).toFixed(0)} s`)

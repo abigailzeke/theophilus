@@ -336,7 +336,7 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
     await page.click('#composer-text')
     await page.type('#composer-text', 'Plan the week.')
     await page.click('[data-testid=composer-send]')
-    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     await sleep(SETTLED)
     const shownWhole = await page.$eval(CONVERSATION, (scroller) => scroller.scrollHeight <= scroller.clientHeight + 1)
     await page.click('[data-testid=user-message]:has([data-testid=message-more]) [data-testid=message-text]')
@@ -348,7 +348,7 @@ async function followsAfterTheWayBack({ size, viewport, theme }) {
     await page.waitForSelector(CONVERSATION)
     await sleep(SETTLED)
     release()
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'), { timeout: 15000 })
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'), { timeout: 15000 })
     await sleep(SETTLED)
     const end = await page.$eval(CONVERSATION, (scroller) => ({ below: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight), past: Math.round(scroller.scrollHeight - scroller.clientHeight) }))
     record(`${mode}: in a conversation shown whole, a reply that grows past the screen after the way back from her message's log is followed to its end`,

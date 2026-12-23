@@ -243,7 +243,7 @@ async function run({ name, viewport, theme }) {
     // A reply on its way: the three dots in the agent's place, moving, each
     // rising in turn by the kit's animation, enter, and still when less
     // motion is asked; and one status, unseen, that says who is replying.
-    // The stream opens once the message is recorded, before any text.
+    // The stream says that the message is recorded, before any text.
     let release
     const gate = new Promise((resolve) => (release = resolve))
     stub.script(async (turn) => {
@@ -253,9 +253,9 @@ async function run({ name, viewport, theme }) {
       turn.reply('The Uffizi opens at 8:15.', 2000, 200000)
     })
     await send(page, 'When does the Uffizi open?')
-    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     const typing = await page.evaluate(() => {
-      const said = [...document.querySelectorAll('[data-testid=agent-message] [role=status]')]
+      const said = [...document.querySelectorAll('[data-testid=conversation-status]')]
       const typing = document.querySelector('[data-testid=agent-message] [data-testid=typing]')
       const dots = [...typing.querySelectorAll('[data-slot=typing-dot]')]
       return {
@@ -293,7 +293,7 @@ async function run({ name, viewport, theme }) {
     ])
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The Uffizi opens at 8:15.')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
 
     // 2,000 of 200,000 tokens is 1%.
     await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')
@@ -519,9 +519,9 @@ async function firstStart() {
     await page.type('#name-agent', 'Rowan')
     await page.type('#name-user', 'Ines')
     await page.click('[data-testid=names-form] button[type=submit]')
-    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     const typing = await page.evaluate(() => ({
-      name: document.querySelector('[data-testid=agent-message] [data-testid=replying]')?.textContent,
+      name: document.querySelector('[data-testid=conversation-status]')?.textContent,
       dots: document.querySelectorAll('[data-testid=agent-message] [data-slot=typing-dot]').length,
       sentence: document.body.textContent.includes('The reply is being written.'),
     }))
@@ -530,7 +530,7 @@ async function firstStart() {
     await page.screenshot({ path: path.join(SHOTS, '02b-typing-first-words-phone-light.png') })
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Hello Ines, I’m Rowan.')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
     assert.deepEqual(heard, [], 'messages in the console')
   } finally {
     await page.close().catch(() => undefined)
