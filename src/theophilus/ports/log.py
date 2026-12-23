@@ -22,8 +22,8 @@ Field kinds:
   word      an identifier from a fixed vocabulary, or an ID's form,
             matched whole by WORD
   time      ISO 8601, with its UTC offset
-  name      a tool's name or a route's form, at most NAME_LENGTH
-            characters
+  name      a tool's name, a route's form or a panel's ID, at most
+            NAME_LENGTH characters
   text:<n>  a bounded text (a masked command, a path, a host) of at most
             n characters, Theophilus's own marks included. A masked
             command keeps at most 2,000 of its own characters, and its
@@ -48,8 +48,8 @@ LEVELS: tuple[Level, ...] = ("debug", "info", "warning", "error")
 COMPONENTS = frozenset({
     "theophilus", "api_server", "scheduler", "worker", "tool_server",
     "chat_turn", "first_words", "naming", "wrap_up", "memory_task",
-    "guardrails", "user_settings", "agent_photo", "memory", "provider",
-    "agent", "log"})
+    "guardrails", "user_settings", "agent_photo", "dashboard", "memory",
+    "provider", "agent", "log"})
 
 # A word: an identifier from a fixed vocabulary, or an ID's form.
 WORD = re.compile(r"[A-Za-z0-9_.:/<>+-]{1,80}")
@@ -70,7 +70,7 @@ _INT = ("status", "rows", "count", "limit", "parts", "characters", "queued",
         "output_tokens", "cache_read_tokens", "cache_write_tokens",
         "context_tokens", "context_window", "port", "tool_server_port",
         "deleted", "kept", "wait_seconds", "waited_ms", "bytes", "width",
-        "height")
+        "height", "dropped")
 _BOOL = ("created", "open", "next_page", "stored", "retried", "removed",
          "on", "ran", "wrapped", "resumed", "background", "connectors",
          "app_files", "names_saved", "every_shell_command", "in_time",
@@ -83,7 +83,7 @@ _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "request", "grant", "call", "name", "caller", "image_type",
          "media_type")
 _TIME = ("due", "since", "older_than", "oldest")
-_NAME = ("tool", "grant_tool", "route")
+_NAME = ("tool", "grant_tool", "route", "panel")
 _TEXT = {"command": 8000, "path": PATH_LENGTH, "pattern": 500, "glob": 500,
          "host": 255, "subject": 500, "servers_seen": 500, "trace": 4000,
          "server": 255}

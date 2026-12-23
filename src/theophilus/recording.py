@@ -9,11 +9,12 @@ imports it, so the functions that do the work record nothing themselves.
             caller's name. A member with no describer is recorded with no
             fields, and a describer that raises gives no fields: recording
             never fails the call.
-  TABLES    the describers: one table per port, one for User settings and
-            one for the agent's photo.
+  TABLES    the describers: one table per port, one for User settings,
+            one for the agent's photo and one for the dashboard's file.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
-            agent's activity in a run, and each file the agent presents.
+            agent's activity in a run, each file the agent presents, and
+            each panel of the dashboard filled.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 
@@ -58,13 +59,16 @@ from theophilus.claude_code_tools import (
     GREP,
     WEB_FETCH,
 )
+from theophilus.dashboard_file import DashboardFile
 from theophilus.file_types import FileRefused
 from theophilus.guardrails import Decided, Settled, Waiting
 from theophilus.http_guard import BodyRefused
+from theophilus.panel_blocks import NotFilled
 from theophilus.ports.files import Files
 from theophilus.ports.log import (
     MARK_CLOSE,
     MARK_OPEN,
+    NAME_LENGTH,
     PATH_LENGTH,
     WORD,
     Entry,
@@ -498,6 +502,11 @@ def _server_named(entry: Any) -> dict[str, Value]:
         if isinstance(name, str) and name else {}
 
 
+def _panel(ident: Any) -> str | None:
+    """Return a panel's ID as an entry keeps it, cut to a name's length."""
+    return _bounded(ident, NAME_LENGTH)
+
+
 def _photo(photo: Any) -> dict[str, Value]:
     """Return what an entry keeps of the agent's photo: size, type, width
     and height, never its bytes."""
@@ -537,6 +546,21 @@ AGENT_PHOTO = Table(AgentPhoto, "agent_photo", (PhotoRefused,), {
         else _given(call.arg(0, "data"))),
     "remove": Member(
         "info", lambda call: {"removed": call.result} if _ok(call) else {}),
+}, own=True)
+
+# The dashboard's file records its own entries too. Recorded: a panel shown
+# or hidden, by its ID, which the dashboard has found to be one before it
+# is given here, so that no word taken from a route's ID is kept; and a
+# reading of a file that counts as no choice made, with the word for why.
+DASHBOARD = Table(DashboardFile, "dashboard", (), {
+    "read": Member(
+        "warning", lambda call: {"reason": _word(call.result.reason)}
+        if _ok(call) else {},
+        recorded=lambda call: not _ok(call) or
+        call.result.reason is not None),
+    "show": Member(
+        "info", lambda call: {"panel": _panel(call.arg(0, "panel")),
+                              "on": call.arg(1, "shown")}),
 }, own=True)
 
 # A notice is logged by its kind alone, at debug: what changed is in the
@@ -581,8 +605,8 @@ FILES = Table(Files, "files", (FileRefused, BodyRefused), {
 
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
-    MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, NOTICES,
-    FILES)}
+    MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, DASHBOARD,
+    NOTICES, FILES)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its
@@ -1035,6 +1059,35 @@ class Recorder:
         def passed(*args: Any, **kwargs: Any) -> Any:
             return function(*args, **kwargs)
         return _mark(passed)
+
+    # The dashboard.
+
+    def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
+        """Wrap the filling of a panel: record each as dashboard ·
+        panel_filled, by the panel's ID, how long it took, and how many
+        blocks, items and pairs of it did not fit and were dropped, at
+        warning when any was. One that could not be filled is recorded by
+        the error's class and its reason. Never a word of a panel."""
+        def recorded_filling(definition: Any, tool: Any) -> Any:
+            began = time.monotonic()
+            panel = _panel(definition.id)
+            try:
+                filled = fill(definition, tool)
+            except BaseException as error:
+                self.record("dashboard", "panel_filled",
+                            "warning" if isinstance(error, NotFilled)
+                            else "error", duration_ms=_milliseconds(began),
+                            outcome=_class(error), stamp="context",
+                            fields={"panel": panel, "reason": _word(
+                                getattr(error, "reason", None))})
+                raise
+            self.record("dashboard", "panel_filled",
+                        "warning" if filled.dropped else "debug",
+                        duration_ms=_milliseconds(began), outcome="ok",
+                        stamp="context",
+                        fields={"panel": panel, "dropped": filled.dropped})
+            return filled
+        return _mark(recorded_filling)
 
     # Guardrails.
 
