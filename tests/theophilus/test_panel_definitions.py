@@ -64,8 +64,8 @@ def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
 
 def test_the_marks_and_the_leads_are_these():
     # The App has an icon for each mark, and draws each lead its own way.
-    assert MARKS == ("queue", "memory", "context", "usage", "files",
-                     "calendar", "mail", "tool")
+    assert (*MARKS,) == ("queue", "memory", "context", "usage", "files",
+                         "calendar", "mail", "tool")
     assert LEADS == {"title": "title", "time": "time", "who": "note",
                      "picture": "picture"}
 
@@ -146,8 +146,23 @@ def test_a_definition_without_a_member_it_needs_is_refused(missing):
 
 
 @pytest.mark.parametrize("mark", MARKS)
-def test_a_definition_takes_each_mark(mark):
-    assert definition_of({**EVENTS, "mark": mark}).mark == mark
+def test_a_definition_the_server_fills_by_itself_takes_each_mark(mark):
+    assert definition_of({**ROWS, "mark": mark}).mark == mark
+
+
+@pytest.mark.parametrize("source", [TOOL, PROVIDER])
+def test_a_definition_of_another_source_takes_each_but_what_the_agent_asks_has(
+        source):
+    # So that none is drawn as the panel of what the agent asks.
+    given = {key: value for key, value in EVENTS.items() if key != "asks"}
+    asking, *others = MARKS
+    for mark in others:
+        assert definition_of({**given, "source": source,
+                              "mark": mark}).mark == mark
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**given, "source": source, "mark": asking})
+    assert str(raised.value) == \
+        "events: the mark queue is of a definition whose source is own"
 
 
 @pytest.mark.parametrize("mark", [None, "", "gmail", "Mail", "events", 3,
@@ -252,6 +267,7 @@ def altered(change):
     lambda data: data.update(tool=None),
     lambda data: data["tool"].pop("mark"),
     lambda data: data["tool"].update(mark="fares"),
+    lambda data: data["tool"].update(mark="queue"),
     lambda data: data["tool"].update(lead="title"),
     lambda data: data["tool"].update(blocks={"list": ["title"]}),
     lambda data: data["tool"].update(blocks={
@@ -259,6 +275,7 @@ def altered(change):
     ids=["no generic", "no panels", "extra", "no list", "one id twice",
          "one tool twice", "generic with an id", "generic of null",
          "generic with no mark", "generic of another mark",
+         "generic with the mark of what is asked",
          "generic with a lead and no list",
          "generic with a list and no lead", "generic that asks"])
 def test_definitions_of_another_form_are_refused(change):
