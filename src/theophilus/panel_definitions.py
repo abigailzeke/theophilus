@@ -29,8 +29,10 @@ Each needs a field of the item, which the definition takes. The sources:
   provider  a fetch through the provider, which is off until the user
             switches it on: such a panel is never shown by default, and a
             definition that says otherwise is refused. What fills it can
-            be a stranger's words, so it takes no picture of a file, and
-            no questions, since it never asks the user for anything
+            be a stranger's words, so it takes no picture of a file
+
+Only a definition whose source is own takes questions: a tool's server can
+be a stranger's too, and nothing but the agent asks the user for anything.
 
 A definition whose source is the provider may also hold "asks", an object
 of whatever its source is to be asked for. It is kept as given and not
@@ -177,11 +179,11 @@ def definition_of(data: Any) -> Definition:
         raise DefinitionRefused(f"{id}: asks is an object, of a definition "
                                 f"whose source is {PROVIDER}")
     blocks = _blocks(id, data["blocks"])
-    if source == PROVIDER and QUESTIONS in blocks:
-        raise DefinitionRefused(f"{id}: a panel the provider fills takes no "
-                                f"{QUESTIONS}, since a stranger's words can "
-                                f"fill it, and it never asks the user for "
-                                f"anything")
+    if source != OWN and QUESTIONS in blocks:
+        raise DefinitionRefused(f"{id}: a definition whose source is not "
+                                f"{OWN} takes no {QUESTIONS}, since a "
+                                f"stranger's words can fill its panel, and "
+                                f"only the agent asks the user for anything")
     if source == PROVIDER and any(PICTURE in taken
                                   for taken in blocks.values()):
         raise DefinitionRefused(f"{id}: a panel the provider fills takes no "

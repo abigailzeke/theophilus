@@ -208,22 +208,24 @@ def test_a_panel_the_provider_fills_takes_no_picture(lead):
         "rows: a panel the provider fills takes no picture"
 
 
+@pytest.mark.parametrize("source", [TOOL, PROVIDER])
 @pytest.mark.parametrize("fields", [
     ["number", "asks", "question", "time"],
     ["number", "asks", "question", "time", "file", "picture"]],
     ids=["no picture", "a picture"])
-def test_a_panel_the_provider_fills_asks_the_user_nothing(fields):
-    asking = {**ROWS, "source": "provider", "shown": False, "blocks": {
+def test_only_a_panel_the_server_fills_by_itself_asks_the_user(source,
+                                                               fields):
+    asking = {**ROWS, "source": source, "shown": False, "blocks": {
         "text": ["text"], "questions": fields}}
     del asking["lead"]
     with pytest.raises(DefinitionRefused) as raised:
         definition_of(asking)
     assert str(raised.value) == (
-        "rows: a panel the provider fills takes no questions, since a "
-        "stranger's words can fill it, and it never asks the user for "
-        "anything")
-    # One the server fills by itself may ask, and has no lead.
-    assert definition_of({**asking, "source": "own"}).lead is None
+        "rows: a definition whose source is not own takes no questions, "
+        "since a stranger's words can fill its panel, and only the agent "
+        "asks the user for anything")
+    # And the server's own has no lead.
+    assert definition_of({**asking, "source": OWN}).lead is None
 
 
 def test_a_tool_and_what_is_asked_may_be_left_out():
@@ -251,12 +253,14 @@ def altered(change):
     lambda data: data["tool"].pop("mark"),
     lambda data: data["tool"].update(mark="fares"),
     lambda data: data["tool"].update(lead="title"),
-    lambda data: data["tool"].update(blocks={"list": ["title"]})],
+    lambda data: data["tool"].update(blocks={"list": ["title"]}),
+    lambda data: data["tool"].update(blocks={
+        "questions": ["number", "asks", "question", "time"]})],
     ids=["no generic", "no panels", "extra", "no list", "one id twice",
          "one tool twice", "generic with an id", "generic of null",
          "generic with no mark", "generic of another mark",
          "generic with a lead and no list",
-         "generic with a list and no lead"])
+         "generic with a list and no lead", "generic that asks"])
 def test_definitions_of_another_form_are_refused(change):
     with pytest.raises(DefinitionRefused):
         definitions_of(altered(change))
