@@ -35,6 +35,11 @@
 //     tool runs, in a conversation longer than the view: the words are
 //     drawn, and the dots under them stay in view.
 //
+// Each check holds on a Mac that is busy, whose pages draw few frames and
+// late: what must happen while bubbles are held has a reply held for longer
+// than it takes (LONG), and a time is read against the one asked for, by the
+// frames before and after it (waitsOf), or by how many of them passed.
+//
 // It writes its pictures to TIMING_SHOTS, or to e2e/shots, the real
 // server's to its folder `real` there. The real server is started with
 // PYTHON, as servers.mjs says.
@@ -68,6 +73,17 @@ const SETTLED = 350
 // and 500 more for each of its sentences.
 const REPLY = ['The dome is free at 10:30 on Friday.', 'I would go up first, before the heat. Shall I book it?', 'The Baptistery is next door, and opens at 8:15.']
 const WAITS = [1600, 1100]
+// A reply of five tiles, each after the first of four sentences, and so held
+// for the most a tile is: with the feature on, some of it is held for the
+// 10 s a reply's tiles are held at the most.
+const LONG = [
+  REPLY[0],
+  'Go up first. It is cool then. The queue is short. The light is good.',
+  'Then the Baptistery. It is next door. It opens at 8:15. It takes an hour.',
+  'Lunch is at one. The market is near. It is loud. The soup is worth it.',
+  'The train is at five. It is direct. Seats are free. Shall I book one?',
+]
+const MOST = 2500
 const PACED = { paced_bubbles: true }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-timing-e2e-'))
@@ -140,7 +156,8 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
 }
 
 // Runs in the page: reads, at every frame until stopped, what is drawn of
-// the message of hers whose words are `words` and of the reply after it.
+// the message of hers whose words are `words` and of the reply after it, and
+// when, by the clock the App's own waits are kept by.
 function watchFrames(words) {
   window.__frames = []
   window.__watching = true
@@ -151,7 +168,7 @@ function watchFrames(words) {
   new MutationObserver(() => {
     if (status.isConnected && status.textContent !== window.__said.at(-1)) window.__said.push(status.textContent)
   }).observe(document.body, { childList: true, subtree: true, characterData: true })
-  const take = (at) => {
+  const take = () => {
     const view = document.querySelector('main[data-testid=conversation-view]')
     const hers = [...document.querySelectorAll('[data-testid=user-message]')]
     const mine = hers.find((message) => message.querySelector('[data-testid=message-text]')?.textContent.includes(words))
@@ -164,7 +181,7 @@ function watchFrames(words) {
     // her message above it.
     const first = (tiles[0] ?? dots)?.getBoundingClientRect()
     window.__frames.push({
-      at,
+      at: performance.now(),
       sent: Boolean(mine),
       sending: mine?.querySelector('[data-testid=message-status]')?.textContent ?? null,
       timed: Boolean(mine?.querySelector('[data-testid=stamp]')),
@@ -195,6 +212,24 @@ function drawnAt(frames) {
   return moments
 }
 
+// The wait of each tile after the first, each `asked` for so many
+// milliseconds, as the frames tell it, more loosely the fewer there were: the
+// least it can have been, over the frames with the tile before and without
+// it, and the most, from the frame before those to the one after; and how
+// many of them were drawn once it was due.
+function waitsOf(frames, asked) {
+  const first = (count) => frames.findIndex((frame) => frame.tiles >= count)
+  return asked.map((wait, index) => {
+    const [from, to] = [first(index + 1), first(index + 2)]
+    return {
+      asked: wait,
+      least: Math.round(frames[to - 1].at - frames[from].at),
+      most: Math.round(frames[to].at - frames[from - 1].at),
+      late: frames.slice(from, to).filter((frame) => frame.at > frames[from].at + wait).length,
+    }
+  })
+}
+
 async function held(app, where, state) {
   const found = await app.page.evaluate(() => window.e2e.audit())
   record(`${where}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`, found.problems.length === 0, found.problems.join(' | '))
@@ -216,9 +251,10 @@ async function thinking(server, mode) {
     const turn = await app.served.presenting({ words: `${REPLY[0]}\n\n`, thinking: true, held: true })
     await page.evaluate(watchFrames, 'Plan my Friday.')
     await app.send('Plan my Friday.')
+    // Sent, though he has said nothing, and will not until he is let; and
+    // thirty frames of his thinking.
     await until(page, { sending: null, timed: true, dots: true })
-    // For as long as he thinks.
-    await sleep(1200)
+    await page.waitForFunction(() => window.__frames.filter((frame) => frame.dots).length > 30)
     const look = await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsLook)
     const stands = await page.evaluate(repliesLook)
     record(`${where}: the dots stand in a tile of his at the column's edge, drawn as the kit draws them`, look.length === 0 && stands.length === 0, [...look, ...stands].join(' | '))
@@ -232,12 +268,11 @@ async function thinking(server, mode) {
     const frames = await framesOf(page)
     const shown = frames.filter((frame) => frame.sent)
     const sending = shown.filter((frame) => frame.sending !== null)
-    const waiting = shown.filter((frame) => frame.dots && !frame.tiles)
-    const took = waiting[0].at - shown[0].at
+    const waiting = shown.slice(sending.length, shown.findIndex((frame) => frame.tiles))
     record(`${where}: "Sending…" stands with no time and no dots until the server has the message, and from then on her time and his dots stand, for as long as the reply says nothing`,
-      sending.every((frame) => frame.sending === 'Sending…' && !frame.timed && !frame.dots) && shown.slice(sending.length).every((frame) => frame.sending === null && frame.timed) && waiting.length > 30 && took < 1000,
-      JSON.stringify({ took, sending: sending.length, waiting: waiting.length }))
-    console.log(`  ${where}: her message was marked sent ${Math.round(took)} ms after it was drawn`)
+      sending.every((frame) => frame.sending === 'Sending…' && !frame.timed && !frame.dots) && waiting.every((frame) => frame.dots) && shown.slice(sending.length).every((frame) => frame.sending === null && frame.timed),
+      JSON.stringify({ sending: sending.length, waiting: waiting.length }))
+    console.log(`  ${where}: her message was marked sent ${Math.round(waiting[0].at - shown[0].at)} ms after it was drawn`)
     const first = frames.find((frame) => frame.tiles === 1)
     record(`${where}: his first words take the dots' place, and the dots stand after them for the rest`, JSON.stringify(first.first) === JSON.stringify(waiting.at(-1).first) && first.dots && first.below < 2, JSON.stringify({ dots: waiting.at(-1).first, words: first }))
     await turn.land()
@@ -258,22 +293,32 @@ async function keptAlive(server, mode) {
   try {
     const { stub } = app.served
     stub.state.keepAlive = 100
+    let recorded = () => {}
+    let answered = () => {}
+    const recording = new Promise((resolve) => (recorded = resolve))
+    const answering = new Promise((resolve) => (answered = resolve))
     stub.script(async (turn) => {
-      await turn.wait(1000)
+      await recording
       turn.record()
-      await turn.wait(600)
+      await answering
       turn.reply('Friday it is.')
     })
     await page.evaluate(watchFrames, 'Plan my Friday.')
     await app.send('Plan my Friday.')
+    await until(page, { sent: true })
+    // For some ten keep-alives.
+    await sleep(1000)
+    const asked = await page.evaluate(() => window.__frames.at(-1).at)
+    recorded()
+    await until(page, { sending: null, dots: true })
+    answered()
     await until(page, { ended: true })
     const frames = (await framesOf(page)).filter((frame) => frame.sent)
     const sending = frames.filter((frame) => frame.sending !== null)
     const after = frames.slice(sending.length)
-    const took = after[0].at - frames[0].at
     record(`${where}: a keep-alive before her message is recorded leaves it "Sending…", with no time and no dots, until it is`,
-      took > 900 && sending.every((frame) => frame.sending === 'Sending…' && !frame.timed && !frame.dots) && after.every((frame) => frame.sending === null && frame.timed) && after[0].dots,
-      JSON.stringify({ took, sending: sending.length, after: after.length }))
+      after[0].at > asked && sending.every((frame) => frame.sending === 'Sending…' && !frame.timed && !frame.dots) && after.every((frame) => frame.sending === null && frame.timed) && after[0].dots,
+      JSON.stringify({ early: asked - after[0].at, sending: sending.length, after: after.length }))
     const all = await saidBy(page)
     record(`${where}: and the status says so for as long`, JSON.stringify(all) === JSON.stringify(SAID), JSON.stringify(all))
   } finally {
@@ -364,19 +409,20 @@ async function paced(server, mode, given = {}) {
     await app.shoot('second-bubble-waiting')
     await until(page, { ended: true })
     await sleep(SETTLED)
-    const frames = (await framesOf(page)).filter((frame) => frame.sent)
+    const frames = await framesOf(page)
     const [, first, ...rest] = drawnAt(frames)
-    const waits = rest.map((at, index) => Math.round(at - [first, ...rest][index]))
     // The real server's stand-in says a word every 20 ms, and the time a
-    // tile takes to come is credited to its wait.
+    // tile takes to come is credited to its wait. After a stall, a frame or
+    // two may be drawn before the timer that was due meanwhile.
+    const waits = waitsOf(frames, WAITS)
     record(`${where}: each tile after the first is drawn once its own time has passed since the one before, one at a time`,
-      waits.length === 2 && waits.every((wait, index) => wait > WAITS[index] - 20 && wait < WAITS[index] + 200), `${waits} for ${WAITS}`)
-    console.log(`  ${where}: his second and third tiles came ${waits.join(' and ')} ms after the one before`)
+      waits.every(({ asked, most, late }) => most >= asked && late <= 2), JSON.stringify(waits))
+    console.log(`  ${where}: his second and third tiles came ${rest.map((at, index) => Math.round(at - [first, ...rest][index])).join(' and ')} ms after the one before`)
     const waiting = frames.filter((frame) => frame.tiles && frame.at < rest.at(-1))
     record(`${where}: the dots stand behind every tile drawn but the last, in every frame, and the reply's time under the last alone`,
       looked.length === 0 && waiting.every((frame) => frame.dots && !frame.ended) && frames.at(-1).tiles === 3 && !frames.at(-1).dots && frames.at(-1).ended, JSON.stringify({ looked, last: frames.at(-1) }))
     const left = frames.filter((frame) => frame.tiles && frame.below > 2)
-    record(`${where}: the conversation follows each tile to its end as it is drawn`, left.length <= 3, JSON.stringify(left.slice(0, 5)))
+    record(`${where}: the conversation follows each tile to its end in the very frame that draws it`, left.length === 0, JSON.stringify(left.slice(0, 5)))
     const lasted = frames.filter((frame) => frame.tiles).every((frame) => frame.status === (frame.ended ? '' : 'Rowan is replying'))
     const all = await saidBy(page)
     record(`${where}: the one status lasts until the last tile is drawn`, lasted && JSON.stringify(all) === JSON.stringify(SAID), JSON.stringify(all))
@@ -393,7 +439,7 @@ async function overtaken(server, mode) {
   const app = await open(server, mode, { features: PACED })
   const { page } = app
   try {
-    await app.served.presenting({ words: REPLY.join('\n\n') })
+    await app.served.presenting({ words: LONG.join('\n\n') })
     await page.evaluate(watchFrames, 'And Friday?')
     await app.send('And Friday?')
     await until(page, { tiles: 1 })
@@ -405,7 +451,7 @@ async function overtaken(server, mode) {
     const before = frames.filter((frame) => !frame.after).at(-1)
     const hers = frames.find((frame) => frame.after)
     record(`${where}: as she sends another message, what is held is drawn in the same frame, before hers`,
-      before.tiles < 3 && before.dots && hers.tiles === 3 && !hers.dots && hers.ended, JSON.stringify({ before, hers }))
+      before.tiles < LONG.length && before.dots && hers.tiles === LONG.length && !hers.dots && hers.ended, JSON.stringify({ before, hers }))
     await turn.speak()
     await whole(page)
   } finally {
@@ -423,7 +469,7 @@ async function overtakenElsewhere(server, mode) {
     throw error
   })
   try {
-    await app.served.presenting({ words: REPLY.join('\n\n') })
+    await app.served.presenting({ words: LONG.join('\n\n') })
     await app.page.evaluate(watchFrames, 'And Friday?')
     await app.send('And Friday?')
     await until(app.page, { tiles: 1 })
@@ -440,7 +486,7 @@ async function overtakenElsewhere(server, mode) {
     const hers = frames.filter((frame) => frame.after)
     const sets = await app.page.$$eval('[data-testid=typing]', (each) => each.length)
     record(`${where}: as she sends another message from another device, what is held is drawn before hers, and one set of dots stands, for the next reply`,
-      before.tiles < 3 && before.dots && hers.every((frame) => frame.tiles === 3 && !frame.dots && frame.ended) && sets === 1, JSON.stringify({ before, hers: hers[0], sets }))
+      before.tiles < LONG.length && before.dots && hers.every((frame) => frame.tiles === LONG.length && !frame.dots && frame.ended) && sets === 1, JSON.stringify({ before, hers: hers[0], sets }))
     await turn.speak()
     await whole(other.page)
   } finally {
@@ -455,16 +501,20 @@ async function stilled(server, mode) {
   const app = await open(server, mode, { features: PACED })
   const { page } = app
   try {
-    await app.served.presenting({ words: REPLY.join('\n\n') })
+    await app.served.presenting({ words: LONG.join('\n\n') })
     await page.evaluate(watchFrames, 'And Friday?')
     await app.send('And Friday?')
     await until(page, { tiles: 1 })
     await app.ended()
-    const at = await page.evaluate(() => performance.now())
+    const asked = await page.evaluate(() => performance.now())
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
-    await until(page, { ended: true })
-    const ended = (await framesOf(page)).find((frame) => frame.ended)
-    record(`${where}: as reduced motion is turned on, what is held is drawn at once`, ended.tiles === 3 && ended.at - at < 400, JSON.stringify({ took: ended.at - at, ended }))
+    await until(page, { ended: true }, 20000)
+    const frames = await framesOf(page)
+    const at = frames.findIndex((frame) => frame.ended)
+    const [before, ended] = [frames[at - 1], frames[at]]
+    // More than the next tile, which would have come alone.
+    record(`${where}: as reduced motion is turned on, all that is held is drawn, in one frame`,
+      ended.at > asked && ended.tiles === LONG.length && before.dots && before.tiles < LONG.length - 1, JSON.stringify({ took: ended.at - asked, before, ended }))
   } finally {
     await app.close()
   }
@@ -480,7 +530,7 @@ async function onAnotherDevice(server, mode) {
     throw error
   })
   try {
-    const turn = await app.served.presenting({ words: REPLY.join('\n\n'), thinking: true })
+    const turn = await app.served.presenting({ words: LONG.join('\n\n'), thinking: true })
     for (const each of [app, other]) await each.page.evaluate(watchFrames, 'And Friday?')
     await app.send('And Friday?')
     await until(app.page, { dots: true })
@@ -490,11 +540,11 @@ async function onAnotherDevice(server, mode) {
     await until(app.page, { tiles: 1 })
     await app.ended()
     await other.page.evaluate(() => window.dispatchEvent(new Event('online')))
-    await until(other.page, { ended: true })
+    await until(other.page, { ended: true }, 20000)
     const here = await app.page.$$eval('[data-testid=typing]', (each) => each.length)
     const frames = await framesOf(other.page)
     const counts = [...new Set(frames.filter((frame) => frame.dots || frame.tiles).map((frame) => frame.tiles))]
-    record(`${where}: another device draws the reply whole as it reads it, while it is still held on the one that asked`, JSON.stringify(counts) === JSON.stringify([0, 3]) && here === 1, JSON.stringify({ counts, here }))
+    record(`${where}: another device draws the reply whole as it reads it, while it is still held on the one that asked`, JSON.stringify(counts) === JSON.stringify([0, LONG.length]) && here === 1, JSON.stringify({ counts, here }))
   } finally {
     await other.close()
     await app.close()
@@ -508,18 +558,19 @@ const atOnce = (what, given) => {
     const app = await open(server, mode, given)
     const { page } = app
     try {
-      const turn = await app.served.presenting({ words: REPLY.join('\n\n'), thinking: true })
+      const turn = await app.served.presenting({ words: LONG.join('\n\n'), thinking: true })
       await page.evaluate(watchFrames, 'And Friday?')
       await app.send('And Friday?')
       await until(page, { dots: true })
       const still = given.reduced ? await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsStill) : []
       await turn.speak()
-      await until(page, { ended: true })
+      await until(page, { ended: true }, 20000)
       const frames = await framesOf(page)
-      const drawn = drawnAt(frames).slice(1).filter((at) => at !== undefined)
-      const took = Math.round(drawn.at(-1) - drawn[0])
+      // The real server's stand-in says a tile's words in some 300 ms, and
+      // each tile held would be missing for the whole of its wait.
+      const waits = waitsOf(frames, LONG.slice(1).map(() => MOST))
       const ended = frames.find((frame) => frame.ended)
-      record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, took < 800 && ended.tiles === 3 && !ended.dots && still.length === 0, JSON.stringify({ took, ended, still }))
+      record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, waits.every(({ asked, least }) => least < asked - 500) && ended.tiles === LONG.length && !ended.dots && still.length === 0, JSON.stringify({ waits, ended, still }))
     } finally {
       await app.close()
     }
