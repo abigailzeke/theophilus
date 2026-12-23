@@ -1534,19 +1534,16 @@ export const W = {
     usageName: 'Weekly usage',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
-    next: (time: string) => `Next update at ${time}`,
-    first: (time: string) => `First update at ${time}`,
+    // When the next update is due, or the first: "in 3h", or "at 04:00"
+    // where the server gives the hour alone.
+    next: (when: string) => `Next update ${when}`,
+    first: (when: string) => `First update ${when}`,
+    atHour: (time: string) => `at ${time}`,
     updating: 'Updating memory…',
     failed: 'Memory update failed',
     updateNow: 'Update now',
     // Shown in place of the next update once the context is half full.
     halfFull: 'Update memory to keep replies accurate.',
-    // How long ago, by the device's clock: minutes under an hour, hours
-    // under two days, then the day.
-    justNow: 'just now',
-    minutesAgo: (minutes: number) => `${minutes} min ago`,
-    hoursAgo: (hours: number) => `${hours} h ago`,
-    onDay: (day: string) => `on ${day}`,
   },
 
   // A time by its distance from now (lib/relative.ts): "6h ago" behind it

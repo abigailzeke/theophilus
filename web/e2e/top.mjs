@@ -52,15 +52,10 @@ const LONG_AGENT = 'Bartholomew Fitzwilliam-Hughes'
 const LONG_MODEL = 'Claude Sonnet 5.5 1M'
 const HALF = 'Update memory to keep replies accurate.'
 
-// The next 04:00 in Singapore, as the server writes it.
-function nextFour() {
-  const now = Date.now()
-  const local = new Date(now + 8 * HOUR)
-  let next = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), 4) - 8 * HOUR
-  if (next <= now) next += 24 * HOUR
-  return new Date(next).toISOString().replace(/\.\d+Z$/, 'Z')
-}
+// A time as the server writes it, and the next update's, three hours and a
+// half from now, which stays "in 3h" for the length of a walk.
 const seconds = (at) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z')
+const inThreeHours = () => seconds(Date.now() + 3.5 * HOUR)
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-top-e2e-'))
 await mkdir(SHOTS, { recursive: true })
@@ -132,7 +127,7 @@ async function walk(theme, viewport, name) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: false, agent: 'Theo', user: null }
   stub.state.models.chosen = { conversation: 'opus' }
-  stub.state.memory = { latest: null, updated_at: null, day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: null, updated_at: null, day_start_hour: 4, next_update_at: inThreeHours() }
   await stub.start()
   let release
   const gate = new Promise((resolve) => (release = resolve))
@@ -218,8 +213,8 @@ async function walk(theme, viewport, name) {
     assert.equal(before.model, 'Opus')
     assert.equal(before.context, 'Context')
     assert.equal(before.last, 'Memory not updated yet')
-    assert.equal(before.next, 'First update at 04:00')
-    assert.equal(before.line, 'Memory not updated yet First update at 04:00', 'the memory line\'s two parts, a space between them')
+    assert.equal(before.next, 'First update in 3h')
+    assert.equal(before.line, 'Memory not updated yet First update in 3h', 'the memory line\'s two parts, a space between them')
     assert.equal(before.update, null, 'nothing to update yet: Update now is not drawn')
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
@@ -350,7 +345,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
     // While it works, from half the context too: when the next update is
     // due, never the line that asks for one, and no Update now.
-    assert.equal((await top(tab)).next, 'Next update at 04:00')
+    assert.equal((await top(tab)).next, 'Next update in 3h')
     await oneRow(tab)
     await spinner(tab, true)
     await screen('06-updating', 'updating memory')
@@ -444,7 +439,7 @@ async function narrow(theme) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: LONG_AGENT, user: 'Ines' }
   stub.state.models.chosen = { conversation: LONG_MODEL }
-  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
   stub.state.session = 'open'
   stub.state.messages = [
     { id: 'u1', sender: 'user', text: 'Plan Saturday for me: the Uffizi, and Pisa if it fits.', time: new Date(Date.now() - 2 * 60000).toISOString() },
@@ -499,7 +494,7 @@ async function narrow(theme) {
 async function stillSpinner() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.memory = { latest: 'pending', updated_at: null, day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: 'pending', updated_at: null, day_start_hour: 4, next_update_at: inThreeHours() }
   stub.state.session = 'open'
   stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
   await stub.start()
@@ -529,7 +524,7 @@ async function stillSpinner() {
 async function noEarlierMessage() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR - 5 * 60000), day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR - 5 * 60000), day_start_hour: 4, next_update_at: inThreeHours() }
   stub.state.session = 'open'
   stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
   await stub.start()
@@ -537,11 +532,11 @@ async function noEarlierMessage() {
   try {
     await tab.waitForSelector('[data-testid=top] [data-testid=memory-last]')
     assert.equal(await tab.$('[data-testid=earlier]'), null, 'no earlier message is loaded')
-    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6 h ago')
-    assert.equal((await top(tab)).next, 'Next update at 04:00')
+    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6h ago')
+    assert.equal((await top(tab)).next, 'Next update in 3h')
     assert.deepEqual(heard, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
-    return 'the memory’s line on a device with no earlier message: Memory updated 6 h ago, Next update at 04:00'
+    return 'the memory’s line on a device with no earlier message: Memory updated 6h ago, Next update in 3h'
   } finally {
     await close()
     await stub.stop()

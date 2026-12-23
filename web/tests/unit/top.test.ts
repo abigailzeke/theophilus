@@ -9,7 +9,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATHER, READS_FOR } from '../../src/lib/live'
-import { agoWords, conversationModel, memoryLine, memoryOf, nextWords, updateHeld, type MemoryUpdates } from '../../src/lib/top'
+import { conversationModel, memoryLine, memoryOf, nextWords, updateHeld, type MemoryUpdates } from '../../src/lib/top'
 import { W } from '../../src/lib/words'
 import { fake, settle } from './fake'
 
@@ -52,54 +52,56 @@ describe('the memory’s read, as the server gives it', () => {
 })
 
 describe('the memory’s line', () => {
-  it('says how long ago: minutes under an hour, hours under two days, then the day', () => {
-    const ago = (minutes: number) => agoWords(new Date(NOW.getTime() - minutes * 60000), NOW, 'Asia/Singapore')
-    expect(ago(0)).toBe('just now')
-    expect(ago(-5)).toBe('just now')
-    expect(ago(1)).toBe('1 min ago')
-    expect(ago(59)).toBe('59 min ago')
-    expect(ago(60)).toBe('1 h ago')
-    expect(ago(6 * 60)).toBe('6 h ago')
-    expect(ago(47 * 60 + 59)).toBe('47 h ago')
-    expect(ago(48 * 60)).toBe('on Friday 11 December')
+  it('counts the last update behind this device’s clock, however long ago, and never by the day it fell on', () => {
+    const ago = (at: string) => memoryLine(updated(at), NOW).ago
+    expect(ago('2026-12-13T10:05:00+08:00')).toBe('just now')
+    expect(ago('2026-12-12T09:00:00+08:00')).toBe('1d ago')
+    expect(ago('2026-12-05T09:00:00+08:00')).toBe('1w ago')
+    expect(ago('2026-11-10T09:00:00+08:00')).toBe('1mo ago')
   })
 
   it('reads word for word, after an update and before any', () => {
-    expect(memoryLine(updated(SIX_AGO), NOW, { timeZone: 'Asia/Singapore' })).toEqual({ lead: 'Memory updated', ago: '6 h ago', next: 'Next update at 04:00', asks: false })
-    expect(memoryLine(never, NOW, { timeZone: 'Asia/Singapore' })).toEqual({
+    expect(memoryLine(updated(SIX_AGO), NOW)).toEqual({ lead: 'Memory updated', ago: '6h ago', next: 'Next update in 18h', asks: false })
+    expect(memoryLine(never, NOW)).toEqual({
       lead: 'Memory not updated yet',
       ago: null,
-      next: 'First update at 04:00',
+      next: 'First update in 18h',
       asks: false,
     })
     // Updated, at a time the memory cannot tell: no time is made up.
-    expect(memoryLine(updated(null), NOW, { timeZone: 'Asia/Singapore' })).toEqual({ lead: 'Memory updated', ago: null, next: 'Next update at 04:00', asks: false })
+    expect(memoryLine(updated(null), NOW)).toEqual({ lead: 'Memory updated', ago: null, next: 'Next update in 18h', asks: false })
   })
 
   it('says an update still working as working, and never as done, nor asks for another then', () => {
     const working = { ...updated(SIX_AGO), latest: 'pending' as const }
-    const said = { lead: 'Updating memory…', ago: null, next: 'Next update at 04:00', asks: false }
-    expect(memoryLine(working, NOW, { timeZone: 'Asia/Singapore' })).toEqual(said)
-    expect(memoryLine(working, NOW, { timeZone: 'Asia/Singapore', half: true })).toEqual(said)
+    const said = { lead: 'Updating memory…', ago: null, next: 'Next update in 18h', asks: false }
+    expect(memoryLine(working, NOW)).toEqual(said)
+    expect(memoryLine(working, NOW, { half: true })).toEqual(said)
     // Asked for on this device, before the read says so.
-    expect(memoryLine(updated(SIX_AGO), NOW, { timeZone: 'Asia/Singapore', working: true, half: true })).toEqual(said)
+    expect(memoryLine(updated(SIX_AGO), NOW, { working: true, half: true })).toEqual(said)
   })
 
   it('says a failed update as failed, with no time, and asks for an update from half the context', () => {
     const failed = { ...updated(SIX_AGO), latest: 'failed' as const }
     expect(W.top.failed).toBe('Memory update failed')
-    expect(memoryLine(failed, NOW, { timeZone: 'Asia/Singapore' })).toEqual({ lead: 'Memory update failed', ago: null, next: 'Next update at 04:00', asks: false })
-    expect(memoryLine(failed, NOW, { timeZone: 'Asia/Singapore', half: true }).next).toBe(W.top.halfFull)
-    expect(memoryLine(updated(SIX_AGO), NOW, { timeZone: 'Asia/Singapore', half: true }).next).toBe(W.top.halfFull)
-    expect(memoryLine(never, NOW, { timeZone: 'Asia/Singapore', half: true }).next).toBe(W.top.halfFull)
+    expect(memoryLine(failed, NOW)).toEqual({ lead: 'Memory update failed', ago: null, next: 'Next update in 18h', asks: false })
+    expect(memoryLine(failed, NOW, { half: true }).next).toBe(W.top.halfFull)
+    expect(memoryLine(updated(SIX_AGO), NOW, { half: true }).next).toBe(W.top.halfFull)
+    expect(memoryLine(never, NOW, { half: true }).next).toBe(W.top.halfFull)
   })
 
-  it('gives the next update in the device’s own time, a day on once it has passed, and the hour where the server gave none', () => {
-    expect(nextWords(updated(SIX_AGO), NOW, 'Asia/Singapore')).toBe('04:00')
-    expect(nextWords(updated(SIX_AGO), NOW, 'Europe/London')).toBe('20:00')
-    const later = new Date('2026-12-15T05:00:00+08:00')
-    expect(nextWords(updated(SIX_AGO), later, 'Asia/Singapore')).toBe('04:00')
-    expect(nextWords({ latest: 'done', updatedAt: SIX_AGO, hour: 6, next: null }, NOW)).toBe('06:00')
+  it('counts the next update ahead of this device’s clock, a day on once it has passed, and gives the hour where the server gave no time', () => {
+    const at = (now: string) => nextWords(updated(SIX_AGO), new Date(now))
+    expect(at('2026-12-14T00:30:00+08:00')).toBe('in 3h')
+    expect(at('2026-12-14T03:59:59+08:00')).toBe('in 1m')
+    // Passed while the page was open: the next day's, and the one after's.
+    expect(at('2026-12-14T04:00:00+08:00')).toBe('in 1d')
+    expect(at('2026-12-14T04:00:01+08:00')).toBe('in 23h')
+    expect(at('2026-12-15T05:00:00+08:00')).toBe('in 23h')
+    const unknown: MemoryUpdates = { latest: 'done', updatedAt: SIX_AGO, hour: 6, next: null }
+    expect(nextWords(unknown, NOW)).toBe('at 06:00')
+    expect(memoryLine(unknown, NOW).next).toBe('Next update at 06:00')
+    expect(memoryLine({ ...unknown, latest: null, updatedAt: null }, NOW).next).toBe('First update at 06:00')
   })
 })
 
@@ -256,8 +258,8 @@ describe('the top, drawn', () => {
     app.unmount()
     expect(seen).toEqual({
       name: 'Rowan',
-      line: expect.stringMatching(/^Memory updated \d+ (min|h) ago$|^Memory updated (just now|on .+)$/),
-      next: expect.stringMatching(/^Next update at \d\d:\d\d$/),
+      line: expect.stringMatching(/^Memory updated (just now|\d+(m|h|d|w|mo|y) ago)$/),
+      next: expect.stringMatching(/^Next update in \d+(m|h|d)$/),
       ago: expect.any(String),
       update: 'Update now',
       title: 'Update now',
@@ -332,7 +334,7 @@ describe('the top, drawn', () => {
     const now = [root.querySelector('[data-testid=conversation-top][data-state=half]') !== null, text(root, '[data-testid=memory-next]')]
     app.unmount()
     expect(was[0]).toBeNull()
-    expect(was[1]).toMatch(/^Next update at/)
+    expect(was[1]).toMatch(/^Next update in/)
     expect(now).toEqual([true, 'Update memory to keep replies accurate.'])
   })
 })

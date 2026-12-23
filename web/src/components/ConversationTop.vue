@@ -41,7 +41,7 @@ const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 
-// Read every 30 seconds, so "6 h ago" and the next update stay current.
+// Read every 30 seconds, so "6h ago" and "in 3h" stay current.
 const now = useNow()
 
 // An update running, per the server or on this device.
