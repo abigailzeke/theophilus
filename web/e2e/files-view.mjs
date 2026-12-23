@@ -422,7 +422,8 @@ function rowsLook() {
     if (Math.abs(own.right - 8 - remove.right) > 0.5) problems.push(`row ${at + 1}'s control ends ${own.right - remove.right} from the row's end`)
     if (link) {
       const box = link.getBoundingClientRect()
-      if (Math.abs(box.left - own.left) > 0.5 || box.right > remove.left + 0.5 || box.height < 43.5) problems.push(`row ${at + 1}'s link ${box.left}–${box.right}, ${box.height} tall`)
+      const gap = parseFloat(getComputedStyle(row).columnGap)
+      if (Math.abs(box.left - own.left) > 0.5 || Math.abs(remove.left - gap - box.right) > 0.5 || box.height < 43.5) problems.push(`row ${at + 1}'s link ${box.left}–${box.right}, ${box.height} tall, its control at ${remove.left}`)
       if (getComputedStyle(link).color !== colour('foreground')) problems.push(`row ${at + 1}'s words ${getComputedStyle(link).color}`)
     }
     const name = getComputedStyle(row.querySelector('[data-testid=file-row-name]'))

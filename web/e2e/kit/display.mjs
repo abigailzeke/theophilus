@@ -578,7 +578,8 @@ function rowLinkLook(state) {
     const [box, own, beside] = [link.getBoundingClientRect(), row.getBoundingClientRect(), actions.getBoundingClientRect()]
     const style = getComputedStyle(link)
     if (Math.abs(box.left - own.left) > 0.5) problems.push(`row ${at + 1}'s link starts ${box.left - own.left} in`)
-    if (box.right > beside.left + 0.5) problems.push(`row ${at + 1}'s link runs under its action`)
+    const gap = parseFloat(getComputedStyle(row).columnGap)
+    if (Math.abs(beside.left - gap - box.right) > 0.5) problems.push(`row ${at + 1}'s link ends ${beside.left - box.right} before its action, its row's gap ${gap}`)
     // The row's height, less the hairline that closes it.
     const inside = own.bottom - parseFloat(getComputedStyle(row).borderBottomWidth)
     if (Math.abs(box.top - own.top) > 0.5 || Math.abs(box.bottom - inside) > 0.5) problems.push(`row ${at + 1}'s link ${box.top}–${box.bottom} of the row's ${own.top}–${inside}`)
