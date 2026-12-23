@@ -1546,8 +1546,9 @@ export const W = {
     halfFull: 'Update memory to keep replies accurate.',
   },
 
-  // A time by its distance from now (lib/relative.ts): "6h ago" behind it
-  // and "in 3h" ahead of it. A month is "mo", since "m" is the minute.
+  // A time by its distance from now (lib/relative.ts), as it is drawn:
+  // "6h ago" behind it and "in 3h" ahead of it. A month is "mo", since "m"
+  // is the minute. A screen reader hears the browser's own long form.
   relative: {
     justNow: 'just now',
     behind: (time: string) => `${time} ago`,

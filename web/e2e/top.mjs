@@ -215,7 +215,7 @@ async function walk(theme, viewport, name) {
     assert.equal(before.context, 'Context')
     assert.equal(before.last, 'Memory not updated yet')
     assert.equal(before.next, 'First update in 3h')
-    assert.equal(before.line, 'Memory not updated yet First update in 3h', 'the memory line\'s two parts, a space between them')
+    assert.deepEqual(before.line, { eye: 'Memory not updated yet First update in 3h', heard: 'Memory not updated yet First update in 3 hours', copied: 'Memory not updated yet First update in 3h' }, 'the memory line\'s two parts, a space between them, short for the eye and for a copy and long for a screen reader')
     assert.equal(before.update, null, 'nothing to update yet: Update now is not drawn')
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
@@ -534,29 +534,38 @@ async function noEarlierMessage() {
     await tab.waitForSelector('[data-testid=top] [data-testid=memory-last]')
     assert.equal(await tab.$('[data-testid=earlier]'), null, 'no earlier message is loaded')
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6h ago')
-    assert.equal((await top(tab)).next, 'Next update in 3h')
+    assert.deepEqual((await top(tab)).line, { eye: 'Memory updated 6h ago Next update in 3h', heard: 'Memory updated 6 hours ago Next update in 3 hours', copied: 'Memory updated 6h ago Next update in 3h' })
     assert.deepEqual(heard, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
-    return 'the memory’s line on a device with no earlier message: Memory updated 6h ago, Next update in 3h'
+    return 'the memory’s line on a device with no earlier message: Memory updated 6h ago, Next update in 3h, and to a screen reader 6 hours ago, in 3 hours'
   } finally {
     await close()
     await stub.stop()
   }
 }
 
-// What the top says.
+// What the top says, as the eye has it.
 function top(tab) {
   return tab.evaluate(() => {
-    const text = (where) => document.querySelector(where)?.textContent.replace(/\s+/g, ' ').trim() ?? null
+    const text = (where) => window.e2e.said(document.querySelector(where)).eye
+    // What a selection of an element, taken whole, copies.
+    const copied = (element) => {
+      const selection = getSelection()
+      selection.selectAllChildren(element)
+      const words = selection.toString().replace(/\s+/g, ' ').trim()
+      selection.removeAllRanges()
+      return words
+    }
+    const line = document.querySelector('[data-testid=memory-last]')?.parentElement
     return {
       name: text('[data-testid=who-name]'),
       model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
       context: text('[data-testid=context-ring] [data-testid=meter-ring-label]'),
       last: text('[data-testid=memory-last]'),
       next: text('[data-testid=memory-next]'),
-      // The line whole, as a screen reader and a copy take it.
-      line: document.querySelector('[data-testid=memory-last]')?.parentElement.textContent ?? null,
-      update: text('#update-now'),
+      // The line whole, as the eye, a screen reader and a copy have it.
+      line: line ? { ...window.e2e.said(line), copied: copied(line) } : null,
+      update: document.querySelector('#update-now')?.textContent.trim() ?? null,
     }
   })
 }

@@ -90,7 +90,7 @@ export function topStyle() {
   want('the ground beneath the words', wordsAt >= 0 && stack.indexOf(ground) > wordsAt, true)
   want('the ground\'s blur', getComputedStyle(ground).backdropFilter, 'blur(4px)')
   for (const element of [...window.e2e.texts(header), ...header.querySelectorAll('button, a')]) {
-    if (!element.closest('[aria-hidden=true], [data-slot=bubble], [data-slot=alert]')) problems.push(`in no bubble: ${element.id || element.textContent.trim()}`)
+    if (!element.closest('[data-testid=agent-portrait], [data-slot=bubble], [data-slot=alert]')) problems.push(`in no bubble: ${element.id || element.textContent.trim()}`)
   }
   const line = header.querySelector('[data-testid=who-text] p')
   if (line) want('the memory line', getComputedStyle(line).color, colour('foreground'))

@@ -8,7 +8,7 @@
 
 import type { ModelRole } from './api'
 import { defaultLabel, modelLabel } from './models'
-import { DAY, relativeTime } from './relative'
+import { DAY, relativeTime, type Forms } from './relative'
 import { timeOf } from './when'
 import { W } from './words'
 
@@ -40,12 +40,15 @@ export function memoryOf(given: unknown): MemoryUpdates | null {
   return { latest: latest as MemoryUpdates['latest'], updatedAt: at(read.updated_at), hour, next: at(read.next_update_at) }
 }
 
+// Words that read the same short and long.
+const alike = (words: string): Forms => ({ short: words, long: words })
+
 // When the next update is due, by this device's clock: the server's next
 // start of a day. If that has passed while the page was open, it moves on
 // a day at a time. Without one, the server's hour as a time of day.
-export function nextWords(memory: MemoryUpdates, now: Date): string {
+export function nextWords(memory: MemoryUpdates, now: Date): Forms {
   const given = timeOf(memory.next)
-  if (!given) return W.top.atHour(`${String(memory.hour).padStart(2, '0')}:00`)
+  if (!given) return alike(W.top.atHour(`${String(memory.hour).padStart(2, '0')}:00`))
   let next = given.getTime()
   if (next <= now.getTime()) next += Math.ceil((now.getTime() - next + 1) / DAY) * DAY
   return relativeTime(new Date(next), now, 'ahead')
@@ -53,11 +56,12 @@ export function nextWords(memory: MemoryUpdates, now: Date): string {
 
 // The memory line's parts. `lead` and `ago` describe the last update, and
 // `ago` is drawn in the ink colour. `next` says when the next update is
-// due. `asks` is true when `next` asks for an update instead.
+// due. Each of the two is given short and long. `asks` is true when `next`
+// asks for an update instead.
 export interface MemoryLine {
   lead: string
-  ago: string | null
-  next: string
+  ago: Forms | null
+  next: Forms | null
   asks: boolean
 }
 
@@ -70,13 +74,14 @@ export interface MemoryLine {
 // - failed: says so; the conversation's own line offers Retry.
 export function memoryLine(memory: MemoryUpdates, now: Date, given: { working?: boolean; half?: boolean } = {}): MemoryLine {
   const { working = false, half = false } = given
-  const next = nextWords(memory, now)
-  if (working || memory.latest === 'pending') return { lead: W.top.updating, ago: null, next: W.top.next(next), asks: false }
-  const ask = half ? W.top.halfFull : null
-  if (memory.latest === null) return { lead: W.top.notYet, ago: null, next: ask ?? W.top.first(next), asks: half }
-  if (memory.latest === 'failed') return { lead: W.top.failed, ago: null, next: ask ?? W.top.next(next), asks: half }
+  const when = nextWords(memory, now)
+  const due = (say: (when: string) => string): Forms => ({ short: say(when.short), long: say(when.long) })
+  if (working || memory.latest === 'pending') return { lead: W.top.updating, ago: null, next: due(W.top.next), asks: false }
+  const ask = half ? alike(W.top.halfFull) : null
+  if (memory.latest === null) return { lead: W.top.notYet, ago: null, next: ask ?? due(W.top.first), asks: half }
+  if (memory.latest === 'failed') return { lead: W.top.failed, ago: null, next: ask ?? due(W.top.next), asks: half }
   const at = timeOf(memory.updatedAt)
-  return { lead: W.top.updated, ago: at ? relativeTime(at, now, 'behind') : null, next: ask ?? W.top.next(next), asks: half }
+  return { lead: W.top.updated, ago: at ? relativeTime(at, now, 'behind') : null, next: ask ?? due(W.top.next), asks: half }
 }
 
 // Whether an update is running, per the read or on this device. While it

@@ -4,7 +4,8 @@
 // - its name, cut with an ellipsis when too long, and the memory line
 //   under it. The line says when the memory was last updated and when it
 //   next is, counted on this device and kept current while the page is
-//   open; on a wide screen the two stand on one line;
+//   open, each short for the eye and long for a screen reader; on a wide
+//   screen the two stand on one line;
 // - "Update now", a round button with a circular arrow, named by its text;
 // - the folder button, named Files, which opens the Files view;
 // - the gear button, named Settings.
@@ -37,6 +38,7 @@ import { contextHalf } from '../lib/context'
 import { memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
+import TwoForms from './TwoForms'
 
 const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
 
@@ -53,7 +55,7 @@ const working = computed(() => updating(state.memory, state.wrapping))
 const half = computed(() => contextHalf(state.context))
 const line = computed<MemoryLine | null>(() => {
   if (state.memory) return memoryLine(state.memory, now.value, { working: working.value, half: half.value })
-  return working.value ? { lead: W.top.updating, ago: null, next: '', asks: false } : null
+  return working.value ? { lead: W.top.updating, ago: null, next: null, asks: false } : null
 })
 
 // Something to update: a user message since the memory was last updated,
@@ -76,7 +78,7 @@ function update() {
         <p v-if="line" class="text-xs text-foreground wrap-anywhere">
           <span data-testid="memory-last" class="block md:inline"
             ><Spinner v-if="working" class="mr-1 inline align-text-bottom" />{{ line.lead
-            }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground">{{ line.ago }}</b></template></span
+            }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground"><TwoForms v-bind="line.ago" /></b></template></span
           >
           <!-- A space between the two, which a screen reader and a copy keep,
                and a dot after it on a wide screen, where they share a line. -->
@@ -86,8 +88,9 @@ function update() {
             data-testid="memory-next"
             :data-state="line.asks ? 'half' : undefined"
             class="block md:inline md:before:mr-1.5 md:before:ml-0.5 md:before:content-['·']"
-            >{{ line.next }}</span
           >
+            <TwoForms v-bind="line.next" />
+          </span>
         </p>
       </Bubble>
     </div>

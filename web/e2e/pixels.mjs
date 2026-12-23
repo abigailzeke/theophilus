@@ -5,11 +5,11 @@
 
 // Takes the words and the marks of what `selector` finds off the page, and
 // gives each with its box, its ink and the least contrast it is held to:
-// each line of words, 4.5 to 1, and each icon, 3 to 1. A picture kept from
-// a screen reader, such as the agent's portrait, is neither. inksBack()
-// puts them back.
+// each line of words, 4.5 to 1, and each icon, 3 to 1. The agent's
+// portrait, whose initial stands for a photo, is a picture and neither.
+// inksBack() puts them back.
 export const inksOff = (page, selector) => page.$eval(selector, (root) => {
-  const drawn = (element) => element && !window.e2e.unseen(element) && !element.closest('[aria-hidden=true]')
+  const drawn = (element) => element && !window.e2e.unseen(element) && !element.closest('[data-testid=agent-portrait]')
   // A box, less what a part that cuts its words short cuts off.
   const seen = (box, element) => {
     let { left, top, right, bottom } = box

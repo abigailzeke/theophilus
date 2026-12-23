@@ -243,6 +243,18 @@ function measures() {
   }
   const named = (element) => element.getAttribute('data-testid') || element.tagName.toLowerCase()
 
+  // An element's words, one space between them, as the eye has them, less
+  // what is drawn nowhere, and as a screen reader has them, less what is
+  // hidden from it.
+  function said(element) {
+    if (!element) return { eye: null, heard: null }
+    const texts = []
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node)
+    const words = (kept) => texts.filter(kept).map((node) => node.textContent).join('').replace(/\s+/g, ' ').trim()
+    return { eye: words((node) => !unseen(node.parentElement)), heard: words((node) => !node.parentElement.closest('[aria-hidden=true]')) }
+  }
+
   // The elements drawn inside `root` that hold text of their own, in the
   // window, or anywhere with `anywhere`.
   function texts(root = document.body, { anywhere = false } = {}) {
@@ -379,5 +391,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, said, texts, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
 }
