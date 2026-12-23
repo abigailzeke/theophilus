@@ -32,7 +32,7 @@
 // they are; each reply cut into tiles by ReplyText, with its time once;
 // the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
-import { useDocumentVisibility } from '@vueuse/core'
+import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -43,7 +43,7 @@ import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, ty
 import { featureOn, PACED_BUBBLES } from '../lib/features'
 import type { AttachedFile } from '../lib/files'
 import { RING, toneClasses, toneOf } from '../lib/tiles'
-import { reducedMotion, useLatest } from '../lib/latest'
+import { useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
 import { replyTiles } from '../lib/markdown'
 import { usePace } from '../lib/pace'
@@ -245,13 +245,22 @@ function aboutFiles(id: string): AttachedFile[] {
 const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text.trim() !== '' || !entry.files
 
 // The pace of a reply's bubbles, on trial (lib/pace.ts): a reply told to
-// this device, while the conversation is seen, motion is not reduced, and
-// nothing of his that is not words is drawn, a card or a request.
+// this device, to her last message from any, while the conversation is
+// seen, motion is not reduced, and nothing of his that is not words is
+// drawn, a card or a request.
 const visibility = useDocumentVisibility()
+const motion = usePreferredReducedMotion()
 const replyTo = (id: string) => entries.value.find((entry): entry is Reply => entry.type === 'agent' && entry.about?.id === id)
+const lastSent = computed(() => entries.value.filter((entry) => entry.type === 'user').at(-1)?.about?.id)
 const pace = usePace({
   asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
-  free: (id) => featureOn(state.names, PACED_BUBBLES) && visibility.value === 'visible' && !reducedMotion() && !state.requests.length && !replyTo(id)?.files,
+  free: (id) =>
+    featureOn(state.names, PACED_BUBBLES) &&
+    visibility.value === 'visible' &&
+    motion.value !== 'reduce' &&
+    id === lastSent.value &&
+    !state.requests.length &&
+    !replyTo(id)?.files,
   cutOf: (id) => {
     const reply = replyTo(id)
     return reply ? { tiles: replyTiles(reply.text, !reply.streaming, sureOf(reply)), whole: !reply.streaming } : null

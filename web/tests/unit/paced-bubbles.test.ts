@@ -6,13 +6,14 @@
 // with them; and never anything but words, nor a reply that is read back,
 // told to another device, or that comes while the App is hidden or motion
 // is reduced; and what is held is drawn at once, before hers, as she sends
-// another.
+// another, from this device or from another.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Outcome, StreamHandlers } from '../../src/lib/api'
 import { PACED_BUBBLES } from '../../src/lib/features'
 import { attached } from './attached'
+import { media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -109,6 +110,7 @@ async function pass(milliseconds: number) {
 }
 
 const said = () => [...root.querySelectorAll('[role=status]')].map((each) => each.textContent)
+const REDUCED = (query: string) => query.includes('reduce')
 
 // His last reply, as drawn: its tiles, whether the dots stand after them,
 // whether its time stands under it, and whether it is still busy.
@@ -226,6 +228,40 @@ describe('with the feature on', () => {
   })
 })
 
+describe('what is held, with the feature on', () => {
+  it('is drawn at once as she sends a message from another device, whose reply’s dots are the only ones', async () => {
+    const fake = await conversation(ON)
+    const turn = await ask()
+    await turn.end(reply(WHOLE))
+    expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
+    const [mine] = fake.store.state.pending
+    const time = new Date().toISOString()
+    fake.world.messages = {
+      session: 's1',
+      messages: [{ id: 'b1', sender: 'user', text: 'And Saturday?', time }, { id: null, sender: 'agent', text: WHOLE, time }, { id: mine.id, sender: 'user', text: mine.text, time }],
+      answering: 'b1',
+    }
+    await fake.store.readMessages()
+    await drawnNow()
+    const drawn = [...root.querySelectorAll('[data-testid=reply-tile], [data-testid=typing], [data-testid=user-message] [data-testid=message-text]')].map((each) => each.textContent?.replace('You: ', '').trim())
+    expect(drawn).toEqual(['Plan my Friday.', FIRST, SECOND, THIRD, 'And Saturday?', ''])
+    expect(said()).toEqual(['Rowan is replying'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('is drawn at once as reduced motion is turned on', async () => {
+    const change = media(() => false)
+    await conversation(ON)
+    const turn = await ask()
+    await turn.end(reply(WHOLE))
+    expect(his()).toMatchObject({ tiles: [FIRST], dots: 1 })
+    change(REDUCED)
+    await drawnNow()
+    expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('never paced, with the feature on', () => {
   it('a reply read back as the conversation is loaded', async () => {
     const fake = await conversation(ON)
@@ -275,7 +311,7 @@ describe('never paced, with the feature on', () => {
   })
 
   it('a reply while reduced motion is asked for', async () => {
-    window.matchMedia = ((query: string) => ({ matches: query.includes('reduce'), media: query })) as unknown as typeof window.matchMedia
+    media(REDUCED)
     await conversation(ON)
     const turn = await ask()
     await turn.end(reply(WHOLE))

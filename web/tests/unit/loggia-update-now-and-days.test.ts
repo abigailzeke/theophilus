@@ -4,6 +4,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerMessage } from '../../src/lib/api'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -51,8 +52,7 @@ describe('the question “Update now” asks, once it has been taken away', () =
     fake.world.memory = { latest: 'done', updated_at: '2026-12-12T04:00:00Z', day_start_hour: 4, next_update_at: '2026-12-13T04:00:00Z' }
     fake.store.state.streaming = false
     fake.store.state.wrapping = false
-    // jsdom has no matchMedia: a device with a keyboard and a pointer.
-    window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+    media(desktop)
     const { default: App } = await import('../../src/App.vue')
     const { root, app } = mounted(App)
     await flush()

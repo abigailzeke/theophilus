@@ -13,6 +13,7 @@ import type { EarlierMessage, ServerMessage } from '../../src/lib/api'
 import { clockTime, sessionWhen } from '../../src/lib/when'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -44,8 +45,7 @@ async function app(set: (made: NonNullable<typeof held.fake>) => void) {
   made.store.state.notes = []
   made.world.unsaved = []
   set(made)
-  // jsdom has no matchMedia: a device with a keyboard and a pointer.
-  window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+  media(desktop)
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
   document.body.append(root)
