@@ -684,10 +684,10 @@ function amberMeasure() {
 // The looks of the top and the foot a user would notice gone, read from
 // computed style against the theme's tokens, as `what` names them: the
 // top with no ground or edge of its own, its ground a layer of the page's
-// own in a gradient, blurred, and the foot with neither ground nor edge;
-// each round button's face, at rest, held, or amber past half, on its
-// bubble's; a band's
-// fill and role; the question's card; and the spinner, turning or still.
+// own in a gradient, with no filter, and the foot with neither ground nor
+// edge; each round button's face, at rest, held, or amber past half, on its
+// bubble's; a band's fill and role; the question's card; and the spinner,
+// turning or still.
 async function looks(tab, what, where = '') {
   // The pointer off every control, and past the kit's transitions, the
   // longest of which is the theme's base.
@@ -736,7 +736,7 @@ async function looks(tab, what, where = '') {
         else {
           const ground = getComputedStyle(layer)
           want('the top\'s ground', ground.backgroundImage.startsWith(`linear-gradient(${colour('background')} `) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
-          want('the top\'s blur', /blur\(4px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
+          want('the top\'s ground\'s filter', ground.backdropFilter, 'none')
         }
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
         want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')

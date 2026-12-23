@@ -223,8 +223,8 @@
   --spacing-top-foot: 9px;
   --aspect-portrait: 1;
 
-  /* How strong the top's ground is at its middle, where it has fallen
-     from full strength at the upper edge and begins to fade out. */
+  /* How strong the top's ground is at its middle, on its way from full
+     strength at the upper edge to nothing at the foot. */
   --opacity-top-ground: 40%;
   /* How strong a bubble's face is over whatever passes under it, black in
      light and white in dark at the worst. The ink holds 4.5 to 1 on it

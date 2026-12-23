@@ -426,13 +426,12 @@ onBeforeUnmount(() => {
             : 'pl-[max(--spacing(2),env(safe-area-inset-left))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]'
         "
       >
-        <!-- The top's ground, a layer of its own beneath what the top holds,
-             so that its fade masks no word: the page's ground at full
-             strength in its first point, falling to the theme's top-ground by
-             the middle, and blurring what passes a little; from the middle
-             the ground and the blurring fade out together, to nothing at the
-             foot. -->
-        <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background from-1% to-background/top-ground to-50% mask-b-from-50% backdrop-blur-xs" />
+        <!-- The top's ground, a layer of its own beneath what the top holds:
+             the page's ground at full strength in its first point, falling to
+             the theme's top-ground by the middle and to nothing at the foot.
+             What passes is seen through it as it is; the bubbles alone
+             soften what passes under them. -->
+        <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background from-1% via-background/top-ground to-transparent" />
         <template v-if="view === 'conversation'">
           <ConversationTop @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
           <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">

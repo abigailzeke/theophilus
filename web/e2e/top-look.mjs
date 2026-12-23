@@ -59,8 +59,9 @@ export function underTheTop(selector, items, at = 0) {
 // The top draws no ground, no edge and no filter of its own, and no mask
 // lies on its words or on what holds them, so that no fade reaches them.
 // Its ground is a layer of its own over the whole of the top and beneath
-// its words, as the browser stacks them at the first of them, and blurs
-// what passes by the least of the theme's steps. Every word and every
+// its words, as the browser stacks them at the first of them, and neither
+// blurs what passes nor is masked: that is left to the bubbles, so that
+// what passes between them is seen sharp. Every word and every
 // control stands in a bubble of the kit's, or in the band of an alert. Its
 // memory line, where it has one, is in the ink.
 export function topStyle() {
@@ -88,7 +89,7 @@ export function topStyle() {
   const stack = document.elementsFromPoint(middle.left + Math.min(middle.width / 2, 12), middle.top + middle.height / 2)
   const wordsAt = stack.findIndex((each) => words.contains(each))
   want('the ground beneath the words', wordsAt >= 0 && stack.indexOf(ground) > wordsAt, true)
-  want('the ground\'s blur', getComputedStyle(ground).backdropFilter, 'blur(4px)')
+  want('the ground\'s own filter and mask', `${getComputedStyle(ground).backdropFilter} ${getComputedStyle(ground).maskImage}`, 'none none')
   for (const element of [...window.e2e.texts(header), ...header.querySelectorAll('button, a')]) {
     if (!element.closest('[data-testid=agent-portrait], [data-slot=bubble], [data-slot=alert]')) problems.push(`in no bubble: ${element.id || element.textContent.trim()}`)
   }
