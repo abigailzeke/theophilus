@@ -1,0 +1,115 @@
+"""The service's log: numbered lines that are never used again, and what is
+dropped as it opens."""
+
+import json
+import stat
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from palace import service_log
+from palace.service_log import ServiceLog
+
+NOW = datetime(2026, 12, 24, 2, 30, 0, 123456, tzinfo=UTC)
+
+
+@pytest.fixture
+def path(tmp_path):
+    return tmp_path / "log.jsonl"
+
+
+def _log(path, days=0):
+    return ServiceLog(path, clock=lambda: NOW + timedelta(days=days))
+
+
+def _lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def _numbers(path):
+    return [line["number"] for line in _lines(path)]
+
+
+def test_a_line_is_one_object_with_its_number_and_its_time(path):
+    log = _log(path)
+    log.add("started", release="1.0", memory_opened=True)
+    log.add("stopped")
+    assert _lines(path) == [
+        {"number": 1, "time": "2026-12-24T02:30:00.123Z", "kind": "started",
+         "facts": {"release": "1.0", "memory_opened": True}},
+        {"number": 2, "time": "2026-12-24T02:30:00.123Z", "kind": "stopped",
+         "facts": {}}]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_the_numbers_go_on_over_a_start(path):
+    _log(path).add("a")
+    _log(path).add("b")
+    assert _numbers(path) == [1, 2]
+
+
+def test_lines_over_ninety_days_old_are_dropped_as_it_opens(path):
+    for day in (0, 1, 89):
+        _log(path, day).add("a")
+    _log(path, 89.9)
+    assert _numbers(path) == [1, 2, 3]
+    log = _log(path, 90.1)
+    assert _numbers(path) == [2, 3]
+    log.add("b")
+    assert _numbers(path) == [2, 3, 4]
+
+
+def test_the_newest_line_is_kept_however_old_and_its_number_goes_on(path):
+    log = _log(path)
+    for _ in range(3):
+        log.add("a")
+    log = _log(path, 1000)
+    assert _numbers(path) == [3]
+    log.add("b")
+    assert _numbers(path) == [3, 4]
+
+
+@pytest.mark.parametrize("cut", ['{"number":3,"ti', '{"number":3}', "{}",
+                                 "[" * 100_000])
+def test_a_line_that_was_cut_off_is_passed_over(path, cut):
+    log = _log(path)
+    log.add("a"), log.add("b")
+    with open(path, "a") as file:
+        file.write(cut)
+    _log(path).add("c")
+    assert _numbers(path) == [1, 2, 3]
+
+
+def test_a_line_after_one_cut_off_while_it_runs_starts_a_line(path,
+                                                              monkeypatch):
+    log = _log(path)
+    log.add("a")
+
+    class Full:
+        """A file on a disk that fills in the middle of a line."""
+        def __init__(self, *given, **more):
+            self.file = open(*given, **more)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *given):
+            self.file.close()
+
+        def write(self, data):
+            return self.file.write(data[:10])
+
+    monkeypatch.setattr(service_log, "open", Full, raising=False)
+    log.add("lost")
+    monkeypatch.undo()
+    log.add("b")
+    whole = [json.loads(line) for line in path.read_text().splitlines()
+             if line.endswith("}")]
+    assert [(line["number"], line["kind"]) for line in whole] == \
+        [(1, "a"), (2, "b")]
+
+
+def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):
+    log = ServiceLog(tmp_path / "none" / "log.jsonl")
+    log.add("a")
+    assert "cannot be written" in capfd.readouterr().err
