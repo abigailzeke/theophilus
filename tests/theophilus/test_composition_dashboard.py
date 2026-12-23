@@ -127,7 +127,7 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
                            "own:theophilus", *BUILT_IN]
     assert [given[id]["blocks"] for id in ("queue", "memory", "usage",
                                            "files")] == [
-        [{"kind": "text", "text": "Nothing to answer."}],
+        [{"kind": "text", "text": "Nothing waiting."}],
         [{"kind": "status", "tone": "waiting", "text": "Not updated yet",
           "note": "Next update",
           "time": (FRIDAY.replace(hour=4) + timedelta(days=1)

@@ -102,7 +102,7 @@ def test_it_fills_every_panel_that_ships_as_its_own(own):
 
 def test_with_nothing_asked_the_queue_says_so(own):
     assert read(own, "queue") == [
-        {"kind": "text", "text": "Nothing to answer."}]
+        {"kind": "text", "text": "Nothing waiting."}]
 
 
 def test_each_open_item_is_a_row_in_the_order_asked(own, queue):

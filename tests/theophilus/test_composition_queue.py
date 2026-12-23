@@ -228,7 +228,7 @@ def test_a_call_with_no_message_being_answered_changes_nothing(world):
     text, error = tool_call(world.theophilus.tools.url, "queue_item", DINNER)
     assert error and "no message is being answered" in text
     assert not world.file.exists()
-    assert world.asked() == "Nothing to answer."
+    assert world.asked() == "Nothing waiting."
 
 
 def test_it_outlasts_a_restart_in_its_owners_file_beside_the_settings(world):

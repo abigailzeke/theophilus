@@ -88,7 +88,7 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
 ASKS = {ANSWER: "To answer", REVIEW: "To review", COMMENT: "To comment on"}
 
 # The other words a user reads.
-NO_ITEMS = "Nothing to answer."
+NO_ITEMS = "Nothing waiting."
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"
 WEEK = "Week"
