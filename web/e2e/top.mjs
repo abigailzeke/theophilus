@@ -322,7 +322,7 @@ async function walk(theme, viewport, name) {
     }))
     assert.deepEqual(asked, {
       heading: 'Update memory now?',
-      says: 'Everything so far goes into Rowan’s memory, and context usage resets. The next update is in 3 hours.',
+      says: 'Everything so far goes into Rowan’s memory, and context usage resets. The next automatic update is in 3 hours.',
       name: 'Rowan',
       answers: ['Cancel', 'Update now'],
       focus: 'update-cancel',

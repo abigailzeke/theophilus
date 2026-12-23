@@ -719,7 +719,7 @@ describe('the question "Update now" asks', () => {
   }
   const FIRST = 'Everything so far goes into Rowan’s memory, and context usage resets.'
 
-  it('tells when the next update is, by its distance or by the hour, and nothing where that is not known', async () => {
+  it('tells when the next automatic update is, by its distance or by the hour, and nothing where that is not known', async () => {
     const { made, said, app } = await asked(updated(SIX_AGO, new Date(Date.now() + 3.5 * 3600000).toISOString()))
     const seen = [said()]
     made.store.state.memory = updated(SIX_AGO, null)
@@ -729,7 +729,7 @@ describe('the question "Update now" asks', () => {
     await flush()
     seen.push(said())
     app.unmount()
-    expect(seen).toEqual([`${FIRST} The next update is in 3 hours.`, `${FIRST} The next update is at 04:00.`, FIRST])
+    expect(seen).toEqual([`${FIRST} The next automatic update is in 3 hours.`, `${FIRST} The next automatic update is at 04:00.`, FIRST])
   })
 
   it('is word for word, with the agent’s name, and Cancel first with the focus', async () => {

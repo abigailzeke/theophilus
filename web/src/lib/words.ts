@@ -1581,13 +1581,14 @@ export const W = {
   },
 
   // The confirmation "Update now" shows first: heading, description (split
-  // around the agent's name), when the next update is where that is known,
-  // "in 3 hours" or "at 04:00", and its two buttons.
+  // around the agent's name), when the next automatic update is, not the one
+  // asked about, where that is known, "in 3 hours" or "at 04:00", and its two
+  // buttons.
   update: {
     heading: 'Update memory now?',
     says: (agent: string): [string, string] =>
       agent ? ['Everything so far goes into ', '’s memory, and context usage resets.'] : ['Everything so far goes into the memory, and context usage resets.', ''],
-    next: (when: string) => `The next update is ${when}.`,
+    next: (when: string) => `The next automatic update is ${when}.`,
     go: 'Update now',
     cancel: 'Cancel',
   },

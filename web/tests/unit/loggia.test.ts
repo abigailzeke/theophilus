@@ -334,9 +334,10 @@ describe('"Update now", at the top, in New session’s place', () => {
     const agent = fake.store.state.names?.agent ?? ''
     const [before, after] = W.update.says(agent)
     expect(agent).not.toBe('')
-    // Its words, and then when the next update is, from the memory's read.
+    // Its words, and then when the next automatic update is, from the
+    // memory's read.
     const next = question?.querySelector('[data-testid=update-next]')?.textContent ?? ''
-    expect(next).toMatch(/^The next update is in \d+ (minute|hour|day)s?\.$/)
+    expect(next).toMatch(/^The next automatic update is in \d+ (minute|hour|day)s?\.$/)
     expect(question?.querySelector('#update-question-says')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(`${before}${agent}${after} ${next}`)
     expect(question?.getAttribute('role')).toBe('dialog')
     expect(buttons.map((button) => button.textContent?.trim())).toEqual([W.update.cancel, W.update.go])
