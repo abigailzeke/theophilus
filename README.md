@@ -120,11 +120,11 @@ Data is kept in three named volumes:
 
 | Volume | Contents |
 |---|---|
-| `theophilus-data` | Settings, grants, the agent's photo, the memory, its key and the log. |
+| `theophilus-data` | Settings, grants, the agent's photo, the work queue, the memory, its key and the log. |
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them. |
 
-A memory deleted together with its key cannot be recovered. The memory is encrypted, and the files in the Workspace are not.
+A memory deleted together with its key cannot be recovered. The memory is encrypted. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
 ### Stop, update and uninstall
 
@@ -175,12 +175,12 @@ The agent runs as the user's own account and has that account's access to the Ma
 
 ### Data
 
-- `~/Library/Application Support/Theophilus`: `Settings`, `Memory`, `Key`, `Log`, `Provider` (Claude Code's own files, including its sign-in), `Program` and `Runs`.
+- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Key`, `Log`, `Provider` (Claude Code's own files, including its sign-in), `Program` and `Runs`.
 - `~/Library/Logs/Theophilus/theophilus.log`: the server's output.
 - `~/Library/LaunchAgents`: `local.theophilus.plist` and `local.theophilus.awake.plist`.
 - `~/Theophilus`, or the folder chosen at install: the Workspace. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them.
 
-A memory deleted together with its key cannot be recovered. The memory is encrypted, and the files in the Workspace are not.
+A memory deleted together with its key cannot be recovered. The memory is encrypted. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
 ### Stop, update and uninstall
 
@@ -207,7 +207,7 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 
 ## Coming soon
 
-- **Dashboard.** A screen of the App with a panel for each connected tool the user selects, showing that tool's current data.
+- **Dashboard.** A screen of the App with a panel for each connected tool the user selects, showing that tool's current data, and a work queue, where what the agent asks waits until the user has time to answer.
 - **Voice.** Messages dictated by voice, and replies read aloud.
 - **Memory.** A revised consolidation that keeps each profile current and concise.
 - **API providers.** A model provider reached with an API key, as an alternative to Claude Code.
