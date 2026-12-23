@@ -2,7 +2,8 @@
 // built App, against the stub, in headless Chrome. Where a thumb lands
 // round Send and Update now, and what a tap on the card outside its text
 // does; a click and a drag in the text, which stay the text's; the focus
-// on the card in each theme and with forced colours; a model's name of
+// on the card in each theme and with forced colours, and the edge the top's
+// glasses have then; a model's name of
 // forty characters with no space, at 320 points with the text raised by
 // half; what the App counts as covered at its foot while the page is
 // pinch-zoomed with no keyboard; and the foot's room for the home
@@ -281,6 +282,19 @@ try {
       const shots = process.env.E2E_SHOTS
       if (shots) await page.screenshot({ path: path.join(shots, 'edges-forced-colours-focused.png') })
       record('with forced colours, the card shows that the box has the focus', forced && resting !== focused, `forced colours ${forced ? 'on' : 'not applied'}; resting: ${resting}; focused: ${focused}`)
+      // The glasses of the top, over the conversation and over Settings,
+      // whose edge is otherwise a shadow, which these colours do not draw.
+      await blur(page)
+      const edges = () => page.$$eval('[data-testid=top] [data-slot=glass]', (glasses) => glasses.map((glass) => {
+        const drawn = getComputedStyle(glass)
+        return { holds: glass.querySelector('button').id, edge: `${drawn.outlineWidth} ${drawn.outlineStyle} ${drawn.outlineColor}`, text: getComputedStyle(document.body).color, shadow: drawn.boxShadow }
+      }))
+      const glasses = await edges()
+      await page.click('#open-settings')
+      await page.waitForSelector('#back-to-conversation')
+      glasses.push(...(await edges()))
+      record('with forced colours, the agent, the controls and the way back each stand inside an edge, a line in the text\'s colour',
+        glasses.map((glass) => glass.holds).join() === 'open-agent,update-now,back-to-conversation' && glasses.every((glass) => glass.shadow === 'none' && glass.edge === `1px solid ${glass.text}`), JSON.stringify(glasses))
     } finally {
       await close()
     }
