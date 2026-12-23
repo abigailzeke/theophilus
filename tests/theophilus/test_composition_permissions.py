@@ -168,9 +168,11 @@ def test_a_request_during_a_message_reaches_the_app_and_its_answer_returns(
     assert status == 200 and answered["saved"][0]["tool"] == FARES
     thread.join(20)
     [(status, stream)] = sent
+    # The run goes on as it is answered, and words of its reply may reach the
+    # stream before what tells the App that the request is settled.
     names = [name for name, _ in stream]
-    assert names[names.index("permission"):names.index("permission") + 2] \
-        == ["permission", "permission_settled"]
+    assert [name for name in names if name.startswith("permission")] == \
+        ["permission", "permission_settled"]
     assert names[-1] == "reply"
     assert runner.runs[0].answers == [{"behavior": "allow"}]
     assert [grant.key for grant in theophilus.guardrails.grants()] == [
