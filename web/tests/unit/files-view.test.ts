@@ -1,0 +1,285 @@
+// The Files view, as jsdom sees it: its title, with the focus on it as it
+// opens; while the first page arrives, that it is loading, in a container
+// that is a status; with no file yet, what will appear there; a page that
+// could not be read, with Retry, which reads it again; each file a row
+// under the day it was last changed on, its name, isolated, its folder and
+// its facts, a file that opens a link to its bytes that asks the App to
+// open it, and one that does not no link, with why; older files at the
+// list's foot; the list read again at a notice. And deleting: the control
+// named by its file asks first, its question naming the file and what
+// deleting means, its Delete with the focus; Cancel, Escape and the control
+// again put it away, the focus back on the control, and Escape takes the
+// App nowhere; Delete takes the row out, the focus on the next row, on the
+// one before where it was the last, or on the sentence of an empty list; a
+// file found gone is deleted; and one not deleted stays, its question
+// saying why, with Retry. How it looks is held in a browser, by
+// e2e/files-view.mjs.
+
+import { h } from 'vue'
+import { afterEach, describe, expect, it } from 'vitest'
+import FilesView from '../../src/components/FilesView.vue'
+import type { Result } from '../../src/lib/api'
+import type { AttachedFile } from '../../src/lib/files'
+import { createOutputs } from '../../src/lib/outputs'
+import { isolated, W } from '../../src/lib/words'
+import { mount, pastTheMountingMillisecond, settle as settled } from './kit-mount'
+
+const DAY = Date.UTC(2026, 11, 22, 9, 30)
+const idOf = (name: string) => [...name].map((char) => char.charCodeAt(0).toString(16)).join('').padEnd(16, '0').slice(0, 16)
+function given(name: string, minutes: number, { folder = '', refused = null as string | null, type = 'text/markdown' } = {}) {
+  return {
+    id: idOf(name),
+    name,
+    media_type: refused === null ? type : null,
+    bytes: 2048,
+    width: type.startsWith('image/') ? 9 : null,
+    height: type.startsWith('image/') ? 11 : null,
+    direction: 'presented',
+    folder,
+    changed: new Date(DAY - minutes * 60000).toISOString(),
+    refused,
+  }
+}
+const ok = (data: unknown): Result<unknown> => ({ ok: true, data })
+// Lets what a press or an answer does be drawn, and a person's next press
+// come later than the millisecond what it drew was mounted in.
+async function settle() {
+  await settled()
+  await settled()
+  await pastTheMountingMillisecond()
+}
+
+let made: Awaited<ReturnType<typeof mount>> | null = null
+afterEach(() => {
+  made?.unmount()
+  made = null
+  document.body.innerHTML = ''
+})
+
+// The view over a list whose reads answer from `pages`, by cursor, and
+// whose deletions answer from `deletions`, in turn, each a success past
+// them.
+async function viewed(pages: Record<string, Result<unknown> | (() => Promise<Result<unknown>>)>, { deletions = [] as Array<Result<unknown> | (() => Promise<Result<unknown>>)>, noticed = { value: 0 } } = {}) {
+  const asked: string[] = []
+  const deleted: string[] = []
+  const list = createOutputs(
+    async (before) => {
+      asked.push(before ?? '')
+      const answer = pages[before ?? ''] ?? ok({ files: [], before: null })
+      return typeof answer === 'function' ? answer() : answer
+    },
+    async (path) => {
+      deleted.push(path)
+      const answer = deletions.shift() ?? ok({ deleted: path })
+      return typeof answer === 'function' ? answer() : answer
+    },
+  )
+  const opened: string[] = []
+  list.open()
+  const props = { list, noticed: noticed.value, onView: (file: AttachedFile) => opened.push(`view ${file.name}`), onRead: (file: AttachedFile, link: HTMLElement) => opened.push(`read ${file.name} ${link.dataset.output}`) }
+  made = await mount(() => h(FilesView, props))
+  await settle()
+  return { root: made.root, list, asked, deleted, opened }
+}
+
+const said = (root: Element, testid: string) => root.querySelector(`[data-testid=${testid}]`)?.textContent?.trim() ?? null
+const rows = (root: Element) => [...root.querySelectorAll('[data-testid=file-row]')].map((row) => row.querySelector('[data-testid=file-row-name]')?.textContent)
+const press = (element: Element | null) => (element as HTMLElement).click()
+const control = (root: Element, name: string) => root.querySelector(`#file-${idOf(name)}-delete`) as HTMLButtonElement
+
+describe('the Files view', () => {
+  it('opens with the focus on its title, and says so while the first page arrives, in a container that is a status', async () => {
+    let answer: (value: Result<unknown>) => void = () => {}
+    const { root } = await viewed({ '': () => new Promise((resolve) => (answer = resolve)) })
+    const loading = { said: said(root, 'files-loading'), status: root.querySelector('[data-testid=files-loading]')?.closest('[role=status]') !== null }
+    const focused = document.activeElement === root.querySelector('[data-testid=files-title]')
+    answer(ok({ files: [given('plan.md', 1)], before: null }))
+    await settle()
+    expect({ loading, focused, named: root.querySelector('[data-testid=files-view]')?.getAttribute('aria-labelledby'), title: said(root, 'files-title'), rows: rows(root) }).toEqual({
+      loading: { said: W.outputs.loading, status: true },
+      focused: true,
+      named: 'files-title',
+      title: 'Files',
+      rows: ['plan.md'],
+    })
+  })
+
+  it('says what will appear there while there is no file, and that the files could not be read, with Retry, which reads them again', async () => {
+    const pages: Record<string, Result<unknown>> = { '': { ok: false, kind: 'unreachable' } }
+    const { root, asked } = await viewed(pages)
+    const failed = { said: root.querySelector('[data-testid=files-failed] [data-slot=alert-description]')?.textContent?.trim(), role: root.querySelector('[data-testid=files-failed]')?.getAttribute('role') }
+    pages[''] = ok({ files: [], before: null })
+    press([...root.querySelectorAll('[data-testid=files-failed] button')].at(-1)!)
+    await settle()
+    expect({ failed, empty: said(root, 'files-empty'), asked }).toEqual({ failed: { said: W.outputs.failed, role: 'alert' }, empty: W.outputs.empty, asked: ['', ''] })
+  })
+
+  it('draws each file as a row under the day it was last changed on: a file that opens a link to its bytes, and one that does not with why', async () => {
+    const { root } = await viewed({
+      '': ok({ files: [given('plan.md', 1, { folder: 'week/days' }), given('hill.png', 2, { type: 'image/png' }), given('itinerary.docx', 60 * 30, { refused: 'unsupported_type' })], before: null }),
+    })
+    const [plan, hill, docx] = [...root.querySelectorAll('[data-testid=file-row]')]
+    const link = plan.querySelector('[data-testid=file-link]')!
+    expect({
+      days: [...root.querySelectorAll('[data-testid=files-day-title]')].length,
+      link: [link.localName, link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel'), link.getAttribute('data-output'), link.getAttribute('data-slot')],
+      name: plan.querySelector('[data-testid=file-row-name] bdi')?.textContent,
+      folder: said(plan, 'file-row-folder'),
+      facts: said(plan, 'file-row-facts')?.split(' · ').slice(0, 2),
+      picture: hill.querySelector('[data-testid=file-link]') !== null,
+      docx: { link: docx.querySelector('a') === null, refused: said(docx, 'file-row-refused'), facts: said(docx, 'file-row-facts')?.split(' · ')[0] },
+    }).toEqual({
+      days: 2,
+      link: ['a', `/api/files/${idOf('plan.md')}`, '_blank', 'noopener noreferrer', idOf('plan.md'), 'item-link'],
+      name: 'plan.md',
+      folder: `In ${isolated('week/days')}`,
+      facts: ['Markdown', '2 KB'],
+      picture: true,
+      docx: { link: true, refused: W.outputs.refused.unsupported_type, facts: 'File' },
+    })
+  })
+
+  it('asks the App to open Markdown in the reader and a picture in the viewer, from the link that asked', async () => {
+    const { root, opened } = await viewed({ '': ok({ files: [given('plan.md', 1), given('hill.png', 2, { type: 'image/png' })], before: null }) })
+    for (const link of root.querySelectorAll('[data-testid=file-link]')) press(link)
+    expect(opened).toEqual([`read plan.md ${idOf('plan.md')}`, 'view hill.png'])
+  })
+
+  it('reaches older files by the control at the list’s foot', async () => {
+    const { root, asked } = await viewed({ '': ok({ files: [given('a.md', 1)], before: 'p2' }), p2: ok({ files: [given('b.md', 2)], before: null }) })
+    const control = { said: said(root, 'files-older') }
+    press(root.querySelector('[data-testid=files-older]'))
+    await settle()
+    expect({ control, rows: rows(root), foot: root.querySelector('[data-testid=files-older]'), asked }).toEqual({ control: { said: W.outputs.older }, rows: ['a.md', 'b.md'], foot: null, asked: ['', 'p2'] })
+  })
+
+  it('reads the list again at a notice', async () => {
+    const pages: Record<string, Result<unknown>> = { '': ok({ files: [given('a.md', 2)], before: null }) }
+    const asked: string[] = []
+    const list = createOutputs(async (before) => (asked.push(before ?? ''), pages[before ?? '']), async () => ok({}))
+    list.open()
+    const { ref } = await import('vue')
+    const noticed = ref(0)
+    made = await mount(() => h(FilesView, { list, noticed: noticed.value }))
+    await settle()
+    pages[''] = ok({ files: [given('new.md', 1), given('a.md', 2)], before: null })
+    noticed.value += 1
+    await settle()
+    await settle()
+    expect({ asked, rows: rows(made.root) }).toEqual({ asked: ['', ''], rows: ['new.md', 'a.md'] })
+  })
+})
+
+describe('deleting a file', () => {
+  const three = () => ok({ files: [given('a.md', 1), given('b.md', 2), given('c.md', 3)], before: null })
+
+  it('asks first, by a control named by its file, its question naming the file and what deleting means, with the focus on its Delete', async () => {
+    const { root, deleted } = await viewed({ '': three() })
+    const button = control(root, 'b.md')
+    const before = { name: button.getAttribute('aria-label'), expanded: button.getAttribute('aria-expanded') }
+    press(button)
+    await settle()
+    const ask = root.querySelector('[data-testid=file-ask]')!
+    expect({
+      before,
+      after: { expanded: button.getAttribute('aria-expanded'), controls: button.getAttribute('aria-controls') === ask.id },
+      role: ask.getAttribute('role'),
+      named: document.getElementById(ask.getAttribute('aria-labelledby')!)?.textContent,
+      says: said(ask, 'file-ask-says'),
+      focused: document.activeElement?.textContent?.trim(),
+      inRow: ask.closest('[data-testid=file-row]')?.querySelector('[data-testid=file-row-name]')?.textContent,
+      deleted,
+    }).toEqual({
+      before: { name: W.outputs.delete('b.md'), expanded: 'false' },
+      after: { expanded: 'true', controls: true },
+      role: 'group',
+      named: W.outputs.deleteAsk('b.md'),
+      says: W.outputs.deleteSays,
+      focused: W.outputs.deleteYes,
+      inRow: 'b.md',
+      deleted: [],
+    })
+  })
+
+  it('puts the question away by Cancel, by Escape and by its control again, with the focus back on the control, and Escape goes no further', async () => {
+    const { root, deleted } = await viewed({ '': three() })
+    const outcomes: Array<[boolean, boolean, boolean]> = []
+    for (const how of ['cancel', 'escape', 'control'] as const) {
+      press(control(root, 'b.md'))
+      await settle()
+      let passed = true
+      if (how === 'cancel') press(root.querySelector('[data-testid=file-cancel]'))
+      if (how === 'control') press(control(root, 'b.md'))
+      if (how === 'escape') {
+        const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        document.activeElement!.dispatchEvent(escape)
+        passed = !escape.defaultPrevented
+      }
+      await settle()
+      outcomes.push([root.querySelector('[data-testid=file-ask]') === null, document.activeElement === control(root, 'b.md'), passed])
+    }
+    expect({ outcomes, deleted, rows: rows(root) }).toEqual({ outcomes: [[true, true, true], [true, true, false], [true, true, true]], deleted: [], rows: ['a.md', 'b.md', 'c.md'] })
+  })
+
+  it('takes the row out on Delete, the focus on the next row, on the one before where it was the last, and on the sentence of an empty list', async () => {
+    const { root, deleted } = await viewed({ '': three() })
+    const focusAfter = async (name: string) => {
+      press(control(root, name))
+      await settle()
+      press(root.querySelector('[data-testid=file-confirm]'))
+      await settle()
+      await settle()
+      return document.activeElement?.closest('[data-testid=file-row]')?.querySelector('[data-testid=file-row-name]')?.textContent ?? document.activeElement?.getAttribute('data-testid')
+    }
+    const focused = [await focusAfter('b.md'), await focusAfter('c.md'), await focusAfter('a.md')]
+    expect({ focused, deleted, empty: said(root, 'files-empty') }).toEqual({ focused: ['c.md', 'a.md', 'files-empty'], deleted: ['b.md', 'c.md', 'a.md'], empty: W.outputs.empty })
+  })
+
+  it('takes a file found already gone out as deleted', async () => {
+    const { root } = await viewed({ '': three() }, { deletions: [{ ok: false, kind: 'refused', status: 410, error: 'gone', message: '' }] })
+    press(control(root, 'a.md'))
+    await settle()
+    press(root.querySelector('[data-testid=file-confirm]'))
+    await settle()
+    expect(rows(root)).toEqual(['b.md', 'c.md'])
+  })
+
+  it.each([
+    ['no answer', { ok: false, kind: 'unreachable' }, W.outputs.notDeletedUnreachable('b.md')],
+    ['a refusal of what is no file', { ok: false, kind: 'refused', status: 400, error: 'not_a_file', message: '' }, W.outputs.notAFile('b.md')],
+    ['a file the server could not remove', { ok: false, kind: 'refused', status: 500, error: 'not_removed', message: '' }, W.outputs.notDeleted('b.md')],
+  ])('keeps the row on %s, its question saying why, held while it is tried, and Retry tries again', async (_what, answer, sentence) => {
+    let let_: () => void = () => {}
+    const held = () => new Promise<Result<unknown>>((resolve) => (let_ = () => resolve(ok({ deleted: 'b.md' }))))
+    const { root, deleted } = await viewed({ '': three() }, { deletions: [answer as Result<unknown>, held] })
+    press(control(root, 'b.md'))
+    await settle()
+    press(root.querySelector('[data-testid=file-confirm]'))
+    await settle()
+    const failed = { rows: rows(root), said: said(root, 'file-not-deleted'), alert: root.querySelector('[data-testid=file-not-deleted]')?.getAttribute('role'), retry: said(root, 'file-confirm') }
+    press(root.querySelector('[data-testid=file-confirm]'))
+    await settle()
+    const trying = { said: said(root, 'file-confirm'), held: (root.querySelector('[data-testid=file-confirm]') as HTMLButtonElement).disabled && (root.querySelector('[data-testid=file-cancel]') as HTMLButtonElement).disabled && control(root, 'b.md').disabled }
+    let_()
+    await settle()
+    await settle()
+    expect({ failed, trying, rows: rows(root), deleted }).toEqual({
+      failed: { rows: ['a.md', 'b.md', 'c.md'], said: sentence, alert: 'alert', retry: W.tryAgain },
+      trying: { said: W.outputs.deleting, held: true },
+      rows: ['a.md', 'c.md'],
+      deleted: ['b.md', 'b.md'],
+    })
+  })
+
+  it('asks one question at a time, and deletes a file by its path under outputs/', async () => {
+    const { root, deleted } = await viewed({ '': ok({ files: [given('a.md', 1, { folder: 'week' }), given('b.md', 2)], before: null }) })
+    press(control(root, 'b.md'))
+    await settle()
+    press(control(root, 'a.md'))
+    await settle()
+    const asking = [...root.querySelectorAll('[data-testid=file-ask]')].map((ask) => ask.closest('[data-testid=file-row]')?.querySelector('[data-testid=file-row-name]')?.textContent)
+    press(root.querySelector('[data-testid=file-confirm]'))
+    await settle()
+    expect({ asking, deleted }).toEqual({ asking: ['a.md'], deleted: ['week/a.md'] })
+  })
+})

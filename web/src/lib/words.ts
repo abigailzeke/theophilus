@@ -282,6 +282,10 @@ const BY_PART: Record<string, Record<string, Say>> = {
     failed: (f) => [t('A request failed unexpectedly'), ...error(f), t('.')],
     request_failed: (f) => [t('Could not handle a request'), ...error(f), t('.')],
     file_received: (f) => [t('Received a file from the App'), ...fileSaid(f), t('.')],
+    output_deleted: (f) => {
+      const path = f.text('path')
+      return path !== null ? [t('Deleted a file from Files at your request: '), s(path), t('.')] : [t('Deleted a file from Files at your request.')]
+    },
   },
   tool_server: {
     request: (f) => {
@@ -892,6 +896,9 @@ export const W = {
     // Accessible name of the gear button at the top of the conversation.
     // It does not include the agent's name.
     openSettings: 'Settings',
+    // Accessible name of the folder button beside it, which opens the
+    // Files view.
+    openFiles: 'Files',
   },
 
   // Shown by "Update now" when the memory cannot be updated.
@@ -1005,6 +1012,53 @@ export const W = {
     gone: (name: string) => `${isolated(name)} is no longer on the server.`,
     tooLarge: (name: string, sharing: Sharing) =>
       `${isolated(name)} is too large to show here. ${sharing === 'share' ? 'Share it to open it in another app.' : 'Open it in a new tab instead.'}`,
+  },
+
+  // The Files view: the files the agent has written under outputs/ in the
+  // Workspace, newest first, under the day each was last changed; how the
+  // list stands; a file the App cannot open, by why; and deleting one,
+  // which asks first, in the manner Settings asks before it removes a
+  // connection.
+  outputs: {
+    title: 'Files',
+    // The way back to the conversation: its name, and its words. And from
+    // a file opened out of the view, the way back to it.
+    back: 'Back to the conversation',
+    backShort: 'Conversation',
+    backToFiles: 'Back to files',
+    backToFilesShort: 'Files',
+    loading: 'Loading…',
+    failed: 'Could not load the files.',
+    empty: 'Files the agent makes for you appear here.',
+    older: 'Show older files',
+    olderBusy: 'Loading…',
+    olderFailed: 'Could not load older files.',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    // The folder a file lies in under outputs/.
+    folder: (folder: string) => `In ${isolated(folder)}`,
+    // A file's type, its size and the time it was last changed, in a row.
+    facts: (type: string, size: string, time: string) => `${type} · ${size} · ${time}`,
+    // Why a file cannot be opened here, by the server's word for it.
+    refused: {
+      unsupported_type: 'Only images, PDFs and text files can be opened here.',
+      too_large: `Too large to open here: over ${sizeWords(MOST_BYTES)}.`,
+      unreadable: 'This image cannot be read, so it cannot be opened here.',
+      too_many_pixels: 'This image has more than 4,096 pixels on a side, so it cannot be opened here.',
+      bad_name: 'Its name holds a character the server does not take, so it cannot be opened here.',
+    } as Record<string, string>,
+    refusedOther: 'This file cannot be opened here.',
+    // Deleting a file: its control's name; the question it asks, with
+    // what it means; its two answers; and how it ended where it did not.
+    delete: (name: string) => `Delete ${isolated(name)}`,
+    deleteAsk: (name: string) => `Delete ${isolated(name)}?`,
+    deleteSays: 'It is removed from the Workspace and cannot be restored.',
+    deleteYes: 'Delete',
+    deleting: 'Deleting…',
+    cancel: 'Cancel',
+    notDeleted: (name: string) => `Could not delete ${isolated(name)}.`,
+    notDeletedUnreachable: (name: string) => `Could not delete ${isolated(name)}. The server is not responding.`,
+    notAFile: (name: string) => `${isolated(name)} is not a file the App can delete.`,
   },
 
   failure: {

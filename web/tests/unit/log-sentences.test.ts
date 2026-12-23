@@ -43,6 +43,7 @@ const LISTED: Array<[string, string]> = [
   ['api_server', 'failed'],
   ['api_server', 'request_failed'],
   ['api_server', 'file_received'],
+  ['api_server', 'output_deleted'],
   ['api_server', 'user_settings.read'],
   ['api_server', 'memory.open_session'],
   ['api_server', 'memory.read_messages'],
@@ -173,6 +174,11 @@ describe('a sentence for every entry of the design', () => {
     expect(says('api_server', 'file_received', { media_type: 'application/pdf', bytes: 1 })).toBe('Received a file from the App: PDF, 1 byte.')
     expect(says('api_server', 'file_received', { media_type: 'application/x-made-up', bytes: 3 })).toBe('Received a file from the App: application/x-made-up, 3 bytes.')
     expect(says('api_server', 'file_received')).toBe('Received a file from the App.')
+  })
+
+  it('says a file deleted from Files by its path in the Workspace, and nothing of it where the entry has none', () => {
+    expect(says('api_server', 'output_deleted', { path: 'outputs/week/plan.md' })).toBe('Deleted a file from Files at your request: outputs/week/plan.md.')
+    expect(says('api_server', 'output_deleted')).toBe('Deleted a file from Files at your request.')
   })
 
   it('says a file the agent presented by its path in the Workspace, and the call that presented it by the path it was given', () => {
