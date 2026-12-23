@@ -82,7 +82,7 @@ watch(
             <bdi class="line-clamp-2 wrap-anywhere">{{ glance.title }}</bdi>
           </button>
         </h2>
-        <p v-if="kept && !isFirstRead" data-testid="tile-kept" :class="['order-last flex w-full gap-1.5 text-destructive', size === 'wide' && !isBeside && '@min-[20rem]:order-none @min-[20rem]:w-auto']" aria-hidden="true"><TriangleAlertIcon class="size-icon-sm shrink-0" />{{ kept }}</p>
+        <p v-if="kept" data-testid="tile-kept" :class="['order-last flex w-full gap-1.5 text-destructive', size === 'wide' && !isBeside && '@min-[20rem]:order-none @min-[20rem]:w-auto']" aria-hidden="true"><TriangleAlertIcon class="size-icon-sm shrink-0" />{{ kept }}</p>
         <Button
           v-if="panel.failure !== null"
           ref="again"

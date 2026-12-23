@@ -62,13 +62,15 @@ export const empty = held({ title: 'Recent files', mark: 'files', lead: 'picture
 export const nothing = held({ title: 'Reading list', mark: 'tool' })
 export const wanting = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', blocks: [text('4 tools')] })
 export const wrong = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'failed', blocks: [text('4 tools')] })
+export const wantingKept = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', failure: 'failed' })
+export const wrongKept = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'failed', failure: 'failed' })
 export const connected = held({ ...drive, state: 'connected', blocks: [text('7 tools')] })
 export const off = held({ ...drive, title: 'Example Board', state: 'disabled', blocks: [text('3 tools')] })
 export const unlit = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'status', tone: 'wrong', text: 'Disk full', note: 'Last copy', time: at(12, 3) }] })
 export const lost = structuredClone(picture)
 if (lost.blocks[0].kind === 'list') lost.blocks[0].items[0].picture = NONE
 
-export const STATES = { loading, kept, again, never, empty, nothing, wanting, wrong, connected, off, unlit, lost }
+export const STATES = { loading, kept, again, never, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, off, unlit, lost }
 
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })

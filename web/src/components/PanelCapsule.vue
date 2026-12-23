@@ -64,10 +64,9 @@ const says = computed(() => saysOf(glance.value))
 // that only could not be read again is no failure of what it shows.
 const TONES = { wanting: { ground: 'bg-warning-subtle text-warning', mark: 'text-warning' }, wrong: { ground: 'bg-destructive-subtle text-destructive', mark: 'text-destructive' } }
 const tone = computed(() => {
-  const { ground, lead, failure } = glance.value
+  const { ground, lead } = glance.value
   if (isFirstRead.value || (ground !== 'wanting' && ground !== 'wrong')) return null
-  const isKept = ground === 'wrong' && failure !== null && lead.kind !== 'nothing' && !(lead.kind === 'status' && lead.tone === 'wrong')
-  return isKept ? null : TONES[ground]
+  return kept.value === null || (lead.kind === 'status' && lead.tone === ground) ? TONES[ground] : null
 })
 const blocks = computed(() => drawnBlocks(props.panel))
 </script>
@@ -94,12 +93,12 @@ const blocks = computed(() => drawnBlocks(props.panel))
 
       <span v-if="open" data-testid="capsule-lines" class="min-w-0 flex-1">
         <bdi class="block text-control font-semibold wrap-anywhere">{{ glance.title }}</bdi>
-        <span v-if="kept && !isFirstRead" data-testid="capsule-kept" class="block text-xs text-destructive"><TriangleAlertIcon class="-mt-0.5 mr-1 inline size-3" />{{ kept }}</span>
+        <span v-if="kept" data-testid="capsule-kept" class="block text-xs text-destructive"><TriangleAlertIcon class="-mt-0.5 mr-1 inline size-3" />{{ kept }}</span>
       </span>
       <span v-else data-testid="capsule-lines" class="min-w-0">
         <span :class="['flex flex-wrap items-center gap-x-1.5 text-xs', !tone && 'text-muted-foreground']">
           <bdi data-testid="capsule-over" class="max-w-full truncate">{{ isFirstRead ? glance.title : says.over }}</bdi>
-          <span v-if="kept && !isFirstRead" data-testid="capsule-kept" class="text-destructive"><TriangleAlertIcon class="-mt-0.5 mr-1 inline size-3" />{{ kept }}</span>
+          <span v-if="kept" data-testid="capsule-kept" class="text-destructive"><TriangleAlertIcon class="-mt-0.5 mr-1 inline size-3" />{{ kept }}</span>
         </span>
         <Skeleton v-if="isFirstRead" class="mt-1 mb-0.5 h-3.5 w-28" />
         <bdi v-else data-testid="capsule-main" class="block truncate text-control leading-5 font-semibold tabular-nums">{{ says.main }}</bdi>

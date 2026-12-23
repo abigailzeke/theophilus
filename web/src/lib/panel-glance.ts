@@ -10,8 +10,8 @@
 // sentence.
 //
 // What is held of a panel stays when a later read fails. `kept` is why it
-// is not newer, for the surface to say beside it; and null where that why is
-// itself what leads, since then nothing is held.
+// is not newer, for the surface to say beside it; and null where nothing is
+// held, since that why is then itself what leads.
 
 import { computed } from 'vue'
 import type { HeldPanel } from './dashboard'
@@ -26,7 +26,7 @@ export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
     const isNews = lead.kind === 'status' && lead.tone !== 'good'
     return at === null && (failure === null || refreshing) && !isNews
   })
-  const kept = computed(() => (glance.value.lead.kind === 'nothing' ? null : glance.value.failure))
+  const kept = computed(() => (isFirstRead.value || glance.value.lead.kind === 'nothing' ? null : glance.value.failure))
   const name = computed(() => {
     const title = isolated(props.panel.title)
     return isFirstRead.value ? title : W.dashboard.spoken.of(title, glance.value.sentence)

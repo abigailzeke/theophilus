@@ -16,6 +16,9 @@
 // - A share: its figure, its ring, and its second line, or its label. The
 //   time of a second line goes to the next one whole where it must.
 //
+// A status on a ground of its own has the panel's mark behind it, large and
+// faint, at the upper corner, but where the head has a control there.
+//
 // Its words are in the text's own colours, whatever ground the tile gives
 // it, but for a status whose own ground that is, which speaks in the
 // ground's colour, as does why a panel holds nothing.
@@ -64,7 +67,7 @@ const under = (time: MomentParts | null) => [time && beside(time), props.glance.
     <!-- The rows that find no room wrap into a column past the side,
          which is cut away, so that none is cut in half. -->
     <div v-if="size === 'tall' && glance.after.length" class="relative mt-4 min-h-14 flex-1">
-      <ul role="list" data-testid="tile-after" class="absolute inset-0 flex flex-col flex-wrap content-start justify-end gap-y-2.5 overflow-hidden">
+      <ul data-testid="tile-after" class="absolute inset-0 flex flex-col flex-wrap content-start justify-end gap-y-2.5 overflow-hidden">
         <li v-for="(item, index) in glance.after" :key="index" class="w-full">
           <p v-if="item.time" :class="['text-xs tabular-nums', inks.small]">{{ beside(item.time) }}</p>
           <p :class="['line-clamp-2 text-sm font-medium wrap-anywhere', inks.words]"><bdi>{{ item.title }}</bdi></p>
@@ -107,7 +110,7 @@ const under = (time: MomentParts | null) => [time && beside(time), props.glance.
   </div>
 
   <template v-else-if="lead.kind === 'status'">
-    <PanelMark v-if="glance.ground !== 'plain'" :mark="glance.mark" class="absolute -top-1 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12" />
+    <PanelMark v-if="glance.ground !== 'plain' && glance.failure === null" :mark="glance.mark" class="absolute -top-1 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12" />
     <div data-testid="tile-lead" class="mt-auto pt-3">
       <p :class="['line-clamp-3 font-heading text-lead font-semibold text-balance wrap-anywhere', inks.words]"><bdi>{{ lead.text }}</bdi></p>
       <p v-if="lead.note !== null || lead.time" :class="['line-clamp-2 text-xs wrap-anywhere', inks.small]"><bdi v-if="lead.note !== null">{{ lead.note }}</bdi> <span v-if="lead.time" class="inline-block">{{ second(lead.note, lead.time) }}</span></p>

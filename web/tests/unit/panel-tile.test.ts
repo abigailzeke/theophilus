@@ -121,13 +121,15 @@ describe('what leads a tile', () => {
     expect(made!.root.querySelector('[data-slot=progress]')!.getAttribute('aria-valuenow')).toBe('1')
   })
 
-  it('is a status over its second line, with its mark behind it on a ground of its own and not on a plain one', async () => {
+  it('is a status over its second line, with its mark behind it on a ground of its own, and not on a plain one or under a control in its head', async () => {
     const status = (tone: string, more: Given = {}) => ({ mark: 'calendar', blocks: [{ kind: 'status', tone, text: 'Updated', ...more }] })
     const marks = () => [...made!.root.querySelectorAll<HTMLElement>('[data-testid=panel-mark]')].map((mark) => mark.dataset.mark)
     expect((await tile(status('good', { note: 'Next update', time: at(16, 4) }))).lead()).toEqual(['Updated', 'Next update', 'tomorrow at 04:00'])
     expect(marks()).toEqual(['calendar', 'calendar'])
     expect((await tile(status('waiting', { time: at(16, 4) }))).lead()).toEqual(['Updated', 'Tomorrow at 04:00'])
     expect(marks()).toEqual(['calendar'])
+    await tile({ ...status('good'), failure: 'failed' })
+    expect([marks(), Boolean(made!.root.querySelector('[data-testid=tile-retry]'))]).toEqual([['calendar'], true])
   })
 
   it('is a pair’s value over its name, and a line of text as it is', async () => {

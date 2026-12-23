@@ -14,9 +14,11 @@ export { fixtures }
 
 const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'line']
 const SIZES = ['small', 'wide', 'tall']
-const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain' })))
+const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
 // Each state, and the ground it stands on.
-const STATES = { loading: 'plain', kept: 'wrong', again: 'wrong', never: 'wrong', empty: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', connected: 'plain', off: 'plain', unlit: 'wrong', lost: 'plain', 'loading-tall': 'plain', 'kept-small': 'wrong', 'lost-wide': 'plain' }
+const STATES = { loading: 'plain', kept: 'wrong', again: 'wrong', never: 'wrong', empty: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', 'wanting-kept': 'wanting', 'wrong-kept': 'wrong', connected: 'plain', off: 'plain', unlit: 'wrong', lost: 'plain', 'loading-tall': 'plain', 'kept-small': 'wrong', 'lost-wide': 'plain' }
+// Those whose mark stands large and faint behind them.
+const FAINT = ['wanting', 'wrong', 'unlit']
 // Those whose words are as long as the server lets any be.
 const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-wide', 'long-who-wide']
 
@@ -29,7 +31,7 @@ export default async function panelTile(kit) {
     check(`${each.state}: the panel's corner, padded 16, on its ground, its mark and its title small over what leads it, which is drawn as its kind is, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   for (const [each, ground] of Object.entries(STATES)) {
-    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size: /tall/.test(each) ? 'tall' : /wide|^kept$|^again$/.test(each) ? 'wide' : 'small', ground }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
+    const problems = [...await page.$eval(state(`tile-${each}`), tileLook, { size: /tall/.test(each) ? 'tall' : /wide|^kept$|^again$/.test(each) ? 'wide' : 'small', ground, faint: FAINT.includes(each) }), ...await page.$eval(state(`tile-${each}`), wholeWords)]
     check(`tile-${each}: a tile as any other, on its ground, no word of it cut or broken`, problems.length === 0, problems.join(' | '))
   }
   for (const each of LONGS) {
@@ -126,7 +128,7 @@ export default async function panelTile(kit) {
 }
 
 // Runs in the page, on a tile's state: the tile itself and its head.
-function tileLook(root, { size, ground }) {
+function tileLook(root, { size, ground, faint }) {
   const { colour, themed } = window.e2e
   const problems = []
   const tile = root.querySelector('[data-testid=panel-tile]')
@@ -146,9 +148,8 @@ function tileLook(root, { size, ground }) {
   const title = tile.querySelector('[data-testid=tile-title] bdi').getBoundingClientRect()
   if (Math.abs(mark.width - 16) > 0.5 || Math.abs(mark.left - box.left - 16) > 0.5 || Math.abs(mark.top - box.top - 16) > 0.5) problems.push(`its mark ${mark.width} wide at ${mark.left - box.left}, ${mark.top - box.top}`)
   if (Math.abs(title.left - mark.right - 6) > 0.5 || Math.abs(title.top - mark.top) > 0.5) problems.push(`its title ${title.left - mark.right} from its mark`)
-  const faint = [...tile.querySelectorAll('[data-testid=panel-mark]')].filter((each) => getComputedStyle(each).opacity === '0.12')
-  const isStatus = Boolean(tile.querySelector('[data-testid=tile-lead]')) && faint.length > 0
-  if (faint.length > 1 || (isStatus && ground === 'plain')) problems.push(`${faint.length} faint marks`)
+  const behind = [...tile.querySelectorAll('[data-testid=panel-mark]')].filter((each) => getComputedStyle(each).opacity === '0.12').map((each) => each.getBoundingClientRect())
+  if (behind.length !== (faint ? 1 : 0) || behind.some((each) => Math.abs(each.top - box.top + 4) > 0.5 || Math.abs(each.right - box.right - 12) > 0.5 || each.width < 40)) problems.push(`${behind.length} faint marks, ${JSON.stringify(behind)}`)
   return problems
 }
 

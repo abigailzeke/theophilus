@@ -32,6 +32,8 @@ const CLOSED = {
   'nothing': ['Reading list', 'Nothing to show.', FILL, 'mark'],
   'wanting': ['Trains', 'Needs sign-in', WANTING, 'mark'],
   'wrong': ['Trains', 'Failed', WRONG, 'mark'],
+  'wanting-kept': ['Trains', 'Needs sign-in', WANTING, 'mark', 'Could not refresh.'],
+  'wrong-kept': ['Trains', 'Failed', WRONG, 'mark', 'Could not refresh.'],
   'connected': ['Google Drive', 'Connected', FILL, 'mark'],
   'off': ['Example Board', 'Turned off', FILL, 'mark'],
   'unlit': ['Backups', 'Disk full', WRONG, 'mark'],
@@ -39,7 +41,7 @@ const CLOSED = {
 }
 const LONGS = ['long', 'long-who', 'long-status']
 // Each open: how many blocks it draws, and its mark's colour.
-const OPEN = { time: 1, who: 1, picture: 1, title: 1, share: 1, status: 2, pair: 1, line: 2, loading: 0, kept: 1, again: 1, never: 1, empty: 1, nothing: 1, wanting: 2, wrong: 2, connected: 2, off: 2, unlit: 1, lost: 1 }
+const OPEN = { time: 1, who: 1, picture: 1, title: 1, share: 1, status: 2, pair: 1, line: 2, loading: 0, kept: 1, again: 1, never: 1, empty: 1, nothing: 1, wanting: 2, wrong: 2, 'wanting-kept': 1, 'wrong-kept': 1, connected: 2, off: 2, unlit: 1, lost: 1 }
 
 export default async function panelCapsule(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit

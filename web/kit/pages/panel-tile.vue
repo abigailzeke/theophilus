@@ -15,7 +15,7 @@ const shown = (name: string, panel: HeldPanel, size: Size = 'small') => ({ name,
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 
 const kinds = (['small', 'wide', 'tall'] as const).map((size) => Object.entries(KINDS).map(([kind, panel]) => shown(`${kind}-${size}`, panel, size)))
-const states = [...Object.entries(STATES).map(([state, panel]) => shown(state, panel, state === 'kept' || state === 'again' ? 'wide' : 'small')), shown('loading-tall', STATES.loading, 'tall'), shown('kept-small', STATES.kept), shown('lost-wide', STATES.lost, 'wide')]
+const states = [...Object.entries(STATES).map(([state, panel]) => shown(kebab(state), panel, state === 'kept' || state === 'again' ? 'wide' : 'small')), shown('loading-tall', STATES.loading, 'tall'), shown('kept-small', STATES.kept), shown('lost-wide', STATES.lost, 'wide')]
 const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : state === 'longPicture' ? 'wide' : 'small')), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]
 const GROUPS = [...kinds, states, longs]
 
