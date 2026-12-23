@@ -1,0 +1,165 @@
+"""The definitions of the dashboard's panels: the form of one, and the
+reading of those that ship with the package, in DEFINITIONS, which is data
+and holds no code.
+
+A definition says what a panel is, once: its ID, its title, the source
+that fills it, whether it is shown until the user has chosen, the blocks
+it may hold, each kind with the fields taken of it, and the ID of the tool
+it shows, where it shows one. It knows the blocks (theophilus.panel_blocks)
+and nothing of where a source finds its data. The sources:
+
+  own       the server's own data, read as the dashboard is
+  tool      what is known of the panel's tool
+  provider  a fetch through the provider, which is off until the user
+            switches it on: such a panel is never shown by default, and a
+            definition that says otherwise is refused
+
+A definition whose source is the provider may also hold "asks", an object
+of whatever its source is to be asked for. It is kept as given and not
+read here, so that what a fetch needs is between the definition and its
+source. None ships yet.
+
+Definitions holds the panels defined one by one, in the order they are
+shown, and the generic definition, which gives every other tool a panel:
+of_tool makes one, with the tool's ID as its own and as its tool, and the
+tool's title.
+
+A file or a definition of another form raises DefinitionRefused, which
+says what is wrong with it."""
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from importlib import resources
+from typing import Any
+
+from theophilus.panel_blocks import KINDS, is_line, one_line
+
+# The file of the definitions, beside this module.
+DEFINITIONS = "panel_definitions.json"
+
+# The sources of what a panel holds.
+OWN = "own"
+TOOL = "tool"
+PROVIDER = "provider"
+SOURCES = (OWN, TOOL, PROVIDER)
+
+# The members of a definition, the generic's and any other's: those it
+# has, and those it may have.
+_GENERIC = frozenset({"source", "shown", "blocks"})
+_NEEDED = _GENERIC | {"id", "title"}
+_OPTIONAL = frozenset({"tool", "asks"})
+
+
+class DefinitionRefused(ValueError):
+    """A definition not of the form."""
+
+
+@dataclass(frozen=True)
+class Definition:
+    """One panel's definition. blocks holds the kinds of block it may hold,
+    each with the fields taken of it; tool, the ID of the tool it shows, or
+    None; and asks, what its source is asked for, or None."""
+    id: str
+    title: str
+    source: str
+    shown: bool
+    blocks: Mapping[str, frozenset[str]]
+    tool: str | None = None
+    asks: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class Definitions:
+    """The panels defined, in order, and the definition of every other
+    tool's."""
+    panels: tuple[Definition, ...]
+    generic: Definition
+
+    def of_tool(self, id: str, title: str) -> Definition:
+        """The generic panel of the tool whose ID is id, titled title, as
+        one line, or by its ID where that leaves nothing."""
+        return replace(self.generic, id=id, title=one_line(title) or id,
+                       tool=id)
+
+
+def shipped() -> Definitions:
+    """Return the definitions that ship with the package."""
+    return definitions_of(json.loads(
+        resources.files(__package__).joinpath(DEFINITIONS)
+        .read_text(encoding="utf-8")))
+
+
+def definitions_of(data: Any) -> Definitions:
+    """Return the definitions data, a file's JSON, holds: {"panels": [...],
+    "tool": {...}}, the last the generic one."""
+    if not isinstance(data, dict) or set(data) != {"panels", "tool"} or \
+            not isinstance(data["panels"], list):
+        raise DefinitionRefused("the definitions are an object of panels, a "
+                                "list, and tool")
+    panels = tuple(definition_of(each) for each in data["panels"])
+    for named in ([panel.id for panel in panels],
+                  [panel.tool for panel in panels if panel.tool is not None]):
+        if len(set(named)) != len(named):
+            raise DefinitionRefused("two definitions have one ID, or show "
+                                    "one tool")
+    generic = data["tool"]
+    if not isinstance(generic, dict) or set(generic) != _GENERIC:
+        raise DefinitionRefused("the generic definition holds "
+                                f"{', '.join(sorted(_GENERIC))} alone")
+    # Its ID and its title are each tool's own.
+    return Definitions(panels, definition_of({**generic, "id": "tool",
+                                              "title": "Tool"}))
+
+
+def definition_of(data: Any) -> Definition:
+    """Return the definition data, a JSON object, holds."""
+    if not isinstance(data, dict) or not _NEEDED <= set(data) or \
+            not set(data) <= _NEEDED | _OPTIONAL:
+        raise DefinitionRefused(
+            f"a definition holds {', '.join(sorted(_NEEDED))}, and may hold "
+            f"{' and '.join(sorted(_OPTIONAL))}")
+    id, source, shown = data["id"], data["source"], data["shown"]
+    if not is_line(id) or not is_line(data["title"]):
+        raise DefinitionRefused("a definition's ID and title are each one "
+                                "line")
+    if source not in SOURCES:
+        raise DefinitionRefused(f"{id}: its source is one of "
+                                f"{', '.join(SOURCES)}")
+    if not isinstance(shown, bool):
+        raise DefinitionRefused(f"{id}: shown is true or false")
+    if source == PROVIDER and shown:
+        raise DefinitionRefused(f"{id}: a panel the provider fills is not "
+                                f"shown by default")
+    tool, asks = data.get("tool"), data.get("asks")
+    if tool is not None and not is_line(tool):
+        raise DefinitionRefused(f"{id}: its tool is a tool's ID")
+    if asks is not None and (source != PROVIDER or
+                             not isinstance(asks, dict)):
+        raise DefinitionRefused(f"{id}: asks is an object, of a definition "
+                                f"whose source is {PROVIDER}")
+    return Definition(id, data["title"], source, shown,
+                      _blocks(id, data["blocks"]), tool, asks)
+
+
+def _blocks(id: str, given: Any) -> dict[str, frozenset[str]]:
+    """Return the blocks a definition may hold: known kinds, each with
+    known fields, every one it needs among them, and one at least of those
+    it holds exactly one of."""
+    if not isinstance(given, dict) or not given:
+        raise DefinitionRefused(f"{id}: blocks is an object of the kinds it "
+                                f"may hold")
+    blocks = {}
+    for name, fields in given.items():
+        kind = KINDS.get(name)
+        if kind is None or not isinstance(fields, list) or \
+                not all(isinstance(field, str) for field in fields):
+            raise DefinitionRefused(f"{id}: each block is a known kind with "
+                                    f"a list of its fields")
+        taken = frozenset(fields)
+        if not kind.needs <= taken <= set(kind.fields) or \
+                (kind.one_of and not kind.one_of & taken):
+            raise DefinitionRefused(f"{id}: {name} takes fields it does not "
+                                    f"have, or not those it needs")
+        blocks[name] = taken
+    return blocks
