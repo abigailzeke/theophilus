@@ -183,6 +183,9 @@ SOCKET_TIMEOUT = 60
 KEEP_ALIVE = 15
 POLL_INTERVAL = 0.1
 
+# The comment a reply's stream opens with, once its message is recorded.
+OPENED = b": recorded\n\n"
+
 NAMES = "/api/names"
 MESSAGES = "/api/messages"
 USAGE = "/api/usage"
@@ -535,9 +538,10 @@ class ApiServer:
 
     start serves it on a thread of its own, and stop ends it.
 
-    chat: the Chat turn. Called with the text, the conversation ID and
-        on_text, and files, the IDs of a message's files, only when it
-        names any; returns the Reply.
+    chat: the Chat turn. Called with the text, the conversation ID,
+        on_text and recorded, which it tells once the message is recorded,
+        and files, the IDs of a message's files, only when it names any;
+        returns the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -1491,10 +1495,12 @@ class _Handler(BaseHTTPRequestHandler):
         files a list of one to MOST_FILES distinct strings, the IDs POST
         /api/files gave; any other body is 400 "bad_request". With files,
         text may be empty or white space alone, and is kept as the empty
-        text. Responds with server-sent
-        events: "text" for each piece as it comes, then one "reply",
-        {"text", "context_tokens", "context_window"}, or one "error",
-        {"error", "message"}. In between:
+        text. Responds with server-sent events, and opens the stream once
+        the message is recorded, before the reply begins, with a comment
+        alone, so that the App knows from the stream's opening that the
+        server has the message: "text" for each piece as it comes, then one
+        "reply", {"text", "context_tokens", "context_window"}, or one
+        "error", {"error", "message"}. In between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1600,6 +1606,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # Chat turn of before files is called as it always was.
                 reply = api.chat(body["text"], body["id"],
                                  on_text=events.text,
+                                 recorded=events.open,
                                  **({"files": tuple(body["files"])}
                                     if "files" in body else {}))
                 # Hold the numbers before the permission events are drained,
@@ -2356,9 +2363,9 @@ class _LastContext:
 class _Events:
     """The server-sent events of one message's reply.
 
-    The response's headers go out with the first event. Between begin and
-    end, a keep-alive comment is sent whenever keep_alive seconds pass
-    without a write. Once the caller has gone, events are dropped and
+    The response's headers go out with the first event, or when open sends
+    them with a comment before any. Between begin and end, a keep-alive
+    comment is sent whenever keep_alive seconds pass without a write. Once the caller has gone, events are dropped and
     nothing is raised, so the turn runs to its end. An event that is not
     serialisable as JSON raises."""
 
@@ -2388,6 +2395,15 @@ class _Events:
         self._done.set()
         if self._thread is not None:
             self._thread.join()
+
+    def open(self) -> None:
+        """Send the response's headers now, with a comment that tells
+        nothing, unless they are sent already. The comment is there since
+        some callers and proxies hold a response back until its first
+        bytes."""
+        with self._lock:
+            if not self.started:
+                self._write(OPENED)
 
     def text(self, piece: str) -> None:
         self.send("text", {"text": piece})

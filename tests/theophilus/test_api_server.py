@@ -350,7 +350,7 @@ def test_an_id_another_message_holds_ends_with_id_taken(world):
 
 
 def test_any_other_failure_ends_with_failed_and_says_nothing_of_it():
-    def chat(text, conversation_id, on_text):
+    def chat(text, conversation_id, on_text, recorded):
         raise RuntimeError(SECRET)
     log = FakeLog()
     world = World(chat=chat, log=log)
@@ -857,6 +857,54 @@ def test_each_piece_reaches_the_caller_as_it_comes():
     finally:
         world.provider.released.set()
         world.server.stop()
+
+
+class Thinking(FakeProvider):
+    """A provider that says nothing until released, then its whole reply."""
+
+    def __init__(self):
+        super().__init__()
+        self.released = threading.Event()
+
+    def submit(self, submission, on_text=None):
+        self.submissions.append(submission)
+        self.released.wait(10)
+        on_text(REPLY.text)
+        return REPLY
+
+
+def test_the_stream_opens_once_the_message_is_recorded_before_any_word():
+    world = World(Thinking())
+    try:
+        connection = open_stream(world)
+        opened = read_until(connection, b": recorded\n\n")
+        head, _, body = opened.partition(b"\r\n\r\n")
+        assert head.startswith(b"HTTP/1.0 200 ")
+        assert b"Content-Type: text/event-stream; charset=utf-8" in head
+        # Nothing of the reply yet, and the memory holds her message.
+        assert body == b": recorded\n\n"
+        assert [(message.sender, message.text)
+                for message in world.memory.messages] == [
+            ("user", "Good morning.")]
+        world.provider.released.set()
+        rest = read_until(connection, b"event: reply")
+        connection.close()
+        assert [event for event, _ in events(rest.decode())] == [
+            "text", "reply"]
+    finally:
+        world.provider.released.set()
+        world.server.stop()
+
+
+def test_a_message_that_is_not_recorded_opens_no_stream_as_recorded(world):
+    # One refused for its form is answered with its status, as before; one
+    # sent before and answered has its error as the stream's first words.
+    assert world.request("POST", "/api/messages",
+                         {"id": "m-1", "text": " \n"})[0] == 400
+    assert world.send("Good morning.")[0] == 200
+    again = world.request("POST", "/api/messages",
+                          {"id": "m-1", "text": "Good morning."})
+    assert again[0] == 200 and again[2].startswith("event: error")
 
 
 def test_while_the_run_says_nothing_the_stream_carries_a_comment():

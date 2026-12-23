@@ -13,6 +13,11 @@ records the reply when it returns.
   the ID       The conversation ID the caller gives the user's message,
                so a message sent twice is recorded once.
 
+Once the message is recorded, and before it is submitted, recorded is
+told: from then on the memory holds it, whatever becomes of the reply. It
+is told too of a message sent again that is submitted again, and never of
+one that is refused or was answered already.
+
 The reply streams: on_text is passed on to the provider, and the whole
 reply is returned with what the context bar needs. When the provider
 fails, its error is raised as is: the user's message stays recorded, no
@@ -149,6 +154,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               new_session: Callable[[], str],
               clock: Callable[[], datetime],
               notices: Notices = UNHEARD,
+              recorded: Callable[[], None] = lambda: None,
               written: Callable[[str], None] = lambda turn: None) -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
@@ -157,7 +163,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     the attachments it carries, in order. names returns the confirmed
     names, or None; new_session returns a new session's ID; clock returns
     the time, an aware datetime; notices is the Notices port, which hears
-    each change; written is told the conversation ID once the reply is
+    each change; recorded is told once the message is recorded, before it
+    is submitted; written is told the conversation ID once the reply is
     written, before the files presented in its turn are read."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
@@ -174,21 +181,22 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     message = Message(session, clock(), "user", text, conversation_id,
                       attachments=attachments)
     try:
-        recorded = memory.record_message(message)
+        held = memory.record_message(message)
     except SessionClosed:
         session = new_session()
         context = memory.build_context(session)
-        recorded = memory.record_message(replace(message, session=session))
-    if recorded.created:
+        held = memory.record_message(replace(message, session=session))
+    if held.created:
         notices.announce(MESSAGE)
-    elif not _unanswered(memory, recorded.message):
-        raise AlreadySent(recorded.message.session)
+    elif not _unanswered(memory, held.message):
+        raise AlreadySent(held.message.session)
+    recorded()
     for left in memory.turn_attachments(conversation_id):
         memory.forget_attachment(left.id)
     notices.announce(REPLY_BEGUN)
     reply = provider.submit(
         Submission(session, _joined(description, context), text,
-                   attachments=_attached(recorded.message.attachments)),
+                   attachments=_attached(held.message.attachments)),
         on_text)
     written(conversation_id)
     presented = memory.turn_attachments(conversation_id)
