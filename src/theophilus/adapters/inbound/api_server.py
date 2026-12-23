@@ -40,6 +40,7 @@ gives its request and response.
   POST   /api/files                         receives a file for a message
   GET    /api/files/<id>                    a message's file, or one listed
   GET    /api/outputs                       the files under outputs/
+  DELETE /api/outputs/<path>                deletes one
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
@@ -105,16 +106,27 @@ from theophilus.http_guard import (
     streamed_body,
 )
 from theophilus.notices import NoticeBoard
-from theophilus.outputs import UnknownCursor, output_served, outputs_page
+from theophilus.outputs import UnknownPage, output_served, outputs_page
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
+    MARK_CLOSE,
+    MARK_OPEN,
     Entry,
     Kept,
     Log,
     LogUnavailable,
+    fits,
 )
-from theophilus.ports.files import Files, Opened, is_id, new_id
+from theophilus.ports.files import (
+    GONE,
+    NOT_A_FILE,
+    OUTPUTS,
+    Files,
+    Opened,
+    is_id,
+    new_id,
+)
 from theophilus.ports.memory import (
     Attachment,
     AttachmentRefused,
@@ -294,9 +306,23 @@ TOLD_FILE = {"not_found": "No file has that ID.",
              "gone": "This file is no longer kept."}
 
 # The files under outputs/, as the App lists them, a page at a time, and
-# the message for a cursor not of the form a page gives.
+# the message for a cursor not of the form a page gives; and the route that
+# deletes one by its path there, with its messages.
 OUTPUTS_ROUTE = "/api/outputs"
 TOLD_OUTPUTS_CURSOR = "This page of files is not one the server gave."
+OUTPUT_ROUTE = "/api/outputs/<path>"
+# The most characters of a deleted file's path its log entry is cut to
+# first, with its ellipsis, within the log's 500 of a path.
+PATH_KEPT = 499
+TOLD_OUTPUT = {
+    "bad_request": "This is not the path of a file under outputs/: one "
+                   "segment, percent-encoded as UTF-8, its parts joined by /, "
+                   "none of them empty, . or ...",
+    "not_a_file": "Only a file under outputs/ is deleted, never a folder or a "
+                  "link.",
+    "gone": "This file is no longer there.",
+    "not_removed": "The file could not be removed.",
+}
 
 # How a file is served, by its media type: the type it is served as, and
 # its Content-Security-Policy. Every one but a PDF goes under the photo's
@@ -339,7 +365,8 @@ WITH_ID = ((re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
            (re.compile(r"/api/unsaved-sessions/([^/]*)/retry"), RETRY),
            (re.compile(r"/api/connections/([^/]*)"), CONNECTION),
            (re.compile(r"/api/log/messages/([^/]*)"), LOG_MESSAGE),
-           (re.compile(r"/api/files/([^/]*)"), FILE))
+           (re.compile(r"/api/files/([^/]*)"), FILE),
+           (re.compile(r"/api/outputs/([^/]*)"), OUTPUT_ROUTE))
 
 # Longest session ID, as the memory takes it. A NUL is never allowed.
 SESSION_ID_LENGTH = 200
@@ -2046,9 +2073,48 @@ class _Handler(BaseHTTPRequestHandler):
             return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
         try:
             page = outputs_page(api.files, cursors[0] if cursors else None)
-        except UnknownCursor:
+        except UnknownPage:
             return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
         self._json(200, page)
+
+    def _delete_output(self, api: ApiServer, ident: str) -> None:
+        """DELETE /api/outputs/<path>: delete the file at path under
+        outputs/, the path one segment, percent-encoded as UTF-8, its
+        parts joined by "/". It is removed through the Files port alone,
+        for good, with no Trash, by the rule the list and the allowance of
+        a write there keep: a regular file whose real path lies under
+        outputs/ in the Workspace, and nothing else. A folder it leaves
+        empty is left. The agent is told nothing, and the memory records
+        nothing.
+
+        Returns {"deleted": <the path given>}, announces "outputs", and
+        logs api_server · output_deleted with the file's path in the
+        Workspace, outputs/ and its path there, and nothing of its
+        content. The Origin rule of every write applies.
+
+          400 "bad_request"  a path not of that form
+          400 "not_a_file"   a folder, a link, anything but a regular file,
+                             or a file whose real path lies elsewhere
+          410 "gone"         nothing there, as for a file already deleted
+          500 "not_removed"  a file that could not be removed
+
+        404, as an unknown route is, for a server that keeps no files."""
+        if api.files is None:
+            return self._refuse(404, "not_found", "There is no such route.")
+        path = _output_path(ident)
+        if path is None:
+            return self._refuse(400, "bad_request", TOLD_OUTPUT["bad_request"])
+        where = f"{OUTPUTS}/{path}"
+        try:
+            outcome = api.files.remove_output(where)
+        except OSError:
+            return self._refuse(500, "not_removed", TOLD_OUTPUT["not_removed"])
+        if outcome in (NOT_A_FILE, GONE):
+            return self._refuse(400 if outcome == NOT_A_FILE else 410,
+                                outcome, TOLD_OUTPUT[outcome])
+        _record(api, "output_deleted", "info", {"path": _logged_path(where)})
+        api.announce(noticed.OUTPUTS)
+        self._json(200, {"deleted": path})
 
     def log_request(self, code: Any = "-", size: Any = "-") -> None:
         # Requests are recorded by _record instead.
@@ -2135,8 +2201,11 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (FILES, "POST"): lambda handler, api, ident: handler._receive_file(api),
     (FILE, "GET"): lambda handler, api, ident:
         handler._send_file(api, ident),
-    # The files under outputs/, listed from the Workspace alone.
+    # The files under outputs/, listed from the Workspace alone, and one
+    # deleted there.
     (OUTPUTS_ROUTE, "GET"): lambda handler, api, ident: handler._outputs(api),
+    (OUTPUT_ROUTE, "DELETE"): lambda handler, api, ident:
+        handler._delete_output(api, ident),
 }
 
 # The methods each route takes, in order, read from HANDLERS.
@@ -2773,6 +2842,34 @@ def _message_shaped(body: Any) -> bool:
         1 <= len(files) <= file_types.MOST_FILES and \
         all(isinstance(file, str) for file in files) and \
         len(set(files)) == len(files)
+
+
+def _output_path(ident: str) -> str | None:
+    """The path under outputs/ a route's segment names, percent-decoded as
+    UTF-8: its parts joined by "/", none of them empty, "." or "..", and
+    no NUL; or None."""
+    try:
+        path = unquote(ident, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if not path or "\x00" in path or \
+            any(part in ("", ".", "..") for part in path.split("/")):
+        return None
+    return path
+
+
+def _logged_path(path: str) -> str:
+    """A path as the log keeps one: every NUL, half of a surrogate pair and
+    Theophilus mark made U+FFFD, so that it forges no mark, and cut where it
+    is longer than the log's field holds, its end marked by an ellipsis."""
+    for taken in ("\x00", MARK_OPEN, MARK_CLOSE):
+        path = path.replace(taken, "\ufffd")
+    path = re.sub("[\ud800-\udfff]", "\ufffd", path)
+    cut = len(path)
+    while not fits("path", path) and cut > 1:
+        cut = min(cut - 1, PATH_KEPT)
+        path = path[:cut] + "…"
+    return path
 
 
 def _cursor(given: str) -> tuple[str, int] | None:

@@ -17,7 +17,7 @@ from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MOST_BYTES, FileRefused, Found
 from theophilus.outputs import (
     OUTPUTS_PAGE,
-    UnknownCursor,
+    UnknownPage,
     output_served,
     outputs_page,
 )
@@ -110,7 +110,7 @@ def test_exactly_a_page_of_files_leaves_no_cursor(files):
     "", "1", "abc", f"1.{'0' * 15}", f"1.{'0' * 17}", f"1.{'A' * 16}",
     f"1:{'0' * 16}", f"{'1' * 21}.{'0' * 16}", f" 1.{'0' * 16}"])
 def test_a_cursor_not_of_the_form_a_page_gives_is_unknown(files, cursor):
-    with pytest.raises(UnknownCursor):
+    with pytest.raises(UnknownPage):
         outputs_page(files, cursor)
 
 

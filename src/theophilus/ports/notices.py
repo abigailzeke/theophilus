@@ -19,6 +19,7 @@ one source: the reads.
                ends or a session is retried
   servers      the MCP servers a message's run named as it started, kept
                as the latest seen
+  outputs      a file under outputs/ deleted from the App
 
 A change is announced where it is made, after it is made, so a read begun
 after its notice arrives holds the change. announce never raises and
@@ -36,10 +37,11 @@ NAMES = "names"
 SETTINGS = "settings"
 MEMORY = "memory"
 SERVERS = "servers"
+OUTPUTS = "outputs"
 
 # Every kind of notice, in the order above.
 KINDS = (MESSAGE, REPLY_BEGUN, REPLY_ENDED, PERMISSION, SESSION, NAMES,
-         SETTINGS, MEMORY, SERVERS)
+         SETTINGS, MEMORY, SERVERS, OUTPUTS)
 
 
 @runtime_checkable

@@ -1,21 +1,26 @@
 """The files under outputs/ over real HTTP: GET /api/outputs, which lists
 them a page at a time from the Workspace alone, through the Files port's
 adapter, with no model, no provider and nothing recorded in the memory;
-and GET /api/files/<id>, which serves a listed file by the ID the list
-gives it, held to the rules a listed file is held to. The harness is
+GET /api/files/<id>, which serves a listed file by the ID the list gives
+it, held to the rules a listed file is held to; and DELETE
+/api/outputs/<path>, which deletes one for good by its path there, and
+nothing but a regular file under outputs/, each refusal by its own case. The harness is
 test_api_server_files.py's. Every file is made here, and none is of
 anybody."""
 
 import os
+from urllib.parse import quote
 
 import pytest
 
 from files_support import CSV, MARKDOWN, PDF, png
 from log_support import requests_logged
+from test_api_server import AT
 from test_api_server_files import Files
 from theophilus.adapters.inbound.api_server import PDF_POLICY, PHOTO_POLICY
 from theophilus.outputs import OUTPUTS_PAGE
-from theophilus.ports.files import OUTPUTS, output_id
+from theophilus.ports.files import OUTPUTS, UPLOADS, output_id
+from theophilus.ports.memory import Attachment
 
 
 @pytest.fixture
@@ -184,3 +189,163 @@ def test_the_log_keeps_the_file_route_by_its_template_alone(world):
     world.fetch(ident)
     assert requests_logged(world.log) == ["GET /api/files/<id> 200"]
     assert ident not in repr(world.log.entries)
+
+
+# Deleting a file under outputs/.
+
+
+def deleted(world, path, headers=None):
+    """DELETEs the file at path under outputs/, its path one segment
+    percent-encoded, as the App sends it."""
+    return world.request("DELETE", f"/api/outputs/{quote(path, safe='')}",
+                         headers=headers)
+
+
+def test_a_file_is_deleted_for_good_and_listed_no_more(world):
+    written(world, "week/plan.md", MARKDOWN)
+    written(world, "fares.csv", CSV)
+    status, _, body = deleted(world, "week/plan.md")
+    assert (status, body) == (200, {"deleted": "week/plan.md"})
+    assert not (world.workspace / OUTPUTS / "week" / "plan.md").exists()
+    assert os.listdir(world.workspace / OUTPUTS / "week") == []
+    assert [each["name"] for each in world.request(
+        "GET", "/api/outputs")[2]["files"]] == ["fares.csv"]
+
+
+def test_a_deletion_is_logged_by_its_path_and_records_nothing(world):
+    written(world, "week/plan.md", MARKDOWN)
+    deleted(world, "week/plan.md")
+    assert requests_logged(world.log) == ["DELETE /api/outputs/<path> 200"]
+    [entry] = world.log.named("api_server", "output_deleted")
+    assert (entry.level, entry.fields) == (
+        "info", {"path": f"{OUTPUTS}/week/plan.md"})
+    request, = [each for each in world.log.entries if each.name == "request"]
+    assert "plan" not in repr(request)
+    assert (world.memory.attachments, world.memory.messages,
+            world.provider.submissions) == ([], [], [])
+
+
+def test_a_card_of_a_file_deleted_is_gone(world):
+    # The file the agent presented, and its card in the conversation.
+    (world.workspace / OUTPUTS).mkdir()
+    (world.workspace / OUTPUTS / "plan.md").write_bytes(MARKDOWN)
+    held = world.memory.record_attachment(Attachment(
+        "fedcba9876543210", "presented", f"{OUTPUTS}/plan.md", "plan.md",
+        "text/markdown", len(MARKDOWN), AT, turn="m-1"))
+    assert deleted(world, "plan.md")[0] == 200
+    status, _, body = world.request("GET", f"/api/files/{held.id}")
+    assert (status, body["error"]) == (410, "gone")
+
+
+def test_a_file_already_gone_is_gone(world):
+    status, _, body = deleted(world, "plan.md")
+    assert (status, body) == (410, {"error": "gone",
+                                    "message": "This file is no longer "
+                                               "there."})
+    assert world.log.named("api_server", "output_deleted") == []
+
+
+def test_a_folder_is_never_deleted(world):
+    written(world, "week/plan.md", MARKDOWN)
+    status, _, body = deleted(world, "week")
+    assert (status, body["error"]) == (400, "not_a_file")
+    assert (world.workspace / OUTPUTS / "week" / "plan.md").exists()
+
+
+def test_a_link_leading_out_is_never_deleted_nor_what_it_names(world,
+                                                               tmp_path):
+    (tmp_path / "secret.md").write_text("the key")
+    (world.workspace / OUTPUTS).mkdir()
+    (world.workspace / OUTPUTS / "secret.md").symlink_to(tmp_path /
+                                                         "secret.md")
+    status, _, body = deleted(world, "secret.md")
+    assert (status, body["error"]) == (400, "not_a_file")
+    assert (world.workspace / OUTPUTS / "secret.md").is_symlink()
+    assert (tmp_path / "secret.md").read_text() == "the key"
+
+
+def test_a_link_within_outputs_is_never_deleted(world):
+    written(world, "plan.md", MARKDOWN)
+    (world.workspace / OUTPUTS / "again.md").symlink_to(
+        world.workspace / OUTPUTS / "plan.md")
+    assert deleted(world, "again.md")[2]["error"] == "not_a_file"
+    assert (world.workspace / OUTPUTS / "again.md").is_symlink()
+
+
+def test_a_file_through_a_folder_linked_out_is_never_deleted(world,
+                                                             tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "secret.md").write_text("the key")
+    (world.workspace / OUTPUTS).mkdir()
+    (world.workspace / OUTPUTS / "linked").symlink_to(tmp_path / "elsewhere")
+    assert deleted(world, "linked/secret.md")[2]["error"] == "not_a_file"
+    assert (tmp_path / "elsewhere" / "secret.md").exists()
+
+
+def test_a_sent_file_is_never_deleted_through_an_outputs_that_is_a_link(
+        world):
+    made = world.uploaded(MARKDOWN, "plan.md")
+    stored, = [path for path in world.stored() if path.startswith(UPLOADS)]
+    (world.workspace / OUTPUTS).symlink_to(world.workspace / UPLOADS)
+    status, _, body = deleted(world, stored.split("/", 1)[1])
+    assert (status, body["error"]) == (400, "not_a_file")
+    assert world.fetch(made["id"])[0] == 200
+
+
+@pytest.mark.parametrize("segment", [
+    "", "..%2Fnotes.md", "week%2F..%2F..%2Fnotes.md", "%2Fplan.md",
+    "plan.md%2F", "week%2F%2Fplan.md", ".", "..", "%2E%2E", "plan%00.md",
+    "%ff.md", f"..%2F{UPLOADS}%2Fx.txt"])
+def test_a_path_not_of_the_form_is_refused_and_deletes_nothing(world,
+                                                               segment):
+    written(world, "plan.md", MARKDOWN)
+    (world.workspace / "notes.md").write_bytes(MARKDOWN)
+    status, _, body = world.request("DELETE", f"/api/outputs/{segment}")
+    assert (status, body["error"]) == (400, "bad_request")
+    assert (world.workspace / "notes.md").exists()
+    assert (world.workspace / OUTPUTS / "plan.md").exists()
+
+
+def test_a_path_written_with_its_slashes_is_no_route(world):
+    written(world, "week/plan.md", MARKDOWN)
+    status, _, body = world.request("DELETE", "/api/outputs/week/plan.md")
+    assert (status, body["error"]) == (404, "not_found")
+    assert (world.workspace / OUTPUTS / "week" / "plan.md").exists()
+
+
+def test_a_file_that_cannot_be_removed_says_so(world):
+    written(world, "plan.md", MARKDOWN)
+    os.chmod(world.workspace / OUTPUTS, 0o500)
+    try:
+        status, _, body = deleted(world, "plan.md")
+    finally:
+        os.chmod(world.workspace / OUTPUTS, 0o700)
+    assert (status, body) == (500, {"error": "not_removed",
+                                    "message": "The file could not be "
+                                               "removed."})
+    assert (world.workspace / OUTPUTS / "plan.md").exists()
+
+
+def test_a_deletion_from_another_origin_is_refused(world):
+    written(world, "plan.md", MARKDOWN)
+    status, _, body = deleted(world, "plan.md",
+                              {"Origin": "http://evil.example"})
+    assert (status, body["error"]) == (403, "origin_refused")
+    assert (world.workspace / OUTPUTS / "plan.md").exists()
+
+
+def test_the_route_of_a_file_deletes_alone(world):
+    written(world, "plan.md", MARKDOWN)
+    status, headers, _ = world.request("GET", "/api/outputs/plan.md")
+    assert (status, headers["Allow"]) == (405, "DELETE")
+
+
+def test_a_long_path_is_logged_cut_within_the_logs_field(world):
+    name = "a" * 240
+    path = "/".join([name] * 3)
+    written(world, path, MARKDOWN)
+    assert deleted(world, path)[0] == 200
+    [entry] = world.log.named("api_server", "output_deleted")
+    assert len(entry.fields["path"]) == 500
+    assert entry.fields["path"].startswith(f"{OUTPUTS}/aaa")
+    assert entry.fields["path"].endswith("…")

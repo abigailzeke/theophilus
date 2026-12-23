@@ -31,7 +31,7 @@ PIECE = 64 * 1024
 _CURSOR = re.compile(r"(-?[0-9]{1,20})\.([0-9a-f]{16})")
 
 
-class UnknownCursor(Exception):
+class UnknownPage(Exception):
     """A cursor not of the form a page gives."""
 
 
@@ -40,7 +40,7 @@ def outputs_page(files: Files, before: str | None = None) -> dict[str, Any]:
     from the newest with none, at most OUTPUTS_PAGE, each as output_shown
     gives it; and the cursor of the next page, or None when no file is
     left after this one. A file gone between its listing and its reading
-    is left out. Raises UnknownCursor for a cursor not of the form a page
+    is left out. Raises UnknownPage for a cursor not of the form a page
     gives."""
     after = None if before is None else _cursor(before)
     listed = sorted(files.outputs(), key=lambda each: (-each.changed,
@@ -139,8 +139,8 @@ def _found(files: Files, output: Output, name: str) -> Found:
 
 
 def _cursor(given: str) -> tuple[int, str]:
-    """A cursor's time and ID. Raises UnknownCursor."""
+    """A cursor's time and ID. Raises UnknownPage."""
     matched = _CURSOR.fullmatch(given)
     if matched is None:
-        raise UnknownCursor(given)
+        raise UnknownPage(given)
     return int(matched.group(1)), matched.group(2)

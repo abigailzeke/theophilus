@@ -33,6 +33,7 @@ class Models(World):
 
     def __init__(self, directory, **server):
         self.chosen = {}
+        self.directory = directory
         (directory / "workspace").mkdir()
         # The connections, over the world's own User settings once
         # it has them, with one server offered from Claude Code.
@@ -51,6 +52,12 @@ class Models(World):
         holder["connections"] = Connections(
             self.settings, found=lambda: {
                 "board": {"type": "http", "url": "https://b.example/mcp"}})
+
+    def output(self, name):
+        """A file the agent wrote under outputs/ in the Workspace."""
+        folder = self.directory / "workspace" / "outputs"
+        folder.mkdir(exist_ok=True)
+        (folder / name).write_text("# Plan")
 
     def asking(self, answer):
         """Sends a message whose run asks to run the tests, and answers the
@@ -172,6 +179,11 @@ WRITES = {
         None, lambda w: w.http("PUT", "/api/account-connectors",
                                {"on": False})[0],
         200, ["settings"]),
+    # A file under outputs/ deleted: the list, on every App, is read again.
+    ("DELETE", "/api/outputs/<path>"): (
+        lambda w: w.output("plan.md"),
+        lambda w: w.http("DELETE", "/api/outputs/plan.md")[0],
+        200, ["outputs"]),
     # A file no message names yet is in no read of the App's.
     ("POST", "/api/files"): (
         None, lambda w: w.http("POST", "/api/files", raw=b"Plan.",
