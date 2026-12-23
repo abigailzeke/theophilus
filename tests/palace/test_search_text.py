@@ -347,7 +347,7 @@ def test_so_is_looking_for_the_parts_to_give(memory, database, monkeypatch,
                       lambda: why == "gone")
 
     monkeypatch.setattr(database, "places", ended)
-    with pytest.raises(Failure, match="took too long") as failure:
+    with pytest.raises(Failure, match="Give fewer words") as failure:
         memory.search_text("harbour")
     assert failure.value.kind == "out_of_time"
     assert looked == [(30, 3, False)]

@@ -8,8 +8,11 @@ import time
 
 import pytest
 
+from palace.core import limits
+from palace.core.failures import Failure
 from palace.outbound.sqlite import turns
 from palace.ports.db import OutOfTime, StorageUnavailable
+from support import record
 
 
 def _waiting():
@@ -111,7 +114,7 @@ def _late(call):
     def waits():
         try:
             call()
-        except OutOfTime as error:
+        except (OutOfTime, Failure) as error:
             failed.append(error)
 
     thread = threading.Thread(target=waits, daemon=True)
@@ -152,3 +155,22 @@ def test_a_turn_that_comes_as_the_wait_ends_is_taken_and_handed_on(
             asking.read("read 1")
         asking.read("read 2")
     assert asking.ended() == ["read 1", "read 2"]
+
+
+@pytest.mark.parametrize("name, given, told", [
+    ("search_text", "harbour", "Give fewer words"),
+    ("read_message", "message:1", "Ask for it again")])
+def test_each_read_says_what_to_do_when_its_time_ran_out(
+        memory, database, monkeypatch, name, given, told):
+    """One that asked for a message is not told to give fewer words."""
+    record(memory, "The harbour")
+    read = getattr(memory, name)
+    monkeypatch.setattr(limits, "READING", 0.1)
+    with database.writing():
+        error, _ = _late(lambda: read(given))
+    assert error.kind == "out_of_time" and told in error.message
+    others = {"Give fewer words", "Ask for it again"} - {told}
+    assert not any(other in error.message for other in others)
+    # And is answered once the memory is free.
+    monkeypatch.undo()
+    assert read(given)

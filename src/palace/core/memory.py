@@ -6,7 +6,8 @@ cannot say of an argument is checked here.
 
 A function that reads is also given gone, which says whether its caller has
 gone, and is ended when it has. It has READING seconds from when it asks for
-its turn to read, and is OUT_OF_TIME after them."""
+its turn to read, and is OUT_OF_TIME after them, with a sentence of its own
+on what to do then."""
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -50,6 +51,13 @@ KINDS = (MESSAGE,)
 # What follows a failure of the storage, for the model that reads it.
 _GO_ON = (" Go on without it, tell the user that the memory cannot be read "
           "at present, and try again later.")
+
+# What each function that reads says when its time ran out. A message is
+# found by its number at once, so that only the wait for its turn is long.
+_SEARCH_LATE = ("The search took too long, and was stopped. Give fewer words, "
+                "or words that fewer messages hold.")
+_MESSAGE_LATE = ("The message could not be read in time, because the memory "
+                 "was at work on something else. Ask for it again.")
 
 
 def _waiting() -> bool:
@@ -111,8 +119,8 @@ class Memory:
         if not looked_for:
             return {"rows": [], "next": None}
         hour = self._day_start_hour()
-        with _stored(_GO_ON), self._database.reading(limits.READING,
-                                                     gone) as unit:
+        with _read(_SEARCH_LATE), self._database.reading(limits.READING,
+                                                         gone) as unit:
             newest, given = before[MESSAGE] if before else (
                 unit.newest_message(), 0)
             found = unit.search_messages(
@@ -133,7 +141,7 @@ class Memory:
         the part of it round the words found."""
         long = [message.text for message in found
                 if len(message.text) > limits.MATCH]
-        with _stored(_GO_ON):
+        with _read(_SEARCH_LATE):
             places = iter(self._database.places(
                 long, words, limits.MATCH, limits.READING, gone)
                 if long else ())
@@ -158,8 +166,8 @@ class Memory:
             raise invalid(f"id is the ID of a message, such as "
                           f"{shown_id(MESSAGE, 345)}, as search_text gives "
                           f"it. Take one from its results.")
-        with _stored(_GO_ON), self._database.reading(limits.READING,
-                                                     gone) as unit:
+        with _read(_MESSAGE_LATE), self._database.reading(limits.READING,
+                                                          gone) as unit:
             message = unit.message(number)
         if message is None:
             raise Failure(UNKNOWN_MESSAGE, "There is no message with this "
@@ -182,14 +190,20 @@ def _stored(then: str = "") -> Iterator[None]:
     then."""
     try:
         yield
-    except OutOfTime as error:
-        raise Failure(OUT_OF_TIME, "The search took too long, and was "
-                                   "stopped. Give fewer words, or words that "
-                                   "fewer messages hold.") from error
     except StorageUnavailable as error:
         raise Failure(STORAGE_UNAVAILABLE,
                       f"The memory is unavailable: {error}.{then}",
                       error.reason) from error
+
+
+@contextmanager
+def _read(late: str) -> Iterator[None]:
+    """The same for a read, which is told late when its time ran out."""
+    try:
+        with _stored(_GO_ON):
+            yield
+    except OutOfTime as error:
+        raise Failure(OUT_OF_TIME, late) from error
 
 
 def _one_line(text: str, name: str) -> None:
