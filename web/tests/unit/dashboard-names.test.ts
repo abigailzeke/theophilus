@@ -106,7 +106,7 @@ describe('the code every panel is drawn from', () => {
 
   it('is found by what it imports: the three it all comes from, what takes from them, and the components those draw with', () => {
     const found = drawnFrom(SRC).map(([file]) => file)
-    expect(found).toEqual(expect.arrayContaining([...ROOTS, 'src/components/DashboardBlock.vue', ICONS, ...filesOf('src/components/ui/block')]))
+    expect(found).toEqual(expect.arrayContaining([...ROOTS, 'src/lib/panel-glance.ts', ...['DashboardBlock', 'PanelTile', 'TileLead', 'PanelCapsule', 'PanelPicture', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
     expect(found).not.toContain('src/lib/words.ts')
   })
 
@@ -128,6 +128,7 @@ describe('the code every panel is drawn from', () => {
     ['a word taken out of the table', 'src/components/Tile.vue', `<script setup lang="ts">\nimport { MARKS } from '../lib/panel-mark'\nconst own = MARKS[1]\n</script>`, 'MARKS'],
     ['a constant beside the table', TABLE, `${SRC.get(TABLE)}\nexport const ${NAMES[2].toUpperCase()} = MARKS[1]\n`, NAMES[2].toUpperCase()],
     ['a mark asked for by its word beside the icons', ICONS, SRC.get(ICONS).replace('const props =', `const isOwn = (mark: Mark) => mark === '${NAMES[2]}'\nconst props =`), NAMES[2]],
+    ['a line of the tile itself', 'src/components/PanelTile.vue', SRC.get('src/components/PanelTile.vue').replace('const props =', `const isLit = (title: string) => title === '${NAMES[3]}'\nconst props =`), NAMES[3]],
     ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
   ])('would be found out by %s', (_, file, source, said) => {
     expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
