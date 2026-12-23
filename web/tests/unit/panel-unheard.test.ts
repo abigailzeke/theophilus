@@ -1,9 +1,9 @@
 // A panel of a tool the App has never heard of, drawn: every one of those
 // made-up-panels.ts makes, as a tile at each size (PanelTile) and as a
 // capsule closed and open (PanelCapsule), with nothing written for it. Each
-// draws the title and what leads, is heard by the title and the glance's
-// sentence, and has no word on it that is neither the panel's nor the
-// App's joining ones. One screen draws each in its turn, as the board does
+// draws the title, or its mark, and what leads, is heard by the title and
+// the glance's sentence, and has no word on it that is neither the panel's
+// nor the App's joining ones. One screen draws each in its turn, as the board does
 // when it is read again. How they look is held in a browser, by e2e/kit.mjs.
 
 import { h, nextTick, shallowRef } from 'vue'
@@ -59,12 +59,13 @@ it('is drawn as a tile at every size and as a capsule, closed and open, in its o
       const told = `${as}: ${JSON.stringify(given)}`
       const runs = drawnRuns(surface)
       const control = surface.querySelector('[data-testid=tile-title], [data-testid=capsule-control]')!
-      // The title, but for a closed capsule whose first line says when, who
-      // or what of: its control is heard by it all the same.
-      const titled = as !== 'capsule closed' || !(glance.lead.kind === 'pair' || (glance.lead.kind === 'item' && glance.lead.by !== 'title' && (glance.lead.by !== 'who' || glance.lead.note !== null) && (glance.lead.by === 'who' || glance.lead.time)))
+      // The title, but for a closed capsule whose first line says when or
+      // who, which has the panel's mark all the same, and is heard by it.
+      const titled = as !== 'capsule closed' || !(glance.lead.kind === 'item' && glance.lead.by !== 'title' && (glance.lead.by === 'who' ? glance.lead.note !== null : glance.lead.time))
       if (titled) expect(runs, told).toContain(given.title)
+      else expect(surface.querySelector<HTMLElement>('[data-testid=panel-mark]')?.dataset.mark, told).toBe(glance.mark)
       const words = runs.join('\n')
-      for (const lead of leading(given, glance)) expect(words, told).toContain(lead)
+      for (const lead of leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
       if (rule(given).by === 'picture') expect(surface.querySelector('img')?.getAttribute('src'), told).toMatch(/^\/api\/outputs\/x/)
       expect(control.getAttribute('aria-label'), told).toBe(`${isolated(given.title as string)}: ${glance.sentence}`)
       // Why it is not newer is said once, and is the App's own sentence.

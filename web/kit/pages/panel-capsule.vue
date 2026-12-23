@@ -9,9 +9,10 @@ import { ref } from 'vue'
 import PanelCapsule from '@/components/PanelCapsule.vue'
 import { KINDS, LONGS, NOW, STATES, shareAlone } from '../panels'
 
-const CLOSED = { ...KINDS, ...STATES, long: LONGS.long, longWho: LONGS.longWho, longStatus: LONGS.longStatus }
+const { long, longWho, longStatus, longPair, longName } = LONGS
+const CLOSED = { ...KINDS, ...STATES, long, longWho, longStatus, longPair, longName }
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
-const OPEN = { ...KINDS, ...STATES, long: LONGS.long }
+const OPEN = { ...KINDS, ...STATES, long }
 const SIX = [KINDS.time, KINDS.who, KINDS.picture, KINDS.status, shareAlone, KINDS.share]
 const open = ref(-1)
 </script>

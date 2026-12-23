@@ -1,12 +1,13 @@
 // The capsule of a panel of the dashboard, kit/pages/panel-capsule.vue,
 // driven by e2e/kit.mjs in each of its modes: closed, as wide as what it
-// says, its two lines and what stands at their start, on the theme's fill or
-// on its tool's state, with nothing blurred of its own; open, as wide as it
-// is let be, the title over the panel whole; its one control, its name, its
-// ring and the presses that open it and close it; its words and its marks,
-// from pixels, over black passing beneath it and over white, at rest and, on
-// a laptop, under the pointer; and, on a phone, its control and its sides at
-// each width.
+// says, its two lines and what stands at their start, with the panel's mark
+// at the corner of a monogram or of a dated picture, on the theme's fill or
+// on its tool's state, with nothing blurred of its own; a pair whose name
+// gives way to its value; open, as wide as it is let be, the title over the
+// panel whole; its one control, its name, its ring and the presses that open
+// it and close it; its words and its marks, from pixels, over black passing
+// beneath it and over white, at rest and, on a laptop, under the pointer;
+// and, on a phone, its control and its sides at each width.
 import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 
 export { fixtures }
@@ -15,7 +16,8 @@ const FILL = { fill: 'popover', words: 'popover-foreground', over: 'muted-foregr
 const WANTING = { fill: 'warning-subtle', words: 'warning', over: 'warning', mark: 'warning' }
 const WRONG = { fill: 'destructive-subtle', words: 'destructive', over: 'destructive', mark: 'destructive' }
 
-// Each closed: its two lines, its ground, and what stands at its start.
+// Each closed: its two lines, its ground, what stands at its start, and why
+// it is not newer. A pair's second line is its name and its value.
 const CLOSED = {
   'time': ['Today at 18:30', 'Call with Nina', FILL, 'mark'],
   'who': ['Casa Lucerna', 'Your arrival on Monday', FILL, 'monogram'],
@@ -23,7 +25,7 @@ const CLOSED = {
   'title': ['Reading list', 'The Stones of Florence', FILL, 'mark'],
   'share': ['Weekly usage', '24%', FILL, 'ring'],
   'status': ['Memory', 'Up to date', FILL, 'mark'],
-  'pair': ['Left to spend', '£366', FILL, 'mark'],
+  'pair': ['Trip budget', ['Left to spend:', '£366'], FILL, 'mark'],
   'line': ['Weather', 'Rain from 15:00, clearing by the evening.', FILL, 'mark'],
   'loading': ['Google Calendar', null, FILL, 'mark'],
   'kept': ['Casa Lucerna', 'Your arrival on Monday', FILL, 'monogram', 'Could not refresh.'],
@@ -42,7 +44,10 @@ const CLOSED = {
   'unlit': ['Backups', 'Disk full', WRONG, 'mark'],
   'lost': ['Today at 08:10', 'oltrarno-map.png', FILL, 'lost'],
 }
-const LONGS = ['long', 'long-who', 'long-status']
+// The mark at the corner of what stands at the start, where that is not the
+// mark itself and the title is not there to say which tool it is.
+const CORNERS = { who: 'mail', kept: 'mail', again: 'mail', picture: 'files', lost: 'files' }
+const LONGS = ['long', 'long-who', 'long-status', 'long-pair']
 // Each open: how many blocks it draws, and its mark's colour.
 const OPEN = { time: 1, who: 1, picture: 1, title: 1, share: 1, status: 2, pair: 1, line: 2, loading: 0, kept: 1, 'kept-well': 1, again: 1, never: 1, 'never-pending': 1, empty: 1, nothing: 1, wanting: 2, wrong: 2, 'wanting-kept': 1, 'wrong-kept': 1, connected: 2, off: 2, unlit: 1, lost: 1 }
 
@@ -51,8 +56,8 @@ export default async function panelCapsule(kit) {
   await page.waitForFunction((where) => [...document.querySelectorAll(`${where} [data-testid=panel-picture] img`)].every((img) => img.complete), {}, section)
 
   for (const [each, [over, main, tone, start, kept = null]] of Object.entries(CLOSED)) {
-    const problems = await page.$eval(state(`capsule-${each}`), closedLook, { over, main, tone, start, kept })
-    check(`capsule-${each}: 52 tall and as wide as what it says, on ${tone === FILL ? 'the theme\'s fill, with nothing blurred of its own' : 'its state\'s own ground'}, ${main === null ? 'its title over a shape' : 'its two lines, small and grey over semibold'}, ${start} at their start`, problems.length === 0, problems.join(' | '))
+    const problems = await page.$eval(state(`capsule-${each}`), closedLook, { over, main: [main].flat(), tone, start, kept, corner: CORNERS[each] ?? null })
+    check(`capsule-${each}: 52 tall and as wide as what it says, on ${tone === FILL ? 'the theme\'s fill, with nothing blurred of its own' : 'its state\'s own ground'}, ${main === null ? 'its title over a shape' : 'its two lines, small and grey over semibold'}, ${start} at their start${CORNERS[each] ? ' with the panel\'s mark at its corner' : ''}`, problems.length === 0, problems.join(' | '))
   }
   const roomy = await page.$eval(state('capsule-roomy'), (root) => [root.firstElementChild.getBoundingClientRect().width, root.clientWidth])
   check('capsule-roomy: closed, it is no wider than what it says where it has more room', roomy[0] > 100 && roomy[0] < roomy[1] / 2, roomy.join(' of '))
@@ -60,6 +65,8 @@ export default async function panelCapsule(kit) {
     const problems = await page.$eval(state(`capsule-${each}`), longLook)
     check(`capsule-${each}: words as long as the server lets any be end in an ellipsis, each in one line, and it is no wider than its room`, problems.length === 0, problems.join(' | '))
   }
+  const gives = await page.$eval(state('capsule-long-name'), pairLook)
+  check('capsule-long-name: a pair\'s name too long for its line ends in an ellipsis before its value, which is whole', gives.length === 0, gives.join(' | '))
   for (const [each, blocks] of Object.entries(OPEN)) {
     const problems = [...await page.$eval(state(`capsule-open-${each}`), openLook, { blocks, mark: (CLOSED[each][2]).mark, kept: CLOSED[each][4] ?? null }), ...await page.$eval(state(`capsule-open-${each}`), wholeWords)]
     check(`capsule-open-${each}: as wide as its room, on the theme's fill, its title beside the panel's mark, a chevron up at the end, and the panel whole under them`, problems.length === 0, problems.join(' | '))
@@ -104,7 +111,7 @@ export default async function panelCapsule(kit) {
 
   // Words and marks, from pixels, whatever passes beneath: at rest, and with
   // the mouse on the capsule. A phone has no hover.
-  const drawn = [...Object.keys(CLOSED), ...LONGS, ...Object.keys(OPEN).map((one) => `open-${one}`)].map((each) => state(`capsule-${each}`))
+  const drawn = [...Object.keys(CLOSED), ...LONGS, 'long-name', ...Object.keys(OPEN).map((one) => `open-${one}`)].map((each) => state(`capsule-${each}`))
   for (const [how, at] of [['at rest', null], ...(mode.viewport.isMobile ? [] : [['under the pointer', pointedAt(kit, '[data-testid=capsule-control]')]])]) {
     const faint = []
     for (const [passing, over] of [['black', 'rgb(0, 0, 0)'], ['white', 'rgb(255, 255, 255)']]) {
@@ -118,12 +125,15 @@ export default async function panelCapsule(kit) {
   await settle()
 
   if (!mode.viewport.isMobile) return
-  const narrow = await atWidths(kit, () => page.$eval(section, (root) => [...window.e2e.controls(root).problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])]))
-  check('at 320, 360, 390 and 430 wide, every control of a capsule is 44 by 44 at least, and nothing runs past the side', narrow.length === 0, narrow.join(' | '))
+  const narrow = await atWidths(kit, async () => [
+    ...await page.$eval(section, (root) => [...window.e2e.controls(root).problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])]),
+    ...await page.$eval(state('capsule-long-name'), pairLook),
+  ])
+  check('at 320, 360, 390 and 430 wide, every control of a capsule is 44 by 44 at least, nothing runs past the side, and a pair\'s value is whole', narrow.length === 0, narrow.join(' | '))
 }
 
 // Runs in the page, on a closed capsule's state.
-function closedLook(root, { over, main, tone, start, kept }) {
+function closedLook(root, { over, main, tone, start, kept, corner }) {
   const { colour, themed } = window.e2e
   const problems = []
   const capsule = root.querySelector('[data-testid=panel-capsule]')
@@ -156,9 +166,12 @@ function closedLook(root, { over, main, tone, start, kept }) {
     if (element.textContent.trim() !== words || look.fontSize !== themed('font-size', `--text-${size}`) || look.fontWeight !== weight || look.color !== colour(ink)) problems.push(`"${element.textContent.trim()}" ${look.fontSize} ${look.fontWeight} ${look.color}, where it is "${words}" ${size} ${weight} ${ink}`)
   }
   line(say('[data-testid=capsule-over]'), over, 'xs', '400', tone.over)
-  if (main === null) {
+  const [last, of = null] = [...main].reverse()
+  if (last === null) {
     if (!say('[data-slot=skeleton]') || say('[data-testid=capsule-main]')) problems.push('no shape for its second line')
-  } else line(say('[data-testid=capsule-main]'), main, 'control', '600', tone.words)
+  } else line(say('[data-testid=capsule-main]'), last, 'control', '600', tone.words)
+  if (Boolean(say('[data-testid=capsule-of]')) !== (of !== null)) problems.push(`what its second line is of: "${say('[data-testid=capsule-of]')?.textContent}"`)
+  else if (of) line(say('[data-testid=capsule-of]'), of, 'control', '600', tone.words)
   if ((say('[data-testid=capsule-kept]')?.textContent.trim() ?? null) !== kept) problems.push(`it says it is not newer by "${say('[data-testid=capsule-kept]')?.textContent}"`)
   if (kept) line(say('[data-testid=capsule-kept]'), kept, 'xs', '400', 'destructive')
   const first = control.firstElementChild
@@ -166,6 +179,13 @@ function closedLook(root, { over, main, tone, start, kept }) {
   const STARTS = { mark: '[data-testid=panel-mark]', monogram: '[data-slot=monogram]', picture: 'img', ring: '[data-slot=progress]', lost: '[data-testid=panel-picture-lost]' }
   if (!first.matches(STARTS[start]) && !first.querySelector(STARTS[start])) problems.push(`no ${start} at its start`)
   if (Math.abs(at.width - 36) > 0.5 || Math.abs(at.height - 36) > 0.5 || Math.abs(at.left - box.left - 8) > 0.5 || Math.abs(at.top - box.top - 8) > 0.5) problems.push(`at its start ${at.width} by ${at.height}, at ${at.left - box.left}, ${at.top - box.top}`)
+  const small = first.querySelector('[data-testid=capsule-corner]')
+  if ((small?.querySelector('[data-testid=panel-mark]')?.dataset.mark ?? null) !== corner) problems.push(`at its start's corner ${small?.innerHTML}`)
+  if (small) {
+    const [round, icon, look] = [small.getBoundingClientRect(), small.firstElementChild.getBoundingClientRect(), getComputedStyle(small)]
+    if (Math.abs(round.width - 18) > 0.5 || Math.abs(round.height - 18) > 0.5 || Math.abs(round.right - at.right - 6) > 0.5 || Math.abs(round.bottom - at.bottom - 4) > 0.5 || Math.abs(icon.width - 12) > 0.5 || Math.abs(icon.left - round.left - 3) > 0.5 || Math.abs(icon.top - round.top - 3) > 0.5) problems.push(`the mark at its corner ${icon.width} in ${round.width}, ${round.right - at.right} and ${round.bottom - at.bottom} past it`)
+    if (look.color !== colour('primary-text') || look.backgroundColor !== colour('popover') || parseFloat(look.borderTopLeftRadius) < 9) problems.push(`the mark at its corner ${look.color} on ${look.backgroundColor}, its corner ${look.borderTopLeftRadius}`)
+  }
   if (start === 'mark' && getComputedStyle(first).color !== colour(tone.mark)) problems.push(`its mark ${getComputedStyle(first).color}`)
   if (start === 'picture' && !(first.querySelector('img').naturalWidth > 0)) problems.push('its picture is not drawn')
   const words = say('[data-testid=capsule-lines]').getBoundingClientRect()
@@ -185,6 +205,20 @@ function longLook(root) {
     const style = getComputedStyle(line)
     if (line.scrollWidth <= line.clientWidth || style.textOverflow !== 'ellipsis' || line.getBoundingClientRect().height > 21) problems.push(`its ${each} line ${line.clientWidth} of ${line.scrollWidth}, ${style.textOverflow}`)
   }
+  return problems
+}
+
+// Runs in the page, on a closed capsule whose pair's name is too long for
+// it: the name cut, and the value whole after it.
+function pairLook(root) {
+  const problems = []
+  const [name, value] = ['of', 'main'].map((each) => root.querySelector(`[data-testid=capsule-${each}]`))
+  if (!name) return ['it says nothing of what its value is']
+  if (name.scrollWidth <= name.clientWidth || getComputedStyle(name).textOverflow !== 'ellipsis') problems.push(`its name ${name.clientWidth} of ${name.scrollWidth}`)
+  const range = document.createRange()
+  range.selectNodeContents(value)
+  if (range.getBoundingClientRect().width > value.getBoundingClientRect().width + 0.02) problems.push(`its value ${value.getBoundingClientRect().width} of ${range.getBoundingClientRect().width}`)
+  if (value.getBoundingClientRect().left < name.getBoundingClientRect().right + 3.5) problems.push('its value on its name')
   return problems
 }
 

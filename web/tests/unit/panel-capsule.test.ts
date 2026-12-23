@@ -35,12 +35,15 @@ async function capsule(given: Parameters<typeof heldPanel>[0], isOpen = false) {
   return { root, part, open, said, control: part('capsule-control')!, lines: () => drawnRuns(part('capsule-lines')!), start: () => startOf(part('capsule-control')!.firstElementChild as HTMLElement) }
 }
 
-// What stands at a capsule's start, by what it is.
+// What stands at a capsule's start, by what it is, and what at its corner.
 function startOf(element: HTMLElement): string {
-  if (element.dataset.slot === 'monogram') return `monogram ${element.textContent!.trim()}`
-  if (element.dataset.testid === 'panel-picture') return `picture ${element.querySelector('img')?.getAttribute('src') ?? 'lost'}`
-  const ring = element.querySelector('[data-slot=progress]')
-  return ring ? `ring ${ring.getAttribute('aria-valuenow')}` : `mark ${element.querySelector<HTMLElement>('[data-testid=panel-mark]')!.dataset.mark}`
+  const part = (selector: string) => element.querySelector<HTMLElement>(selector)
+  const mark = part('[data-testid=panel-mark]')?.dataset.mark
+  const corner = part('[data-testid=capsule-corner]') ? `, ${mark}` : ''
+  const [monogram, picture, ring] = ['[data-slot=monogram]', '[data-testid=panel-picture]', '[data-slot=progress]'].map(part)
+  if (monogram) return `monogram ${monogram.textContent!.trim()}${corner}`
+  if (picture) return `picture ${picture.querySelector('img')?.getAttribute('src') ?? 'lost'}${corner}`
+  return ring ? `ring ${ring.getAttribute('aria-valuenow')}` : `mark ${mark}`
 }
 
 const list = (lead: string, ...items: Given[]): Given => ({ lead, blocks: [{ kind: 'list', items }] })
@@ -51,15 +54,15 @@ describe('a closed capsule', () => {
   it.each([
     ['an item by its time', list('time', { title: 'Call with Nina', time: at(15, 18, 30) }), ['Today at 18:30', 'Call with Nina'], 'mark calendar'],
     ['an item by a whole day', list('time', { title: 'Holiday', time: '2027-04-30' }), ['30 April', 'Holiday'], 'mark calendar'],
-    ['an item by who wrote', list('who', LETTER), ['Casa Lucerna', 'Your arrival on Monday'], 'monogram CL'],
-    ['an item by who wrote, about nothing', list('who', { title: 'Nina' }), ['One', 'Nina'], 'monogram N'],
-    ['an item by its picture', list('picture', { title: 'map.png', time: at(15, 8, 10), picture: 'map.png' }), ['Today at 08:10', 'map.png'], `picture /api/outputs/map.png?version=${encodeURIComponent(at(15, 8, 10))}`],
-    ['an item by its picture, with no time', list('picture', { title: 'map.png', picture: 'map.png' }), ['One', 'map.png'], 'picture /api/outputs/map.png'],
+    ['an item by who wrote', list('who', LETTER), ['Casa Lucerna', 'Your arrival on Monday'], 'monogram CL, calendar'],
+    ['an item by who wrote, about nothing', list('who', { title: 'Nina' }), ['One', 'Nina'], 'monogram N, calendar'],
+    ['an item by its picture', list('picture', { title: 'map.png', time: at(15, 8, 10), picture: 'map.png' }), ['Today at 08:10', 'map.png'], `picture /api/outputs/map.png?version=${encodeURIComponent(at(15, 8, 10))}, calendar`],
+    ['an item by its picture, with no time and so under the title', list('picture', { title: 'map.png', picture: 'map.png' }), ['One', 'map.png'], 'picture /api/outputs/map.png'],
     ['an item by its title, whose time is not what is worth knowing', list('title', { title: 'Which night?', time: at(15, 8) }), ['One', 'Which night?'], 'mark calendar'],
     ['a share', { blocks: [{ kind: 'meter', label: 'Week', share: 0.24, resets_at: at(18, 9) }] }, ['One', '24%'], 'ring 24'],
     ['a status', { blocks: [{ kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time: at(16, 4) }] }, ['One', 'Updated'], 'mark calendar'],
-    ['a pair', { blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }] }] }, ['Tools', '7'], 'mark calendar'],
-    ['a pair of a name and a time', { blocks: [{ kind: 'pairs', pairs: [{ name: 'Last update', time: at(14, 4) }] }] }, ['Last update', 'Yesterday at 04:00'], 'mark calendar'],
+    ['a pair', { blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }] }] }, ['One', 'Tools:', '7'], 'mark calendar'],
+    ['a pair of a name and a time', { blocks: [{ kind: 'pairs', pairs: [{ name: 'Last update', time: at(14, 4) }] }] }, ['One', 'Last update:', 'yesterday at 04:00'], 'mark calendar'],
     ['a line of text', { blocks: [{ kind: 'text', text: 'No files yet.' }] }, ['One', 'No files yet.'], 'mark calendar'],
     ['nothing', {}, ['One', 'Nothing to show.'], 'mark calendar'],
   ])('says %s in two lines, with what it is known by at their start', async (_, given, lines, start) => {
