@@ -104,14 +104,14 @@ TOOLS = (
          "Searches every message of the conversation for any of the words "
          "given, and returns the messages that hold them, the best match "
          "first, at most 30 a page. Use it whenever something may have been "
-         "said before. Give a few words the message is likely to have used, "
-         "names above all. A word finds its other forms too, as walking "
-         "finds walked, without regard to case or accents, so a second "
-         "search with other forms of the same words finds nothing new. "
-         "Search again, with other words, only when the matches do not "
-         "answer the question. Each match has the message's ID, its day, who "
-         "said it, and its text, or when cut is true the part of it round "
-         "the words found: read_message then gives the whole.",
+         "said before. Give a few words the message is likely to have used. "
+         "Case, accents and regular English endings make no difference, so "
+         "walk also finds walked; an irregular form is another word, so buy "
+         "does not find bought, and both may be given. Each match has the "
+         "message's ID, its day, who said it, and its text, or when cut is "
+         "true the part of it round the words found: read_message then "
+         "gives the whole. next is null when there are no more matches. One "
+         "search that answers the question is enough.",
          _object({
              "words": _text("The words to look for.", 1, limits.WORDS),
              "kinds": {"type": "array", "minItems": 1, "uniqueItems": True,

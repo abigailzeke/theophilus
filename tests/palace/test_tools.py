@@ -57,6 +57,23 @@ def test_the_words_for_the_agent_name_only_its_tools_of_this_release(agent):
     assert names <= set(re.findall(r"\b[a-z]+_[a-z_]+\b", INSTRUCTIONS))
 
 
+def test_what_the_search_says_of_itself_is_true(host, agent):
+    """The examples its description gives, tried."""
+    [told] = [tool["description"] for tool in _listed(agent)
+              if tool["name"] == "search_text"]
+    assert "walk also finds walked" in told
+    assert "buy does not find bought" in told
+    assert "next is null when there are no more matches. One search that " \
+        "answers the question is enough." in told
+    # And no other word on searching again.
+    assert len(re.findall(r"\bsearch", told, re.IGNORECASE)) == 2
+    host.call("record_message", **said("1", "She walked to the shop"))
+    host.call("record_message", **said("2", "They bought bread"))
+    assert agent.call("search_text", words="WALK").held["rows"]
+    assert not agent.call("search_text", words="buy").held["rows"]
+    assert agent.call("search_text", words="buy bought").held["rows"]
+
+
 def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host):
     """structuredContent, and the same JSON as one block of text, with no
     character escaped that JSON does not require."""
