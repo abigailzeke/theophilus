@@ -9,10 +9,10 @@ import pytest
 
 from fakes import FakeProvider
 from test_api_server import World
+from theophilus.ports.memory import Parties
 from theophilus.user_settings import (
     FEATURES,
     PACED_BUBBLES,
-    SettingsUnreadable,
     UserSettings,
 )
 
@@ -58,10 +58,23 @@ def test_every_save_keeps_the_flags_as_they_are_and_one_it_does_not_know(
 @pytest.mark.parametrize("features", [
     None, [], ["paced_bubbles"], True, {PACED_BUBBLES: "true"},
     {PACED_BUBBLES: 1}, {PACED_BUBBLES: None}])
-def test_flags_of_another_shape_are_refused(tmp_path, features):
-    settings = written(tmp_path, features=features)
-    with pytest.raises(SettingsUnreadable, match="holds features that"):
-        settings.read()
+def test_a_flag_of_another_shape_is_off_and_the_rest_of_the_file_is_read(
+        tmp_path, features):
+    settings = written(tmp_path, features=features, connectors=False,
+                       names={"agent": "Lark", "user": "Ana Lima"})
+    read = settings.read()
+    assert read.features_on == ()
+    assert (read.names, read.connectors) == (Parties("Lark", "Ana Lima"),
+                                             False)
+    # A save keeps it as the user wrote it, for the user to put right.
+    settings.set_every_shell_command(True)
+    assert json.loads(settings.path.read_text()).get("features") == features
+
+
+def test_a_flag_of_another_shape_turns_no_other_off(tmp_path):
+    settings = written(tmp_path, features={"another_trial": "true",
+                                           PACED_BUBBLES: True})
+    assert settings.read().features_on == (PACED_BUBBLES,)
 
 
 def test_the_app_is_told_with_the_names_which_are_on_and_nothing_when_none_is():

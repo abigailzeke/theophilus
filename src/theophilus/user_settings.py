@@ -24,10 +24,11 @@ grants.
 - features: the feature flags of what is on trial, each by its name, true
   or false, as {"paced_bubbles": true}. The user writes them in the file
   by hand: no control of the App and nothing here sets one, and every save
-  keeps them as they are. A flag the file does not hold is off. Read when
-  the file holds any, and a name this version does not know, as one of a
-  trial that has ended, is kept and turns nothing on. FEATURES names those
-  it knows.
+  keeps them as they are. A flag is on only when the file holds it as
+  true: one of another shape is off, as one it does not hold is, and the
+  rest of the file reads as it stands. A name this version does not know,
+  as one of a trial that has ended, is kept and turns nothing on. FEATURES
+  names those it knows.
 - The MCP server list, which the Provider port reads through User
   settings: a list of JSON objects, stored and returned as given. It is
   changed one server at a time, under the file's lock. add_mcp_server
@@ -165,21 +166,23 @@ class Settings:
     mcp_servers, grants: as JSON objects. every_shell_command: whether that
     setting is on. models: the user's chosen model for each role that has
     one, by role. connectors: whether the account's connectors are on, as
-    the user chose, or None until the user has chosen. features: each
-    feature flag the file holds, by its name."""
+    the user chose, or None until the user has chosen. features: the
+    feature flags as the file holds them, of whatever shape, or None when
+    it holds none."""
     names: Parties | None = None
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
     grants: list[dict[str, Any]] = field(default_factory=list)
     every_shell_command: bool = False
     models: dict[str, str] = field(default_factory=dict)
     connectors: bool | None = None
-    features: dict[str, bool] = field(default_factory=dict)
+    features: Any = None
 
     @property
     def features_on(self) -> tuple[str, ...]:
         """The names of the features on trial that are on, in the order of
-        FEATURES."""
-        return tuple(name for name in FEATURES if self.features.get(name))
+        FEATURES: those the file holds as true."""
+        held = self.features if isinstance(self.features, dict) else {}
+        return tuple(name for name in FEATURES if held.get(name) is True)
 
     def model(self, role: str) -> str | None:
         """Return the user's chosen model's name for role, or None for
@@ -407,8 +410,8 @@ class UserSettings:
             data[MODELS] = dict(settings.models)
         if settings.connectors is not None:
             data[CONNECTORS] = settings.connectors
-        if settings.features:
-            data[FEATURES_KEY] = dict(settings.features)
+        if settings.features is not None:
+            data[FEATURES_KEY] = settings.features
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
         write_whole(self.path, text.encode("utf-8"))
 
@@ -451,12 +454,6 @@ def _settings(data: Any, path: Path) -> Settings:
         raise SettingsUnreadable(
             path, f"holds {MODELS} that is not an object of roles, each of "
                   f"{', '.join(ROLES)}, with a model's name for each")
-    features = data.get(FEATURES_KEY, {})
-    if not isinstance(features, dict) or \
-            not all(type(on) is bool for on in features.values()):
-        raise SettingsUnreadable(
-            path, f"holds {FEATURES_KEY} that is not an object of names, "
-                  f"each true or false")
     names = data["names"]
     if names is not None:
         if not isinstance(names, dict) or set(names) != {"agent", "user"} \
@@ -472,7 +469,7 @@ def _settings(data: Any, path: Path) -> Settings:
     return Settings(names, data["mcp_servers"], data["grants"],
                     every_shell_command,
                     {role: models[role] for role in ROLES if role in models},
-                    connectors, features)
+                    connectors, data.get(FEATURES_KEY))
 
 
 def same_name(given: Any, name: str) -> bool:
