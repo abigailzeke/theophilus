@@ -3,11 +3,12 @@ saved is read back as it was, by the same store and by one made later; the
 file is one, whole, its owner's alone; a missing file is no usage; and
 whatever else is in its place is refused with a word for why, and replaced
 by the next save. Then the composition root's holder over a store: read
-once, and never failed by it."""
+once, the latest held the latest saved, and never failed by it."""
 
 import json
 import os
 import stat
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -203,6 +204,41 @@ def test_the_holder_saves_each_usage_it_is_given():
     for used in (0.38, 0.39):
         holder.hold(Usage(604800, used, RESETS))
         assert store.usage == holder.read() == Usage(604800, used, RESETS)
+
+
+class Stalled(FakeUsageStore):
+    """A store whose first save waits until go is set. saving is set once
+    it waits."""
+
+    def __init__(self):
+        super().__init__()
+        self.saving, self.go = threading.Event(), threading.Event()
+
+    def save(self, usage):
+        if not self.saving.is_set():
+            self.saving.set()
+            assert self.go.wait(10)
+        super().save(usage)
+
+
+def test_of_two_runs_reporting_at_once_the_latest_held_is_the_latest_saved():
+    store = Stalled()
+    holder = _LatestUsage(lambda: BEFORE, store)
+    first, second = (Usage(604800, used, RESETS) for used in (0.38, 0.39))
+    runs = [threading.Thread(target=holder.hold, args=(usage,))
+            for usage in (first, second)]
+    runs[0].start()
+    assert store.saving.wait(10)
+    # No read waits for the save.
+    assert holder.read() == first
+    runs[1].start()
+    # Time for the second to be saved, were nothing to hold it.
+    runs[1].join(0.2)
+    store.go.set()
+    for run in runs:
+        run.join(10)
+        assert not run.is_alive()
+    assert holder.read() == store.usage == second
 
 
 def test_a_store_that_fails_costs_the_holder_nothing_else():
