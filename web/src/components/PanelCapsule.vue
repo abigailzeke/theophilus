@@ -14,8 +14,10 @@
 //
 // Open, it is as wide as it is let be, and has the title over the panel's
 // blocks, each by DashboardBlock.vue. One control, its first line, opens and
-// closes it, named by the title and the glance's sentence; a press is said
-// by `toggle`, and whether it is open is for whoever holds it to say.
+// closes it. Closed, it is named by the title and the glance's sentence;
+// open, by the title alone, since the blocks say the rest, and described by
+// why the panel is not newer, which they do not say. A press is said by
+// `toggle`, and whether it is open is for whoever holds it to say.
 //
 // It stands on the theme's fill and blurs nothing: the layer that holds it
 // has the one blur beneath every capsule. Under the pointer the fill is
@@ -33,7 +35,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { drawnBlocks, type HeldPanel } from '../lib/dashboard'
 import { timed, within, type Glance, type Ground } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
-import { W } from '../lib/words'
+import { W, isolated } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
 import PanelPicture from './PanelPicture.vue'
@@ -42,7 +44,7 @@ const props = defineProps<{ panel: HeldPanel; now: Date; open?: boolean }>()
 const emit = defineEmits<{ toggle: [] }>()
 
 const { glance, isFirstRead, kept, name, status } = usePanelGlance(props)
-const WHOLE_ID = useId()
+const [WHOLE_ID, KEPT_ID] = [useId(), useId()]
 
 // The two lines, `of` being what the second is said of, and what stands at
 // their start where it is not the mark, with the mark at its corner or not.
@@ -90,7 +92,8 @@ const blocks = computed(() => drawnBlocks(props.panel))
       data-testid="capsule-control"
       type="button"
       :class="['flex w-full min-w-0 items-center gap-2.5 rounded-panel py-2 pl-2 text-left transition-colors hover:bg-accent focus-visible:-outline-offset-3 motion-reduce:transition-none', open ? 'pr-4' : 'pr-4.5']"
-      :aria-label="name"
+      :aria-label="open ? isolated(panel.title) : name"
+      :aria-describedby="open && kept ? KEPT_ID : undefined"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? WHOLE_ID : undefined"
       @click="emit('toggle')"
@@ -105,7 +108,7 @@ const blocks = computed(() => drawnBlocks(props.panel))
 
       <span v-if="open" data-testid="capsule-lines" class="min-w-0 flex-1">
         <bdi class="block text-control font-semibold wrap-anywhere">{{ glance.title }}</bdi>
-        <span v-if="kept" data-testid="capsule-kept" class="block text-xs text-destructive"><TriangleAlertIcon class="-mt-0.5 mr-1 inline size-3" />{{ kept }}</span>
+        <span v-if="kept" :id="KEPT_ID" data-testid="capsule-kept" class="block text-xs text-destructive"><TriangleAlertIcon class="-mt-0.5 mr-1 inline size-3" />{{ kept }}</span>
       </span>
       <span v-else data-testid="capsule-lines" class="min-w-0">
         <span :class="['flex flex-wrap items-center gap-x-1.5 text-xs', !tone && 'text-muted-foreground']">

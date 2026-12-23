@@ -1,7 +1,8 @@
 // The capsule of a panel (PanelCapsule), as jsdom sees it: its two lines and
 // what stands at their start, for each kind of thing that leads; one
-// control, heard by the title and the glance's sentence, that opens and
-// closes it where its holder says; the panel whole once it is open; and a
+// control, heard closed by the title and the glance's sentence and open by
+// the title, that opens and closes it where its holder says; the panel
+// whole once it is open; and a
 // panel being read for the first time, one that could not be read again,
 // and one with nothing to say. That any tool at all is drawn is held by
 // panel-unheard.test.ts, and how a capsule looks in a browser, by
@@ -89,6 +90,19 @@ describe('an open capsule', () => {
     expect([part('capsule-control') === control, control.getAttribute('aria-expanded'), control.getAttribute('aria-controls') === part('capsule-whole')!.id, part('panel-capsule')!.dataset.open]).toEqual([true, 'true', true, ''])
     control.click()
     expect(said).toEqual(['toggle', 'toggle'])
+  })
+
+  it('is named by its title alone, since its blocks say the rest, and described by why it could not be read again, which they do not', async () => {
+    const { control, part, open } = await capsule({ title: 'Mail of mine', ...list('who', LETTER) }, true)
+    expect([control.getAttribute('aria-label'), control.getAttribute('aria-describedby')]).toEqual([isolated('Mail of mine'), null])
+    open.value = false
+    await nextTick()
+    expect(control.getAttribute('aria-label')).toContain('Your arrival on Monday')
+    const kept = await capsule({ title: 'Mail of mine', ...list('who', LETTER), failure: 'failed' }, true)
+    expect([kept.control.getAttribute('aria-label'), document.getElementById(kept.control.getAttribute('aria-describedby')!)!.textContent!.trim()]).toEqual([isolated('Mail of mine'), 'Could not refresh.'])
+    kept.open.value = false
+    await nextTick()
+    expect([kept.control.getAttribute('aria-describedby'), part('capsule-whole')]).toEqual([null, null])
   })
 
   it('has the title over the panel whole, a tool’s state among it, and the panel’s mark at its start', async () => {

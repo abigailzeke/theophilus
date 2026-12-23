@@ -72,14 +72,15 @@ export default async function panelCapsule(kit) {
     check(`capsule-open-${each}: as wide as its room, on the theme's fill, its title beside the panel's mark, a chevron up at the end, and the panel whole under them`, problems.length === 0, problems.join(' | '))
   }
 
-  // The name in Chrome's accessibility tree, the same closed and open.
+  // The name in Chrome's accessibility tree, closed and open, and what
+  // describes one that could not be read again.
   const names = []
-  for (const each of ['capsule-who', 'capsule-open-who']) {
+  for (const each of ['capsule-who', 'capsule-open-who', 'capsule-kept', 'capsule-open-kept']) {
     const heard = await page.accessibility.snapshot({ root: await page.$(`${state(each)} [data-testid=capsule-control]`) })
-    names.push([heard?.role, heard?.name?.replace(/[\u2068\u2069]/g, ''), Boolean(heard?.expanded), heard?.children?.length ?? 0])
+    names.push([heard?.role, heard?.name?.replace(/[\u2068\u2069]/g, ''), heard?.description ?? null, Boolean(heard?.expanded), heard?.children?.length ?? 0])
   }
   const name = 'Gmail: Casa Lucerna: Your arrival on Monday. 2 more.'
-  check('a screen reader hears one button, by the title and the glance\'s sentence, closed and open', JSON.stringify(names) === JSON.stringify([['button', name, false, 0], ['button', name, true, 0]]), JSON.stringify(names))
+  check('a screen reader hears one button: closed, by the title and the glance\'s sentence; open, by the title alone, and why it is not newer after it', JSON.stringify(names) === JSON.stringify([['button', name, null, false, 0], ['button', 'Gmail', null, true, 0], ['button', `${name} Could not refresh.`, null, false, 0], ['button', 'Gmail', 'Could not refresh.', true, 0]]), JSON.stringify(names))
 
   // Six, over a stand-in for the conversation: one opens at a press in its
   // place, and closes at the next, by a finger and by the keyboard.
