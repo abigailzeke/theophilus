@@ -83,6 +83,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
 import { SERVERS, fileObject, runJourneys, whereOf } from './servers.mjs'
+import { atStart, frames, tabBack, topLook, underTheTop } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SHOTS = path.resolve(process.env.FILES_VIEW_SHOTS ?? path.join(HERE, 'shots'))
@@ -152,7 +153,6 @@ function record(name, ok, detail) {
   console.log(`${ok ? 'pass' : 'FAIL'}: ${name}${detail && !ok ? ` (${detail})` : ''}`)
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
 // The samples, each written to the scratch folder once, and copied for
 // each journey, since the stub deletes a file's own bytes.
@@ -465,150 +465,6 @@ function rowsLook() {
   return problems
 }
 
-// Runs in the page: the scroller at its start, how far up beneath the top
-// it reaches, and where its first drawn content stands from the top's
-// lower edge.
-function atStart(selector) {
-  const scroller = document.querySelector(selector)
-  scroller.scrollTop = 0
-  const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
-  let first = { gap: Infinity, name: null }
-  for (const element of scroller.querySelectorAll('*')) {
-    if (window.e2e.unseen(element)) continue
-    const box = element.getBoundingClientRect()
-    if (!box.width || !box.height) continue
-    if (box.top - top.bottom < first.gap) first = { gap: box.top - top.bottom, name: element.dataset.testid || element.id || element.localName }
-  }
-  return { reach: Math.round((scroller.getBoundingClientRect().top - top.top) * 10) / 10, gap: Math.round(first.gap * 10) / 10, first: first.name }
-}
-
-// Runs in the page: scrolls what the selector finds in the scroller across
-// the top's lower edge, half above it and half below, and says whether it
-// crosses, and whether the browser hits the top before it there.
-function underTheTop(selector, item) {
-  const scroller = document.querySelector(selector)
-  const header = document.querySelector('[data-testid=top]')
-  const element = scroller.querySelector(item)
-  const edge = header.getBoundingClientRect()
-  let box = element.getBoundingClientRect()
-  scroller.scrollTop += box.top - (edge.bottom - Math.min(box.height, edge.height) / 2)
-  box = element.getBoundingClientRect()
-  const stack = document.elementsFromPoint(box.left + Math.min(box.width / 2, 24), (Math.max(box.top, edge.top) + edge.bottom) / 2)
-  const topAt = stack.findIndex((each) => header.contains(each))
-  const itemAt = stack.findIndex((each) => element.contains(each))
-  return { crosses: box.top < edge.bottom - 1 && box.bottom > edge.bottom + 1, stacked: topAt >= 0 && itemAt > topAt }
-}
-
-// Runs in the page: the top's own style over a view, as under-the-top.mjs
-// holds it: no ground, edge or filter of its own, no mask on its words, and
-// its ground a layer of its own over the whole of it, beneath its words,
-// blurred as the theme's glass.
-function topStyle() {
-  const header = document.querySelector('[data-testid=top]')
-  const top = getComputedStyle(header)
-  const problems = []
-  const want = (label, found, meant) => {
-    if (found !== meant) problems.push(`${label}: ${found}, where the theme gives ${meant}`)
-  }
-  want('the top\'s own ground', `${top.backgroundColor} ${top.backgroundImage}`, 'rgba(0, 0, 0, 0) none')
-  want('the top\'s edges', [top.borderTopWidth, top.borderRightWidth, top.borderBottomWidth, top.borderLeftWidth].join(' '), '0px 0px 0px 0px')
-  want('the top\'s own filter', top.backdropFilter, 'none')
-  const words = header.querySelector('#back-to-conversation')
-  for (let at = words; at && at !== header.parentElement; at = at.parentElement) want(`the mask on ${at.dataset.testid || at.localName}`, getComputedStyle(at).maskImage, 'none')
-  const ground = header.querySelector(':scope > [data-testid=top-ground]')
-  if (!ground) return [...problems, 'the top has no ground of its own']
-  const middle = words.getBoundingClientRect()
-  const stack = document.elementsFromPoint(middle.left + Math.min(middle.width / 2, 12), middle.top + middle.height / 2)
-  const wordsAt = stack.findIndex((each) => words.contains(each))
-  want('the ground beneath the words', wordsAt >= 0 && stack.indexOf(ground) > wordsAt, true)
-  want('the ground\'s blur', getComputedStyle(ground).backdropFilter, 'blur(16px) saturate(1.4)')
-  return problems
-}
-
-// Runs in the page: each row of a picture given as a PNG in base64, as the
-// mean of its pixels' red, green and blue.
-async function rowsOf(picture) {
-  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
-  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-  const g = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
-  g.drawImage(image, 0, 0)
-  const { data } = g.getImageData(0, 0, image.width, image.height)
-  return Array.from({ length: image.height }, (_, y) => [0, 1, 2].map((channel) => {
-    let sum = 0
-    for (let x = 0; x < image.width; x += 1) sum += data[(y * image.width + x) * 4 + channel]
-    return sum / image.width
-  }))
-}
-
-// The top's look over the view, as under-the-top.mjs reads it from pixels:
-// the view made black in light and white in dark, its content hidden, a
-// column of the top at its left edge, where it holds nothing, is read a row
-// for each of the device's pixels. At its upper edge the ground is the
-// page's at full strength, in the theme-color; down the top it falls
-// without a step; at its foot it is at most 0.08. The view is then given
-// back as it was.
-async function topLook(page) {
-  const problems = await page.evaluate(topStyle)
-  const given = await page.$eval(FILES, (view) => {
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches
-    view.style.backgroundColor = dark ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'
-    for (const child of view.children) child.style.visibility = 'hidden'
-    const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
-    const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
-    return { dark, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
-  })
-  await frames(page)
-  const picture = await page.screenshot({ clip: { x: 1, y: given.y, width: 4, height: given.height }, encoding: 'base64' })
-  await page.$eval(FILES, (view) => {
-    view.style.removeProperty('background-color')
-    for (const child of view.children) child.style.removeProperty('visibility')
-  })
-  const rows = await page.evaluate(rowsOf, picture)
-  const mean = (colour) => (colour[0] + colour[1] + colour[2]) / 3
-  const ground = mean(given.ground.match(/\d+/g).map(Number))
-  const alpha = rows.map((row) => (given.dark ? (255 - mean(row)) / (255 - ground) : mean(row) / ground))
-  const themeColour = given.themeColour.match(/^#(..)(..)(..)$/)?.slice(1).map((each) => parseInt(each, 16)) ?? null
-  const at = (value) => Math.round(value * 1000) / 1000
-  if (alpha[0] < 0.98) problems.push(`the ground at the top's upper edge is ${at(alpha[0])} of its strength`)
-  if (!themeColour || rows[0].some((value, index) => Math.abs(value - themeColour[index]) > 2)) problems.push(`the top's upper edge is ${rows[0].map(Math.round).join(', ')}, where the theme-color is ${themeColour}`)
-  const step = alpha.findIndex((value, row) => row > 0 && (value > alpha[row - 1] + 0.02 || alpha[row - 1] - value > 0.1))
-  if (step > 0) problems.push(`the ground steps at row ${step} of ${alpha.length}, from ${at(alpha[step - 1])} to ${at(alpha[step])}`)
-  if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
-  return problems
-}
-
-// Shift+Tab from the last control of the view until the focus leaves it,
-// and each stop inside it, two frames after the press: its box from the
-// top's lower edge and from the view's foot; and how many scroll positions
-// the App set on the way.
-async function tabBack(page) {
-  await page.$eval(FILES, (view) => {
-    view.scrollTop = view.scrollHeight
-    ;[...view.querySelectorAll('a[href], button')].at(-1).focus({ preventScroll: true })
-  })
-  await frames(page)
-  const before = await page.evaluate(() => window.__scrolled)
-  const stops = []
-  for (let press = 0; press < 80; press += 1) {
-    await page.keyboard.down('Shift')
-    await page.keyboard.press('Tab')
-    await page.keyboard.up('Shift')
-    await frames(page)
-    const stop = await page.evaluate((selector) => {
-      const focused = document.activeElement
-      const scroller = document.querySelector(selector)
-      if (!focused || !scroller.contains(focused)) return null
-      const box = focused.getBoundingClientRect()
-      return { name: (focused.getAttribute('aria-label') ?? focused.textContent).trim().slice(0, 24), below: Math.round((box.top - window.e2e.topEdge()) * 10) / 10, foot: Math.round((scroller.getBoundingClientRect().bottom - box.bottom) * 10) / 10 }
-    }, FILES)
-    if (!stop) break
-    stops.push(stop)
-  }
-  const after = await page.evaluate(() => window.__scrolled)
-  const left = await page.evaluate(() => document.activeElement?.dataset.testid ?? document.activeElement?.id ?? null)
-  return { stops: stops.length, hidden: stops.filter((stop) => stop.below < -0.5 || stop.foot < -0.5), moved: after - before, left }
-}
-
 // Waits until the view, or the reader, stands in the state given, by the
 // part it draws.
 const viewIs = (page, part) => page.waitForSelector(`${FILES} [data-testid=${part}]`, { timeout: 15000 })
@@ -669,7 +525,7 @@ async function walk(server, mode, samples) {
     // The rules of under-the-top.mjs over the view.
     const start = await page.evaluate(atStart, FILES)
     record(`${where}: at the view's start its first content stands wholly below the top, and its scroller reaches up beneath the top`, start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
-    const top = await topLook(page)
+    const top = await topLook(page, FILES)
     record(`${where}: over the view the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, falls without a step, and is at most 0.08 at its foot`, top.length === 0, top.join(' | '))
     if (phone) {
       const crossing = await page.evaluate(underTheTop, FILES, `[data-output="${idOf('packing.txt')}"]`)
@@ -677,7 +533,12 @@ async function walk(server, mode, samples) {
       await sleep(SETTLED)
       await audited(app, mode, 'the Files view scrolled under the top')
     }
-    const walked = await tabBack(page)
+    // From the last control of the view, at its end.
+    await page.$eval(FILES, (view) => {
+      view.scrollTop = view.scrollHeight
+      ;[...view.querySelectorAll('a[href], button')].at(-1).focus({ preventScroll: true })
+    })
+    const walked = await tabBack(page, FILES)
     record(`${where}: Tab backwards from the end of the view leaves every stop, each row's link and delete control, wholly below the top, placed by the browser with no view moved by the App, and goes on to the way back in the top`,
       walked.stops === DOZEN.length * 2 - 3 && walked.hidden.length === 0 && walked.moved === 0 && walked.left === 'back-to-conversation', JSON.stringify(walked))
 
