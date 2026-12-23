@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
 import { createDashboard, drawnBlocks, panelsOf, sentenceFor, type Panel } from '../../src/lib/dashboard'
+import { W } from '../../src/lib/words'
 import { settle } from './fake'
 
 const TIME = '2026-12-24T04:00:00+08:00'
@@ -242,6 +243,28 @@ describe('a panel refreshed at its own control', () => {
 })
 
 describe('a panel the server could not fill', () => {
+  it('says why until the answer to its refresh comes, and then what that answer says', async () => {
+    const one = await opened(panel('memory', { blocks: [], failure: 'memory_unavailable' }), panel('usage'))
+    one.dashboard.refresh('memory')
+    expect(one.state.panels[0]).toMatchObject({ refreshing: true, failure: 'memory_unavailable' })
+    await one.read(UNREACHABLE)
+    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable' })
+    one.dashboard.refresh('memory')
+    expect(one.state.panels[0].failure).toBe('unreachable')
+    await one.read(ok(panel('memory'), panel('usage')))
+    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: null })
+  })
+
+  // What tells one never loaded from one that could not be refreshed.
+  it('has a time only where it was read before, though it held nothing then, and none where it was only hidden', async () => {
+    const one = await opened(panel('bare', { blocks: [] }), panel('away', { shown: false, blocks: [] }), panel('new', { blocks: [], failure: 'failed' }))
+    const { at } = one.state.panels[0]
+    one.clock.now = new Date('2026-12-23T12:10:00Z')
+    one.dashboard.refresh()
+    await one.read(ok(...['bare', 'away', 'new'].map((id) => panel(id, { blocks: [], failure: 'failed' }))))
+    expect(one.state.panels.map((each) => each.at)).toEqual([at, null, null])
+  })
+
   it('holds nothing where it never did, and what it showed before, with its time, where it did', async () => {
     const one = await opened(panel('memory', { blocks: [], failure: 'memory_unavailable' }), panel('usage'))
     expect(one.state.panels[0]).toMatchObject({ blocks: [], failure: 'memory_unavailable', at: null })
@@ -328,11 +351,58 @@ describe('an order of the panels', () => {
     void one.dashboard.arrange(['two', 'one'])
     await settle()
     expect([one.choices[0].id, one.state.arranging, ids(one.state.panels)]).toEqual(['two one', true, ['one', 'two']])
-    // A second order while one is arranging is none, then or in its turn.
-    void one.dashboard.arrange(['one', 'two'])
     await one.chose(ok(TWO, ONE))
     expect(one.choices.length).toBe(0)
     expect(one.state).toMatchObject({ arranging: false, notArranged: null, panels: [{ id: 'two' }, { id: 'one' }] })
+  })
+
+  it('asked for while one is being saved is kept, the last of them alone, and sent once that one has been answered', async () => {
+    const THREE = panel('three')
+    const one = await opened(ONE, TWO, THREE)
+    void one.dashboard.arrange(['two', 'one', 'three'])
+    await settle()
+    void one.dashboard.arrange(['one', 'three', 'two'])
+    void one.dashboard.arrange(['three', 'two', 'one'])
+    await settle()
+    expect(ids(one.choices as never)).toEqual(['two one three'])
+    await one.chose(ok(TWO, ONE, THREE))
+    expect([ids(one.choices as never), one.state.arranging, ids(one.state.panels)]).toEqual([['three two one'], true, ['two', 'one', 'three']])
+    await one.chose(ok(THREE, TWO, ONE))
+    expect([one.choices.length, one.state.arranging, ids(one.state.panels)]).toEqual([0, false, ['three', 'two', 'one']])
+  })
+
+  it('that waits behind a choice is sent as it was last asked for, once', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.arrange(['one', 'two'])
+    await settle()
+    await one.chose(ok(panel('one', { shown: false }), TWO))
+    expect(ids(one.choices as never)).toEqual(['one two'])
+    await one.chose(ok(panel('one', { shown: false }), TWO))
+    expect([one.choices.length, one.state.arranging]).toEqual([0, false])
+  })
+
+  it('that was refused with a later one waiting says nothing, and the later one says how it ended', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    void one.dashboard.arrange(['one', 'two'])
+    await one.chose(UNREACHABLE)
+    expect(one.state).toMatchObject({ arranging: true, notArranged: null })
+    await one.chose(refused('failed'))
+    expect(one.state).toMatchObject({ arranging: false, notArranged: 'failed' })
+  })
+
+  it('refused because a panel has gone has a sentence of its own, and a choice of one keeps its own', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    await one.chose(refused('unknown_panel', 404))
+    const said = (sentences: Record<string, string>) => sentenceFor(one.state.notArranged!, sentences, W.dashboard.notSaved)
+    expect([said(W.dashboard.notArrangedFor), said(W.dashboard.notSavedFor)]).toEqual(['The panels have changed. Try again.', 'This panel is no longer available.'])
+    // Every other reason is said of an order as of a choice.
+    expect({ ...W.dashboard.notArrangedFor, unknown_panel: null }).toEqual({ ...W.dashboard.notSavedFor, unknown_panel: null })
   })
 
   it('goes to the server in its turn among the choices', async () => {
@@ -391,10 +461,42 @@ describe('an order of the panels', () => {
 })
 
 // The board and the quick look hold one dashboard. Each case passes from
-// one to the other, both ways round: the second opened before the first
-// lets go, as a view that opens over another is, and the first closed as
-// the second still holds it, or after it has closed.
+// one to the other: the second opened before the first lets go, as a view
+// that opens over another is, whichever of the two then closes first; or
+// the first closed just before the second opens, as one view in another's
+// place is.
 describe('one dashboard held by two views', () => {
+  it('keeps everything where the one view closes as the next opens: its panels, a read in flight, and a choice and an order on their way', async () => {
+    const one = await opened(panel('one'), panel('two'))
+    one.dashboard.refresh('two')
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    one.close()
+    // What is asked by a promise already kept comes in the same tick.
+    await Promise.resolve()
+    const next = one.dashboard.open()
+    await settle()
+    expect(one.state).toMatchObject({ phase: 'shown', arranging: true, panels: [{ id: 'one', saving: true }, { id: 'two', refreshing: true }] })
+    await one.chose(ok(panel('one', { shown: false }), panel('two')))
+    await one.chose(ok(panel('two'), panel('one', { shown: false })))
+    expect([one.state.panels.map(({ id, shown, saving }) => [id, shown, saving]), one.state.arranging]).toEqual([[['two', true, false], ['one', false, false]], false])
+    // Closed, opened and closed again within a tick, it is let go of once.
+    next()
+    one.dashboard.open()()
+    await settle()
+    expect([one.state.phase, one.state.panels]).toEqual(['reading', []])
+  })
+
+  it('asks for nothing between the last view’s closing and the letting go', async () => {
+    const one = await opened(panel('one'))
+    one.close()
+    one.dashboard.refresh()
+    expect([one.asked(), ids(one.state.panels)]).toEqual([0, ['one']])
+    await settle()
+    expect(one.state.panels).toEqual([])
+  })
+
   it('keeps the panels it has as a second opens it, and reads again behind them', async () => {
     const one = await opened(panel('one'))
     const close = one.dashboard.open()
@@ -417,6 +519,7 @@ describe('one dashboard held by two views', () => {
     await one.read(ok(panel('one'), panel('two')))
     expect(ids(one.state.panels)).toEqual(['one', 'two'])
     closes[1 - first]()
+    await settle()
     one.dashboard.refresh()
     expect([one.state.phase, one.state.panels, one.asked()]).toEqual(['reading', [], 0])
   })
@@ -439,6 +542,7 @@ describe('one dashboard held by two views', () => {
     await one.read(ok(panel('one'), panel('two', { blocks: [{ kind: 'text', text: 'Newer.' }] })))
     expect([texts(one.state.panels)[1], one.state.panels[1].refreshing]).toEqual([['Newer.'], false])
     again()
+    await settle()
     expect(one.state.panels).toEqual([])
   })
 
@@ -476,6 +580,7 @@ describe('a dashboard held by no view', () => {
     void one.dashboard.arrange(['memory'])
     await settle()
     one.close()
+    await settle()
     expect([one.state.panels, one.state.arranging]).toEqual([[], false])
     await one.read(ok(panel('memory')))
     await one.chose(ok(panel('memory')))
@@ -486,5 +591,22 @@ describe('a dashboard held by no view', () => {
     expect([one.state.panels, one.asked(), one.choices.length]).toEqual([[], 0, 0])
     one.dashboard.open()
     expect([one.state.phase, one.asked()]).toEqual(['reading', 1])
+  })
+
+  it('still sends an order that waited, and one asked for of the next dashboard is its own', async () => {
+    const one = await opened(panel('one'), panel('two'))
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'])
+    one.close()
+    await settle()
+    one.dashboard.open()
+    await one.read(ok(panel('one'), panel('two')))
+    void one.dashboard.arrange(['one', 'two'])
+    await one.chose(ok(panel('one', { shown: false }), panel('two')))
+    expect(ids(one.choices as never)).toEqual(['two one'])
+    await one.chose(ok(panel('two'), panel('one', { shown: false })))
+    expect([ids(one.choices as never), one.state.arranging]).toEqual([['one two'], true])
+    await one.chose(ok(panel('one', { shown: false }), panel('two')))
+    expect([ids(one.state.panels), one.state.arranging]).toEqual([['one', 'two'], false])
   })
 })

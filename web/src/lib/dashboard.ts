@@ -20,30 +20,34 @@
 //   and says so while it is read (`reading`), or that it could not be
 //   (`failed`, by the kind in `failure`), which retry() reads again. A view
 //   that opens it while another holds it has the panels there are, which
-//   are read again behind them. Once none holds it, every panel is let go
-//   of, and any read in flight; nothing is read while nothing is held;
+//   are read again behind them. A tick after none holds it, every panel is
+//   let go of, and any read in flight, so that a view that closes as the
+//   next one opens in its place loses nothing; nothing is asked for while
+//   nothing is held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
 //   they are shown until the answer comes; one that fails changes nothing.
 //   Given a panel's ID, as its own control asks, that panel is `refreshing`
-//   until the answer, and a read that fails is then its `failure`. The
-//   server gives every panel in one answer, so each is as fresh as the one
-//   asked for;
+//   until the answer, and a read that fails is then its `failure`, as one
+//   it had before is until then. The server gives every panel in one
+//   answer, so each is as fresh as the one asked for;
 // - choose() shows or hides a panel. While the server answers, the panel
 //   is `saving`, and a choice it did not keep says why (`notSaved`);
-// - arrange() puts the panels in the order of the IDs given. While the
-//   server answers, the dashboard is `arranging`, its panels in the order
-//   they were, and an order it did not keep says why (`notArranged`);
+// - arrange() puts the panels in the order of the IDs given. Until the
+//   server has answered the last order asked for, the dashboard is
+//   `arranging`, its panels in the order the server last gave, and an order
+//   it did not keep says why (`notArranged`);
 // - lapsed() says whether a share shown is of a window that has started
 //   again since it was read, which no notice tells.
 //
 // The choices and the orders go to the server one at a time, in turn,
 // since each answer is the whole dashboard. A second choice of a panel that
-// is saving, or a second order while one is arranging, is none: what would
-// ask for it is held meanwhile.
+// is saving is none: the control that would ask for it is held meanwhile.
+// An order asked for while one is on its way is kept, and of several the
+// last alone, since each is the whole order.
 //
-// Each panel says when what it shows was read (`at`). Where a later answer
-// says that a panel could not be filled, what it showed stays, with its
-// time and the kind of failure.
+// Each panel says when what it shows was read (`at`), or that it never was.
+// Where a later answer says that a panel could not be filled, what it
+// showed stays, be it nothing, with its time and the kind of failure.
 //
 // The dashboard is read once at a time. A read asked for while one is out,
 // or before whose answer a choice or an order was answered, is made once
@@ -110,8 +114,12 @@ export interface Panel {
   failure: string | null
 }
 
-export interface HeldPanel extends Panel {
+// A panel with when what it shows was read, or null where it never was.
+export interface ReadPanel extends Panel {
   at: Date | null
+}
+
+export interface HeldPanel extends ReadPanel {
   refreshing: boolean
   saving: boolean
   notSaved: string | null
@@ -237,24 +245,29 @@ const nothingHeld = () => ({ phase: 'reading' as DashboardPhase, failure: null a
 
 export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
   const held = reactive(nothingHeld())
-  // How many views hold the dashboard; the number of the one held, which
-  // begins again as the first view opens it and as the last lets go;
-  // whether it is being read, and whether it is to be read once more after
-  // that; how many choices and orders the server has answered; and those
-  // still to be sent, in turn.
+  // How many views hold the dashboard, and whether it is held, which it is
+  // still for a tick after the last of them has closed; the number of the
+  // one held, which begins again as it is first opened and as it is let go
+  // of; whether it is being read, and whether it is to be read once more
+  // after that; how many choices and orders the server has answered; those
+  // still to be sent, in turn; and the order among them, while it waits.
   let views = 0
+  let isHeld = false
   let dashboard = 0
   let isReading = false
   let isDue = false
   let answered = 0
   let sending: Promise<void> = Promise.resolve()
+  let waiting: { ids: readonly string[] } | null = null
 
   const panelOfId = (id: string) => held.panels.find((panel) => panel.id === id)
 
-  function begin() {
+  function begin(isOpened: boolean) {
     dashboard += 1
+    isHeld = isOpened
     isReading = false
     isDue = false
+    waiting = null
     Object.assign(held, nothingHeld())
   }
 
@@ -264,7 +277,8 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
       const before = panelOfId(panel.id)
       const kept = { refreshing: before?.refreshing ?? false, saving: before?.saving ?? false, notSaved: before?.notSaved ?? null }
       if (panel.failure === null) return { ...panel, ...kept, at }
-      const stays = panel.shown && before?.blocks.length
+      // One that was hidden was not read, whatever its time.
+      const stays = panel.shown && before?.shown
       return { ...panel, ...kept, blocks: stays ? before.blocks : [], at: stays ? before.at : null }
     })
     held.phase = 'shown'
@@ -292,7 +306,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
   function refresh(id?: string) {
     if (!views) return
     const panel = id === undefined ? undefined : panelOfId(id)
-    if (panel) Object.assign(panel, { refreshing: true, failure: null })
+    if (panel) panel.refreshing = true
     if (isReading) isDue = true
     else void readNow()
   }
@@ -323,8 +337,8 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     state: held,
     open(): () => void {
       views += 1
-      if (views === 1) {
-        begin()
+      if (!isHeld) {
+        begin(true)
         void readNow()
       } else if (held.phase === 'failed') retry()
       else refresh()
@@ -334,7 +348,10 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
         if (!holds) return
         holds = false
         views -= 1
-        if (!views) begin()
+        // A task later, past whatever this one still has to open.
+        setTimeout(() => {
+          if (!views && isHeld) begin(false)
+        })
       }
     },
     retry,
@@ -352,11 +369,21 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
       )
     },
     arrange(ids: readonly string[]): Promise<void> {
-      if (held.phase !== 'shown' || held.arranging) return sending
+      if (held.phase !== 'shown') return sending
       Object.assign(held, { arranging: true, notArranged: null })
+      if (waiting) {
+        waiting.ids = ids
+        return sending
+      }
+      const mine = (waiting = { ids })
       return send(
-        () => order(ids),
-        (notArranged) => Object.assign(held, { arranging: false, notArranged }),
+        () => {
+          if (waiting === mine) waiting = null
+          return order(mine.ids)
+        },
+        (notArranged) => {
+          if (!waiting) Object.assign(held, { arranging: false, notArranged })
+        },
       )
     },
     lapsed: (at: Date): boolean =>

@@ -944,6 +944,13 @@ const CALLS: Record<string, Call> = {
   },
 }
 
+// Why any change of the dashboard was not kept.
+const NOT_SAVED = {
+  unreachable: 'Could not save the change. The server is not responding.',
+  settings_unreadable: 'Could not save the change. The settings file cannot be read.',
+  newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
+}
+
 export const W = {
   // The product's name, beside the App's seal at the first start.
   product: 'Theophilus',
@@ -1184,14 +1191,11 @@ export const W = {
       queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
     } as Record<string, string>,
-    // Why a panel shown or hidden, or the panels' order, was not kept.
+    // Why a panel shown or hidden was not kept, and why the panels' order
+    // was not, which a panel it names that has gone refuses whole.
     notSaved: 'Could not save the change.',
-    notSavedFor: {
-      unreachable: 'Could not save the change. The server is not responding.',
-      settings_unreadable: 'Could not save the change. The settings file cannot be read.',
-      newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
-      unknown_panel: 'This panel is no longer available.',
-    } as Record<string, string>,
+    notSavedFor: { ...NOT_SAVED, unknown_panel: 'This panel is no longer available.' } as Record<string, string>,
+    notArrangedFor: { ...NOT_SAVED, unknown_panel: 'The panels have changed. Try again.' } as Record<string, string>,
     // A panel that was read and holds nothing.
     nothing: 'Nothing to show.',
     // The name of a status, and of when a meter's share starts again; and
