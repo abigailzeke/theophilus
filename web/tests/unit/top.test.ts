@@ -703,8 +703,39 @@ describe('the agent’s button at the top, to a screen reader', () => {
 })
 
 describe('the question "Update now" asks', () => {
+  // The question over a memory, or none, as its description reads.
+  async function asked(memory: MemoryUpdates | null) {
+    const made = await ready((made) => {
+      made.store.state.memory = memory
+    })
+    const { default: UpdateQuestion } = await import('../../src/components/UpdateQuestion.vue')
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(UpdateQuestion, { agent: 'Rowan' })
+    app.mount(root)
+    await flush()
+    const said = () => text(root, '#update-question-says')
+    return { made, said, app }
+  }
+  const FIRST = 'Everything so far goes into Rowan’s memory, and context usage resets.'
+
+  it('tells when the next update is, by its distance or by the hour, and nothing where that is not known', async () => {
+    const { made, said, app } = await asked(updated(SIX_AGO, new Date(Date.now() + 3.5 * 3600000).toISOString()))
+    const seen = [said()]
+    made.store.state.memory = updated(SIX_AGO, null)
+    await flush()
+    seen.push(said())
+    made.store.state.memory = null
+    await flush()
+    seen.push(said())
+    app.unmount()
+    expect(seen).toEqual([`${FIRST} The next update is in 3 hours.`, `${FIRST} The next update is at 04:00.`, FIRST])
+  })
+
   it('is word for word, with the agent’s name, and Cancel first with the focus', async () => {
-    await import('../../src/app')
+    await ready((made) => {
+      made.store.state.memory = null
+    })
     const { default: UpdateQuestion } = await import('../../src/components/UpdateQuestion.vue')
     const root = document.createElement('div')
     document.body.append(root)
