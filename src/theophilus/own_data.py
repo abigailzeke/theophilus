@@ -13,11 +13,13 @@ as those of the generic one.
 Each is read when it is asked for, through what the class is given, and
 nothing of it is kept. Where the server has nothing yet, a panel says so:
 the memory's says that it has not been updated, with its next update; the
-usage's and the files' hold one line of text. No model is called. Data
+usage's and the files' hold one line of text. A file whose name leaves
+nothing to read is left out. No model is called. Data
 that cannot be read raises NotFilled for a memory that is unavailable, and
 whatever else was raised as it is."""
 
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import PurePosixPath
 from typing import Any
 
 from theophilus.outputs import changed_at
@@ -44,8 +46,10 @@ MEMORY = "memory"
 USAGE = "usage"
 FILES = "files"
 
-# The most files of the files' panel.
+# The most files of the files' panel, and the most characters, its dot
+# among them, that the end of a file's name is taken for its extension by.
 FILES_SHOWN = 5
+EXTENSION_LENGTH = 16
 
 # The window of the usage that has a name of its own, in seconds.
 WEEK_SECONDS = 7 * 24 * 60 * 60
@@ -123,9 +127,19 @@ class OwnData:
         newest = self._newest(FILES_SHOWN)
         if not newest:
             return [{"kind": TEXT, "text": NO_FILES}]
+        named = [(_name_shown(output), output) for output in newest]
         return [{"kind": LIST, "items": [
-            {"title": one_line(output.path.rpartition("/")[2]),
-             "time": changed_at(output)} for output in newest]}]
+            {"title": name, "time": changed_at(output)}
+            for name, output in named if name]}]
+
+
+def _name_shown(output: Output) -> str:
+    """A file's name as one line, with its extension where it is cut; or ""
+    for a name that leaves nothing to read, as one of spaces alone."""
+    path = PurePosixPath(output.path)
+    extension = len(path.suffix)
+    return one_line(path.name,
+                    extension if extension <= EXTENSION_LENGTH else 0)
 
 
 def tool_blocks(tool: Entry | None) -> Blocks:

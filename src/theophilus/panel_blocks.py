@@ -112,13 +112,17 @@ def is_tone(value: object) -> bool:
     return isinstance(value, str) and value in TONES
 
 
-def one_line(text: str) -> str:
+def one_line(text: str, keep: int = 0) -> str:
     """Return text as a field may hold it: its white space, and each
     character no line holds, made one space, none left round it, and cut,
-    where it is longer than a line, with "…" for what was cut."""
+    where it is longer than a line, with "…" for what was cut, which is at
+    its end but for its last keep characters. "" for a text that holds
+    nothing else."""
     line = " ".join(_NOT_PLAIN.sub(" ", text).split())
-    return line if len(line) <= LINE_LENGTH else \
-        line[:LINE_LENGTH - 1].rstrip() + "…"
+    if len(line) <= LINE_LENGTH:
+        return line
+    end = line[len(line) - keep:]
+    return line[:LINE_LENGTH - 1 - keep].rstrip() + "…" + end
 
 
 @dataclass(frozen=True)

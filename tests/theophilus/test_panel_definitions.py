@@ -57,12 +57,15 @@ def test_any_other_tool_has_the_generic_panel_hidden_by_default():
     assert made.blocks == {"pairs": {"name", "value"}}
 
 
-@pytest.mark.parametrize("title, shown", [
+@pytest.mark.parametrize("name, shown", [
     ("two\nlines", "two lines"), ("x" * 300, "x" * 199 + "…"),
-    (" ", "connection:x")])
-def test_a_tools_title_is_one_line_whatever_it_is_named(title, shown):
-    made = shipped().of_tool("connection:x", title)
+    (" ", "account:"), ("\u202e\n", "account:"),
+    ("plan\u202egnp.md", "plan gnp.md")])
+def test_a_tools_title_is_one_line_whatever_it_is_named(name, shown):
+    made = shipped().of_tool(f"account:{name}", name)
     assert made.title == shown and is_line(made.title)
+    # The panel is still taken by the tool's own ID, to the letter.
+    assert made.id == made.tool == f"account:{name}"
 
 
 def test_the_form_takes_a_panel_the_provider_fills_as_it_is():

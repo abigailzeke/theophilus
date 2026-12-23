@@ -169,9 +169,24 @@ def test_a_files_name_is_made_one_line(own, files):
     files.put("outputs/two\nlines.md", b"# Plan", changed=RESETS)
     files.put(f"outputs/{'x' * 251}.md", b"# Plan",
               changed=RESETS - timedelta(minutes=1))
+    files.put(f"outputs/draft.{'y' * 300}", b"# Plan",
+              changed=RESETS - timedelta(minutes=2))
     [block] = read(own, "files")
-    assert [item["title"] for item in block["items"]] == \
-        ["two lines.md", "x" * 199 + "…"]
+    # One that is cut keeps its extension, where it has one of a length to
+    # be one.
+    assert [item["title"] for item in block["items"]] == [
+        "two lines.md", "x" * 196 + "….md", "draft." + "y" * 193 + "…"]
+
+
+def test_a_file_whose_name_leaves_nothing_is_left_out_and_none_dropped(
+        own, files):
+    files.put("outputs/ \n", b"# Plan", changed=RESETS)
+    files.put("outputs/\u2028", b"# Plan", changed=RESETS)
+    files.put("outputs/plan.md", b"# Plan",
+              changed=RESETS - timedelta(minutes=1))
+    # read holds the panel to nothing dropped, which would be logged.
+    [block] = read(own, "files")
+    assert [item["title"] for item in block["items"]] == ["plan.md"]
 
 
 # A tool's generic panel.

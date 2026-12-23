@@ -77,10 +77,10 @@ class Definitions:
     generic: Definition
 
     def of_tool(self, id: str, title: str) -> Definition:
-        """The generic panel of the tool whose ID is id, titled title, as
-        one line, or by its ID where that leaves nothing."""
-        return replace(self.generic, id=id, title=one_line(title) or id,
-                       tool=id)
+        """The generic panel of the tool whose ID is id, titled title, or by
+        its ID where title leaves nothing to read, each as one line."""
+        return replace(self.generic, id=id,
+                       title=one_line(title) or one_line(id), tool=id)
 
 
 def shipped() -> Definitions:

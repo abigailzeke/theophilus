@@ -86,7 +86,8 @@ def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
 
 @pytest.mark.parametrize("pair", [
     {"name": "Tools"}, {"value": "4"},
-    {"name": "Tools", "value": "4", "time": AT}, {"name": "Tools", "value": 4}])
+    {"name": "Tools", "value": "4", "time": AT},
+    {"name": "Tools", "value": 4}])
 def test_a_pair_has_a_name_and_either_a_value_or_a_time(pair):
     kept = {"name": "Tools", "value": "4"}
     given = {"kind": "pairs", "pairs": [pair, kept]}
@@ -193,3 +194,11 @@ def test_a_share_is_a_number_from_0_to_1(share, fits):
 def test_a_text_is_made_a_line(text, line):
     assert one_line(text) == line
     assert is_line(line) or not line
+
+
+@pytest.mark.parametrize("text, keep, line", [
+    ("x" * 300 + ".md", 3, "x" * 196 + "….md"),
+    ("x" * 196 + "    " + "y" * 90 + ".md", 3, "x" * 196 + "….md"),
+    ("x" * 300, 0, "x" * 199 + "…"), ("plan.md", 3, "plan.md")])
+def test_what_is_cut_keeps_as_much_of_its_end_as_is_asked(text, keep, line):
+    assert one_line(text, keep) == line and is_line(line)
