@@ -272,6 +272,9 @@ class _Handler(BaseHTTPRequestHandler):
         # The request's ID, and whether its body was read to its end.
         self.id: str | int | None = None
         self.whole = False
+        # What an answer looks at, until the first line has been read.
+        self.command, self.requestline = "", ""
+        self.request_version = self.protocol_version
         super().setup()
         self.arriving = _Arriving(
             self.connection, time.monotonic() + self.mcp_server.deadline)

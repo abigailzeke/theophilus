@@ -5,6 +5,7 @@ wrong in several ways is refused."""
 import base64
 import http.client
 import json
+import select
 import socket
 import threading
 import time
@@ -106,7 +107,9 @@ def test_a_body_with_no_length_is_refused(agent):
 
 
 def test_a_length_that_is_no_number_is_refused(agent):
-    assert agent.send(DISCOVER, content_length="-5").status == 400
+    for length in ("-5", "0x10", "1.5", ""):
+        answer = agent.send(DISCOVER, content_length=length)
+        assert (answer.status, answer.code) == (400, -32600)
 
 
 def test_a_body_over_eight_mebibytes_is_refused(agent):
@@ -138,13 +141,13 @@ HEAD = (f"POST /mcp HTTP/1.1\r\nHost: localhost:%d\r\nAuthorization: Bearer "
         f"Content-Length: 100\r\n\r\n")
 
 
-@pytest.mark.parametrize("whole", [False, True])
-def test_a_request_not_whole_in_time_is_ended(memory, serve, whole):
-    """One that stops in its head and one that stops in its body."""
+@pytest.mark.parametrize("arrived", [3, 40, None])
+def test_a_request_not_whole_in_time_is_ended(memory, serve, arrived):
+    """One that stops in its first line, in its head and in its body."""
     server = serve(memory, deadline=0.4, linger=0.1)
     head = (HEAD % server.port).encode()
     began = time.monotonic()
-    line = _raw(server.port, head if whole else head[:40])
+    line = _raw(server.port, head[:arrived])
     assert line == b"HTTP/1.1 408 Request Timeout"
     assert 0.3 < time.monotonic() - began < 2
 
@@ -152,15 +155,35 @@ def test_a_request_not_whole_in_time_is_ended(memory, serve, whole):
 def test_a_request_that_trickles_is_ended_at_the_same_deadline(memory,
                                                                serve):
     server = serve(memory, deadline=0.5, linger=0.1)
-    head = (HEAD % server.port).encode()
-    assert _raw(server.port, head, *[b" "] * 20, wait=0.1) == \
-        b"HTTP/1.1 408 Request Timeout"
+    began = time.monotonic()
+    with socket.create_connection(("127.0.0.1", server.port)) as caller:
+        caller.sendall((HEAD % server.port).encode())
+        while not select.select([caller], [], [], 0.1)[0]:
+            caller.sendall(b" ")
+            assert time.monotonic() - began < 2
+        assert caller.recv(65536).startswith(b"HTTP/1.1 408 ")
+    assert 0.4 < time.monotonic() - began < 1
 
 
 def test_a_connection_that_sends_nothing_is_closed_without_a_word(memory,
                                                                   serve):
     server = serve(memory, deadline=0.2)
     assert _raw(server.port) == b""
+
+
+@pytest.mark.parametrize("line, status", [
+    (b"POST /" + b"a" * 70_000 + b" HTTP/1.1", 414), (b"nothing", 400),
+    (b"POST /mcp HTTP/9.0", 505)])
+def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
+        server, line, status):
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(line + b"\r\n\r\n")
+        caller.shutdown(socket.SHUT_WR)
+        answer = b"".join(iter(lambda: caller.recv(65536), b""))
+    head, _, body = answer.partition(b"\r\n\r\n")
+    assert int(head.split()[1]) == status
+    assert json.loads(body)["error"]["code"] == -32600
 
 
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
@@ -425,11 +448,17 @@ def test_the_arguments_are_looked_at_before_the_memory_is(tmp_path, serve):
 
 # A refusal reaches a caller that is still sending.
 
-def test_a_refusal_before_the_body_reaches_a_caller_still_sending(agent):
-    body = b" " * (8 * 1024 * 1024)
+def test_a_refusal_before_the_body_reaches_a_caller_still_sending(server):
+    """The whole of what it sends is taken, and dropped: a connection closed
+    on it would fail its sending, and it might never read why."""
+    head = (HEAD.replace("100\r\n", "8000000\r\n") % server.port)
     for _ in range(5):
-        assert agent.send(DISCOVER, body=body,
-                          authorization=None).status == 401
+        with socket.create_connection(("127.0.0.1", server.port),
+                                      timeout=5) as caller:
+            caller.sendall(head.replace("Bearer", "Basic").encode())
+            time.sleep(0.02)
+            caller.sendall(b" " * 8_000_000)
+            assert caller.recv(65536).startswith(b"HTTP/1.1 401 ")
 
 
 def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
@@ -509,6 +538,7 @@ def test_a_stop_waits_for_the_call_under_way():
     assert begun.wait(5)
     threading.Timer(0.3, end.set).start()
     server.stop()
+    assert end.is_set()
     asking.join(5)
     assert "it is slow" in answers[0].failure
 
