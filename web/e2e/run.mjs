@@ -70,6 +70,8 @@ const REPLY = [
   '>',
   '> Closed on 1 May.',
   '>',
+  '> > The desk shuts at noon.',
+  '>',
   '> ---',
   '>',
   '> Last entry at 18:00.',
@@ -249,10 +251,11 @@ async function run(variant) {
     // nothing but the room they stand in, and its quotations and its
     // lists' items as a messenger draws them; and a screen reader is given
     // the headings as text, with no heading, no separator and no quotation
-    // mark the agent did not write.
+    // mark the agent did not write, neither the double marks of a quotation
+    // nor the single ones of a quotation inside it.
     assert.deepEqual(await page.evaluate(formattingLook, ['Five days in Florence', 'Before you leave', 'Opening hours (example.com)']), [], `${variant.name}: a reply's formatting`)
     const announced = await rolesIn(page, '[data-testid=agent-message]')
-    assert.deepEqual(announced.filter(({ role, name }) => role === 'heading' || role === 'separator' || /[“”]/.test(name)), [], `${variant.name}: a reply announces no heading, no separator and no quotation mark added`)
+    assert.deepEqual(announced.filter(({ role, name }) => role === 'heading' || role === 'separator' || /[“”‘’]/.test(name)), [], `${variant.name}: a reply announces no heading, no separator and no quotation mark added`)
     for (const words of ['Five days in Florence', 'Before you leave', 'Opening hours']) assert.ok(announced.some(({ role, name }) => role === 'StaticText' && name === words), `${variant.name}: "${words}" is heard as text`)
     await check(page, 'a reply')
     await shot(page, '02-reply')

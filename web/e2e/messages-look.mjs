@@ -146,7 +146,8 @@ export function repliesLook() {
 //   written between them;
 // - two tiles stand 4 apart, whether a rule or a paragraph cut them.
 // The replies read hold a link in bold and one that is not, and an item and
-// a quotation of two paragraphs each, the quotation's with italics.
+// a quotation of two paragraphs each, the quotation's with italics and
+// with a quotation inside it.
 export function formattingLook(headings) {
   const { colour, themed } = window.e2e
   const step = parseFloat(themed('width', '--spacing'))
@@ -182,7 +183,7 @@ export function formattingLook(headings) {
   }
   const found = (selector) => replies.flatMap((reply) => [...reply.querySelectorAll(selector)])
   const said = (element) => `"${element.textContent.trim().slice(0, 30)}"`
-  for (const held of ['strong a', 'p > a', 'blockquote > p + p', 'blockquote em', 'li > p + p']) if (!found(held).length) problems.push(`no reply holds ${held}`)
+  for (const held of ['strong a', 'p > a', 'blockquote > p + p', 'blockquote em', 'blockquote blockquote', 'li > p + p']) if (!found(held).length) problems.push(`no reply holds ${held}`)
   for (const link of found('a')) want(`the link ${said(link)}, its weight`, getComputedStyle(link).fontWeight, getComputedStyle(link.parentElement).fontWeight)
   for (const quote of found('blockquote')) {
     const style = getComputedStyle(quote)
