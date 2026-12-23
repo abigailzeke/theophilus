@@ -31,12 +31,13 @@ EVENTS = {"id": "events", "title": "Events", "mark": "calendar",
                    "tools": ["list_events"], "drops_passed": True}}
 
 
-def test_four_panels_ship_shown_and_filled_by_the_server_itself():
+def test_five_panels_ship_shown_and_filled_by_the_server_itself():
     panels = shipped().panels
     assert [(panel.id, panel.title, panel.source, panel.shown, panel.tool)
             for panel in panels] == [
         ("queue", "Work queue", OWN, True, None),
         ("memory", "Memory", OWN, True, None),
+        ("context", "Context", OWN, True, None),
         ("usage", "Usage", OWN, True, None),
         ("files", "Recent files", OWN, True, None)]
 
@@ -46,15 +47,16 @@ def test_each_that_ships_says_what_it_is_about_and_what_leads_its_list():
     assert [(panel.id, panel.mark, panel.lead)
             for panel in definitions.panels] == [
         ("queue", "queue", "title"), ("memory", "memory", None),
-        ("usage", "usage", None), ("files", "files", "picture")]
+        ("context", "context", None), ("usage", "usage", None),
+        ("files", "files", "picture")]
     made = definitions.of_tool("connection:fares", "fares")
     assert (made.mark, made.lead) == ("tool", None)
 
 
 def test_the_marks_and_the_leads_are_these():
     # The App has an icon for each mark, and draws each lead its own way.
-    assert MARKS == ("queue", "memory", "usage", "files", "calendar", "mail",
-                     "tool")
+    assert MARKS == ("queue", "memory", "context", "usage", "files",
+                     "calendar", "mail", "tool")
     assert LEADS == {"title": "title", "time": "time", "who": "note",
                      "picture": "picture"}
 
@@ -146,8 +148,8 @@ def test_a_mark_of_another_word_is_refused_with_the_words_there_are(mark):
     with pytest.raises(DefinitionRefused) as raised:
         definition_of({**EVENTS, "mark": mark})
     assert str(raised.value) == (
-        "events: its mark is one of queue, memory, usage, files, calendar, "
-        "mail, tool")
+        "events: its mark is one of queue, memory, context, usage, files, "
+        "calendar, mail, tool")
 
 
 # A panel the server fills by itself, whose list takes every field.

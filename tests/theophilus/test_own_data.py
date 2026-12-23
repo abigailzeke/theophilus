@@ -1,5 +1,5 @@
 """The server's own data for the dashboard (theophilus.own_data): what each
-of its four panels holds, what each says when the server has nothing yet,
+of its five panels holds, what each says when the server has nothing yet,
 and what the generic panel says of a tool. Every block is held to its
 panel's definition as it ships. Every file and time is made up."""
 
@@ -11,7 +11,7 @@ from fakes import DAY_START, FakeFiles, FakeMemory
 from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
-from theophilus.conversation import memory_update
+from theophilus.conversation import memory_update, next_update_at
 from theophilus.outputs import Outputs
 from theophilus.own_data import (
     FILES_SHOWN,
@@ -76,10 +76,20 @@ def own(memory, files, queue):
     outputs = Outputs(files)
     made = OwnData(queue=queue.unsettled,
                    update=lambda: memory_update(Reads(memory)),
+                   context=lambda: made.numbers,
+                   next_update=lambda: next_update_at(Reads(memory)),
                    usage=lambda: made.held, newest=outputs.newest,
                    is_picture=outputs.is_picture)
-    made.held = None
+    made.held, made.numbers = None, (None, None)
     return made
+
+
+def alone(**given):
+    """The server's own data with nothing in it, but for what is given."""
+    return OwnData(**{
+        "queue": lambda: (), "update": dict, "context": lambda: (None, None),
+        "next_update": lambda: None, "usage": lambda: None,
+        "newest": lambda most: (), "is_picture": None, **given})
 
 
 def read(own, panel):
@@ -153,11 +163,10 @@ def test_a_file_whose_name_leaves_nothing_leaves_what_is_asked(own, queue):
     assert block["items"][0]["detail"] == "To review:"
 
 
-def test_a_queue_that_cannot_be_read_is_said_by_a_word(files):
+def test_a_queue_that_cannot_be_read_is_said_by_a_word():
     def broken():
         raise QueueUnread("not_a_queue")
-    own = OwnData(queue=broken, update=dict, usage=lambda: None,
-                  newest=lambda most: (), is_picture=None)
+    own = alone(queue=broken)
     with pytest.raises(NotFilled) as raised:
         own.read("queue")
     assert (raised.value.reason, str(raised.value)) == \
@@ -201,16 +210,81 @@ def test_with_no_next_update_known_the_memory_has_no_second_line(own):
 
 
 @pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
-def test_a_memory_that_is_unavailable_is_said_by_a_word(files, error):
+def test_a_memory_that_is_unavailable_is_said_by_a_word(error):
     def broken():
         raise error("palace.db at /a/secret/place")
-    own = OwnData(queue=lambda: (), update=broken, usage=lambda: None,
-                  newest=lambda most: (), is_picture=None)
+    own = alone(update=broken)
     with pytest.raises(NotFilled) as raised:
         own.read("memory")
     assert (raised.value.reason, str(raised.value)) == \
         ("memory_unavailable", "memory_unavailable")
     assert own.read("queue") and own.read("usage") and own.read("files")
+
+
+# The context.
+
+RESET = {"kind": "text", "text": "Updating memory resets the context."}
+
+
+def test_the_context_is_its_share_then_what_it_is_made_of(own):
+    own.numbers = (18000, 200000)
+    assert read(own, "context") == [
+        {"kind": "meter", "label": "This session", "share": 0.09},
+        {"kind": "pairs", "pairs": [
+            {"name": "Used", "value": "18,000 of 200,000 tokens"},
+            {"name": "Next memory update",
+             "time": "2026-12-14T04:00:00+08:00"}]}, RESET]
+    # The time is the one the memory's own panel gives.
+    assert read(own, "memory")[0]["time"] == "2026-12-14T04:00:00+08:00"
+
+
+@pytest.mark.parametrize("numbers", [
+    (None, None), (18000, None), (None, 200000), (18000, 0), (18000, -1),
+    (-1, 200000)])
+def test_with_no_share_to_give_the_context_is_one_line(own, numbers):
+    own.numbers = numbers
+    assert read(own, "context") == [{"kind": "text",
+                                     "text": "No reading yet"}]
+
+
+@pytest.mark.parametrize("tokens, share", [(0, 0), (200000, 1),
+                                           (205120, 1)])
+def test_the_share_is_never_more_than_the_whole_and_the_numbers_are(
+        own, tokens, share):
+    own.numbers = (tokens, 200000)
+    meter, pairs, _ = read(own, "context")
+    assert meter["share"] == share
+    assert pairs["pairs"][0]["value"] == f"{tokens:,} of 200,000 tokens"
+
+
+def test_with_no_next_update_known_the_context_leaves_it_out():
+    own = alone(context=lambda: (18000, 200000))
+    assert read(own, "context") == [
+        {"kind": "meter", "label": "This session", "share": 0.09},
+        {"kind": "pairs", "pairs": [
+            {"name": "Used", "value": "18,000 of 200,000 tokens"}]}, RESET]
+
+
+@pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
+@pytest.mark.parametrize("read_of", ["context", "next_update"])
+def test_an_unavailable_memory_fails_the_context_as_it_does_its_own(error,
+                                                                    read_of):
+    def broken():
+        raise error("palace.db at /a/secret/place")
+    own = alone(**{"context": lambda: (18000, 200000), read_of: broken})
+    with pytest.raises(NotFilled) as raised:
+        own.read("context")
+    assert (raised.value.reason, str(raised.value)) == \
+        ("memory_unavailable", "memory_unavailable")
+    assert own.read("queue") and own.read("usage") and own.read("files")
+
+
+def test_the_next_update_is_told_with_no_message_read(memory):
+    Conversation(memory).session("s-0", 3)
+    reads = Reads(memory)
+    whole = memory_update(reads)["next_update_at"]
+    memory.read_messages = memory.open_session = None  # Never called for it.
+    assert next_update_at(reads) == whole == "2026-12-14T04:00:00+08:00"
 
 
 # The usage.

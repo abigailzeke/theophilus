@@ -1,17 +1,21 @@
 """The server's own data for the dashboard: a read model of what the
-server knows by itself, as the blocks of its four panels, and of a tool,
+server knows by itself, as the blocks of its five panels, and of a tool,
 as those of the generic one.
 
-  queue   the open items of the work queue, in the order asked, each by what
-          is asked, the answer the agent recommends, what is to be done with
-          it and the file it is about, and when it was asked
-  memory  how the memory's latest update stands and when it next is, and
-          then when the memory was last updated, as
-          conversation.memory_update gives them
-  usage   the share of the account's usage window that is spent, as the
-          latest run reported it
-  files   the newest files under outputs/, each by its name, when it was
-          last changed, and its picture where it is one
+  queue    the open items of the work queue, in the order asked, each by
+           what is asked, the answer the agent recommends, what is to be
+           done with it and the file it is about, and when it was asked
+  memory   how the memory's latest update stands and when it next is, and
+           then when the memory was last updated, as
+           conversation.memory_update gives them
+  context  the share of the Model's context window that the open session
+           uses, as of its last reply; then the two numbers it is made of,
+           and when the memory is next updated by itself; and that an
+           update starts the context again
+  usage    the share of the account's usage window that is spent, as the
+           latest run reported it
+  files    the newest files under outputs/, each by its name, when it was
+           last changed, and its picture where it is one
 
 The first block of a panel is the one a glance at it shows, and each gives
 its blocks in that order. Each is read when it is asked for, through what
@@ -22,7 +26,9 @@ name leaves nothing to read is left out, and one that is no picture, that
 cannot be opened, that is larger than a list's picture may be, or whose path
 no block takes is listed without a picture. No model is called. Data that
 cannot be read raises NotFilled for a memory that is unavailable and for a
-queue that is unread, and whatever else was raised as it is."""
+queue that is unread, and whatever else was raised as it is. An unavailable
+memory fails the context's panel as it does its own, since which session is
+open is the memory's to say."""
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -58,6 +64,7 @@ from theophilus.work_queue import (
 # The panels, by their definitions' IDs.
 QUEUE = "queue"
 MEMORY = "memory"
+CONTEXT = "context"
 USAGE = "usage"
 FILES = "files"
 
@@ -91,6 +98,12 @@ ASKS = {ANSWER: "To answer", REVIEW: "To review", COMMENT: "To comment on"}
 NO_ITEMS = "Nothing waiting."
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"
+THIS_SESSION = "This session"
+USED = "Used"
+TOKENS_USED = "{:,} of {:,} tokens"
+NEXT_MEMORY_UPDATE = "Next memory update"
+UPDATE_RESETS = "Updating memory resets the context."
+NO_READING = "No reading yet"
 WEEK = "Week"
 OTHER_WINDOW = "Current period"
 NO_USAGE = "No usage reported yet."
@@ -114,6 +127,12 @@ class OwnData:
         asked.
     update: returns how the memory's latest update stands, as
         conversation.memory_update does.
+    context: returns how many tokens of the Model's context window the open
+        session uses and that window's size, as its last reply gave them,
+        each None where it is not known.
+    next_update: returns the time at which the memory is next updated by
+        itself, as update gives it, or None; asked for apart, since update
+        reads the conversation for the rest.
     usage: returns the account's latest Usage, or None.
     newest: given how many, returns the newest files under outputs/, the
         newest first.
@@ -123,17 +142,21 @@ class OwnData:
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
+                 context: Callable[[], tuple[int | None, int | None]],
+                 next_update: Callable[[], str | None],
                  usage: Callable[[], Usage | None],
                  newest: Callable[[int], Sequence[Output]],
                  is_picture: Callable[[Output, int, int], bool]) -> None:
         self._queue = queue
         self._update = update
+        self._context = context
+        self._next_update = next_update
         self._usage = usage
         self._newest = newest
         self._is_picture = is_picture
         self._panels: Mapping[str, Callable[[], Blocks]] = {
-            QUEUE: self._asked, MEMORY: self._memory, USAGE: self._used,
-            FILES: self._files}
+            QUEUE: self._asked, MEMORY: self._memory,
+            CONTEXT: self._session, USAGE: self._used, FILES: self._files}
 
     def read(self, panel: str) -> Blocks:
         """Return the blocks of the panel whose ID is panel, read now."""
@@ -166,6 +189,23 @@ class OwnData:
             blocks.append({"kind": PAIRS, "pairs": [
                 {"name": LAST_UPDATE, "time": last}]})
         return blocks
+
+    def _session(self) -> Blocks:
+        try:
+            tokens, window = self._context()
+            # One number without the other is no share, as in the App.
+            if tokens is None or window is None or tokens < 0 or window <= 0:
+                return [{"kind": TEXT, "text": NO_READING}]
+            upcoming = self._next_update()
+        except (MemoryUnavailable, MemoryKeyUnavailable) as error:
+            raise NotFilled(MEMORY_UNAVAILABLE) from error
+        pairs = [{"name": USED, "value": TOKENS_USED.format(tokens, window)}]
+        if upcoming is not None:
+            pairs.append({"name": NEXT_MEMORY_UPDATE, "time": upcoming})
+        return [{"kind": METER, "label": THIS_SESSION,
+                 "share": min(tokens / window, 1.0)},
+                {"kind": PAIRS, "pairs": pairs},
+                {"kind": TEXT, "text": UPDATE_RESETS}]
 
     def _used(self) -> Blocks:
         usage = self._usage()

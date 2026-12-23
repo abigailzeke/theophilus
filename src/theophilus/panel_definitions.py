@@ -63,7 +63,8 @@ PROVIDER = "provider"
 SOURCES = (OWN, TOOL, PROVIDER)
 
 # What a panel is about, for the App's icon of it.
-MARKS = ("queue", "memory", "usage", "files", "calendar", "mail", "tool")
+MARKS = ("queue", "memory", "context", "usage", "files", "calendar", "mail",
+         "tool")
 
 # What of a list's first item is drawn large, each with the field of an
 # item that it needs.

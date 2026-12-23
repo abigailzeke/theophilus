@@ -193,4 +193,4 @@ def test_the_join_passes_on_the_mark_and_the_lead_and_reads_neither():
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():
     source = KNOWN["theophilus.panel_definitions"].read_text(encoding="utf-8")
-    assert named(source) == ["files", "memory", "queue", "usage"]
+    assert named(source) == ["context", "files", "memory", "queue", "usage"]

@@ -24,6 +24,18 @@
       }
     },
     {
+      "id": "context",
+      "title": "Context",
+      "mark": "context",
+      "source": "own",
+      "shown": true,
+      "blocks": {
+        "meter": ["label", "share"],
+        "pairs": ["name", "value", "time"],
+        "text": ["text"]
+      }
+    },
+    {
       "id": "usage",
       "title": "Usage",
       "mark": "usage",
