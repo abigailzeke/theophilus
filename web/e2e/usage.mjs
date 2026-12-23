@@ -6,9 +6,8 @@
 // 1. A provider that reports the account's usage and has not yet: the App
 //    opens with the ring already there, at its first start as the names are
 //    confirmed and at any other, empty, "Week" beside it and no number;
-//    opened with a reading, it is filled to it, and an update of
-//    the memory, which begins a new session, and a reload after it leave it
-//    so.
+//    opened with a reading, it is filled to it, and an update of the
+//    memory, which begins a new session, and a reload after it leave it so.
 // 2. A reading whose reset passes while the App is open empties the ring,
 //    within the half minute at which the App reads its clock, and a reload
 //    draws it empty again.
@@ -20,8 +19,9 @@
 // the row of the model and the rings stands on one line at each size. That a
 // reply's end fills the ring with no reload is live.mjs's, on a server with
 // a stream of notices, which the stub has not; how the ring looks, and how
-// it is heard, are top-and-box-edges.mjs's and the kit's drive's. USAGE_SHOTS names a folder for a picture of the row in
-// each state. Run after `npm run build`: node e2e/usage.mjs.
+// it is heard, are top-and-box-edges.mjs's and the kit's drive's.
+// USAGE_SHOTS names a folder for a picture of the row in each state. Run
+// after `npm run build`: node e2e/usage.mjs.
 
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'

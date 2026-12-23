@@ -10,10 +10,10 @@
 // fails says what it found. Then the card's padding under the row, at the
 // phone sizes where the row is one line; the box, its card and its row of
 // the model and the rings as A draws them, with the week's usage, before it
-// is reported and where it never is; the model's menu above the card, and closed by a press outside
-// one frame after it opens; and a model chosen and not saved. Run after
-// `npm run build`: node e2e/top-and-box-edges.mjs. APP may name another
-// build to drive.
+// is reported and where it never is; the model's menu above the card, and
+// closed by a press outside one frame after it opens; and a model chosen
+// and not saved. Run after `npm run build`: node e2e/top-and-box-edges.mjs.
+// APP may name another build to drive.
 
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -417,7 +417,7 @@ try {
           // meter, named in full, at its value, and the drawn "Week" and
           // "37%" not heard again beside it; or no meter, its name in full
           // and that there is no reading.
-          const meant = usage ? 'meter "Weekly usage" 37' : 'text "Weekly usage", text "Not reported yet"'
+          const meant = usage ? 'meter "Weekly usage" 37' : 'text "Weekly usage", text "No reading yet"'
           const heard = []
           const walk = (node) => {
             if (node.role === 'meter') heard.push(`meter "${node.name}" ${node.value}`)
