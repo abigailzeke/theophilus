@@ -469,6 +469,31 @@ def test_a_broken_file_is_put_back_when_the_new_one_cannot_be_written(
     assert os.lstat(tmp_path / ASIDE).st_ino == before
 
 
+def test_a_broken_file_that_cannot_be_put_back_stays_under_its_new_name(
+        queue, tmp_path, monkeypatch):
+    queue.path.write_bytes(b"broken")
+    renamed = os.rename
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+
+    def refusing(source, target):
+        if target == queue.path:
+            raise OSError(1, "Operation not permitted")
+        renamed(source, target)
+    monkeypatch.setattr(os, "replace", full)
+    monkeypatch.setattr(os, "rename", refusing)
+    with pytest.raises(OSError):
+        queue.add(DINNER, AT)
+    monkeypatch.undo()
+    assert os.listdir(tmp_path) == [ASIDE]
+    assert (tmp_path / ASIDE).read_bytes() == b"broken"
+    # Nothing is in its place, so the next item finds no broken file.
+    made = queue.add(DINNER, AT)
+    assert (made.item.id, made.set_aside) == (1, None)
+    assert (tmp_path / ASIDE).read_bytes() == b"broken"
+
+
 def test_an_item_not_of_the_form_sets_nothing_aside(queue, tmp_path):
     queue.path.write_bytes(b"broken")
     with pytest.raises(ValueError):

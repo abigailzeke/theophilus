@@ -32,9 +32,10 @@ over, and each read and each change of it raises QueueUnread. One that is
 broken, a link or anything else that is no regular file, one over LIMIT
 bytes, or one that does not hold what this module writes, is set aside by
 the next item added, under a name of its own beside it, and the queue
-begins again; where that item cannot be written, it is put back. One that
-may only be out of reach stays in its place, and nothing is added: one the
-system cannot read now, and one of a newer version."""
+begins again; where that item cannot be written, it is put back, or is left
+under that name, with nothing said of it, where it cannot be put back. One
+that may only be out of reach stays in its place, and nothing is added: one
+the system cannot read now, and one of a newer version."""
 
 import contextlib
 import itertools
