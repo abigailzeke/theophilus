@@ -8,6 +8,8 @@ route that writes, added later, fails here until what it announces is
 decided in WRITES; and each write is made, through the server, and the
 notices an open App would hear are read back."""
 
+import inspect
+import re
 import threading
 
 import pytest
@@ -16,11 +18,13 @@ from test_api_server_notices import PHOTO, Listening, World, kinds, until
 from theophilus.adapters.inbound.api_server import (
     ROUTES,
     WRITES as WRITE_METHODS,
+    _Handler,
 )
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.connections import Connections
 from theophilus.guardrails import Waiting
 from theophilus.notices import NoticeBoard
+from theophilus.ports.notices import KINDS
 from theophilus.ports.provider import ROLES, ModelChoice, Reply
 
 CHOICES = (ModelChoice(None, "Default"), ModelChoice("haiku", "Haiku"))
@@ -237,6 +241,12 @@ def test_the_writes_are_found_by_scanning_the_routes():
 
 def test_what_each_write_announces_is_decided():
     assert undecided(writes()) == []
+
+
+def test_the_stream_says_what_each_kind_of_notice_tells_of():
+    told = re.findall(r"^  (\w+)  +\S", inspect.getdoc(
+        _Handler._watch_notices), re.MULTILINE)
+    assert told == list(KINDS)
 
 
 def test_a_write_added_later_is_found_undecided():

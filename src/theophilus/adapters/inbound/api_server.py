@@ -1742,6 +1742,10 @@ class _Handler(BaseHTTPRequestHandler):
                        session retried
           servers      the MCP servers a message's run named as it
                        started kept, as GET /api/mcp-servers returns them
+          subagents    a subagent of a message's run started, on another
+                       step, or ended, as GET /api/subagents returns them
+          outputs      a file under outputs/ deleted
+          panels       a panel of the dashboard shown or hidden
 
         A change is announced where it is made, once it is made, by the use
         case or by this server, so a read begun once its notice is heard
