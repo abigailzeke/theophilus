@@ -81,13 +81,13 @@ serves only tools that are safe to call unasked: the search reads; the
 present tool shows the user, during a turn, a file already in the
 Workspace, refusing a link, a folder and anything outside; and the work
 queue's change nothing but the queue, during a turn, and never what the
-user has answered in it. A browser
-cannot reach it. Before anything else is done, a request whose Host is
-missing or not allowed is refused with 421. Allowed are the loopback
-names (127.0.0.1, localhost and [::1]) with the server's port, and the
-given hosts, each a host or a host:port. Then a request that carries an
-Origin, which a browser sends and Claude Code does not, is refused with
-403. The Host rule is the API server's, from http_guard.
+user has answered in it. A browser cannot reach it. Before anything else
+is done, a request whose Host is missing or not allowed is refused with
+421. Allowed are the loopback names (127.0.0.1, localhost and [::1]) with
+the server's port, and the given hosts, each a host or a host:port. Then a
+request that carries an Origin, which a browser sends and Claude Code does
+not, is refused with 403. The Host rule is the API server's, from
+http_guard.
 
 A body is JSON, sent as application/json with its length, of at most
 BODY_LIMIT bytes. Each request is answered on its own thread, and a
