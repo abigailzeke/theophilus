@@ -640,7 +640,7 @@ const CALLS: Record<string, Call> = {
   },
   // Whether the memory keeps a profile of the agent, never what it says.
   'memory.agent_profile': {
-    done: (f) => [t(f.flag('present') === false ? 'Checked for the agent’s profile: none yet' : 'Read the agent’s profile')],
+    done: (f) => [t(f.flag('present') === false ? 'Checked for the agent’s profile: none' : 'Read the agent’s profile')],
     doing: () => [t('Reading the agent’s profile')],
   },
   'memory.record_message': {
@@ -900,14 +900,15 @@ export const W = {
 
   // The agent's dialog, which its portrait at the top opens: the control
   // that closes it, and the bio, the memory's profile of the agent, while it
-  // loads, before there is one, and when it could not be read.
+  // loads, while there is none, and when it could not be read.
   agent: {
     close: 'Close',
     bio: 'Bio',
     bioLoading: 'Loading…',
-    // True of a memory never updated, and of one updated many times with
-    // nothing the user said of the agent.
-    bioNone: (agent: string) => `No bio yet: memory updates write it from what you say about ${agent ? isolated(agent) : 'the agent'}.`,
+    // True of a memory never updated, of one updated many times with
+    // nothing the user said of the agent, and of a bio that a correction
+    // left empty.
+    bioNone: (agent: string) => `No bio. Memory updates write it from what you say about ${agent ? isolated(agent) : 'the agent'}.`,
     bioFailed: 'Could not load the bio.',
     bioMemory: 'Could not load the bio. The memory is unavailable.',
     bioUnreachable: 'Could not load the bio. The server is not responding.',

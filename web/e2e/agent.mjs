@@ -22,17 +22,25 @@
 //    that one the memory has written since is the one shown.
 // 2. With no profile yet, one sentence says when there is one.
 // 3. A bio of the most a profile holds by default, 16,000 characters,
-//    scrolls inside the dialog, which stands 16 within the window, its
-//    close control where it was; past its end the conversation behind has
-//    not moved.
+//    scrolls inside the dialog, which stands 16 within a phone's window and
+//    is 544 by 736 on a desktop, its close control where it was; past its
+//    end the conversation behind has not moved.
 // 4. A permission request that comes while the dialog is open comes over
-//    it, and is answered there; the dialog is then as it was, the focus in
-//    it.
-// 5. On the stub alone: the bio while it is read; not read, with the
+//    it. Escape, again and again, answers nothing and closes neither. It is
+//    answered there; the dialog is then as it was, the focus in it.
+// 5. A press on the dimmed page closes the dialog, and reaches nothing
+//    behind it; one that begins or ends in the dialog, as a selection
+//    dragged out of the bio does, closes nothing.
+// 6. While a photo is on its way, its answer held by the drive, nothing
+//    closes the dialog, and its close control is drawn as held; refused, the
+//    photo's control says so; set, Close closes the dialog.
+// 7. On the stub alone: the bio while it is read; not read, with the
 //    server's answer dropped, the memory unavailable and a failure, each in
 //    its sentence, with Retry, which reads it again; and the photo's
-//    picker, dismissed, which closes nothing. The photo itself is changed
-//    in the dialog by e2e/photo.mjs, whose server keeps one.
+//    picker, dismissed, which closes nothing; and the dialog's box, the
+//    same while the bio is read, not read, with none, the shortest and the
+//    longest. The photo itself is changed in the dialog by e2e/photo.mjs,
+//    whose server keeps one.
 //
 // Each state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points
@@ -47,7 +55,7 @@
 // server is started with PYTHON, as servers.mjs says. Run after `npm run
 // build`: node e2e/agent.mjs.
 
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
@@ -67,6 +75,8 @@ const MODES = [
 ]
 const CONVERSATION = 'main[data-testid=conversation-view]'
 const DIALOG = '[data-testid=agent-dialog]'
+// A picture to choose as the photo: the App's own icon.
+const PICTURE = path.join(HERE, '../public/icon-192.png')
 // Past the dialog's entrance, over the theme's slow time.
 const SETTLED = 350
 
@@ -76,10 +86,11 @@ const WORDS = {
   close: 'Close',
   bio: 'Bio',
   loading: 'Loading…',
-  none: 'No bio yet: memory updates write it from what you say about \u2068Rowan\u2069.',
+  none: 'No bio. Memory updates write it from what you say about \u2068Rowan\u2069.',
   failed: 'Could not load the bio.',
   memory: 'Could not load the bio. The memory is unavailable.',
   unreachable: 'Could not load the bio. The server is not responding.',
+  photoFailed: 'Could not change the photo.',
 }
 
 // What the memory keeps of Rowan, in the form it writes a profile: three
@@ -168,6 +179,19 @@ async function open(server, { size, viewport, theme }, profile) {
       }, DIALOG),
       says: (testid) => page.evaluate((testid) => document.querySelector(`[data-testid=${testid}]`)?.textContent.replace(/\s+/g, ' ').trim() ?? null, testid),
       scrolled: () => page.$eval(CONVERSATION, (view) => view.scrollTop),
+      // The open dialog's box on the screen, and whether its body scrolls.
+      box: () => page.$eval(DIALOG, (dialog) => {
+        const box = dialog.getBoundingClientRect()
+        const body = dialog.querySelector('[data-testid=agent-body]')
+        return { at: [box.left, box.top, box.width, box.height].map(Math.round).join(), scrolls: body.scrollHeight > body.clientHeight }
+      }),
+      // A press on the dimmed page, at the window's side, half way down.
+      pressScrim: async () => {
+        const [x, y] = [6, viewport.height / 2]
+        if (viewport.hasTouch) await page.touchscreen.tap(x, y)
+        else await page.mouse.click(x, y)
+        await sleep(SETTLED)
+      },
       close: async () => {
         try {
           await context.close()
@@ -326,8 +350,9 @@ const long = (server, mode) => over(server, mode, LONGEST, async (app, where) =>
   await page.mouse.wheel({ deltaY: -600 })
   await sleep(SETTLED)
   const end = await at()
-  const sides = mode.size === 'phone' ? [16, 16, 16, 16] : [368, 368, 16, 16]
-  record(`${where}: the longest bio scrolls inside the dialog, by the keys and by the wheel, which stands 16 within the window, its close control where it was, and the conversation behind has not moved`,
+  // On a desktop 544 wide and 736 tall, in the middle of the window.
+  const sides = mode.size === 'phone' ? [16, 16, 16, 16] : [368, 368, 32, 32]
+  record(`${where}: the longest bio scrolls inside the dialog, by the keys and by the wheel, which stands ${mode.size === 'phone' ? '16 within the window' : '544 by 736 in its middle'}, its close control where it was, and the conversation behind has not moved`,
     start.scrolled === 0 && middle.scrolled > 0 && end.scrolled > middle.scrolled && end.scrolled < end.most && start.sides.join() === sides.join() && end.sides.join() === sides.join() && end.close === start.close && (await scrolled()) === stood, JSON.stringify({ start, middle, end, stood, now: await scrolled() }))
 })
 
@@ -347,6 +372,17 @@ const askedOver = (server, mode) => over(server, mode, PROFILE, async (app, wher
     return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('button') === deny
   })
   const under = await isOpen()
+  // Escape, once and then again and again, as a browser may group two
+  // dialogs opened with no press between them, or let one go at the second.
+  const escaped = []
+  for (let time = 0; time < 5; time += 1) {
+    await page.keyboard.press('Escape')
+    await sleep(120)
+    escaped.push(await page.evaluate((selector) => [document.querySelector('[data-testid=request-dialog]').open, document.querySelector(selector).open], DIALOG))
+  }
+  const waiting = (await (await fetch(`${served.url}/api/permissions`)).json()).permissions.length
+  record(`${where}: Escape, five times, while a permission request stands over the dialog, answers nothing and closes neither: the request is the one asked, and the dialog is still under it`,
+    escaped.every(([request, dialog]) => request && dialog) && waiting === 1, JSON.stringify({ escaped, waiting }))
   await press('[data-testid=answer-deny]')
   await answered()
   await page.waitForFunction(() => !document.querySelector('[data-testid=request-dialog]').open, { timeout: 5000 }).catch(() => {})
@@ -354,7 +390,103 @@ const askedOver = (server, mode) => over(server, mode, PROFILE, async (app, wher
   record(`${where}: a permission request comes over the open dialog and is answered there, and the dialog is then as it was, the focus where it was in it`, hit && under && (await isOpen()) && (await focus()) === 'Add photo', JSON.stringify({ hit, under, open: await isOpen(), focus: await focus() }))
 })
 
-// 5. What the stub's script makes happen.
+// 5. The dimmed page round the dialog.
+const outside = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
+  const { page, openDialog, isOpen, focus, pressScrim, scrolled } = app
+  const stood = await scrolled()
+  await openDialog()
+  await page.waitForSelector('[data-testid=bio-text]')
+  await sleep(SETTLED)
+  const side = [6, mode.viewport.height / 2]
+  const line = await page.$eval('[data-testid=bio-text] li', (item) => {
+    const box = item.getBoundingClientRect()
+    return [box.left + 60, box.top + 12]
+  })
+  const drag = async (from, to) => {
+    await page.mouse.move(...from)
+    await page.mouse.down()
+    await page.mouse.move(...to, { steps: 8 })
+    await page.mouse.up()
+    await sleep(SETTLED)
+  }
+  await drag(line, side)
+  const out = { open: await isOpen(), selected: await page.evaluate(() => String(window.getSelection()).trim().length > 0) }
+  record(`${where}: a selection dragged out of the bio onto the dimmed page closes nothing`, out.open && out.selected, JSON.stringify(out))
+  if (!out.open) await openDialog()
+  await drag(side, line)
+  record(`${where}: a press begun on the dimmed page and ended in the dialog closes nothing`, await isOpen())
+  if (!(await isOpen())) await openDialog()
+  await pressScrim()
+  record(`${where}: a press on the dimmed page closes the dialog, the focus on the portrait, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
+  if (mode.size !== 'desktop') return
+  // On the dimmed page over a control behind it, which is not pressed.
+  if (!(await isOpen())) await openDialog()
+  const gear = await page.$eval('#open-settings', (button) => {
+    const box = button.getBoundingClientRect()
+    return [box.left + box.width / 2, box.top + box.height / 2]
+  })
+  await page.mouse.click(...gear)
+  await sleep(SETTLED)
+  record(`${where}: nor does that press reach what is behind it`, !(await isOpen()) && (await page.$('[data-testid=settings-panel]')) === null, `open ${await isOpen()}`)
+})
+
+// 6. The photo on its way, set, and refused by the server at the end.
+const changing = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
+  const { page, openDialog, isOpen, says, pressScrim } = app
+  const picture = await readFile(PICTURE)
+  await page.setRequestInterception(true)
+  let sent = null
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname !== '/api/agent-photo') void request.continue()
+    else if (request.method() === 'PUT') sent = request
+    else void request.respond({ status: 200, contentType: 'image/png', body: picture })
+  })
+  const closeControl = '[data-testid=agent-close]'
+  const pressClose = async () => {
+    const box = await (await page.$(closeControl)).boundingBox()
+    const at = [box.x + box.width / 2, box.y + box.height / 2]
+    if (mode.viewport.hasTouch) await page.touchscreen.tap(...at)
+    else await page.mouse.click(...at)
+    await sleep(SETTLED)
+  }
+  const begin = async () => {
+    sent = null
+    await (await page.$(`${DIALOG} input[type=file]`)).uploadFile(PICTURE)
+    for (const started = Date.now(); !sent && Date.now() - started < 10000; ) await sleep(50)
+    if (!sent) throw new Error('the photo was not sent')
+  }
+  await openDialog()
+  await page.waitForSelector('[data-testid=bio-text]')
+  await begin()
+  const tried = {}
+  for (const [how, tries] of [['Close', pressClose], ['Escape', async () => {
+    for (let time = 0; time < 4; time += 1) {
+      await page.keyboard.press('Escape')
+      await sleep(120)
+    }
+  }], ['the dimmed page', pressScrim]]) {
+    await tries()
+    tried[how] = await isOpen()
+    if (!tried[how]) await openDialog()
+  }
+  const held = await page.$eval(closeControl, (control) => [control.getAttribute('aria-disabled'), getComputedStyle(control, '::before').borderTopStyle].join(' '))
+  await shoot(app, server, mode, 'while the photo is sent')
+  await audited(app, where, 'the dialog while the photo is sent')
+  refuse(500, '/api/agent-photo')
+  await sent.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'failed', message: 'Something went wrong.' }) })
+  await sleep(SETTLED)
+  const said = await page.$eval('[data-testid=photo-control]', (control) => control.querySelector('[role=alert]')?.textContent.trim() ?? null).catch(() => null)
+  record(`${where}: while the photo is sent, Close, Escape and the dimmed page close nothing, Close drawn as held, and its failure is then said`, Object.values(tried).every(Boolean) && held === 'true dashed' && said === WORDS.photoFailed, JSON.stringify({ tried, held, said }))
+  // Set, at the second try: what closes the dialog closes it again.
+  await begin()
+  await sent.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ photo: 'c'.repeat(32) }) })
+  await page.waitForFunction(() => document.querySelector('[data-testid=photo-control] [role=status]')?.textContent === 'Photo updated.', { timeout: 5000 })
+  await sleep(SETTLED)
+  await pressClose()
+  record(`${where}: once the photo is set, Close closes the dialog`, !(await isOpen()), `open ${await isOpen()}, said ${await says('photo-control')}`)
+})
+
+// 7. What the stub's script makes happen.
 const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
   const { page, served, press, openDialog, isOpen, focus, says } = app
   const { stub } = served
@@ -366,11 +498,13 @@ const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where
   })
   await openDialog()
   const loading = await page.$eval('[data-testid=bio-outcome]', (outcome) => ({ words: outcome.textContent.trim(), role: outcome.getAttribute('role'), spins: outcome.querySelector('[data-slot=spinner]') !== null, bio: document.querySelector('[data-testid=bio-text]') !== null }))
+  const boxes = { 'while it is read': await app.box() }
   await audited(app, where, 'the bio while it is read')
   await shoot(app, server, mode, 'while the bio is read')
   answer()
   await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
   record(`${where}: while the bio is read it says so beside the spinner, in a status, and it is then drawn in its place`, loading.words === WORDS.loading && loading.role === 'status' && loading.spins && !loading.bio && (await says('bio-outcome')) === '', JSON.stringify(loading))
+  boxes['with a bio'] = await app.box()
 
   // The picker of the photo's file, dismissed.
   const picker = page.waitForFileChooser()
@@ -413,6 +547,7 @@ const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where
     dropping = false
     const band = await page.$eval('[data-testid=bio-failed]', (alert) => ({ words: alert.querySelector('[data-slot=alert-description]').textContent.trim(), role: alert.getAttribute('role'), retry: alert.querySelector('button').textContent.trim(), fill: getComputedStyle(alert).backgroundColor === window.e2e.colour('destructive-subtle') }))
     if (why === 'the memory unavailable') {
+      boxes['not read'] = await app.box()
       await audited(app, where, 'the bio not read')
       await shoot(app, server, mode, 'the bio not read')
     }
@@ -420,6 +555,18 @@ const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where
     await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 }).catch(() => {})
     record(`${where}: the bio not read, ${why}: an alert says so, and Retry reads it, the focus on its heading`, band.words === words && band.role === 'alert' && band.retry === 'Retry' && band.fill && (await page.$('[data-testid=bio-text]')) !== null && (await focus()) === WORDS.bio, JSON.stringify({ ...band, focus: await focus() }))
   }
+
+  // The dialog's box, whatever its bio.
+  for (const [what, profile, shown] of [['with none', null, 'bio-none'], ['with the shortest', profileOf(['Rowan is well.'], ['Rowan is well.']), 'bio-text'], ['with the longest', LONGEST, 'bio-text']]) {
+    await closeIt()
+    stub.state.profile = profile
+    await openDialog()
+    await page.waitForSelector(`[data-testid=${shown}]`, { timeout: 5000 })
+    await sleep(SETTLED)
+    boxes[what] = await app.box()
+  }
+  record(`${where}: the dialog stands where it stood and is as tall as it was as its bio arrives, whatever the bio, and scrolls no empty room`,
+    new Set(Object.values(boxes).map((box) => box.at)).size === 1 && !boxes['with none'].scrolls && !boxes['while it is read'].scrolls, JSON.stringify(boxes))
 })
 
 // Runs in the page, on the open dialog: what of it is not as it is meant to
@@ -439,6 +586,10 @@ function dialogHolds(dialog) {
     const own = dialog.getBoundingClientRect()
     for (const at of [1, 2, 3]) if (Math.abs(middle(boxes[at]) - middle(own)) > 1) problems.push(`${parts[at].dataset.testid} is not in the middle`)
   }
+  // What the photo's control keeps from the eye is placed in the body that
+  // scrolls, so that none of it lies past the dialog's foot.
+  const body = dialog.querySelector('[data-testid=agent-body]')
+  for (const hidden of dialog.querySelectorAll('[data-testid=photo-control] :is(input, [role=status])')) if (hidden.offsetParent !== body) problems.push(`${hidden.tagName} is placed in ${hidden.offsetParent?.tagName}`)
   if (dialog.querySelector('[data-testid=agent-bio] :is(input, textarea, button, [contenteditable])')) problems.push('a control in the bio')
   return { name, problems }
 }
@@ -469,6 +620,8 @@ const JOURNEYS = [
   { run: none },
   { run: long },
   { run: askedOver },
+  { run: outside },
+  { run: changing },
   { run: scripted, stubAlone: 'the stub holds, drops or fails a read of the profile when the drive asks, and each is a fault on the real server' },
 ]
 

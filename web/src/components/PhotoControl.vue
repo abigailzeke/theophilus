@@ -6,7 +6,9 @@
 // Each control is its own button, named by its text and reachable by
 // keyboard; the file input is never in the way. The outcome is announced
 // to screen readers, and a failure is shown in its own sentence. A change
-// goes to store.photoChanged(), and every portrait then shows it.
+// goes to store.photoChanged(), and every portrait then shows it. It says
+// by `busy` while a photo is being set or removed, so that what holds it
+// can stay until the outcome is said.
 //
 // As A draws it: outline pills side by side about the portrait's middle,
 // wrapping when they do not fit, each wrapping its own words within the row
@@ -14,7 +16,7 @@
 // While there is no photo, what its caller says of that, if anything,
 // stands between the two.
 import { unrefElement } from '@vueuse/core'
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
@@ -24,9 +26,11 @@ import { W } from '../lib/words'
 
 // `photo`: the stored photo's version, or null for none.
 const props = defineProps<{ photo: string | null }>()
+const emit = defineEmits<{ busy: [isBusy: boolean] }>()
 
 const has = computed(() => Boolean(props.photo))
 const busy = ref<'setting' | 'removing' | null>(null)
+watch(busy, (now) => emit('busy', now !== null), { immediate: true })
 const sentence = ref<string | null>(null)
 const said = ref('')
 const field = ref<HTMLInputElement | null>(null)

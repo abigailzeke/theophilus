@@ -130,6 +130,12 @@ export function photoPath(version: string): string {
 
 type Fetch = typeof fetch
 
+// How long a photo's setting or removal waits for its answer, in
+// milliseconds, before it is unreachable, so that what waits for the
+// outcome always has one: as long as a file's upload may be silent
+// (lib/api.ts, UPLOAD_SILENCE), and a prepared photo is far smaller.
+export const PHOTO_WAIT = 45000
+
 // Sends the prepared photo. Returns the version the server stored, the
 // server's refusal, or unreachable.
 export function sendPhoto(fetcher: Fetch, prepared: Blob): Promise<Result<{ photo: string }>> {
@@ -146,6 +152,7 @@ async function call<T>(fetcher: Fetch, method: string, body?: Blob): Promise<Res
   try {
     response = await fetcher('/api/agent-photo', {
       method,
+      signal: AbortSignal.timeout(PHOTO_WAIT),
       cache: 'no-store',
       credentials: 'same-origin',
       headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'image/jpeg' },

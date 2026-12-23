@@ -122,7 +122,7 @@ describe('the agent’s dialog', () => {
     expect([made.world.profilesRead, says('bio-text')]).toEqual([2, 'Facts Rowan keeps the accounts.'])
   })
 
-  it('says that it loads, and with no profile yet says when there is one, each in the container that stays, a status', async () => {
+  it('says that it loads, and with no profile yet says so and what writes one, each in the container that stays, a status', async () => {
     const { made, open, find, says } = await app()
     let answer: (result: Result<unknown>) => void = () => {}
     made.world.profileAnswers.push(new Promise((resolve) => (answer = resolve)))
@@ -132,7 +132,7 @@ describe('the agent’s dialog', () => {
     answer({ ok: true, data: { profile: null } })
     await flush()
     expect(loading).toEqual(['status', W.agent.bioLoading, null])
-    expect([find('bio-outcome') === outcome, says('bio-outcome'), find('bio-text'), find('bio-failed')]).toEqual([true, `No bio yet: memory updates write it from what you say about ${isolated('Rowan')}.`, null, null])
+    expect([find('bio-outcome') === outcome, says('bio-outcome'), find('bio-text'), find('bio-failed')]).toEqual([true, `No bio. Memory updates write it from what you say about ${isolated('Rowan')}.`, null, null])
   })
 
   it('says why the bio could not be read, and reads it again at Retry, the focus on its heading', async () => {
@@ -161,6 +161,28 @@ describe('the agent’s dialog', () => {
     expect(shown.length).toBeGreaterThan(1)
     expect(shown.map(([size]) => size)).toEqual(expect.arrayContaining(['top', 'dialog']))
     expect(shown.every(([, src]) => src === `/api/agent-photo?v=${'a'.repeat(32)}`)).toBe(true)
+  })
+
+  it('is held open while the photo is being changed, and says its failure, and then closes', async () => {
+    const { made, open, find, dialog } = await app()
+    made.store.photoChanged('a'.repeat(32))
+    await open()
+    let answer: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => (answer = resolve)))
+    ;(find('photo-remove') as HTMLButtonElement).click()
+    await flush()
+    const close = find('agent-close') as HTMLButtonElement
+    const during = close.getAttribute('aria-disabled')
+    close.click()
+    await flush()
+    const still = dialog.open
+    answer(new Response(JSON.stringify({ error: 'failed', message: '' }), { status: 500 }))
+    await flush()
+    const said = [find('photo-control')?.querySelector('[role=alert]')?.textContent, close.getAttribute('aria-disabled')]
+    close.click()
+    await flush()
+    vi.unstubAllGlobals()
+    expect({ during, still, said, open: dialog.open }).toEqual({ during: 'true', still: true, said: [W.photo.failed, null], open: false })
   })
 
   it('closes by its control and by the browser, the focus on the portrait that opened it', async () => {
