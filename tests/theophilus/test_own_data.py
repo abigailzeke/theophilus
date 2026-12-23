@@ -8,12 +8,18 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fakes import DAY_START, FakeFiles, FakeMemory
-from files_support import png
+from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
 from theophilus.conversation import memory_update
 from theophilus.outputs import Outputs
-from theophilus.own_data import FILES_SHOWN, OwnData, tool_blocks
+from theophilus.own_data import (
+    FILES_SHOWN,
+    LIST_PICTURE_BYTES,
+    LIST_PICTURE_SIDE,
+    OwnData,
+    tool_blocks,
+)
 from theophilus.panel_blocks import NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.memory import MemoryUnavailable, Parties
@@ -284,6 +290,32 @@ def test_a_picture_whose_path_no_block_takes_is_listed_without_it(own,
         ("x" * 195 + "….png", False), ("map.png", False),
         ("map.png", False), ("map gnp.png", False)]
     assert opened == []
+
+
+def test_a_picture_too_large_for_a_list_is_listed_without_it(own, files):
+    # The App loads each whole, for a square of 40 points.
+    assert (LIST_PICTURE_BYTES, LIST_PICTURE_SIDE) == (1024 * 1024, 2048)
+    for at, (name, data) in enumerate((
+            ("full.png", png_of(1024 * 1024)),
+            ("heavy.png", png_of(1024 * 1024 + 1)),
+            ("square.png", png(2048, 2048)), ("wide.png", png(2049, 1)),
+            ("high.png", png(1, 2049)))):
+        files.put(f"outputs/{name}", data,
+                  changed=RESETS - timedelta(minutes=at))
+    opened = []
+    opening = files.open_output
+    files.open_output = lambda path: opened.append(path) or opening(path)
+    for _ in range(2):
+        [block] = read(own, "files")
+        assert [(item["title"], item.get("picture"))
+                for item in block["items"]] == [
+            ("full.png", "full.png"), ("heavy.png", None),
+            ("square.png", "square.png"), ("wide.png", None),
+            ("high.png", None)]
+    # One too large by its size is not opened to learn what it is, and each
+    # other is opened once, as for any picture.
+    assert opened == [f"outputs/{name}.png"
+                      for name in ("full", "square", "wide", "high")]
 
 
 def test_a_picture_that_cannot_be_opened_now_is_listed_without_it(own,

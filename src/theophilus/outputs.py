@@ -137,13 +137,17 @@ class Outputs:
         return tuple(output for _, output in
                      _in_order(self._files.outputs(most))[:most])
 
-    def is_picture(self, output: Output) -> bool:
+    def is_picture(self, output: Output,
+                   most_bytes: int = file_types.PICTURE_BYTES,
+                   most_side: int = file_types.PICTURE_SIDE) -> bool:
         """Whether a file newest gave is a picture that can be opened, by
-        what its bytes are. One whose first bytes are no picture's is read
-        no further, and any other whole, each version once. False for one
-        no longer there."""
+        what its bytes are, and holds at most most_bytes and most_side
+        pixels a side. One of more bytes is not opened; one whose first
+        bytes are no picture's is read no further, and any other whole, each
+        version once. False for one no longer there."""
         path, version = output.path, (output.bytes, output.changed)
-        if _refused(path, output.bytes) is not None:
+        if output.bytes > most_bytes or \
+                _refused(path, output.bytes) is not None:
             return False
         with self._reading:
             told = self._known(path, version)
@@ -155,7 +159,9 @@ class Outputs:
                 return False
             with opened.stream:
                 told = self._picture_in(path, opened)
-        return isinstance(told, Found) and told.width is not None
+        return isinstance(told, Found) and told.width is not None and \
+            told.height is not None and told.bytes <= most_bytes and \
+            max(told.width, told.height) <= most_side
 
     def open(self, path: str) -> tuple[Opened, Found, str] | str:
         """Open the file under OUTPUTS at path, relative to the Workspace,

@@ -455,12 +455,36 @@ def test_a_picture_is_told_by_its_bytes_read_once_for_each_version(files):
     for _ in range(2):
         assert [each.path.rpartition("/")[2] for each in newest
                 if made.is_picture(each)] == ["pier.md"]
-        assert len(opened) == 6
+        # The one over a picture's bytes is told by its size, unopened.
+        assert len(opened) == 5
     # Another version of it is another file.
     put(files, "pier.md", MARKDOWN, minutes=10)
     for _ in range(2):
         assert made.is_picture(made.newest(1)[0]) is False
-    assert len(opened) == 7
+    assert len(opened) == 6
+
+
+def test_a_picture_may_be_asked_for_within_a_bound_and_is_read_once_for_any(
+        files):
+    put(files, "map.png", png(9, 11))
+    made, read = Outputs(files), read_of(files)
+    newest, = made.newest(1)
+    size = newest.bytes
+    assert made.is_picture(newest, size - 1, 99) is False and read == {}
+    assert [made.is_picture(newest, most, side) for most, side in (
+        (size, 11), (size, 10), (size - 1, 11), (99999, 9))] == [
+        True, False, False, False]
+    assert made.is_picture(newest) is True
+    assert read == {f"{OUTPUTS}/map.png": 12 + size}
+
+
+def test_a_picture_grown_since_it_was_listed_is_held_to_the_bound(files):
+    put(files, "map.png", png_of(500))
+    made = Outputs(files)
+    newest, = made.newest(1)
+    put(files, "map.png", png_of(501), minutes=1)
+    assert made.is_picture(newest, 500) is False
+    assert made.is_picture(newest, 501) is True
 
 
 def test_only_what_begins_as_a_picture_is_read_past_its_first_bytes(files):

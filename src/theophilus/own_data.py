@@ -19,10 +19,10 @@ the class is given, and nothing of it is kept. Where the server has nothing
 yet, a panel says so: the memory's says that it has not been updated, with
 its next update; each of the others holds one line of text. A file whose
 name leaves nothing to read is left out, and one that is no picture, that
-cannot be opened, or whose path no block takes is listed without a picture.
-No model is called. Data that cannot be read raises NotFilled for a memory
-that is unavailable and for a queue that is unread, and whatever else was
-raised as it is."""
+cannot be opened, that is larger than a list's picture may be, or whose path
+no block takes is listed without a picture. No model is called. Data that
+cannot be read raises NotFilled for a memory that is unavailable and for a
+queue that is unread, and whatever else was raised as it is."""
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -65,6 +65,14 @@ FILES = "files"
 # among them, that the end of a file's name is taken for its extension by.
 FILES_SHOWN = 5
 EXTENSION_LENGTH = 16
+
+# The largest picture a list names: its bytes, and its pixels a side. There
+# is no smaller copy of a picture, so the App loads each file whole for a
+# square of 40 points, and FILES_SHOWN of the largest the server opens, 8
+# MiB each, would be 40 MiB to a phone. The side bounds what a phone must
+# hold of one once it is decoded, which its bytes do not tell.
+LIST_PICTURE_BYTES = 1024 * 1024
+LIST_PICTURE_SIDE = 2048
 
 # The window of the usage that has a name of its own, in seconds.
 WEEK_SECONDS = 7 * 24 * 60 * 60
@@ -109,14 +117,15 @@ class OwnData:
     usage: returns the account's latest Usage, or None.
     newest: given how many, returns the newest files under outputs/, the
         newest first.
-    is_picture: given one of those, returns whether it is a picture that
-        can be opened."""
+    is_picture: given one of those, and the most bytes and the most pixels
+        a side, returns whether it is a picture that can be opened and is
+        within both."""
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
                  usage: Callable[[], Usage | None],
                  newest: Callable[[int], Sequence[Output]],
-                 is_picture: Callable[[Output], bool]) -> None:
+                 is_picture: Callable[[Output, int, int], bool]) -> None:
         self._queue = queue
         self._update = update
         self._usage = usage
@@ -183,8 +192,8 @@ class OwnData:
         """The picture of a file, by its path under outputs/, or nothing for
         a file that has none to show."""
         path = output.path.removeprefix(f"{OUTPUTS}/")
-        return {"picture": path} \
-            if is_path(path) and self._is_picture(output) else {}
+        return {"picture": path} if is_path(path) and self._is_picture(
+            output, LIST_PICTURE_BYTES, LIST_PICTURE_SIDE) else {}
 
 
 def _name_shown(path: str, before: str = "") -> str:
