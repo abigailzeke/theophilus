@@ -19,13 +19,14 @@ from test_claude_code import (
     PROMPT,
     SCHEMA,
     SLASH_CLEAR,
+    WAITED_FOR,
+    WITH_CONNECTORS,
     FakeRunner,
     provider,
     recorded,
     value,
 )
 from theophilus.adapters.outbound.claude_code import (
-    CONNECTORS_ENV,
     ClaudeCodeProvider,
 )
 
@@ -79,12 +80,15 @@ def test_hooks_are_off_in_every_run(kind, on, connectors):
         kept_out = kind == "memory" or not connectors
         assert settings.get("disableClaudeAiConnectors") is \
             (True if kept_out else None)
-        # With them on, a message's run waits for them.
+        # A message's run says how it uses subagents and, with the
+        # connectors on, waits for them.
         assert set(settings) == {"autoMemoryEnabled", "disableAllHooks"} | \
-            ({"disableClaudeAiConnectors"} if kept_out else {"env"}) | \
-            (set() if kind == "memory" else {"autoCompactEnabled"})
-        assert settings.get("env") == (None if kept_out else
-                                       CONNECTORS_ENV)
+            ({"disableClaudeAiConnectors"} if kept_out else set()) | \
+            (set() if kind == "memory" else
+             {"autoCompactEnabled", *WAITED_FOR})
+        assert settings.get("env") == (
+            None if kind == "memory" else
+            (WAITED_FOR if kept_out else WITH_CONNECTORS)["env"])
 
 
 @pytest.mark.parametrize("kind, on", KINDS)
@@ -108,7 +112,10 @@ def test_a_messages_run_under_the_setting_word_for_word():
         "haiku", "--max-turns", "3"]
     assert value(args, "--settings") == json.dumps(
         {"autoMemoryEnabled": False, "disableAllHooks": True,
-         "autoCompactEnabled": False, "disableClaudeAiConnectors": True})
+         "autoCompactEnabled": False, "disableClaudeAiConnectors": True,
+         "permissions": {"deny": ["Agent(web-fetch)"]},
+         "env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+                 "CLAUDE_CODE_FORK_SUBAGENT": "0"}})
 
 
 def test_a_memory_prompt_word_for_word():
@@ -130,4 +137,4 @@ def test_a_provider_made_with_nothing_but_its_runner_keeps_them_too():
     assert NO_SOURCE in args and "--setting-sources" not in args
     assert json.loads(value(args, "--settings")) == {
         "autoMemoryEnabled": False, "disableAllHooks": True,
-        "autoCompactEnabled": False, "env": CONNECTORS_ENV}
+        "autoCompactEnabled": False, **WITH_CONNECTORS}

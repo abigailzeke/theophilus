@@ -8,7 +8,8 @@ run:
   conversation, in the Workspace. It has the built-in tools in TOOLS,
   the Tool server, the MCP server list and, while they are on, the
   account's connectors. The session context is appended to the system
-  prompt.
+  prompt. The agent may start subagents, and waits for them, so that one
+  message is one turn and one reply.
 - The first words, a submission with tools False: run as a message is,
   but with no tool, no MCP server and no connector.
 - A memory prompt: one process per call, with no tools, no saved
@@ -47,6 +48,7 @@ from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from theophilus.claude_code_tools import (
+    AGENT,
     BASH,
     EDIT,
     GLOB,
@@ -256,12 +258,45 @@ BEFORE_FILES = "\n\n"
 # The built-in tools of a message's run, passed by --tools, which limits a
 # run's built-in tools to those named and leaves MCP tools alone
 # (code.claude.com/docs/en/cli-reference). They are the file, shell and
-# web tools, by their names in code.claude.com/docs/en/tools-reference,
-# and ToolSearch, which loads an MCP tool whose description is deferred.
-# There is no Agent, and no tool that schedules, notifies or reaches
-# another session. A memory prompt has none.
+# web tools, by their names in code.claude.com/docs/en/tools-reference;
+# ToolSearch, which loads an MCP tool whose description is deferred; and
+# Agent, which starts subagents and asks no permission of its own, since
+# each tool a subagent calls is held to the run's permissions as the
+# agent's own is. A run's system/init lists Agent by its former name, Task.
+# There is no tool that schedules, notifies or reaches another session. A
+# memory prompt has none.
 TOOLS = (READ, WRITE, EDIT, GLOB, GREP, BASH, WEB_SEARCH, WEB_FETCH,
-         TOOL_SEARCH)
+         TOOL_SEARCH, AGENT)
+
+# How a message's run may use subagents, in the env block of its --settings
+# (code.claude.com/docs/en/env-vars):
+#
+# - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS "1": the agent waits for the
+#   subagents it starts, which still work side by side. Without it a -p run
+#   starts them in the background: the reply's words end, the process stays
+#   open for them, and each that ends begins another turn with a result of
+#   its own (recordings/message-subagents-background.json). It turns
+#   background shell commands off too, so a command that reaches its
+#   timeout is stopped.
+# - CLAUDE_CODE_FORK_SUBAGENT "0": the agent cannot start a fork, a subagent
+#   that carries the whole conversation on. A fork runs on the
+#   conversation's model whatever the user chose for the subagents
+#   (SUBAGENT_MODEL). Verified with Claude Code 2.1.357: asked for one, a
+#   run made it, and with "0" was answered "Agent type 'fork' not found".
+SUBAGENTS_ENV = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+                 "CLAUDE_CODE_FORK_SUBAGENT": "0"}
+
+# The agent reads a web page with its own WebFetch. Under a claude.ai
+# sign-in, a run that has Agent loses WebFetch from its tools, and a
+# subagent of Claude Code's own, web-fetch, is to read pages for it; this
+# deny rule, in the run's --settings, turns that subagent off and gives
+# WebFetch back (code.claude.com/docs/en/tools-reference, "Turn off the
+# web-fetch subagent"). Verified with Claude Code 2.1.357: without the
+# rule, a run asked to read a page fetched it with curl, for which the user
+# is asked to allow curl; with it, the run called WebFetch, for which the
+# user is asked to allow the page's host. Any other subagent may call
+# WebFetch itself.
+OWN_WEB_FETCH = {"permissions": {"deny": [f"{AGENT}(web-fetch)"]}}
 
 # The provider's own rule that allows its shell tool: the bare tool name
 # in --allowedTools, with no pattern, so that it matches every command
@@ -311,10 +346,12 @@ RUNTIME_DEFAULT = "default"
 # move the built-in Explore and Plan subagents, a model Claude passes as
 # it starts one, or a subagent's own model field. With
 # CLAUDE_CODE_SUBAGENT_MODEL_FORCE "1", Claude Code applies the one model
-# "to every subagent, teammate, and workflow agent", the built-in
-# web-fetch subagent among them. A fork is the exception, and no run makes
-# one (code.claude.com/docs/en/sub-agents, "Choose a model" and "Run every
-# subagent on one model"; Claude Code 2.1.257 or later).
+# "to every subagent, teammate, and workflow agent". Two are excepted, and
+# run on the conversation's model: a fork, which SUBAGENTS_ENV keeps the
+# agent from starting, and a skill that runs in a subagent, which no run
+# has, since none has the Skill tool (code.claude.com/docs/en/sub-agents,
+# "Choose a model" and "Run every subagent on one model"; Claude Code
+# 2.1.257 or later).
 SUBAGENT_MODEL = "CLAUDE_CODE_SUBAGENT_MODEL"
 SUBAGENT_MODEL_FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
 
@@ -829,16 +866,16 @@ class ClaudeCodeProvider:
         if self.permission_tool is not None:
             args += ["--permission-prompt-tool",
                      tool_prefix(TOOL_SERVER) + self.permission_tool]
-        # The env block: the wait for the connectors while they are on, and
-        # the subagents' model, which every subagent the run starts runs on,
-        # when the user chose one.
-        env = dict(CONNECTORS_ENV) if connectors else {}
+        # The env block: how the run may use subagents; the wait for the
+        # connectors while they are on; and the subagents' model, which every
+        # subagent the run starts runs on, when the user chose one.
+        env = {**SUBAGENTS_ENV, **(CONNECTORS_ENV if connectors else {})}
         if subagents is not None:
             env.update({SUBAGENT_MODEL: subagents, SUBAGENT_MODEL_FORCE: "1"})
         args += ["--settings", json.dumps(
             {**NO_AUTO_MEMORY, **NO_HOOKS, **NO_AUTO_COMPACT,
-             **({} if connectors else NO_CONNECTORS),
-             **({"env": env} if env else {})})]
+             **({} if connectors else NO_CONNECTORS), **OWN_WEB_FETCH,
+             "env": env})]
         return args + _context_args(submission.context, files)
 
     def _words_args(self, submission, model, files=None):

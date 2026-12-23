@@ -11,12 +11,16 @@ import json
 
 from first_words_support import WordsRefused
 from log_support import eventually
-from test_claude_code import FakeRunner, recorded, value
+from test_claude_code import (
+    MESSAGE_ENV,
+    FakeRunner,
+    recorded,
+    value,
+)
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import named
 from theophilus.adapters.outbound.claude_code import (
     CHOICES,
-    CONNECTORS_ENV,
     RUNTIME_DEFAULT,
     SUBAGENT_MODEL,
     SUBAGENT_MODEL_FORCE,
@@ -83,10 +87,9 @@ def test_a_user_who_never_chooses_runs_on_the_default(tmp_path, started):
     [(memory_args, _, _)] = memory_runner.starts
     for each in (args, memory_args):
         assert model_of(each) == RUNTIME_DEFAULT
-        # A message's env holds the wait for the connectors alone (slice
-        # 24), and a memory prompt has none.
-        assert settings_of(each).get("env", CONNECTORS_ENV) == \
-            CONNECTORS_ENV
+        # A message's env holds how subagents are used and the wait for the
+        # connectors, and a memory prompt has none.
+        assert settings_of(each).get("env", MESSAGE_ENV) == MESSAGE_ENV
         assert SUBAGENT_MODEL not in " ".join(each)
     assert not (tmp_path / "settings" / FILE_NAME).exists() or \
         "models" not in json.loads(
@@ -135,9 +138,9 @@ def test_a_roles_choice_reaches_its_next_run_with_no_restart(tmp_path,
     assert sent(theophilus, SECOND, "m-3")[0] == "reply"
     first, second, third = (args for args, _, _ in runner.starts)
     assert model_of(first) == RUNTIME_DEFAULT
-    assert settings_of(first)["env"] == CONNECTORS_ENV
+    assert settings_of(first)["env"] == MESSAGE_ENV
     assert model_of(second) == "opus"
-    assert settings_of(second)["env"] == {**CONNECTORS_ENV,
+    assert settings_of(second)["env"] == {**MESSAGE_ENV,
                                           SUBAGENT_MODEL: "haiku",
                                           SUBAGENT_MODEL_FORCE: "1"}
     assert model_of(third) == RUNTIME_DEFAULT
@@ -173,8 +176,8 @@ def test_the_deployments_model_stands_for_a_role_left_at_default(
     theophilus.memory_provider.background(PROMPT, SCHEMA)
     first, second = (args for args, _, _ in runner.starts)
     assert (model_of(first), model_of(second)) == ("haiku", "opus")
-    assert settings_of(first)["env"] == CONNECTORS_ENV and \
-        settings_of(second)["env"] == CONNECTORS_ENV
+    assert settings_of(first)["env"] == MESSAGE_ENV and \
+        settings_of(second)["env"] == MESSAGE_ENV
     assert model_of(memory_runner.starts[0][0]) == "haiku"
     assert [(role["role"], role["default"])
             for role in models(theophilus)["models"]] == [

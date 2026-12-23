@@ -16,15 +16,16 @@ import pytest
 
 from test_claude_code import (
     LATER,
+    MESSAGE_ENV,
     PROMPT,
     SCHEMA,
+    WAITED_FOR,
     FakeRunner,
     provider,
     recorded,
     value,
 )
 from theophilus.adapters.outbound.claude_code import (
-    CONNECTORS_ENV,
     NO_AUTO_COMPACT,
 )
 from theophilus.ports.provider import Submission
@@ -68,9 +69,9 @@ def test_a_change_holds_from_the_next_message(tmp_path):
     switch = Switch(True, False, True)
     first, second, third = message_runs(switch, 3)
     assert "--strict-mcp-config" not in first
-    assert settings(first)["env"] == CONNECTORS_ENV
+    assert settings(first)["env"] == MESSAGE_ENV
     assert "--strict-mcp-config" in second
-    assert "env" not in settings(second)
+    assert settings(second)["env"] == WAITED_FOR["env"]
     assert settings(second)["disableClaudeAiConnectors"] is True
     assert "--strict-mcp-config" not in third
     assert switch.reads == 3

@@ -16,7 +16,8 @@ arguments or inputs are not compared. Every message's run now passes
 adapter passes it; and every run now loads no settings source and turns
 hooks off, which the recordings predate too, so as_passed passes
 --setting-sources= in place of the project's source, and "disableAllHooks"
-in --settings."""
+in --settings. The agent may now start subagents, which every recording but
+the message-subagent ones predates, so with_subagents passes what lets it."""
 
 import json
 import threading
@@ -31,6 +32,8 @@ from theophilus.adapters.outbound.claude_code import (
     BACKGROUND_SYSTEM_PROMPT,
     CONNECTORS_ENV,
     CONVERSATIONS,
+    OWN_WEB_FETCH,
+    SUBAGENTS_ENV,
     TOOLS,
     ClaudeCodeProvider,
     as_message,
@@ -51,6 +54,13 @@ CONVERSATION = "00000000-0000-4000-8000-000000000001"
 PROOF = {"tool_server": "http://127.0.0.1:8765/mcp",
          "permission_tool": "approve", "unasked": ("search_memory",),
          "connectors": False, "model": "haiku", "max_turns": 3}
+
+# What a message's --settings hold beside its switches, with the account's
+# connectors off and on: how its subagents are used and, with them on, the
+# wait for them; and its env block with them on.
+WAITED_FOR = {**OWN_WEB_FETCH, "env": SUBAGENTS_ENV}
+MESSAGE_ENV = {**SUBAGENTS_ENV, **CONNECTORS_ENV}
+WITH_CONNECTORS = {**OWN_WEB_FETCH, "env": MESSAGE_ENV}
 
 # The search tool, by its full name, which a message's run allows unasked.
 ALLOWED_TOOL = "mcp__theophilus__search_memory"
@@ -204,13 +214,27 @@ def conversation(session):
     return str(uuid.uuid5(CONVERSATIONS, session))
 
 
+def with_subagents(args):
+    """A message's arguments as they were passed before its agent could
+    start subagents, with what lets it: Agent among --tools, and WAITED_FOR
+    at the end of --settings, before what its env holds already."""
+    args = list(args)
+    args[args.index("--tools") + 1] = ",".join(TOOLS)
+    at = args.index("--settings") + 1
+    settings = json.loads(args[at])
+    env = settings.pop("env", {})
+    args[at] = json.dumps({**settings, **OWN_WEB_FETCH,
+                           "env": {**SUBAGENTS_ENV, **env}})
+    return args
+
+
 def as_passed(recording, session):
     """The recording's arguments, with the conversation's own ID in place
     of the made-up one, no settings source in place of the project's, hooks
     off in --settings, a message's --tools after
-    --include-partial-messages, and, with the Tool server, its entry loaded
-    from the start and its search tool allowed after --mcp-config, where
-    the adapter passes them."""
+    --include-partial-messages, what with_subagents passes, and, with the
+    Tool server, its entry loaded from the start and its search tool allowed
+    after --mcp-config, where the adapter passes them."""
     args = [conversation(session) if arg == CONVERSATION else arg
             for arg in recording["args"]]
     if "--setting-sources" in args:
@@ -230,7 +254,8 @@ def as_passed(recording, session):
         args[at] = json.dumps(settings)
     if "--include-partial-messages" in args:
         at = args.index("--include-partial-messages") + 1
-        args[at:at] = ["--tools", ",".join(TOOLS)]
+        args[at:at] = ["--tools", ""]
+        args = with_subagents(args)
     if "--mcp-config" in args:
         config = json.loads(value(args, "--mcp-config"))
         if "theophilus" in config["mcpServers"]:
@@ -702,7 +727,7 @@ def test_the_accounts_connectors_are_available_by_default():
     # Waited for as the run starts, and not kept out.
     assert json.loads(value(args, "--settings")) == \
         {"autoMemoryEnabled": False, "disableAllHooks": True,
-         "autoCompactEnabled": False, "env": CONNECTORS_ENV}
+         "autoCompactEnabled": False, **WITH_CONNECTORS}
     assert not any("disableClaudeAiConnectors" in arg for arg in args)
     assert "--strict-mcp-config" not in args
 
@@ -713,7 +738,8 @@ def test_the_accounts_connectors_are_kept_out_by_the_setting():
     [(args, _, _)] = runner.starts
     assert json.loads(value(args, "--settings")) == \
         {"autoMemoryEnabled": False, "disableAllHooks": True,
-         "autoCompactEnabled": False, "disableClaudeAiConnectors": True}
+         "autoCompactEnabled": False, "disableClaudeAiConnectors": True,
+         **WAITED_FOR}
 
 
 @pytest.mark.parametrize("connectors", [True, False])

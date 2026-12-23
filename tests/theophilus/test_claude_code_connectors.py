@@ -30,8 +30,10 @@ import pytest
 
 from test_claude_code import (
     LATER,
+    MESSAGE_ENV,
     PROMPT,
     SCHEMA,
+    WAITED_FOR,
     FakeRunner,
     provider,
     recorded,
@@ -97,7 +99,7 @@ def test_with_the_connectors_on_a_message_is_not_held_to_its_own_servers():
 
 def test_with_the_connectors_on_startup_waits_for_them():
     args = message_args(connectors=True)
-    assert settings_of(args)["env"] == CONNECTORS_ENV
+    assert settings_of(args)["env"] == MESSAGE_ENV
     assert {name: CONNECTORS_ENV[name] for name in WAITED} == WAITED
     assert CONNECT_BATCH_MS == 5000
 
@@ -106,16 +108,18 @@ def test_the_wait_sits_beside_the_subagents_model():
     args = message_args(connectors=True,
                         chosen_models=lambda: {SUBAGENTS: "haiku"})
     assert settings_of(args)["env"] == {
-        **CONNECTORS_ENV, SUBAGENT_MODEL: "haiku", SUBAGENT_MODEL_FORCE: "1"}
+        **MESSAGE_ENV, SUBAGENT_MODEL: "haiku",
+        SUBAGENT_MODEL_FORCE: "1"}
 
 
-def test_with_the_connectors_off_a_message_is_started_as_before():
+def test_with_the_connectors_off_a_message_waits_for_none():
     args = message_args(connectors=False)
     assert "--strict-mcp-config" in args
     assert settings_of(args) == {"autoMemoryEnabled": False,
                                  "disableAllHooks": True,
                                  "autoCompactEnabled": False,
-                                 "disableClaudeAiConnectors": True}
+                                 "disableClaudeAiConnectors": True,
+                                 **WAITED_FOR}
 
 
 @pytest.mark.parametrize("connectors", [True, False])
@@ -146,7 +150,7 @@ def test_a_provider_made_with_its_runner_alone_has_the_connectors():
     ClaudeCodeProvider(runner).submit(LATER)
     [(args, _, _)] = runner.starts
     assert "--strict-mcp-config" not in args
-    assert settings_of(args)["env"] == CONNECTORS_ENV
+    assert settings_of(args)["env"] == MESSAGE_ENV
 
 
 # ------------------------------------------ 2. and nothing else with them

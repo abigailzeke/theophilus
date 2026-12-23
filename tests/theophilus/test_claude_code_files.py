@@ -26,6 +26,7 @@ from test_claude_code import (
     events,
     provider,
     recorded,
+    with_subagents,
 )
 from theophilus.adapters.outbound.claude_code import (
     BEFORE_FILES,
@@ -205,7 +206,7 @@ def test_the_recorded_run_is_the_adapters_own():
     reply = provider(runner).submit(READ)
     _, (args, input, _) = runner.starts
     assert [CONVERSATION if arg == conversation(READ.session) else arg
-            for arg in args] == read["args"]
+            for arg in args] == with_subagents(read["args"])
     assert input == read["input"]
     assert reply.text == "Grey."
 

@@ -22,6 +22,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from theophilus.claude_code_tools import (
+    AGENT,
     CONNECTOR_PREFIX,
     TOOL_SEARCH,
     TOOL_SERVER,
@@ -47,10 +48,11 @@ from theophilus.tool_registry import (
     tool_id,
 )
 
-# The titles of the built-in tools whose names are not words as they stand.
-# Any other is titled by its name.
+# The titles of the built-in tools whose names are not words as they stand,
+# and of the one that starts subagents, whose name is what a user calls the
+# agent itself. Any other is titled by its name.
 BUILT_IN_TITLES = {WEB_SEARCH: "Web search", WEB_FETCH: "Web fetch",
-                   TOOL_SEARCH: "Tool search"}
+                   TOOL_SEARCH: "Tool search", AGENT: "Subagents"}
 
 # The title of the Tool server's entry.
 OWN_TITLE = "Theophilus"

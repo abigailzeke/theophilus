@@ -12,7 +12,12 @@ import json
 
 from first_words_support import WordsRefused
 from log_support import eventually
-from test_claude_code import FakeRunner, recorded, value
+from test_claude_code import (
+    WAITED_FOR,
+    FakeRunner,
+    recorded,
+    value,
+)
 from test_claude_code_connectors import with_servers
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import named
@@ -86,12 +91,11 @@ def test_the_run_is_started_with_the_connectors_waited_for(tmp_path,
     [(args, _, _)] = runner.starts
     assert "--strict-mcp-config" not in args
     assert json.loads(value(args, "--settings"))["env"] == {
-        "MCP_CONNECTION_NONBLOCKING": "0", "MCP_CONNECT_TIMEOUT_MS": "5000",
-        **ENVIRONMENT_SHUT}
+        **WAITED_FOR["env"], "MCP_CONNECTION_NONBLOCKING": "0",
+        "MCP_CONNECT_TIMEOUT_MS": "5000", **ENVIRONMENT_SHUT}
 
 
-def test_with_the_connectors_off_the_run_is_started_as_before(tmp_path,
-                                                             started):
+def test_with_the_connectors_off_the_run_waits_for_none(tmp_path, started):
     runner = runs(with_servers(recorded("message-resumed"), SEEN[:1]))
     theophilus = started(placed(tmp_path, THEOPHILUS_CONNECTORS="off"),
                          runner=runner)
@@ -101,7 +105,8 @@ def test_with_the_connectors_off_the_run_is_started_as_before(tmp_path,
     assert "--strict-mcp-config" in args
     assert json.loads(value(args, "--settings")) == {
         "autoMemoryEnabled": False, "disableAllHooks": True,
-        "autoCompactEnabled": False, "disableClaudeAiConnectors": True}
+        "autoCompactEnabled": False, "disableClaudeAiConnectors": True,
+        **WAITED_FOR}
     assert servers(theophilus)["servers"] == SHOWN[:1]
 
 
