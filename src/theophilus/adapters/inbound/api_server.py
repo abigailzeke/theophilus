@@ -111,13 +111,12 @@ from theophilus.outputs import Outputs, UnknownPage
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
-    MARK_CLOSE,
-    MARK_OPEN,
+    PATH_LENGTH,
     Entry,
     Kept,
     Log,
     LogUnavailable,
-    fits,
+    bounded,
 )
 from theophilus.ports.files import (
     GONE,
@@ -328,9 +327,6 @@ OUTPUT_REFUSED = {
     NOT_READ: (500, "The server cannot read this file."),
     "not_removed": (500, "The file could not be removed."),
 }
-# The most characters of a deleted file's path its log entry is cut to
-# first, with its ellipsis, within the log's 500 of a path.
-PATH_KEPT = 499
 
 # How a file is served, by its media type: the type it is served as, and
 # its Content-Security-Policy. Every one but a PDF goes under the photo's
@@ -2133,7 +2129,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._refuse_output("not_removed")
         if outcome != REMOVED:
             return self._refuse_output(outcome)
-        _record(api, "output_deleted", "info", {"path": _logged_path(path)})
+        _record(api, "output_deleted", "info",
+                {"path": bounded(path, PATH_LENGTH)})
         api.announce(noticed.OUTPUTS)
         self._json(200, {"deleted": path.removeprefix(f"{OUTPUTS}/")})
 
@@ -2881,20 +2878,6 @@ def _output_path(ident: str) -> str | None:
     except UnicodeDecodeError:
         return None
     return path if is_output(path) else None
-
-
-def _logged_path(path: str) -> str:
-    """A path as the log keeps one: every NUL, half of a surrogate pair and
-    Theophilus mark made U+FFFD, so that it forges no mark, and cut where it
-    is longer than the log's field holds, its end marked by an ellipsis."""
-    for taken in ("\x00", MARK_OPEN, MARK_CLOSE):
-        path = path.replace(taken, "\ufffd")
-    path = re.sub("[\ud800-\udfff]", "\ufffd", path)
-    cut = len(path)
-    while not fits("path", path) and cut > 1:
-        cut = min(cut - 1, PATH_KEPT)
-        path = path[:cut] + "…"
-    return path
 
 
 def _cursor(given: str) -> tuple[str, int] | None:

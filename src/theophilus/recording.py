@@ -62,7 +62,19 @@ from theophilus.file_types import FileRefused
 from theophilus.guardrails import Decided, Settled, Waiting
 from theophilus.http_guard import BodyRefused
 from theophilus.ports.files import Files
-from theophilus.ports.log import WORD, Entry, Log, Value, fits
+from theophilus.ports.log import (
+    MARK_CLOSE,
+    MARK_OPEN,
+    PATH_LENGTH,
+    WORD,
+    Entry,
+    Log,
+    Value,
+    bounded,
+    fits,
+    mark,
+    whole_text,
+)
 from theophilus.ports.memory import (
     Attachment,
     AttachmentRefused,
@@ -98,7 +110,7 @@ REMEMBERED = 1000
 # Cuts: a masked command; a path, pattern, glob or subject; a host; the
 # servers a run saw; a trace.
 COMMAND_CUT = 2000
-PATH_CUT = 500
+PATH_CUT = PATH_LENGTH
 HOST_CUT = 255
 SERVERS_CUT = 500
 TRACE_CUT = 4000
@@ -1322,19 +1334,6 @@ class Stamped:
 # any rule runs, and counted in the mark more:<n>.
 COMMAND_READ = 8000
 
-# Theophilus's own marks: U+E000, a token, U+E001. The two characters are
-# removed from every text kept before a mark is made, so no text of the
-# agent's can make one. A mark holds no English word: the App words it.
-MARK_OPEN = ""
-MARK_CLOSE = ""
-
-
-def mark(token: str) -> str:
-    """Return one of Theophilus's own marks: "hidden", "chars:<n>",
-    "lines:<n>" or "more:<n>"."""
-    return f"{MARK_OPEN}{token}{MARK_CLOSE}"
-
-
 HIDDEN = mark("hidden")
 
 # Programs whose input is commands: a shell, an interpreter, or a program
@@ -1462,7 +1461,7 @@ def masked(command: str) -> str:
 
 
 def _masked(command: str, work: Work) -> str:
-    text = _whole_text(command)
+    text = whole_text(command)
     work.steps += len(command)
     left = max(0, len(text) - COMMAND_READ)
     text = text[:COMMAND_READ]
@@ -2240,14 +2239,6 @@ def _identifier(value: Any) -> bool:
         "\x00" not in value and not _HALF_PAIR.search(value)
 
 
-def _whole_text(text: str) -> str:
-    """Replace every NUL, half of a surrogate pair, U+E000 and U+E001 in
-    text with U+FFFD."""
-    for taken in ("\x00", MARK_OPEN, MARK_CLOSE):
-        text = text.replace(taken, "\ufffd")
-    return _HALF_PAIR.sub("\ufffd", text)
-
-
 def _cut_marked(text: str, most: int, left: int = 0,
                 work: Work | None = None) -> str:
     """Cut text once most of its own characters are kept, marks apart.
@@ -2279,13 +2270,6 @@ def _cut_marked(text: str, most: int, left: int = 0,
 
 
 def _bounded(text: Any, most: int) -> str | None:
-    """Return text in at most most characters, marks included, without
-    U+E000 and U+E001, cut with more:<n> for the n characters cut. None for
+    """Return text as bounded gives it, in at most most characters; None for
     a value that is not text, or is empty."""
-    if not isinstance(text, str) or not text:
-        return None
-    text = _whole_text(text)
-    if len(text) <= most:
-        return text
-    kept = most - len(mark(f"more:{len(text)}"))
-    return text[:kept] + mark(f"more:{len(text) - kept}")
+    return bounded(text, most) if isinstance(text, str) and text else None

@@ -1,5 +1,6 @@
 """What a file a message carries may be: the limits, a file's name, and its
-type, decided from its own bytes, never from its name or a header.
+type, decided from its own bytes, never from its name or a header; and the
+one object the App reads a file as, file_object.
 
   a picture  a JPEG, a PNG or a WebP, by its first bytes, read into memory
              for its check, at most PICTURE_BYTES, and read whole by the
@@ -19,7 +20,7 @@ and the log read."""
 
 import codecs
 from dataclasses import dataclass
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from theophilus import agent_photo
 from theophilus.agent_photo import (
@@ -87,6 +88,16 @@ class Found:
     bytes: int
     width: int | None = None
     height: int | None = None
+
+
+def file_object(*, id: str, name: str, media_type: str | None, bytes: int,
+                width: int | None, height: int | None,
+                direction: str) -> dict[str, Any]:
+    """The one object the App reads a file as, everywhere: width and height
+    None unless it is a picture, direction "sent" or "presented", and
+    media_type None only for a file listed that cannot be opened."""
+    return {"id": id, "name": name, "media_type": media_type, "bytes": bytes,
+            "width": width, "height": height, "direction": direction}
 
 
 def is_name(name: object) -> bool:

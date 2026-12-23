@@ -23,6 +23,7 @@ from theophilus.adapters.inbound.api_server import PDF_POLICY, PHOTO_POLICY
 from theophilus.adapters.outbound import workspace_files
 from theophilus.outputs import OUTPUTS_PAGE, output_id
 from theophilus.ports.files import OUTPUTS, UPLOADS
+from theophilus.ports.log import MARK_OPEN, PATH_LENGTH, mark
 from theophilus.ports.memory import Attachment
 
 
@@ -517,6 +518,10 @@ def test_a_long_path_is_logged_cut_within_the_logs_field(world):
     written(world, path, MARKDOWN)
     assert deleted(world, path)[0] == 200
     [entry] = world.log.named("api_server", "output_deleted")
-    assert len(entry.fields["path"]) == 500
-    assert entry.fields["path"].startswith(f"{OUTPUTS}/aaa")
-    assert entry.fields["path"].endswith("…")
+    # As a presented file's is cut, by the one function: its end the mark
+    # that says how much was cut.
+    kept, cut = entry.fields["path"].split(MARK_OPEN)
+    assert len(entry.fields["path"]) == PATH_LENGTH
+    assert f"{OUTPUTS}/{path}".startswith(kept)
+    assert MARK_OPEN + cut == mark(
+        f"more:{len(f'{OUTPUTS}/{path}') - len(kept)}")

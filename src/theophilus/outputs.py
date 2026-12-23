@@ -36,10 +36,12 @@ from theophilus import file_types
 from theophilus.file_types import (
     FileRefused,
     Found,
+    file_object,
     found_in,
     is_name,
     is_utf8,
 )
+from theophilus.http_guard import PIECE
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
@@ -56,9 +58,6 @@ OUTPUTS_PAGE = 50
 # The most files whose bytes are known from an earlier reading: twenty
 # pages, each file a path and a few words.
 VERDICTS_KEPT = 1000
-
-# The bytes read at a time, of a file whose type is decided.
-PIECE = 64 * 1024
 
 # The hexadecimal digits of a listed file's ID.
 ID_DIGITS = 16
@@ -126,16 +125,14 @@ class Outputs:
         port's word, GONE, NOT_A_FILE or NOT_READ, or the kind of its
         refusal, as a listed file's. Nothing of a version known already is
         read for it."""
-        name = PurePosixPath(path).name
         opened = self._files.open_output(path)
         if isinstance(opened, str):
             return opened
         try:
-            found = _refused(path, opened.bytes) or \
-                self._found(path, name, opened)
-            if not isinstance(found, str):
+            found = _refused(path, opened.bytes) or self._found(path, opened)
+            if isinstance(found, Found):
                 opened.stream.seek(0)
-                return opened, found, name
+                return opened, found, PurePosixPath(path).name
         except BaseException:
             opened.stream.close()
             raise
@@ -157,24 +154,25 @@ class Outputs:
         gives it; and refused, None, or the kind of its refusal for a file
         that cannot be opened, whose type and sides are then None."""
         path = PurePosixPath(output.path)
-        told = self._listed(output, path.name)
+        told = self._listed(output)
         if told in (GONE, NOT_A_FILE):
             return None
-        found, refused = (None, told) if isinstance(told, str) else \
-            (told, None)
-        return {"id": output_id(output.path), "name": path.name,
-                "media_type": found.media_type if found else None,
-                "bytes": output.bytes,
-                "width": found.width if found else None,
-                "height": found.height if found else None,
-                "direction": "presented",
+        found = told if isinstance(told, Found) else None
+        refused = told if isinstance(told, str) else None
+        return {**file_object(
+                    id=output_id(output.path), name=path.name,
+                    media_type=found.media_type if found else None,
+                    bytes=output.bytes,
+                    width=found.width if found else None,
+                    height=found.height if found else None,
+                    direction="presented"),
                 "folder": "/".join(path.parent.relative_to(OUTPUTS).parts),
                 "changed": datetime.fromtimestamp(
                     output.changed // 10 ** 9, timezone.utc).isoformat(),
                 "cursor": cursor_of(output),
                 "refused": refused}
 
-    def _listed(self, output: Output, name: str) -> Found | str:
+    def _listed(self, output: Output) -> Found | str:
         """What a listed file's bytes are, or why it is not opened, as open
         gives it: the file is opened only where its version is not known
         yet."""
@@ -189,9 +187,9 @@ class Outputs:
         if isinstance(opened, str):
             return opened
         with opened.stream:
-            return self._found(output.path, name, opened)
+            return self._found(output.path, opened)
 
-    def _found(self, path: str, name: str, opened: Opened) -> Found | str:
+    def _found(self, path: str, opened: Opened) -> Found | str:
         """What an opened file's bytes are, or the kind they are refused by,
         read from its stream only where its version is not known yet;
         NOT_READ, which is not kept, where they cannot be read."""
@@ -201,7 +199,8 @@ class Outputs:
             if known is not None:
                 return known
             try:
-                known = found_in(name, opened.stream, opened.bytes, PIECE)
+                known = found_in(PurePosixPath(path).name, opened.stream,
+                                 opened.bytes, PIECE)
             except FileRefused as refused:
                 known = refused.kind
             except OSError:

@@ -54,9 +54,11 @@ COMPONENTS = frozenset({
 # A word: an identifier from a fixed vocabulary, or an ID's form.
 WORD = re.compile(r"[A-Za-z0-9_.:/<>+-]{1,80}")
 
-# The most characters of a name, and of a message's or a session's ID.
+# The most characters of a name, of a message's or a session's ID, and of a
+# path.
 NAME_LENGTH = 200
 ID_LENGTH = 200
+PATH_LENGTH = 500
 
 # The largest whole number an entry holds: 64 bits, signed.
 LARGEST = 2 ** 63 - 1
@@ -82,7 +84,7 @@ _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "media_type")
 _TIME = ("due", "since", "older_than", "oldest")
 _NAME = ("tool", "grant_tool", "route")
-_TEXT = {"command": 8000, "path": 500, "pattern": 500, "glob": 500,
+_TEXT = {"command": 8000, "path": PATH_LENGTH, "pattern": 500, "glob": 500,
          "host": 255, "subject": 500, "servers_seen": 500, "trace": 4000,
          "server": 255}
 
@@ -101,10 +103,37 @@ Value = str | int | bool | None
 
 _HALF_PAIR = re.compile("[\ud800-\udfff]")
 
-# The two characters between which Theophilus writes its own marks; no
-# message or session ID holds them.
+# Theophilus's own marks: U+E000, a token, U+E001. The two characters are
+# removed from every text kept before a mark is made, so no text of anybody
+# else's can make one, and no message or session ID holds them. A mark holds
+# no English word: the App words it.
 MARK_OPEN = "\ue000"
 MARK_CLOSE = "\ue001"
+
+
+def mark(token: str) -> str:
+    """Return one of Theophilus's own marks: "hidden", "chars:<n>",
+    "lines:<n>" or "more:<n>"."""
+    return f"{MARK_OPEN}{token}{MARK_CLOSE}"
+
+
+def whole_text(text: str) -> str:
+    """Return text as an entry may hold it: every NUL, half of a surrogate
+    pair, U+E000 and U+E001 in it made U+FFFD."""
+    for taken in ("\x00", MARK_OPEN, MARK_CLOSE):
+        text = text.replace(taken, "\ufffd")
+    return _HALF_PAIR.sub("\ufffd", text)
+
+
+def bounded(text: str, most: int) -> str:
+    """Return text, as whole_text gives it, in at most most characters, marks
+    included: cut, where it is longer, with more:<n> for the n characters
+    cut."""
+    text = whole_text(text)
+    if len(text) <= most:
+        return text
+    kept = most - len(mark(f"more:{len(text)}"))
+    return text[:kept] + mark(f"more:{len(text) - kept}")
 
 
 @dataclass(frozen=True)

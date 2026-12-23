@@ -1,8 +1,8 @@
 """The conversation read back: a read model over the Memory port.
 
 It builds a page of earlier messages, where each session on it stands in
-the memory, and how the memory's latest update stands; and the one object
-a file is given as everywhere, file_shown. Each read is given
+the memory, and how the memory's latest update stands; and an attachment as
+the App reads a file, file_shown. Each read is given
 an object with the Memory port's reads, and returns plain data in the
 shape the App reads. The API server's handlers document the wire
 shapes."""
@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from datetime import datetime
 from typing import Any, Protocol
 
+from theophilus.file_types import file_object
 from theophilus.ports.memory import Attachment, FailedConsolidation, Message
 
 # How many of the newest messages are read for the open session's: the
@@ -247,11 +248,10 @@ def files_shown(message: Message) -> list[dict[str, Any]]:
 
 
 def file_shown(attachment: Attachment) -> dict[str, Any]:
-    """Return a file as the App reads it everywhere: {"id", "name",
-    "media_type", "bytes", "width", "height", "direction"}, width and
-    height null unless it is a picture, and direction "sent" or
-    "presented"."""
-    return {"id": attachment.id, "name": attachment.name,
-            "media_type": attachment.media_type, "bytes": attachment.bytes,
-            "width": attachment.width, "height": attachment.height,
-            "direction": attachment.direction}
+    """Return an attachment as the App reads a file everywhere, as
+    file_object makes it."""
+    return file_object(
+        id=attachment.id, name=attachment.name,
+        media_type=attachment.media_type, bytes=attachment.bytes,
+        width=attachment.width, height=attachment.height,
+        direction=attachment.direction)
