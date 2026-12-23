@@ -1,0 +1,131 @@
+// @ts-nocheck: run by Node, reading files, which the App's types do not cover.
+// @vitest-environment node
+//
+// The code every panel of the dashboard is drawn from names no panel the
+// server ships, by its ID or by its title, and no tool, so that a tool
+// added tomorrow is drawn as those are. It fails on the day somebody writes
+// a panel's own by hand, in a file that is here or in a new one.
+//
+// The code is found and not listed: each file under src that imports the
+// dashboard, the glance or the marks, and each component those draw with.
+// It is read as the compilers read it, a component's template among it, so
+// that no comment counts and no string is passed over: every name and every
+// literal of it, a name in capitals by the words it is made of. The one
+// place where the words of the marks stand, which are also the IDs of
+// panels, is the table of lib/panel-mark.ts, which nothing else may take a
+// word out of.
+
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+import { compileTemplate, parse } from 'vue/compiler-sfc'
+import { describe, expect, it } from 'vitest'
+
+const ROOT = path.resolve(__dirname, '../..')
+const SERVER = path.resolve(ROOT, '../src/theophilus')
+const filesOf = (folder) => readdirSync(path.join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesOf(`${folder}/${entry.name}`) : [`${folder}/${entry.name}`]))
+const SRC = new Map(filesOf('src').filter((file) => /\.(ts|vue)$/.test(file)).map((file) => [file, readFileSync(path.join(ROOT, file), 'utf8')]))
+
+// The names of the panels that ship, and the kinds a tool's ID begins with.
+const { panels } = JSON.parse(readFileSync(path.join(SERVER, 'panel_definitions.json'), 'utf8'))
+const NAMES = panels.flatMap(({ id, title }) => [id, title])
+const registry = readFileSync(path.join(SERVER, 'tool_registry.py'), 'utf8')
+const KINDS = registry.match(/^KINDS = \(([^)]*)\)/m)[1].split(',').map((name) => registry.match(new RegExp(`^${name.trim()} = "(.*)"$`, 'm'))[1])
+
+// What every panel is drawn from.
+const DASHBOARD = 'src/lib/dashboard.ts'
+const TABLE = 'src/lib/panel-mark.ts'
+const ROOTS = [DASHBOARD, 'src/lib/glance.ts', TABLE]
+
+// A file as the compilers have it: its script, and its template's.
+function codeOf(file, source) {
+  if (!file.endsWith('.vue')) return source
+  const { script, scriptSetup, template } = parse(source, { filename: file }).descriptor
+  const drawn = template ? compileTemplate({ source: template.content, filename: file, id: file, compilerOptions: { comments: false } }).code : ''
+  return [script?.content, scriptSetup?.content, drawn].filter(Boolean).join('\n')
+}
+
+// What a file imports, as it writes it; and its names and its literals.
+function readOf(file, source) {
+  const found = { imports: [], names: [], literals: [] }
+  const visit = (node) => {
+    const isPath = ts.isStringLiteralLike(node) && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent) || (ts.isCallExpression(node.parent) && node.parent.expression.kind === ts.SyntaxKind.ImportKeyword))
+    if (isPath) found.imports.push(node.text)
+    else if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) found.names.push(node.text)
+    else if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node) || ts.isRegularExpressionLiteral(node) || ts.isJsxText(node)) found.literals.push(node.text)
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(`${file}.ts`, codeOf(file, source), ts.ScriptTarget.Latest, true))
+  return found
+}
+
+// The file an import leads to, among `files`, or undefined.
+function ledTo(files, from, given) {
+  if (!/^[.@]\.?\//.test(given)) return undefined
+  const base = given.startsWith('@/') ? `src/${given.slice(2)}` : path.posix.join(path.posix.dirname(from), given)
+  return [base, `${base}.ts`, `${base}/index.ts`].find((file) => files.has(file))
+}
+
+// The files every panel is drawn from, among `files`.
+function drawnFrom(files) {
+  const read = new Map([...files].map(([file, source]) => [file, readOf(file, source)]))
+  const leads = (file) => read.get(file).imports.map((given) => ledTo(files, file, given)).filter(Boolean)
+  const found = new Set(ROOTS)
+  for (const file of files.keys()) if (leads(file).some((to) => ROOTS.includes(to))) found.add(file)
+  for (const file of found) for (const to of leads(file)) if (to.startsWith('src/components/')) found.add(to)
+  return [...found].map((file) => [file, read.get(file)])
+}
+
+// A name by the words it is made of: MemoryTile, MEMORY_TILE, memory-tile.
+const wordsOf = (text) => ` ${text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ')} `
+const FORBIDDEN = [...new Set(NAMES.map(wordsOf))]
+
+// What the code every panel is drawn from says of one panel or one tool,
+// each by its file and the name or the literal.
+function saidOfOne(files) {
+  const table = files.get(TABLE)
+  const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []'))
+  return drawnFrom(cut).flatMap(([file, { names, literals }]) => {
+    const said = [path.basename(file).replace(/\.\w+$/, ''), ...names, ...literals].filter((text) => FORBIDDEN.some((name) => wordsOf(text).includes(name)))
+    const ofATool = literals.filter((text) => KINDS.some((kind) => text.toLowerCase().startsWith(`${kind}:`)))
+    const outOfTheTable = file === TABLE ? [] : names.filter((name) => name === 'MARKS')
+    return [...said, ...ofATool, ...outOfTheTable].map((text) => `${file}: ${text}`)
+  })
+}
+
+describe('the code every panel is drawn from', () => {
+  it('names no panel the server ships, and no tool', () => {
+    expect([NAMES.length > 7, KINDS]).toEqual([true, ['built-in', 'own', 'connection', 'account']])
+    expect(saidOfOne(SRC)).toEqual([])
+  })
+
+  it('is found by what it imports: the three it all comes from, what takes from them, and the components those draw with', () => {
+    const found = drawnFrom(SRC).map(([file]) => file)
+    expect(found).toEqual(expect.arrayContaining([...ROOTS, 'src/components/DashboardBlock.vue', ...filesOf('src/components/ui/block')]))
+    expect(found).not.toContain('src/lib/words.ts')
+  })
+
+  // Each a file nobody has written yet, or a line in one that is here.
+  const tile = (script, template = '<p />') => `<script setup lang="ts">\nimport type { Glance } from '../lib/glance'\nconst props = defineProps<{ glance: Glance; id: string }>()\n${script}\n</script>\n<template>${template}</template>`
+  it.each([
+    ['a new tile, by a panel’s ID', 'src/components/Tile.vue', tile(`const ring = props.id === '${NAMES[0]}'`), NAMES[0]],
+    ['a new tile’s template, by its title', 'src/components/Tile.vue', tile('', `<p v-if="glance.title === '${NAMES[1]}'" />`), NAMES[1]],
+    ['its title in another case', 'src/components/Tile.vue', tile(`const own = props.glance.title.toUpperCase() === '${NAMES[7].toUpperCase()}'`), NAMES[7].toUpperCase()],
+    ['code after two strokes in a string', 'src/components/Tile.vue', tile(`const [site, own] = ['//', props.id === '${NAMES[2]}']`), NAMES[2]],
+    ['a component named for a panel', `src/components/${NAMES[3]}Tile.vue`, tile(''), `${NAMES[3]}Tile`],
+    ['a tool’s ID', 'src/components/Tile.vue', tile("const mail = props.id === 'account:claude.ai Gmail'"), 'account:claude.ai Gmail'],
+    ['the beginning of a tool’s ID', 'src/components/Tile.vue', tile('const mail = (name: string) => props.id === `connection:${name}`'), 'connection:'],
+    ['a word taken out of the table', 'src/components/Tile.vue', `<script setup lang="ts">\nimport { MARKS } from '../lib/panel-mark'\nconst own = MARKS[1]\n</script>`, 'MARKS'],
+    ['a constant beside the table', TABLE, `${SRC.get(TABLE)}\nexport const ${NAMES[2].toUpperCase()} = MARKS[1]\n`, NAMES[2].toUpperCase()],
+    ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
+  ])('would be found out by %s', (_, file, source, said) => {
+    expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
+  })
+
+  it('may name one in a comment, and a component drawn with is read as well', () => {
+    const words = `/* ${NAMES[1]} */ // ${NAMES[0]}`
+    expect(saidOfOne(new Map(SRC).set('src/components/Tile.vue', tile(words, `<!-- ${NAMES[2]} --><p />`)))).toEqual([])
+    const files = new Map(SRC).set('src/components/Tile.vue', tile("import Ring from './Ring.vue'", '<Ring />')).set('src/components/Ring.vue', `<template><p title="${NAMES[4]}" /></template>`)
+    expect(saidOfOne(files)).toEqual([`src/components/Ring.vue: ${NAMES[4]}`])
+  })
+})

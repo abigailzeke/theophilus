@@ -118,6 +118,16 @@ export function fake() {
     // each a success past them; and the paths deleted, in order.
     deletions: [] as Array<Result<unknown>>,
     deleted: [] as string[],
+    // The dashboard, as GET /api/dashboard gives it, with no panel by
+    // default; the answers to give the next reads, and the next choices and
+    // orders, in its place, in turn; how many times it was read; and each
+    // choice and each order, in turn.
+    dashboard: { panels: [] } as { panels: Array<Record<string, unknown>> },
+    dashboardReads: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
+    dashboardWrites: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
+    dashboardRead: 0,
+    chosen: [] as Array<{ id: string; shown: boolean }>,
+    arranged: [] as string[][],
   }
   const api: Api = {
     names: async () => ({ ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: world.photo } }),
@@ -218,6 +228,25 @@ export function fake() {
     deleteOutput: async (path) => {
       world.deleted.push(path)
       return world.deletions.shift() ?? { ok: true, data: { deleted: path } }
+    },
+    dashboard: async () => {
+      world.dashboardRead += 1
+      return world.dashboardReads.shift() ?? { ok: true, data: structuredClone(world.dashboard) }
+    },
+    showPanel: async (id, shown) => {
+      world.chosen.push({ id, shown })
+      const given = world.dashboardWrites.shift()
+      if (given) return given
+      for (const each of world.dashboard.panels) if (each.id === id) each.shown = shown
+      return { ok: true, data: structuredClone(world.dashboard) }
+    },
+    arrangePanels: async (order) => {
+      world.arranged.push([...order])
+      const given = world.dashboardWrites.shift()
+      if (given) return given
+      const place = (panel: Record<string, unknown>) => (order.includes(panel.id as string) ? order.indexOf(panel.id as string) : order.length)
+      world.dashboard.panels.sort((one, other) => place(one) - place(other))
+      return { ok: true, data: structuredClone(world.dashboard) }
     },
     // The stream of notices, held open until it is stopped. The fake's
     // reads say no notice's number, so the store asks for it only where a

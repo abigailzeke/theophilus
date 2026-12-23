@@ -251,6 +251,48 @@ const REQUEST_LEAD: Record<string, string> = { refused: 'Rejected', failed: 'Fai
 const requestLead = (f: Facts) => (f.outcome !== null && Object.hasOwn(REQUEST_LEAD, f.outcome) ? REQUEST_LEAD[f.outcome] : 'Answered')
 const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? [t(' Outcome: '), raw(f.outcome), t('.')] : [])
 
+// The panel a dashboard entry is about, by its ID, as the words after "the
+// dashboard panel".
+const panelOf = (f: Facts): Said => {
+  const panel = f.text('panel')
+  return panel !== null ? [t(' '), s(panel)] : []
+}
+
+// An item of the work queue, by its number, which is all the log keeps of
+// one; and why a change of the queue, or a read of it, came to nothing, by
+// the entry's reason, or else by its outcome.
+const itemOf = (f: Facts) => (f.count('item') !== null ? `item ${f.count('item')}` : 'an item')
+const QUEUE_REFUSED: Record<string, string> = {
+  full: 'it holds as many open items as it can',
+  no_item: 'no open item has that number',
+  cannot_read: 'its file cannot be read',
+  not_a_file: 'its file is not a regular file',
+  too_large: 'its file is too large',
+  not_a_queue: 'its file is damaged',
+  newer_version: 'its file was saved by a newer version of Theophilus',
+  cannot_write: 'its file could not be saved',
+}
+// Why, from a table of an entry's reasons: in its words, or as the entry
+// gives it.
+const why = (f: Facts, reasons: Record<string, string>) => {
+  const reason = f.text('reason')
+  return reason !== null && Object.hasOwn(reasons, reason) ? t(reasons[reason]) : raw(reason ?? f.outcome ?? '')
+}
+const queueRefused = (f: Facts): Said => [t(': '), why(f, QUEUE_REFUSED), t('.')]
+
+// Why a panel of the dashboard could not be filled; and why its choices
+// could not be read or changed.
+const DASHBOARD_REFUSED: Record<string, string> = {
+  memory_unavailable: 'the memory is unavailable',
+  queue_unread: 'the work queue cannot be read',
+  cannot_read: 'the dashboard’s file cannot be read',
+  not_a_file: 'the dashboard’s file is not a regular file',
+  too_large: 'the dashboard’s file is too large',
+  not_choices: 'the dashboard’s file is damaged',
+  newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+}
+const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
@@ -286,6 +328,15 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const path = f.text('path')
       return path !== null ? [t('Deleted a file from Files at your request: '), s(path), t('.')] : [t('Deleted a file from Files at your request.')]
     },
+  },
+  // A panel by its ID alone, which is all the log keeps of one.
+  dashboard: {
+    panel_filled: (f) => {
+      const dropped = f.count('dropped')
+      if (f.outcome !== null) return [t('Could not fill the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)]
+      return [t('Filled the dashboard panel'), ...panelOf(f), ...(dropped ? [t(`, leaving out ${counted(dropped, 'item', 'items')} that did not fit`)] : []), t('.')]
+    },
+    order_ignored: () => [t('The saved order of the dashboard panels could not be read, so the default order is used.')],
   },
   tool_server: {
     request: (f) => {
@@ -551,7 +602,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
 
 // Entries whose sentence states their own outcome. Any other entry with an
 // outcome other than "ok" has the outcome appended.
-const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request']
+const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'dashboard panel_filled']
 
 interface Call {
   // What was done, without its full stop.
@@ -600,6 +651,7 @@ const CALLERS: Record<string, string> = {
   api_server: 'the API server',
   guardrails: 'Guardrails',
   provider: 'the agent runtime',
+  dashboard: 'the Dashboard',
   naming: 'Naming',
   theophilus: 'Theophilus',
   scheduler: 'the Scheduler',
@@ -795,6 +847,53 @@ const CALLS: Record<string, Call> = {
     },
     doing: () => [t('Removing the agent photo')],
   },
+  'dashboard.show': {
+    done: (f) => {
+      const on = f.flag('on')
+      return [t(on === true ? 'Showed the dashboard panel' : on === false ? 'Hid the dashboard panel' : 'Changed the dashboard panel'), ...panelOf(f)]
+    },
+    doing: (f) => [t(f.flag('on') === false ? 'Hiding the dashboard panel' : 'Showing the dashboard panel'), ...panelOf(f)],
+    failed: (f) => [t(f.flag('on') === false ? 'Could not hide the dashboard panel' : 'Could not show the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)],
+  },
+  // Recorded only where the choices kept could not be read, and count as
+  // none made.
+  'dashboard.read': {
+    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels and order are shown')],
+    doing: () => [t('Reading the saved dashboard choices')],
+  },
+  'dashboard.arrange': {
+    ...plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
+    failed: (f) => [t('Could not change the order of the dashboard panels'), ...dashboardRefused(f)],
+  },
+  // An item by its number alone. An item added has a reason where the queue
+  // before it could not be read and was set aside.
+  'work_queue.add': {
+    done: (f) => {
+      if (f.text('reason') === null) return [t(`Added ${itemOf(f)} to the work queue`)]
+      return [t(`Added ${itemOf(f)} to a new work queue and kept the file of the one before, which could not be read`)]
+    },
+    doing: () => [t('Adding an item to the work queue')],
+    failed: (f) => [t('Could not add an item to the work queue'), ...queueRefused(f)],
+  },
+  'work_queue.change': {
+    done: (f) => [t(`Changed ${itemOf(f)} of the work queue`)],
+    doing: (f) => [t(`Changing ${itemOf(f)} of the work queue`)],
+    failed: (f) => [t(`Could not change ${itemOf(f)} of the work queue`), ...queueRefused(f)],
+  },
+  'work_queue.settle': {
+    done: (f) => [t(`Settled ${itemOf(f)} of the work queue`)],
+    doing: (f) => [t(`Settling ${itemOf(f)} of the work queue`)],
+    failed: (f) => [t(`Could not settle ${itemOf(f)} of the work queue`), ...queueRefused(f)],
+  },
+  // Recorded only where the queue could not be read.
+  'work_queue.unsettled': {
+    ...plainCall('Read the open items of the work queue', 'Reading the open items of the work queue'),
+    failed: (f) => [t('Could not read the open items of the work queue'), ...queueRefused(f)],
+  },
+  'work_queue.settled': {
+    ...plainCall('Read the settled items of the work queue', 'Reading the settled items of the work queue'),
+    failed: (f) => [t('Could not read the settled items of the work queue'), ...queueRefused(f)],
+  },
   'user_settings.set_every_shell_command': {
     done: (f) => {
       const on = f.flag('on')
@@ -844,6 +943,13 @@ const CALLS: Record<string, Call> = {
     },
     doing: () => [t(`Changing ${ACCOUNT_SETTING}`)],
   },
+}
+
+// Why any change of the dashboard was not kept.
+const NOT_SAVED = {
+  unreachable: 'Could not save the change. The server is not responding.',
+  settings_unreadable: 'Could not save the change. The settings file cannot be read.',
+  newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
 }
 
 export const W = {
@@ -1060,6 +1166,67 @@ export const W = {
     notDeleted: (name: string) => `Could not delete ${isolated(name)}.`,
     notDeletedUnreachable: (name: string) => `Could not delete ${isolated(name)}. The server is not responding.`,
     notAFile: (name: string) => `${isolated(name)} is not a file the App can delete.`,
+  },
+
+  // The dashboard: the words of a panel that the panel does not bring; and
+  // how the dashboard, or one panel, stands where it is not drawn, by the
+  // server's word for it or the App's own.
+  dashboard: {
+    title: 'Dashboard',
+    // The way back to the conversation: its name, and its words.
+    back: 'Back to the conversation',
+    backShort: 'Conversation',
+    loading: 'Loading…',
+    failed: 'Could not load the dashboard.',
+    failedFor: {
+      unreachable: 'Could not load the dashboard. The server is not responding.',
+      settings_unreadable: 'Could not load the dashboard. The settings file cannot be read.',
+    } as Record<string, string>,
+    empty: 'No panels are shown.',
+    refresh: (title: string) => `Refresh ${isolated(title)}`,
+    refreshing: 'Refreshing…',
+    // Why a panel could not be filled, by the server's word for it; and,
+    // where there is none for it here, that a panel never read could not be
+    // loaded, or that one read before could not be refreshed.
+    notLoaded: 'Could not load this panel.',
+    notRefreshed: 'Could not refresh.',
+    notFilledFor: {
+      unreachable: 'The server is not responding.',
+      memory_unavailable: 'The memory is unavailable.',
+      queue_unread: 'The work queue cannot be read.',
+      settings_unreadable: 'The settings file cannot be read.',
+    } as Record<string, string>,
+    // Why a panel shown or hidden was not kept, and why the panels' order
+    // was not, which a panel it names that has gone refuses whole.
+    notSaved: 'Could not save the change.',
+    notSavedFor: { ...NOT_SAVED, unknown_panel: 'This panel is no longer available.' } as Record<string, string>,
+    notArrangedFor: { ...NOT_SAVED, unknown_panel: 'The panels have changed. Try again.' } as Record<string, string>,
+    // A panel that was read and holds nothing.
+    nothing: 'Nothing to show.',
+    // The name of a status, and of when a meter's share starts again; and
+    // the state of a tool that no reply has reported since the server
+    // started. Its other states are the words of Connections.
+    status: 'Status',
+    resets: 'Resets',
+    notSeen: 'Not checked yet',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    tomorrow: 'Tomorrow',
+    at: (day: string, time: string) => `${day} at ${time}`,
+    // A row's facts, in one line.
+    between: ' · ',
+    // The words that join a panel's own in the sentence a screen reader
+    // hears of it at a glance (lib/glance.ts). They say nothing of what the
+    // panel is about, so that they fit any tool's.
+    spoken: {
+      today: 'today',
+      yesterday: 'yesterday',
+      tomorrow: 'tomorrow',
+      of: (name: string, value: string) => `${name}: ${value}`,
+      dated: (name: string, time: string) => `${name}, ${time}`,
+      next: (name: string) => `Next: ${name}`,
+      more: (count: number) => `${figure(count)} more`,
+    },
   },
 
   failure: {
@@ -1425,6 +1592,8 @@ export const W = {
       scheduler: 'Scheduler',
       tool_server: 'Tool server',
       requests: 'App requests',
+      dashboard: 'Dashboard',
+      work_queue: 'Work queue',
       settings: 'Settings',
       theophilus: 'Theophilus',
       log: 'Log',
@@ -1467,6 +1636,8 @@ export const W = {
       guardrails: 'Guardrails',
       user_settings: 'User settings',
       agent_photo: 'Agent photo',
+      dashboard: 'Dashboard',
+      work_queue: 'Work queue',
       memory: 'Memory',
       provider: 'Agent runtime',
       agent: 'Agent',

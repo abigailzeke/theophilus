@@ -13,9 +13,9 @@
 //
 // The types here are the server's wire shapes. Most bodies are passed on
 // as they come. The models, the memory update times, the account's usage,
-// the connections, the latest run's servers, the files under outputs/ and
-// the log are typed as unknown and shaped by their own modules, and a
-// message's files by lib/files.ts.
+// the connections, the latest run's servers, the files under outputs/, the
+// dashboard and the log are typed as unknown and shaped by their own
+// modules, and a message's files by lib/files.ts.
 
 import { readEventStream } from './events'
 import { fileOf, type AttachedFile } from './files'
@@ -268,6 +268,13 @@ export interface Api {
   // Deletes the file at a path under outputs/ for good: its parts joined by
   // "/", sent as one percent-encoded segment.
   deleteOutput(path: string): Promise<Result<unknown>>
+  // The dashboard's panels, shown and hidden, each with what it holds now;
+  // one panel shown or hidden, by its ID; and the panels put in an order, by
+  // their IDs. The last two return them as they then stand. Untrusted JSON,
+  // shaped by lib/dashboard.ts.
+  dashboard(): Promise<Result<unknown>>
+  showPanel(id: string, shown: boolean): Promise<Result<unknown>>
+  arrangePanels(order: readonly string[]): Promise<Result<unknown>>
   // Holds the notices stream open until it ends or `signal` aborts it.
   notices(handlers: NoticeHandlers, signal?: AbortSignal): Promise<NoticesOutcome>
 }
@@ -338,6 +345,9 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     mcpServers: () => call('GET', '/api/mcp-servers'),
     outputs: (before) => call('GET', before === undefined ? '/api/outputs' : pathOf`/api/outputs?before=${before}`),
     deleteOutput: (path) => call('DELETE', pathOf`/api/outputs/${path}`),
+    dashboard: () => call('GET', '/api/dashboard'),
+    showPanel: (id, shown) => call('PUT', pathOf`/api/dashboard/${id}`, { shown }),
+    arrangePanels: (order) => call('PUT', '/api/dashboard', { order }),
     notices: (handlers, signal) => notices(fetcher, handlers, signal),
   }
 }

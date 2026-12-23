@@ -4,7 +4,10 @@
 
 import { describe, expect, it } from 'vitest'
 import { plain } from '../../src/lib/grants'
-import { sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
+import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
+import { W } from '../../src/lib/words'
+import server from '../../../src/theophilus/ports/log.py?raw'
+import recording from '../../../src/theophilus/recording.py?raw'
 
 function entry(component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null): LogEntry {
   return {
@@ -98,6 +101,18 @@ const LISTED: Array<[string, string]> = [
   ['user_settings', 'user_settings.add_grants'],
   ['user_settings', 'user_settings.remove_grant'],
   ['user_settings', 'user_settings.set_every_shell_command'],
+  ['dashboard', 'panel_filled'],
+  ['dashboard', 'order_ignored'],
+  ['dashboard', 'dashboard.show'],
+  ['dashboard', 'dashboard.read'],
+  ['dashboard', 'dashboard.arrange'],
+  ['dashboard', 'user_settings.read'],
+  ['dashboard', 'memory.open_session'],
+  ['work_queue', 'work_queue.add'],
+  ['work_queue', 'work_queue.change'],
+  ['work_queue', 'work_queue.settle'],
+  ['work_queue', 'work_queue.unsettled'],
+  ['work_queue', 'work_queue.settled'],
   ['scheduler', 'at_start'],
   ['scheduler', 'at_day_start'],
   ['scheduler', 'waited_for_turn'],
@@ -166,6 +181,90 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+  })
+
+  it('says of the dashboard which panel, by its ID, and never what it holds', () => {
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: true }, 'ok')).toBe('The API server showed the dashboard panel usage.')
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'connection:fares', on: false }, 'ok')).toBe('The API server hid the dashboard panel connection:fares.')
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: false, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not hide the dashboard panel usage: the dashboard’s file was saved by a newer version of Theophilus.')
+    expect(says('dashboard', 'dashboard.read', { caller: 'api_server', reason: 'not_choices' }, 'ok')).toBe('The API server could not read the saved dashboard choices (the dashboard’s file is damaged), so the default panels and order are shown.')
+    expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 0 }, 'ok')).toBe('Filled the dashboard panel files.')
+    expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 1 }, 'ok')).toBe('Filled the dashboard panel files, leaving out 1 item that did not fit.')
+    expect(says('dashboard', 'panel_filled', { panel: 'memory', reason: 'memory_unavailable' }, 'NotFilled')).toBe('Could not fill the dashboard panel memory: the memory is unavailable.')
+    expect(says('dashboard', 'user_settings.read', {}, 'ok')).toBe('Read the settings.')
+    expect(says('user_settings', 'user_settings.read', { caller: 'dashboard' }, 'ok')).toBe('The Dashboard read the settings.')
+  })
+
+  it('says of the dashboard that its panels’ order was changed, or was not', () => {
+    expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4 }, 'ok')).toBe('The API server changed the order of the dashboard panels.')
+    expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not change the order of the dashboard panels: the dashboard’s file was saved by a newer version of Theophilus.')
+    expect(says('dashboard', 'order_ignored')).toBe('The saved order of the dashboard panels could not be read, so the default order is used.')
+  })
+
+  it('says of the dashboard why, in words, for each reason the server gives, and by the reason or the outcome itself for any other', () => {
+    const reasons = {
+      cannot_read: 'the dashboard’s file cannot be read',
+      not_a_file: 'the dashboard’s file is not a regular file',
+      too_large: 'the dashboard’s file is too large',
+      not_choices: 'the dashboard’s file is damaged',
+      newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+      memory_unavailable: 'the memory is unavailable',
+      queue_unread: 'the work queue cannot be read',
+      constructor: 'constructor',
+    }
+    for (const [reason, words] of Object.entries(reasons)) {
+      expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: true, reason }, 'ChoiceRefused')).toBe(`Could not show the dashboard panel usage: ${words}.`)
+      expect(says('dashboard', 'dashboard.arrange', { count: 4, reason }, 'ChoiceRefused')).toBe(`Could not change the order of the dashboard panels: ${words}.`)
+      expect(says('dashboard', 'dashboard.read', { reason }, 'ok')).toBe(`Could not read the saved dashboard choices (${words}), so the default panels and order are shown.`)
+      expect(says('dashboard', 'panel_filled', { panel: 'usage', reason }, 'NotFilled')).toBe(`Could not fill the dashboard panel usage: ${words}.`)
+    }
+    expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: false }, 'OSError')).toBe('Could not hide the dashboard panel usage: OSError.')
+    expect(says('dashboard', 'panel_filled', { panel: 'usage' }, 'KeyError')).toBe('Could not fill the dashboard panel usage: KeyError.')
+  })
+
+  it('says of the work queue which item, by its number, and what was done, or why it was not', () => {
+    const agent = { caller: 'tool_server' }
+    expect(says('work_queue', 'work_queue.add', { ...agent, item: 14 }, 'ok')).toBe('The Tool server added item 14 to the work queue.')
+    expect(says('work_queue', 'work_queue.add', { ...agent, item: 1, reason: 'not_a_queue' }, 'ok')).toBe('The Tool server added item 1 to a new work queue and kept the file of the one before, which could not be read.')
+    expect(says('work_queue', 'work_queue.change', { ...agent, item: 14 }, 'ok')).toBe('The Tool server changed item 14 of the work queue.')
+    expect(says('work_queue', 'work_queue.settle', { ...agent, item: 14 }, 'ok')).toBe('The Tool server settled item 14 of the work queue.')
+    expect(says('work_queue', 'work_queue.add', { ...agent, reason: 'full' }, 'QueueRefused')).toBe('Could not add an item to the work queue: it holds as many open items as it can.')
+    expect(says('work_queue', 'work_queue.change', { ...agent, item: 9, reason: 'no_item' }, 'QueueRefused')).toBe('Could not change item 9 of the work queue: no open item has that number.')
+    expect(says('work_queue', 'work_queue.settle', { ...agent, item: 9, reason: 'no_item' }, 'QueueRefused')).toBe('Could not settle item 9 of the work queue: no open item has that number.')
+    expect(says('work_queue', 'work_queue.unsettled', { caller: 'dashboard', reason: 'newer_version' }, 'QueueUnread')).toBe('Could not read the open items of the work queue: its file was saved by a newer version of Theophilus.')
+    expect(says('work_queue', 'work_queue.settled', { ...agent, reason: 'constructor' }, 'QueueUnread')).toBe('Could not read the settled items of the work queue: constructor.')
+    // A change that could not be written, as on a full disk.
+    expect(says('work_queue', 'work_queue.add', { ...agent, reason: 'cannot_write', errno: 'ENOSPC' }, 'OSError')).toBe('Could not add an item to the work queue: its file could not be saved.')
+    expect(says('work_queue', 'work_queue.settle', { ...agent, item: 9, reason: 'cannot_write', errno: 'EIO' }, 'OSError')).toBe('Could not settle item 9 of the work queue: its file could not be saved.')
+    expect(says('work_queue', 'work_queue.add', agent, 'OSError')).toBe('Could not add an item to the work queue: OSError.')
+  })
+
+  // What the server's own tables of the two name, so that an entry added to
+  // either there has a sentence here.
+  it.each([['DashboardFile', 'dashboard'], ['WorkQueue', 'work_queue']])('has a sentence for each call of the server’s %s that is logged', (interface_, part) => {
+    const table = recording.slice(recording.indexOf(`Table(${interface_}, "${part}"`))
+    const names = [...table.slice(0, table.indexOf('}, own=True)')).matchAll(/^ {4}"(\w+)": Member\(/gm)].map(([, name]) => `${part}.${name}`)
+    expect(names.length).toBeGreaterThan(1)
+    expect(names.filter((name) => says(part, name).startsWith(UNKNOWN))).toEqual([])
+  })
+
+  // An entry of no call is in no table: recording.py records it by its part,
+  // in quotes or by a constant of its own, and its name. The one record of
+  // another shape is the tables'.
+  it('has a sentence for each entry of recording.py’s that is no call', () => {
+    const constants = new Map([...recording.matchAll(/^(\w+_PART) = "(\w+)"$/gm)].map(([, name, part]) => [name, part]))
+    const entries = [...recording.matchAll(/self\.record\((?:"(\w+)"|(\w+_PART)), "(\w+)"/g)].map(([, part, constant, name]) => [part ?? constants.get(constant) ?? constant, name])
+    expect(entries.length).toBe(recording.split('self.record(').length - 2)
+    expect(recording).toContain('self.record(component, table.entry(name)')
+    expect(entries).toContainEqual(['dashboard', 'order_ignored'])
+    expect(entries.filter(([part, name]) => says(part, name).startsWith(UNKNOWN))).toEqual([])
+  })
+
+  it('has a component of its own for every component of the server’s log, which the filter offers in one part', () => {
+    const components = [...(server.match(/^COMPONENTS = frozenset\(\{([^}]*)\}\)/m)?.[1] ?? '').matchAll(/"(\w+)"/g)].map(([, name]) => name)
+    expect(components.length).toBeGreaterThan(15)
+    expect(PARTS.flatMap((part) => [...part.components]).sort()).toEqual([...components].sort())
+    expect(components.filter((name) => !Object.hasOwn(W.log.components, name))).toEqual([])
   })
 
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {

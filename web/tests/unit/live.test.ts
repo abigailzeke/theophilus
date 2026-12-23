@@ -36,17 +36,23 @@ describe('a notice', () => {
     expect({ raised: one.store.state.outputsNoticed - before, reads: READS_FOR[kind].includes('outputs') }).toEqual({ raised: 1, reads: true })
   })
 
-  it('of the work queue, which nothing in the App shows, is passed over: it reads nothing, and the next is read as ever', async () => {
+  it('of the work queue has the dashboard read again, and nothing else', async () => {
     const one = await opened()
     const before = { ...one.calls }
+    const noticed = one.store.state.dashboardNoticed
     one.announce('queue')
     one.advance(GATHER)
     await settle()
-    expect(one.calls).toEqual(before)
-    one.announce('message')
+    expect([one.calls, one.store.state.dashboardNoticed]).toEqual([before, noticed + 1])
+  })
+
+  it.each(['panels', 'settings', 'servers', 'session', 'memory', 'reply_ended', 'outputs', 'queue'])('raises at %s the count at which the dashboard, while it is held, is read again', async (kind) => {
+    const one = await opened()
+    const before = one.store.state.dashboardNoticed
+    one.announce(kind)
     one.advance(GATHER)
     await settle()
-    expect(one.calls).toEqual({ ...before, messages: before.messages + 1 })
+    expect({ raised: one.store.state.dashboardNoticed - before, reads: READS_FOR[kind].includes('dashboard') }).toEqual({ raised: 1, reads: true })
   })
 
   it('reads again what its kind touches, once for the notices that come together', async () => {
@@ -357,8 +363,34 @@ describe('the device that sent the message', () => {
     expect(one.calls.messages).toBe(read + 2)
   })
 
-  it('still reads for its own turn the usage and the files under outputs/ alone, which no stream shows', () => {
-    expect([...AFTER_OWN]).toEqual(['usage', 'outputs'])
+  it('has the dashboard read again while its own reply is still being written, where the agent adds to the work queue', async () => {
+    const one = await opened()
+    let end = () => {}
+    one.world.steps.push(async (_id, _text, handlers) => {
+      handlers.notice?.(one.server.number)
+      one.announce('message')
+      one.announce('queue')
+      await new Promise<void>((resolve) => (end = resolve))
+      return { kind: 'reply', text: 'It waits in the queue.', contextTokens: 1, contextWindow: 2 }
+    })
+    const [noticed, read] = [one.store.state.dashboardNoticed, one.calls.messages]
+    one.store.send('Which night suits?')
+    await settle()
+    one.advance(GATHER)
+    await settle()
+    const during = [one.store.state.dashboardNoticed - noticed, one.calls.messages - read]
+    end()
+    await settle()
+    expect(during).toEqual([1, 0])
+    // And once more after its end, for what else the reply changed.
+    one.announce('reply_ended')
+    one.advance(GATHER)
+    await settle()
+    expect(one.store.state.dashboardNoticed - noticed).toBe(2)
+  })
+
+  it('still reads for its own turn the usage, the files under outputs/ and the dashboard alone, which no stream shows', () => {
+    expect([...AFTER_OWN]).toEqual(['usage', 'outputs', 'dashboard'])
   })
 
   // Each kind of its own turn's notices, asking for every read, or for the
@@ -378,7 +410,7 @@ describe('the device that sent the message', () => {
 })
 
 // Every read a notice may ask for.
-const EVERY: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage', 'outputs']
+const EVERY: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage', 'outputs', 'dashboard']
 
 // The reads the notices module asks for when a device that holds its own
 // stream hears a notice of kind from its turn, and the stream then ends
