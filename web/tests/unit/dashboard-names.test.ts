@@ -87,9 +87,10 @@ const FORBIDDEN = [...new Set(NAMES.map(wordsOf))]
 
 // What the code every panel is drawn from says of one panel or one tool,
 // each by its file and the name or the literal.
-function saidOfOne(files) {
+function saidOfOne(given) {
+  const files = new Map(given).set(ICONS, given.get(ICONS).replace(ROWS, '$1}'))
   const table = files.get(TABLE)
-  const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []')).set(ICONS, files.get(ICONS).replace(ROWS, '$1}'))
+  const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []'))
   return drawnFrom(cut).flatMap(([file, { names, literals }]) => {
     const said = [path.basename(file).replace(/\.\w+$/, ''), ...names, ...literals].filter((text) => FORBIDDEN.some((name) => wordsOf(text).includes(name)))
     const ofATool = literals.filter((text) => KINDS.some((kind) => text.toLowerCase().startsWith(`${kind}:`)))
