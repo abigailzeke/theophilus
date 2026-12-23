@@ -4,9 +4,10 @@
 // on its tool's state, with nothing blurred of its own; open, as wide as it
 // is let be, the title over the panel whole; its one control, its name, its
 // ring and the presses that open it and close it; its words and its marks,
-// from pixels, over black passing beneath it and over white; and, on a
-// phone, its control and its sides at each width.
-import { atWidths, fixtures, fromPixels, wholeWords } from './panel-look.mjs'
+// from pixels, over black passing beneath it and over white, at rest and, on
+// a laptop, under the pointer; and, on a phone, its control and its sides at
+// each width.
+import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 
 export { fixtures }
 
@@ -101,20 +102,20 @@ export default async function panelCapsule(kit) {
     [rest, closed, spaced].every((each) => each.open === 'false' && !each.wide && !each.whole && each.others === 0) && [opened, entered].every((each) => each.open === 'true' && each.wide && each.whole && each.others === 1) && entered.focused && spaced.focused, JSON.stringify({ rest, opened, closed, entered, spaced }))
   check('focused by the keyboard, it draws the theme\'s ring of 3 inside its own edge, 3 to 1 against its fill', ring.style === 'solid' && ring.width === 3 && ring.offset === -3 && ring.colour === ring.ring && ring.contrast >= 3 && ring.radius === '28px', JSON.stringify(ring))
 
-  // Words and marks, from pixels, whatever passes beneath.
-  const faint = []
-  for (const [passing, colour] of [['black', 'rgb(0, 0, 0)'], ['white', 'rgb(255, 255, 255)']]) {
-    let [words, marks] = [Infinity, Infinity]
-    for (const each of [...Object.keys(CLOSED), ...LONGS, ...Object.keys(OPEN).map((one) => `open-${one}`)]) {
-      const found = await fromPixels(page, state(`capsule-${each}`), colour)
-      if (!found.read) faint.push(`${each}: nothing read`)
-      faint.push(...found.problems.map((problem) => `${each} over ${passing}, ${problem}`))
-      words = Math.min(words, found.words)
-      marks = Math.min(marks, found.marks)
+  // Words and marks, from pixels, whatever passes beneath: at rest, and with
+  // the mouse on the capsule. A phone has no hover.
+  const drawn = [...Object.keys(CLOSED), ...LONGS, ...Object.keys(OPEN).map((one) => `open-${one}`)].map((each) => state(`capsule-${each}`))
+  for (const [how, at] of [['at rest', null], ...(mode.viewport.isMobile ? [] : [['under the pointer', pointedAt(kit, '[data-testid=capsule-control]')]])]) {
+    const faint = []
+    for (const [passing, over] of [['black', 'rgb(0, 0, 0)'], ['white', 'rgb(255, 255, 255)']]) {
+      const found = await lowestOf(page, drawn, { over, at })
+      faint.push(...found.problems.map((problem) => `over ${passing}, ${problem}`))
+      console.log(`  panel-capsule, ${mode.name}: from pixels, ${how}, over ${passing} passing, the lowest words ${found.words.toFixed(2)} to 1, the lowest marks ${found.marks.toFixed(2)} to 1`)
     }
-    console.log(`  panel-capsule, ${mode.name}: from pixels, over ${passing} passing, the lowest words ${words.toFixed(2)} to 1, the lowest marks ${marks.toFixed(2)} to 1`)
+    check(`from pixels, ${how}, every word of a capsule, closed and open, keeps 4.5 to 1 and every mark 3 to 1, with black passing beneath it and with white`, faint.length === 0, faint.join(' | '))
   }
-  check('from pixels, every word of a capsule, closed and open, keeps 4.5 to 1 and every mark 3 to 1, with black passing beneath it and with white', faint.length === 0, faint.join(' | '))
+  await page.mouse.move(0, 0)
+  await settle()
 
   if (!mode.viewport.isMobile) return
   const narrow = await atWidths(kit, () => page.$eval(section, (root) => [...window.e2e.controls(root).problems, ...window.e2e.pastTheSide(root.querySelectorAll('*')), ...(document.documentElement.scrollWidth > window.innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [])]))

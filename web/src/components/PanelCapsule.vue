@@ -14,8 +14,10 @@
 // is for whoever holds it to say.
 //
 // It stands on the theme's fill and blurs nothing: the layer that holds it
-// has the one blur beneath every capsule. One whose tool wants something,
-// or has failed, stands on that state's own ground while it is closed.
+// has the one blur beneath every capsule. Under the pointer the fill is
+// whole, so that the words hold over whatever passes with the pointer's
+// shade on them. One whose glance has the ground of a tool that wants
+// something, or of a failure, stands on that ground while it is closed.
 // Where the panel could not be read again, what it showed stays, and why
 // stands beside it.
 import { ChevronUpIcon, TriangleAlertIcon } from '@lucide/vue'
@@ -71,7 +73,7 @@ const blocks = computed(() => drawnBlocks(props.panel))
   <div
     data-testid="panel-capsule"
     :data-open="open ? '' : undefined"
-    :class="['relative max-w-full min-w-0 rounded-panel shadow-fill', open ? 'w-full' : 'w-fit', !open && tone ? tone.ground : 'bg-popover/fill text-popover-foreground']"
+    :class="['relative max-w-full min-w-0 rounded-panel shadow-fill', open ? 'w-full' : 'w-fit', !open && tone ? tone.ground : 'bg-popover/fill text-popover-foreground transition-colors hover:bg-popover motion-reduce:transition-none']"
   >
     <button
       data-testid="capsule-control"

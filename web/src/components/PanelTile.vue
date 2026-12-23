@@ -62,7 +62,7 @@ watch(
     data-testid="panel-tile"
     :data-size="size"
     :data-ground="ground"
-    :class="['@container relative isolate flex min-w-0 flex-col overflow-hidden rounded-panel p-4', LEAST[size], GROUNDS[ground]]"
+    :class="['group/tile @container relative isolate flex min-w-0 flex-col overflow-hidden rounded-panel p-4', LEAST[size], GROUNDS[ground]]"
   >
     <div :class="['flex flex-1 flex-col', isBeside && 'w-[calc(50%-var(--spacing)*2)]']">
       <!-- Why it is not newer has a line of its own under the title, or the

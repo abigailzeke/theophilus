@@ -7,9 +7,10 @@
 // be read again and one with nothing to say; its one control, which is the
 // whole of it, its name and its ring, and the control that asks for the
 // panel again, which the page answers when it is told to here; its words
-// and its marks against what is behind them, from pixels; and, on a phone,
-// its controls and its sides at each width.
-import { atWidths, fixtures, fromPixels, wholeWords } from './panel-look.mjs'
+// and its marks against what is behind them, from pixels, at rest and, on a
+// laptop, under the pointer and pressed; and, on a phone, its controls and
+// its sides at each width.
+import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-look.mjs'
 
 export { fixtures }
 
@@ -142,18 +143,41 @@ export default async function panelTile(kit) {
     isAs(unread, { again: 'free', ground: 'wrong', leads: WHY, says: '' }) && isAs(first, { again: 'held', ground: 'plain', leads: 'a shape', says: 'Weekly usage is loading' }) && isAs(still, { again: 'free', ground: 'wrong', leads: WHY, says: WHY }) && whole.again === null && whole.ground === 'plain' && whole.leads.startsWith('24%') && whole.says === '', JSON.stringify({ unread, first, still, whole }))
   await page.evaluate(() => document.activeElement?.blur())
 
-  // Words and marks, from pixels.
-  let [words, marks] = [Infinity, Infinity]
-  const faint = []
-  for (const each of [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long']) {
-    const found = await fromPixels(page, state(each))
-    if (!found.read) faint.push(`${each}: nothing read`)
-    faint.push(...found.problems.map((problem) => `${each}, ${problem}`))
-    words = Math.min(words, found.words)
-    marks = Math.min(marks, found.marks)
+  // Words and marks, from pixels: at rest, and with the mouse on the tile,
+  // then pressed, and on the control in its head. A phone has no hover.
+  const drawn = [...EACH.map((one) => one.state), ...Object.keys(STATES).map((one) => `tile-${one}`), 'tile-long-status', 'tile-long-wanting', 'tile-long-well', 'tile-long'].map(state)
+  const hold = async (how, words, selectors, at) => {
+    const found = await lowestOf(page, selectors, { at })
+    console.log(`  panel-tile, ${mode.name}: from pixels, ${how}, the lowest words ${found.words.toFixed(2)} to 1, the lowest marks ${found.marks.toFixed(2)} to 1`)
+    check(`from pixels, ${words}, every word of a tile keeps 4.5 to 1 and every mark 3 to 1 against the least favourable point behind it, on each of its grounds`, found.problems.length === 0, found.problems.join(' | '))
   }
-  console.log(`  panel-tile, ${mode.name}: from pixels, the lowest words ${words.toFixed(2)} to 1, the lowest marks ${marks.toFixed(2)} to 1`)
-  check('from pixels, every word of a tile keeps 4.5 to 1 and every mark 3 to 1 against the least favourable point behind it, on each of its grounds', faint.length === 0, faint.join(' | '))
+  await hold('at rest', 'at rest', drawn, null)
+  if (!mode.viewport.isMobile) {
+    const onTitle = pointedAt(kit, '[data-testid=tile-title]')
+    const onAgain = pointedAt(kit, '[data-testid=tile-retry]')
+    await hold('under the pointer', 'under the pointer', drawn, onTitle)
+    await hold('pressed', 'pressed', drawn, async (selector) => {
+      const isThere = await onTitle(selector)
+      await page.mouse.down()
+      await settle()
+      return async () => {
+        const is = await isThere() && await page.$eval(`${selector} [data-testid=tile-title]`, (title) => title.matches(':active'))
+        // Let go of elsewhere, so that it is no press.
+        await page.mouse.move(0, 0)
+        await page.mouse.up()
+        return is
+      }
+    })
+    const colours = []
+    await hold('its control to try again under the pointer', 'its control to try again under the pointer', Object.keys(FAILED).map((one) => state(`tile-${one}`)), async (selector) => {
+      const isThere = await onAgain(selector)
+      colours.push(...await page.$eval(`${selector} [data-testid=tile-retry]`, (control) => (getComputedStyle(control).color === window.e2e.colour('destructive') ? [] : [getComputedStyle(control).color])))
+      return isThere
+    })
+    check('the control to try again keeps the failure\'s colour under the pointer', colours.length === 0, colours.join(' | '))
+    await page.mouse.move(0, 0)
+    await settle()
+  }
 
   if (!mode.viewport.isMobile) return
   const narrow = await atWidths(kit, async () => [

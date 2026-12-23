@@ -31,20 +31,54 @@ export async function atWidths({ page, mode, settle }, look) {
 
 // The least contrast, from pixels, of every word and every mark drawn in
 // what `selector` finds, against what is behind it: each word at 4.5 to 1,
-// and each icon and each ring's share at 3 to 1. The words and the marks are
-// hidden, a picture is read, and every pixel of the box each had is held
-// against its own ink, so that a ground that is a gradient, a fill let
+// and each icon and each share's ring or bar at 3 to 1. The words and the
+// marks are hidden, a picture is read, and every pixel of the box each had is
+// held against its ink, so that a ground that is a gradient, a fill let
 // through, or a mark laid faint behind the words counts as it is drawn.
-// `over` is a colour put behind the whole of it meanwhile.
-export async function fromPixels(page, selector, over = null) {
+// `over` is a colour put behind the whole of it meanwhile. With `isShaded`
+// something is laid over the words too, as the pointer's shade is, and each
+// one's ink is read from a second picture, in which its box is filled with
+// it; without, it is the ink the page computes.
+async function fromPixels(page, selector, over, isShaded) {
   const { items, clip } = await page.$eval(selector, hide, over)
-  const picture = await page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: true })
-  const least = await page.evaluate(leastOf, picture, clip, items)
+  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: true })
+  const behind = await picture()
+  if (isShaded) await page.$eval(selector, fill)
+  const filled = isShaded ? await picture() : null
+  const least = await page.evaluate(leastOf, behind, filled, clip, items)
   await page.$eval(selector, show)
   const words = least.filter((each) => each.meant === 4.5)
   const marks = least.filter((each) => each.meant === 3)
   const lowest = (some) => Math.min(...some.map((each) => each.least))
-  return { problems: least.filter((each) => each.least < each.meant).map((each) => `${each.least.toFixed(2)}: ${each.what}`), words: lowest(words), marks: lowest(marks), read: least.length }
+  return { problems: least.filter((each) => !(each.least >= each.meant)).map((each) => `${each.least.toFixed(2)}: ${each.what}`), words: lowest(words), marks: lowest(marks), read: least.length }
+}
+
+// The least contrast, so, of what each of `selectors` finds, one after
+// another: the lowest of the words and of the marks, and a line for each
+// problem, by the state it is of. `at`, where it is given, puts the pointer
+// where it is to be before each is read, and gives what says whether it was
+// there to the end.
+export async function lowestOf(page, selectors, { over = null, at = null } = {}) {
+  const found = { words: Infinity, marks: Infinity, problems: [] }
+  for (const selector of selectors) {
+    const what = selector.replace(/^.*kit-([a-z-]+).*$/, '$1')
+    const isThere = await at?.(selector)
+    const { words, marks, problems, read } = await fromPixels(page, selector, over, at !== null)
+    if (at && !(await isThere())) found.problems.push(`${what}: the pointer is not on it`)
+    if (!read) found.problems.push(`${what}: nothing read`)
+    found.problems.push(...problems.map((problem) => `${what}, ${problem}`))
+    found.words = Math.min(found.words, words)
+    found.marks = Math.min(found.marks, marks)
+  }
+  return found
+}
+
+// Puts the mouse on the control that `control` finds in what a selector
+// finds, and gives what says whether it is there still.
+export const pointedAt = ({ page, settle }, control) => async (selector) => {
+  await page.hover(`${selector} ${control}`)
+  await settle()
+  return () => page.$eval(`${selector} ${control}`, (element) => element.matches(':hover'))
 }
 
 // Runs in the page: what is drawn of each word and each mark, with its ink,
@@ -63,20 +97,25 @@ function hide(root, over) {
     }
     return right - left > 1 && bottom - top > 1 ? { x: left + scrollX, y: top + scrollY, width: right - left, height: bottom - top } : null
   }
-  const add = (what, ink, meant, rects, from) => items.push(...rects.map((rect) => shownOf(rect, from)).filter(Boolean).map((box) => ({ what, ink, meant, ...box })))
+  const add = (what, meant, rects, element, ink) => {
+    const boxes = rects.map((rect) => shownOf(rect, element)).filter(Boolean)
+    if (boxes.length) element.dataset.ink = ink
+    items.push(...boxes.map((box) => ({ what, meant, ink, ...box })))
+  }
   for (const element of window.e2e.texts(root, { anywhere: true })) {
     for (const node of element.childNodes) {
       if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue
       const range = document.createRange()
       range.selectNodeContents(node)
-      add(`"${node.textContent.trim().slice(0, 30)}"`, getComputedStyle(element).color, 4.5, [...range.getClientRects()], element)
+      add(`"${node.textContent.trim().slice(0, 30)}"`, 4.5, [...range.getClientRects()], element, getComputedStyle(element).color)
     }
   }
   const marks = [...root.querySelectorAll('svg')].filter((svg) => !window.e2e.unseen(svg) && getComputedStyle(svg.parentElement).opacity === '1' && getComputedStyle(svg).opacity === '1')
   for (const svg of marks) {
-    const ring = svg.closest('[data-slot=progress], [data-slot=spinner]') && svg.querySelector('circle:last-of-type')
     if (svg.closest('[data-slot=spinner]')) continue
-    add(ring ? 'a ring’s share' : `the icon ${svg.closest('[data-testid]')?.dataset.testid}`, getComputedStyle(ring || svg).stroke.startsWith('rgb') ? getComputedStyle(ring || svg).stroke : getComputedStyle(svg).color, 3, [svg.getBoundingClientRect()], svg)
+    const share = svg.closest('[data-slot=progress], [data-testid=meter-bar]') && svg.querySelector('circle:last-of-type, rect:last-of-type')
+    const { stroke, fill, color } = getComputedStyle(share || svg)
+    add(share ? 'a share’s ring or bar' : `the icon ${svg.closest('[data-testid]')?.dataset.testid}`, 3, [svg.getBoundingClientRect()], svg, [stroke, share ? fill : color].find((ink) => ink.startsWith('rgb')))
     svg.dataset.hidden = svg.style.visibility
     svg.style.visibility = 'hidden'
   }
@@ -86,31 +125,55 @@ function hide(root, over) {
   return { items, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
 }
 
+// Runs in the page, after hide(): each word and each mark as a box of its
+// ink, where it stands among what is over it and under it.
+function fill(root) {
+  for (const element of root.querySelectorAll('[data-ink]')) {
+    element.style.backgroundColor = element.dataset.ink
+    if (element.dataset.hidden === undefined) continue
+    element.style.visibility = element.dataset.hidden
+    for (const part of element.children) part.style.visibility = 'hidden'
+  }
+}
+
 function show(root) {
   root.style.removeProperty('-webkit-text-fill-color')
   root.style.removeProperty('background-color')
+  for (const element of root.querySelectorAll('[data-ink]')) {
+    element.style.removeProperty('background-color')
+    delete element.dataset.ink
+  }
   for (const svg of root.querySelectorAll('svg[data-hidden]')) {
     svg.style.visibility = svg.dataset.hidden
+    for (const part of svg.children) part.style.removeProperty('visibility')
     delete svg.dataset.hidden
   }
 }
 
-// Runs in the page: the least contrast of each item in the picture.
-async function leastOf(picture, clip, items) {
-  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
-  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-  const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
-  canvas.drawImage(image, 0, 0)
-  const { data } = canvas.getImageData(0, 0, image.width, image.height)
-  const scale = image.width / clip.width
-  return items.map(({ what, ink, meant, x, y, width, height }) => {
-    const [r, g, b] = ink.match(/[\d.]+/g).map(Number)
+// Runs in the page: the least contrast of each item, its ink that in the
+// middle of its box in the second picture, where there is one.
+async function leastOf(behind, filled, clip, items) {
+  const read = async (picture) => {
+    const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+    canvas.drawImage(image, 0, 0)
+    const { data } = canvas.getImageData(0, 0, image.width, image.height)
+    const at = (column, row) => {
+      const first = (row * image.width + column) * 4
+      return { r: data[first], g: data[first + 1], b: data[first + 2] }
+    }
+    return { scale: image.width / clip.width, at }
+  }
+  const { scale, at } = await read(behind)
+  const inks = filled && await read(filled)
+  return items.map(({ what, meant, ink, x, y, width, height }) => {
+    const [left, top] = [(x - clip.x) * scale, (y - clip.y) * scale]
+    const [right, bottom] = [left + width * scale, top + height * scale]
+    const drawn = inks ? inks.at(Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)) : window.kit.parse(ink)
     let least = Infinity
-    for (let row = Math.ceil((y - clip.y) * scale); row < Math.floor((y + height - clip.y) * scale); row += 1) {
-      for (let column = Math.ceil((x - clip.x) * scale); column < Math.floor((x + width - clip.x) * scale); column += 1) {
-        const at = (row * image.width + column) * 4
-        least = Math.min(least, window.kit.ratio({ r, g, b }, { r: data[at], g: data[at + 1], b: data[at + 2] }))
-      }
+    for (let row = Math.ceil(top); row < Math.floor(bottom); row += 1) {
+      for (let column = Math.ceil(left); column < Math.floor(right); column += 1) least = Math.min(least, window.kit.ratio(drawn, at(column, row)))
     }
     return { what, meant, least }
   })
