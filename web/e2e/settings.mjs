@@ -7,24 +7,23 @@
 // In Settings it checks the four sections, Agent, Session, You and Log, in
 // order, each with its heading and its line, and what each holds; that
 // "New session" is nowhere in it, and the account's usage is the week's,
-// under the context, only while the server reports one; Models' two roles;
-// Settings' looks against the theme, at rest and each control focused by
-// the keyboard; on a laptop, that the index beside the sections moves to each, by
-// the pointer and by the keyboard, and marks the one in view as the user
-// scrolls; on a phone, that there is no index. It chooses Dark on a light
-// system and Light on a dark one, and measures Settings in each. It reloads
-// the App under each choice, with the system in light and in dark, and
-// checks that the choice was applied before the first paint: on the root
-// and the page's color-scheme when the body began, and in the background
-// of the first frame; that System follows the system while the page is
-// open; that the choice holds on the first start and in the Log; and, in
-// a browser that refuses the page its storage, that a line under
+// under the context, an empty track while there is no reading; Models' two
+// roles; Settings' looks against the theme, at rest and each control
+// focused by the keyboard; on a laptop, that the index beside the sections
+// moves to each, by the pointer and by the keyboard, and marks the one in
+// view as the user scrolls; on a phone, that there is no index. It chooses
+// Dark on a light system and Light on a dark one, and measures Settings in
+// each. It reloads the App under each choice, with the system in light and
+// in dark, and checks that the choice was applied before the first paint:
+// on the root and the page's color-scheme when the body began, and in the
+// background of the first frame; that System follows the system while the
+// page is open; that the choice holds on the first start and in the Log;
+// and, in a browser that refuses the page its storage, that a line under
 // Appearance says the choice lasts until the page is closed, and Settings
 // shows the look the page has. Back from the Log, Settings is at its Log
-// section, with the focus on "View log". It
-// searches the built App's own text, and the Log's sentences of the
-// memory's calls as drawn, for save, saved or saving beside memory or
-// session.
+// section, with the focus on "View log". It searches the built App's own
+// text, and the Log's sentences of the memory's calls as drawn, for save,
+// saved or saving beside memory or session.
 //
 // At each screen it measures the contrast of every piece of text against
 // what is behind it, and fails below 4.5 to 1, the size of every control,
