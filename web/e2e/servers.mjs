@@ -8,8 +8,8 @@
 //   fake memory, with its Files port over a Workspace of its own and Claude
 //   Code's stand-in, started as real.mjs starts it, by startReal().
 //
-// A server is begun with { messages, earlier, files, takingIn, outputs }: the open
-// session's messages, oldest first, and the earlier sessions' messages,
+// A server is begun with { messages, earlier, files, takingIn, outputs,
+// features }: the open session's messages, oldest first, and the earlier sessions' messages,
 // newest first, each session wrapped up by the user and its update done,
 // but, `takingIn`, the newest, wrapped up by the schedule and its update
 // still running, as while the memory takes it in; each message as GET
@@ -21,8 +21,9 @@
 // the files under outputs/ in the Workspace, each {path, at, changed}, its
 // path there, where its bytes lie, and when it was last changed, in
 // milliseconds since 1970, and `unreadable` for one the server cannot read,
-// which GET /api/outputs lists. The names are
-// NAMES, confirmed. Begun, each gives, alike:
+// which GET /api/outputs lists; and `features`, the feature flags of the
+// settings file, each by its name, true or false, none by default. The names
+// are NAMES, confirmed. Begun, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is
 //   forgotten, as the server forgets one after 24 hours, resolving to
@@ -35,14 +36,15 @@
 // - unreachable(), Claude Code unreachable for the next message, so that
 //   its reply fails, the message recorded, as Claude Code's failure fails
 //   it;
-// - presenting({ words, files, held }), the next message's reply saying
-//   `words`, then presenting each of `files`, given by where its bytes lie,
-//   in turn, as the agent presents a file it wrote under outputs/, each
-//   sent in the reply's stream as a `file` event and recorded with the
-//   reply; `held`, the reply then waits to be let land. It resolves to
-//   presented(), the file objects of the files presented, once every one
-//   is, as the reply's stream carries them, and land(), the reply let
-//   land;
+// - presenting({ words, files, held, thinking }), the next message's reply
+//   saying `words`, then presenting each of `files`, given by where its
+//   bytes lie, in turn, as the agent presents a file it wrote under
+//   outputs/, each sent in the reply's stream as a `file` event and
+//   recorded with the reply; `held`, the reply then waits to be let land;
+//   and `thinking`, it says nothing at all until it is let speak. It
+//   resolves to presented(), the file objects of the files presented, once
+//   every one is, as the reply's stream carries them, speak(), the reply
+//   let speak, and land(), the reply let land;
 // - uploads(made), how many uploads of a file the server received, every
 //   POST /api/files, refused or not, once it has counted the `made` that the
 //   page was heard to make (exchanges().posted()), and reads(id), how many
@@ -248,10 +250,11 @@ export const stubServer = {
   scripted: true,
   // The folder its pictures go to, within a drive's own.
   pictures: '',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [] } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], features = {} } = {}) {
     const served = Object.fromEntries(filesOf({ messages, earlier, files }).map(({ file, at }) => [`/api/files/${file.id}`, { type: file.media_type, path: at, direction: file.direction, name: file.name }]))
     const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
-    stub.state.names = { confirmed: true, ...NAMES }
+    const on = Object.keys(features).filter((name) => features[name])
+    stub.state.names = { confirmed: true, ...NAMES, ...(on.length ? { features: on } : {}) }
     stub.state.messages = structuredClone(messages)
     stub.state.earlier = structuredClone(earlier)
     stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
@@ -288,12 +291,15 @@ export const stubServer = {
       }),
       // A turn of its own: her message recorded, the words said, and each
       // file presented in turn, a moment apart.
-      presenting: async ({ words = '', files: given, held = false }) => {
+      presenting: async ({ words = '', files: given = [], held = false, thinking = false }) => {
         let land = () => {}
         const landing = held ? new Promise((resolve) => (land = resolve)) : null
+        let speak = () => {}
+        const speaking = thinking ? new Promise((resolve) => (speak = resolve)) : null
         let presented = null
         stub.script(async (turn) => {
           if (!turn.record()) return
+          await speaking
           if (words) turn.piece(words)
           const objects = []
           for (const where of given) {
@@ -306,6 +312,7 @@ export const stubServer = {
         })
         return {
           presented: () => presentedOf(() => presented, given, 'the stub'),
+          speak: async () => speak(),
           land: async () => land(),
         }
       },
@@ -330,7 +337,7 @@ export const realServer = {
   name: 'the real server',
   scripted: false,
   pictures: 'real',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [] } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], features = {} } = {}) {
     filesOf({ messages, earlier, files })
     const server = await startReal()
     try {
@@ -338,6 +345,7 @@ export const realServer = {
       if (kept !== messages.length + earlier.length) throw new Error(`the real server kept ${kept} messages of the ${messages.length + earlier.length} given`)
       const written = (await server.command({ outputs })).outputs
       if (written !== outputs.length) throw new Error(`the real server wrote ${written} files under outputs/ of the ${outputs.length} given`)
+      if (Object.keys(features).length) await server.command({ features })
     } catch (error) {
       await server.stop().catch(() => {})
       throw error
@@ -364,10 +372,11 @@ export const realServer = {
       unreachable: () => server.command({ unreachable: {} }),
       // Its stand-in told what to say and present, each file through the
       // Tool server's present tool.
-      presenting: async ({ words = '', files: given, held = false }) => {
-        await server.command({ presenting: { words, files: given, held } })
+      presenting: async ({ words = '', files: given = [], held = false, thinking = false }) => {
+        await server.command({ presenting: { words, files: given, held, thinking } })
         return {
           presented: () => presentedOf(async () => (await server.command({ presented: {} })).files, given, 'the real server\'s stand-in'),
+          speak: () => server.command({ speak: {} }),
           land: () => server.command({ land: {} }),
         }
       },
