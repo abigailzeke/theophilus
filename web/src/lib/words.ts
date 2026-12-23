@@ -1538,19 +1538,26 @@ export const W = {
     usageNone: 'No reading yet',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
-    next: (time: string) => `Next update at ${time}`,
-    first: (time: string) => `First update at ${time}`,
+    // When the next update is due, or the first: "in 3h", or "at 04:00"
+    // where the server gives the hour alone.
+    next: (when: string) => `Next update ${when}`,
+    first: (when: string) => `First update ${when}`,
+    atHour: (time: string) => `at ${time}`,
     updating: 'Updating memory…',
     failed: 'Memory update failed',
     updateNow: 'Update now',
     // Shown in place of the next update once the context is half full.
     halfFull: 'Update memory to keep replies accurate.',
-    // How long ago, by the device's clock: minutes under an hour, hours
-    // under two days, then the day.
+  },
+
+  // A time by its distance from now (lib/relative.ts), as it is drawn:
+  // "6h ago" behind it and "in 3h" ahead of it. A month is "mo", since "m"
+  // is the minute. A screen reader hears the browser's own long form.
+  relative: {
     justNow: 'just now',
-    minutesAgo: (minutes: number) => `${minutes} min ago`,
-    hoursAgo: (hours: number) => `${hours} h ago`,
-    onDay: (day: string) => `on ${day}`,
+    behind: (time: string) => `${time} ago`,
+    ahead: (time: string) => `in ${time}`,
+    units: { minute: 'm', hour: 'h', day: 'd', week: 'w', month: 'mo', year: 'y' },
   },
 
   // The confirmation "Update now" shows first: heading, description (split

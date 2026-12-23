@@ -34,16 +34,17 @@
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
-// - Each view's scroller passes under the top (UNDER_TOP), whose ground is
-//   the page's own at its upper edge, one surface with the phone's status
-//   area, and thins toward its foot, blurring what passes; it fades out
-//   below the words with no line, so that what passes is seen there as it
-//   is. It stays strong enough behind the words that they hold 4.5 to 1
-//   over any content, a photo black or white among it.
+// - Each view's scroller passes under the top (UNDER_TOP) and is seen
+//   passing. The top's ground is the page's own at its upper edge, one
+//   surface with the phone's status area, and falls from there, with no
+//   line at its foot. It holds no words: every word and every control of
+//   the top stands on a ground of its own, in the kit's Bubble, or in an
+//   Alert.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Bubble } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
 import { api, store } from './app'
 import type { Answer } from './lib/api'
@@ -418,20 +419,19 @@ onBeforeUnmount(() => {
       <header
         ref="header"
         data-testid="top"
-        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-top-fade md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
+        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-top-foot md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
         :class="
           view === 'conversation'
             ? 'pl-[max(--spacing(4),env(safe-area-inset-left))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]'
             : 'pl-[max(--spacing(2),env(safe-area-inset-left))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]'
         "
       >
-        <!-- The top's ground, a layer of its own beneath what the top holds,
-             so that its fade masks no word: the page's ground at full
-             strength at its upper edge, falling to 60% toward its foot, and
-             blurring what passes under it; below what the top holds, in its
-             last 9 points, the ground and the blurring fade out together,
-             with no line. -->
-        <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background to-background/60 mask-b-from-[calc(100%-var(--spacing-top-fade))] backdrop-blur-lg backdrop-saturate-140" />
+        <!-- The top's ground, a layer of its own beneath what the top holds:
+             the page's ground at full strength in its first point, falling to
+             the theme's top-ground by the middle and to nothing at the foot.
+             What passes is seen through it as it is; the bubbles alone
+             soften what passes under them. -->
+        <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background from-1% via-background/top-ground to-transparent" />
         <template v-if="view === 'conversation'">
           <ConversationTop @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
           <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
@@ -443,16 +443,20 @@ onBeforeUnmount(() => {
         <!-- The way back, and in the reader its share control at the row's
              end. -->
         <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
-          <Button
-            id="back-to-conversation"
-            variant="ghost"
-            class="gap-1 pr-4 pl-2 text-base font-semibold"
-            :aria-label="backNamed"
-            @click="back"
-          >
-            <ChevronLeftIcon class="size-icon" />{{ backWords }}
-          </Button>
-          <ReaderShare v-if="view === 'reader' && topShares" data-testid="reader-share" :reader="reader" />
+          <Bubble holds="control">
+            <Button
+              id="back-to-conversation"
+              size="slim"
+              class="gap-1 pr-3.25 pl-1.25 text-base font-semibold"
+              :aria-label="backNamed"
+              @click="back"
+            >
+              <ChevronLeftIcon class="size-icon" />{{ backWords }}
+            </Button>
+          </Bubble>
+          <Bubble v-if="view === 'reader' && topShares" holds="control">
+            <ReaderShare data-testid="reader-share" :reader="reader" />
+          </Bubble>
         </div>
       </header>
 

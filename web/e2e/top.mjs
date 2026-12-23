@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { bubblesLook } from './kit/bubble.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -52,15 +53,10 @@ const LONG_AGENT = 'Bartholomew Fitzwilliam-Hughes'
 const LONG_MODEL = 'Claude Sonnet 5.5 1M'
 const HALF = 'Update memory to keep replies accurate.'
 
-// The next 04:00 in Singapore, as the server writes it.
-function nextFour() {
-  const now = Date.now()
-  const local = new Date(now + 8 * HOUR)
-  let next = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), 4) - 8 * HOUR
-  if (next <= now) next += 24 * HOUR
-  return new Date(next).toISOString().replace(/\.\d+Z$/, 'Z')
-}
+// A time as the server writes it, and the next update's, three hours and a
+// half from now, which stays "in 3h" for the length of a walk.
 const seconds = (at) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z')
+const inThreeHours = () => seconds(Date.now() + 3.5 * HOUR)
 
 const browserProfile = await mkdtemp(path.join(tmpdir(), 'theophilus-top-e2e-'))
 await mkdir(SHOTS, { recursive: true })
@@ -132,7 +128,7 @@ async function walk(theme, viewport, name) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: false, agent: 'Theo', user: null }
   stub.state.models.chosen = { conversation: 'opus' }
-  stub.state.memory = { latest: null, updated_at: null, day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: null, updated_at: null, day_start_hour: 4, next_update_at: inThreeHours() }
   await stub.start()
   let release
   const gate = new Promise((resolve) => (release = resolve))
@@ -218,8 +214,8 @@ async function walk(theme, viewport, name) {
     assert.equal(before.model, 'Opus')
     assert.equal(before.context, 'Context')
     assert.equal(before.last, 'Memory not updated yet')
-    assert.equal(before.next, 'First update at 04:00')
-    assert.equal(before.line, 'Memory not updated yet First update at 04:00', 'the memory line\'s two parts, a space between them')
+    assert.equal(before.next, 'First update in 3h')
+    assert.deepEqual(before.line, { eye: 'Memory not updated yet First update in 3h', heard: 'Memory not updated yet First update in 3 hours', copied: 'Memory not updated yet First update in 3h' }, 'the memory line\'s two parts, a space between them, short for the eye and for a copy and long for a screen reader')
     assert.equal(before.update, null, 'nothing to update yet: Update now is not drawn')
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
@@ -350,7 +346,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
     // While it works, from half the context too: when the next update is
     // due, never the line that asks for one, and no Update now.
-    assert.equal((await top(tab)).next, 'Next update at 04:00')
+    assert.equal((await top(tab)).next, 'Next update in 3h')
     await oneRow(tab)
     await spinner(tab, true)
     await screen('06-updating', 'updating memory')
@@ -444,7 +440,7 @@ async function narrow(theme) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: LONG_AGENT, user: 'Ines' }
   stub.state.models.chosen = { conversation: LONG_MODEL }
-  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
   stub.state.session = 'open'
   stub.state.messages = [
     { id: 'u1', sender: 'user', text: 'Plan Saturday for me: the Uffizi, and Pisa if it fits.', time: new Date(Date.now() - 2 * 60000).toISOString() },
@@ -499,7 +495,7 @@ async function narrow(theme) {
 async function stillSpinner() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.memory = { latest: 'pending', updated_at: null, day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: 'pending', updated_at: null, day_start_hour: 4, next_update_at: inThreeHours() }
   stub.state.session = 'open'
   stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
   await stub.start()
@@ -529,7 +525,7 @@ async function stillSpinner() {
 async function noEarlierMessage() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
-  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR - 5 * 60000), day_start_hour: 4, next_update_at: nextFour() }
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR - 5 * 60000), day_start_hour: 4, next_update_at: inThreeHours() }
   stub.state.session = 'open'
   stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
   await stub.start()
@@ -537,30 +533,39 @@ async function noEarlierMessage() {
   try {
     await tab.waitForSelector('[data-testid=top] [data-testid=memory-last]')
     assert.equal(await tab.$('[data-testid=earlier]'), null, 'no earlier message is loaded')
-    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6 h ago')
-    assert.equal((await top(tab)).next, 'Next update at 04:00')
+    await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Memory updated 6h ago')
+    assert.deepEqual((await top(tab)).line, { eye: 'Memory updated 6h ago Next update in 3h', heard: 'Memory updated 6 hours ago Next update in 3 hours', copied: 'Memory updated 6h ago Next update in 3h' })
     assert.deepEqual(heard, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
-    return 'the memory’s line on a device with no earlier message: Memory updated 6 h ago, Next update at 04:00'
+    return 'the memory’s line on a device with no earlier message: Memory updated 6h ago, Next update in 3h, and to a screen reader 6 hours ago, in 3 hours'
   } finally {
     await close()
     await stub.stop()
   }
 }
 
-// What the top says.
+// What the top says, as the eye has it.
 function top(tab) {
   return tab.evaluate(() => {
-    const text = (where) => document.querySelector(where)?.textContent.replace(/\s+/g, ' ').trim() ?? null
+    const text = (where) => window.e2e.said(document.querySelector(where)).eye
+    // What a selection of an element, taken whole, copies.
+    const copied = (element) => {
+      const selection = getSelection()
+      selection.selectAllChildren(element)
+      const words = selection.toString().replace(/\s+/g, ' ').trim()
+      selection.removeAllRanges()
+      return words
+    }
+    const line = document.querySelector('[data-testid=memory-last]')?.parentElement
     return {
       name: text('[data-testid=who-name]'),
       model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
       context: text('[data-testid=context-ring] [data-testid=meter-ring-label]'),
       last: text('[data-testid=memory-last]'),
       next: text('[data-testid=memory-next]'),
-      // The line whole, as a screen reader and a copy take it.
-      line: document.querySelector('[data-testid=memory-last]')?.parentElement.textContent ?? null,
-      update: text('#update-now'),
+      // The line whole, as the eye, a screen reader and a copy have it.
+      line: line ? { ...window.e2e.said(line), copied: copied(line) } : null,
+      update: document.querySelector('#update-now')?.textContent.trim() ?? null,
     }
   })
 }
@@ -651,9 +656,9 @@ function plaque(tab) {
 }
 
 // The amber of half the context: the context's ring in the box against
-// its track, Update now's icon against the top's ground, which is the
-// page's own, and whether the ring, the icon and the round face's edge are
-// one colour.
+// its track, Update now's icon against its bubble with nothing passing
+// beneath it, which is between the card and the page's ground, and whether
+// the ring, the icon and the round face's edge are one colour.
 function amberMeasure() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
@@ -671,17 +676,18 @@ function amberMeasure() {
   const track = getComputedStyle(document.querySelector('[data-testid=context-ring] circle:not([stroke-dasharray])')).stroke
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
-  const ground = window.e2e.colour('background')
-  return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
+  const grounds = ['card', 'background'].map((name) => parse(window.e2e.colour(name)))
+  return { bar: ratio(parse(fill), parse(track)), update: Math.min(...grounds.map((ground) => ratio(parse(update.color), ground))), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
 }
 
 
 // The looks of the top and the foot a user would notice gone, read from
 // computed style against the theme's tokens, as `what` names them: the
 // top with no ground or edge of its own, its ground a layer of the page's
-// own in a gradient, blurred, and the foot with neither ground nor edge;
-// each round button's face, at rest, held, or amber past half; a band's
-// fill and role; the question's card; and the spinner, turning or still.
+// own in a gradient, with no filter, and the foot with neither ground nor
+// edge; each round button's face, at rest, held, or amber past half, on its
+// bubble's; a band's fill and role; the question's card; and the spinner,
+// turning or still.
 async function looks(tab, what, where = '') {
   // The pointer off every control, and past the kit's transitions, the
   // longest of which is the theme's base.
@@ -716,7 +722,9 @@ async function looks(tab, what, where = '') {
         const shadowed = drawn.shadow ? before.boxShadow.includes(drawn.shadow) : !drawnShadow(before.boxShadow)
         if (!shadowed) problems.push(`${selector}'s face's shadow: ${before.boxShadow}, where ${drawn.shadow ? `the control's elevation ${drawn.shadow}` : 'none'} is drawn`)
       }
-      const rest = { fill: colour('card'), edge: colour('border'), style: 'solid', ink: colour('foreground'), shadow: elevation('xs') }
+      // A button in a bubble draws nothing at rest: the bubble's face, read
+      // below, is under it.
+      const rest = { fill: 'rgba(0, 0, 0, 0)', edge: 'rgba(0, 0, 0, 0)', style: 'solid', ink: colour('foreground'), shadow: null }
       if (what === 'rest') {
         // How the ground fades, and the words over it, under-the-top.mjs
         // reads from pixels.
@@ -727,8 +735,8 @@ async function looks(tab, what, where = '') {
         if (!layer) problems.push('the top has no ground of its own')
         else {
           const ground = getComputedStyle(layer)
-          want('the top\'s ground', /^linear-gradient\(/.test(ground.backgroundImage) && ground.backgroundImage.includes(`${colour('background')} 0%`) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
-          want('the top\'s blur', /blur\(16px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
+          want('the top\'s ground', ground.backgroundImage.startsWith(`linear-gradient(${colour('background')} `) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
+          want('the top\'s ground\'s filter', ground.backdropFilter, 'none')
         }
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
         want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')
@@ -769,6 +777,7 @@ async function looks(tab, what, where = '') {
     what,
     where,
   )
+  if (['rest', 'held', 'amber'].includes(what)) problems.push(...(await tab.$$eval('[data-testid=conversation-top] [data-slot=bubble]', bubblesLook)))
   assert.deepEqual(problems, [], `the look of ${what}${where ? ` (${where})` : ''}`)
 }
 

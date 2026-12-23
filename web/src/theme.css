@@ -217,11 +217,21 @@
   --spacing-portrait-message: 28px;
   --spacing-portrait-opening: 96px;
   --spacing-portrait-names: 112px;
-  /* The room under what the top holds, in which its ground and its
-     blurring fade out: the 8 points of its padding and the 1 of the
-     hairline it no longer draws, so that its height is as it was. */
-  --spacing-top-fade: 9px;
+  /* The room under what the top holds: the 8 points of its padding and
+     the 1 of the hairline it no longer draws, so that its height is as it
+     was. */
+  --spacing-top-foot: 9px;
   --aspect-portrait: 1;
+
+  /* How strong the top's ground is at its middle, on its way from full
+     strength at the upper edge to nothing at the foot. */
+  --opacity-top-ground: 40%;
+  /* How strong a bubble's face is over whatever passes under it, black in
+     light and white in dark at the worst. The ink holds 4.5 to 1 on it
+     from 65%, every mark of a control at rest 3 to 1 from 73%, and the
+     warning's amber under the pointer, whose hover lies over the face, 3
+     to 1 from 76%, as drawn: at 75% it is 2.98. */
+  --opacity-bubble: 76%;
 
   --container-column: 46rem;
   --container-column-form: 28rem;

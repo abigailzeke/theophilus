@@ -4,13 +4,15 @@
 // - its name, cut with an ellipsis when too long, and the memory line
 //   under it. The line says when the memory was last updated and when it
 //   next is, counted on this device and kept current while the page is
-//   open; on a wide screen the two stand on one line;
+//   open, each short for the eye and long for a screen reader; on a wide
+//   screen the two stand on one line;
 // - "Update now", a round button with a circular arrow, named by its text;
 // - the folder button, named Files, which opens the Files view;
 // - the gear button, named Settings.
-// A sentence saying an update could not be made is a band below the row.
-// The model and context are shown in MessageComposer, by
-// ConversationFacts.
+// The name with the memory line stands in a Bubble, and each button in one
+// of its own, over the conversation passing beneath the top. A sentence
+// saying an update could not be made is a band below the row. The model
+// and context are shown in MessageComposer, by ConversationFacts.
 //
 // The memory line shows the latest update's state: done (counted from the
 // latest successful update), running, with a spinner before its words, or
@@ -27,6 +29,7 @@
 import { CircleAlertIcon, FolderIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Bubble } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '../app'
@@ -35,13 +38,14 @@ import { contextHalf } from '../lib/context'
 import { memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
+import TwoForms from './TwoForms'
 
 const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 
-// Read every 30 seconds, so "6 h ago" and the next update stay current.
+// Read every 30 seconds, so "6h ago" and "in 3h" stay current.
 const now = useNow()
 
 // An update running, per the server or on this device.
@@ -51,7 +55,7 @@ const working = computed(() => updating(state.memory, state.wrapping))
 const half = computed(() => contextHalf(state.context))
 const line = computed<MemoryLine | null>(() => {
   if (state.memory) return memoryLine(state.memory, now.value, { working: working.value, half: half.value })
-  return working.value ? { lead: W.top.updating, ago: null, next: '', asks: false } : null
+  return working.value ? { lead: W.top.updating, ago: null, next: null, asks: false } : null
 })
 
 // Something to update: a user message since the memory was last updated,
@@ -69,45 +73,52 @@ function update() {
   <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-3">
     <AgentPortrait :name="agent" size="top" />
     <div data-testid="who-text" class="min-w-0 flex-1">
-      <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
-      <p v-if="line" class="text-xs text-foreground wrap-anywhere">
-        <span data-testid="memory-last" class="block md:inline"
-          ><Spinner v-if="working" class="mr-1 inline align-text-bottom" />{{ line.lead
-          }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground">{{ line.ago }}</b></template></span
-        >
-        <!-- A space between the two, which a screen reader and a copy keep,
-             and a dot after it on a wide screen, where they share a line. -->
-        <template v-if="line.next">{{ ' ' }}</template>
-        <span
-          v-if="line.next"
-          data-testid="memory-next"
-          :data-state="line.asks ? 'half' : undefined"
-          class="block md:inline md:before:mr-1.5 md:before:ml-0.5 md:before:content-['·']"
-          >{{ line.next }}</span
-        >
-      </p>
+      <Bubble holds="words">
+        <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
+        <p v-if="line" class="text-xs text-foreground wrap-anywhere">
+          <span data-testid="memory-last" class="block md:inline"
+            ><Spinner v-if="working" class="mr-1 inline align-text-bottom" />{{ line.lead
+            }}<template v-if="line.ago">{{ ' ' }}<b class="font-medium text-foreground"><TwoForms v-bind="line.ago" /></b></template></span
+          >
+          <!-- A space between the two, which a screen reader and a copy keep,
+               and a dot after it on a wide screen, where they share a line. -->
+          <template v-if="line.next">{{ ' ' }}</template>
+          <span
+            v-if="line.next"
+            data-testid="memory-next"
+            :data-state="line.asks ? 'half' : undefined"
+            class="block md:inline md:before:mr-1.5 md:before:ml-0.5 md:before:content-['·']"
+          >
+            <TwoForms v-bind="line.next" />
+          </span>
+        </p>
+      </Bubble>
     </div>
     <div class="flex items-center">
-      <Button
-        v-if="something && !working"
-        id="update-now"
-        variant="outline"
-        size="round"
-        :class="half && !held && 'text-warning before:border-warning hover:text-warning'"
-        :title="W.top.updateNow"
-        :aria-disabled="held ? 'true' : undefined"
-        aria-controls="update-question"
-        @click="update"
-      >
-        <RotateCwIcon />
-        <span class="sr-only">{{ W.top.updateNow }}</span>
-      </Button>
-      <Button id="open-files" variant="outline" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
-        <FolderIcon />
-      </Button>
-      <Button id="open-settings" variant="outline" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
-        <SettingsIcon />
-      </Button>
+      <Bubble v-if="something && !working" holds="control">
+        <Button
+          id="update-now"
+          size="round"
+          :class="half && !held && 'text-warning before:border-warning hover:text-warning'"
+          :title="W.top.updateNow"
+          :aria-disabled="held ? 'true' : undefined"
+          aria-controls="update-question"
+          @click="update"
+        >
+          <RotateCwIcon />
+          <span class="sr-only">{{ W.top.updateNow }}</span>
+        </Button>
+      </Bubble>
+      <Bubble holds="control">
+        <Button id="open-files" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
+          <FolderIcon />
+        </Button>
+      </Bubble>
+      <Bubble holds="control">
+        <Button id="open-settings" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
+          <SettingsIcon />
+        </Button>
+      </Bubble>
     </div>
     <p class="sr-only" role="status">{{ working ? W.top.updating : '' }}</p>
     <div v-if="state.newSessionSentence" class="basis-full">

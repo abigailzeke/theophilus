@@ -93,7 +93,8 @@ describe('the Files view in the App', () => {
   it('opens from the folder control, named Files, beside Settings, and goes back by its way back and by Escape, the focus on the control', async () => {
     const { root, mounted, made } = await app()
     const folder = root.querySelector('#open-files') as HTMLButtonElement
-    const control = { name: folder.getAttribute('aria-label'), next: folder.nextElementSibling?.id }
+    const controls = [...root.querySelectorAll('[data-testid=conversation-top] button')]
+    const control = { name: folder.getAttribute('aria-label'), next: controls[controls.indexOf(folder) + 1]?.id }
     const ways: Array<[string | null, string | null, string | null, boolean]> = []
     for (const how of ['control', 'escape'] as const) {
       ;(root.querySelector('#open-files') as HTMLButtonElement).click()

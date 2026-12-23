@@ -7,6 +7,9 @@
 // A page read here has drive.mjs's measure() in it, and counts the scroll
 // positions its scripts set in window.__scrolled, where tabBack() is asked.
 
+import { bubblesLook } from './kit/bubble.mjs'
+import { inksBack, inksOff, leastUnder, rowsOf } from './pixels.mjs'
+
 // Two frames, so that what follows a move of the focus by a frame has run.
 export const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 // How many scroll positions the page's scripts have set so far.
@@ -56,9 +59,11 @@ export function underTheTop(selector, items, at = 0) {
 // The top draws no ground, no edge and no filter of its own, and no mask
 // lies on its words or on what holds them, so that no fade reaches them.
 // Its ground is a layer of its own over the whole of the top and beneath
-// its words, as the browser stacks them at the first of them, blurred as
-// the theme's glass and brightened in neither theme. Its memory line,
-// where it has one, is in the ink.
+// its words, as the browser stacks them at the first of them, and neither
+// blurs what passes nor is masked: that is left to the bubbles, so that
+// what passes between them is seen sharp. Every word and every
+// control stands in a bubble of the kit's, or in the band of an alert. Its
+// memory line, where it has one, is in the ink.
 export function topStyle() {
   const { colour } = window.e2e
   const header = document.querySelector('[data-testid=top]')
@@ -84,44 +89,41 @@ export function topStyle() {
   const stack = document.elementsFromPoint(middle.left + Math.min(middle.width / 2, 12), middle.top + middle.height / 2)
   const wordsAt = stack.findIndex((each) => words.contains(each))
   want('the ground beneath the words', wordsAt >= 0 && stack.indexOf(ground) > wordsAt, true)
-  want('the ground\'s blur', getComputedStyle(ground).backdropFilter, 'blur(16px) saturate(1.4)')
-  const line = header.querySelector('[data-testid=who-text] > p')
+  want('the ground\'s own filter and mask', `${getComputedStyle(ground).backdropFilter} ${getComputedStyle(ground).maskImage}`, 'none none')
+  for (const element of [...window.e2e.texts(header), ...header.querySelectorAll('button, a')]) {
+    if (!element.closest('[data-testid=agent-portrait], [data-slot=bubble], [data-slot=alert]')) problems.push(`in no bubble: ${element.id || element.textContent.trim()}`)
+  }
+  const line = header.querySelector('[data-testid=who-text] p')
   if (line) want('the memory line', getComputedStyle(line).color, colour('foreground'))
   return problems
 }
 
-// Runs in the page: each row of a picture given as a PNG in base64, as the
-// mean of its pixels' red, green and blue.
-async function rowsOf(picture) {
-  const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
-  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-  const g = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
-  g.drawImage(image, 0, 0)
-  const { data } = g.getImageData(0, 0, image.width, image.height)
-  return Array.from({ length: image.height }, (_, y) => [0, 1, 2].map((channel) => {
-    let sum = 0
-    for (let x = 0; x < image.width; x += 1) sum += data[(y * image.width + x) * 4 + channel]
-    return sum / image.width
-  }))
-}
+const TOP = '[data-testid=top]'
 
-// The top's ground as it is drawn, read from pixels. The view under the
-// top is made one colour, black in light and white in dark, its content
-// hidden, and a column of the top at its left edge, where it holds
-// nothing, is read a row for each of the device's pixels: the share of the
-// page's ground in each row, and the first row's colour, with the
-// theme-color for the scheme. The view is then given back as it was.
-async function groundDrawn(page, scroller) {
+// The top as it is drawn over the least favourable view there is, read
+// from pixels. The view under the top is made one colour, black in light
+// and white in dark, its content hidden, and the top's words and marks are
+// taken off it. A column at its left edge, where it holds nothing, is read
+// a row for each of the device's pixels: the share of the page's ground in
+// each row, and the first row's colour, with the theme-color for the
+// scheme and the strength the theme gives the ground. And each word and
+// each mark has its least contrast on what is drawn in its place. All is
+// then given back as it was.
+async function drawnOver(page, scroller) {
   const given = await page.$eval(scroller, (view) => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches
     view.style.backgroundColor = dark ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)'
     for (const child of view.children) child.style.visibility = 'hidden'
     const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
     const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
-    return { dark, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
+    const strength = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--opacity-top-ground')) / 100
+    return { dark, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '', strength }
   })
+  const off = await inksOff(page, TOP)
   await frames(page)
+  const inks = await leastUnder(page, off)
   const picture = await page.screenshot({ clip: { x: 1, y: given.y, width: 4, height: given.height }, encoding: 'base64' })
+  await inksBack(page, TOP)
   await page.$eval(scroller, (view) => {
     view.style.removeProperty('background-color')
     for (const child of view.children) child.style.removeProperty('visibility')
@@ -133,26 +135,36 @@ async function groundDrawn(page, scroller) {
   // from white as its share of the ground's own distance from it.
   const alpha = rows.map((row) => (given.dark ? (255 - mean(row)) / (255 - ground) : mean(row) / ground))
   const themeColour = given.themeColour.match(/^#(..)(..)(..)$/)?.slice(1).map((each) => parseInt(each, 16)) ?? null
-  return { alpha, edge: rows[0], themeColour }
+  return { alpha, edge: rows[0], themeColour, strength: given.strength, inks }
 }
 
 // The top's look over `scroller`, a line for each thing found wrong: its
-// style, as topStyle reads it, and its ground as drawn. At the top's upper
-// edge the ground is at full strength, to within 0.02, in the theme-color
-// to within 2 in each channel, so that a phone's status area, which the
-// system paints in it, and the top read as one surface. Down the top it
-// falls without a step, rising by no more than 0.02 from one row to the
-// next and falling by no more than 0.1; at the foot it is at most 0.08,
-// with no line there.
+// style, as topStyle reads it, each of its bubbles, as the kit's page reads
+// one, and the top as drawn. At the top's upper edge the ground is at full
+// strength, to within 0.02, in the theme-color to within 2 in each channel,
+// so that a phone's status area, which the system paints in it, and the top
+// read as one surface. Down the top it falls without a step, rising by no
+// more than 0.02 from one row to the next and falling by no more than 0.1:
+// to the theme's strength at the middle, to within 0.03, no stronger than
+// that anywhere below, so that what passes is seen, and at the foot at most
+// 0.08, with no line there. And over a view black in light and white in
+// dark every word of the top holds 4.5 to 1 and every mark 3 to 1.
 export async function topLook(page, scroller) {
   const problems = await page.evaluate(topStyle)
-  const { alpha, edge, themeColour } = await groundDrawn(page, scroller)
+  problems.push(...(await page.$$eval(`${TOP} [data-slot=bubble]`, bubblesLook)))
+  const { alpha, edge, themeColour, strength, inks } = await drawnOver(page, scroller)
   const at = (value) => Math.round(value * 1000) / 1000
   if (alpha[0] < 0.98) problems.push(`the ground at the top's upper edge is ${at(alpha[0])} of its strength`)
   if (!themeColour || edge.some((value, index) => Math.abs(value - themeColour[index]) > 2)) problems.push(`the top's upper edge is ${edge.map(Math.round).join(', ')}, where the theme-color is ${themeColour}`)
   const step = alpha.findIndex((value, row) => row > 0 && (value > alpha[row - 1] + 0.02 || alpha[row - 1] - value > 0.1))
   if (step > 0) problems.push(`the ground steps at row ${step} of ${alpha.length}, from ${at(alpha[step - 1])} to ${at(alpha[step])}`)
+  const middle = Math.floor(alpha.length / 2)
+  if (!(Math.abs(alpha[middle] - strength) <= 0.03)) problems.push(`the ground at the top's middle is ${at(alpha[middle])}, where the theme gives ${strength}`)
+  const strongest = Math.max(...alpha.slice(middle))
+  if (!(strongest <= strength + 0.03)) problems.push(`the ground below the top's middle is up to ${at(strongest)}, where the theme gives ${strength} at the middle`)
   if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
+  if (!inks.length) problems.push('the top has no words')
+  for (const { name, ratio, held } of inks) if (!(ratio >= held)) problems.push(`${name} is ${at(ratio)} to 1 at the least, where it holds ${held}`)
   return problems
 }
 

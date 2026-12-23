@@ -13,6 +13,7 @@ import type { EarlierMessage, ServerMessage } from '../../src/lib/api'
 import { clockTime, sessionWhen } from '../../src/lib/when'
 import { W } from '../../src/lib/words'
 import { request } from './fake'
+import { eye } from './forms'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -227,7 +228,7 @@ describe('"Update now", in the App', () => {
     await flush()
     const top = () => ({
       line: root.querySelector('[data-testid=memory-last]')?.textContent?.replace(/\s+/g, ' ').trim(),
-      next: root.querySelector('[data-testid=memory-next]')?.textContent?.trim(),
+      next: eye(root.querySelector('[data-testid=memory-next]')),
       control: root.querySelector('#update-now'),
     })
     const working = { calls: made.calls.newSession - before, ...top() }
@@ -241,7 +242,7 @@ describe('"Update now", in the App', () => {
     const doneNow = top()
     made.store.state.server = []
     mounted.unmount()
-    expect(working).toEqual({ calls: 1, line: 'Updating memory…', next: 'Next update at 04:00', control: null })
+    expect(working).toEqual({ calls: 1, line: 'Updating memory…', next: expect.stringMatching(/^Next update in \d+(m|h|d)$/), control: null })
     expect(stillWorking.control).toBeNull()
     expect(doneNow.line).toBe('Memory updated just now')
     expect(doneNow.control).not.toBeNull()
