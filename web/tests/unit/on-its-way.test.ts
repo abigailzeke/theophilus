@@ -1,9 +1,10 @@
 // A message and its reply on their way, as this device draws them from the
 // press on Send to the reply's end: "Sending…" under her message until the
 // server says that it is recorded; from then on her message's time, and the
-// three dots where his reply will stand, until something of his is drawn;
-// and one status, on the page throughout, whose words change. A message
-// that failed, and one a memory update holds, keep their words.
+// three dots where his reply will stand, and then under what is drawn of
+// it, his words or a card, to its end; and one status, on the page
+// throughout, whose words change. A message that failed, and one a memory
+// update holds, keep their words.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -80,6 +81,7 @@ async function sent() {
 }
 
 const REPLYING = ['Rowan is replying']
+const PLAN = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 41, width: null, height: null, direction: 'presented' })
 
 describe('a message on its way', () => {
   it('says that it is sending until the server has it recorded, and from then on shows its time, with the dots on his side', async () => {
@@ -119,20 +121,35 @@ describe('the dots on his side', () => {
     expect(await drawn(() => end(reply('The Baptistery opens at 8:15.')))).toMatchObject({ dots: 0, tiles: 1, ended: true, said: [''] })
   })
 
-  it('give way to a card, and never stand beside one', async () => {
-    const { drawn, turn } = await sent()
+  it('stand under a card while the reply still arrives, as under his words, and go at its end, when its time comes', async () => {
+    const { root, drawn, turn, end } = await sent()
     await drawn(() => turn().started?.())
-    const plan = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 41, width: null, height: null, direction: 'presented' })
-    expect(await drawn(() => turn().file?.(plan))).toMatchObject({ dots: 0, cards: 1, said: REPLYING })
-    expect(await drawn(() => turn().text?.('Here is the plan.\n\n'))).toMatchObject({ dots: 0, cards: 1, tiles: 1 })
+    expect(await drawn(() => turn().file?.(PLAN))).toMatchObject({ dots: 3, cards: 1, tiles: 0, ended: false, said: REPLYING })
+    const parts = () => [...root.querySelectorAll('[data-testid=agent-message] :is([data-testid=reply-tile], [data-testid=file-card], [data-testid=typing])')].map((each) => each.getAttribute('data-testid'))
+    expect(parts()).toEqual(['file-card', 'typing'])
+    // They follow a card, and so are no reply's first tile.
+    expect(root.querySelector('[data-testid=typing]')?.className.includes('rounded-tl-tile-tail')).toBe(false)
+    expect(await drawn(() => turn().text?.('Here is the plan.\n\n'))).toMatchObject({ dots: 3, cards: 1, tiles: 1, ended: false })
+    expect(parts()).toEqual(['reply-tile', 'file-card', 'typing'])
+    expect(await drawn(() => end(reply('Here is the plan.')))).toMatchObject({ dots: 0, cards: 1, tiles: 1, ended: true, said: [''] })
   })
 
-  it('give way to a permission request, and stand again once it is settled', async () => {
+  it('stand under a reply of a card alone, whose time comes once it has ended', async () => {
+    const { drawn, turn, end } = await sent()
+    await drawn(() => turn().started?.())
+    expect(await drawn(() => turn().file?.(PLAN))).toMatchObject({ dots: 3, cards: 1, ended: false })
+    expect(await drawn(() => end(reply('')))).toMatchObject({ dots: 0, cards: 1, tiles: 0, ended: true, said: [''] })
+  })
+
+  it('give way to a permission request, under his words and under a card, and stand again once it is settled', async () => {
     const { drawn, turn } = await sent()
     const { request } = await import('./fake')
     await drawn(() => turn().started?.())
     expect(await drawn(() => turn().permission?.(request('r-1')))).toMatchObject({ dots: 0, said: REPLYING })
     expect(await drawn(() => turn().settled?.({ id: 'r-1', answer: 'allow', by: 'user', withdrawn: null }))).toMatchObject({ dots: 3, said: REPLYING })
+    await drawn(() => turn().file?.(PLAN))
+    expect(await drawn(() => turn().permission?.(request('r-3')))).toMatchObject({ dots: 0, cards: 1, said: REPLYING })
+    expect(await drawn(() => turn().settled?.({ id: 'r-3', answer: 'allow', by: 'user', withdrawn: null }))).toMatchObject({ dots: 3, cards: 1 })
   })
 
   it('come and go with one status, on the page before her message and after the reply, and never inside the words that are busy', async () => {

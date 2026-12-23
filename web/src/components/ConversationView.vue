@@ -20,11 +20,11 @@
 //
 // A tap on a message shows its time and "View log", which opens the log of
 // the user message it belongs to. A message of files alone shows its time
-// always, and a tap on its time does the same, since a tap on a file opens
-// the file. For keyboard and screen reader users,
-// each message also has a focusable control, named by its time, that does
-// the same. The control is not drawn; its focus ring is drawn round the
-// message.
+// always, once a reply has ended, and a tap on its time does the same,
+// since a tap on a file opens the file. For keyboard and screen reader
+// users, each message also has a focusable control, named by its time, that
+// does the same. The control is not drawn; its focus ring is drawn round
+// the message.
 //
 // Drawn as A draws a conversation: her messages in green tiles at the
 // right, the agent's replies in tiles at the left, from the column's edge
@@ -36,6 +36,7 @@ import { useDocumentVisibility } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
+import { TypingDots } from '@/components/ui/typing-dots'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
@@ -260,10 +261,10 @@ const pace = usePace({
 // Whether more of a reply is to come: it is still being written, or some of
 // it is held.
 const arriving = (entry: Reply) => entry.streaming || pace.holding(entry.about?.id)
-// Whether the three dots stand for what is to come: one indication at a
-// time, so not beside a file's card, which shows what the agent has made,
-// nor under a permission request, which says what the agent wants to do.
-const awaited = (entry: Reply) => arriving(entry) && !entry.files && !state.requests.length
+// Whether the three dots stand for what is to come, under the last of his
+// that is drawn, his words or a card: not under a permission request, which
+// says what the agent waits for.
+const awaited = (entry: Reply) => arriving(entry) && !state.requests.length
 // What the conversation's one status says of a message on its way: that it
 // is being sent, and then that the agent is replying, to the reply's end,
 // whatever comes and goes of the dots.
@@ -635,8 +636,11 @@ onBeforeUnmount(() => {
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="awaited(entry)" :drawn="pace.drawn(entry.about?.id)" />
-              <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
+              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="!entry.files && awaited(entry)" :drawn="pace.drawn(entry.about?.id)" />
+              <template v-if="entry.files">
+                <MessageFiles :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
+                <AgentTile v-if="awaited(entry)" data-testid="typing" aria-hidden="true" class="self-start"><TypingDots /></AgentTile>
+              </template>
             </div>
             <button
               v-if="entry.about"
@@ -654,9 +658,10 @@ onBeforeUnmount(() => {
             <time v-if="shownTime(entry)" data-testid="stamp" :class="STAMP" :datetime="shownTime(entry)?.iso">{{ shownTime(entry)?.text }}</time>
             <Button variant="ghost" type="button" :class="VIEW_LOG" @click="whatHappened(entry.about, entry.key, true)">{{ W.log.whatHappened }}</Button>
           </div>
-          <!-- A message of files alone: its time always, which a tap opens
-               as a tap on words would, since a tap on its files opens them. -->
-          <p v-else-if="entry.about && !worded(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
+          <!-- A reply of files alone: its time once it has ended, which a
+               tap opens as a tap on words would, since a tap on its files
+               opens them. -->
+          <p v-else-if="entry.about && !worded(entry) && !arriving(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
             <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
           </p>
           <p v-else-if="stampOf(entry.key) && !arriving(entry)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>

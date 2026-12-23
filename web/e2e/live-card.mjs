@@ -8,7 +8,7 @@
 //
 // 1. A reply of words, a picture and two documents: while it is written,
 //    the words, the picture's tile and the documents' cards are drawn in
-//    the reply's bubble, each once, with no dots beside them, and each
+//    the reply's bubble, each once, with the dots under them, and each
 //    opens as it does afterwards: the picture in the viewer,
 //    the Markdown in the reader, the PDF in the share sheet on a phone and
 //    in a new tab on a desktop. When the reply lands and the conversation
@@ -209,8 +209,8 @@ async function send(app, words) {
 
 // Runs in the page: his last reply, as drawn: its tiles of words, its
 // picture tiles and cards by the file each names, whether it is still
-// being written, whether the three dots stand in it, and whether it is
-// drawn as empty.
+// being written, how often the three dots stand in it, whether its time
+// does, and whether it is drawn as empty.
 function replyDrawn() {
   const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
   const named = (element) => element.closest('[data-card]')?.dataset.card ?? element.getAttribute('href') ?? element.querySelector('img')?.getAttribute('src')
@@ -221,6 +221,7 @@ function replyDrawn() {
     documents: [...his.querySelectorAll('[data-testid=file-document]')].map(named),
     writing: !!his.querySelector('[aria-busy=true]'),
     dots: his.querySelectorAll('[data-slot=typing-dots]').length,
+    timed: !!his.querySelector('[data-testid=stamp]'),
     empty: his.querySelectorAll('[data-testid=empty-reply]').length,
     key: his.querySelector('[data-testid=message-more]')?.id ?? null,
   }
@@ -286,15 +287,15 @@ async function arriving(server, mode, samples) {
     const [hill, plan, pdf] = presented
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
-    record(`${where}: while the reply is written, the reply's bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, with no dots beside them and no empty reply`,
-      writing.writing && writing.dots === 0 && writing.words >= 1 && JSON.stringify(writing.pictures) === JSON.stringify([`/api/files/${hill.id}`]) && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && writing.empty === 0,
+    record(`${where}: while the reply is written, the reply's bubble draws its words, the picture's tile and a card for each document, each once and in the order they came, with the three dots once and no empty reply`,
+      writing.writing && writing.dots === 1 && writing.words >= 1 && JSON.stringify(writing.pictures) === JSON.stringify([`/api/files/${hill.id}`]) && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && writing.empty === 0,
       JSON.stringify(writing))
     const order = await page.evaluate(() => {
       const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
       const top = (selector) => his.querySelector(selector).getBoundingClientRect().top
-      return { words: top('[data-testid=reply-tile]'), files: top('[data-testid=message-files]') }
+      return { words: top('[data-testid=reply-tile]'), files: top('[data-testid=message-files]'), dots: top('[data-testid=typing]') }
     })
-    record(`${where}: the reply's files stand after its words`, order.words < order.files, JSON.stringify(order))
+    record(`${where}: the reply's files stand after its words, and the dots under them`, order.words < order.files && order.files < order.dots, JSON.stringify(order))
     await audited(page, where, 'a reply being written with a picture and two documents')
     await shoot(app, mode, 'live-card-arriving')
 
@@ -381,8 +382,8 @@ async function filesAlone(server, mode, samples) {
     await heldFiles(where, paths, await turn.presented())
     await sleep(SETTLED)
     const writing = await page.evaluate(replyDrawn)
-    record(`${where}: a reply of files alone, while it is written, draws its cards and no tile of words, no dots and no empty reply`,
-      writing.writing && writing.dots === 0 && writing.words === 0 && writing.empty === 0 && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']), JSON.stringify(writing))
+    record(`${where}: a reply of files alone, while it is written, draws its cards with the dots under them, no tile of words, no time and no empty reply`,
+      writing.writing && writing.dots === 1 && !writing.timed && writing.words === 0 && writing.empty === 0 && JSON.stringify(writing.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']), JSON.stringify(writing))
     const end = await page.$eval(CONVERSATION, (view) => view.scrollHeight - view.scrollTop - view.clientHeight)
     record(`${where}: the conversation followed each card to its end as it came`, end < 2, String(end))
     await audited(page, where, 'a reply of files alone being written')
@@ -395,8 +396,8 @@ async function filesAlone(server, mode, samples) {
     await sleep(SETTLED)
     const after = await page.evaluate(replyDrawn)
     const said = await page.$eval(CONVERSATION, (view) => view.textContent)
-    record(`${where}: once it lands and is read again, it is still its cards alone, with no tile of words and no empty reply`,
-      !after.writing && after.words === 0 && after.empty === 0 && JSON.stringify(after.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && !said.includes('The reply was empty.'),
+    record(`${where}: once it lands and is read again, it is still its cards alone, with its time, no dots, no tile of words and no empty reply`,
+      !after.writing && after.dots === 0 && after.timed && after.words === 0 && after.empty === 0 && JSON.stringify(after.cards) === JSON.stringify(['plan.md', 'itinerary.pdf']) && !said.includes('The reply was empty.'),
       JSON.stringify(after))
     await audited(page, where, 'a reply of files alone, landed')
     await shoot(app, mode, 'live-card-files-alone-landed')

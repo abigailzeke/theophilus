@@ -289,8 +289,12 @@ describe('never paced, with the feature on', () => {
     expect(his().tiles).toEqual([FIRST])
     turn.handlers.file?.(attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 41, width: null, height: null, direction: 'presented' }))
     await drawnNow()
-    expect(his()).toMatchObject({ tiles: [FIRST, SECOND], dots: 0 })
+    // The dots under the card stand for what is still to come.
+    expect(his()).toMatchObject({ tiles: [FIRST, SECOND], dots: 1 })
     expect(root.querySelectorAll('[data-testid=file-card]').length).toBe(1)
+    await tell(turn, `${THIRD}\n\n`)
+    expect(his()).toMatchObject({ tiles: [FIRST, SECOND, THIRD], dots: 1, timed: false })
+    expect(vi.getTimerCount()).toBe(0)
     await turn.end(reply(WHOLE))
     expect(his()).toMatchObject({ tiles: [FIRST, SECOND, THIRD], dots: 0 })
   })
