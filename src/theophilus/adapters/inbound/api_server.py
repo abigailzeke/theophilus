@@ -2384,7 +2384,7 @@ class _Events:
         self._last = time.monotonic()
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
-        # Extra response headers, besides Content-Type and Cache-Control.
+        # Extra response headers, besides those of every event stream.
         self.headers: dict[str, str] = {}
 
     @property
@@ -2458,6 +2458,7 @@ class _Events:
                 handler.send_header("Content-Type",
                                     "text/event-stream; charset=utf-8")
                 handler.send_header("Cache-Control", "no-store")
+                handler.send_header("X-Accel-Buffering", "no")
                 for name, value in self.headers.items():
                     handler.send_header(name, value)
                 handler.end_headers()

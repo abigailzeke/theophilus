@@ -881,6 +881,9 @@ def test_the_stream_opens_once_the_message_is_recorded_before_any_word():
         head, _, body = opened.partition(b"\r\n\r\n")
         assert head.startswith(b"HTTP/1.0 200 ")
         assert b"Content-Type: text/event-stream; charset=utf-8" in head
+        # Asks a buffering proxy (nginx's header) to pass each event on at
+        # once.
+        assert b"X-Accel-Buffering: no" in head
         # Nothing of the reply yet, and the memory holds her message.
         assert body == b": recorded\n\n"
         assert [(message.sender, message.text)

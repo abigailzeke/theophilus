@@ -159,6 +159,10 @@ const TYPES = {
 // (api_server.py, _Handler): its name, nosniff, and its connection's end,
 // since the server speaks HTTP/1.0 and closes each connection once it has
 // answered. The stub's routes of files answer so.
+// The head of a stream of a reply or of the first words.
+const STREAM_HEAD = [
+  'HTTP/1.0 200 OK', 'Server: Theophilus', 'Content-Type: text/event-stream; charset=utf-8', 'Cache-Control: no-store', 'X-Accel-Buffering: no', '', '',
+].join('\r\n')
 const ANSWERED = { Server: 'Theophilus', 'X-Content-Type-Options': 'nosniff', Connection: 'close' }
 
 // Each route, with the methods it takes, and the headers every answer it
@@ -531,7 +535,7 @@ export function createStub({ root, fixtures }) {
       last = Date.now()
       if (!started) {
         started = true
-        socket.write('HTTP/1.0 200 OK\r\nServer: Theophilus\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n\r\n')
+        socket.write(STREAM_HEAD)
       }
       socket.write(chunk)
     }
@@ -725,7 +729,7 @@ export function createStub({ root, fixtures }) {
   function watchFirstWords(req, res) {
     const writing = state.writing
     const socket = req.socket
-    socket.write('HTTP/1.0 200 OK\r\nServer: Theophilus\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\n\r\n')
+    socket.write(STREAM_HEAD)
     const send = (name, data) => {
       if (!socket.destroyed) socket.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
     }
