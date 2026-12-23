@@ -33,8 +33,10 @@ export const buttonVariants = cva(
         'round-small': `${ROUND} before:inset-2.5 [&_svg:not([class*=size-])]:size-3.5`,
         // The same target round a figure that is its own face, as a
         // portrait of 40 is: its ring stands off the figure as far as a
-        // round button's does off its face.
-        'figure': 'size-target border-0 p-0 focus-visible:outline-offset-0',
+        // round button's does off its face, and the gap between them is
+        // filled with the page's ground, so that the ring is seen over
+        // whatever passes under it.
+        'figure': 'size-target border-0 p-0 focus-visible:bg-background focus-visible:outline-offset-0',
       },
     },
     compoundVariants: [

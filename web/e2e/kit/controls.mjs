@@ -229,9 +229,27 @@ export default async function controls(kit) {
   const about = await page.evaluate(() => {
     const box = document.activeElement.getBoundingClientRect()
     const held = document.activeElement.firstElementChild.getBoundingClientRect()
-    return { ring: held.left - box.left + window.kit.focusRing().offset }
+    const style = getComputedStyle(document.activeElement)
+    const ground = window.kit.token('background')
+    return {
+      ring: held.left - box.left + window.kit.focusRing().offset,
+      gap: [style.backgroundColor === ground, style.backgroundClip, parseFloat(style.borderTopLeftRadius) >= box.width / 2],
+      contrast: window.kit.ratio(window.kit.parse(style.outlineColor), window.kit.parse(ground)),
+    }
   })
-  check("button-figure: its ring stands 2 off its figure, as a round button's stands off its face", about.ring === 2, JSON.stringify(about))
+  check("button-figure: its ring stands 2 off its figure, as a round button's stands off its face, the gap between them round and filled with the page's ground, against which the ring holds 3 to 1 over whatever passes under it",
+    about.ring === 2 && about.gap[0] && about.gap[2] && about.contrast >= 3, JSON.stringify(about))
+  // The gap as it is drawn, over a black ground and over a white one.
+  const gaps = []
+  for (const under of ['#000', '#fff']) {
+    await page.$eval(state('button-figure'), (holder, under) => (holder.style.background = under), under)
+    await settle()
+    gaps.push(await gapPixel(page, `${state('button-figure')} button`))
+  }
+  await page.$eval(state('button-figure'), (holder) => (holder.style.background = ''))
+  const wanted = await page.evaluate(() => window.kit.parse(window.kit.token('background')))
+  check("button-figure, focused over black and over white: the gap inside its ring is drawn in the page's ground",
+    gaps.every((pixel) => ['r', 'g', 'b'].every((part) => Math.abs(pixel[part] - wanted[part]) <= 2)), JSON.stringify({ gaps, wanted }))
 
   // The share control: each a link to a new tab, of its look, taken by a
   // press and by Enter, which the page's own listener stops, as the App
@@ -848,6 +866,22 @@ async function chosenSegment(page, radios) {
     chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
     focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
   }))
+}
+
+// The colour drawn in the gap between a figure and its button's ring, half
+// a point inside the button's side, at its middle.
+async function gapPixel(page, selector) {
+  const box = await (await page.$(selector)).boundingBox()
+  const data = await page.screenshot({ encoding: 'base64', clip: { x: box.x + 0.5, y: box.y + box.height / 2, width: 1, height: 1 } })
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(image.width, image.height)
+    const drawing = canvas.getContext('2d')
+    drawing.drawImage(image, 0, 0)
+    const [r, g, b] = drawing.getImageData(0, 0, 1, 1).data
+    return { r, g, b }
+  }, data)
 }
 
 // Runs in the page, on the button round a figure: what it draws of its
