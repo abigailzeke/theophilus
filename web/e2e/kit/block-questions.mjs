@@ -1,7 +1,7 @@
 // The kit's block of questions, kit/pages/block-questions.vue, driven by
 // e2e/kit.mjs in each of its modes: its rows' room and their hairlines, by
 // block-look.mjs; a row's mark, its words and what stands at its end; a
-// question cut at three lines, and what is under it whole; that nothing in
+// question and what is under it whole, however long; that nothing in
 // it takes the keyboard; and the list as Chrome's accessibility tree has it.
 import { fileURLToPath } from 'node:url'
 import { blocksLook, wordsLook } from './block-look.mjs'
@@ -23,7 +23,7 @@ export default async function blockQuestions(kit) {
   const alone = await page.$eval(state('block-questions-asks'), reasonLook)
   check('block-questions-asks: a reason with no suggestion, whose it is and the reason, all of it in grey, on one line where there is room, with the file\'s name under it', alone.length === 0, alone.join(' | '))
   const long = await page.$eval(state('block-questions-long'), longLook)
-  check('block-questions-long: a question past three lines is cut at three, and nothing under one is cut', long.length === 0, long.join(' | '))
+  check('block-questions-long: a question as long as a line may be is drawn whole, past three lines on a phone, and nothing under one is cut', long.length === 0, long.join(' | '))
   const pressed = await page.$$eval(`${kit.section} [data-slot=block-questions] *`, (all) => all.filter((each) => each.tabIndex >= 0 || getComputedStyle(each).cursor === 'pointer').map((each) => each.outerHTML.slice(0, 80)))
   check('nothing in a question takes the keyboard or the look of a control', pressed.length === 0, pressed.join(' | '))
   const list = await page.accessibility.snapshot({ root: await page.$(`${state('block-questions-pictures')} [data-slot=block-questions]`), interestingOnly: false })
@@ -106,15 +106,18 @@ function reasonLook(root) {
 }
 
 // Runs in the page, on the state whose lines are each as long as a line may
-// be: a question's lines and whether it is cut, and what is under it whole.
+// be: whether a question, or what is under one, is cut anywhere, by what
+// holds its last word too; and that a question has the lines it needs.
 function longLook(root) {
   const problems = []
-  const lines = (element) => element.getBoundingClientRect().height / 20
-  for (const [at, title] of [...root.querySelectorAll('[data-slot=item-title]')].slice(0, 2).entries()) {
-    const isCut = title.scrollHeight > title.clientHeight + 1
-    // On a laptop its card is wide enough for the words of the first.
-    if (window.innerWidth < 600 ? !isCut || Math.abs(lines(title) - 3) > 0.05 : lines(title) > 3.05) problems.push(`question ${at + 1} has ${lines(title)} lines, ${isCut ? 'cut' : 'whole'}`)
+  const said = [...root.querySelectorAll('[data-slot=item-title], [data-slot=item-description]')]
+  for (const line of said) {
+    const range = document.createRange()
+    range.selectNodeContents(line)
+    const [words, box] = [range.getBoundingClientRect(), line.getBoundingClientRect()]
+    if (line.scrollHeight > line.clientHeight + 1 || words.bottom > box.bottom + 1 || words.right > box.right + 1 || getComputedStyle(line).webkitLineClamp !== 'none') problems.push(`cut: ${line.textContent.trim().slice(0, 40)}`)
   }
-  for (const [at, under] of [...root.querySelectorAll('[data-slot=item-description]')].entries()) if (under.scrollHeight > under.clientHeight + 1 || getComputedStyle(under).webkitLineClamp !== 'none') problems.push(`line ${at + 1} of those under the questions is cut`)
+  // On a laptop its card is wide enough for fewer.
+  for (const title of [...root.querySelectorAll('[data-slot=item-title]')].slice(0, 2)) if (window.innerWidth < 600 && title.getBoundingClientRect().height < 80) problems.push(`a question ${title.getBoundingClientRect().height} tall`)
   return problems
 }

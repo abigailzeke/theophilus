@@ -8,12 +8,13 @@ import BlockPicture from './BlockPicture.vue'
 // Questions, in the order they were asked, each a row the card's width,
 // split by the hairlines of the kit's list: at its start the mark of what
 // it asks for, which a screen reader hears in words; the question, whole
-// up to three lines; under it whose suggestion follows, that suggestion in
-// the text's colour, and why; or, with a reason and no suggestion, whose
-// that is, and the reason; and on a line of its own the name of the file
-// it is about. The file's picture stands small at the row's end. The rows
-// are to be read, and nothing in one can be pressed: after all it holds, a
-// row keeps the room of a small icon, for the mark of one that can.
+// however long it is; under it whose suggestion follows, that suggestion
+// in the text's colour, and why; or, with a reason and no suggestion,
+// whose that is, and the reason; and on a line of its own the name of the
+// file it is about. The file's picture stands small at the row's end. The
+// rows are to be read, and nothing in one can be pressed: after all it
+// holds, a row keeps the room of a small icon, for the mark of one that
+// can.
 const props = defineProps<{
   items: readonly BlockQuestion[]
   class?: HTMLAttributes['class']
@@ -35,7 +36,7 @@ const props = defineProps<{
         <component :is="BLOCK_ASKS[item.asks]" data-slot="block-asks" aria-hidden="true" class="size-icon shrink-0 text-muted-foreground" />
         <ItemContent class="gap-0.5">
           <span class="sr-only">{{ item.says }}</span>
-          <ItemTitle class="line-clamp-3 text-control">
+          <ItemTitle class="text-control">
             <bdi>{{ item.question }}</bdi>
           </ItemTitle>
           <ItemDescription v-if="item.suggestion" class="text-pretty">
