@@ -14,15 +14,19 @@
 // by the keys with the focus on its title too.
 //
 // A third takes the option by which a press on the dimmed page closes it:
-// it does, by a tap or a click that begins and ends there, and a drag out of
-// its words, or into it, closes nothing. Held, neither the dimmed page, nor
-// Escape, again and again, nor its close control, drawn as held, closes it,
-// and closed by a script it opens again; let go, each closes it.
+// it does, by a tap or a click that begins and ends there, once the dialog
+// has been shown for 400 ms, and a drag out of its words, or into it, closes
+// nothing. Held, neither the dimmed page, nor Escape, again and again, nor
+// its close control, drawn as held, closes it, and closed by a script it
+// opens again; let go, each closes it.
 
 // The room between a dialog and the window's sides, in points, and a
 // dialog's widest, --container-dialog.
 const MARGIN = 16
 const WIDEST = 544
+// Past the 400 ms after a dialog is shown in which a press on the dimmed
+// page closes nothing, in milliseconds.
+const PAST = 500
 
 export default async function dialog(kit) {
   const { page, mode, check, state, press, tabTo, settle } = kit
@@ -161,14 +165,17 @@ export default async function dialog(kit) {
   await cdp.detach()
 
   // The one the dimmed page closes. The dimmed page is pressed at the
-  // window's side, half way down.
+  // window's side, half way down, each time once a press there may close it.
   const side = [4, mode.viewport.height / 2]
+  const past = () => new Promise((resolve) => setTimeout(resolve, PAST))
   const pressSide = async () => {
+    await past()
     if (mode.viewport.hasTouch) await page.touchscreen.tap(...side)
     else await page.mouse.click(...side)
     await settle()
   }
   const drag = async (from, to) => {
+    await past()
     await page.mouse.move(...from)
     await page.mouse.down()
     await page.mouse.move(...to, { steps: 8 })

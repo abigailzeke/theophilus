@@ -26,7 +26,10 @@ import { DIALOG, dialogEntrance } from '.'
 // dialog that only shows things, and never for one that needs an answer.
 // The press begins and ends there, so that a selection dragged out of the
 // dialog closes nothing; and it is the click that closes, and not the
-// finger's lifting, whose click would then fall on what was behind.
+// finger's lifting, whose click would then fall on what was behind. For
+// SCRIM_INERT_MS after the dialog is shown, a press that begins there
+// closes nothing, so that the second tap of a double tap does not close
+// what the first opened. Escape and a DialogClose close it at once.
 //
 // While it is `held`, as while something it began is on its way, none of
 // them closes it, and its DialogClose is held with it. Where a browser
@@ -39,6 +42,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:open': [open: boolean] }>()
 
+// How long after the dialog is shown a press on its scrim closes nothing,
+// in milliseconds: longer than the two taps of a double tap are apart, and
+// of its own, whatever time the entrance takes, with reduced motion too.
+const SCRIM_INERT_MS = 400
+
 const dialog = ref<HTMLDialogElement | null>(null)
 const title = ref<HTMLElement | null>(null)
 const titleId = useId()
@@ -48,11 +56,14 @@ function close() {
   if (!props.held) dialog.value?.close()
 }
 
+// When the dialog was last shown, by the clock that stamps events.
+let shownAt = 0
 function show(open: boolean) {
   const element = dialog.value
   if (!element || element.open === open) return
   if (!open) return element.close()
   element.showModal()
+  shownAt = performance.now()
   title.value?.focus({ preventScroll: true })
 }
 watch(() => props.open, show, { flush: 'post' })
@@ -64,14 +75,16 @@ function closed() {
 }
 
 // Whether an event fell on the scrim, which is the dialog's own, outside
-// its box; and whether the press now on its way began there.
+// its box; and whether the press now on its way began there, once a press
+// there may close the dialog. When it began is the event's own stamp, since
+// a busy page may come to it later.
 function onScrim({ target, clientX, clientY }: MouseEvent) {
   const box = dialog.value!.getBoundingClientRect()
   return target === dialog.value && (clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom)
 }
 let isScrimPress = false
 function pressed(event: PointerEvent) {
-  isScrimPress = props.scrimCloses && onScrim(event)
+  isScrimPress = props.scrimCloses && event.timeStamp - shownAt >= SCRIM_INERT_MS && onScrim(event)
 }
 function clicked(event: MouseEvent) {
   if (isScrimPress && onScrim(event)) close()

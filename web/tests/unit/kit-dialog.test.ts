@@ -6,20 +6,23 @@
 // by the browser, as on Escape, and as `open` becomes false, and says so;
 // and a file field's own `cancel`, which rises through it, closes nothing.
 // With scrimCloses, a press that begins and ends on the scrim closes it,
-// and no other; without, none does. Held, its close control is held, and
-// neither that nor the scrim nor Escape closes it; and where the browser
-// closes it all the same, it opens again, but not where its caller does.
+// and no other, nor one that begins within 400 ms of its being shown, by a
+// clock held by fake timers; without, none does. Held, its close control is
+// held, and neither that nor the scrim nor Escape closes it; and where the
+// browser closes it all the same, it opens again, but not where its caller
+// does.
 // What only a browser does, the focus held and given back, the page behind
 // it inert, and how it looks, is e2e/kit.mjs's to hold.
 
 import { h, nextTick, ref } from 'vue'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '../../src/components/ui/dialog'
 import { mount, settle } from './kit-mount'
 
 const kept = { showModal: HTMLDialogElement.prototype.showModal, close: HTMLDialogElement.prototype.close }
 const calls = { opened: 0, closed: 0 }
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['performance'] })
   calls.opened = 0
   calls.closed = 0
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
@@ -38,6 +41,7 @@ let made: Awaited<ReturnType<typeof mount>> | null = null
 afterEach(() => {
   made?.unmount()
   made = null
+  vi.useRealTimers()
   HTMLDialogElement.prototype.showModal = kept.showModal
   HTMLDialogElement.prototype.close = kept.close
 })
@@ -64,15 +68,32 @@ async function dialog(first = false, options: { scrimCloses?: boolean } = {}) {
   const element = made.root.querySelector('dialog') as HTMLDialogElement
   // jsdom lays nothing out: the dialog is given a box, 100 by 100 at 50.
   element.getBoundingClientRect = () => ({ left: 50, top: 50, right: 150, bottom: 150, width: 100, height: 100, x: 50, y: 50, toJSON: () => ({}) })
+  // The first half of a press: down on an element at a place, stamped by
+  // the page's clock, as a browser stamps it and jsdom does not.
+  const down = ([on, at]: [Element, number], began = performance.now()) => {
+    const event = new MouseEvent('pointerdown', { bubbles: true, clientX: at, clientY: at })
+    Object.defineProperty(event, 'timeStamp', { value: began })
+    on.dispatchEvent(event)
+  }
   // A press: down on one element at a place, and its click on another, as
   // the browser gives one that ends elsewhere to what holds both.
-  const press = async (from: [Element, number], to: [Element, number] = from) => {
-    from[0].dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: from[1], clientY: from[1] }))
+  const press = async (from: [Element, number], to: [Element, number] = from, began?: number) => {
+    down(from, began)
     to[0].dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: to[1], clientY: to[1] }))
     await settle()
   }
-  return { open, held, said, element, press }
+  // Escape, as the browser asks first: whether it was refused.
+  const escape = () => {
+    const event = new Event('cancel', { cancelable: true })
+    element.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  return { open, held, said, element, down, press, escape }
 }
+
+// Past the time after it is shown in which a press on the scrim closes
+// nothing.
+const PAST = 1000
 
 describe('the kit’s dialog', () => {
   it('opens as the browser’s modal dialog, named by its title, which has the focus, and holds nothing until then', async () => {
@@ -122,7 +143,8 @@ describe('the kit’s dialog', () => {
   })
 
   it('with scrimCloses, closes at a press that begins and ends on the scrim, and at no other', async () => {
-    const { said, element, press } = await dialog(true, { scrimCloses: true })
+    const { said, element, down, press } = await dialog(true, { scrimCloses: true })
+    vi.advanceTimersByTime(PAST)
     const title = element.querySelector('[data-slot=dialog-title]')!
     // Out of its words onto the scrim; from the scrim into it; on its own
     // box; and its words alone.
@@ -131,7 +153,7 @@ describe('the kit’s dialog', () => {
     await press([element, 80])
     await press([title, 80])
     // A press on the scrim that ended nowhere, then a key's click inside.
-    element.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10 }))
+    down([element, 10])
     title.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 0, clientY: 0 }))
     await settle()
     expect([element.open, said]).toEqual([true, []])
@@ -139,20 +161,41 @@ describe('the kit’s dialog', () => {
     expect([element.open, said]).toEqual([false, [false]])
   })
 
+  it('with scrimCloses, stays open at a press on the scrim that begins within 400 ms of its being shown, however late it ends or the page comes to it, and closes at one that begins then, each time it opens; its close control and Escape close it at once', async () => {
+    const { open, said, element, press, escape } = await dialog(false, { scrimCloses: true })
+    for (let time = 1; time <= 2; time += 1) {
+      vi.advanceTimersByTime(PAST)
+      open.value = true
+      await nextTick()
+      await press([element, 10])
+      vi.advanceTimersByTime(399)
+      await press([element, 10])
+      const inside = performance.now()
+      vi.advanceTimersByTime(1)
+      await press([element, 10], [element, 10], inside)
+      expect([element.open, said.length]).toEqual([true, time - 1])
+      await press([element, 10])
+      expect([element.open, said.length]).toEqual([false, time])
+    }
+    open.value = true
+    await nextTick()
+    expect(escape()).toBe(false)
+    ;(element.querySelector('button') as HTMLButtonElement).click()
+    await settle()
+    expect([element.open, said.length]).toEqual([false, 3])
+  })
+
   it('without it, closes at no press on the scrim', async () => {
     const { said, element, press } = await dialog(true)
+    vi.advanceTimersByTime(PAST)
     await press([element, 10])
     expect([element.open, said]).toEqual([true, []])
   })
 
   it('held, holds its close control, and closes neither by it, by the scrim nor by Escape; let go, by each', async () => {
-    const { held, said, element, press } = await dialog(true, { scrimCloses: true })
+    const { held, said, element, press, escape } = await dialog(true, { scrimCloses: true })
+    vi.advanceTimersByTime(PAST)
     const control = () => element.querySelector('button') as HTMLButtonElement
-    const escape = () => {
-      const event = new Event('cancel', { cancelable: true })
-      element.dispatchEvent(event)
-      return event.defaultPrevented
-    }
     const loose = [control().getAttribute('aria-disabled'), element.getAttribute('closedby'), escape()]
     held.value = true
     await nextTick()
