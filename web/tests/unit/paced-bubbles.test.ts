@@ -70,7 +70,8 @@ async function conversation(features?: string[]) {
   const app = createApp(ConversationView)
   app.mount(root)
   unmount = () => app.unmount()
-  await drawnNow()
+  // Past the moment its status stands empty.
+  await pass(100)
   return fake
 }
 

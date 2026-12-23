@@ -55,7 +55,8 @@ describe('a reply on its way', () => {
     fake.store.state.pending = [pending('p1', 'When does the Uffizi open?', 'streaming')]
     const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
     const { root, app } = mounted(ConversationView)
-    await nextTick()
+    // The status is given its words once it has stood on the page, empty.
+    await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).not.toBe(''))
     const seen = () => {
       const typing = root.querySelector('[data-testid=agent-message] [data-testid=message-text] [data-testid=typing]')
       const said = [...root.querySelectorAll('[role=status]')]

@@ -34,6 +34,10 @@
 // 13. A reply whose stream falls quiet after its first words, as while a
 //     tool runs, in a conversation longer than the view: the words are
 //     drawn, and the dots under them stay in view.
+// 14. The conversation come back to in the middle of a reply, from Settings,
+//     Files and a message's log, and the App opened then on another device:
+//     each time the status is on the page, empty, before it says who is
+//     replying.
 //
 // Each check holds on a Mac that is busy, whose pages draw few frames and
 // late: what must happen while bubbles are held has a reply held for longer
@@ -98,7 +102,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The App over a short conversation, against a server of its own, or, given
 // `served`, against one already begun, as another device opens it.
-async function open(server, { size, viewport, theme }, { features = {}, reduced = false, segmenter = true, served: begun = null, before = 0 } = {}) {
+async function open(server, { size, viewport, theme }, { features = {}, reduced = false, segmenter = true, served: begun = null, before = 0, hearing = false } = {}) {
   const t = Date.now()
   const served = begun ?? (await server.begin({
     messages: [
@@ -123,9 +127,10 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
     await listen(page, { label: whereOf(server, { size, theme }) })
     await measure(page)
     if (!segmenter) await page.evaluateOnNewDocument(() => delete Intl.Segmenter)
+    if (hearing) await page.evaluateOnNewDocument(hearStatuses)
     await page.goto(served.url, { waitUntil: 'load' })
     await page.waitForSelector('#composer-text')
-    await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message]').length === 1)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message]').length > 0)
     await sleep(SETTLED)
     return {
       page,
@@ -153,6 +158,28 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
     await close().catch(() => {})
     throw error
   }
+}
+
+// Runs in the page, from its start: what each status the conversation has
+// says, in turn, one for each time its view is mounted: as it is put on the
+// page, 50 ms after, half the time it is to stand there empty, and at each
+// change.
+function hearStatuses() {
+  window.__statuses = []
+  let status = null
+  let says = []
+  new MutationObserver(() => {
+    const now = document.querySelector('[data-testid=conversation-status]')
+    if (now === status) {
+      if (now && says.at(-1) !== now.textContent) says.push(now.textContent)
+      return
+    }
+    status = now
+    if (!now) return
+    const heard = (says = [now.textContent])
+    window.__statuses.push(heard)
+    setTimeout(() => heard.push(now.textContent), 50)
+  }).observe(document, { childList: true, subtree: true, characterData: true })
 }
 
 // Runs in the page: reads, at every frame until stopped, what is drawn of
@@ -600,6 +627,46 @@ async function fallsQuiet(server, mode) {
   }
 }
 
+// 14. The conversation's view mounted in the middle of a reply.
+async function comeBackTo(server, mode) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode, { hearing: true })
+  const { page } = app
+  const press = async (what) => (await page.waitForSelector(`${what}${FREE}`)).click()
+  const replying = (on) => on.waitForFunction(() => document.querySelector('[data-testid=conversation-status]')?.textContent === 'Rowan is replying')
+  const heard = (on) => on.evaluate(() => window.__statuses)
+  try {
+    const turn = await app.served.presenting({ words: REPLY[0], thinking: true })
+    await app.send('Plan my Friday.')
+    await replying(page)
+    for (const [view, ways] of [
+      ['settings-page', ['#open-settings']],
+      ['files-view', ['#open-files']],
+      ['log-screen', ['[data-testid=user-message]:has(+ [data-testid=agent-message] [data-testid=typing]) [data-testid=message-text]', '[data-testid=message-menu] button']],
+    ]) {
+      for (const way of ways) await press(way)
+      await page.waitForSelector(`[data-testid=${view}]`)
+      await press('#back-to-conversation')
+      await replying(page)
+    }
+    const BACK = ['', '', 'Rowan is replying']
+    const [, ...back] = await heard(page)
+    record(`${where}: come back to from Settings, Files and the log in the middle of a reply, the conversation has its status empty before it says who is replying`, JSON.stringify(back) === JSON.stringify([BACK, BACK, BACK]), JSON.stringify(back))
+    const other = await open(server, mode, { served: app.served, hearing: true })
+    try {
+      await replying(other.page)
+      const opened = await heard(other.page)
+      record(`${where}: and so has the App opened then on another device`, JSON.stringify(opened) === JSON.stringify([BACK]), JSON.stringify(opened))
+    } finally {
+      await other.close()
+    }
+    await turn.speak()
+    await whole(page)
+  } finally {
+    await app.close()
+  }
+}
+
 const JOURNEYS = [
   { run: thinking },
   { run: keptAlive, sizes: ['desktop'], stubAlone: 'the real server here records a message at once; its own tests hold a keep-alive before that' },
@@ -614,6 +681,7 @@ const JOURNEYS = [
   { run: atOnce('under reduced motion, with the feature on', { features: PACED, reduced: true }), sizes: ['desktop'] },
   { run: atOnce('with the feature off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
   { run: fallsQuiet, sizes: ['phone'] },
+  { run: comeBackTo, sizes: ['desktop'] },
 ]
 
 try {

@@ -32,7 +32,7 @@
 // they are; each reply cut into tiles by ReplyText, with its time once;
 // the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
-import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
+import { useDocumentVisibility, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -274,10 +274,19 @@ const arriving = (entry: Reply) => entry.streaming || pace.holding(entry.about?.
 // that is drawn, his words or a card: not under a permission request, which
 // says what the agent waits for.
 const awaited = (entry: Reply) => arriving(entry) && !state.requests.length
+// The status stands on the page, empty, for STOOD milliseconds before it is
+// given words, also when the view is mounted in the middle of a reply: a
+// screen reader may pass over a status that comes with its words in it, and
+// Safari over one given them sooner.
+const STOOD = 100
+const stood = ref(false)
+const { start: stand } = useTimeoutFn(() => (stood.value = true), STOOD, { immediate: false })
+onMounted(stand)
 // What the conversation's one status says of a message on its way: that it
 // is being sent, and then that the agent is replying, to the reply's end,
 // whatever comes and goes of the dots.
 const status = computed(() => {
+  if (!stood.value) return ''
   if (entries.value.some((entry) => entry.type === 'user' && entry.status === 'sending')) return W.conversation.sending
   if (entries.value.some((entry) => entry.type === 'agent' && arriving(entry))) return W.conversation.replying(agent.value)
   return ''
@@ -688,8 +697,7 @@ onBeforeUnmount(() => {
         <template #default>{{ W.unsaved.line(sessionWhen(session.wrapped_up_at)) }}</template>
       </AppNote>
     </div>
-    <!-- On the page from the start, since a screen reader may pass over a
-         status that comes with its words in it. -->
+    <!-- On the page, empty, before it is given words (STOOD). -->
     <p data-testid="conversation-status" class="sr-only" role="status">{{ status }}</p>
     <JumpToLatest :shown="latestShown" @jump="toLatest(onScroll)" />
   </main>

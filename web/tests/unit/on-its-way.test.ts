@@ -3,8 +3,9 @@
 // server says that it is recorded; from then on her message's time, and the
 // three dots where his reply will stand, and then under what is drawn of
 // it, his words or a card, to its end; and one status, on the page
-// throughout, whose words change. A message that failed, and one a memory
-// update holds, keep their words.
+// throughout, whose words change, and which is there empty before it is
+// given any, in a view mounted in the middle of a reply too. A message that
+// failed, and one a memory update holds, keep their words.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -24,6 +25,7 @@ vi.mock('../../src/app', async () => {
 let unmount = () => {}
 let ended = async () => {}
 afterEach(async () => {
+  vi.useRealTimers()
   await ended()
   unmount()
   const state = held.fake!.store.state
@@ -35,18 +37,30 @@ afterEach(async () => {
 
 const reply = (text: string): Outcome => ({ kind: 'reply', text, contextTokens: 1, contextWindow: 10 })
 
+// How long, in milliseconds, the status stands empty before it is given words.
+const STOOD = 100
+
+// The conversation's view, mounted, on a clock that stands still.
+async function view() {
+  const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
+  const root = document.createElement('div')
+  document.body.append(root)
+  const app = createApp(ConversationView)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  app.mount(root)
+  unmount = () => app.unmount()
+  return root
+}
+
 // The conversation, with one message sent whose turn the test drives.
 async function sent() {
   await import('../../src/app')
   const fake = held.fake!
   const { settle } = await import('./fake')
   fake.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
-  const { default: ConversationView } = await import('../../src/components/ConversationView.vue')
-  const root = document.createElement('div')
-  document.body.append(root)
-  const app = createApp(ConversationView)
-  app.mount(root)
-  unmount = () => app.unmount()
+  const root = await view()
+  vi.advanceTimersByTime(STOOD)
+  vi.useRealTimers()
   const status = root.querySelector('[role=status]')
   const before = { status, said: status?.textContent }
   let turn: StreamHandlers = {}
@@ -176,5 +190,41 @@ describe('the dots on his side', () => {
     expect((await drawn(() => end(reply('I’ll look it up.\n\nThe dome is free on Friday.')))).said).toEqual([''])
     look()
     expect([...seen]).toEqual([before.status])
+  })
+})
+
+describe('the status of a view mounted in the middle of a reply', () => {
+  // The view left and come back to, as for the log, Settings or Files, or
+  // opened again with the App.
+  async function back() {
+    const { drawn, turn, end } = await sent()
+    await drawn(() => turn().started?.())
+    unmount()
+    const root = await view()
+    const status = root.querySelector('[data-testid=conversation-status]')
+    const said = async (milliseconds: number) => {
+      vi.advanceTimersByTime(milliseconds)
+      await nextTick()
+      return status?.isConnected && status.textContent
+    }
+    return { status, said, end }
+  }
+
+  it('is on the page, empty, before it says who is replying, and says nothing once the reply has ended', async () => {
+    const { status, said, end } = await back()
+    expect(status?.textContent).toBe('')
+    expect(await said(0)).toBe('')
+    expect(await said(STOOD - 1)).toBe('')
+    expect(await said(1)).toBe('Rowan is replying')
+    vi.useRealTimers()
+    end(reply('Fine.'))
+    await vi.waitFor(() => expect(status?.textContent).toBe(''))
+  })
+
+  it('leaves no wait behind when the view is left before it speaks', async () => {
+    await back()
+    expect(vi.getTimerCount()).toBe(1)
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

@@ -520,6 +520,8 @@ async function firstStart() {
     await page.type('#name-user', 'Ines')
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
+    // The status stands empty for a moment as the view comes.
+    await waitText(page, '[data-testid=conversation-status]', 'Rowan is replying')
     const typing = await page.evaluate(() => ({
       name: document.querySelector('[data-testid=conversation-status]')?.textContent,
       dots: document.querySelectorAll('[data-testid=agent-message] [data-slot=typing-dot]').length,
