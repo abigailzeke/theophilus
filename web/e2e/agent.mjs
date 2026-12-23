@@ -12,8 +12,8 @@
 //    its top, his portrait, a circle of 112, his name and the controls of
 //    his photo, and nothing below them. Tab and Shift+Tab walk the dialog
 //    and never what is behind it. Its close control closes it, and so does
-//    Escape; the focus is then on the portrait, and the conversation
-//    behind stands where it stood.
+//    Escape; the focus is then on the agent's button, and the
+//    conversation behind stands where it stood.
 // 2. The dialog opens once at a press, as tall in its first frame as a
 //    second later, and no taller than what it holds.
 // 3. A permission request that comes while the dialog is open comes over
@@ -28,8 +28,8 @@
 //    photo's controls, as with none, and Close closes it.
 // 6. The photo's picker, dismissed, closes nothing. The photo itself is
 //    changed in the dialog by e2e/photo.mjs, whose server keeps one.
-// 7. Two taps on the portrait, or two clicks, as near each other as a
-//    double tap's, leave the dialog open, though the second falls on the
+// 7. Two taps on the agent's button, or two clicks, as near each other as
+//    a double tap's, leave the dialog open, though the second falls on the
 //    dimmed page, with reduced motion too; and a tap there later closes it.
 //
 // Each state is measured by audit(): the contrast of every word against
@@ -145,7 +145,7 @@ async function open(server, { size, viewport, theme }) {
         await opens()
         await sleep(SETTLED)
       },
-      // How the dialog opens at a press on the portrait, read in each frame
+      // How the dialog opens at a press on the agent, read in each frame
       // from the press until a second after it opened: how many times it
       // opened, and each height it had, in order.
       opening: async () => {
@@ -197,7 +197,7 @@ async function audited(app, where, state) {
   record(`${where}: ${state}, every word 4.5 to 1, every control 44 by 44 and nothing past the side`, found.problems.length === 0, found.problems.join(' | '))
 }
 
-// Runs in the page, before a press on the portrait: reads the dialog in each
+// Runs in the page, before a press on the agent: reads the dialog in each
 // frame from then on.
 function watchOpening(selector) {
   const dialog = document.querySelector(selector)
@@ -257,7 +257,7 @@ async function over(server, mode, steps) {
   }
 }
 
-// 1. The portrait, the dialog, its walk and both ways of closing it.
+// 1. The agent's button, the dialog, its walk and both ways of closing it.
 const walk = (server, mode) => over(server, mode, async (app, where) => {
   const { page, press, openDialog, isOpen, focus, scrolled } = app
   const place = await page.evaluate(() => {
@@ -308,7 +308,7 @@ const walk = (server, mode) => over(server, mode, async (app, where) => {
     walked.on[0] === stops[0] && [walked.on, walked.back].every((way) => stops.every((stop) => way.includes(stop)) && way.every((at) => !at.startsWith('behind'))), JSON.stringify(walked))
 
   await press('[data-testid=agent-close]')
-  record(`${where}: its close control closes it, the focus on the portrait, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
+  record(`${where}: its close control closes it, the focus on the agent's button, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
 
   // By the keyboard, from the control after it: Enter opens it, and Escape
   // closes it.
@@ -336,7 +336,7 @@ const walk = (server, mode) => over(server, mode, async (app, where) => {
   record(`${where}: Enter on it opens the dialog, the focus on his name`, again.open && again.focus === 'the name', JSON.stringify(again))
   await page.keyboard.press('Escape')
   await sleep(SETTLED)
-  record(`${where}: Escape closes it, the focus on the portrait, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
+  record(`${where}: Escape closes it, the focus on the agent's button, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
 })
 
 // 2. The dialog as tall as what it holds, from its first frame.
@@ -404,7 +404,7 @@ const outside = (server, mode) => over(server, mode, async (app, where) => {
   record(`${where}: a press begun on the dimmed page and ended in the dialog closes nothing`, await isOpen())
   if (!(await isOpen())) await openDialog()
   await pressScrim()
-  record(`${where}: a press on the dimmed page closes the dialog, the focus on the portrait, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
+  record(`${where}: a press on the dimmed page closes the dialog, the focus on the agent's button, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
   if (mode.size !== 'desktop') return
   // On the dimmed page over a control behind it, which is not pressed.
   if (!(await isOpen())) await openDialog()
@@ -489,11 +489,11 @@ const dismissed = (server, mode) => over(server, mode, async (app, where) => {
   record(`${where}: the photo's picker, dismissed, leaves the dialog open and the photo as it was`, (await isOpen()) && (await page.$(`${DIALOG} [data-testid=portrait-photo]`)) === null, `open ${await isOpen()}`)
 })
 
-// 7. The portrait, tapped twice.
+// 7. The agent's button, tapped twice, in the middle of its glass.
 const twice = (server, mode) => over(server, mode, async (app, where) => {
   const { page, isOpen, pressScrim } = app
-  const portrait = await (await page.$('#open-agent')).boundingBox()
-  const at = [portrait.x + portrait.width / 2, portrait.y + portrait.height / 2]
+  const button = await (await page.$('#open-agent')).boundingBox()
+  const at = [button.x + button.width / 2, button.y + button.height / 2]
   const tap = () => (mode.viewport.hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at))
   // Each press, by whether it began on the dialog's own dimmed page, and
   // when; and when the first was let go, before which no dialog was shown.
@@ -504,7 +504,7 @@ const twice = (server, mode) => over(server, mode, async (app, where) => {
   for (const { gap, motion } of DOUBLE_TAPS) {
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.theme }, { name: 'prefers-reduced-motion', value: motion }])
     // Tried again where the machine was late with the second, so that it
-    // fell on the portrait before the dialog was drawn, or past the time.
+    // fell on the button before the dialog was drawn, or past the time.
     let second = null
     for (let tries = 0; tries < 5 && !(second?.onScrim && second.after < INERT); tries += 1) {
       if (await isOpen()) await page.keyboard.press('Escape')
@@ -522,7 +522,7 @@ const twice = (server, mode) => over(server, mode, async (app, where) => {
     const open = await isOpen()
     await pressScrim()
     const closed = !(await isOpen())
-    record(`${where}: two ${mode.viewport.hasTouch ? 'taps' : 'clicks'} on the portrait, ${gap} ms apart${motion === 'reduce' ? ', with reduced motion' : ''}, leave the dialog open, and one on the dimmed page later closes it`, second.onScrim && second.after < INERT && open && closed, JSON.stringify({ second, open, closed }))
+    record(`${where}: two ${mode.viewport.hasTouch ? 'taps' : 'clicks'} on the agent's button, ${gap} ms apart${motion === 'reduce' ? ', with reduced motion' : ''}, leave the dialog open, and one on the dimmed page later closes it`, second.onScrim && second.after < INERT && open && closed, JSON.stringify({ second, open, closed }))
   }
 })
 

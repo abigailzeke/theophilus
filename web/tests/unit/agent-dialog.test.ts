@@ -1,10 +1,10 @@
 // The agent's dialog in the App, as jsdom sees it: opened at once by the
-// agent's portrait at the top of the conversation, a button named for it;
-// its portrait, its name, which names it, and the controls of its photo, in
-// order, and nothing after them; a photo changed here in every portrait at
-// once; and, once it closes, the focus on the portrait, where the browser
-// leaves it on the page too. How it looks, and what a browser alone does,
-// is held by e2e/agent.mjs.
+// agent at the top of the conversation, one button named for it and by the
+// agent; its portrait, its name, which names it, and the controls of its
+// photo, in order, and nothing after them; a photo changed here in every
+// portrait at once; and, once it closes, the focus on that button, where the
+// browser leaves it on the page too. How it looks, and what a browser alone
+// does, is held by e2e/agent.mjs.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,20 +67,20 @@ async function app() {
   mounted.mount(root)
   await flush()
   const find = (testid: string) => root.querySelector(`[data-testid=${testid}]`)
-  const portrait = () => root.querySelector('#open-agent') as HTMLButtonElement
+  const button = () => root.querySelector('#open-agent') as HTMLButtonElement
   const open = async () => {
-    portrait().click()
+    button().click()
     await flush()
   }
-  return { root, made, find, portrait, open, dialog: find('agent-dialog') as HTMLDialogElement }
+  return { root, made, find, button, open, dialog: find('agent-dialog') as HTMLDialogElement }
 }
 
 describe('the agent’s dialog', () => {
   it('opens from the agent at the top, one button named for it and by the agent, the portrait in it, at the press, named by the agent, the focus on its name', async () => {
-    const { portrait, dialog, find } = await app()
-    const control = { tag: portrait().tagName, name: heard(portrait())?.startsWith(`${W.header.openAgent}: Rowan`), opens: portrait().getAttribute('aria-haspopup'), holds: portrait().firstElementChild?.getAttribute('data-size') }
+    const { button, dialog, find } = await app()
+    const control = { tag: button().tagName, name: heard(button())?.startsWith(`${W.header.openAgent}: Rowan`), opens: button().getAttribute('aria-haspopup'), holds: button().firstElementChild?.getAttribute('data-size') }
     const before = dialog.open
-    portrait().click()
+    button().click()
     await nextTick()
     expect({ control, before }).toEqual({ control: { tag: 'BUTTON', name: true, opens: 'dialog', holds: 'top' }, before: false })
     expect([dialog.open, document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.querySelector('bdi')?.textContent, document.activeElement === find('agent-name')]).toEqual([true, 'Rowan', true])
@@ -129,15 +129,15 @@ describe('the agent’s dialog', () => {
     expect({ during, still, said, open: dialog.open }).toEqual({ during: 'true', still: true, said: [W.photo.failed, null], open: false })
   })
 
-  it('closes by its control and by the browser, the focus on the portrait that opened it', async () => {
-    const { open, find, dialog, portrait } = await app()
+  it('closes by its control and by the browser, the focus on the button that opened it', async () => {
+    const { open, find, dialog, button } = await app()
     const after: Array<[boolean, boolean]> = []
     for (const how of ['control', 'browser']) {
       await open()
       if (how === 'control') (find('agent-close') as HTMLButtonElement).click()
       else dialog.close()
       await flush()
-      after.push([dialog.open, document.activeElement === portrait()])
+      after.push([dialog.open, document.activeElement === button()])
     }
     expect(after).toEqual([[false, true], [false, true]])
   })

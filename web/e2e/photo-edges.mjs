@@ -770,8 +770,8 @@ async function firstStart(page) {
   await page.type('#name-user', 'Ines')
 }
 
-// Opens the agent's dialog from the portrait at the top, its photo loaded
-// and its entrance over.
+// Opens the agent's dialog from the agent at the top, its photo loaded and
+// its entrance over.
 async function openAgent(page) {
   await page.click('#open-agent')
   await waitLoaded(page, '[data-testid=agent-dialog][open] [data-testid=portrait-photo]')
