@@ -130,7 +130,7 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
              {"name": "Next update",
               "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
                        ).isoformat(timespec="seconds")}]}],
-        [{"kind": "text", "text": "No usage reported yet."}],
+        [{"kind": "text", "text": "No reading yet"}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
     assert [id for id, panel in given.items() if panel["shown"]] == [

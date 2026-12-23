@@ -61,12 +61,14 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
              "done": (GOOD, "Updated"),
              "failed": (WRONG, "Update failed")}
 
-# The other words a user reads.
+# The other words a user reads. NO_USAGE is what the App's ring says of the
+# same (web/src/lib/words.ts, usageNone), true before the first report and
+# after a reset alike.
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"
 WEEK = "Week"
 OTHER_WINDOW = "Current period"
-NO_USAGE = "No usage reported yet."
+NO_USAGE = "No reading yet"
 NO_FILES = "No files yet."
 TOOLS = "Tools"
 

@@ -3,7 +3,9 @@ of its three panels holds, what each says when the server has nothing yet,
 and what the generic panel says of a tool. Every block is held to its
 panel's definition as it ships. Every file and time is made up."""
 
+import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +14,7 @@ from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
 from theophilus.conversation import memory_update
 from theophilus.outputs import Outputs
-from theophilus.own_data import FILES_SHOWN, OwnData, tool_blocks
+from theophilus.own_data import FILES_SHOWN, NO_USAGE, OwnData, tool_blocks
 from theophilus.panel_blocks import NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.memory import MemoryUnavailable, Parties
@@ -25,6 +27,9 @@ from theophilus.tool_registry import (
     Entry,
     Tool,
 )
+
+# The App's words.
+WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
 
 AT_FOUR = datetime(2026, 12, 13, 4, 0,
                    tzinfo=timezone(timedelta(hours=8)))
@@ -125,9 +130,16 @@ def test_a_memory_that_is_unavailable_is_said_by_a_word(files, error):
 # The usage.
 
 
-def test_before_any_run_has_reported_the_usage_a_line_says_so(own):
+def test_with_no_reading_of_the_usage_a_line_says_so(own):
     assert read(own, "usage") == [
-        {"kind": "text", "text": "No usage reported yet."}]
+        {"kind": "text", "text": "No reading yet"}]
+
+
+def test_the_app_says_the_same_where_it_has_no_reading():
+    # The App's words are a module of its own, in TypeScript, and the
+    # server's are here: nothing holds the two alike but this.
+    words = WORDS.read_text(encoding="utf-8")
+    assert re.findall(r"^ *usageNone: '([^']*)',$", words, re.M) == [NO_USAGE]
 
 
 def test_the_weeks_usage_is_a_meter(own):

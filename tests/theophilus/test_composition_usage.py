@@ -191,7 +191,7 @@ def test_where_no_provider_reports_it_one_kept_is_shown_nowhere(
     assert status == 200
     assert [panel["blocks"] for panel in body["panels"]
             if panel["id"] == "usage"] == [
-        [{"kind": "text", "text": "No usage reported yet."}]]
+        [{"kind": "text", "text": "No reading yet"}]]
 
 
 def test_it_is_kept_beside_the_settings_file(tmp_path, started):
