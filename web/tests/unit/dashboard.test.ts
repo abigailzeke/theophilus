@@ -261,11 +261,10 @@ describe('a choice', () => {
     void one.dashboard.choose('fares', true)
     await settle()
     expect([one.choices[0].id, one.choices[0].shown, one.state.panels[1].saving, one.state.panels[1].shown]).toEqual(['fares', true, true, false])
-    // A second press while it is saving is none.
+    // A second press while it is saving is none, then or in its turn.
     void one.dashboard.choose('fares', true)
-    await settle()
-    expect(one.choices.length).toBe(1)
     await one.chose(ok(panel('memory'), panel('fares')))
+    expect(one.choices.length).toBe(0)
     expect(one.state.panels[1]).toMatchObject({ shown: true, saving: false, notSaved: null })
     expect(texts(one.state.panels)[1]).toEqual(['What fares holds.'])
   })
@@ -329,11 +328,10 @@ describe('an order of the panels', () => {
     void one.dashboard.arrange(['two', 'one'])
     await settle()
     expect([one.choices[0].id, one.state.arranging, ids(one.state.panels)]).toEqual(['two one', true, ['one', 'two']])
-    // A second order while one is arranging is none.
+    // A second order while one is arranging is none, then or in its turn.
     void one.dashboard.arrange(['one', 'two'])
-    await settle()
-    expect(one.choices.length).toBe(1)
     await one.chose(ok(TWO, ONE))
+    expect(one.choices.length).toBe(0)
     expect(one.state).toMatchObject({ arranging: false, notArranged: null, panels: [{ id: 'two' }, { id: 'one' }] })
   })
 
