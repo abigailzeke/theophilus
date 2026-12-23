@@ -289,11 +289,11 @@ try {
     await page.waitForSelector('[data-testid=log-entry-row]')
     // What a step takes of the processor on the page's main thread, in
     // seconds, up to the frame that draws what it changed. It is the
-    // thread's own time and not the clock's, so what other programs take of
-    // the machine is no part of it. The garbage of what came before is
-    // collected first, and the drive asks again only when the page changes,
-    // not at every frame. Of three steps of a kind the least is read: a
-    // redraw of every row is slow each time.
+    // thread's own time and not the clock's, so its waits for the processor
+    // are no part of it. The garbage of what came before is collected first,
+    // and the drive asks again only when the page changes, not at every
+    // frame. Of three steps of a kind the least is read: a busy machine can
+    // still slow one of them, and a redraw of every row is slow each time.
     const cdp = await page.createCDPSession()
     await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
     const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'TaskDuration').value
