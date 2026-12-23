@@ -185,11 +185,14 @@ def test_it_claims_the_files_a_user_sends_as_the_adapter_lists_them():
             "answering; write what you make for the user under outputs/ in "
             "the Workspace, and present each file with present_file.") \
         in DESCRIPTION
-    # A file reaches the server by its two routes alone, and is kept under
-    # uploads/ in the Workspace.
+    # A file the user sends reaches the server by POST /api/files alone, is
+    # kept under uploads/ in the Workspace and is served by its ID; the
+    # routes of the files under outputs/ list, serve and delete what the
+    # agent wrote there, and take none in.
     assert {route: methods for route, methods in ROUTES.items()
-            if "file" in route or "upload" in route} == {
-        "/api/files": ("POST",), "/api/files/<id>": ("GET",)}
+            if re.search("file|upload|output", route)} == {
+        "/api/files": ("POST",), "/api/files/<id>": ("GET",),
+        "/api/outputs": ("GET",), "/api/outputs/<path>": ("GET", "DELETE")}
     # The adapter lists it after the message's words, by that path, and
     # runs the message as it runs the same words with no file.
     pier = Attached(f"{UPLOADS}/2026-12-12/0123456789abcdef.jpg", "pier.jpg",

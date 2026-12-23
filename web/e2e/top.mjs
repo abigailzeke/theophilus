@@ -566,14 +566,17 @@ function top(tab) {
 }
 
 // The top's one row, at every size: the portrait, the name with the
-// memory's line, Update now where it is drawn, and the gear, centred on one
-// line and each inside the window; the row's one gap before the first
-// control, whether Update now is drawn or not; and each control's target
+// memory's line, Update now where it is drawn, the folder and the gear,
+// every one of them there but Update now, centred on one line and each
+// inside the window; the row's one gap before the first control, whether
+// Update now is drawn or not; and each control's target
 // beside the next's, Update now's, the folder's and the gear's, with none
 // between, as A draws their faces 8 apart.
 async function oneRow(tab) {
-  const { rows, gaps } = await tab.evaluate(() => {
+  const { missing, rows, gaps } = await tab.evaluate(() => {
     const parts = ['[data-testid=top] [data-testid=agent-portrait]', '[data-testid=who-text]', '#update-now', '#open-files', '#open-settings']
+    const missing = parts.filter((where) => !document.querySelector(where))
+    if (missing.some((where) => where !== '#update-now')) return { missing }
     const rows = parts.flatMap((where) => {
       const element = document.querySelector(where)
       if (!element) return []
@@ -585,11 +588,12 @@ async function oneRow(tab) {
     const controls = ['#update-now', '#open-files', '#open-settings'].map((where) => document.querySelector(where)?.getBoundingClientRect()).filter(Boolean)
     const before = controls[0].left - text.right
     const between = Math.max(0, ...controls.slice(1).map((box, at) => Math.abs(box.left - controls[at].right)))
-    return { rows, gaps: { gap, before: Math.round(before * 10) / 10, between: Math.round(between * 10) / 10 } }
+    return { missing, rows, gaps: { gap, before: Math.round(before * 10) / 10, between: Math.round(between * 10) / 10 } }
   })
+  assert.deepEqual(missing.filter((where) => where !== '#update-now'), [], 'the parts missing from the top')
   const middle = rows[0].middle
   assert.ok(
-    rows.length >= 3 && rows.every((row) => Math.abs(row.middle - middle) <= 2 && row.left >= 0 && row.right <= row.width),
+    rows.every((row) => Math.abs(row.middle - middle) <= 2 && row.left >= 0 && row.right <= row.width),
     `the top in one row: ${JSON.stringify(rows)}`,
   )
   assert.ok(Math.abs(gaps.before - gaps.gap) < 0.5 && Math.abs(gaps.between) < 0.5, `the row's gaps: ${JSON.stringify(gaps)}`)
