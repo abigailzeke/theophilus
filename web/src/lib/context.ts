@@ -43,11 +43,15 @@ export interface ContextReading {
   says: string
 }
 
-export function contextReading(numbers: ContextNumbers | null): ContextReading {
-  if (numbers === null) return { value: null, filled: 0, says: W.context.empty }
-  const share = contextShare(numbers)
-  if (share === null) return { value: null, filled: 0, says: W.context.unknown }
+// What a meter of a share known, from 0 to 1, shows.
+export function shareReading(share: number): ContextReading & { value: number } {
   const percent = Math.round(share * 100)
   if (share > 0 && percent === 0) return { value: 0, filled: 1, says: W.context.little }
   return { value: percent, filled: percent, says: W.context.share(percent) }
+}
+
+export function contextReading(numbers: ContextNumbers | null): ContextReading {
+  if (numbers === null) return { value: null, filled: 0, says: W.context.empty }
+  const share = contextShare(numbers)
+  return share === null ? { value: null, filled: 0, says: W.context.unknown } : shareReading(share)
 }

@@ -30,25 +30,28 @@
 import type { Api } from './api'
 
 // The reads a notice may need. The store makes them.
-export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings' | 'plaques' | 'updates' | 'models' | 'usage' | 'outputs'
+export type Read = 'messages' | 'permissions' | 'unsaved' | 'names' | 'settings' | 'plaques' | 'updates' | 'models' | 'usage' | 'outputs' | 'dashboard'
 
 // The account's usage changes with each run of the provider: a reply's,
 // whose end reply_ended tells, and a memory task's, whose end memory tells.
 // The files under outputs/ change with a reply, whose agent may write
 // there, and with a file deleted from the App, which outputs tells.
+// The dashboard shows what each of these changes, and which panels are
+// shown, which panels tells.
 export const READS_FOR: Record<string, readonly Read[]> = {
   message: ['messages'],
   reply_begun: ['messages'],
-  reply_ended: ['messages', 'usage', 'outputs'],
+  reply_ended: ['messages', 'usage', 'outputs', 'dashboard'],
   permission: ['permissions'],
-  session: ['messages', 'unsaved', 'updates'],
+  session: ['messages', 'unsaved', 'updates', 'dashboard'],
   names: ['names'],
-  settings: ['settings', 'models'],
-  memory: ['unsaved', 'plaques', 'updates', 'usage'],
+  settings: ['settings', 'models', 'dashboard'],
+  memory: ['unsaved', 'plaques', 'updates', 'usage', 'dashboard'],
   // The MCP servers reported by the agent's latest run. Settings, while
   // open, reads its Connections again.
-  servers: ['settings'],
-  outputs: ['outputs'],
+  servers: ['settings', 'dashboard'],
+  outputs: ['outputs', 'dashboard'],
+  panels: ['dashboard'],
 }
 
 // The reads a notice kind needs. A kind READS_FOR does not list needs none,
@@ -59,18 +62,18 @@ function readsFor(kind: string): readonly Read[] {
 
 // CAUGHT_UP: the reads made again when the stream opens, unless known to
 // cover its number. OPENED: the opening, as a notice kind of the App's own.
-const CAUGHT_UP: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'updates', 'models', 'usage', 'outputs']
+const CAUGHT_UP: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'updates', 'models', 'usage', 'outputs', 'dashboard']
 const OPENED = '#open'
 
 // OWN: the kinds of a turn that its own stream already showed, which the
 // device that holds the stream passes over. AFTER_OWN: the reads still
-// made for them there, which no stream shows: the usage, and the files
-// under outputs/. A read added to an own kind in READS_FOR is made there
+// made for them there, which no stream shows: the usage, the files under
+// outputs/, and the dashboard. A read added to an own kind in READS_FOR is made there
 // only once named here.
 // HELD: the kinds that wait while this device holds a stream, since they
 // read the conversation.
 export const OWN: ReadonlySet<string> = new Set(['message', 'reply_begun', 'reply_ended', 'permission'])
-export const AFTER_OWN: ReadonlySet<Read> = new Set(['usage', 'outputs'])
+export const AFTER_OWN: ReadonlySet<Read> = new Set(['usage', 'outputs', 'dashboard'])
 const HELD = new Set(['message', 'reply_begun', 'reply_ended', 'permission', 'session', 'memory'])
 
 // How long, in milliseconds, to gather notices after the first before
@@ -99,7 +102,7 @@ export interface LiveDeps {
 }
 
 export function createLive(deps: LiveDeps) {
-  const reads: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage', 'outputs']
+  const reads: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage', 'outputs', 'dashboard']
   const none = () => Object.fromEntries(reads.map((read) => [read, -Infinity])) as Record<Read, number>
   // holds: the notice number each read is known to cover. needs: the
   // number each read is needed for.

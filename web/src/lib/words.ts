@@ -1094,6 +1094,63 @@ export const W = {
     notAFile: (name: string) => `${isolated(name)} is not a file the App can delete.`,
   },
 
+  // The dashboard: its panels, each with when what it shows was read and
+  // the control that reads it again; the words of a block that the block
+  // does not bring; and how the dashboard, or one panel, stands where it is
+  // not drawn, by the server's word for it or the App's own.
+  dashboard: {
+    title: 'Dashboard',
+    // The way back to the conversation: its name, and its words.
+    back: 'Back to the conversation',
+    backShort: 'Conversation',
+    loading: 'Loading…',
+    failed: 'Could not load the dashboard.',
+    failedFor: {
+      unreachable: 'Could not load the dashboard. The server is not responding.',
+      settings_unreadable: 'Could not load the dashboard. The settings file cannot be read.',
+    } as Record<string, string>,
+    empty: 'No panels are shown. Select Customise to choose some.',
+    refresh: (title: string) => `Refresh ${isolated(title)}`,
+    refreshing: 'Refreshing…',
+    // How long ago is the top's: "just now", "4 min ago".
+    refreshed: (ago: string) => `Refreshed ${ago}`,
+    notRefreshed: 'Could not refresh.',
+    notRefreshedFor: {
+      unreachable: 'The server is not responding.',
+      memory_unavailable: 'The memory is unavailable.',
+      settings_unreadable: 'The settings file cannot be read.',
+    } as Record<string, string>,
+    // A panel that was read and holds nothing.
+    nothing: 'Nothing to show.',
+    // The name of a status, and of when a meter's share starts again; and
+    // the state of a tool that no reply has reported since the server
+    // started. Its other states are the words of Connections.
+    status: 'Status',
+    resets: 'Resets',
+    notSeen: 'Not checked yet',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    tomorrow: 'Tomorrow',
+    at: (day: string, time: string) => `${day} at ${time}`,
+    // A row's facts, in one line.
+    between: ' · ',
+    // Which panels are shown, a view of its own: the control that opens
+    // it, which is also its title; the way back from it; its heading and
+    // line; and why a choice was not kept.
+    customise: 'Customise',
+    backToDashboard: 'Back to the dashboard',
+    backToDashboardShort: 'Dashboard',
+    panels: 'Panels',
+    panelsSay: 'The panels shown on the dashboard.',
+    notSaved: 'Could not save the change.',
+    notSavedFor: {
+      unreachable: 'Could not save the change. The server is not responding.',
+      settings_unreadable: 'Could not save the change. The settings file cannot be read.',
+      newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
+      unknown_panel: 'This panel is no longer available.',
+    } as Record<string, string>,
+  },
+
   failure: {
     sendAgain: 'Resend',
     sendAsNew: 'Send as new message',

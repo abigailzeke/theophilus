@@ -461,6 +461,9 @@ export function createStore(deps: Deps) {
     // Incremented on each notice that the files under outputs/ may have
     // changed. The Files view, while its list is held, reads it again.
     outputsNoticed: 0,
+    // Incremented on each notice that something the dashboard shows may
+    // have changed. The dashboard, while it is held, is read again.
+    dashboardNoticed: 0,
     // `memory`: the last and next memory update, or null until the server
     // reports them. `model`: the conversation's model, labelled as in
     // Settings, or null while unknown. `models`: the conversation's row of
@@ -505,6 +508,9 @@ export function createStore(deps: Deps) {
           return false
         case 'outputs':
           state.outputsNoticed += 1
+          return false
+        case 'dashboard':
+          state.dashboardNoticed += 1
           return false
         case 'updates':
           if (ready) void readMemory()

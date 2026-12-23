@@ -49,6 +49,15 @@ describe('a notice', () => {
     expect(one.calls).toEqual({ ...before, messages: before.messages + 1 })
   })
 
+  it.each(['panels', 'settings', 'servers', 'session', 'memory', 'reply_ended', 'outputs'])('raises at %s the count at which the dashboard, while it is held, is read again', async (kind) => {
+    const one = await opened()
+    const before = one.store.state.dashboardNoticed
+    one.announce(kind)
+    one.advance(GATHER)
+    await settle()
+    expect({ raised: one.store.state.dashboardNoticed - before, reads: READS_FOR[kind].includes('dashboard') }).toEqual({ raised: 1, reads: true })
+  })
+
   it('reads again what its kind touches, once for the notices that come together', async () => {
     const one = await opened()
     const before = { ...one.calls }
@@ -357,8 +366,8 @@ describe('the device that sent the message', () => {
     expect(one.calls.messages).toBe(read + 2)
   })
 
-  it('still reads for its own turn the usage and the files under outputs/ alone, which no stream shows', () => {
-    expect([...AFTER_OWN]).toEqual(['usage', 'outputs'])
+  it('still reads for its own turn the usage, the files under outputs/ and the dashboard alone, which no stream shows', () => {
+    expect([...AFTER_OWN]).toEqual(['usage', 'outputs', 'dashboard'])
   })
 
   // Each kind of its own turn's notices, asking for every read, or for the
@@ -378,7 +387,7 @@ describe('the device that sent the message', () => {
 })
 
 // Every read a notice may ask for.
-const EVERY: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage', 'outputs']
+const EVERY: readonly Read[] = ['messages', 'permissions', 'unsaved', 'names', 'settings', 'plaques', 'updates', 'models', 'usage', 'outputs', 'dashboard']
 
 // The reads the notices module asks for when a device that holds its own
 // stream hears a notice of kind from its turn, and the stream then ends

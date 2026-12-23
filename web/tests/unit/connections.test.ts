@@ -163,8 +163,8 @@ describe('the data the group reads', () => {
     expect([urlProblem('https://mcp.example.com/x'), urlProblem('http://127.0.0.1:9000'), urlProblem('ftp://x'), urlProblem('https://'), urlProblem('https://a b')]).toEqual([false, false, true, true, true])
   })
 
-  it('reads the latest run’s servers again on their notice, as a change of the settings', () => {
-    expect(READS_FOR.servers).toEqual(['settings'])
+  it('reads the latest run’s servers again on their notice, as a change of the settings, and the dashboard, which shows each one’s state', () => {
+    expect(READS_FOR.servers).toEqual(['settings', 'dashboard'])
   })
 })
 
