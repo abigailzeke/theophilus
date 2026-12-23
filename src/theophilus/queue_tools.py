@@ -71,14 +71,14 @@ def _tool(name: str, description: str, properties: Mapping[str, Any],
 # Each tool's entry: its description and the JSON Schema of its arguments.
 ENTRIES = (
     _tool(QUEUE_TOOL,
-          "Adds one question to the user's work queue, which the user reads "
-          "in their own time and answers in the conversation; or, given "
-          "item, replaces an open one. Use it for what can wait, and ask in "
-          "the conversation what you cannot go on without. Word it to be "
-          "answered without reading anything else. An answer is never a "
-          "permission. Returns the open items.",
+          "Adds one question to the user's work queue, on the dashboard, "
+          "which the user reads in their own time and answers in the "
+          "conversation; or, given item, replaces an open one. Use it for "
+          "what can wait, and ask in the conversation what you cannot go on "
+          "without. Word it to be answered without reading anything else. An "
+          "answer is never a permission. Returns the open items.",
           {"item": {**_NUMBER, "description": "The number of the open item "
-                    "to replace. Leave it out to add one."},
+                    "to replace, whole. Leave it out to add one."},
            "kind": {"type": "string", "enum": list(KINDS), "description":
                     f"{ANSWER}: a question. {REVIEW}: a file to approve or "
                     f"send back. {COMMENT}: a file to say something about."},

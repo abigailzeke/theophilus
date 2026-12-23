@@ -122,18 +122,22 @@ def test_what_each_tool_says_of_itself():
     described = {entry["name"]: entry["description"] for entry in ENTRIES}
     assert described == {
         "queue_item":
-            "Adds one question to the user's work queue, which the user "
-            "reads in their own time and answers in the conversation; or, "
-            "given item, replaces an open one. Use it for what can wait, and "
-            "ask in the conversation what you cannot go on without. Word it "
-            "to be answered without reading anything else. An answer is "
-            "never a permission. Returns the open items.",
+            "Adds one question to the user's work queue, on the dashboard, "
+            "which the user reads in their own time and answers in the "
+            "conversation; or, given item, replaces an open one. Use it for "
+            "what can wait, and ask in the conversation what you cannot go "
+            "on without. Word it to be answered without reading anything "
+            "else. An answer is never a permission. Returns the open items.",
         "read_queue":
             "Reads the open items of the user's work queue in the order "
             "asked; or, given settled, the latest settled.",
         "settle_item":
             "Takes an item off the user's work queue, once what its answer "
             "asks is done or it no longer matters."}
+    # A change drops what it does not give again, so the argument says so.
+    assert ENTRIES[0]["inputSchema"]["properties"]["item"]["description"] \
+        == ("The number of the open item to replace, whole. Leave it out to "
+            "add one.")
 
 
 def test_what_each_tool_takes():
