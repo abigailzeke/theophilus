@@ -576,8 +576,8 @@ class ApiServer:
         not named has none.
     models_used: returns the model each role last ran on, by role.
     usage: returns the account's Usage, as a run of the provider last
-        reported it, or None: before any run has, and once its window has
-        started again.
+        reported it, or None: before any run has, once its window has
+        started again, and always with a provider whose runs report none.
     reports_usage: whether the provider's runs report the account's Usage.
     mcp_servers: returns (seen_at, servers, connectors) for the latest
         message's run, or None before any. seen_at is an aware datetime,
@@ -2610,7 +2610,7 @@ def _usage(api: ApiServer) -> dict[str, Any]:
         resets_at    when the window starts again, in UTC (ISO 8601 with
                      its offset, +00:00), whatever the process's own zone
     """
-    usage = api.usage() if api.reports_usage else None
+    usage = api.usage()
     return {"reports_usage": api.reports_usage,
             "usage": None if usage is None else {
                 "window": usage.window, "used": usage.used,

@@ -56,8 +56,10 @@ What the parts share:
   the one the API server serves, until its window starts again by the
   clock. The holder keeps each through the Usage store port, beside the
   Settings file, and reads it back once, as it is made, so that a restart
-  loses none. What it says is never logged. The API server is told too
-  whether either provider reports one, as each declares.
+  loses none. What it says is never logged. Whether either provider
+  reports one, as each declares, is applied here alone: the API server is
+  told it, and where neither does, the API server and the dashboard are
+  both given none, whatever is kept.
 - Servers seen: the MCP servers each message's run names as it starts,
   with the time, each server's tools and whether the run had the
   account's connectors on. Held in the process only, and announced as
@@ -608,6 +610,12 @@ class Theophilus:
         api_memory_provider = recorder.proxy(memory_provider, "api_server",
                                              "provider")
         del memory_provider
+        # Whether either provider's runs report the account's usage; and the
+        # usage as whatever shows it reads it, none where neither does.
+        self.reports_usage = self.provider.reports_usage or \
+            self.memory_provider.reports_usage
+        self.usage_shown = self.usage.read if self.reports_usage else \
+            lambda: None
         # The choices of each role, from the provider that runs it.
         self._model_choices = {CONVERSATION: api_chat_provider.models,
                                MEMORY: api_memory_provider.models,
@@ -725,9 +733,7 @@ class Theophilus:
                             MEMORY: self.configuration.model,
                             SUBAGENTS: None},
             models_used=self.models_used.read,
-            usage=self.usage.read,
-            reports_usage=self.provider.reports_usage or
-            self.memory_provider.reports_usage,
+            usage=self.usage_shown, reports_usage=self.reports_usage,
             mcp_servers=self.servers_seen.read,
             connections=self.connections,
             dashboard=self.dashboard,
@@ -864,7 +870,7 @@ class Theophilus:
                 failed_consolidations=memory.failed_consolidations,
                 day_start_hour=memory.day_start_hour,
                 next_day_start=self._next_day_start)),
-            usage=self.usage.read,
+            usage=self.usage_shown,
             newest=Outputs(self._files_of["dashboard"]).newest)
         sources = {
             panel_definitions.OWN:

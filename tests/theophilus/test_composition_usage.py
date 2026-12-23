@@ -8,7 +8,8 @@ a run that reports none leaves it, and so does an update of the memory;
 none is given once its window has started again by the clock; it is kept
 beside the Settings file, so a restart starts with it, and a file that
 cannot be read or written stops no start and no run, and is logged once;
-and nothing of what it says is logged."""
+one kept is shown neither by the route nor on the dashboard where no
+provider reports the usage; and nothing of what it says is logged."""
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,7 @@ from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries
 from test_wrap_up_whole_path import FIRST as TOLD
 from test_wrap_up_whole_path import ModelRunner, settled
+from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.adapters.outbound.usage_file import FILE_NAME
 from theophilus.composition import _LatestUsage
 from theophilus.ports.provider import Usage
@@ -175,6 +177,21 @@ def test_a_restart_after_its_window_started_again_starts_with_none(
     again = started(config, held=running_from(FRIDAY + timedelta(days=3)),
                     runner=runs())
     assert usage(again) is None
+
+
+def test_where_no_provider_reports_it_one_kept_is_shown_nowhere(
+        tmp_path, started, monkeypatch):
+    config = spent(tmp_path, started)
+    # As with another provider in place of the one whose run reported it.
+    monkeypatch.setattr(ClaudeCodeProvider, "reports_usage", False)
+    again = started(config, held=running_from(FRIDAY), runner=runs())
+    assert request(again, "GET", "/api/usage") == \
+        (200, {"reports_usage": False, "usage": None})
+    status, body = request(again, "GET", "/api/dashboard")
+    assert status == 200
+    assert [panel["blocks"] for panel in body["panels"]
+            if panel["id"] == "usage"] == [
+        [{"kind": "text", "text": "No usage reported yet."}]]
 
 
 def test_it_is_kept_beside_the_settings_file(tmp_path, started):

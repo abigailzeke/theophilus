@@ -79,13 +79,8 @@ def test_before_any_run_has_reported_one_it_says_there_is_none(world):
     assert data == {"reports_usage": True, "usage": None}
 
 
-def test_with_a_provider_whose_runs_report_none_it_says_so_and_gives_none(
-        world, held):
+def test_with_a_provider_whose_runs_report_none_it_says_so(world):
     world.server.reports_usage = False
-    assert world.request("GET", "/api/usage")[2] == \
-        {"reports_usage": False, "usage": None}
-    # One kept from another provider's run is not this one's.
-    held.usage = WEEK
     assert world.request("GET", "/api/usage")[2] == \
         {"reports_usage": False, "usage": None}
 
