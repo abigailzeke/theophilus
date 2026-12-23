@@ -147,8 +147,7 @@ class McpServer:
         if message.method == mcp.CALL_TOOL:
             return call(_tool(message.params["name"], key), self.memory,
                         message.params.get("arguments"))
-        raise Refusal(404, mcp.METHOD_NOT_FOUND,
-                      "This server has no such method.")
+        raise mcp.no_method()
 
 
 def _tool(name: str, key: str) -> Tool:

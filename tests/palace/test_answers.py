@@ -26,6 +26,7 @@ from support import (
     VERSION,
     Client,
     message,
+    said,
 )
 
 DISCOVER = message("server/discover")
@@ -275,15 +276,23 @@ def test_a_name_in_base64_is_decoded_before_it_is_compared(agent):
     assert answer.status == 200
 
 
-@pytest.mark.parametrize("headers", [
-    {"mcp_protocol_version": None, "mcp_method": None}, {}])
-def test_initialize_is_told_the_revision(agent, headers):
-    """As a client of an earlier revision sends it, and with this one's
-    headers."""
-    sent = message("initialize", {"protocolVersion": "2025-11-25"})
+@pytest.mark.parametrize("headers, meta, status, code", [
+    ({"mcp_protocol_version": None, "mcp_method": None}, None, 400, -32020),
+    ({"mcp_protocol_version": "2025-11-25", "mcp_method": None}, None, 400,
+     -32020),
+    ({"mcp_protocol_version": "2025-11-25"}, META, 400, -32020),
+    ({"mcp_protocol_version": REVISION}, None, 400, -32602),
+    ({}, {**META, VERSION: "2025-11-25"}, 400, -32022),
+    ({}, META, 404, -32601)])
+def test_initialize_is_refused_as_any_request_and_told_the_revision(
+        agent, headers, meta, status, code):
+    """A mismatch only where its headers are missing or do not match, as an
+    earlier client's are; where they match, the later checks answer."""
+    sent = message("initialize", {"protocolVersion": "2025-11-25"},
+                   meta=meta)
     answer = agent.send(sent, **headers)
-    assert (answer.status, answer.code) == (400, -32020)
-    assert REVISION in answer.json["error"]["message"]
+    assert (answer.status, answer.code) == (status, code)
+    assert f"revision {REVISION} alone" in answer.json["error"]["message"]
 
 
 @pytest.mark.parametrize("meta", [
@@ -314,6 +323,19 @@ def test_a_notification_is_taken_with_no_body(agent):
     answer = agent.send(message("notifications/cancelled", id=None,
                                 meta=None))
     assert (answer.status, answer.body) == (202, b"")
+
+
+@pytest.mark.parametrize("method", [
+    "tools/call", "tools/list", "server/discover", "initialize", "ping",
+    "resources/read"])
+def test_a_request_that_lacks_its_id_is_no_notification(host, agent, method):
+    """Accepted as one, a message to record would be lost in silence."""
+    sent = message(method, {"name": "record_message",
+                            "arguments": said("k", "The harbour")}, id=None)
+    answer = host.send(sent)
+    assert (answer.status, answer.code) == (400, -32600)
+    assert "without its id" in answer.json["error"]["message"]
+    assert "no message" in agent.call("read_message", id="message:1").failure
 
 
 # The tools, by key.

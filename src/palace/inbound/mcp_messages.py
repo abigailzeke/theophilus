@@ -6,7 +6,11 @@ capabilities in its _meta, and three headers repeat its revision, its method
 and the tool it calls. read parses a body into a Message, and check holds a
 message to its headers, its _meta and the revision, in that order. Each
 raises Refusal for the first thing that is wrong, with the status and the
-JSON-RPC error that answer it."""
+JSON-RPC error that answer it.
+
+A client of an earlier revision opens with initialize, which has none of
+this and is refused by whichever check it fails first. So that it can tell
+its user why, every refusal it can meet names the revision."""
 
 import base64
 import binascii
@@ -30,8 +34,11 @@ DISCOVER = "server/discover"
 LIST_TOOLS = "tools/list"
 CALL_TOOL = "tools/call"
 
-# The method that opens a session in the revisions before this one.
-INITIALIZE = "initialize"
+# How the method of every notification begins, and of no request.
+_NOTIFICATION = "notifications/"
+
+# What a client of an earlier revision is told, whatever refuses it.
+_ALONE = f"This server speaks revision {REVISION} alone"
 
 VERSION_HEADER = "MCP-Protocol-Version"
 METHOD_HEADER = "Mcp-Method"
@@ -83,6 +90,12 @@ def read(body: bytes) -> Message:
         raise Refusal(400, INVALID_REQUEST,
                       "The body is not one JSON-RPC 2.0 request or "
                       "notification.")
+    if "id" not in held and not held["method"].startswith(_NOTIFICATION):
+        # Taken for a notification, it would be answered as accepted and
+        # never carried out.
+        raise Refusal(400, INVALID_REQUEST,
+                      "This is a request without its id, since the method of "
+                      f"a notification begins with {_NOTIFICATION}.")
     return Message(held["method"], held.get("id"), held.get("params", {}))
 
 
@@ -91,11 +104,6 @@ def check(message: Message, headers: Mapping[str, Sequence[str]]) -> None:
     gives every value each of the three was sent with."""
     meta = message.params.get("_meta")
     meta = meta if isinstance(meta, dict) else {}
-    if message.method == INITIALIZE:
-        raise Refusal(400, HEADER_MISMATCH,
-                      f"This server speaks revision {REVISION} alone, which "
-                      f"has no initialize. Each of its requests carries the "
-                      f"headers {VERSION_HEADER} and {METHOD_HEADER}.")
     version = _header(headers, VERSION_HEADER)
     if version is None or meta.get(META_VERSION, version) != version:
         raise _mismatch(VERSION_HEADER, f"_meta's {META_VERSION}")
@@ -109,12 +117,18 @@ def check(message: Message, headers: Mapping[str, Sequence[str]]) -> None:
         if not isinstance(meta.get(META_VERSION), str) or \
                 not isinstance(meta.get(META_CAPABILITIES), dict):
             raise Refusal(400, INVALID_PARAMS,
-                          f"A request carries {META_VERSION} and "
-                          f"{META_CAPABILITIES} in its _meta.")
+                          f"{_ALONE}, in which a request carries "
+                          f"{META_VERSION} and {META_CAPABILITIES} in its "
+                          f"_meta.")
     if version != REVISION:
         raise Refusal(400, UNSUPPORTED_VERSION,
-                      f"This server speaks revision {REVISION} alone.",
+                      f"{_ALONE}.",
                       {"supported": [REVISION], "requested": version})
+
+
+def no_method() -> Refusal:
+    return Refusal(404, METHOD_NOT_FOUND,
+                   f"{_ALONE}, and has no such method.")
 
 
 def result(id: str | int, held: Mapping[str, Any],
@@ -137,8 +151,8 @@ def error(refusal: Refusal, id: str | int | None = None) -> dict[str, Any]:
 
 def _mismatch(header: str, field: str) -> Refusal:
     return Refusal(400, HEADER_MISMATCH,
-                   f"The header {header} is missing, or differs from the "
-                   f"body's {field}.")
+                   f"{_ALONE}, in which the header {header} repeats the "
+                   f"body's {field}. It is missing here, or differs.")
 
 
 def _header(headers: Mapping[str, Sequence[str]], name: str) -> str | None:
