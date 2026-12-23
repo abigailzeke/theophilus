@@ -1,12 +1,11 @@
 """The files under outputs/ over real HTTP: GET /api/outputs, which lists
-them a page at a time from the Workspace alone, through the Files port's
-adapter, with no model, no provider and nothing recorded in the memory;
-GET /api/files/<id>, which serves a listed file by the ID the list gives
-it, held to the rules a listed file is held to; and DELETE
-/api/outputs/<path>, which deletes one for good by its path there, and
-nothing but a regular file under outputs/, each refusal by its own case. The harness is
-test_api_server_files.py's. Every file is made here, and none is of
-anybody."""
+them a page at a time; GET /api/outputs/<path>, which serves one by its
+path there, under every check and every header of a presented file; and
+DELETE /api/outputs/<path>, which deletes one for good, and nothing but a
+regular file under outputs/, each refusal by its own case. All three
+through the Files port's adapter alone, with no model, no provider and no
+memory. The harness is test_api_server_files.py's. Every file is made here,
+and none is of anybody."""
 
 import os
 from urllib.parse import quote
@@ -18,8 +17,8 @@ from log_support import requests_logged
 from test_api_server import AT
 from test_api_server_files import Files
 from theophilus.adapters.inbound.api_server import PDF_POLICY, PHOTO_POLICY
-from theophilus.outputs import OUTPUTS_PAGE
-from theophilus.ports.files import OUTPUTS, UPLOADS, output_id
+from theophilus.outputs import OUTPUTS_PAGE, output_id
+from theophilus.ports.files import OUTPUTS, UPLOADS
 from theophilus.ports.memory import Attachment
 
 
@@ -98,14 +97,16 @@ def test_the_route_is_get_alone(world):
         assert (status, headers["Allow"]) == (405, "GET"), method
 
 
-def test_a_server_that_keeps_no_files_has_no_such_route(workspace):
-    made = Files(workspace)
-    made.server.files = None
+def test_a_server_that_keeps_no_files_has_no_such_routes(workspace):
+    made = Files(workspace, files=None)
     try:
-        status, _, body = made.request("GET", "/api/outputs")
+        for method, path in (("GET", "/api/outputs"),
+                             ("GET", "/api/outputs/plan.md"),
+                             ("DELETE", "/api/outputs/plan.md")):
+            status, _, body = made.request(method, path)
+            assert (status, body["error"]) == (404, "not_found"), path
     finally:
         made.server.stop()
-    assert (status, body["error"]) == (404, "not_found")
 
 
 def test_listing_records_nothing_and_asks_no_model(world):
@@ -117,11 +118,26 @@ def test_listing_records_nothing_and_asks_no_model(world):
     assert requests_logged(world.log) == ["GET /api/outputs 200"]
 
 
-def test_a_listed_file_is_served_by_its_id_as_a_presented_one(world):
-    ident = written(world, "week/plan.md", MARKDOWN)
+# Serving a file under outputs/.
+
+
+def segment(path):
+    """The path of a file under outputs/ as the App writes it in an address:
+    one segment, percent-encoded."""
+    return quote(path, safe="")
+
+
+def fetched(world, path, headers=None):
+    """GETs the bytes of the file at path under outputs/, and gives the
+    status, the headers and the raw bytes."""
+    return world.fetched(f"/api/outputs/{path}", headers)
+
+
+def test_a_listed_file_is_served_by_its_path_as_a_presented_one(world):
+    written(world, "week/plan.md", MARKDOWN)
     os.utime(world.workspace / OUTPUTS / "week" / "plan.md",
              ns=(1, 1_765_500_000_123_456_789))
-    status, headers, body = world.fetch(ident)
+    status, headers, body = fetched(world, segment("week/plan.md"))
     tag = f'"{len(MARKDOWN)}-1765500000123456789"'
     assert (status, body) == (200, MARKDOWN)
     assert (headers["Content-Type"], headers["Content-Security-Policy"],
@@ -133,9 +149,25 @@ def test_a_listed_file_is_served_by_its_id_as_a_presented_one(world):
         "text/plain; charset=utf-8", PHOTO_POLICY, "private, no-cache", tag,
         "inline; filename*=UTF-8''plan.md", str(len(MARKDOWN)), "nosniff",
         "same-origin", "no-referrer")
-    status, headers, body = world.fetch(ident, {"If-None-Match": tag})
+    status, headers, body = fetched(world, segment("week/plan.md"),
+                                    {"If-None-Match": tag})
     assert (status, body, headers["ETag"]) == (304, b"", tag)
     assert "Content-Length" not in headers
+
+
+def test_a_listed_file_has_every_header_a_presented_one_has(world):
+    # The one file, served as listed, and as the agent presented it.
+    written(world, "week/plan.md", MARKDOWN)
+    held = world.memory.record_attachment(Attachment(
+        "fedcba9876543210", "presented", f"{OUTPUTS}/week/plan.md",
+        "plan.md", "text/markdown", len(MARKDOWN), AT, turn="m-1"))
+    for asked in ({}, {"If-None-Match": "*"}):
+        listed, presented = (
+            [(name, value) for name, value in given[1].items()
+             if name != "Date"] + [given[0], given[2]]
+            for given in (fetched(world, segment("week/plan.md"), asked),
+                          world.fetch(held.id, asked)))
+        assert listed == presented
 
 
 @pytest.mark.parametrize(("name", "data", "served", "policy"), [
@@ -144,9 +176,23 @@ def test_a_listed_file_is_served_by_its_id_as_a_presented_one(world):
     ("fares.csv", CSV, "text/plain; charset=utf-8", PHOTO_POLICY)])
 def test_a_listed_file_goes_as_its_bytes_are(world, name, data, served,
                                              policy):
-    status, headers, body = world.fetch(written(world, name, data))
+    written(world, name, data)
+    status, headers, body = fetched(world, name)
     assert (status, body, headers["Content-Type"],
             headers["Content-Security-Policy"]) == (200, data, served, policy)
+
+
+def test_listing_serving_and_deleting_ask_nothing_of_the_memory(world):
+    # The memory unavailable, as when its key is refused: every call of it
+    # raises.
+    def unavailable(*given, **named):
+        raise RuntimeError("the memory was asked")
+    written(world, "plan.md", MARKDOWN)
+    world.server.attachment = unavailable
+    world.server.record_attachment = unavailable
+    assert world.request("GET", "/api/outputs")[0] == 200
+    assert fetched(world, "plan.md")[0] == 200
+    assert deleted(world, "plan.md")[0] == 200
 
 
 @pytest.mark.parametrize(("data", "status", "kind"), [
@@ -154,41 +200,63 @@ def test_a_listed_file_goes_as_its_bytes_are(world, name, data, served,
     (b"\x89PNG\r\n\x1a\n broken", 422, "unreadable")])
 def test_a_listed_file_the_rules_refuse_is_refused_as_an_upload_is(
         world, data, status, kind):
-    got, _, body = world.request("GET",
-                                 f"/api/files/{written(world, 'x.md', data)}")
+    written(world, "x.md", data)
+    got, _, body = world.request("GET", "/api/outputs/x.md")
     assert (got, body["error"]) == (status, kind)
 
 
-def test_a_file_gone_since_it_was_listed_is_not_found(world):
-    ident = written(world, "plan.md", MARKDOWN)
+def test_a_file_gone_since_it_was_listed_is_gone(world):
+    written(world, "plan.md", MARKDOWN)
     (world.workspace / OUTPUTS / "plan.md").rename(
         world.workspace / OUTPUTS / "renamed.md")
-    status, _, body = world.request("GET", f"/api/files/{ident}")
-    assert (status, body["error"]) == (404, "not_found")
+    status, _, body = world.request("GET", "/api/outputs/plan.md")
+    assert (status, body) == (410, {
+        "error": "gone", "message": "This file is no longer there."})
 
 
-def test_a_link_under_outputs_is_never_served(world, tmp_path):
-    (tmp_path / "secret.md").write_bytes(b"the key")
-    (world.workspace / OUTPUTS).mkdir()
-    (world.workspace / OUTPUTS / "secret.md").symlink_to(tmp_path /
-                                                         "secret.md")
+def test_what_is_no_file_under_outputs_is_never_served(world, tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "secret.md").write_bytes(b"the key")
+    written(world, "week/plan.md", MARKDOWN)
+    outputs = world.workspace / OUTPUTS
+    (outputs / "out.md").symlink_to(tmp_path / "elsewhere" / "secret.md")
+    (outputs / "in.md").symlink_to(outputs / "week" / "plan.md")
+    (outputs / "linked").symlink_to(tmp_path / "elsewhere")
+    for path in ("week", "out.md", "in.md", "linked/secret.md"):
+        status, _, body = world.request("GET",
+                                        f"/api/outputs/{segment(path)}")
+        assert (status, body["error"]) == (400, "not_a_file"), path
+
+
+def test_a_sent_file_is_never_served_through_an_outputs_that_is_a_link(
+        world):
+    world.uploaded(MARKDOWN, "plan.md")
+    stored, = [path for path in world.stored() if path.startswith(UPLOADS)]
+    (world.workspace / OUTPUTS).symlink_to(world.workspace / UPLOADS)
     status, _, body = world.request(
-        "GET", f"/api/files/{output_id(f'{OUTPUTS}/secret.md')}")
-    assert (status, body["error"]) == (404, "not_found")
+        "GET", f"/api/outputs/{segment(stored.split('/', 1)[1])}")
+    assert (status, body["error"]) == (400, "not_a_file")
 
 
-def test_a_file_elsewhere_in_the_workspace_has_no_id_served(world):
-    (world.workspace / "notes.md").write_bytes(MARKDOWN)
-    status, _, _ = world.request("GET",
-                                 f"/api/files/{output_id('notes.md')}")
-    assert status == 404
-
-
-def test_the_log_keeps_the_file_route_by_its_template_alone(world):
+def test_the_route_of_an_attachment_serves_no_listed_file(world):
+    # By no ID the list gives, and with no walk of the folder to find one.
     ident = written(world, "plan.md", MARKDOWN)
-    world.fetch(ident)
-    assert requests_logged(world.log) == ["GET /api/files/<id> 200"]
-    assert ident not in repr(world.log.entries)
+    listing = world.server.files.outputs
+    world.server.files.outputs = lambda: pytest.fail("the folder was walked")
+    try:
+        status, _, body = world.request("GET", f"/api/files/{ident}")
+    finally:
+        world.server.files.outputs = listing
+    assert (status, body) == (404, {"error": "not_found",
+                                    "message": "No file has that ID."})
+
+
+def test_the_log_keeps_the_route_of_a_file_served_by_its_template_alone(
+        world):
+    written(world, "week/plan.md", MARKDOWN)
+    fetched(world, segment("week/plan.md"))
+    assert requests_logged(world.log) == ["GET /api/outputs/<path> 200"]
+    assert "plan" not in repr(world.log.entries)
 
 
 # Deleting a file under outputs/.
@@ -197,7 +265,7 @@ def test_the_log_keeps_the_file_route_by_its_template_alone(world):
 def deleted(world, path, headers=None):
     """DELETEs the file at path under outputs/, its path one segment
     percent-encoded, as the App sends it."""
-    return world.request("DELETE", f"/api/outputs/{quote(path, safe='')}",
+    return world.request("DELETE", f"/api/outputs/{segment(path)}",
                          headers=headers)
 
 
@@ -292,24 +360,26 @@ def test_a_sent_file_is_never_deleted_through_an_outputs_that_is_a_link(
     assert world.fetch(made["id"])[0] == 200
 
 
-@pytest.mark.parametrize("segment", [
+@pytest.mark.parametrize("given", [
     "", "..%2Fnotes.md", "week%2F..%2F..%2Fnotes.md", "%2Fplan.md",
     "plan.md%2F", "week%2F%2Fplan.md", ".", "..", "%2E%2E", "plan%00.md",
     "%ff.md", f"..%2F{UPLOADS}%2Fx.txt"])
-def test_a_path_not_of_the_form_is_refused_and_deletes_nothing(world,
-                                                               segment):
+def test_a_path_not_of_the_form_is_refused_and_serves_and_deletes_nothing(
+        world, given):
     written(world, "plan.md", MARKDOWN)
     (world.workspace / "notes.md").write_bytes(MARKDOWN)
-    status, _, body = world.request("DELETE", f"/api/outputs/{segment}")
-    assert (status, body["error"]) == (400, "bad_request")
+    for method in ("GET", "DELETE"):
+        status, _, body = world.request(method, f"/api/outputs/{given}")
+        assert (status, body["error"]) == (400, "bad_request"), method
     assert (world.workspace / "notes.md").exists()
     assert (world.workspace / OUTPUTS / "plan.md").exists()
 
 
 def test_a_path_written_with_its_slashes_is_no_route(world):
     written(world, "week/plan.md", MARKDOWN)
-    status, _, body = world.request("DELETE", "/api/outputs/week/plan.md")
-    assert (status, body["error"]) == (404, "not_found")
+    for method in ("GET", "DELETE"):
+        status, _, body = world.request(method, "/api/outputs/week/plan.md")
+        assert (status, body["error"]) == (404, "not_found"), method
     assert (world.workspace / OUTPUTS / "week" / "plan.md").exists()
 
 
@@ -334,10 +404,14 @@ def test_a_deletion_from_another_origin_is_refused(world):
     assert (world.workspace / OUTPUTS / "plan.md").exists()
 
 
-def test_the_route_of_a_file_deletes_alone(world):
+def test_the_route_of_a_file_serves_and_deletes_alone(world):
     written(world, "plan.md", MARKDOWN)
-    status, headers, _ = world.request("GET", "/api/outputs/plan.md")
-    assert (status, headers["Allow"]) == (405, "DELETE")
+    for method in ("POST", "PUT", "HEAD"):
+        status, headers, _ = world.request(
+            method, "/api/outputs/plan.md",
+            body=None if method == "HEAD" else {})
+        assert (status, headers["Allow"]) == (405, "GET, DELETE"), method
+    assert (world.workspace / OUTPUTS / "plan.md").exists()
 
 
 def test_a_long_path_is_logged_cut_within_the_logs_field(world):

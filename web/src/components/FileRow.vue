@@ -31,7 +31,7 @@ import { Button } from '@/components/ui/button'
 import { CardDescription } from '@/components/ui/card'
 import { FieldError } from '@/components/ui/field'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemLink, ItemTitle } from '@/components/ui/item'
-import { filePath, isPicture, type AttachedFile } from '../lib/files'
+import { isPicture, type AttachedFile } from '../lib/files'
 import { pressed, readied } from '../lib/open'
 import type { Output } from '../lib/outputs'
 import { clockTime } from '../lib/when'
@@ -92,7 +92,7 @@ function cancel() {
       :id="ids.link"
       data-testid="file-link"
       :data-output="output.id"
-      :href="filePath(file.id)"
+      :href="file.address"
       target="_blank"
       rel="noopener noreferrer"
       class="py-3 pr-2 pl-4"

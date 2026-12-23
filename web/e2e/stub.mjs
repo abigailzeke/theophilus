@@ -124,17 +124,16 @@
 // of its path in the Workspace, its type found from its bytes as an
 // upload's is, or the kind of refusal of a file that cannot be opened, and
 // the cursor of the page after, ?before= that page. A file whose bytes are
-// gone is left out. GET /api/files/<id> serves a listed file by that ID as
-// a presented one, refused as an upload is where its bytes are refused, and
-// 404 once it is no longer listed. What each read of the list does may be
-// scripted by the test, one read at a time: a script may hold it, fail it
-// with a 500, or drop its connection with no answer. DELETE
-// /api/outputs/<path>, its path one segment percent-encoded, deletes a
-// listed file as the server does, its bytes removed from disk, so that a
-// card that shares them is then gone, and answers {deleted}; 410 gone for
-// none there, 400 not_a_file for a folder, a path some listed file lies
-// under, and 400 bad_request for a path not of the form. What each
-// deletion does may be scripted as a read of the list is.
+// gone is left out. What each read of the list does may be scripted by the
+// test, one read at a time: a script may hold it, fail it with a 500, or
+// drop its connection with no answer. GET /api/outputs/<path>, its path one
+// segment percent-encoded, serves a listed file as a presented one, refused
+// as an upload is where its bytes are refused; and DELETE deletes it as the
+// server does, its bytes removed from disk, so that a card that shares them
+// is then gone, and answers {deleted}. Both answer 410 gone for none there,
+// 400 not_a_file for a folder, a path some listed file lies under, and 400
+// bad_request for a path not of the form. What each deletion does may be
+// scripted as a read of the list is.
 
 import http from 'node:http'
 import { mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises'
@@ -181,7 +180,7 @@ const ROUTES = [
   [/^\/api\/files$/, ['POST'], ANSWERED],
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
   [/^\/api\/outputs$/, ['GET'], ANSWERED],
-  [/^\/api\/outputs\/([^/]*)$/, ['DELETE'], ANSWERED],
+  [/^\/api\/outputs\/([^/]*)$/, ['GET', 'DELETE'], ANSWERED],
 ]
 
 // The most a file holds, and a picture; the most pixels on a picture's
@@ -257,7 +256,7 @@ function tagHeld(given, tag) {
 // A file's ID, of the form the server gives one: 16 hexadecimal digits,
 // and a new one, made at random as the server makes one; and the ID of a
 // file under outputs/, by its path there, as the server gives it
-// (ports/files.py, output_id).
+// (outputs.py, output_id).
 export const FILE_ID = /^[0-9a-f]{16}$/
 const fileId = () => randomBytes(8).toString('hex')
 export const outputId = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
@@ -815,10 +814,12 @@ export function createStub({ root, fixtures }) {
     if (!res.destroyed) res.end(data.subarray(1))
   }
   async function fileAnswer(req, res, pathname, held = null) {
-    const listed = served.has(pathname) ? null : await outputOf(pathname.slice('/api/files/'.length))
-    if (listed?.refused) return refuse(res, ...refused(listed.refused))
-    const file = served.get(pathname) ?? listed?.file
+    const file = served.get(pathname)
     if (!file) return refuse(res, 404, 'not_found', 'No file has that ID.')
+    return fileSent(req, res, file, held)
+  }
+  // The answer of a file's bytes, with the headers of its direction.
+  async function fileSent(req, res, file, held = null) {
     let data
     let at
     try {
@@ -866,11 +867,6 @@ export function createStub({ root, fixtures }) {
     }
     return { shown, refused: found.refused ?? null, file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
   }
-  // The listed file of an ID, or null.
-  async function outputOf(id) {
-    const output = state.outputs.find((each) => outputId(each.path) === id)
-    return output ? shownOutput(output) : null
-  }
   // GET /api/outputs, a page at a time, or what the read's script does.
   async function outputsAnswer(res, search) {
     const cursors = new URLSearchParams(search).getAll('before')
@@ -905,8 +901,9 @@ export function createStub({ root, fixtures }) {
     }, stub)
   }
 
-  // DELETE /api/outputs/<path>, or what the deletion's script does.
-  async function outputDeleted(res, raw) {
+  // The place in state.outputs of the file a route's segment names, or -1,
+  // the request refused, where it names none.
+  function outputAt(res, raw) {
     let where = null
     try {
       where = decodeURIComponent(raw)
@@ -914,16 +911,32 @@ export function createStub({ root, fixtures }) {
       where = null
     }
     if (!where || where.includes('\0') || where.split('/').some((part) => ['', '.', '..'].includes(part))) {
-      return refuse(res, 400, 'bad_request', 'This is not the path of a file under outputs/: one segment, percent-encoded as UTF-8, its parts joined by /, none of them empty, . or ...')
+      refuse(res, 400, 'bad_request', 'This is not the path of a file under outputs/: one segment, percent-encoded as UTF-8, its parts joined by /, none of them empty, . or ...')
+      return -1
     }
     const at = state.outputs.findIndex((each) => each.path === where)
-    if (at < 0) {
-      if (state.outputs.some((each) => each.path.startsWith(`${where}/`))) return refuse(res, 400, 'not_a_file', 'Only a file under outputs/ is deleted, never a folder or a link.')
-      return refuse(res, 410, 'gone', 'This file is no longer there.')
-    }
+    if (at >= 0) return at
+    if (state.outputs.some((each) => each.path.startsWith(`${where}/`))) refuse(res, 400, 'not_a_file', 'Only a file under outputs/ is served or deleted, never a folder or a link.')
+    else outputGone(res)
+    return at
+  }
+  const outputGone = (res) => refuse(res, 410, 'gone', 'This file is no longer there.')
+  // GET /api/outputs/<path>: a listed file's bytes, as a presented one's.
+  async function outputBytes(req, res, raw) {
+    const at = outputAt(res, raw)
+    if (at < 0) return
+    const output = await shownOutput(state.outputs[at])
+    if (!output) return outputGone(res)
+    if (output.refused) return refuse(res, ...refused(output.refused))
+    return fileSent(req, res, output.file)
+  }
+  // DELETE /api/outputs/<path>, or what the deletion's script does.
+  async function outputDeleted(res, raw) {
+    const at = outputAt(res, raw)
+    if (at < 0) return
     const [output] = state.outputs.splice(at, 1)
     await unlink(output.at).catch(() => {})
-    return json(res, 200, { deleted: where })
+    return json(res, 200, { deleted: output.path })
   }
   async function outputDelete(req, res, raw) {
     const script = deleteScripts.shift()
@@ -1189,6 +1202,8 @@ export function createStub({ root, fixtures }) {
         return fileBytes(req, res, pathname, raw)
       case `GET ${ROUTES[18][0].source}`:
         return outputsRead(req, res)
+      case `GET ${ROUTES[19][0].source}`:
+        return outputBytes(req, res, raw)
       case `DELETE ${ROUTES[19][0].source}`:
         return outputDelete(req, res, raw)
       case `POST ${ROUTES[9][0].source}`: {

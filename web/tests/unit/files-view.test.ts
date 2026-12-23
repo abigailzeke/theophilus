@@ -130,7 +130,7 @@ describe('the Files view', () => {
       docx: { link: docx.querySelector('a') === null, refused: said(docx, 'file-row-refused'), facts: said(docx, 'file-row-facts')?.split(' · ')[0] },
     }).toEqual({
       days: 2,
-      link: ['a', `/api/files/${idOf('plan.md')}`, '_blank', 'noopener noreferrer', idOf('plan.md'), 'item-link'],
+      link: ['a', '/api/outputs/week%2Fdays%2Fplan.md', '_blank', 'noopener noreferrer', idOf('plan.md'), 'item-link'],
       name: 'plan.md',
       folder: `In ${isolated('week/days')}`,
       facts: ['Markdown', '2 KB'],

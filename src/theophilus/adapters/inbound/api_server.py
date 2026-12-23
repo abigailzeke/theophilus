@@ -38,8 +38,9 @@ gives its request and response.
   PUT    /api/agent-photo                   sets it
   DELETE /api/agent-photo                   removes it
   POST   /api/files                         receives a file for a message
-  GET    /api/files/<id>                    a message's file, or one listed
+  GET    /api/files/<id>                    a message's file
   GET    /api/outputs                       the files under outputs/
+  GET    /api/outputs/<path>                one of them
   DELETE /api/outputs/<path>                deletes one
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
@@ -106,7 +107,7 @@ from theophilus.http_guard import (
     streamed_body,
 )
 from theophilus.notices import NoticeBoard
-from theophilus.outputs import UnknownPage, output_served, outputs_page
+from theophilus.outputs import UnknownPage, output_opened, outputs_page
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
@@ -122,9 +123,11 @@ from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
     OUTPUTS,
+    REMOVED,
     Files,
     Opened,
     is_id,
+    is_output,
     new_id,
 )
 from theophilus.ports.memory import (
@@ -307,22 +310,24 @@ TOLD_FILE = {"not_found": "No file has that ID.",
 
 # The files under outputs/, as the App lists them, a page at a time, and
 # the message for a cursor not of the form a page gives; and the route that
-# deletes one by its path there, with its messages.
+# serves and deletes one by its path there, with the status and the message
+# of each refusal of its own.
 OUTPUTS_ROUTE = "/api/outputs"
 TOLD_OUTPUTS_CURSOR = "This page of files is not one the server gave."
 OUTPUT_ROUTE = "/api/outputs/<path>"
+OUTPUT_REFUSED = {
+    "bad_request": (400, "This is not the path of a file under outputs/: one "
+                         "segment, percent-encoded as UTF-8, its parts "
+                         "joined by /, none of them empty, . or ..."),
+    NOT_A_FILE: (400, "Only a file under outputs/ is served or deleted, "
+                      "never a folder or a link."),
+    GONE: (410, "This file is no longer there."),
+    "not_read": (500, "The server cannot read this file."),
+    "not_removed": (500, "The file could not be removed."),
+}
 # The most characters of a deleted file's path its log entry is cut to
 # first, with its ellipsis, within the log's 500 of a path.
 PATH_KEPT = 499
-TOLD_OUTPUT = {
-    "bad_request": "This is not the path of a file under outputs/: one "
-                   "segment, percent-encoded as UTF-8, its parts joined by /, "
-                   "none of them empty, . or ...",
-    "not_a_file": "Only a file under outputs/ is deleted, never a folder or a "
-                  "link.",
-    "gone": "This file is no longer there.",
-    "not_removed": "The file could not be removed.",
-}
 
 # How a file is served, by its media type: the type it is served as, and
 # its Content-Security-Policy. Every one but a PDF goes under the photo's
@@ -588,9 +593,9 @@ class ApiServer:
     socket_timeout: seconds a request's socket may wait.
     keep_alive: seconds between keep-alive comments on a quiet stream.
     files: the Files port, which keeps a message's files in the
-        Workspace and lists those under outputs/, or None, as for a server
-        that keeps none. With None, both file routes and GET /api/outputs
-        are 404, as an unknown route is.
+        Workspace and lists, opens and removes those under outputs/, or
+        None, as for a server that keeps none. With None, the routes of
+        both are 404, as an unknown route is.
     record_attachment, attachment: the memory's, which record a file
         received before its message names it, and read one by its ID.
     clock: the time, an aware datetime, at which a file is received.
@@ -1959,60 +1964,42 @@ class _Handler(BaseHTTPRequestHandler):
             raise
 
     def _send_file(self, api: ApiServer, ident: str) -> None:
-        """GET /api/files/<id>: a message's file, its bytes as they lie, or
-        a file under outputs/ by the ID GET /api/outputs lists it by.
+        """GET /api/files/<id>: a message's file, its bytes as they lie.
 
         Content-Type is the media type recorded, never one from the
-        request, or a listed file's, found from its bytes as it is served:
-        a picture's own, under PHOTO_POLICY; a PDF as application/pdf under
-        PDF_POLICY alone, framed by nothing and not sandboxed, since a
-        sandbox can stop a browser's own viewer; and every text as
-        text/plain; charset=utf-8, under PHOTO_POLICY. Every answer carries
-        X-Content-Type-Options nosniff, Cross-Origin-Resource-Policy
-        same-origin and Referrer-Policy no-referrer, as the photo does, and
+        request: a picture's own, under PHOTO_POLICY; a PDF as
+        application/pdf under PDF_POLICY alone, framed by nothing and not
+        sandboxed, since a sandbox can stop a browser's own viewer; and
+        every text as text/plain; charset=utf-8, under PHOTO_POLICY. Every answer carries X-Content-Type-Options
+        nosniff, Cross-Origin-Resource-Policy same-origin and
+        Referrer-Policy no-referrer, as the photo does, and
         Content-Disposition inline, with the file's name as
         filename*=UTF-8'' in RFC 5987's percent-encoding; a 200, its
         Content-Length. A sent file is SENT_KEPT. A presented one, which
         the agent may change, is PRESENTED_KEPT, with an ETag of its size
         and its modification time in nanoseconds, quoted, and 304 when
-        If-None-Match holds it; and so is a listed one.
+        If-None-Match holds it.
 
-        An ID no attachment has names the file under outputs/ that GET
-        /api/outputs lists by it, read through the Files port alone, and
-        held to the rules a listed file is held to (theophilus.outputs):
-        refused by them, it is 400 "bad_name", 413 "too_large", 415
-        "unsupported_type" or 422 "unreadable" or "too_many_pixels", as
-        POST /api/files refuses a file.
-
-        404 "not_found" for an ID no attachment and no listed file has, or
-        not of the form of one, which is never looked up; 410 "gone" when
-        an attachment's file is missing, or no longer a regular file inside
-        the Workspace. GET alone: any other method is 405, HEAD among them.
-        The log keeps the route by its template, never the ID."""
+        404 "not_found" for an ID no attachment has; 410 "gone" when its
+        file is missing, or no longer a regular file inside the Workspace.
+        GET alone: any other method is 405, HEAD among them. The log keeps
+        the route by its template, never the ID."""
         if api.files is None:
             return self._refuse(404, "not_found", "There is no such route.")
         held = api.attachment(ident) if is_id(ident) else None
-        if held is not None:
-            opened = api.files.open(held.path)
-            if opened is None:
-                return self._refuse(410, "gone", TOLD_FILE["gone"])
-            return self._serve_file(opened, held.name, held.media_type,
-                                    sent=held.direction == "sent")
-        try:
-            listed = output_served(api.files, ident) if is_id(ident) \
-                else None
-        except FileRefused as refused:
-            status, told = FILE_REFUSED[refused.kind]
-            return self._refuse(status, refused.kind, told)
-        if listed is None:
+        if held is None:
             return self._refuse(404, "not_found", TOLD_FILE["not_found"])
-        opened, found, name = listed
-        self._serve_file(opened, name, found.media_type, sent=False)
+        opened = api.files.open(held.path)
+        if opened is None:
+            return self._refuse(410, "gone", TOLD_FILE["gone"])
+        self._serve_file(opened, held.name, held.media_type,
+                         sent=held.direction == "sent")
 
     def _serve_file(self, opened: Opened, name: str, media_type: str, *,
                     sent: bool) -> None:
         """Serve an opened file's bytes, from its stream's start, as
-        _send_file says, and close it."""
+        _send_file says of a sent file, or, when it is not sent, of a
+        presented one; and close it."""
         with opened.stream as stream:
             served, policy = _served_as(media_type)
             headers = {"Content-Type": served, **PHOTO_HEADERS,
@@ -2055,11 +2042,11 @@ class _Handler(BaseHTTPRequestHandler):
         first by when each was last changed, then by ID, each {"id",
         "name", "media_type", "bytes", "width", "height", "direction",
         "folder", "changed", "refused"} (theophilus.outputs, output_shown),
-        by whose ID GET /api/files/<id> serves its bytes; and "before",
-        the cursor of the next page, or null when none is left. With
-        ?before=<cursor>, the page after that cursor. A folder outputs/
-        that does not exist yet, or is a link, lists none, and no link
-        under it is followed.
+        its bytes at GET /api/outputs/<path>, by its folder and its name;
+        and "before", the cursor of the next page, or null when none is
+        left. With ?before=<cursor>, the page after that cursor. A folder
+        outputs/ that does not exist yet, or is a link, lists none, and no
+        link under it is followed.
 
         400 "bad_request" for a cursor not of the form a page gives, or
         given twice; 404, as an unknown route is, for a server that keeps
@@ -2077,20 +2064,57 @@ class _Handler(BaseHTTPRequestHandler):
             return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
         self._json(200, page)
 
+    def _send_output(self, api: ApiServer, ident: str) -> None:
+        """GET /api/outputs/<path>: the bytes of the file at path under
+        outputs/, the path one segment, percent-encoded as UTF-8, its parts
+        joined by "/". It is opened through the Files port alone, by the
+        rule the list, a deletion and the allowance of a write there keep,
+        and served as GET /api/files/<id> serves a presented file, its type
+        found from its bytes (theophilus.outputs). A query is accepted and
+        ignored: the App writes the file's version there, so that a browser
+        keeps no version for another's.
+
+        A file its bytes refuse is refused as POST /api/files refuses one:
+        400 "bad_name", 413 "too_large", 415 "unsupported_type" or 422
+        "unreadable" or "too_many_pixels".
+
+          400 "bad_request"  a path not of that form
+          400 "not_a_file"   a folder, a link, anything but a regular file,
+                             or a file whose real path lies elsewhere
+          410 "gone"         nothing there
+          500 "not_read"     a file that cannot be read
+
+        404, as an unknown route is, for a server that keeps no files."""
+        if api.files is None:
+            return self._refuse(404, "not_found", "There is no such route.")
+        path = _output_path(ident)
+        if path is None:
+            return self._refuse_output("bad_request")
+        try:
+            found = output_opened(api.files, path)
+        except FileRefused as refused:
+            status, told = FILE_REFUSED[refused.kind]
+            return self._refuse(status, refused.kind, told)
+        except OSError:
+            return self._refuse_output("not_read")
+        if isinstance(found, str):
+            return self._refuse_output(found)
+        opened, kind, name = found
+        self._serve_file(opened, name, kind.media_type, sent=False)
+
     def _delete_output(self, api: ApiServer, ident: str) -> None:
         """DELETE /api/outputs/<path>: delete the file at path under
-        outputs/, the path one segment, percent-encoded as UTF-8, its
-        parts joined by "/". It is removed through the Files port alone,
-        for good, with no Trash, by the rule the list and the allowance of
-        a write there keep: a regular file whose real path lies under
-        outputs/ in the Workspace, and nothing else. A folder it leaves
-        empty is left. The agent is told nothing, and the memory records
-        nothing.
+        outputs/, the path as GET takes it. It is removed through the Files
+        port alone, for good, with no Trash, by the rule the list and the
+        allowance of a write there keep: a regular file whose real path
+        lies under outputs/ in the Workspace, and nothing else. A folder it
+        leaves empty is left. The agent is told nothing, and the memory
+        records nothing.
 
-        Returns {"deleted": <the path given>}, announces "outputs", and
-        logs api_server · output_deleted with the file's path in the
-        Workspace, outputs/ and its path there, and nothing of its
-        content. The Origin rule of every write applies.
+        Returns {"deleted": <its path under outputs/>}, announces
+        "outputs", and logs api_server · output_deleted with the file's
+        path in the Workspace, outputs/ and its path there, and nothing of
+        its content. The Origin rule of every write applies.
 
           400 "bad_request"  a path not of that form
           400 "not_a_file"   a folder, a link, anything but a regular file,
@@ -2103,18 +2127,21 @@ class _Handler(BaseHTTPRequestHandler):
             return self._refuse(404, "not_found", "There is no such route.")
         path = _output_path(ident)
         if path is None:
-            return self._refuse(400, "bad_request", TOLD_OUTPUT["bad_request"])
-        where = f"{OUTPUTS}/{path}"
+            return self._refuse_output("bad_request")
         try:
-            outcome = api.files.remove_output(where)
+            outcome = api.files.remove_output(path)
         except OSError:
-            return self._refuse(500, "not_removed", TOLD_OUTPUT["not_removed"])
-        if outcome in (NOT_A_FILE, GONE):
-            return self._refuse(400 if outcome == NOT_A_FILE else 410,
-                                outcome, TOLD_OUTPUT[outcome])
-        _record(api, "output_deleted", "info", {"path": _logged_path(where)})
+            return self._refuse_output("not_removed")
+        if outcome != REMOVED:
+            return self._refuse_output(outcome)
+        _record(api, "output_deleted", "info", {"path": _logged_path(path)})
         api.announce(noticed.OUTPUTS)
-        self._json(200, {"deleted": path})
+        self._json(200, {"deleted": path.removeprefix(f"{OUTPUTS}/")})
+
+    def _refuse_output(self, kind: str) -> None:
+        """Refuse a request for one file under outputs/, by its kind."""
+        status, told = OUTPUT_REFUSED[kind]
+        self._refuse(status, kind, told)
 
     def log_request(self, code: Any = "-", size: Any = "-") -> None:
         # Requests are recorded by _record instead.
@@ -2201,9 +2228,11 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (FILES, "POST"): lambda handler, api, ident: handler._receive_file(api),
     (FILE, "GET"): lambda handler, api, ident:
         handler._send_file(api, ident),
-    # The files under outputs/, listed from the Workspace alone, and one
-    # deleted there.
+    # The files under outputs/, listed, served and deleted from the
+    # Workspace alone.
     (OUTPUTS_ROUTE, "GET"): lambda handler, api, ident: handler._outputs(api),
+    (OUTPUT_ROUTE, "GET"): lambda handler, api, ident:
+        handler._send_output(api, ident),
     (OUTPUT_ROUTE, "DELETE"): lambda handler, api, ident:
         handler._delete_output(api, ident),
 }
@@ -2845,17 +2874,14 @@ def _message_shaped(body: Any) -> bool:
 
 
 def _output_path(ident: str) -> str | None:
-    """The path under outputs/ a route's segment names, percent-decoded as
-    UTF-8: its parts joined by "/", none of them empty, "." or "..", and
-    no NUL; or None."""
+    """The path in the Workspace of the file under outputs/ a route's
+    segment names, percent-decoded as UTF-8, or None when it is not one the
+    port takes."""
     try:
-        path = unquote(ident, errors="strict")
+        path = f"{OUTPUTS}/{unquote(ident, errors='strict')}"
     except UnicodeDecodeError:
         return None
-    if not path or "\x00" in path or \
-            any(part in ("", ".", "..") for part in path.split("/")):
-        return None
-    return path
+    return path if is_output(path) else None
 
 
 def _logged_path(path: str) -> str:

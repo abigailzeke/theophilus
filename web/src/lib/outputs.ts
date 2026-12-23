@@ -5,9 +5,12 @@
 // a file not of its shape is passed over.
 //
 // Each file is the object a file of the conversation is (lib/files.ts),
-// by which it opens as a card does, with what a list adds: the folder it
-// lies in under outputs/, when it was last changed, and, for a file the
-// server would not serve, the kind of its refusal, in place of the object.
+// by which it opens as a card does, its bytes at an address of their own,
+// GET /api/outputs/<path>; with what a list adds: the folder it lies in
+// under outputs/, when it was last changed, and, for a file the server would
+// not serve, the kind of its refusal, in place of the object. Its ID is what
+// the list, its rows and the way back to one tell it from another by, and no
+// route takes it.
 //
 // createOutputs() holds the list for the view, through one function that
 // reads a page, given it, and nothing else of the App:
@@ -32,6 +35,7 @@
 import { reactive } from 'vue'
 import type { Result } from './api'
 import { fileOf, type AttachedFile } from './files'
+import { pathOf } from './paths'
 import { timeOf } from './when'
 
 // A file under outputs/, as the list holds it: its ID, name and size; the
@@ -53,6 +57,7 @@ export interface OutputsPage {
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string'
+const pathUnder = (folder: string, name: string) => (folder ? `${folder}/${name}` : name)
 
 // Shapes one file of a page, or returns null when it is not of its shape:
 // a file that opens is a whole file object, its direction the agent's,
@@ -66,7 +71,9 @@ export function outputOf(given: unknown): Output | null {
   if (refused === null) {
     const file = fileOf({ ...rest, media_type: type })
     if (!file || file.direction !== 'presented') return null
-    return { id: file.id, name: file.name, bytes: file.bytes, folder, changed: date, file, refused: null }
+    const { id, name, bytes } = file
+    const address = pathOf`/api/outputs/${pathUnder(folder, name)}`
+    return address === null ? null : { id, name, bytes, folder, changed: date, file: { ...file, address }, refused: null }
   }
   const { id, name, bytes } = rest
   if (!isText(refused) || !refused || type !== null || !isText(id) || !id || !isText(name) || !name) return null
@@ -125,7 +132,7 @@ export type DeleteOutput = (path: string) => Promise<Result<unknown>>
 export type Deletion = 'deleted' | 'unreachable' | 'not_a_file' | 'failed'
 
 // A file's path under outputs/.
-export const outputPath = (output: Output) => (output.folder ? `${output.folder}/${output.name}` : output.name)
+export const outputPath = (output: Output) => pathUnder(output.folder, output.name)
 
 // How the first read stands: reading, failed, or shown.
 export type OutputsPhase = 'reading' | 'failed' | 'shown'

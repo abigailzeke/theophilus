@@ -7,9 +7,10 @@
 import { describe, expect, it } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { share, shared, sharingOf } from '../../src/lib/open'
+import { attached } from './attached'
 
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' }
-const HILL: AttachedFile = { id: '0718f6e5d4c3b2a1', name: 'hill.jpg', media_type: 'image/jpeg', bytes: 8, width: 1600, height: 1000, direction: 'sent' }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' })
+const HILL: AttachedFile = attached({ id: '0718f6e5d4c3b2a1', name: 'hill.jpg', media_type: 'image/jpeg', bytes: 8, width: 1600, height: 1000, direction: 'sent' })
 
 function device(shares: boolean) {
   const handed: Array<[string, string, number]> = []

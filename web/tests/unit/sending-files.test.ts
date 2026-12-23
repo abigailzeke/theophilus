@@ -9,17 +9,18 @@ import { describe, expect, it } from 'vitest'
 import { buildEntries, earlierRuns } from '../../src/lib/conversation'
 import { pageOf } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
+import { attached } from './attached'
 import { fake, settle } from './fake'
 
 const file = (name: string, type: string) => new File(['%PDF-1.4'], name, { type })
-const PRESENTED = { id: 'p1', name: 'plan.md', media_type: 'text/markdown', bytes: 812, width: null, height: null, direction: 'presented' }
+const PRESENTED = attached({ id: 'p1', name: 'plan.md', media_type: 'text/markdown', bytes: 812, width: null, height: null, direction: 'presented' })
 
 describe('a message with files', () => {
   it('is sent once every file has arrived, naming them in order, and words may be none', async () => {
     const made = fake()
     let arrive: () => void = () => {}
     made.world.uploads.push(
-      (_file, name) => new Promise((resolve) => (arrive = () => resolve({ ok: true, data: { id: 'f1', name, media_type: 'application/pdf', bytes: 8, width: null, height: null, direction: 'sent' } }))),
+      (_file, name) => new Promise((resolve) => (arrive = () => resolve({ ok: true, data: attached({ id: 'f1', name, media_type: 'application/pdf', bytes: 8, width: null, height: null, direction: 'sent' }) }))),
     )
     made.store.tray.add([file('itinerary.pdf', 'application/pdf'), file('notes.md', 'text/markdown')])
     await settle()

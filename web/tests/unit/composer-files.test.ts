@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { W } from '../../src/lib/words'
+import { attached } from './attached'
 import { pastTheMountingMillisecond } from './kit-mount'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
@@ -115,7 +116,7 @@ describe('Send', () => {
     made.world.uploads.push(
       (_file, name) =>
         new Promise<Result<AttachedFile>>(
-          (resolve) => (arrive = () => resolve({ ok: true, data: { id: 'f9', name, media_type: 'application/pdf', bytes: 8, width: null, height: null, direction: 'sent' } })),
+          (resolve) => (arrive = () => resolve({ ok: true, data: attached({ id: 'f9', name, media_type: 'application/pdf', bytes: 8, width: null, height: null, direction: 'sent' }) })),
         ),
     )
     made.store.tray.add([pdf()])

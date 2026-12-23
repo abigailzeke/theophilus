@@ -3,7 +3,7 @@ page, newest first by when each was last changed, then by ID, with the
 cursor of the next; each as a presented file's object, its type found from
 its bytes by the rules a presented file is held to, with its folder under
 outputs/, when it changed, and the kind of refusal of one that cannot be
-opened; and a listed file opened by its ID, for its bytes to be served.
+opened; and a listed file opened by its path, for its bytes to be served.
 Over the fake of the Files port, and the adapter where a file system is
 what is held. Every file is made here, and none is of anybody."""
 
@@ -18,10 +18,11 @@ from theophilus.file_types import MOST_BYTES, FileRefused, Found
 from theophilus.outputs import (
     OUTPUTS_PAGE,
     UnknownPage,
-    output_served,
+    output_id,
+    output_opened,
     outputs_page,
 )
-from theophilus.ports.files import OUTPUTS, Output, output_id
+from theophilus.ports.files import GONE, NOT_A_FILE, OUTPUTS, Output
 
 AT = datetime(2026, 12, 12, 9, 30, tzinfo=timezone.utc)
 
@@ -39,6 +40,15 @@ def nanoseconds(minutes):
 @pytest.fixture
 def files():
     return FakeFiles()
+
+
+def opened_of(files):
+    """The paths of the files opened under outputs/ from now on, in
+    order."""
+    opened = []
+    opening = files.open_output
+    files.open_output = lambda path: opened.append(path) or opening(path)
+    return opened
 
 
 def test_a_page_is_newest_first_each_as_a_presented_files_object(files):
@@ -59,6 +69,13 @@ def test_a_page_is_newest_first_each_as_a_presented_files_object(files):
         "media_type": "text/csv", "bytes": len(CSV), "width": None,
         "height": None, "direction": "presented", "folder": "week/days",
         "changed": "2026-12-12T09:33:00+00:00", "refused": None}
+
+
+def test_a_listed_files_id_is_of_its_path_alone():
+    first = output_id(f"{OUTPUTS}/plan.md")
+    assert first == output_id(f"{OUTPUTS}/plan.md") and len(first) == 16
+    assert len({first, output_id(f"{OUTPUTS}/Plan.md"),
+                output_id(f"{OUTPUTS}/week/plan.md")}) == 3
 
 
 def test_none_are_listed_with_no_outputs(files):
@@ -137,17 +154,18 @@ def test_a_file_over_the_limit_is_refused_by_its_size_unread(files):
     put(files, "film.txt", b"x")
     listed = files.outputs()
     files.outputs = lambda: tuple(
-        Output(each.id, each.path, MOST_BYTES + 1, each.changed)
-        for each in listed)
-    opened = []
-    reading = files.open
-    files.open = lambda path: opened.append(path) or reading(path)
+        Output(each.path, MOST_BYTES + 1, each.changed) for each in listed)
+    opened = opened_of(files)
     shown, = outputs_page(files)["files"]
     assert (shown["refused"], shown["bytes"], opened) == \
         ("too_large", MOST_BYTES + 1, [])
+
+
+def test_a_file_over_the_limit_is_refused_as_it_is_opened(files):
+    put(files, "film.txt", b"x" * (MOST_BYTES + 1))
     with pytest.raises(FileRefused) as refused:
-        output_served(files, listed[0].id)
-    assert refused.value.kind == "too_large" and opened == []
+        output_opened(files, f"{OUTPUTS}/film.txt")
+    assert refused.value.kind == "too_large"
 
 
 def test_a_name_no_file_may_have_is_refused_unread(files):
@@ -159,8 +177,8 @@ def test_a_name_no_file_may_have_is_refused_unread(files):
 def test_a_file_gone_between_its_listing_and_its_reading_is_left_out(files):
     put(files, "plan.md", MARKDOWN, 1)
     put(files, "gone.md", MARKDOWN, 2)
-    reading = files.open
-    files.open = lambda path: None if path.endswith("gone.md") else \
+    reading = files.open_output
+    files.open_output = lambda path: GONE if path.endswith("gone.md") else \
         reading(path)
     assert [each["name"] for each in outputs_page(files)["files"]] == \
         ["plan.md"]
@@ -169,44 +187,42 @@ def test_a_file_gone_between_its_listing_and_its_reading_is_left_out(files):
 def test_only_the_files_of_the_page_are_read_each_once(files):
     for at in range(OUTPUTS_PAGE + 5):
         put(files, f"day-{at:02}.md", MARKDOWN, at)
-    opened = []
-    reading = files.open
-    files.open = lambda path: opened.append(path) or reading(path)
+    opened = opened_of(files)
     outputs_page(files)
     assert len(opened) == len(set(opened)) == OUTPUTS_PAGE
     assert f"{OUTPUTS}/day-00.md" not in opened
 
 
-def test_a_listed_file_is_opened_by_its_id_at_its_start(files):
+def test_a_listed_file_is_opened_by_its_path_at_its_start(files):
     put(files, "week/pier.png", png(9, 11))
-    opened, found, name = output_served(
-        files, output_id(f"{OUTPUTS}/week/pier.png"))
+    opened, found, name = output_opened(files, f"{OUTPUTS}/week/pier.png")
     with opened.stream as stream:
         assert stream.read() == png(9, 11)
     assert (found, name) == (Found("image/png", len(png(9, 11)), 9, 11),
                              "pier.png")
 
 
-def test_an_id_no_listed_file_has_opens_none(files):
-    put(files, "plan.md", MARKDOWN)
+def test_a_path_no_file_under_outputs_has_opens_none(files):
+    put(files, "week/plan.md", MARKDOWN)
     files.put("notes.md", MARKDOWN)
-    assert output_served(files, output_id("notes.md")) is None
-    assert output_served(files, "0123456789abcdef") is None
+    assert output_opened(files, f"{OUTPUTS}/plan.md") == GONE
+    assert output_opened(files, f"{OUTPUTS}/week") == NOT_A_FILE
+    assert output_opened(files, "notes.md") == NOT_A_FILE
 
 
 def test_a_listed_file_refused_by_its_bytes_is_closed_as_it_is_refused(
         files):
     put(files, "itinerary.docx", b"PK\x03\x04\x00")
     streams = []
-    reading = files.open
+    opening = files.open_output
 
     def kept(path):
-        opened = reading(path)
+        opened = opening(path)
         streams.append(opened.stream)
         return opened
-    files.open = kept
+    files.open_output = kept
     with pytest.raises(FileRefused) as refused:
-        output_served(files, output_id(f"{OUTPUTS}/itinerary.docx"))
+        output_opened(files, f"{OUTPUTS}/itinerary.docx")
     assert refused.value.kind == "unsupported_type"
     assert [stream.closed for stream in streams] == [True]
 
@@ -218,9 +234,9 @@ def test_the_adapter_serves_what_it_lists_and_follows_no_link(tmp_path):
     (tmp_path / "secret.md").write_bytes(b"the key")
     (workspace / OUTPUTS / "secret.md").symlink_to(tmp_path / "secret.md")
     adapter = WorkspaceFiles(workspace)
-    page = outputs_page(adapter)
-    assert [each["name"] for each in page["files"]] == ["plan.md"]
-    opened, found, _ = output_served(adapter, page["files"][0]["id"])
+    assert [each["name"] for each in outputs_page(adapter)["files"]] == \
+        ["plan.md"]
+    opened, _, _ = output_opened(adapter, f"{OUTPUTS}/plan.md")
     with opened.stream as stream:
         assert stream.read() == MARKDOWN
-    assert output_served(adapter, output_id(f"{OUTPUTS}/secret.md")) is None
+    assert output_opened(adapter, f"{OUTPUTS}/secret.md") == NOT_A_FILE

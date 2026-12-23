@@ -25,7 +25,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ShareControl } from '@/components/ui/share'
-import { filePath, type AttachedFile } from '../lib/files'
+import type { AttachedFile } from '../lib/files'
 import { shared, sharingOf, warm } from '../lib/open'
 import { FITTED, moved, pinched, toggled, transformOf, zoomedAt, type Point, type Size, type View } from '../lib/zoom'
 import { isolated, W } from '../lib/words'
@@ -71,13 +71,13 @@ function shareIt(event: MouseEvent) {
 }
 
 watch(
-  () => props.file?.id ?? null,
-  (id) => {
+  () => props.file?.address ?? null,
+  (address) => {
     const element = dialog.value
     if (!element) return
     view.value = FITTED
     unshared.value = false
-    if (id === null) {
+    if (address === null) {
       if (element.open) element.close()
       return
     }
@@ -195,7 +195,7 @@ function wheel(event: WheelEvent) {
         v-if="props.file"
         ref="picture"
         data-testid="viewer-picture"
-        :src="filePath(props.file.id)"
+        :src="props.file.address"
         :width="props.file.width ?? undefined"
         :height="props.file.height ?? undefined"
         :alt="isolated(props.file.name)"
@@ -209,7 +209,7 @@ function wheel(event: WheelEvent) {
       <ShareControl
         v-if="props.file"
         data-testid="viewer-share"
-        :href="filePath(props.file.id)"
+        :href="props.file.address"
         :opens="sharing"
         :aria-label="sharing === 'share' ? W.files.share(props.file.name) : W.files.openInTab(props.file.name)"
         @pointerdown="warmShare"

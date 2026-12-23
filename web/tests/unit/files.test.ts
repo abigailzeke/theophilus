@@ -1,15 +1,16 @@
 // A message's files as the App reads them: the file object shaped from the
 // server's untrusted JSON, a message carrying `files` only where it has
-// any, the path of a file's bytes, which files are pictures, a prepared
+// any, the address of a file's bytes, which files are pictures, a prepared
 // picture's name, a file's type and size in the App's words, and every
 // name isolated in every sentence and name a screen reader hears.
 
 import { describe, expect, it } from 'vitest'
-import { fileOf, filePath, filesOf, isPicture, jpegNamed, MOST_BYTES, MOST_FILES, withFiles, type AttachedFile } from '../../src/lib/files'
+import { fileOf, filesOf, isPicture, jpegNamed, MOST_BYTES, MOST_FILES, withFiles, type AttachedFile } from '../../src/lib/files'
 import { isolated, W } from '../../src/lib/words'
+import { attached } from './attached'
 
-const PICTURE: AttachedFile = { id: '0f1e2d3c4b5a6978', name: 'hill.jpg', media_type: 'image/jpeg', bytes: 182044, width: 2576, height: 1610, direction: 'sent' }
-const DOCUMENT: AttachedFile = { id: '8796a5b4c3d2e1f0', name: 'itinerary.pdf', media_type: 'application/pdf', bytes: 1258291, width: null, height: null, direction: 'presented' }
+const PICTURE: AttachedFile = attached({ id: '0f1e2d3c4b5a6978', name: 'hill.jpg', media_type: 'image/jpeg', bytes: 182044, width: 2576, height: 1610, direction: 'sent' })
+const DOCUMENT: AttachedFile = attached({ id: '8796a5b4c3d2e1f0', name: 'itinerary.pdf', media_type: 'application/pdf', bytes: 1258291, width: null, height: null, direction: 'presented' })
 
 describe('the file object', () => {
   it('is taken as the server gives it, a picture with its sides and any other file with none', () => {
@@ -51,9 +52,10 @@ describe('the file object', () => {
     expect(withFiles({ ...message, files: [DOCUMENT] })).toEqual({ ...message, files: [DOCUMENT] })
   })
 
-  it('has its bytes at /api/files/ and its ID, encoded', () => {
-    expect(filePath('0f1e2d3c4b5a6978')).toBe('/api/files/0f1e2d3c4b5a6978')
-    expect(filePath('a/b c')).toBe('/api/files/a%2Fb%20c')
+  it('has its bytes at /api/files/ and its ID, encoded, never at an address the server gives, and is refused with an ID no address can carry', () => {
+    expect(fileOf({ ...PICTURE, address: 'https://elsewhere.example/' })?.address).toBe('/api/files/0f1e2d3c4b5a6978')
+    expect(fileOf({ ...PICTURE, id: 'a/b c' })?.address).toBe('/api/files/a%2Fb%20c')
+    expect(fileOf({ ...PICTURE, id: '\uDC00' })).toBeNull()
   })
 
   it('is a picture when the server keeps it as one, a JPEG, a PNG or a WebP, and any other a document', () => {

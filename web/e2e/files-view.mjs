@@ -33,7 +33,7 @@
 //    that could not be read, refused and dropped, with Retry, which reads it
 //    again; and no file yet, with what will appear there.
 // 4. A file gone since the list was read, which opens in the reader as a
-//    file the server could not find.
+//    file the server no longer has.
 // 5. Deleting: the delete control named by its file asks first, below the
 //    row, naming the file and what deleting means, its Delete focused;
 //    Cancel and Escape put the question away with the focus back on the
@@ -117,11 +117,12 @@ const WORDS = {
   cancel: 'Cancel',
   notDeleted: (name) => `Could not delete ${I(name)}.`,
   unreachable: (name) => `Could not delete ${I(name)}. The server is not responding.`,
-  missing: (name) => `${I(name)} could not be found on the server.`,
   gone: (name) => `${I(name)} is no longer on the server.`,
 }
 
-// A file's ID under outputs/, as the server gives it (ports/files.py,
+// The path the bytes of a file under outputs/ are served at.
+const addressOf = (where) => `/api/outputs/${encodeURIComponent(where)}`
+// A file's ID under outputs/, as the server gives it (outputs.py,
 // output_id).
 const idOf = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
 
@@ -634,7 +635,7 @@ async function walk(server, mode, samples) {
     const scan = held.rows.find((row) => row.name === 'scan.png')
     record(`${where}: a file the server would not serve is no link, and says why: a document no browser draws, and a picture that cannot be read`,
       docx.link === null && docx.refused === WORDS.unsupported && docx.facts.startsWith('File · ') && scan.link === null && scan.refused === WORDS.unreadable &&
-        held.rows.filter((row) => row.link === null).length === 2 && held.rows.find((row) => row.name === 'plan.md').link === `/api/files/${idOf('plan.md')}`,
+        held.rows.filter((row) => row.link === null).length === 2 && held.rows.find((row) => row.name === 'plan.md').link === addressOf('plan.md'),
       JSON.stringify({ docx, scan }))
     const look = await page.evaluate(rowsLook)
     record(`${where}: each row is an item of a card, its link from the row's start to its delete control and 44 tall at the least, its name in the title's size and weight, its lines in grey in the small size, its control a round target of 44 at its end; each day's heading in the small size and the heading's weight`, look.length === 0, look.join(' | '))
@@ -718,7 +719,7 @@ async function walk(server, mode, samples) {
       record(`${where}: a PDF's row hands the file to the share sheet, as a file of its name and type, and the view stays`,
         shared[0]?.[0]?.name === 'tickets.pdf' && shared[0]?.[0]?.type === 'application/pdf' && (await page.evaluate(viewHolds)).shown, JSON.stringify(shared))
     } else {
-      const tab = context.waitForTarget((target) => target.url().endsWith(`/api/files/${tickets}`), { timeout: 5000 })
+      const tab = context.waitForTarget((target) => target.url().endsWith(addressOf('tickets.pdf')), { timeout: 5000 })
       await page.evaluate(linkToMiddle, tickets)
       await sleep(SETTLED)
       await app.press(`${FILES} [data-output="${tickets}"]`)
@@ -845,12 +846,12 @@ async function goneSince(server, mode, samples) {
   try {
     await app.files()
     await served.outputGone('plan.md')
-    refuse(404, `/api/files/${idOf('plan.md')}`)
+    refuse(410, addressOf('plan.md'))
     await app.press(`${FILES} [data-output="${idOf('plan.md')}"]`)
     await readerIs(page, 'reader-gone')
     await sleep(SETTLED)
     const said = await page.$eval(`${READER} [data-testid=reader-gone] [data-slot=alert-description]`, (each) => each.textContent.trim())
-    record(`${where}: a file gone since the list was read opens in the reader as a file the server could not find`, said === WORDS.missing('plan.md'), said)
+    record(`${where}: a file gone since the list was read opens in the reader as a file the server no longer has`, said === WORDS.gone('plan.md'), said)
     await backToRow(app, idOf('plan.md'), 'control')
   } catch (error) {
     record(`${where}: a file gone since the list was read, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
@@ -946,9 +947,9 @@ async function deleting(server, mode, samples) {
       await sleep(SETTLED)
       const next = await focusedRow(page)
       const listed = await app.listed()
-      const status = (await fetch(`${served.url}/api/files/${idOf('map.png')}`)).status
+      const status = (await fetch(`${served.url}${addressOf('map.png')}`)).status
       record(`${where}: Delete, while a reply is being written, takes the row out of the view and the file out of the Workspace, its bytes no longer served, with the focus on the next row`,
-        next === 'day-1.md' && !listed.includes('map.png') && listed.length === 3 && status === 404, JSON.stringify({ next, listed, status }))
+        next === 'day-1.md' && !listed.includes('map.png') && listed.length === 3 && status === 410, JSON.stringify({ next, listed, status }))
     } finally {
       await reply.land()
       await answer

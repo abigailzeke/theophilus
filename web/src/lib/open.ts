@@ -24,7 +24,7 @@
 // browser no longer counts as the user's by then shares it at the next.
 // What the reader gives is never kept here.
 
-import { filePath, isPicture, type AttachedFile } from './files'
+import { isPicture, type AttachedFile } from './files'
 
 export type Sharing = 'share' | 'tab'
 export type Opening = 'viewer' | 'reader' | Sharing
@@ -58,16 +58,16 @@ export function openingOf(file: AttachedFile, nav: Navigator = navigator, touch:
   return sharingOf(file, nav, touch)
 }
 
-// The file being read for sharing, or read last: its ID and its bytes as
-// a File, or the reading's failure.
-let kept: { id: string; read: Promise<File | null> } | null = null
+// The file being read for sharing, or read last: the address of its bytes,
+// and those bytes as a File, or the reading's failure.
+let kept: { address: string; read: Promise<File | null> } | null = null
 
 export function warm(file: AttachedFile, fetcher: typeof fetch = fetch): Promise<File | null> {
-  if (kept?.id === file.id) return kept.read
-  const read = fetcher(filePath(file.id), { credentials: 'same-origin' })
+  if (kept?.address === file.address) return kept.read
+  const read = fetcher(file.address, { credentials: 'same-origin' })
     .then(async (response) => (response.ok ? new File([await response.blob()], file.name, { type: file.media_type }) : null))
     .catch(() => null)
-  kept = { id: file.id, read }
+  kept = { address: file.address, read }
   return read
 }
 
@@ -78,7 +78,7 @@ export function warm(file: AttachedFile, fetcher: typeof fetch = fetch): Promise
 export async function share(file: AttachedFile, nav: Navigator = navigator, fetcher: typeof fetch = fetch, bytes?: Blob): Promise<boolean> {
   const read = bytes ? new File([bytes], file.name, { type: file.media_type }) : await warm(file, fetcher)
   if (!read) {
-    if (kept?.id === file.id) kept = null
+    if (kept?.address === file.address) kept = null
     return false
   }
   try {

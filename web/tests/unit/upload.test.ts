@@ -8,6 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BAD_RESPONSE, createApi, UPLOAD_SILENCE } from '../../src/lib/api'
+import { attached } from './attached'
 
 // An XMLHttpRequest that keeps what it was given and answers as the test
 // says, once sent.
@@ -49,7 +50,7 @@ class Request {
 }
 
 const api = () => createApi(async () => new Response('{}'), () => new Request() as unknown as XMLHttpRequest)
-const FILE = { id: '0f1e2d3c4b5a6978', name: 'Café menu.pdf', media_type: 'application/pdf', bytes: 5, width: null, height: null, direction: 'sent' }
+const FILE = attached({ id: '0f1e2d3c4b5a6978', name: 'Café menu.pdf', media_type: 'application/pdf', bytes: 5, width: null, height: null, direction: 'sent' })
 
 describe('an upload', () => {
   it('sends the bytes to POST /api/files, its name percent-encoded as UTF-8, its type the server’s to find, and tells its progress', async () => {

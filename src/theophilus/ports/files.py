@@ -24,22 +24,20 @@ by how a path spells it, since a file system that ignores case or folds
 Unicode takes more than one spelling of the same folder. An UPLOADS that
 is a link is no folder of the Workspace's own, and holds no sent file.
 
-The files under OUTPUTS are listed, each by an ID of its path, output_id,
-which has the form of new_id's and is the same for the same path from one
-start to the next. A file is listed only when its real path lies under the
-Workspace's real path followed by /OUTPUTS/, the rule by which a write
-there is allowed unasked; an OUTPUTS that is a link, like an UPLOADS that
-is one, is no folder of the Workspace's own, and holds none. A file under
-OUTPUTS may be removed by the same rule, the user's own act, for good: no
-folder, no link and nothing elsewhere is ever removed so, and a folder
-left empty is left.
+The files under OUTPUTS are listed, opened and removed by one rule. The
+path is one is_output takes; what is there is a regular file, not a link;
+and its real path lies under the Workspace's real path followed by
+/OUTPUTS/, the rule by which a write there is allowed unasked. An OUTPUTS
+that is a link, like an UPLOADS that is one, is no folder of the
+Workspace's own, and holds none. Removing one is the user's own act, and
+for good: no folder, no link and nothing elsewhere is ever removed so, and
+a folder left empty is left.
 
 A store cut off, by a crash among other causes, can leave its temporary
 file behind; clear_unfinished removes every one, and is called at start,
 before any file is stored. The port reads no file's content but to give
 it, and keeps nothing of it."""
 
-import hashlib
 import re
 import secrets
 from collections.abc import Iterable
@@ -53,8 +51,9 @@ UPLOADS = "uploads"
 # The folder of what the agent makes for the user, in the Workspace.
 OUTPUTS = "outputs"
 
-# What came of removing a file under OUTPUTS: it was removed; nothing was
-# there; or what was there is no file that may be removed so.
+# What came of opening or removing a file under OUTPUTS: it was removed;
+# nothing was there; or what was there is no file that may be opened or
+# removed so.
 REMOVED = "removed"
 GONE = "gone"
 NOT_A_FILE = "not_a_file"
@@ -74,12 +73,15 @@ def is_id(value: object) -> bool:
     return isinstance(value, str) and _ID.fullmatch(value) is not None
 
 
-def output_id(path: str) -> str:
-    """The ID of the file under OUTPUTS at path, relative to the Workspace:
-    the first ID_DIGITS hexadecimal digits of the SHA-256 of the path, so
-    that it has the form of new_id's, and is the same for the same path."""
-    return hashlib.sha256(path.encode("utf-8", "surrogateescape")) \
-        .hexdigest()[:ID_DIGITS]
+def is_output(path: object) -> bool:
+    """Whether path, relative to the Workspace, names a place under OUTPUTS
+    by its own parts: OUTPUTS, then one part or more, none of them empty,
+    "." or "..", with no NUL."""
+    if not isinstance(path, str) or "\x00" in path:
+        return False
+    top, *parts = path.split("/")
+    return top == OUTPUTS and bool(parts) and \
+        not any(part in ("", ".", "..") for part in parts)
 
 
 @dataclass(frozen=True)
@@ -102,10 +104,9 @@ class Stored:
 
 @dataclass(frozen=True)
 class Output:
-    """A file under OUTPUTS: its ID, output_id of its path; its path,
-    relative to the Workspace; its size, in bytes; and when it was last
-    changed, in nanoseconds since 1970, as its folder holds it."""
-    id: str
+    """A file under OUTPUTS: its path, relative to the Workspace; its size,
+    in bytes; and when it was last changed, in nanoseconds since 1970, as
+    its folder holds it."""
     path: str
     bytes: int
     changed: int
@@ -167,16 +168,23 @@ class Files(Protocol):
         path followed by /OUTPUTS/ is never listed."""
         ...
 
+    def open_output(self, path: str) -> Opened | str:
+        """Open the file under OUTPUTS at path, relative to the Workspace,
+        for reading; or return GONE when nothing is there, and NOT_A_FILE,
+        opening nothing, when path is not one is_output takes, or what is
+        there is a folder, a link, anything else that is not a regular
+        file, or a file whose real path does not lie under the Workspace's
+        real path followed by /OUTPUTS/. The file opened is the one found
+        so: a link put in its place meanwhile is never followed. Raises
+        OSError when the file is there and cannot be opened."""
+        ...
+
     def remove_output(self, path: str) -> str:
         """Remove the file under OUTPUTS at path, relative to the
-        Workspace, for good, with no Trash, and return REMOVED; return GONE
-        when nothing is there; and return NOT_A_FILE, removing nothing,
-        when path does not name a place under OUTPUTS by its own parts,
-        none of them empty, "." or "..", or what is there is a folder, a
-        link, anything else that is not a regular file, or a file whose
-        real path does not lie under the Workspace's real path followed by
-        /OUTPUTS/. A folder the file leaves empty is left. Raises OSError
-        when the file cannot be removed."""
+        Workspace, for good, with no Trash, and return REMOVED; or return
+        GONE or NOT_A_FILE, removing nothing, as open_output does. A folder
+        the file leaves empty is left. Raises OSError when the file cannot
+        be removed."""
         ...
 
     def clear_unfinished(self) -> int:

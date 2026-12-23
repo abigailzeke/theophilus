@@ -20,10 +20,11 @@ import type { AttachedFile } from '../../src/lib/files'
 import { HEADING_ID } from '../../src/lib/markdown'
 import { createReader, MOST_DRAWN } from '../../src/lib/reader'
 import { isolated, W } from '../../src/lib/words'
+import { attached } from './attached'
 import { mount, settle } from './kit-mount'
 
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 2048, width: null, height: null, direction: 'presented' }
-const NOTES: AttachedFile = { ...PLAN, id: '1122334455667788', name: 'notes.txt', media_type: 'text/plain', bytes: 30 }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 2048, width: null, height: null, direction: 'presented' })
+const NOTES: AttachedFile = attached({ ...PLAN, id: '1122334455667788', name: 'notes.txt', media_type: 'text/plain', bytes: 30 })
 
 let made: Awaited<ReturnType<typeof mount>> | null = null
 afterEach(() => {

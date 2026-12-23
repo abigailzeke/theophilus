@@ -19,6 +19,7 @@
 
 import { readEventStream } from './events'
 import { fileOf, type AttachedFile } from './files'
+import { HALF_PAIR, pathOf } from './paths'
 
 export interface Names {
   confirmed: boolean
@@ -282,17 +283,6 @@ export function noticeOf(response: Response): number | null {
 }
 
 type Fetch = typeof fetch
-
-// A lone surrogate (half of a pair), which no URL can carry.
-const HALF_PAIR = /\p{Surrogate}/u
-
-// Builds a path from a template, percent-encoding each value. Returns null
-// when a value holds a lone surrogate, which encodeURIComponent cannot
-// encode (it throws).
-function pathOf(parts: TemplateStringsArray, ...values: string[]): string | null {
-  if (values.some((value) => HALF_PAIR.test(value))) return null
-  return parts.reduce((path, part, index) => path + encodeURIComponent(values[index - 1]) + part)
-}
 
 // Returned, without sending anything, for a call whose path could not be
 // built: the same refusal the server gives a request it cannot read.

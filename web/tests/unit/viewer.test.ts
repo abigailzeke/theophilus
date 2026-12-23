@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import PictureViewer from '../../src/components/PictureViewer.vue'
 import type { AttachedFile } from '../../src/lib/files'
 import { isolated, W } from '../../src/lib/words'
+import { attached } from './attached'
 
 const kept = { showModal: HTMLDialogElement.prototype.showModal, close: HTMLDialogElement.prototype.close }
 const calls = { opened: 0, closed: 0 }
@@ -35,7 +36,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-const HILL: AttachedFile = { id: 'hill', name: 'hill.jpg', media_type: 'image/jpeg', bytes: 180_000, width: 1600, height: 1000, direction: 'sent' }
+const HILL: AttachedFile = attached({ id: 'hill', name: 'hill.jpg', media_type: 'image/jpeg', bytes: 180_000, width: 1600, height: 1000, direction: 'sent' })
 
 async function viewer() {
   const file = ref<AttachedFile | null>(null)

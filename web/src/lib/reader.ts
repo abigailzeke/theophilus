@@ -29,7 +29,7 @@
 // shares them; and nowhere for a file the server lacks.
 
 import { reactive, shallowRef } from 'vue'
-import { filePath, type AttachedFile } from './files'
+import type { AttachedFile } from './files'
 import { sharingOf, type Sharing } from './open'
 
 // The most bytes the reader draws of a document, Markdown or text alike.
@@ -86,7 +86,7 @@ export async function readDocument(
   { fetcher = fetch, signal, keep = false, heard = () => {} }: { fetcher?: typeof fetch; signal?: AbortSignal; keep?: boolean; heard?: (reading: Reading) => void } = {},
 ): Promise<Exclude<Reading, { state: 'reading' }> | null> {
   try {
-    const response = await fetcher(filePath(file.id), { credentials: 'same-origin', signal })
+    const response = await fetcher(file.address, { credentials: 'same-origin', signal })
     if (response.status === 404) return { state: 'missing' }
     if (response.status === 410) return { state: 'gone' }
     if (!response.ok) return { state: 'failed' }

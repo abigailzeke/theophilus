@@ -4,6 +4,7 @@
 import type { Answer, Api, EarlierPage, Messages, Names, NoticesOutcome, Outcome, PermissionRequest, Result, SessionState, StreamHandlers, UnsavedSession, Answered, WordsOutcome } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { createStore } from '../../src/lib/store'
+import { attached } from './attached'
 
 export type Step = (id: string, text: string, handlers: StreamHandlers) => Outcome | Promise<Outcome>
 // A watch of the agent's first words, as a test scripts it.
@@ -143,7 +144,7 @@ export function fake() {
       const step = world.uploads.shift()
       if (step) return step(file, name, progress, signal)
       progress(file.size, file.size)
-      return { ok: true, data: { id: `file${++uploads}`, name, media_type: file.type || 'application/octet-stream', bytes: file.size, width: null, height: null, direction: 'sent' } }
+      return { ok: true, data: attached({ id: `file${++uploads}`, name, media_type: file.type || 'application/octet-stream', bytes: file.size, width: null, height: null, direction: 'sent' }) }
     },
     firstWords: async (handlers) => {
       calls.firstWords += 1

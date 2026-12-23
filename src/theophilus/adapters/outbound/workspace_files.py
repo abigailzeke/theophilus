@@ -13,9 +13,9 @@ writable and searchable by its owner only. A file is removed, a
 temporary one among them, only by remove's own rule. The files under
 OUTPUTS are walked as those under UPLOADS are, with no link followed, and
 each is listed only when its real path, read as it is listed, lies under
-the Workspace's real path followed by /OUTPUTS/; and one is removed,
-unlinked, by the same rule, read as it is removed. A known limit, as for
-a sent file: a folder swapped for a link between that reading and the
+the Workspace's real path followed by /OUTPUTS/; and one is opened, and
+removed, by the same rule, read again as it is. A known limit, as for a
+sent file: a folder swapped for a link between that reading and the
 unlinking.
 
 A known limit: a folder swapped for a link between the resolving and the
@@ -24,12 +24,13 @@ and the storing of a file in it. Doing so needs rights in the Workspace
 that already reach every file the account can."""
 
 import contextlib
+import errno
 import fnmatch
 import os
 import re
 import stat
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -43,7 +44,7 @@ from theophilus.ports.files import (
     Output,
     Stored,
     is_id,
-    output_id,
+    is_output,
 )
 
 # The name of a store's temporary file, until it is moved to its own.
@@ -97,25 +98,14 @@ class WorkspaceFiles:
         if found is None:
             return None
         real, relative = found
-        try:
-            descriptor = os.open(real, os.O_RDONLY | os.O_NOFOLLOW |
-                                 os.O_CLOEXEC | os.O_NONBLOCK)
-        except OSError:
-            return None
-        try:
-            opened = os.fstat(descriptor)
-            # Resolved again, now that it is open: the file opened is the
-            # one the path names, or none is given.
+
+        def held() -> os.stat_result | None:
             again = self._found(relative)
-            if again is None or not stat.S_ISREG(opened.st_mode) or \
-                    not _same(os.lstat(again[0]), opened):
-                os.close(descriptor)
-                return None
+            return None if again is None else os.lstat(again[0])
+        try:
+            return _opened(real, held)
         except OSError:
-            os.close(descriptor)
             return None
-        return Opened(os.fdopen(descriptor, "rb"), opened.st_size,
-                      opened.st_mtime_ns)
 
     def sent(self, path: str) -> bool:
         found = self._found(path)
@@ -150,36 +140,37 @@ class WorkspaceFiles:
             except (OSError, ValueError):
                 continue
             if real.startswith(under):
-                listed.append(Output(output_id(relative), relative,
-                                     held.st_size, held.st_mtime_ns))
+                listed.append(Output(relative, held.st_size,
+                                     held.st_mtime_ns))
         return tuple(listed)
 
+    def open_output(self, path: str) -> Opened | str:
+        found = self._output(path)
+        if isinstance(found, str):
+            return found
+
+        def held() -> os.stat_result | None:
+            again = self._output(path)
+            return None if isinstance(again, str) else again[1]
+        try:
+            return _opened(found[0], held) or GONE
+        except (FileNotFoundError, NotADirectoryError):
+            return GONE
+        except OSError as failed:
+            if failed.errno == errno.ELOOP:
+                # A link, put in its place since it was found.
+                return NOT_A_FILE
+            raise
+
     def remove_output(self, path: str) -> str:
-        if not isinstance(path, str) or "\x00" in path:
-            return NOT_A_FILE
-        parts = path.split("/")
-        if len(parts) < 2 or parts[0] != OUTPUTS or \
-                any(part in ("", ".", "..") for part in parts):
-            return NOT_A_FILE
-        root = self._root()
-        given = os.path.join(root, *parts)
+        found = self._output(path)
+        if isinstance(found, str):
+            return found
         try:
-            held = os.lstat(given)
-        except (FileNotFoundError, NotADirectoryError):
-            return GONE
-        if not stat.S_ISREG(held.st_mode):
-            return NOT_A_FILE
-        try:
-            real = os.path.realpath(given, strict=True)
-        except (FileNotFoundError, NotADirectoryError):
-            return GONE
-        if not real.startswith(os.path.join(root, OUTPUTS, "")):
-            return NOT_A_FILE
-        try:
-            os.unlink(given)
+            os.unlink(found[0])
         except FileNotFoundError:
             return GONE
-        _sync(os.path.dirname(given))
+        _sync(os.path.dirname(found[0]))
         return REMOVED
 
     def clear_unfinished(self) -> int:
@@ -212,6 +203,25 @@ class WorkspaceFiles:
             return None
         relative = Path(os.path.relpath(real, root)).as_posix()
         return real, relative
+
+    def _output(self, path: str) -> tuple[str, os.stat_result] | str:
+        """Where the file under OUTPUTS at path lies on disk, with what its
+        folder holds of it, by the rule open_output and remove_output keep;
+        or GONE or NOT_A_FILE, as they return them."""
+        if not is_output(path):
+            return NOT_A_FILE
+        root = self._root()
+        given = os.path.join(root, path)
+        try:
+            held = os.lstat(given)
+            if not stat.S_ISREG(held.st_mode):
+                return NOT_A_FILE
+            real = os.path.realpath(given, strict=True)
+        except (FileNotFoundError, NotADirectoryError):
+            return GONE
+        if not real.startswith(os.path.join(root, OUTPUTS, "")):
+            return NOT_A_FILE
+        return given, held
 
     def _in_uploads(self, real: str) -> bool:
         """Whether a real path inside the Workspace lies under UPLOADS: the
@@ -280,6 +290,28 @@ class WorkspaceFiles:
                 raise OSError(f"{UPLOADS} is not a folder of the "
                               f"Workspace's own")
         return folder
+
+
+def _opened(where: str, held: Callable[[], os.stat_result | None]) \
+        -> Opened | None:
+    """Open the regular file at a path for reading, following no link. held
+    gives what the path it was found by holds now, and is asked once the
+    file is open: the file opened is the one there, or None is given.
+    Raises OSError when it cannot be opened."""
+    descriptor = os.open(where, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC |
+                         os.O_NONBLOCK)
+    try:
+        opened = os.fstat(descriptor)
+        again = held()
+        if again is not None and stat.S_ISREG(opened.st_mode) and \
+                _same(again, opened):
+            return Opened(os.fdopen(descriptor, "rb"), opened.st_size,
+                          opened.st_mtime_ns)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    os.close(descriptor)
+    return None
 
 
 def _same(resolved: os.stat_result, opened: os.stat_result) -> bool:

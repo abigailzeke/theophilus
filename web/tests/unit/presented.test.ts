@@ -10,10 +10,11 @@ import { describe, expect, it } from 'vitest'
 import { send, type StreamHandlers } from '../../src/lib/api'
 import { buildEntries } from '../../src/lib/conversation'
 import type { AttachedFile } from '../../src/lib/files'
+import { attached } from './attached'
 import { fake, settle } from './fake'
 
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 41, width: null, height: null, direction: 'presented' }
-const HILL: AttachedFile = { id: '0718f6e5d4c3b2a1', name: 'hill.png', media_type: 'image/png', bytes: 2048, width: 640, height: 400, direction: 'presented' }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 41, width: null, height: null, direction: 'presented' })
+const HILL: AttachedFile = attached({ id: '0718f6e5d4c3b2a1', name: 'hill.png', media_type: 'image/png', bytes: 2048, width: 640, height: 400, direction: 'presented' })
 
 function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()

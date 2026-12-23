@@ -13,6 +13,7 @@ import type { Result } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { createTray, uploadFailure } from '../../src/lib/tray'
 import { W } from '../../src/lib/words'
+import { attached } from './attached'
 
 const settle = async () => {
   for (let round = 0; round < 5; round += 1) await new Promise((resolve) => setTimeout(resolve, 0))
@@ -26,7 +27,7 @@ function uploads() {
   const upload = (file: Blob, name: string, progress: (sent: number, total: number) => void, signal?: AbortSignal) =>
     new Promise<Result<AttachedFile>>((answer) => made.push({ name, file, progress, signal, answer }))
   const arrive = (index: number, type = 'application/pdf') =>
-    made[index].answer({ ok: true, data: { id: `f${++ids}`, name: made[index].name, media_type: type, bytes: made[index].file.size, width: null, height: null, direction: 'sent' } })
+    made[index].answer({ ok: true, data: attached({ id: `f${++ids}`, name: made[index].name, media_type: type, bytes: made[index].file.size, width: null, height: null, direction: 'sent' }) })
   return { made, upload, arrive }
 }
 
@@ -193,7 +194,7 @@ describe('the items', () => {
     const { made, upload } = uploads()
     const tray = createTray({ upload, prepare: async () => JPEG })
     tray.add([file('later.txt', 'text/plain')])
-    const kept = { source: JPEG, name: 'hill.png', file: { id: 'gone', name: 'hill.png', media_type: 'image/jpeg', bytes: JPEG.size, width: 10, height: 10, direction: 'sent' as const } }
+    const kept = { source: JPEG, name: 'hill.png', file: attached({ id: 'gone', name: 'hill.png', media_type: 'image/jpeg', bytes: JPEG.size, width: 10, height: 10, direction: 'sent' }) }
     tray.giveBack('The hill.', [kept])
     await settle()
     expect(tray.state.items.map((item) => [item.name, item.picture, item.status])).toEqual([

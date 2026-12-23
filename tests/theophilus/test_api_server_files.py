@@ -53,7 +53,7 @@ class Files(World):
         self.workspace = workspace
         self.log = FakeLog()
         super().__init__(replies, memory=memory,
-                         files=WorkspaceFiles(workspace),
+                         files=server.pop("files", WorkspaceFiles(workspace)),
                          record_attachment=memory.record_attachment,
                          attachment=memory.attachment,
                          clock=lambda: RECEIVED, log=self.log, **server)
@@ -74,10 +74,14 @@ class Files(World):
     def fetch(self, ident, headers=None):
         """GETs a file, and gives its status, its headers and its raw
         bytes."""
+        return self.fetched(f"/api/files/{ident}", headers)
+
+    def fetched(self, path, headers=None):
+        """GETs a path, and gives its status, its headers and its raw
+        bytes."""
         connection = http.client.HTTPConnection(*self.server.address,
                                                 timeout=10)
-        connection.request("GET", f"/api/files/{ident}",
-                           headers=headers or {})
+        connection.request("GET", path, headers=headers or {})
         response = connection.getresponse()
         data = response.read()
         connection.close()

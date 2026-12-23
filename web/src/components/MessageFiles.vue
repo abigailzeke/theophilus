@@ -23,7 +23,7 @@
 // message's own.
 import { computed, ref } from 'vue'
 import { FieldError } from '@/components/ui/field'
-import { filePath, isPicture, type AttachedFile } from '../lib/files'
+import { isPicture, type AttachedFile } from '../lib/files'
 import { pressed, readied } from '../lib/open'
 import { aloneSize, FOCUS, gridCorners, RING, toneOf, type Side } from '../lib/tiles'
 import { W } from '../lib/words'
@@ -70,7 +70,7 @@ function open(event: MouseEvent, file: AttachedFile) {
         @click="emit('view', file)"
       >
         <img
-          :src="filePath(file.id)"
+          :src="file.address"
           :width="alone?.width ?? file.width ?? undefined"
           :height="alone?.height ?? file.height ?? undefined"
           alt=""
@@ -83,7 +83,7 @@ function open(event: MouseEvent, file: AttachedFile) {
       <a
         data-testid="file-document"
         :data-card="file.id"
-        :href="filePath(file.id)"
+        :href="file.address"
         target="_blank"
         rel="noopener noreferrer"
         :class="['flex w-64 max-w-full rounded-tile', props.ring && RING]"

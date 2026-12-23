@@ -24,7 +24,7 @@ from theophilus.ports.files import (
     Stored,
 )
 from theophilus.ports.files import is_id as is_file_id
-from theophilus.ports.files import output_id
+from theophilus.ports.files import is_output
 from theophilus.ports.log import LEVELS, Entry, Kept, Page, refused
 from theophilus.ports.memory import (
     Attachment,
@@ -1040,9 +1040,9 @@ class FakeFiles:
     keeps any other file a test arranges, under uploads/ or not. A path
     names a file the fake holds, as it was given; resolve gives it back,
     and open gives its bytes. remove removes one under uploads/ alone;
-    outputs lists each under outputs/, by the same spelling, and
-    remove_output removes one there, a path some file lies under being a
-    folder.
+    outputs lists each under outputs/, by the same spelling, open_output
+    opens one there and remove_output removes one, a path some file lies
+    under being a folder.
     Whether a file lies under uploads/ is decided by its path's spelling,
     sent's alone: the one place the port's rule is a spelling, since the
     fake has no file system to ask what a folder is, and its paths are the
@@ -1103,23 +1103,28 @@ class FakeFiles:
                      if self.sent(path))
 
     def outputs(self) -> tuple[Output, ...]:
-        return tuple(Output(output_id(path), path, len(data),
+        return tuple(Output(path, len(data),
                             int(changed.timestamp()) * 10 ** 9)
                      for path, (data, changed) in sorted(self.files.items())
-                     if path.startswith(f"{OUTPUTS}/"))
+                     if is_output(path))
+
+    def open_output(self, path: str) -> Opened | str:
+        return self._no_output(path) or self.open(path)
 
     def remove_output(self, path: str) -> str:
-        parts = path.split("/") if isinstance(path, str) else []
-        if len(parts) < 2 or parts[0] != OUTPUTS or \
-                any(part in ("", ".", "..") for part in parts):
+        why = self._no_output(path)
+        if why is None:
+            del self.files[path]
+            self.removed.append(path)
+        return why or REMOVED
+
+    def _no_output(self, path: str) -> str | None:
+        """Why no file under outputs/ is at path, or None when one is: a
+        folder of the fake is a path some file lies under."""
+        if not is_output(path) or any(each.startswith(f"{path}/")
+                                      for each in self.files):
             return NOT_A_FILE
-        if path not in self.files:
-            # A folder of the fake is a path some file lies under.
-            return NOT_A_FILE if any(each.startswith(f"{path}/")
-                                     for each in self.files) else GONE
-        del self.files[path]
-        self.removed.append(path)
-        return REMOVED
+        return None if path in self.files else GONE
 
     def clear_unfinished(self) -> int:
         cleared = len(self.unfinished)

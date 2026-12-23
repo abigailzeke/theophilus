@@ -4,13 +4,17 @@ the user to, as the App lists them: a read model over the Files port.
 outputs_page gives a page of them, newest first by when each was last
 changed, then by ID, at most OUTPUTS_PAGE, with the cursor of the page
 after it. Each is the one object a file is given as everywhere, with
-what a list adds. Whether a file can be opened is decided from its bytes
-by the rules a file presented is held to (theophilus.file_types): its
-name, its size, and what its bytes are. Only the files of the page are
-read, each once. output_served opens a listed file by its ID for its
-bytes to be served, as a message's file is, held to the same rules. Both
-read nothing but through the port, and keep nothing."""
+what a list adds. Its ID, output_id of its path, is what the App tells one
+file of the list from another by, and what orders files changed at one
+instant; no route takes it. Whether a file can be opened is decided from
+its bytes by the rules a file presented is held to
+(theophilus.file_types): its name, its size, and what its bytes are. Only
+the files of the page are read, each once. output_opened opens a listed
+file by its path for its bytes to be served, as a message's file is, held
+to the same rules. Both read nothing but through the port, and keep
+nothing."""
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
@@ -26,13 +30,24 @@ OUTPUTS_PAGE = 50
 # The bytes read at a time, of a file whose type is decided.
 PIECE = 64 * 1024
 
+# The hexadecimal digits of a listed file's ID.
+ID_DIGITS = 16
+
 # A cursor: when the last file of a page was changed, in nanoseconds since
 # 1970, and its ID.
-_CURSOR = re.compile(r"(-?[0-9]{1,20})\.([0-9a-f]{16})")
+_CURSOR = re.compile(rf"(-?[0-9]{{1,20}})\.([0-9a-f]{{{ID_DIGITS}}})")
 
 
 class UnknownPage(Exception):
     """A cursor not of the form a page gives."""
+
+
+def output_id(path: str) -> str:
+    """The ID of the file under OUTPUTS at path, relative to the Workspace:
+    the first ID_DIGITS hexadecimal digits of the SHA-256 of the path, the
+    same for the same path from one start to the next."""
+    return hashlib.sha256(path.encode("utf-8", "surrogateescape")) \
+        .hexdigest()[:ID_DIGITS]
 
 
 def outputs_page(files: Files, before: str | None = None) -> dict[str, Any]:
@@ -43,17 +58,17 @@ def outputs_page(files: Files, before: str | None = None) -> dict[str, Any]:
     is left out. Raises UnknownPage for a cursor not of the form a page
     gives."""
     after = None if before is None else _cursor(before)
-    listed = sorted(files.outputs(), key=lambda each: (-each.changed,
-                                                       each.id))
+    listed = sorted((((-each.changed, output_id(each.path)), each)
+                     for each in files.outputs()), key=lambda pair: pair[0])
     if after is not None:
-        listed = [each for each in listed
-                  if (-each.changed, each.id) > (-after[0], after[1])]
+        listed = [pair for pair in listed if pair[0] > (-after[0], after[1])]
     page = listed[:OUTPUTS_PAGE]
     shown = [each for each in (output_shown(files, output)
-                               for output in page) if each is not None]
-    left = len(listed) > OUTPUTS_PAGE
-    return {"files": shown,
-            "before": f"{page[-1].changed}.{page[-1].id}" if left else None}
+                               for _, output in page) if each is not None]
+    if len(listed) == len(page):
+        return {"files": shown, "before": None}
+    (changed, id), _ = page[-1]
+    return {"files": shown, "before": f"{-changed}.{id}"}
 
 
 def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
@@ -79,7 +94,7 @@ def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
         refused = refusal.kind
     except _Gone:
         return None
-    return {"id": output.id, "name": name,
+    return {"id": output_id(output.path), "name": name,
             "media_type": found.media_type if found else None,
             "bytes": found.bytes if found else output.bytes,
             "width": found.width if found else None,
@@ -91,21 +106,19 @@ def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
             "refused": refused}
 
 
-def output_served(files: Files, id: str) -> tuple[Opened, Found, str] | None:
-    """Open the file under OUTPUTS that has the ID id, with what its bytes
-    are and its name, for its bytes to be served from the start of its
-    stream; or return None when no file listed has that ID, or it cannot
-    be opened. Raises FileRefused, with the stream closed, for a file
-    that cannot be opened by the rules a listed one is held to."""
-    output = next((each for each in files.outputs() if each.id == id), None)
-    if output is None:
-        return None
-    name = PurePosixPath(output.path).name
-    _refused(output, name)
-    opened = files.open(output.path)
-    if opened is None:
-        return None
+def output_opened(files: Files, path: str) -> tuple[Opened, Found, str] | str:
+    """Open the file under OUTPUTS at path, relative to the Workspace, with
+    what its bytes are and its name, for its bytes to be served from the
+    start of its stream; or return GONE or NOT_A_FILE, as the port's
+    open_output does. Raises FileRefused, with the stream closed, for a
+    file that cannot be opened by the rules a listed one is held to, and
+    OSError for one that cannot be read."""
+    name = PurePosixPath(path).name
+    opened = files.open_output(path)
+    if isinstance(opened, str):
+        return opened
     try:
+        _refused(name, opened.bytes)
         found = found_in(name, opened.stream, PIECE)
         opened.stream.seek(0)
     except BaseException:
@@ -118,21 +131,24 @@ class _Gone(Exception):
     """A file listed that could not be opened to be read."""
 
 
-def _refused(output: Output, name: str) -> None:
+def _refused(name: str, size: int) -> None:
     """Raise FileRefused for a file refused before its bytes are read: by
     its name, or by its size."""
     if not is_name(name):
         raise FileRefused(file_types.BAD_NAME)
-    if output.bytes > file_types.MOST_BYTES:
+    if size > file_types.MOST_BYTES:
         raise FileRefused(file_types.TOO_LARGE)
 
 
 def _found(files: Files, output: Output, name: str) -> Found:
     """What a listed file is, from its bytes. Raises FileRefused, or _Gone
     when it cannot be opened."""
-    _refused(output, name)
-    opened = files.open(output.path)
-    if opened is None:
+    _refused(name, output.bytes)
+    try:
+        opened = files.open_output(output.path)
+    except OSError:
+        raise _Gone() from None
+    if isinstance(opened, str):
         raise _Gone()
     with opened.stream as stream:
         return found_in(name, stream, PIECE)

@@ -4,16 +4,21 @@
 // the answer to POST /api/files, and in `files` on every message of GET
 // /api/messages and of its earlier pages. Those bodies are untrusted, so
 // fileOf() and filesOf() shape them, and a file not of the object's shape
-// is passed over. A file's bytes are read from filePath(), by its ID.
+// is passed over. A file carries the address its bytes are read from, which
+// is all the parts that open, draw and share one know of where it lies: a
+// message's file is served by its ID, and a file of the Files view by its
+// path (lib/outputs.ts).
 //
 // A picture is a file the server keeps as one, a JPEG, a PNG or a WebP;
 // every other file is a document, drawn as a card. The limits are the
 // server's: a file of at most MOST_BYTES, and at most MOST_FILES to a
 // message.
 
-// A file as the server describes it. `width` and `height` are a picture's,
-// and null for any other file. `direction` is `sent`, by the user, or
-// `presented`, by the agent.
+import { pathOf } from './paths'
+
+// A file as the server describes it, with the address of its bytes. `width`
+// and `height` are a picture's, and null for any other file. `direction` is
+// `sent`, by the user, or `presented`, by the agent.
 export interface AttachedFile {
   id: string
   name: string
@@ -22,6 +27,7 @@ export interface AttachedFile {
   width: number | null
   height: number | null
   direction: 'sent' | 'presented'
+  address: string
 }
 
 // A file a message carries, as this device sent it: the bytes it uploaded,
@@ -61,15 +67,16 @@ export function choosesPicture(file: Blob): boolean {
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const side = (value: unknown): value is number | null => value === null || (whole(value) && value > 0)
 
-// Shapes one file object, or returns null when it is not of the object's
-// shape.
+// Shapes one file object, a message's, or returns null when it is not of
+// the object's shape.
 export function fileOf(given: unknown): AttachedFile | null {
   if (given === null || typeof given !== 'object' || Array.isArray(given)) return null
   const { id, name, media_type: type, bytes, width, height, direction } = given as Record<string, unknown>
   if (typeof id !== 'string' || !id || typeof name !== 'string' || !name || typeof type !== 'string' || !type) return null
   if (!whole(bytes) || !side(width) || !side(height)) return null
   if (direction !== 'sent' && direction !== 'presented') return null
-  return { id, name, media_type: type, bytes, width, height, direction }
+  const address = pathOf`/api/files/${id}`
+  return address === null ? null : { id, name, media_type: type, bytes, width, height, direction, address }
 }
 
 // Shapes a message's `files`: each file of the object's shape, in order,
@@ -94,9 +101,4 @@ export function withFiles<T extends object>(message: T & { files?: unknown }): O
   const { files: given, ...rest } = message
   const files = filesOf(given)
   return files.length ? { ...rest, files } : rest
-}
-
-// The path of a file's bytes.
-export function filePath(id: string): string {
-  return `/api/files/${encodeURIComponent(id)}`
 }

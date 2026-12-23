@@ -67,7 +67,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const names = (outputs: readonly Output[]) => outputs.map((each) => each.name)
 
 describe('a page of files', () => {
-  it('shapes a file that opens as a file object of the agent’s, and one that does not by its refusal', () => {
+  it('shapes a file that opens as a file object of the agent’s, its bytes at its path under outputs/, and one that does not by its refusal', () => {
     const opens = outputOf(given('plan.md', 1, { folder: 'week' }))
     const not = outputOf(given('itinerary.docx', 2, { refused: 'unsupported_type' }))
     expect(opens).toEqual({
@@ -76,7 +76,7 @@ describe('a page of files', () => {
       bytes: 120,
       folder: 'week',
       changed: new Date(Date.UTC(2026, 11, 22, 9, 0, 1)),
-      file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented' },
+      file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented', address: '/api/outputs/week%2Fplan.md' },
       refused: null,
     })
     expect(not).toMatchObject({ name: 'itinerary.docx', file: null, refused: 'unsupported_type' })
@@ -86,6 +86,7 @@ describe('a page of files', () => {
     ['no folder', { folder: undefined }],
     ['a time with no offset', { changed: '2026-12-22T09:00:00' }],
     ['the user’s file', { direction: 'sent' }],
+    ['a path no address can carry', { folder: 'caf\uDCE9' }],
     ['a refusal with a type', { refused: 'unsupported_type' }],
     ['an empty refusal', { refused: '', media_type: null }],
     ['a size that is no whole number', { bytes: 1.5 }],

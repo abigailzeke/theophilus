@@ -10,7 +10,6 @@
 // it is not ready.
 import { computed } from 'vue'
 import { ShareControl } from '@/components/ui/share'
-import { filePath } from '../lib/files'
 import { shared } from '../lib/open'
 import { bytesOf, type Reader } from '../lib/reader'
 import { W } from '../lib/words'
@@ -30,7 +29,7 @@ function share(event: MouseEvent) {
 <template>
   <ShareControl
     v-if="file"
-    :href="filePath(file.id)"
+    :href="file.address"
     :opens="sharing"
     :size="props.size"
     :ready="ready"

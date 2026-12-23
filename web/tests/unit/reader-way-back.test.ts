@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { MOST_DRAWN } from '../../src/lib/reader'
 import { W } from '../../src/lib/words'
+import { attached } from './attached'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -36,7 +37,7 @@ const flush = async () => {
   }
 }
 
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' })
 
 // The words of the document every read answers with, unlike any other words
 // of the App's, and each read of it, held until the test lets it go.

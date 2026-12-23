@@ -17,6 +17,7 @@ import type { ServerMessage } from '../../src/lib/api'
 import type { AttachedFile } from '../../src/lib/files'
 import { openingOf, share } from '../../src/lib/open'
 import { isolated } from '../../src/lib/words'
+import { attached } from './attached'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -33,9 +34,9 @@ afterEach(() => {
   }
 })
 
-const picture = (id: string, width = 1600, height = 1000): AttachedFile => ({ id, name: `${id}.jpg`, media_type: 'image/jpeg', bytes: 180_000, width, height, direction: 'sent' })
-const DOCUMENT: AttachedFile = { id: 'd1', name: 'itinerary.pdf', media_type: 'application/pdf', bytes: 1_258_291, width: null, height: null, direction: 'sent' }
-const PRESENTED: AttachedFile = { id: 'p1', name: 'plan.md', media_type: 'text/markdown', bytes: 812, width: null, height: null, direction: 'presented' }
+const picture = (id: string, width = 1600, height = 1000): AttachedFile => attached({ id, name: `${id}.jpg`, media_type: 'image/jpeg', bytes: 180_000, width, height, direction: 'sent' })
+const DOCUMENT: AttachedFile = attached({ id: 'd1', name: 'itinerary.pdf', media_type: 'application/pdf', bytes: 1_258_291, width: null, height: null, direction: 'sent' })
+const PRESENTED: AttachedFile = attached({ id: 'p1', name: 'plan.md', media_type: 'text/markdown', bytes: 812, width: null, height: null, direction: 'presented' })
 const at = (minute: number) => `2026-12-21T09:${String(minute).padStart(2, '0')}:00+08:00`
 
 async function conversation(server: ServerMessage[]) {
@@ -216,14 +217,14 @@ describe('a document opened', () => {
       read.push(input)
       return new Response('%PDF-1.4')
     }) as unknown as typeof fetch
-    expect(await share({ ...DOCUMENT, id: 'share-1' }, navigatorThat(true, shared), fetcher)).toBe(true)
-    expect(await share({ ...DOCUMENT, id: 'share-1' }, navigatorThat(true, shared), fetcher)).toBe(true)
+    expect(await share(attached({ ...DOCUMENT, id: 'share-1' }), navigatorThat(true, shared), fetcher)).toBe(true)
+    expect(await share(attached({ ...DOCUMENT, id: 'share-1' }), navigatorThat(true, shared), fetcher)).toBe(true)
     expect(read).toEqual(['/api/files/share-1'])
     expect(shared.map(({ files }) => [files[0].name, files[0].type, files[0].size])).toEqual([
       ['itinerary.pdf', 'application/pdf', 8],
       ['itinerary.pdf', 'application/pdf', 8],
     ])
     const gone = (async () => new Response('{"error":"gone"}', { status: 410 })) as unknown as typeof fetch
-    expect(await share({ ...DOCUMENT, id: 'share-2' }, navigatorThat(true, shared), gone)).toBe(false)
+    expect(await share(attached({ ...DOCUMENT, id: 'share-2' }), navigatorThat(true, shared), gone)).toBe(false)
   })
 })

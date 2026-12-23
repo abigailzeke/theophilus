@@ -10,11 +10,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { pressed, readied } from '../../src/lib/open'
+import { attached } from './attached'
 
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' }
-const NOTES: AttachedFile = { ...PLAN, id: '1122334455667788', name: 'notes.txt', media_type: 'text/plain' }
-const HILL: AttachedFile = { ...PLAN, id: '0718f6e5d4c3b2a1', name: 'hill.png', media_type: 'image/png', width: 9, height: 11 }
-const TICKETS: AttachedFile = { ...PLAN, id: '99aa88bb77cc66dd', name: 'tickets.pdf', media_type: 'application/pdf' }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' })
+const NOTES: AttachedFile = attached({ ...PLAN, id: '1122334455667788', name: 'notes.txt', media_type: 'text/plain' })
+const HILL: AttachedFile = attached({ ...PLAN, id: '0718f6e5d4c3b2a1', name: 'hill.png', media_type: 'image/png', width: 9, height: 11 })
+const TICKETS: AttachedFile = attached({ ...PLAN, id: '99aa88bb77cc66dd', name: 'tickets.pdf', media_type: 'application/pdf' })
 
 const sharing = { canShare: () => true, share: async () => {} } as unknown as Navigator
 const press = (given: MouseEventInit = {}) => new MouseEvent('click', { cancelable: true, button: 0, ...given })
@@ -85,8 +86,8 @@ describe('a press on a file’s link', () => {
       reads.push(input)
       return new Response('bytes')
     })
-    for (const file of [HILL, PLAN, { ...TICKETS, id: 'ffeeddccbbaa0099' }]) readied(file, sharing, true)
-    readied({ ...TICKETS, id: '0099aabbccddeeff' }, sharing, false)
+    for (const file of [HILL, PLAN, attached({ ...TICKETS, id: 'ffeeddccbbaa0099' })]) readied(file, sharing, true)
+    readied(attached({ ...TICKETS, id: '0099aabbccddeeff' }), sharing, false)
     expect(reads).toEqual(['/api/files/ffeeddccbbaa0099'])
   })
 })

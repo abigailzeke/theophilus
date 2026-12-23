@@ -9,6 +9,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
+import { attached } from './attached'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 // The log's store reads from a server that never answers, so the log
@@ -62,7 +63,7 @@ afterEach(() => {
 })
 
 // A Markdown file her message carries, which opens in the reader.
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'sent' }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'sent' })
 
 // Reports `height` as the border box of every observed element that
 // matches `selector`.

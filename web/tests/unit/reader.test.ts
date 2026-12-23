@@ -11,9 +11,10 @@
 import { describe, expect, it } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { bytesOf, createReader, isMarkdown, MOST_DRAWN, readDocument, shareStands, type Reading } from '../../src/lib/reader'
+import { attached } from './attached'
 
-const PLAN: AttachedFile = { id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 40, width: null, height: null, direction: 'presented' }
-const LOG: AttachedFile = { ...PLAN, id: '1122334455667788', name: 'run.log', media_type: 'text/plain' }
+const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 40, width: null, height: null, direction: 'presented' })
+const LOG: AttachedFile = attached({ ...PLAN, id: '1122334455667788', name: 'run.log', media_type: 'text/plain' })
 
 // A fetch that answers each read as `answer` says, and keeps every read.
 function server(answer: (input: string) => Response | Promise<Response>) {
