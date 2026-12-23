@@ -18,7 +18,7 @@ const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}
 // Each state, and the ground it stands on.
 const STATES = { loading: 'plain', kept: 'wrong', again: 'wrong', never: 'wrong', empty: 'plain', nothing: 'plain', wanting: 'wanting', wrong: 'wrong', connected: 'plain', off: 'plain', unlit: 'wrong', lost: 'plain', 'loading-tall': 'plain', 'kept-small': 'wrong', 'lost-wide': 'plain' }
 // Those whose words are as long as the server lets any be.
-const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-wide', 'long-who-wide']
+const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-wide', 'long-who-wide']
 
 export default async function panelTile(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
@@ -54,8 +54,8 @@ export default async function panelTile(kit) {
   check('tile-many: at the foot of a tall tile, as many of the items after the first as there is room for, each whole and in order, more in a taller tile and one at the least',
     [after, taller, alone].every((each) => each.problems.length === 0) && taller.shown > after.shown && after.shown >= alone.shown && alone.shown >= 1 && after.shown < 9, JSON.stringify({ after, taller, alone, least }))
 
-  const pictures = [...await page.$eval(state('tile-picture-small'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-tall'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-wide'), pictureLook, 'beside'), ...await page.$eval(state('tile-lost'), pictureLook, 'over', true), ...await page.$eval(state('tile-lost-wide'), pictureLook, 'beside', true)]
-  check('a picture fills its place, over its name on a small tile and a tall one and to the edges of a wide one\'s right half; and a file\'s icon stands in that place where it cannot be loaded', pictures.length === 0, pictures.join(' | '))
+  const pictures = [...await page.$eval(state('tile-picture-small'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-tall'), pictureLook, 'over'), ...await page.$eval(state('tile-picture-wide'), pictureLook, 'beside'), ...await page.$eval(state('tile-lost'), pictureLook, 'over', true), ...await page.$eval(state('tile-lost-wide'), pictureLook, 'beside', true), ...await page.$eval(state('tile-long-picture'), pictureLook, 'beside')]
+  check('a picture fills its place, over its name on a small tile and a tall one and to the edges of a wide one\'s right half, clear of its words however long they are; and a file\'s icon stands in that place where it cannot be loaded', pictures.length === 0, pictures.join(' | '))
 
   const sizes = await page.evaluate((...where) => where.map((each) => {
     const root = document.querySelector(each)
@@ -69,11 +69,12 @@ export default async function panelTile(kit) {
   check('tile-kept: why it is not newer stands in its head in the failure\'s colour, beside its title where there is room and under it where there is none, with the control to try again at the head\'s end', heads.length === 0, heads.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
-  const heard = await page.accessibility.snapshot({ root: await page.$(state('tile-time-tall')) })
-  const flat = (node) => (node ? [`${node.role} ${node.name ?? ''}`.trim(), ...(node.children ?? []).flatMap(flat)] : [])
-  const lines = flat(heard).map((line) => line.replace(/[\u2068\u2069]/g, '')).filter((line) => !/^(generic|none|RootWebArea)/.test(line))
+  const heard = await page.accessibility.snapshot({ root: await page.$(state('tile-time-tall')), interestingOnly: false })
+  // A button is heard as one thing, by its name, whatever it holds.
+  const flat = (node) => [node, ...(node.role === 'button' ? [] : (node.children ?? []).flatMap(flat))]
+  const lines = flat(heard).filter((node) => node.name).map((node) => `${node.role} ${node.name.replace(/[\u2068\u2069]/g, '')}`)
   const name = 'Google Calendar: Call with Nina, today at 18:30. Next: Flight to Florence, Monday at 07:10.'
-  check('a screen reader hears of a tile its heading and one button, by the title and the glance\'s sentence, and nothing twice', lines.length > 0 && lines.every((line) => line === `heading ${name}` || line === `button ${name}`) && lines.includes(`button ${name}`), JSON.stringify(lines))
+  check('a screen reader hears of a tile a heading that is one button, by the title and the glance\'s sentence, and nothing of what is drawn beside it', JSON.stringify(lines) === JSON.stringify([`heading ${name}`, `button ${name}`]), JSON.stringify(lines))
 
   // The whole tile is its control, a picture that leads it too; and the
   // control in its head is no part of it.
@@ -235,7 +236,8 @@ function pictureLook(root, where, isLost = false) {
   const meant = where === 'beside' ? { left: tile.left + tile.width / 2, top: tile.top, right: tile.right, bottom: tile.bottom } : { left: tile.left + 16, right: tile.right - 16 }
   for (const [side, at] of Object.entries(meant)) if (Math.abs(box[side] - at) > 0.6) problems.push(`${where}: its ${side} at ${box[side]}, not ${at}`)
   const name = root.querySelector('[data-testid=tile-lead] bdi').getBoundingClientRect()
-  if (where === 'beside' ? name.right > box.left : name.top < box.bottom) problems.push(`${where}: its name on it`)
+  const head = [...root.querySelectorAll('[data-testid=tile-head], [data-testid=tile-head] *')].map((each) => each.getBoundingClientRect().right)
+  if (where === 'beside' ? name.right > box.left - 7.5 || Math.max(...head) > box.left + 4.5 : name.top < box.bottom) problems.push(`${where}: its name or its head on it`)
   if (where === 'over' && box.height < 59.5) problems.push(`${where}: ${box.height} tall`)
   return problems
 }

@@ -22,6 +22,7 @@ const open = ref(-1)
     <div class="flex flex-wrap gap-2">
       <div v-for="(panel, name) in CLOSED" :key="name" :data-testid="`kit-capsule-${kebab(name)}`" class="max-w-full p-1"><PanelCapsule :panel="panel" :now="NOW" /></div>
     </div>
+    <div data-testid="kit-capsule-roomy" class="p-1"><PanelCapsule :panel="KINDS.status" :now="NOW" /></div>
     <div v-for="(panel, name) in OPEN" :key="name" :data-testid="`kit-capsule-open-${kebab(name)}`" class="p-1"><PanelCapsule :panel="panel" :now="NOW" open /></div>
     <div data-testid="kit-capsule-six" class="relative isolate overflow-hidden px-3 py-10">
       <div class="absolute inset-0 -z-1 flex flex-col gap-6 py-4" aria-hidden="true">

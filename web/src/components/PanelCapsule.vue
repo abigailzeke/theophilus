@@ -81,7 +81,7 @@ const blocks = computed(() => drawnBlocks(props.panel))
     <button
       data-testid="capsule-control"
       type="button"
-      :class="['flex min-h-13 w-full min-w-0 items-center gap-2.5 rounded-panel py-2 pl-2 text-left transition-colors hover:bg-accent focus-visible:-outline-offset-3 motion-reduce:transition-none', open ? 'pr-4' : 'pr-4.5']"
+      :class="['flex w-full min-w-0 items-center gap-2.5 rounded-panel py-2 pl-2 text-left transition-colors hover:bg-accent focus-visible:-outline-offset-3 motion-reduce:transition-none', open ? 'pr-4' : 'pr-4.5']"
       :aria-label="name"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? WHOLE_ID : undefined"

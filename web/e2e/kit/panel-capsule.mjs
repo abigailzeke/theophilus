@@ -49,6 +49,8 @@ export default async function panelCapsule(kit) {
     const problems = await page.$eval(state(`capsule-${each}`), closedLook, { over, main, tone, start, kept })
     check(`capsule-${each}: 52 tall and as wide as what it says, on ${tone === FILL ? 'the theme\'s fill, with nothing blurred of its own' : 'its state\'s own ground'}, ${main === null ? 'its title over a shape' : 'its two lines, small and grey over semibold'}, ${start} at their start`, problems.length === 0, problems.join(' | '))
   }
+  const roomy = await page.$eval(state('capsule-roomy'), (root) => [root.firstElementChild.getBoundingClientRect().width, root.clientWidth])
+  check('capsule-roomy: closed, it is no wider than what it says where it has more room', roomy[0] > 100 && roomy[0] < roomy[1] / 2, roomy.join(' of '))
   for (const each of LONGS) {
     const problems = await page.$eval(state(`capsule-${each}`), longLook)
     check(`capsule-${each}: words as long as the server lets any be end in an ellipsis, each in one line, and it is no wider than its room`, problems.length === 0, problems.join(' | '))

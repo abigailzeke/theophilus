@@ -78,10 +78,11 @@ export const longWho = held({ title: LONG, mark: 'mail', lead: 'who', blocks: [l
 export const longStatus = held({ title: LONG, mark: 'tool', blocks: [{ kind: 'status', tone: 'wrong', text: LONG, note: LONG, time: at(14, 21) }] })
 export const longWanting = held({ title: LONG, mark: 'tool', tool: 'connection:trains', state: 'needs sign-in' })
 export const longWell = held({ title: LONG, mark: 'memory', blocks: [{ kind: 'status', tone: 'good', text: LONG }] })
+export const longPicture = held({ title: LONG, mark: 'files', lead: 'picture', failure: 'unreachable', blocks: [list({ title: LONG, time: at(14, 21), picture: PICTURE })] })
 export const longLine = held({ title: LONG, mark: 'tool', blocks: [text(LONG)] })
 export const longPair = held({ title: LONG, mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: LONG, value: LONG }] }] })
 // The App's own longest single words at the largest sizes.
 export const wide = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Last copy', time: at(21, 4) }] }] })
 export const full = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind: 'meter', label: 'Week', share: 1, resets_at: at(21, 9) }] })
 
-export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longLine, longPair, wide, full }
+export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, wide, full }
