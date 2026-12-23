@@ -66,13 +66,14 @@ def a_run(servers=SERVERS):
     return changed("message-usage", change)
 
 
-def begun(tmp_path, started, *runs, **given):
+def begun(tmp_path, started, *runs, memory_runner=None, **given):
     """A Theophilus started with runs to replay, on a held Friday, and its
-    runner. The memory's own runs are refused, and take none of them."""
+    runner, which starts the memory's own runs too, so that none is started
+    unseen, unless memory_runner is given."""
     runner = FakeRunner(*runs)
     return started(placed(tmp_path, **given), held=running_from(FRIDAY),
-                   runner=WordsRefused(runner), memory_runner=FakeRunner(
-                       refuse=OSError("no memory run here"))), runner
+                   runner=WordsRefused(runner),
+                   memory_runner=memory_runner), runner
 
 
 def answered(theophilus):
@@ -409,6 +410,12 @@ def sent(theophilus, ident):
     assert (status, stream[-1][0]) == (200, "reply")
 
 
+def no_memory_run():
+    """For the memory of a test that closes a session, whose update would
+    take a run meant for a message."""
+    return FakeRunner(refuse=OSError("no memory run here"))
+
+
 def updated(theophilus):
     """"Update now", pressed, with a session to wrap up."""
     status, body = request(theophilus, "POST", "/api/new-session", {})
@@ -417,7 +424,8 @@ def updated(theophilus):
 
 def test_the_context_is_the_last_replys_until_the_memory_is_updated(
         tmp_path, started):
-    theophilus, _ = begun(tmp_path, started, a_run(), a_run())
+    theophilus, _ = begun(tmp_path, started, a_run(), a_run(),
+                          memory_runner=no_memory_run())
     assert context(theophilus) == NO_READING
     answered(theophilus)
     assert context(theophilus) == A_REPLY
@@ -435,7 +443,8 @@ def test_no_old_number_is_given_between_an_update_and_its_clearing(
         tmp_path, started, monkeypatch):
     """The notice is announced as the session closes, and the numbers are
     cleared after it, so an App can read the dashboard between the two."""
-    theophilus, _ = begun(tmp_path, started, a_run())
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          memory_runner=no_memory_run())
     answered(theophilus)
     api, between = theophilus.api, []
     announce, clear = theophilus.notices.announce, api.last_context.clear
@@ -463,7 +472,8 @@ def test_no_old_number_is_given_between_an_update_and_its_clearing(
 
 def test_an_update_at_the_start_of_a_day_which_clears_nothing_ends_it_too(
         tmp_path, started):
-    theophilus, _ = begun(tmp_path, started, a_run())
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          memory_runner=no_memory_run())
     answered(theophilus)
     # As the Scheduler does, whose wrap-up the API server is not told of.
     theophilus.wrap_up(theophilus.memory.open_session())
