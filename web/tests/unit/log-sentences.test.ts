@@ -168,6 +168,20 @@ describe('a sentence for every entry of the design', () => {
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
   })
 
+  it('says what a subagent did as the agent’s own, and that a subagent did it', () => {
+    const subagent = 'a017d18d857cef832'
+    expect(says('agent', 'tool_called', { tool: 'Bash', call: 'toolu_1', subagent, command: 'git status' })).toBe('A subagent started to run the shell command git status.')
+    expect(says('agent', 'tool_returned', { tool: 'Bash', call: 'toolu_1', subagent, result: 'ok', decision: 'config' })).toBe(
+      'A subagent’s call to run a shell command returned (allowed by built-in rules).',
+    )
+    expect(says('agent', 'tool_returned', { tool: 'WebFetch', call: 'toolu_1', subagent, result: 'error' })).toBe('A subagent’s call to fetch a page failed.')
+  })
+
+  it('says a subagent the agent started as one', () => {
+    expect(says('agent', 'tool_called', { tool: 'Agent', call: 'toolu_1' })).toBe('Started to run a subagent.')
+    expect(says('agent', 'tool_returned', { tool: 'Agent', call: 'toolu_1', result: 'ok' })).toBe('The call to run a subagent returned.')
+  })
+
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {
     expect(says('api_server', 'file_received', { media_type: 'image/jpeg', bytes: 812345, width: 2576, height: 1932 })).toBe('Received a file from the App: JPEG image, 2,576 × 1,932 pixels, 812,345 bytes.')
     expect(says('api_server', 'file_received', { media_type: 'text/markdown', bytes: 2048 })).toBe('Received a file from the App: Markdown, 2,048 bytes.')

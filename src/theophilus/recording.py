@@ -1174,8 +1174,10 @@ class Recorder:
         """Record what a message's run did, as the provider's adapter reads
         it from the stream, on the caller's thread, stamped with its message.
 
-        Nothing of an input is kept but what subject keeps. No text,
-        thinking or tool result ever reaches here."""
+        Nothing of an input is kept but what subject keeps. A call of a
+        subagent's, and its result, are kept as the agent's own are, with
+        the subagent's ID. No text, thinking or tool result ever reaches
+        here, and no word of a subagent's."""
         try:
             kind = activity.kind
             facts = dict(activity.facts or {})
@@ -1225,6 +1227,7 @@ class Recorder:
                             self._calls.popitem(last=False)
                 self.record("agent", "tool_called", stamp="context",
                             fields={**_tool(activity.tool), "call": call,
+                                    "subagent": _word(activity.subagent),
                                     **self.subject(activity.tool,
                                                    activity.input)})
             elif kind == "tool_returned":
@@ -1238,6 +1241,7 @@ class Recorder:
                             duration_ms=None if made is None
                             else _milliseconds(made),
                             fields={**_tool(activity.tool), "call": call,
+                                    "subagent": _word(activity.subagent),
                                     "result": "error" if error else "ok",
                                     "decision": _word(activity.source)})
             elif kind == "run_ended":

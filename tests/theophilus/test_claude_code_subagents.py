@@ -522,16 +522,94 @@ def test_the_log_says_how_many_there_were_and_whether_work_was_left(
         "subagents", "turns", "unfinished") if key in ended.fields} == fields
 
 
-@pytest.mark.parametrize("name", [
-    "message-subagents", "message-subagents-background",
-    "message-subagents-stopped", "message-subagent-cut"])
-def test_no_word_of_a_subagents_is_logged(name):
+def done(name):
+    """What the log keeps of each call a recorded run made, in order."""
     log = FakeLog()
     run(recorded(name), on_activity=Recorder(log).activity)
-    assert log.named("agent", "tool_called")
-    for entry in log.named("agent", "tool_called"):
-        assert dict(entry.fields).keys() <= {"tool", "call"}
-        assert entry.fields["tool"] == "Agent"
-    entries = repr(log.entries).lower()
-    for words in ("sleep", "answer", "agent_recorded", "spawn", "reply"):
-        assert words not in entries, words
+    return [(entry.name, entry.level, dict(entry.fields))
+            for entry in log.entries
+            if entry.name in ("tool_called", "tool_returned")]
+
+
+def test_what_a_subagent_does_is_logged_as_the_agents_own_is_with_its_id():
+    agent = {"tool": "Agent", "call": "toolu_recorded01"}
+    shell = {"tool": "Bash", "call": "toolu_recorded02", "subagent": ONE}
+    ended = {"result": "ok", "decision": "config"}
+    assert done("message-subagent-one-level") == [
+        ("tool_called", "info", agent),
+        ("tool_called", "info", {**shell, "command": "echo kestrel"}),
+        ("tool_returned", "debug", {**shell, **ended}),
+        ("tool_returned", "debug", {**agent, **ended})]
+
+
+def test_each_of_several_at_work_is_told_from_the_others():
+    called = [(fields["tool"], fields.get("command"), fields.get("subagent"))
+              for name, _, fields in done("message-subagents")
+              if name == "tool_called"]
+    assert called == [("Agent", None, None), ("Agent", None, None),
+                      ("Bash", "sleep 4", ONE), ("Agent", None, TWO)]
+
+
+def test_the_command_a_run_that_was_cut_killed_is_logged_as_failed():
+    assert [(name, fields["tool"], fields.get("subagent"),
+             fields.get("result"))
+            for name, _, fields in done("message-subagent-cut")] == [
+        ("tool_called", "Agent", None, None),
+        ("tool_called", "Bash", ONE, None),
+        ("tool_returned", "Bash", ONE, "error")]
+
+
+def test_one_claude_code_gives_no_id_of_goes_by_the_call_that_began_it():
+    def older(event):
+        event.pop("agent_id", None)
+
+    log = FakeLog()
+    run(changed("message-subagent-one-level", older),
+        on_activity=Recorder(log).activity)
+    assert [entry.fields.get("subagent")
+            for entry in log.named("agent", "tool_called")] == [
+        None, "toolu_recorded01"]
+
+
+def test_a_failed_call_of_a_subagents_is_a_warning_as_the_agents_own_is():
+    def failed(event):
+        if event["type"] == "user" and event.get("parent_tool_use_id"):
+            for block in event["message"]["content"]:
+                if block["type"] == "tool_result":
+                    block["is_error"] = True
+
+    log = FakeLog()
+    run(changed("message-subagent-one-level", failed),
+        on_activity=Recorder(log).activity)
+    assert [(entry.level, entry.fields["result"], entry.fields.get("subagent"))
+            for entry in log.named("agent", "tool_returned")] == [
+        ("warning", "error", ONE), ("debug", "ok", None)]
+
+
+@pytest.mark.parametrize("name", RECORDED)
+def test_no_title_step_prompt_or_answer_of_a_subagents_is_logged(name):
+    log = FakeLog()
+    run(recorded(name), on_activity=Recorder(log).activity)
+    kept = json.dumps([dict(entry.fields) for entry in log.entries])
+    words = {event[key] for event in events(recorded(name))
+             if str(event.get("subtype")).startswith("task_")
+             for key in ("description", "prompt", "summary") if key in event}
+    assert len(words) >= 3
+    for each in words:
+        assert json.dumps(each)[1:-1] not in kept, each
+    assert not {"description", "prompt", "subagent_type"} & {
+        field for entry in log.entries for field in entry.fields}
+
+
+def test_a_subagents_words_are_no_part_of_the_reply():
+    pieces = []
+
+    def speaking(event):
+        if event["type"] == "assistant" and event.get("parent_tool_use_id"):
+            event["message"]["content"].append(
+                {"type": "text", "text": "I print it now."})
+
+    reply, _ = run(changed("message-subagent-one-level", speaking),
+                   pieces.append)
+    assert reply == run(recorded("message-subagent-one-level"))[0]
+    assert "".join(pieces) == reply.text

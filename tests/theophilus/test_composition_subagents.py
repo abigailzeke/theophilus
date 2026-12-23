@@ -3,9 +3,9 @@ directory, a real memory, and the Chat turn's provider replaying the runs
 of test_claude_code_subagents.py. While one works, GET /api/subagents says
 so and an open App has been told by a "subagents" notice; once the reply
 has ended, each has; a permission request of a subagent's, which names no
-subagent, is put to the user and answered as any other; and no word of a
-subagent's reaches the log. The list is held in the process alone, so a
-restart starts with none."""
+subagent, is put to the user and answered as any other; and what one does
+is in its message's log, by its ID, and no word of it. The list is held in
+the process alone, so a restart starts with none."""
 
 import json
 import threading
@@ -174,15 +174,15 @@ def test_one_cut_off_with_its_run_is_not_left_at_work(tmp_path, started):
     assert cut["state"] == "stopped" and cut["ended_at"] is not None
 
 
-def test_no_word_of_theirs_is_logged_and_a_restart_starts_with_none(
+def test_what_they_do_is_logged_and_no_word_of_theirs_and_a_restart_has_none(
         tmp_path, started):
     config = placed(tmp_path)
     theophilus = started(config, runner=WordsRefused(FakeRunner(
-        recorded("message-subagents"))))
+        recorded("message-subagent-one-level"))))
     confirmed(theophilus)
     assert request(theophilus, "POST", "/api/messages", {
         "id": "m-1", "text": QUESTION})[1][-1][0] == "reply"
-    assert len(subagents(theophilus)["subagents"]) == 3
+    [one] = subagents(theophilus)["subagents"]
     theophilus.stop()
     again = started(config, runner=WordsRefused(FakeRunner()))
     assert subagents(again) == {"session": None, "subagents": []}
@@ -190,7 +190,14 @@ def test_no_word_of_theirs_is_logged_and_a_restart_starts_with_none(
     assert any(entry.name == "notices.announce" and
                entry.fields.get("kind") == "subagents" for entry in kept)
     assert [entry.fields.get("subagents") for entry in kept
-            if entry.name == "run_ended"] == [3]
+            if entry.name == "run_ended"] == [1]
+    # What it did is in its message's log, beside its ID, and nothing that
+    # was said to it or that it said.
+    shown = request(again, "GET", "/api/log/messages/m-1")[1]["entries"]
+    assert [(entry["name"], entry["fields"].get("command"))
+            for entry in shown
+            if entry["fields"].get("subagent") == one["id"]] == [
+        ("tool_called", "echo kestrel"), ("tool_returned", None)]
     logged = json.dumps([dict(entry.fields) for entry in kept], default=str)
-    for words in ("sleep", "Spawn", "answer one", "agent_recorded"):
+    for words in (one["title"], one["step"], "Do the following", "Option 2"):
         assert words not in logged

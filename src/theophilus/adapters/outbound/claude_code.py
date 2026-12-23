@@ -433,8 +433,10 @@ class Activity:
     and its input as the Model wrote it, which the receiver keeps only in
     part. A result carries the tool's name, the call's ID, whether it was
     an error, and the permission decision's source as a word, when the
-    stream gave one. The other kinds carry facts: each a number, a word or
-    a flag. No text, thinking or tool result is ever in one.
+    stream gave one. subagent is the ID of the subagent whose call or result
+    it is, the one its Subagent has, or None for the agent's own. The other
+    kinds carry facts: each a number, a word or a flag. No text, thinking or
+    tool result is ever in one, and no word of a subagent's.
 
     "run_started" is told once for each run. "run_ended" counts the whole
     run, over every result Claude Code gives of it: its turns, its tokens,
@@ -450,6 +452,7 @@ class Activity:
     input: Mapping[str, Any] | None = None
     error: bool | None = None
     source: str | None = None
+    subagent: str | None = None
     facts: Mapping[str, int | str | bool | None] = field(default_factory=dict)
 
 
@@ -1221,8 +1224,9 @@ class _Stream:
     from, given the names of the run's --mcp-config servers. on_activity
     gets what the main conversation does: the run's start, each prompt sent
     to the Model (once per message_delta), each tool call (once per ID), and
-    each result; no text block, thinking or tool result's content is read
-    for it. Given clock, a start that comes more than SLOW_START_S seconds
+    each result; and each call and result of a subagent, which is all that
+    is read of one here. No text block, thinking or tool result's content is
+    read for it. Given clock, a start that comes more than SLOW_START_S seconds
     after the program's is reported to on_activity, with its servers'
     states. subagents is given every event, before anything else is. What
     on_activity and on_servers raise is dropped."""
@@ -1290,14 +1294,15 @@ class _Stream:
         if self.subagents is not None:
             self.subagents(event)
         if event.get("parent_tool_use_id"):
+            if event.get("type") in ("assistant", "user"):
+                self._activity(event)
             return
         if event.get("type") == "system" and event.get("subtype") == "init":
             if not self.started:
                 self.started = True
                 self._start(event)
             return
-        if self.on_activity is not None:
-            self._activity(event)
+        self._activity(event)
         if self.on_text is None or event.get("type") != "stream_event":
             return
         inner = event.get("event") or {}
@@ -1365,9 +1370,13 @@ class _Stream:
             pass
 
     def _activity(self, event):
-        """Report one event of the main conversation to on_activity."""
+        """Report to on_activity one event of the main conversation, or one
+        message of a subagent's."""
+        if self.on_activity is None:
+            return
         try:
             kind = event.get("type")
+            subagent = _subagent_of(event)
             if kind == "stream_event":
                 inner = event.get("event") or {}
                 if inner.get("type") == "message_delta":
@@ -1393,7 +1402,8 @@ class _Stream:
                     given = block.get("input")
                     self._tell(Activity(
                         "tool_called", tool=self.called[ident], call=ident,
-                        input=given if isinstance(given, dict) else None))
+                        input=given if isinstance(given, dict) else None,
+                        subagent=subagent))
             elif kind == "user":
                 meta = event.get("tool_result_meta")
                 for block in (event.get("message") or {}).get("content") \
@@ -1408,7 +1418,7 @@ class _Stream:
                         if isinstance(ident, str) else None,
                         call=ident if isinstance(ident, str) else None,
                         error=block.get("is_error") is True,
-                        source=_source(meta, ident)))
+                        source=_source(meta, ident), subagent=subagent))
         except Exception:
             pass
 
@@ -1520,6 +1530,19 @@ class _Subagents:
 
 def _text_of(value):
     return value if isinstance(value, str) else None
+
+
+def _subagent_of(event):
+    """The ID of the subagent a message is of, or None for the agent's own.
+
+    A subagent's message names the call that started it, as its
+    parent_tool_use_id, and the subagent, as its agent_id, which equals the
+    task_id of its task events (code.claude.com/docs/en/agent-sdk/typescript,
+    SDKAssistantMessage). Claude Code before 2.1.292 gives no agent_id: the
+    call then stands for the subagent, so that nothing one does is ever
+    taken for the agent's."""
+    parent = event.get("parent_tool_use_id")
+    return _text_of(event.get("agent_id") or parent) if parent else None
 
 
 def _named_states(servers):

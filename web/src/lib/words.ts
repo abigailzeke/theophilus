@@ -165,6 +165,8 @@ function act(facts: Facts): Said {
       return [t('search the web')]
     case 'ToolSearch':
       return [t('look up a tool')]
+    case 'Agent':
+      return [t('run a subagent')]
     case 'mcp__theophilus__search_memory':
       return [t('search the memory'), ...searchedBy(facts)]
     case 'mcp__theophilus__present_file':
@@ -507,12 +509,14 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const output = f.count('output_tokens')
       return [t(input !== null && output !== null ? `Sent a prompt to the model: ${figure(input)} tokens in, ${figure(output)} out.` : 'Sent a prompt to the model.')]
     },
-    tool_called: (f) => [t('Started to '), ...act(f), t('.')],
+    // A call that names a subagent is that subagent's. Any other is the
+    // agent's own.
+    tool_called: (f) => [t(f.text('subagent') !== null ? 'A subagent started to ' : 'Started to '), ...act(f), t('.')],
     tool_returned: (f) => {
       const decision = f.text('decision')
       const result = f.text('result')
       return [
-        t('The call to '),
+        t(f.text('subagent') !== null ? 'A subagent’s call to ' : 'The call to '),
         ...act(f),
         ...(result === 'ok' ? [t(' returned')] : result === 'error' ? [t(' failed')] : result !== null ? [t(' returned: '), s(result)] : [t(' ended')]),
         ...(decision === null ? [] : Object.hasOwn(DECISIONS, decision) ? [t(DECISIONS[decision])] : [t(' (decided by '), s(decision), t(')')]),
