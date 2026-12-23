@@ -56,7 +56,7 @@ def test_every_save_keeps_the_flags_as_they_are_and_one_it_does_not_know(
 
 
 @pytest.mark.parametrize("features", [
-    None, [], ["paced_bubbles"], True, {PACED_BUBBLES: "true"},
+    [], ["paced_bubbles"], True, {PACED_BUBBLES: "true"},
     {PACED_BUBBLES: 1}, {PACED_BUBBLES: None}])
 def test_a_flag_of_another_shape_is_off_and_the_rest_of_the_file_is_read(
         tmp_path, features):
@@ -68,7 +68,16 @@ def test_a_flag_of_another_shape_is_off_and_the_rest_of_the_file_is_read(
                                              False)
     # A save keeps it as the user wrote it, for the user to put right.
     settings.set_every_shell_command(True)
-    assert json.loads(settings.path.read_text()).get("features") == features
+    assert json.loads(settings.path.read_text())["features"] == features
+
+
+def test_features_held_as_null_are_none_and_the_next_save_drops_the_key(
+        tmp_path):
+    settings = written(tmp_path, features=None, connectors=False)
+    read = settings.read()
+    assert (read.features_on, read.connectors) == ((), False)
+    settings.set_every_shell_command(True)
+    assert "features" not in json.loads(settings.path.read_text())
 
 
 def test_a_flag_of_another_shape_turns_no_other_off(tmp_path):
