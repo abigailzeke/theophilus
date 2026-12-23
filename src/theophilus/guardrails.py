@@ -15,8 +15,8 @@ A request is answered in this order:
 
   0. Guardrails has stopped: denied, whatever covers it.
   1. A tool of the Tool server itself: one of the tools it is told the
-     agent calls unasked, the search tool and the present tool, is
-     allowed; any other denied.
+     agent calls unasked, the search tool, the present tool and the work
+     queue's, is allowed; any other denied.
   2. A Write or an Edit of a file under the Workspace's OUTPUTS folder,
      as outputs_write decides it: allowed.
   3. A shell request of a run started with every-shell-command on: no

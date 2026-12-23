@@ -1,7 +1,7 @@
 """The Provider port's adapter for Claude Code and the Tool server's tools
 called unasked: a message's run allows each of them by --allowedTools and
-its full name, the present tool beside the search, and nothing else of the
-server.
+its full name, the present tool and the work queue's beside the search, and
+nothing else of the server.
 
 message-present-file.json is a run of Claude Code 2.1.346, under the
 adapter's own arguments, in which the agent wrote a file under outputs/,
@@ -34,6 +34,10 @@ from theophilus.tool_server import PRESENT_TOOL, SEARCH_TOOL, UNASKED
 
 SEARCH = f"mcp__theophilus__{SEARCH_TOOL}"
 PRESENT = f"mcp__theophilus__{PRESENT_TOOL}"
+QUEUE = [f"mcp__theophilus__{name}"
+         for name in ("queue_item", "read_queue", "settle_item")]
+# The tools called unasked when message-present-file.json was made.
+AS_RECORDED = (SEARCH_TOOL, PRESENT_TOOL)
 WRITTEN = "/workspace/outputs/kestrel-notes.md"
 PRESENTING = Submission(
     "proof-session-6", CONTEXT,
@@ -67,7 +71,7 @@ def started(**settings):
 
 def test_the_tools_called_unasked_are_allowed_each_by_its_full_name():
     args = started(unasked=UNASKED)
-    assert allowed(args) == [SEARCH, PRESENT]
+    assert allowed(args) == [SEARCH, PRESENT, *QUEUE]
     assert args.count("--allowedTools") == 1
     assert value(args, "--permission-prompt-tool") == \
         "mcp__theophilus__approve"
@@ -77,7 +81,7 @@ def test_the_tools_called_unasked_are_allowed_each_by_its_full_name():
 
 def test_with_every_shell_command_its_rule_comes_after_them():
     args = started(unasked=UNASKED, every_shell_command=lambda: True)
-    assert allowed(args) == [SEARCH, PRESENT, SHELL_RULE]
+    assert allowed(args) == [SEARCH, PRESENT, *QUEUE, SHELL_RULE]
 
 
 def test_as_its_recordings_were_made_the_search_tool_alone_is_allowed():
@@ -102,7 +106,8 @@ def test_with_no_tool_server_nothing_is_allowed_unasked():
 def test_the_recorded_run_is_the_adapters_own():
     present = recorded("message-present-file")
     runner = FakeRunner(recorded("message-resume-not-found"), present)
-    reply = provider(runner, unasked=UNASKED, max_turns=4).submit(PRESENTING)
+    reply = provider(runner, unasked=AS_RECORDED,
+                     max_turns=4).submit(PRESENTING)
     _, (args, given, _) = runner.starts
     assert [CONVERSATION if arg == conversation(PRESENTING.session) else arg
             for arg in args] == present["args"]

@@ -3,7 +3,7 @@ the agent Theophilus's own tools, and Claude Code its permission tool.
 
 It serves a table of tools, each with its handler:
 
-- The search tool, one of the agent's two tools from the Tool server: the
+- The search tool, one of the agent's own from the Tool server: the
   read-only memory search Mind Palace defines, run by retrieve through the
   Memory port. Its description and argument schema also come through the
   Memory port, from search_tool, read once when the server is made. Its
@@ -41,6 +41,9 @@ It serves a table of tools, each with its handler:
   one presented after the reply is recorded is attached to nothing, and
   forgotten within a day. On a file system that ignores case, two
   spellings of one file's path are two attachments.
+- The work queue's tools, QUEUE_TOOLS, when the server is given them:
+  theophilus.queue_tools holds what each is and does, and the server knows
+  of them their entries, and the word and the text a call comes to.
 - The permission tool, when the server is given one, under the name the
   composition root gives. It is Claude Code's, not the agent's, and the
   Model is not given it. Claude Code sends it each permission request,
@@ -74,9 +77,11 @@ tool error that says only that. Neither holds a path, a key or a
 traceback.
 
 It has no authentication: the agent's shell can reach it, which is why it
-serves only tools that are safe to call unasked: the search reads, and
-the present tool shows the user, during a turn, a file already in the
-Workspace, refusing a link, a folder and anything outside. A browser
+serves only tools that are safe to call unasked: the search reads; the
+present tool shows the user, during a turn, a file already in the
+Workspace, refusing a link, a folder and anything outside; and the work
+queue's change nothing but the queue, during a turn, and never what the
+user has answered in it. A browser
 cannot reach it. Before anything else is done, a request whose Host is
 missing or not allowed is refused with 421. Allowed are the loopback
 names (127.0.0.1, localhost and [::1]) with the server's port, and the
@@ -163,6 +168,8 @@ from theophilus.ports.memory import (
     SearchRefused,
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.queue_tools import QUEUE_TOOLS, QueueTools
+from theophilus.queue_tools import RESULTS as QUEUE_RESULTS
 
 # The search tool's name on the server. The Model sees it in full as
 # mcp__theophilus__search_memory.
@@ -175,7 +182,7 @@ PRESENT_TOOL = "present_file"
 # The Tool server's tools that the agent calls with no permission request,
 # in this one place: Guardrails allows each, and a message's run allows
 # each unasked, each by its full name.
-UNASKED = (SEARCH_TOOL, PRESENT_TOOL)
+UNASKED = (SEARCH_TOOL, PRESENT_TOOL, *QUEUE_TOOLS)
 
 # The one endpoint.
 PATH = "/mcp"
@@ -327,7 +334,7 @@ PRESENT_RESULTS = {
 
 # What a call may come to, as its log entry says.
 RESULTS = frozenset({"rows", "empty", "refused", "allow", "deny", "failed",
-                     *PRESENT_RESULTS})
+                     *PRESENT_RESULTS, *QUEUE_RESULTS})
 
 # Returned by _message once it has refused the request.
 _REFUSED = object()
@@ -358,7 +365,8 @@ class Board(Protocol):
 
 class ToolServer:
     """The MCP server of the search tool, over memory, of the permission
-    tool when given one, and of the present tool when given what it needs.
+    tool when given one, of the present tool when given what it needs, and
+    of the work queue's tools when given them.
 
     Bound to address and port on construction; start serves it on its own
     thread, and stop ends it.
@@ -370,6 +378,7 @@ class ToolServer:
         file presented is published to. turn: returns the conversation ID
         of the user's message being answered, or None while none is. The
         present tool is served with all three, and with none of them not.
+    queue: the work queue's tools; with None, they are not served.
     clock: the time, an aware datetime, at which a file is presented.
     port: 0 lets the system pick one.
     hosts: names a request's Host may carry besides the loopback names,
@@ -396,6 +405,7 @@ class ToolServer:
                  files: Files | None = None,
                  board: Board | None = None,
                  turn: Callable[[], str | None] | None = None,
+                 queue: QueueTools | None = None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone()) -> None:
         if (permission_tool is None) != (permissions is None):
@@ -421,6 +431,9 @@ class ToolServer:
             self.table[PRESENT_TOOL] = (
                 {"name": PRESENT_TOOL, "description": PRESENT_DESCRIPTION,
                  "inputSchema": PRESENT_SCHEMA}, "_present")
+        if queue is not None:
+            self.table.update({entry["name"]: (entry, "_queue")
+                               for entry in queue.entries})
         if permission_tool is not None:
             self.table[permission_tool] = (
                 {"name": permission_tool,
@@ -429,6 +442,7 @@ class ToolServer:
         self.files = files
         self.board = board
         self.turn = turn
+        self.queue = queue
         self.clock = clock
         # Held round a turn's count, its record and its publish, and the
         # read and check of the bytes between them.
@@ -877,6 +891,13 @@ class _Handler(BaseHTTPRequestHandler):
         except (MemoryUnavailable, MemoryKeyUnavailable):
             return MEMORY_UNAVAILABLE
         return PRESENTED
+
+    def _queue(self, arguments: dict) -> tuple[Any, Any]:
+        """Call the work queue's tool of the call's name. Returns what it
+        says, a tool error for each refusal."""
+        said = self.server.tools.queue.call(self.tool_name, arguments)
+        self.outcome = said.word
+        return _text(said.text, error=said.refused), None
 
     def _permission(self, arguments: dict) -> tuple[Any, Any]:
         """Call the permission tool: wait on the request's answer, watching

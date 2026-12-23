@@ -93,7 +93,9 @@ def test_its_set_is_always_given_and_an_empty_one_calls_none(tmp_path):
 
 
 def test_the_set_composition_gives_is_the_tool_servers_own():
-    assert tuple(OWN + name for name in UNASKED) == (SEARCH, PRESENT)
+    assert tuple(OWN + name for name in UNASKED) == (
+        SEARCH, PRESENT, OWN + "queue_item", OWN + "read_queue",
+        OWN + "settle_item")
 
 
 def test_a_tool_of_another_server_cannot_be_called_unasked(tmp_path):

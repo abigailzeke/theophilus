@@ -149,8 +149,8 @@ def test_it_is_listed_after_the_search_with_its_description_and_schema(
         "carries at most 10 files.")
 
 
-def test_the_tools_called_unasked_are_the_search_and_this_one():
-    assert UNASKED == ("search_memory", "present_file")
+def test_it_is_called_unasked_after_the_search():
+    assert UNASKED[:2] == ("search_memory", "present_file")
 
 
 def test_it_is_served_with_the_files_the_board_and_the_turn_or_not_at_all(

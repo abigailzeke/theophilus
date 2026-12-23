@@ -1,0 +1,497 @@
+"""The agent's tools for the work queue (theophilus.queue_tools), over real
+HTTP through the Tool server that serves them, with a queue in a folder of
+the test's, the Workspace's own Files adapter and the fake Notices port:
+their place in the table, their descriptions word for word, what each does
+and returns, when each refuses, with the sentence the Model reads, and what
+the log keeps. Every item and file is made up."""
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from fakes import FakeLog, FakeMemory, FakeNotices
+from test_tool_server import Server
+from test_tool_server_present import PHOTOS
+from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.ports.log import WORD
+from theophilus.queue_tools import (
+    ENTRIES,
+    QUEUE_TOOLS,
+    RESULTS,
+    TOLD,
+    WHAT_IT_IS,
+    QueueTools,
+    opening,
+)
+from theophilus.tool_server import RESULTS as LOGGED
+from theophilus.tool_server import SEARCH_TOOL, UNASKED
+from theophilus.work_queue import (
+    FILE_NAME,
+    FULL,
+    HAS_ANSWER,
+    MOST_OPEN,
+    NO_ITEM,
+    QueueUnread,
+    WorkQueue,
+)
+
+AT = datetime(2026, 12, 12, 9, 30, 41, tzinfo=timezone(timedelta(hours=1)))
+MAP = "outputs/oltrarno-map.png"
+DINNER = {"kind": "answer", "question": "Which night suits dinner with Nina?",
+          "recommendation": "Tuesday at 20:00",
+          "why": "Wednesday is before the early train."}
+PRINT = {"kind": "review", "question": "Is this map ready to print?",
+         "file": MAP}
+UNCHANGED = "The work queue was not changed: "
+
+
+class World:
+    """A Tool server with the queue's tools alone beside the search, while
+    turn names the message being answered and shown says whether the
+    queue's panel is."""
+
+    def __init__(self, directory):
+        self.workspace = directory / "Workspace"
+        (self.workspace / "outputs").mkdir(parents=True)
+        (self.workspace / MAP).write_bytes(
+            (PHOTOS / "small.png").read_bytes())
+        self.settings = directory / "Settings"
+        self.settings.mkdir()
+        self.queue = WorkQueue(self.settings)
+        self.turn, self.shown = "m-7", True
+        self.at = AT
+        self.notices, self.log = FakeNotices(), FakeLog()
+        self.tools = QueueTools(
+            self.queue, turn=lambda: self.turn, shown=lambda: self.shown,
+            files=WorkspaceFiles(self.workspace), notices=self.notices,
+            clock=lambda: self.at)
+        self.served = Server(FakeMemory(), queue=self.tools, log=self.log)
+
+    def call(self, name, **arguments):
+        return self.served.call(arguments, name=name)
+
+    def added(self, **asked):
+        """Add an item, and give what the call returned."""
+        text, error = self.call("queue_item", **asked)
+        assert not error, text
+        return text
+
+    def unchanged(self, call):
+        """What a refused call says, once it is found to have changed and
+        announced nothing."""
+        path = self.queue.path
+        before = path.read_bytes() if path.exists() else None
+        heard = list(self.notices.kinds)
+        text, error = call()
+        assert error is True
+        assert (path.read_bytes() if path.exists() else None) == before
+        assert self.notices.kinds == heard
+        return text
+
+
+@pytest.fixture
+def world(tmp_path):
+    made = World(tmp_path)
+    yield made
+    made.served.stop()
+
+
+# Their place in the table, and what they say of themselves.
+
+
+def test_they_are_listed_in_their_order_and_are_called_unasked(world):
+    status, data = world.served.rpc("tools/list")
+    assert status == 200
+    assert data["result"]["tools"][1:] == list(ENTRIES)
+    assert [tool["name"] for tool in data["result"]["tools"]] == [
+        SEARCH_TOOL, "queue_item", "read_queue", "settle_item"]
+    assert QUEUE_TOOLS == ("queue_item", "read_queue", "settle_item")
+    assert UNASKED == ("search_memory", "present_file", *QUEUE_TOOLS)
+
+
+def test_a_tool_server_given_none_serves_none_of_them():
+    server = Server(FakeMemory())
+    try:
+        assert list(server.tools.table) == [SEARCH_TOOL]
+    finally:
+        server.stop()
+
+
+def test_what_each_tool_says_of_itself():
+    described = {entry["name"]: entry["description"] for entry in ENTRIES}
+    assert described == {
+        "queue_item":
+            "Adds an item to the user's work queue, a panel of the "
+            "dashboard; or, given item, replaces the whole of what that open "
+            "item asks. The user reads the queue in their own time, and "
+            "answers in the conversation. Use it when you have more than one "
+            "question, or one that can wait, and ask in the conversation "
+            "only what you cannot go on without. One question an item, in "
+            "the user's own terms, answerable without reading anything else. "
+            "At most 10 items are open at once. An answer is never a "
+            "permission: an action that needs one still asks for it. Returns "
+            "the open items.",
+        "read_queue":
+            "Reads the user's work queue: the open items in the order asked, "
+            "each with its number and what was asked; or, given settled, the "
+            "items settled last, the latest first, each with its outcome.",
+        "settle_item":
+            "Takes an item off the user's work queue, once the user has "
+            "answered it and you have done what the answer asks, or once it "
+            "no longer matters."}
+
+
+def test_what_each_tool_takes():
+    line = {"type": "string", "minLength": 1, "maxLength": 200}
+    taken = {entry["name"]: entry["inputSchema"] for entry in ENTRIES}
+    assert all(set(schema) == {"type", "properties", "required",
+                               "additionalProperties"} and
+               schema["type"] == "object" and
+               schema["additionalProperties"] is False
+               for schema in taken.values())
+    assert {name: schema["required"] for name, schema in taken.items()} == {
+        "queue_item": ["kind", "question"], "read_queue": [],
+        "settle_item": ["item", "outcome"]}
+    bare = {name: {key: {part: value for part, value in rule.items()
+                         if part != "description"}
+                   for key, rule in schema["properties"].items()}
+            for name, schema in taken.items()}
+    assert bare == {
+        "queue_item": {
+            "item": {"type": "integer", "minimum": 1},
+            "kind": {"type": "string",
+                     "enum": ["answer", "review", "comment"]},
+            "question": line, "recommendation": line, "why": line,
+            "file": {"type": "string"}},
+        "read_queue": {"settled": {"type": "integer", "minimum": 1,
+                                   "maximum": 100}},
+        "settle_item": {"item": {"type": "integer", "minimum": 1},
+                        "outcome": line}}
+    # Every one says what it is, and has its sentence for when it is not.
+    for schema in taken.values():
+        for name, rule in schema["properties"].items():
+            assert rule["description"].endswith(".") and WHAT_IT_IS[name]
+
+
+def test_every_word_a_call_comes_to_is_one_the_log_keeps():
+    assert RESULTS <= LOGGED
+    assert all(WORD.fullmatch(word) for word in RESULTS)
+    assert {FULL, NO_ITEM, HAS_ANSWER} <= set(TOLD)
+
+
+# Adding and changing.
+
+
+def test_an_item_added_is_kept_announced_and_returned_with_the_open_ones(
+        world):
+    held = []
+    world.notices.watch(lambda kind: held.append(
+        (kind, len(world.queue.unsettled()))))
+    assert world.added(**DINNER) == (
+        "Item 1 is in the work queue. The open items:\n"
+        '[{"item": 1, "kind": "answer", "question": "Which night suits '
+        'dinner with Nina?"}]')
+    assert json.loads(world.added(**PRINT).partition("\n")[2]) == [
+        {"item": 1, "kind": "answer",
+         "question": "Which night suits dinner with Nina?"},
+        {"item": 2, "kind": "review",
+         "question": "Is this map ready to print?"}]
+    # Each is announced once it is kept.
+    assert held == [("queue", 1), ("queue", 2)]
+    first, second = world.queue.unsettled()
+    assert (first.question, first.recommendation, first.why, first.file) == (
+        *(DINNER[name] for name in ("question", "recommendation", "why")),
+        None)
+    assert first.asked == AT.replace(microsecond=0)
+    assert (second.kind, second.file) == ("review", MAP)
+
+
+def test_an_open_item_is_replaced_by_its_number(world):
+    world.added(**DINNER)
+    world.at = AT + timedelta(minutes=4)
+    text = world.added(item=1, kind="answer",
+                       question="Is Tuesday free for dinner?")
+    assert text == ("Item 1 is changed. The open items:\n"
+                    '[{"item": 1, "kind": "answer", "question": "Is Tuesday '
+                    'free for dinner?"}]')
+    [item] = world.queue.unsettled()
+    assert (item.question, item.recommendation, item.why, item.asked) == (
+        "Is Tuesday free for dinner?", None, None, AT)
+    assert world.notices.kinds == ["queue"] * 2
+
+
+def test_an_argument_that_is_null_is_as_one_left_out(world):
+    world.added(**DINNER, item=None, file=None)
+    assert len(world.queue.unsettled()) == 1
+    assert world.call("read_queue", settled=None)[1] is False
+
+
+@pytest.mark.parametrize("given", [
+    {}, {"kind": "answer"}, {"question": "Which?"},
+    {**DINNER, "kind": "poll"}, {**DINNER, "kind": ["answer"]},
+    {**DINNER, "question": ""}, {**DINNER, "question": "a\nb"},
+    {**DINNER, "question": " Which?"}, {**DINNER, "question": "x" * 201},
+    {**DINNER, "question": 7}, {**DINNER, "recommendation": "a\tb"},
+    {**DINNER, "why": "x" * 201}, {**DINNER, "item": 0},
+    {**DINNER, "item": "1"}, {**DINNER, "item": True},
+    {**DINNER, "item": 1.0}, {**DINNER, "file": 7},
+    {**DINNER, "answer": "Tuesday"}, {**DINNER, "options": []}],
+    ids=lambda given: ", ".join(given) or "none")
+def test_arguments_it_does_not_take_are_refused_by_name(world, given):
+    world.added(**DINNER)
+    text = world.unchanged(lambda: world.call("queue_item", **given))
+    [entry] = [entry for entry in world.log.entries[-1:]]
+    assert entry.fields["result"] == "bad_arguments"
+    assert text in {UNCHANGED + sentence for sentence in (
+        "item is the number of an item, a whole number.",
+        "kind is answer, review or comment.",
+        "question is one line of 1 to 200 characters, with no space before "
+        "or after it.",
+        "recommendation is one line of 1 to 200 characters, with no space "
+        "before or after it.",
+        "why is one line of 1 to 200 characters, with no space before or "
+        "after it.",
+        "file is a path, a string.",
+        "queue_item takes item, kind, question, recommendation, why and "
+        "file, and no other argument.")}
+
+
+def test_an_eleventh_open_item_is_refused(world):
+    for _ in range(MOST_OPEN):
+        world.added(**DINNER)
+    assert world.unchanged(lambda: world.call("queue_item", **PRINT)) == (
+        UNCHANGED + "it holds 10 open items, the most it can. Settle the "
+        "ones that are done with settle_item first, or ask in the "
+        "conversation.")
+    world.added(item=4, **PRINT)
+    assert world.call("settle_item", item=4, outcome="Printed.")[1] is False
+    assert world.added(**DINNER).startswith("Item 11 is in the work queue.")
+
+
+def test_an_item_the_user_has_answered_is_not_changed(world):
+    world.added(**DINNER)
+    data = json.loads(world.queue.path.read_text())
+    data["items"][0].update(answer="Thursday", answered=AT.isoformat())
+    world.queue.path.write_text(json.dumps(data))
+    assert world.unchanged(
+        lambda: world.call("queue_item", item=1, **PRINT)) == (
+        UNCHANGED + "the user has answered that item. Act on the answer and "
+        "settle it with settle_item, or add another.")
+    # The answer is read, and the item can be settled.
+    [item] = json.loads(world.call("read_queue")[0])
+    assert (item["state"], item["answer"], item["answered"]) == (
+        "answered", "Thursday", "2026-12-12T09:30+01:00")
+    assert world.call("settle_item", item=1, outcome="Booked.") == (
+        "Item 1 is settled, and off the work queue.", False)
+
+
+# The file an item is about.
+
+
+@pytest.mark.parametrize("spelling", [
+    MAP, f"./{MAP}", "outputs/../outputs/oltrarno-map.png", "absolute"])
+def test_a_file_is_kept_by_its_path_in_the_workspace(world, spelling):
+    path = str(world.workspace / MAP) if spelling == "absolute" else spelling
+    world.added(**{**PRINT, "file": path})
+    assert world.queue.unsettled()[0].file == MAP
+
+
+def test_a_question_may_be_about_a_file_and_needs_none(world):
+    world.added(**DINNER, file=MAP)
+    assert world.queue.unsettled()[0].file == MAP
+
+
+@pytest.mark.parametrize("path", [
+    None, "outputs/none.png", "outputs", "notes.md", "outputs/linked.png",
+    "uploads/2026-12-12/0123456789abcdef.md", "outputs/.hidden.md",
+    "outputs/archive.zip", "", "outputs/\x00", "../Settings/settings.json"])
+@pytest.mark.parametrize("kind", ["review", "comment", "answer"])
+def test_a_file_the_user_cannot_open_is_refused(world, kind, path):
+    if kind == "answer" and path is None:
+        return
+    for name in ("notes.md", "outputs/.hidden.md",
+                 "uploads/2026-12-12/0123456789abcdef.md"):
+        (world.workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        (world.workspace / name).write_text("# Notes")
+    (world.workspace / "outputs/archive.zip").write_bytes(b"PK\x03\x04\xff")
+    os.symlink(world.workspace / "notes.md",
+               world.workspace / "outputs/linked.png")
+    given = {"kind": kind, "question": "Is it ready?", "file": path}
+    assert world.unchanged(lambda: world.call("queue_item", **given)) == (
+        UNCHANGED + "file is the path of a file under outputs/ in the "
+        "Workspace that can be presented to the user, and review and comment "
+        "need one.")
+
+
+# When the queue can be changed.
+
+
+def test_the_queue_changes_only_while_a_message_is_being_answered(world):
+    world.added(**DINNER)
+    world.turn = None
+    said = (UNCHANGED + "no message is being answered. It can be changed "
+            "only while you reply to one.")
+    for name, given in (("queue_item", PRINT),
+                        ("queue_item", {**DINNER, "item": 1}),
+                        ("settle_item", {"item": 1, "outcome": "Done."})):
+        assert world.unchanged(lambda: world.call(name, **given)) == said
+    assert json.loads(world.call("read_queue")[0])[0]["item"] == 1
+
+
+def test_while_the_panel_is_hidden_he_is_sent_to_the_conversation(world):
+    world.added(**DINNER)
+    world.shown = False
+    said = (UNCHANGED + "the user has hidden it, and would not see an item. "
+            "Ask in the conversation.")
+    assert world.unchanged(lambda: world.call("queue_item", **PRINT)) == said
+    assert world.unchanged(
+        lambda: world.call("queue_item", item=1, **PRINT)) == said
+    # What is there is still read, and settled.
+    assert json.loads(world.call("read_queue")[0])[0]["item"] == 1
+    assert world.call("settle_item", item=1, outcome="Asked instead.")[1] \
+        is False
+
+
+# Reading and settling.
+
+
+def test_the_open_items_are_read_whole_in_the_order_asked(world):
+    assert world.call("read_queue") == (
+        "The work queue has no open item.", False)
+    world.added(**DINNER)
+    world.added(**PRINT)
+    text, error = world.call("read_queue")
+    assert error is False
+    assert json.loads(text) == [
+        {"item": 1, "state": "open", **DINNER,
+         "asked": "2026-12-12T09:30+01:00"},
+        {"item": 2, "state": "open", **PRINT,
+         "asked": "2026-12-12T09:30+01:00"}]
+    assert world.notices.kinds == ["queue"] * 2
+
+
+def test_a_settled_item_is_off_the_queue_and_read_with_its_outcome(world):
+    assert world.call("read_queue", settled=5) == (
+        "No item of the work queue has been settled yet.", False)
+    for asked in (DINNER, PRINT, DINNER):
+        world.added(**asked)
+    for number in (2, 1):
+        world.at += timedelta(minutes=1)
+        assert world.call("settle_item", item=number, outcome="Done.") == (
+            f"Item {number} is settled, and off the work queue.", False)
+    assert [item["item"] for item in json.loads(world.call(
+        "read_queue")[0])] == [3]
+    settled = json.loads(world.call("read_queue", settled=5)[0])
+    assert [(item["item"], item["state"], item["outcome"], item["settled"])
+            for item in settled] == [
+        (1, "settled", "Done.", "2026-12-12T09:32+01:00"),
+        (2, "settled", "Done.", "2026-12-12T09:31+01:00")]
+    assert len(json.loads(world.call("read_queue", settled=1)[0])) == 1
+    assert world.notices.kinds == ["queue"] * 5
+
+
+@pytest.mark.parametrize("name, given, why", [
+    ("settle_item", {"item": 1}, UNCHANGED + "outcome is one line of 1 to "
+     "200 characters, with no space before or after it."),
+    ("settle_item", {"outcome": "Done."},
+     UNCHANGED + "item is the number of an item, a whole number."),
+    ("settle_item", {"item": 1, "outcome": "a\nb"}, UNCHANGED + "outcome is "
+     "one line of 1 to 200 characters, with no space before or after it."),
+    ("settle_item", {"item": 1, "outcome": "Done.", "answer": "Yes"},
+     UNCHANGED + "settle_item takes item and outcome, and no other "
+     "argument."),
+    ("settle_item", {"item": 2, "outcome": "Done."},
+     UNCHANGED + "it has no open item of that number. read_queue gives the "
+     "open ones."),
+    ("read_queue", {"settled": 0}, "The work queue was not read: settled is "
+     "a whole number from 1 to 100."),
+    ("read_queue", {"settled": 101}, "The work queue was not read: settled "
+     "is a whole number from 1 to 100."),
+    ("read_queue", {"settled": True}, "The work queue was not read: settled "
+     "is a whole number from 1 to 100."),
+    ("read_queue", {"item": 1}, "The work queue was not read: read_queue "
+     "takes settled, and no other argument.")])
+def test_what_the_other_two_do_not_take_is_refused_by_name(world, name,
+                                                           given, why):
+    world.added(**DINNER)
+    assert world.unchanged(lambda: world.call(name, **given)) == why
+
+
+# A queue that cannot be read or written.
+
+
+def test_a_broken_queue_is_said_and_the_next_item_begins_another(world):
+    world.queue.path.write_bytes(b"broken")
+    for name, given in (("read_queue", {}),
+                        ("settle_item", {"item": 1, "outcome": "Done."}),
+                        ("queue_item", {"item": 1, **DINNER})):
+        assert world.unchanged(lambda: world.call(name, **given)) == (
+            "The work queue could not be read or written, and nothing in it "
+            "was changed. Ask in the conversation.")
+    assert world.added(**DINNER).startswith(
+        "The queue before it could not be read: its file is kept beside the "
+        "new one, and the numbers begin again. Item 1 is in the work queue. "
+        "The open items:\n[")
+    assert (world.settings / f"{FILE_NAME}.broken-1").read_bytes() == \
+        b"broken"
+    assert not world.added(**DINNER).startswith("The queue before")
+
+
+def test_a_disk_that_is_full_is_said_as_a_tool_error(world, monkeypatch):
+    world.added(**DINNER)
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", full)
+    text = world.unchanged(lambda: world.call("queue_item", **PRINT))
+    assert text == TOLD["queue_unavailable"]
+    assert "space left" not in text
+
+
+# What the agent is told of it as a conversation of its own begins.
+
+
+def test_each_open_item_is_told_in_one_line(world):
+    assert opening(world.queue.unsettled) == ""
+    world.added(**DINNER)
+    world.added(**PRINT)
+    world.added(kind="answer", question="Is {id} a word?")
+    world.call("settle_item", item=1, outcome="Done.")
+    assert opening(world.queue.unsettled) == (
+        "Open in the work queue: item 2 (review): Is this map ready to "
+        "print?\n"
+        "Open in the work queue: item 3 (answer): Is {id} a word?")
+
+
+def test_a_queue_that_cannot_be_read_is_told_as_nothing(world):
+    world.queue.path.write_bytes(b"broken")
+    with pytest.raises(QueueUnread):
+        world.queue.unsettled()
+    assert opening(world.queue.unsettled) == ""
+
+
+# The log.
+
+
+def test_each_call_is_logged_by_its_result_and_never_a_word_of_an_item(
+        world):
+    world.added(**DINNER)
+    world.call("read_queue")
+    world.call("settle_item", item=1, outcome="Booked for Zanzibar.")
+    world.call("read_queue")
+    world.call("queue_item", kind="answer", question="Why\nQuillmoss?")
+    world.turn = None
+    world.call("queue_item", **PRINT)
+    calls = [entry for entry in world.log.entries
+             if entry.fields.get("rpc") == "tools/call"]
+    assert [(entry.fields["tool"], entry.fields["result"], entry.level)
+            for entry in calls] == [
+        ("queue_item", "queued", "info"), ("read_queue", "read", "info"),
+        ("settle_item", "settled", "info"), ("read_queue", "empty", "info"),
+        ("queue_item", "bad_arguments", "info"),
+        ("queue_item", "no_turn", "info")]
+    said = " ".join(str(entry) for entry in world.log.entries)
+    for word in ("Nina", "Tuesday", "train", "Zanzibar", "Quillmoss", "map"):
+        assert word not in said, word
