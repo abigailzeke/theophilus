@@ -4,9 +4,9 @@
 // as a menu that chooses it and opens above `reference`, then the context
 // as a ring and, where the provider reports it, the week's usage as a ring
 // of the same design, empty while there is no reading. They wrap to a
-// second line before anything overflows. From half the context its ring is amber, as "Update now" is
-// at the top. A choice of model that could not be saved says so on a line
-// of its own.
+// second line before anything overflows. From half the context its ring is
+// amber, as "Update now" is at the top. A choice of model that could not be
+// saved says so on a line of its own.
 import { computed } from 'vue'
 import { FieldError } from '@/components/ui/field'
 import { store } from '../app'

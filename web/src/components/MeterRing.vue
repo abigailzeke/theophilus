@@ -3,9 +3,9 @@
 // as the composer's row shows the context and the week's usage. The ring
 // is a meter named by its label, or by `name` when the label is short for
 // one, and a screen reader then hears the name in the label's place. With
-// no value it is an empty ring after which the label alone is drawn, and
-// no meter: only screen readers hear what it says, after its label or its
-// name. `warn` turns the ring amber.
+// no value it is an empty ring and its label, and no meter: only screen
+// readers hear what it says, after the label or, in its place, the name.
+// `warn` turns the ring amber.
 import { useMeter } from '../lib/meter'
 
 const props = withDefaults(
