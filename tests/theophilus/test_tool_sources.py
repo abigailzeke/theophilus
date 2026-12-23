@@ -13,7 +13,7 @@ from theophilus.adapters.outbound.claude_code import (
     FROM_TOOL_SERVER,
     TOOLS,
 )
-from theophilus.claude_code_tools import name_problem
+from theophilus.claude_code_tools import AGENT, name_problem
 from theophilus.connections import Connections
 from theophilus.tool_registry import (
     ACCOUNT,
@@ -53,11 +53,12 @@ def server(name, status="connected", came_from=FROM_ACCOUNT, tools=()):
 # The built-in tools.
 
 
-def test_each_built_in_tool_has_an_entry_of_its_own():
+def test_each_built_in_tool_has_an_entry_of_its_own_but_the_subagents():
+    assert AGENT in TOOLS
     entries = built_in(TOOLS)
     assert [entry.id for entry in entries] == [
-        f"built-in:{name}" for name in TOOLS]
-    assert len(entries) == 10
+        f"built-in:{name}" for name in TOOLS if name != AGENT]
+    assert len(entries) == 9
     assert {(entry.kind, entry.state) for entry in entries} == \
         {(BUILT_IN, CONNECTED)}
     assert entries[0] == Entry("built-in:Read", BUILT_IN, "Read", CONNECTED,
@@ -67,7 +68,7 @@ def test_each_built_in_tool_has_an_entry_of_its_own():
 def test_a_built_in_tool_is_titled_in_sentence_case():
     assert [entry.title for entry in built_in(TOOLS)] == [
         "Read", "Write", "Edit", "Glob", "Grep", "Bash", "Web search",
-        "Web fetch", "Tool search", "Subagents"]
+        "Web fetch", "Tool search"]
 
 
 # The Tool server.
@@ -230,5 +231,5 @@ def test_every_entry_can_be_told_from_every_other_by_its_id():
     # One name under three kinds.
     entries = together(["Read", "fares"], [server("fares"), server("Read")])
     ids = [entry.id for entry in entries]
-    assert len(set(ids)) == len(ids) == 1 + 2 + 2 + 10
+    assert len(set(ids)) == len(ids) == 1 + 2 + 2 + 9
     assert json.dumps(ids)

@@ -107,7 +107,7 @@ def output(theophilus, name, minutes=0):
 
 BUILT_IN = [f"built-in:{name}" for name in (
     "Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch",
-    "ToolSearch", "Agent")]
+    "ToolSearch")]
 
 
 def test_every_member_of_the_dashboards_file_has_its_describer():

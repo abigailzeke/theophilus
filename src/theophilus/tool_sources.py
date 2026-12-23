@@ -1,7 +1,8 @@
 """The tool registry's sources: what each part that knows of tools tells
 the registry, turned from its own words into the registry's.
 
-  built_in     the built-in tools of a message's run, by their names
+  built_in     the built-in tools of a message's run, by their names, but
+               for the one that starts subagents
   own          the Tool server's table of the agent's tools, by their
                names
   connections  the user's list of MCP servers, by their names alone
@@ -48,11 +49,10 @@ from theophilus.tool_registry import (
     tool_id,
 )
 
-# The titles of the built-in tools whose names are not words as they stand,
-# and of the one that starts subagents, whose name is what a user calls the
-# agent itself. Any other is titled by its name.
+# The titles of the built-in tools whose names are not words as they stand.
+# Any other is titled by its name.
 BUILT_IN_TITLES = {WEB_SEARCH: "Web search", WEB_FETCH: "Web fetch",
-                   TOOL_SEARCH: "Tool search", AGENT: "Subagents"}
+                   TOOL_SEARCH: "Tool search"}
 
 # The title of the Tool server's entry.
 OWN_TITLE = "Theophilus"
@@ -64,11 +64,12 @@ SERVER_STATES = {"connected": CONNECTED, "needs-auth": NEEDS_SIGN_IN,
 
 def built_in(names: Iterable[str]) -> tuple[Entry, ...]:
     """The built-in tools named names, one entry each, connected in every
-    run. This function alone decides that each has an entry of its own."""
+    run, but AGENT: what it starts are the subagents, which the App reads as
+    a list of their own. This function alone decides which has an entry."""
     return tuple(Entry(tool_id(BUILT_IN, name), BUILT_IN,
                        BUILT_IN_TITLES.get(name, name), CONNECTED,
                        (Tool(name, name),))
-                 for name in names)
+                 for name in names if name != AGENT)
 
 
 def own(names: Iterable[str]) -> tuple[Entry, ...]:
