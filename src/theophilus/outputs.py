@@ -4,7 +4,9 @@ the user to, as the App lists them: a read model over the Files port.
 outputs_page gives a page of them, newest first by when each was last
 changed, then by ID, at most OUTPUTS_PAGE, with the cursor of the page
 after it. Each is the one object a file is given as everywhere, with
-what a list adds. Its ID, output_id of its path, is what the App tells one
+what a list adds, its own cursor among it: its place in the order, to the
+nanosecond, by which the App puts a page read again over what it holds.
+Its ID, output_id of its path, is what the App tells one
 file of the list from another by, and what orders files changed at one
 instant; no route takes it. Whether a file can be opened is decided from
 its bytes by the rules a file presented is held to
@@ -33,8 +35,9 @@ PIECE = 64 * 1024
 # The hexadecimal digits of a listed file's ID.
 ID_DIGITS = 16
 
-# A cursor: when the last file of a page was changed, in nanoseconds since
-# 1970, and its ID.
+# A file's cursor, its place in the order: when it was changed, in
+# nanoseconds since 1970, and its ID. A page is asked for by the cursor of
+# the last file before it.
 _CURSOR = re.compile(rf"(-?[0-9]{{1,20}})\.([0-9a-f]{{{ID_DIGITS}}})")
 
 
@@ -50,6 +53,11 @@ def output_id(path: str) -> str:
         .hexdigest()[:ID_DIGITS]
 
 
+def cursor_of(output: Output) -> str:
+    """The cursor of a file under OUTPUTS: its place in the order."""
+    return f"{output.changed}.{output_id(output.path)}"
+
+
 def outputs_page(files: Files, before: str | None = None) -> dict[str, Any]:
     """Return {"files", "before"}: the files after the cursor before, or
     from the newest with none, at most OUTPUTS_PAGE, each as output_shown
@@ -57,30 +65,30 @@ def outputs_page(files: Files, before: str | None = None) -> dict[str, Any]:
     left after this one. A file gone between its listing and its reading
     is left out. Raises UnknownPage for a cursor not of the form a page
     gives."""
-    after = None if before is None else _cursor(before)
-    listed = sorted((((-each.changed, output_id(each.path)), each)
+    after = None if before is None else _place(before)
+    listed = sorted(((_place(cursor_of(each)), each)
                      for each in files.outputs()), key=lambda pair: pair[0])
     if after is not None:
-        listed = [pair for pair in listed if pair[0] > (-after[0], after[1])]
-    page = listed[:OUTPUTS_PAGE]
-    shown = [each for each in (output_shown(files, output)
-                               for _, output in page) if each is not None]
-    if len(listed) == len(page):
-        return {"files": shown, "before": None}
-    (changed, id), _ = page[-1]
-    return {"files": shown, "before": f"{-changed}.{id}"}
+        listed = [pair for pair in listed if pair[0] > after]
+    page = [output for _, output in listed[:OUTPUTS_PAGE]]
+    shown = [output_shown(files, output) for output in page]
+    return {"files": [each for each in shown if each is not None],
+            "before": cursor_of(page[-1]) if len(listed) > len(page)
+            else None}
 
 
 def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
     """Return a file under OUTPUTS as the App lists it, or None when it
     cannot be opened to be read: {"id", "name", "media_type", "bytes",
-    "width", "height", "direction", "folder", "changed", "refused"}.
+    "width", "height", "direction", "folder", "changed", "cursor",
+    "refused"}.
 
     The first seven are a file's object, as a presented file's: its name
     is its path's last part, its type and its size what its bytes were
     found to be, and its direction "presented". folder is the path of the
     folder it lies in under OUTPUTS, or "" for OUTPUTS itself; changed,
-    when it was last changed, in ISO 8601 with its offset; and refused,
+    when it was last changed, to the second, in ISO 8601 with its offset;
+    cursor, its place in the order, as cursor_of gives it; and refused,
     None, or the kind of refusal, a word of file_types, for a file that
     cannot be opened, whose type is then None, its size its folder's, and
     its sides None."""
@@ -103,6 +111,7 @@ def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
             "folder": "/".join(path.parent.relative_to(OUTPUTS).parts),
             "changed": datetime.fromtimestamp(
                 output.changed // 10 ** 9, timezone.utc).isoformat(),
+            "cursor": cursor_of(output),
             "refused": refused}
 
 
@@ -154,9 +163,9 @@ def _found(files: Files, output: Output, name: str) -> Found:
         return found_in(name, stream, PIECE)
 
 
-def _cursor(given: str) -> tuple[int, str]:
-    """A cursor's time and ID. Raises UnknownPage."""
-    matched = _CURSOR.fullmatch(given)
+def _place(cursor: str) -> tuple[int, str]:
+    """What a cursor sorts by, the newest first. Raises UnknownPage."""
+    matched = _CURSOR.fullmatch(cursor)
     if matched is None:
-        raise UnknownPage(given)
-    return int(matched.group(1)), matched.group(2)
+        raise UnknownPage(cursor)
+    return -int(matched.group(1)), matched.group(2)

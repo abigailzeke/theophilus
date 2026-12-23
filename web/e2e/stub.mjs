@@ -123,7 +123,8 @@
 // ID the server gives one, the first 16 hexadecimal digits of the SHA-256
 // of its path in the Workspace, its type found from its bytes as an
 // upload's is, or the kind of refusal of a file that cannot be opened, and
-// the cursor of the page after, ?before= that page. A file whose bytes are
+// its cursor, its place in that order; with the cursor of the page's last
+// file, ?before= which gives the page after. A file whose bytes are
 // gone is left out. What each read of the list does may be scripted by the
 // test, one read at a time: a script may hold it, fail it with a 500, or
 // drop its connection with no answer. GET /api/outputs/<path>, its path one
@@ -260,6 +261,8 @@ function tagHeld(given, tag) {
 export const FILE_ID = /^[0-9a-f]{16}$/
 const fileId = () => randomBytes(8).toString('hex')
 export const outputId = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
+// Its cursor: when it was changed, in nanoseconds, and its ID (cursor_of).
+const cursorOf = ({ path, changed }) => `${BigInt(changed) * 1000000n}.${outputId(path)}`
 
 // A file's name from X-File-Name, or null when it is not one: missing,
 // not percent-encoded UTF-8, empty, over 255 characters, or holding a
@@ -863,6 +866,7 @@ export function createStub({ root, fixtures }) {
       direction: 'presented',
       folder: where.split('/').slice(0, -1).join('/'),
       changed: new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00'),
+      cursor: cursorOf({ path: where, changed }),
       refused: found.refused ?? null,
     }
     return { shown, refused: found.refused ?? null, file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
@@ -886,8 +890,7 @@ export function createStub({ root, fixtures }) {
     })
     const page = listed.slice(0, 50)
     const files = (await Promise.all(page.map(shownOutput))).filter(Boolean).map((each) => each.shown)
-    const last = page[page.length - 1]
-    return json(res, 200, { files, before: listed.length > 50 ? `${BigInt(last.changed) * 1000000n}.${outputId(last.path)}` : null })
+    return json(res, 200, { files, before: listed.length > 50 ? cursorOf(page.at(-1)) : null })
   }
   async function outputsRead(req, res) {
     const search = new URL(req.url, 'http://stub').search

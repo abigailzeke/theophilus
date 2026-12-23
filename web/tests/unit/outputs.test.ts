@@ -13,9 +13,11 @@ import type { Result } from '../../src/lib/api'
 import { createOutputs, outputDays, outputOf, outputPath, pageOf, type Output } from '../../src/lib/outputs'
 
 // A file as GET /api/outputs gives one, its ID of its name alone, as the
-// server's is of its path, and changed `at` seconds into the morning.
+// server's is of its path, and changed `at` seconds into the morning, and
+// `nanos` nanoseconds, which its cursor alone tells.
 const idOf = (name: string) => [...name].map((char) => char.charCodeAt(0).toString(16)).join('').padEnd(16, '0').slice(0, 16)
-function given(name: string, at: number, { folder = '', refused = null as string | null, id = idOf(name) } = {}) {
+const cursorOf = (id: string, at: number, nanos = 0) => `${BigInt(Date.UTC(2026, 11, 22, 9, 0, at)) * 1000000n + BigInt(nanos)}.${id}`
+function given(name: string, at: number, { folder = '', refused = null as string | null, id = idOf(name), nanos = 0 } = {}) {
   return {
     id,
     name,
@@ -26,6 +28,7 @@ function given(name: string, at: number, { folder = '', refused = null as string
     direction: 'presented',
     folder,
     changed: new Date(Date.UTC(2026, 11, 22, 9, 0, at)).toISOString().replace('.000Z', '+00:00'),
+    cursor: cursorOf(id, at, nanos),
     refused,
   }
 }
@@ -57,6 +60,12 @@ function listOver(pages: Record<string, unknown>) {
     deleted,
     deletions,
     hold: () => (holding = true),
+    // Lets the reads after this one answer at once, and gives what lets the
+    // one held answer.
+    first: () => {
+      holding = false
+      return waiting.splice(0)[0]
+    },
     let: () => {
       holding = false
       for (const each of waiting.splice(0)) each()
@@ -76,6 +85,7 @@ describe('a page of files', () => {
       bytes: 120,
       folder: 'week',
       changed: new Date(Date.UTC(2026, 11, 22, 9, 0, 1)),
+      cursor: cursorOf(idOf('plan.md'), 1),
       file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented', address: '/api/outputs/week%2Fplan.md' },
       refused: null,
     })
@@ -90,6 +100,8 @@ describe('a page of files', () => {
     ['a refusal with a type', { refused: 'unsupported_type' }],
     ['an empty refusal', { refused: '', media_type: null }],
     ['a size that is no whole number', { bytes: 1.5 }],
+    ['no cursor', { cursor: undefined }],
+    ['a cursor that tells no time', { cursor: 'soon.0123456789abcdef' }],
   ])('passes over a file of %s', (_what, changed) => {
     expect(outputOf({ ...given('plan.md', 1), ...changed })).toBeNull()
   })
@@ -168,8 +180,8 @@ describe('the list', () => {
 
   it('reads the first page again at a notice, its files in place of those it reaches, and those held below it kept', async () => {
     const pages: Record<string, unknown> = {
-      '': ok({ files: [given('b.md', 4), given('c.md', 3)], before: 'p2' }),
-      p2: ok({ files: [given('d.md', 2), given('e.md', 1)], before: null }),
+      '': ok({ files: [given('b.md', 4), given('c.md', 3), given('d.md', 2)], before: 'p2' }),
+      p2: ok({ files: [given('e.md', 1), given('f.md', 0)], before: null }),
     }
     const made = listOver(pages)
     made.list.open()
@@ -178,10 +190,84 @@ describe('the list', () => {
     // A new file at the top, and c.md changed since, which leaves its place
     // for the page's; those held below the page stay, and every page is
     // still read.
-    pages[''] = ok({ files: [given('a.md', 9), given('c.md', 8)], before: 'p1' })
+    pages[''] = ok({ files: [given('a.md', 9), given('c.md', 8), given('b.md', 4)], before: 'p1' })
     made.list.refresh()
     await settle()
-    expect({ names: names(made.list.state.outputs), before: made.list.state.before }).toEqual({ names: ['a.md', 'c.md', 'b.md', 'd.md', 'e.md'], before: null })
+    expect({ names: names(made.list.state.outputs), before: made.list.state.before }).toEqual({ names: ['a.md', 'c.md', 'b.md', 'd.md', 'e.md', 'f.md'], before: null })
+  })
+
+  // Files changed within one second, newest first by their nanoseconds, an
+  // ID of its own to each, so that an ID never says their order.
+  const instants: Record<string, [string, number]> = { 'a.md': ['aaaaaaaaaaaaaaaa', 900], 'b.md': ['bbbbbbbbbbbbbbbb', 800], 'c.md': ['3333333333333333', 700], 'd.md': ['4444444444444444', 600] }
+  const instant = (name: string) => given(name, 5, { id: instants[name][0], nanos: instants[name][1] })
+  const cursor = (name: string) => cursorOf(instants[name][0], 5, instants[name][1])
+  async function held(first: string[], older: string[]) {
+    const pages: Record<string, unknown> = {
+      '': ok({ files: first.map(instant), before: cursor(first.at(-1)!) }),
+      [cursor(first.at(-1)!)]: ok({ files: older.map(instant), before: null }),
+    }
+    const made = listOver(pages)
+    made.list.open()
+    await settle()
+    await made.list.older()
+    return { ...made, pages }
+  }
+
+  it('keeps, at a notice, the files held below the page that were changed in the same second as its last', async () => {
+    const made = await held(['a.md', 'b.md'], ['c.md', 'd.md'])
+    made.list.refresh()
+    await settle()
+    expect(names(made.list.state.outputs)).toEqual(['a.md', 'b.md', 'c.md', 'd.md'])
+  })
+
+  it('takes out, at a notice, a file deleted on another device that was changed in the same second as the page’s last', async () => {
+    const made = await held(['a.md', 'b.md'], ['c.md', 'd.md'])
+    made.pages[''] = ok({ files: [instant('a.md'), instant('c.md')], before: cursor('c.md') })
+    made.list.refresh()
+    await settle()
+    expect(names(made.list.state.outputs)).toEqual(['a.md', 'c.md', 'd.md'])
+  })
+
+  it('takes the page and its cursor in place of what it holds, at a notice, when no file of the page stands where one held did', async () => {
+    const pages: Record<string, unknown> = {
+      '': ok({ files: [given('c.md', 3), given('d.md', 2)], before: 'old' }),
+      old: ok({ files: [given('e.md', 1)], before: null }),
+    }
+    const made = listOver(pages)
+    made.list.open()
+    await settle()
+    await made.list.older()
+    // More new files than the page holds, one of them c.md, changed since.
+    pages[''] = ok({ files: [given('a.md', 9), given('c.md', 8)], before: 'new' })
+    pages.new = ok({ files: [given('b.md', 7), given('d.md', 2), given('e.md', 1)], before: null })
+    made.list.refresh()
+    await settle()
+    const fresh = { names: names(made.list.state.outputs), before: made.list.state.before }
+    await made.list.older()
+    expect({ fresh, whole: names(made.list.state.outputs) }).toEqual({ fresh: { names: ['a.md', 'c.md'], before: 'new' }, whole: ['a.md', 'c.md', 'b.md', 'd.md', 'e.md'] })
+  })
+
+  it('drops an older page read for a list that a notice’s page has replaced since', async () => {
+    const pages: Record<string, unknown> = { '': ok({ files: [given('c.md', 3)], before: 'old' }), old: ok({ files: [given('d.md', 2)], before: null }) }
+    const made = listOver(pages)
+    made.list.open()
+    await settle()
+    made.hold()
+    const older = made.list.older()
+    pages[''] = ok({ files: [given('a.md', 9)], before: 'new' })
+    const let_ = made.first()
+    made.list.refresh()
+    await settle()
+    const fresh = names(made.list.state.outputs)
+    let_()
+    await older
+    expect({ fresh, after: names(made.list.state.outputs), before: made.list.state.before, busy: made.list.state.olderBusy, failed: made.list.state.olderFailed }).toEqual({
+      fresh: ['a.md'],
+      after: ['a.md'],
+      before: 'new',
+      busy: false,
+      failed: false,
+    })
   })
 
   it('takes the first page whole at a notice when it holds every file', async () => {

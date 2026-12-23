@@ -7,6 +7,7 @@ opened; and a listed file opened by its path, for its bytes to be served.
 Over the fake of the Files port, and the adapter where a file system is
 what is held. Every file is made here, and none is of anybody."""
 
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -68,7 +69,9 @@ def test_a_page_is_newest_first_each_as_a_presented_files_object(files):
         "id": output_id(f"{OUTPUTS}/week/days/fares.csv"), "name": "fares.csv",
         "media_type": "text/csv", "bytes": len(CSV), "width": None,
         "height": None, "direction": "presented", "folder": "week/days",
-        "changed": "2026-12-12T09:33:00+00:00", "refused": None}
+        "changed": "2026-12-12T09:33:00+00:00",
+        "cursor": f"{nanoseconds(3)}.{page['files'][0]['id']}",
+        "refused": None}
 
 
 def test_a_listed_files_id_is_of_its_path_alone():
@@ -100,7 +103,8 @@ def test_more_files_than_a_page_holds_are_reached_by_its_cursor(files):
     assert [each["name"] for each in first["files"]] == \
         [f"day-{at:02}.md" for at in range(newest, 2, -1)]
     last = first["files"][-1]
-    assert first["before"] == f"{nanoseconds(3)}.{last['id']}"
+    assert first["before"] == last["cursor"] == \
+        f"{nanoseconds(3)}.{last['id']}"
     second = outputs_page(files, first["before"])
     assert [each["name"] for each in second["files"]] == \
         ["day-02.md", "day-01.md", "day-00.md"]
@@ -114,6 +118,24 @@ def test_a_page_after_a_cursor_takes_up_a_tie_after_its_file(files):
                  for name in ("a.md", "b.md", "c.md"))
     after = outputs_page(files, f"{nanoseconds(0)}.{ids[0]}")
     assert [each["id"] for each in after["files"]] == ids[1:]
+
+
+def test_each_file_has_its_own_cursor_to_the_nanosecond(tmp_path):
+    # Three of one second, told apart by what is under the second alone.
+    (tmp_path / OUTPUTS).mkdir()
+    second = 1_765_500_000 * 10 ** 9
+    for name, nanoseconds in (("a.md", 1), ("b.md", 999_999_999),
+                              ("c.md", 5)):
+        (tmp_path / OUTPUTS / name).write_bytes(MARKDOWN)
+        os.utime(tmp_path / OUTPUTS / name, ns=(1, second + nanoseconds))
+    adapter = WorkspaceFiles(tmp_path)
+    page = outputs_page(adapter)
+    assert [(each["name"], each["cursor"]) for each in page["files"]] == [
+        (name, f"{second + nanoseconds}.{output_id(f'{OUTPUTS}/{name}')}")
+        for name, nanoseconds in (("b.md", 999_999_999), ("c.md", 5),
+                                  ("a.md", 1))]
+    assert [each["name"] for each in outputs_page(
+        adapter, page["files"][0]["cursor"])["files"]] == ["c.md", "a.md"]
 
 
 def test_exactly_a_page_of_files_leaves_no_cursor(files):

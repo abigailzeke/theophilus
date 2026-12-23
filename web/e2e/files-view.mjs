@@ -46,7 +46,9 @@
 // 6. A card of the conversation for a file deleted in the view opens as a
 //    file the server no longer has, as 0.2.0 draws one.
 // 7. On the real server alone: the list read again on another device as a
-//    reply that presents a file ends, and as a file is deleted.
+//    reply that presents a file ends, and as a file is deleted; and more
+//    files than a page, all of one second, every one still listed once a
+//    file is deleted and the list read again at the deletion's own notice.
 //
 // Each new state is measured by audit(): the contrast of every word
 // against what is behind it, 4.5 to 1 at the least, every control 44 by
@@ -1084,6 +1086,39 @@ async function fresh(server, mode, samples) {
   }
 }
 
+// 7b. On the real server alone: more files than a page, all changed within
+// one second, every page read, and one deleted.
+async function oneSecond(server, mode, samples) {
+  const where = whereOf(server, mode)
+  if (server.scripted) return
+  const second = Math.floor(Date.now() / 1000) * 1000 - 60000
+  // Two to a millisecond, whose order their IDs alone tell.
+  const many = (await outputsOf(samples, Array.from({ length: PAGE + 20 }, (_, at) => [`day-${String(at).padStart(2, '0')}.md`, 'day-1.md', 0]))).map((each, at) => ({ ...each, changed: second + Math.floor(at / 2) }))
+  const app = await open(server, mode, { outputs: many })
+  const { page } = app
+  try {
+    await app.files()
+    await app.press(`${FILES} [data-testid=files-older]`)
+    await page.waitForFunction((count) => document.querySelectorAll('[data-testid=file-row]').length === count, { timeout: 15000 }, many.length)
+    const names = () => page.evaluate(() => [...document.querySelectorAll('[data-testid=file-row-name]')].map((each) => each.textContent.trim()))
+    const before = await names()
+    await app.press(`${FILES} #file-${idOf(before[1])}-delete`)
+    await page.waitForSelector(`${FILES} [data-testid=file-ask]`)
+    await sleep(SETTLED)
+    const again = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/outputs' && response.request().method() === 'GET', { timeout: 15000 })
+    await app.press(`${FILES} [data-testid=file-confirm]`)
+    await again
+    await sleep(SETTLED)
+    const after = await names()
+    record(`${where}: ${many.length} files of one second, every page read and one deleted: the list is read again at the deletion's notice, and the ${many.length - 1} left are listed, once each, in their order`,
+      before.length === many.length && JSON.stringify(after) === JSON.stringify(before.filter((_, at) => at !== 1)), JSON.stringify({ before: before.length, after: after.length }))
+  } catch (error) {
+    record(`${where}: files of one second, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
 // Each journey, at every size unless it names its own, and, for one the
 // real server cannot make happen, why: it runs on the stub alone.
 const JOURNEYS = [
@@ -1095,12 +1130,13 @@ const JOURNEYS = [
   { run: deleteFails, stubAlone: 'a deletion refused with a 500 or dropped is a fault, which the real server makes only when the file system refuses' },
   { run: cardGone, sizes: ['phone'] },
   { run: fresh, sizes: ['desktop'] },
+  { run: oneSecond, sizes: ['phone'] },
 ]
 
 // The run, once every step above is defined.
 try {
   const samples = await makeSamples()
-  console.log('on the real server alone: fresh, since the stub keeps no stream of notices')
+  console.log('on the real server alone: fresh and oneSecond, since the stub keeps no stream of notices')
   for (const server of SERVERS) await mkdir(path.join(SHOTS, server.pictures), { recursive: true })
   await runJourneys(JOURNEYS, MODES, record, samples)
   record(QUIET, quiet().length === 0, quiet().join(' | '))

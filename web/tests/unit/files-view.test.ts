@@ -37,6 +37,7 @@ function given(name: string, minutes: number, { folder = '', refused = null as s
     direction: 'presented',
     folder,
     changed: new Date(DAY - minutes * 60000).toISOString(),
+    cursor: `${BigInt(DAY - minutes * 60000) * 1000000n}.${idOf(name)}`,
     refused,
   }
 }

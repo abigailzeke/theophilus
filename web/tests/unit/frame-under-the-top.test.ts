@@ -118,7 +118,7 @@ describe('the frame', () => {
     const reader = { ...wearers(root), drawn: root.querySelector('[data-testid=reader-document] h1')?.textContent ?? null }
     ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
     await flush()
-    held.fake!.world.outputs[''] = { files: [{ ...PLAN, folder: '', changed: '2026-12-13T21:15:00+08:00', refused: null, direction: 'presented' }], before: null }
+    held.fake!.world.outputs[''] = { files: [{ ...PLAN, folder: '', changed: '2026-12-13T21:15:00+08:00', cursor: `1797167700000000000.${PLAN.id}`, refused: null, direction: 'presented' }], before: null }
     ;(root.querySelector('#open-files') as HTMLButtonElement).click()
     await flush()
     const files = { ...wearers(root), drawn: root.querySelector('[data-testid=file-row-name]')?.textContent ?? null }

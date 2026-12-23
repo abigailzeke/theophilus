@@ -24,13 +24,19 @@
 //   kept as it is shown until the answer comes, and merges it in: the
 //   first page's files in place of those held as far down as it reaches,
 //   then those held below it, each once, so that the older pages read stay
-//   read. A refresh that fails changes nothing;
+//   read. Where no file of the page stands where one held did, more may
+//   have come than a page holds, and the page and its cursor are taken in
+//   place of the list. A refresh that fails changes nothing;
 // - remove() deletes a file, through the one function given that deletes
 //   one by its path under outputs/, and, deleted or already gone, takes it
 //   out of the list; otherwise it says why it could not (`Deletion`);
 // - close() lets go of every file held, and of any read in flight.
 // Only the newest read of the first page applies its answer, and an older
 // page applies only to the list it was asked of.
+//
+// The files stand in the server's order, by each one's own cursor: when it
+// was changed, in nanoseconds, and its ID. `changed` is the same time to the
+// second, for a reader, and never says which of two files is the newer.
 
 import { reactive } from 'vue'
 import type { Result } from './api'
@@ -39,14 +45,16 @@ import { pathOf } from './paths'
 import { timeOf } from './when'
 
 // A file under outputs/, as the list holds it: its ID, name and size; the
-// folder it lies in there, '' at the top; when it was last changed; and
-// either its object, by which it opens, or the kind of its refusal.
+// folder it lies in there, '' at the top; when it was last changed; its
+// place in the server's order, its cursor; and either its object, by which it
+// opens, or the kind of its refusal.
 export interface Output {
   id: string
   name: string
   bytes: number
   folder: string
   changed: Date
+  cursor: string
   file: AttachedFile | null
   refused: string | null
 }
@@ -55,6 +63,10 @@ export interface OutputsPage {
   outputs: Output[]
   before: string | null
 }
+
+// A file's cursor, as the server gives it: a time in nanoseconds, and its
+// ID.
+const CURSOR = /^-?\d+\.[0-9a-f]+$/
 
 const isText = (value: unknown): value is string => typeof value === 'string'
 const pathUnder = (folder: string, name: string) => (folder ? `${folder}/${name}` : name)
@@ -65,20 +77,20 @@ const pathUnder = (folder: string, name: string) => (folder ? `${folder}/${name}
 // type.
 export function outputOf(given: unknown): Output | null {
   if (given === null || typeof given !== 'object' || Array.isArray(given)) return null
-  const { folder, changed, refused, media_type: type, ...rest } = given as Record<string, unknown>
+  const { folder, changed, cursor, refused, media_type: type, ...rest } = given as Record<string, unknown>
   const date = isText(changed) ? timeOf(changed) : null
-  if (!isText(folder) || !date) return null
+  if (!isText(folder) || !date || !isText(cursor) || !CURSOR.test(cursor)) return null
   if (refused === null) {
     const file = fileOf({ ...rest, media_type: type })
     if (!file || file.direction !== 'presented') return null
     const { id, name, bytes } = file
     const address = pathOf`/api/outputs/${pathUnder(folder, name)}`
-    return address === null ? null : { id, name, bytes, folder, changed: date, file: { ...file, address }, refused: null }
+    return address === null ? null : { id, name, bytes, folder, changed: date, cursor, file: { ...file, address }, refused: null }
   }
   const { id, name, bytes } = rest
   if (!isText(refused) || !refused || type !== null || !isText(id) || !id || !isText(name) || !name) return null
   if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
-  return { id, name, bytes, folder, changed: date, file: null, refused }
+  return { id, name, bytes, folder, changed: date, cursor, file: null, refused }
 }
 
 // Shapes a page: its files of the shape, once each by their ID, in its
@@ -160,25 +172,26 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
       if (fresh) held.phase = 'failed'
       return
     }
-    if (fresh || held.phase !== 'shown') {
-      held.outputs = page.outputs
-      held.before = page.before
-    } else merged(page)
+    if (fresh || held.phase !== 'shown') take(page)
+    else merge(page)
     held.phase = 'shown'
   }
 
+  function take(page: OutputsPage) {
+    held.outputs = page.outputs
+    held.before = page.before
+  }
+
   // The first page read again, in place of the files held as far down as
-  // it reaches; below it, those held, each once.
-  function merged(page: OutputsPage) {
-    if (page.before === null) {
-      held.outputs = page.outputs
-      held.before = null
-      return
-    }
-    const last = page.outputs[page.outputs.length - 1]
+  // it reaches; below it, those held, each once. Where the page and the list
+  // have no file in one place, what lies between them is not known, and the
+  // page is taken whole.
+  function merge(page: OutputsPage) {
+    const places = new Set(held.outputs.map((each) => each.cursor))
+    const last = page.outputs.at(-1)
+    if (page.before === null || !last || !page.outputs.some((each) => places.has(each.cursor))) return take(page)
     const ids = new Set(page.outputs.map((each) => each.id))
-    const below = last ? held.outputs.filter((each) => !ids.has(each.id) && older(each, last)) : []
-    held.outputs = [...page.outputs, ...below]
+    held.outputs = [...page.outputs, ...held.outputs.filter((each) => !ids.has(each.id) && isBelow(each, last))]
   }
 
   return {
@@ -209,6 +222,8 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
       const result = await read(before)
       if (list !== lists) return
       held.olderBusy = false
+      // A refresh took another list in this one's place meanwhile.
+      if (held.before !== before) return
       const page = result.ok ? pageOf(result.data) : null
       if (!page) {
         held.olderFailed = true
@@ -216,7 +231,7 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
       }
       const ids = new Set(held.outputs.map((each) => each.id))
       held.outputs = [...held.outputs, ...page.outputs.filter((each) => !ids.has(each.id))]
-      if (held.before === before) held.before = page.before
+      held.before = page.before
     },
     async remove(output: Output): Promise<Deletion> {
       const result = await deleteOne(outputPath(output))
@@ -239,9 +254,9 @@ export function createOutputs(read: ReadOutputs, deleteOne: DeleteOutput) {
 
 export type Outputs = ReturnType<typeof createOutputs>
 
-// Whether a file stands below another in the list: changed earlier, or at
-// the same time and after it by its ID, as the server orders them.
-function older(each: Output, than: Output): boolean {
-  const [a, b] = [each.changed.getTime(), than.changed.getTime()]
-  return a < b || (a === b && each.id > than.id)
+// Whether a file stands below another in the server's order: changed
+// earlier, or at the same nanosecond and after it by its ID.
+function isBelow(each: Output, than: Output): boolean {
+  const [[a, id], [b, other]] = [each.cursor.split('.'), than.cursor.split('.')]
+  return a === b ? id > other : BigInt(a) < BigInt(b)
 }

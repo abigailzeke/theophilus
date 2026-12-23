@@ -2041,12 +2041,12 @@ class _Handler(BaseHTTPRequestHandler):
         Returns {"files", "before"}: at most OUTPUTS_PAGE files, newest
         first by when each was last changed, then by ID, each {"id",
         "name", "media_type", "bytes", "width", "height", "direction",
-        "folder", "changed", "refused"} (theophilus.outputs, output_shown),
-        its bytes at GET /api/outputs/<path>, by its folder and its name;
-        and "before", the cursor of the next page, or null when none is
-        left. With ?before=<cursor>, the page after that cursor. A folder
-        outputs/ that does not exist yet, or is a link, lists none, and no
-        link under it is followed.
+        "folder", "changed", "cursor", "refused"} (theophilus.outputs,
+        output_shown), its bytes at GET /api/outputs/<path>, by its folder
+        and its name; and "before", the cursor of the page's last file, or
+        null when none is left after it. With ?before=<cursor>, the page
+        after that cursor. A folder outputs/ that does not exist yet, or is
+        a link, lists none, and no link under it is followed.
 
         400 "bad_request" for a cursor not of the form a page gives, or
         given twice; 404, as an unknown route is, for a server that keeps

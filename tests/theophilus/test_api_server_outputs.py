@@ -61,11 +61,16 @@ def test_the_files_are_listed_newest_first_with_the_page_after_them(world):
          "media_type": "text/markdown", "bytes": len(MARKDOWN),
          "width": None, "height": None, "direction": "presented",
          "folder": "", "changed": "2025-12-12T00:40:02+00:00",
+         "cursor": "1765500002000000000."
+                   f"{output_id(f'{OUTPUTS}/plan.md')}",
          "refused": None},
         {"id": output_id(f"{OUTPUTS}/week/fares.csv"), "name": "fares.csv",
          "media_type": "text/csv", "bytes": len(CSV), "width": None,
          "height": None, "direction": "presented", "folder": "week",
-         "changed": "2025-12-12T00:40:01+00:00", "refused": None}]}
+         "changed": "2025-12-12T00:40:01+00:00",
+         "cursor": "1765500001000000000."
+                   f"{output_id(f'{OUTPUTS}/week/fares.csv')}",
+         "refused": None}]}
 
 
 def test_more_files_than_a_page_are_reached_by_the_cursor(world):

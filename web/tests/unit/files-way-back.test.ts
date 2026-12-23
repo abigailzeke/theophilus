@@ -45,6 +45,7 @@ const listed = (name: string, type: string) => ({
   direction: 'presented',
   folder: '',
   changed: '2026-12-21T09:01:00+08:00',
+  cursor: `1797814860000000000.${idOf(name)}`,
   refused: null,
 })
 
