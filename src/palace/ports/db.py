@@ -44,8 +44,8 @@ class StorageUnavailable(Exception):
 
 
 class OutOfTime(Exception):
-    """A read was ended before it was done: it had taken the time it was
-    given, or its caller had gone."""
+    """A read was ended before it was done: the time it was given had
+    passed, or its caller had gone."""
 
 
 # Whether the caller of a read has gone, so that nobody waits for it.
@@ -120,15 +120,17 @@ class Database(Protocol):
     """The memory's database."""
 
     def writing(self) -> AbstractContextManager[Unit]:
-        """A unit that may write. It is committed as it ends, and rolled
+        """A unit that may write. It waits for the unit under way, and goes
+        before the reads that wait. It is committed as it ends, and rolled
         back when it raises. Raises StorageUnavailable."""
         ...
 
     def reading(self, seconds: float,
                 gone: Gone) -> AbstractContextManager[Unit]:
         """A unit that only reads, and sees one state of the database. It is
-        given so many seconds from when it begins, and ends with OutOfTime
-        once they have passed, or soon after gone says that nobody waits.
+        given so many seconds from when it is asked for, in which its wait
+        for its turn is counted, and ends with OutOfTime once they have
+        passed or, when it has begun, soon after gone says that nobody waits.
         Raises StorageUnavailable."""
         ...
 

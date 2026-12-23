@@ -5,8 +5,8 @@ names, and returns the tool's result, or raises Failure. What a schema
 cannot say of an argument is checked here.
 
 A function that reads is also given gone, which says whether its caller has
-gone, and is ended when it has. It reads for at most READING seconds, and
-is OUT_OF_TIME after them."""
+gone, and is ended when it has. It has READING seconds from when it asks for
+its turn to read, and is OUT_OF_TIME after them."""
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager

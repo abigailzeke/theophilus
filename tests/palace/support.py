@@ -4,6 +4,8 @@ invented."""
 
 import http.client
 import json
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -144,9 +146,24 @@ def said(key, text, *, sender="user", name="Ines", attachments=None,
         {**given, "attachments": attachments}
 
 
+def begun(database, monkeypatch):
+    """An event that is set once a read of the database is under way, for a
+    test to wait on in place of trusting how soon a thread starts."""
+    event, reading = threading.Event(), database.reading
+
+    @contextmanager
+    def told(seconds, gone):
+        with reading(seconds, gone) as unit:
+            event.set()
+            yield unit
+
+    monkeypatch.setattr(database, "reading", told)
+    return event
+
+
 # A text that takes long to search, and words that make a search of it take
 # longer: each is one phrase to the index, "a a a a a a a a", and another to
-# whoever compares them.
+# whoever compares them. Four such texts take all the words some 20 seconds.
 LONG_TEXT = "a " * 500_000
 SLOW_WORDS = " ".join("-".join(
     "\xe1" if place & 1 << bit else "a" for bit in range(8))

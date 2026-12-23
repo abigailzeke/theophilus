@@ -13,7 +13,7 @@ from palace.core import cursors, limits
 from palace.core.cursors import LONGEST
 from palace.core.failures import Failure
 from palace.core.memory import Memory
-from support import LONG_TEXT, SLOW_WORDS, record, said
+from support import LONG_TEXT, SLOW_WORDS, begun, record, said
 
 
 def _texts(page):
@@ -316,50 +316,69 @@ def test_a_forged_cursor_is_an_invalid_argument(memory, held):
     assert failure.value.kind == "invalid_argument"
 
 
-# The time it takes.
+# The time it takes. Each bound is far below what a search takes that is not
+# ended, and far above what one takes that is, on a machine that is busy too.
 
 def test_a_read_that_takes_too_long_is_ended(memory, monkeypatch):
     record(memory, *[LONG_TEXT] * 4, "nothing")
-    monkeypatch.setattr(limits, "READING", 0.2)
-    began = time.monotonic()
-    with pytest.raises(Failure, match="took too long") as failure:
-        memory.search_text(SLOW_WORDS)
+    with monkeypatch.context() as patched:
+        patched.setattr(limits, "READING", 0.2)
+        began = time.monotonic()
+        with pytest.raises(Failure, match="took too long") as failure:
+            memory.search_text(SLOW_WORDS)
     assert failure.value.kind == "out_of_time"
-    assert time.monotonic() - began < 1
+    assert time.monotonic() - began < 8
     # And the next is answered.
     assert _texts(memory.search_text("nothing")) == ["nothing"]
 
 
-def test_so_is_looking_for_the_parts_to_give(memory, monkeypatch):
+@pytest.mark.parametrize("why", ["late", "gone"])
+def test_so_is_looking_for_the_parts_to_give(memory, database, monkeypatch,
+                                             why):
+    """By itself, once the read before it has ended, and with three seconds
+    of its own: it alone is hurried here, or left by its caller."""
     record(memory, *["harbour " + LONG_TEXT[:900_000]] * 30)
     assert len(memory.search_text("harbour")["rows"]) == 30
-    monkeypatch.setattr(limits, "READING", 0.1)
-    began = time.monotonic()
-    with pytest.raises(Failure, match="took too long"):
+    places, looked = database.places, []
+
+    def ended(texts, words, most, seconds, gone):
+        looked.append((len(texts), seconds, gone()))
+        return places(texts, words, most, 0 if why == "late" else seconds,
+                      lambda: why == "gone")
+
+    monkeypatch.setattr(database, "places", ended)
+    with pytest.raises(Failure, match="took too long") as failure:
         memory.search_text("harbour")
-    assert time.monotonic() - began < 0.5
+    assert failure.value.kind == "out_of_time"
+    assert looked == [(30, 3, False)]
 
 
 def test_a_read_has_three_seconds():
     assert limits.READING == 3
 
 
-def test_a_read_ends_once_its_caller_has_gone(memory):
+def test_a_read_ends_once_its_caller_has_gone(memory, monkeypatch):
     record(memory, *[LONG_TEXT] * 4)
+    monkeypatch.setattr(limits, "READING", 60)
     gone = threading.Event()
     threading.Timer(0.2, gone.set).start()
     began = time.monotonic()
     with pytest.raises(Failure) as failure:
         memory.search_text(SLOW_WORDS, gone=gone.is_set)
     assert failure.value.kind == "out_of_time"
-    assert 0.1 < time.monotonic() - began < 1
+    assert 0.1 < time.monotonic() - began < 8
 
 
-def test_a_message_is_recorded_behind_a_long_search(memory, monkeypatch):
-    """It waits for no longer than a read may take."""
+@pytest.mark.parametrize("count", [1, 10])
+def test_slow_searches_at_once_end_together_and_a_record_waits_for_one(
+        memory, database, monkeypatch, count):
+    """Each has its time from when it asked, so that the last waits no
+    longer than the first, and what is recorded behind them goes before
+    those that have not begun. One after another, ten would take ten times
+    as long as one."""
     record(memory, *[LONG_TEXT] * 4)
     monkeypatch.setattr(limits, "READING", 0.5)
-    ended = []
+    under_way, ended = begun(database, monkeypatch), []
 
     def search():
         try:
@@ -367,14 +386,17 @@ def test_a_message_is_recorded_behind_a_long_search(memory, monkeypatch):
         except Failure as failure:
             ended.append(failure.kind)
 
-    searching = threading.Thread(target=search)
-    searching.start()
-    time.sleep(0.1)
     began = time.monotonic()
+    searching = [threading.Thread(target=search) for _ in range(count)]
+    for each in searching:
+        each.start()
+    assert under_way.wait(20)
     assert memory.record_message(**said("k", "Meanwhile"))["created"]
-    assert 0.2 < time.monotonic() - began < 1
-    searching.join()
-    assert ended == ["out_of_time"]
+    recorded = time.monotonic() - began
+    for each in searching:
+        each.join()
+    assert ended == ["out_of_time"] * count
+    assert recorded < 4 and time.monotonic() - began < 4
 
 
 def test_nothing_waits_while_the_parts_to_give_are_looked_for(

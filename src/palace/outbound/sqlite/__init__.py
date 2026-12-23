@@ -3,17 +3,18 @@
 SqliteDatabase is made unopened, and answers every unit with
 StorageUnavailable until open has done its work, so that the service can
 answer before its memory does. It is opened once. One connection serves it,
-and one unit at a time uses it."""
+and one unit at a time uses it, by the turns that turns.py gives."""
 
 import json
 import os
-import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from palace.outbound.sqlite import driver, schema, search
+from palace.outbound.sqlite.turns import Turns
 from palace.ports.db import (
     NO_ACCESS,
     OPENING,
@@ -46,7 +47,7 @@ class SqliteDatabase(Database):
     def __init__(self, path: Path, key: Callable[[], str]) -> None:
         self._path = Path(path)
         self._key = key
-        self._guard = threading.Lock()
+        self._turns = Turns()
         self._connection: driver.Connection | None = None
         self._why = _OPENING
 
@@ -62,8 +63,9 @@ class SqliteDatabase(Database):
             raise
 
     def close(self) -> None:
-        """Close the file, once the unit under way has ended."""
-        with self._guard:
+        """Close the file, once the unit under way has ended and before the
+        reads that wait, which are then refused."""
+        with self._turns.writing():
             connection, self._connection = self._connection, None
             self._why = _CLOSED
             if connection is not None:
@@ -72,13 +74,16 @@ class SqliteDatabase(Database):
 
     @contextmanager
     def writing(self) -> Iterator[Unit]:
-        with self._unit("BEGIN IMMEDIATE") as unit:
+        with self._unit(self._turns.writing(), "BEGIN IMMEDIATE") as unit:
             yield unit
 
     @contextmanager
     def reading(self, seconds: float, gone: Gone) -> Iterator[Unit]:
-        with self._unit("BEGIN DEFERRED") as unit, driver.translated(), \
-                driver.ended_after(unit.connection, seconds, gone):
+        until = time.monotonic() + seconds
+        with self._unit(self._turns.reading(seconds),
+                        "BEGIN DEFERRED") as unit, driver.translated(), \
+                driver.ended_after(unit.connection,
+                                   until - time.monotonic(), gone):
             yield unit
 
     def places(self, texts: Sequence[str], words: Sequence[str], most: int,
@@ -86,10 +91,11 @@ class SqliteDatabase(Database):
         return search.places(texts, words, most, seconds, gone)
 
     @contextmanager
-    def _unit(self, begin: str) -> Iterator["SqliteUnit"]:
+    def _unit(self, turn: AbstractContextManager[None],
+              begin: str) -> Iterator["SqliteUnit"]:
         if self._connection is None:
             raise StorageUnavailable(*self._why)
-        with self._guard, driver.translated():
+        with turn, driver.translated():
             connection = self._connection
             if connection is None:
                 raise StorageUnavailable(*self._why)

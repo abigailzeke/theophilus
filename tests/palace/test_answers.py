@@ -9,7 +9,6 @@ import select
 import socket
 import threading
 import time
-from contextlib import contextmanager
 
 import pytest
 
@@ -30,6 +29,7 @@ from support import (
     SLOW_WORDS,
     VERSION,
     Client,
+    begun,
     message,
     record,
     said,
@@ -612,9 +612,9 @@ def test_a_stop_waits_for_nobody_who_sends_nothing(memory):
         caller.close()
 
 
-def _stopped_during(memory, begun, sent):
+def _stopped_during(memory, under_way, sent):
     """The answer to a call during which the server was told to stop, once
-    begun says that the call is under way."""
+    the event under_way says that it is."""
     server = McpServer(memory, host_key=HOST_KEY, agent_key=AGENT_KEY,
                        address="127.0.0.1", port=0, release="0")
     server.start()
@@ -622,7 +622,7 @@ def _stopped_during(memory, begun, sent):
     asking = threading.Thread(target=lambda: answers.append(
         Client(server.port, AGENT_KEY).send(sent, timeout=60)))
     asking.start()
-    assert begun.wait(20)
+    assert under_way.wait(20)
     server.stop()
     asking.join(20)
     return answers[0]
@@ -631,18 +631,18 @@ def _stopped_during(memory, begun, sent):
 def test_a_stop_waits_for_the_call_under_way_and_is_no_caller_gone():
     """Though it ends the reading side of the connection, as a caller that
     goes does."""
-    begun, told = threading.Event(), []
+    under_way, told = threading.Event(), []
 
     class Slow:
         def reading(self, seconds, gone):
-            begun.set()
+            under_way.set()
             until = time.monotonic() + 0.5
             while time.monotonic() < until and not gone():
                 time.sleep(0.01)
             told.append(gone())
             raise StorageUnavailable("failed", "it is slow")
 
-    answer = _stopped_during(Memory(Slow(), lambda: 4), begun, SEARCH)
+    answer = _stopped_during(Memory(Slow(), lambda: 4), under_way, SEARCH)
     assert told == [False]
     assert "it is slow" in answer.failure
 
@@ -652,22 +652,18 @@ def test_a_search_under_way_at_a_stop_is_answered_with_what_it_found(
     record(memory, LONG_TEXT)
     monkeypatch.setattr(limits, "READING", 60)
     monkeypatch.setattr(mcp_server, "STOP_WAIT", 60)
-    begun, asked, reading = threading.Event(), [], database.reading
+    asked, reading = [], database.reading
 
-    @contextmanager
     def watched(seconds, gone):
         """The search's own read, and what it is told of its caller."""
         def told():
             asked.append(gone())
             return asked[-1]
-
-        with reading(seconds, told) as unit:
-            begun.set()
-            yield unit
+        return reading(seconds, told)
 
     monkeypatch.setattr(database, "reading", watched)
     words = " ".join(SLOW_WORDS.split()[:20])
-    answer = _stopped_during(memory, begun, message(
+    answer = _stopped_during(memory, begun(database, monkeypatch), message(
         "tools/call", {"name": "search_text", "arguments": {"words": words}}))
     # It was asked several times, and went on to its end.
     assert len(asked) > 2 and not any(asked)
