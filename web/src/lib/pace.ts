@@ -89,10 +89,10 @@ export function usePace(given: Paced) {
   // Holds the next tile for its time, reckoned again from the same
   // beginning as the tile grows.
   function hold(tile: string) {
-    const began = wait?.began ?? Date.now()
+    const began = wait?.began ?? performance.now()
     const time = Math.min(waitOf(tile), PACE.reply - spent)
     rest()
-    wait = { began, timer: setTimeout(() => release(time), began + time - Date.now()) }
+    wait = { began, timer: setTimeout(() => release(time), began + time - performance.now()) }
   }
   function release(time: number) {
     wait = null

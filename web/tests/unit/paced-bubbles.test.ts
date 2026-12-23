@@ -32,7 +32,7 @@ let unmount = () => {}
 const turns: Array<{ handlers: StreamHandlers; end: (outcome: Outcome) => Promise<void> }> = []
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
 })
 afterEach(async () => {
   for (const turn of turns.splice(0)) await turn.end(reply('Fine.'))

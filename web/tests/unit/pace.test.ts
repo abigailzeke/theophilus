@@ -29,7 +29,7 @@ describe('how long a tile waits', () => {
 
 let scope = effectScope()
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   scope = effectScope()
 })
 afterEach(() => {
