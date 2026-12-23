@@ -122,24 +122,18 @@ def test_what_each_tool_says_of_itself():
     described = {entry["name"]: entry["description"] for entry in ENTRIES}
     assert described == {
         "queue_item":
-            "Adds an item to the user's work queue, a panel of the "
-            "dashboard; or, given item, replaces the whole of what that open "
-            "item asks. The user reads the queue in their own time, and "
-            "answers in the conversation. Use it when you have more than one "
-            "question, or one that can wait, and ask in the conversation "
-            "only what you cannot go on without. One question an item, in "
-            "the user's own terms, answerable without reading anything else. "
-            "At most 10 items are open at once. An answer is never a "
-            "permission: an action that needs one still asks for it. Returns "
-            "the open items.",
+            "Adds one question to the user's work queue, which the user "
+            "reads in their own time and answers in the conversation; or, "
+            "given item, replaces an open one. Use it for what can wait, and "
+            "ask in the conversation what you cannot go on without. Word it "
+            "to be answered without reading anything else. An answer is "
+            "never a permission. Returns the open items.",
         "read_queue":
-            "Reads the user's work queue: the open items in the order asked, "
-            "each with its number and what was asked; or, given settled, the "
-            "items settled last, the latest first, each with its outcome.",
+            "Reads the open items of the user's work queue in the order "
+            "asked; or, given settled, the latest settled.",
         "settle_item":
-            "Takes an item off the user's work queue, once the user has "
-            "answered it and you have done what the answer asks, or once it "
-            "no longer matters."}
+            "Takes an item off the user's work queue, once what its answer "
+            "asks is done or it no longer matters."}
 
 
 def test_what_each_tool_takes():
@@ -325,8 +319,7 @@ def test_the_queue_changes_only_while_a_message_is_being_answered(world):
 def test_while_the_panel_is_hidden_he_is_sent_to_the_conversation(world):
     world.added(**DINNER)
     world.shown = False
-    said = (UNCHANGED + "the user has hidden it, and would not see an item. "
-            "Ask in the conversation.")
+    said = UNCHANGED + "the user has hidden it. Ask in the conversation."
     assert world.unchanged(lambda: world.call("queue_item", **PRINT)) == said
     assert world.unchanged(
         lambda: world.call("queue_item", item=1, **PRINT)) == said

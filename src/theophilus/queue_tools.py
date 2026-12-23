@@ -71,16 +71,12 @@ def _tool(name: str, description: str, properties: Mapping[str, Any],
 # Each tool's entry: its description and the JSON Schema of its arguments.
 ENTRIES = (
     _tool(QUEUE_TOOL,
-          "Adds an item to the user's work queue, a panel of the dashboard; "
-          "or, given item, replaces the whole of what that open item asks. "
-          "The user reads the queue in their own time, and answers in the "
-          "conversation. Use it when you have more than one question, or one "
-          "that can wait, and ask in the conversation only what you cannot "
-          "go on without. One question an item, in the user's own terms, "
-          "answerable without reading anything else. At most "
-          f"{MOST_OPEN} items are open at once. An answer is never a "
-          "permission: an action that needs one still asks for it. Returns "
-          "the open items.",
+          "Adds one question to the user's work queue, which the user reads "
+          "in their own time and answers in the conversation; or, given "
+          "item, replaces an open one. Use it for what can wait, and ask in "
+          "the conversation what you cannot go on without. Word it to be "
+          "answered without reading anything else. An answer is never a "
+          "permission. Returns the open items.",
           {"item": {**_NUMBER, "description": "The number of the open item "
                     "to replace. Leave it out to add one."},
            "kind": {"type": "string", "enum": list(KINDS), "description":
@@ -98,16 +94,14 @@ ENTRIES = (
                     f"the Workspace. {REVIEW} and {COMMENT} need one."}},
           "kind", "question"),
     _tool(READ_TOOL,
-          "Reads the user's work queue: the open items in the order asked, "
-          "each with its number and what was asked; or, given settled, the "
-          "items settled last, the latest first, each with its outcome.",
+          "Reads the open items of the user's work queue in the order "
+          "asked; or, given settled, the latest settled.",
           {"settled": {**_NUMBER, "maximum": SETTLED_KEPT, "description":
                        "How many of the items settled last to read, in "
                        "place of the open ones."}}),
     _tool(SETTLE_TOOL,
-          "Takes an item off the user's work queue, once the user has "
-          "answered it and you have done what the answer asks, or once it no "
-          "longer matters.",
+          "Takes an item off the user's work queue, once what its answer "
+          "asks is done or it no longer matters.",
           {"item": {**_NUMBER, "description": "The item's number."},
            "outcome": {**_TEXT, "description":
                        "What came of it, in one line."}},
@@ -138,8 +132,7 @@ TOLD = {
     SETTLED: "Item {item} is settled, and off the work queue.",
     NO_TURN: UNCHANGED + "no message is being answered. It can be changed "
                          "only while you reply to one.",
-    HIDDEN: UNCHANGED + "the user has hidden it, and would not see an item. "
-                        "Ask in the conversation.",
+    HIDDEN: UNCHANGED + "the user has hidden it. Ask in the conversation.",
     FULL: UNCHANGED + f"it holds {MOST_OPEN} open items, the most it can. "
                       f"Settle the ones that are done with {SETTLE_TOOL} "
                       "first, or ask in the conversation.",

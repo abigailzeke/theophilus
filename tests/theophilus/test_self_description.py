@@ -65,8 +65,8 @@ def test_it_ships_with_the_package_beside_the_use_cases():
     assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
 
 
-def test_it_is_under_197_words():
-    assert len(DESCRIPTION.split()) < 197
+def test_it_is_under_178_words():
+    assert len(DESCRIPTION.split()) < 178
 
 
 def test_it_opens_with_a_heading_of_its_own_as_the_memorys_parts_do():
@@ -260,11 +260,9 @@ def test_the_folder_it_says_to_write_under_is_the_one_a_write_is_allowed_in(
 
 
 def test_it_sends_what_can_wait_to_the_queue_by_the_tools_it_names(started):
-    assert (f"Put questions that can wait, or several at once, in the user's "
-            f"work queue with {QUEUE_TOOL}, one question an item, and settle "
-            f"each with {SETTLE_TOOL} once it is answered; ask in the "
-            f"conversation only what you cannot go on without.") \
-        in DESCRIPTION
+    assert (f"Put questions that can wait in the user's work queue with "
+            f"{QUEUE_TOOL}, and settle each with {SETTLE_TOOL} once it is "
+            f"answered.") in DESCRIPTION
     # Each is served, and called unasked; and the queue is a panel the user
     # is shown.
     for name in (QUEUE_TOOL, SETTLE_TOOL):
