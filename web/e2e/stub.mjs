@@ -114,10 +114,25 @@
 // - A request the stub's parser cannot read, a Content-Length that is not
 //   a number among them, is refused 400 bad_request, as JSON, as the
 //   server refuses a body's length.
+//
+// The files under outputs/, as GET /api/outputs lists them (api_server.py,
+// _outputs; theophilus/outputs.py): state.outputs holds each, which a test
+// sets, {path, at, changed}, its path under outputs/, where its bytes lie
+// on disk, and when it was last changed, in milliseconds since 1970. The
+// route gives them newest first, then by ID, fifty to a page, each by the
+// ID the server gives one, the first 16 hexadecimal digits of the SHA-256
+// of its path in the Workspace, its type found from its bytes as an
+// upload's is, or the kind of refusal of a file that cannot be opened, and
+// the cursor of the page after, ?before= that page. A file whose bytes are
+// gone is left out. GET /api/files/<id> serves a listed file by that ID as
+// a presented one, refused as an upload is where its bytes are refused, and
+// 404 once it is no longer listed. What each read of the list does may be
+// scripted by the test, one read at a time: a script may hold it, fail it
+// with a 500, or drop its connection with no answer.
 
 import http from 'node:http'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { serverTime } from './log-entries.mjs'
@@ -159,6 +174,7 @@ const ROUTES = [
   [/^\/api\/usage$/, ['GET']],
   [/^\/api\/files$/, ['POST'], ANSWERED],
   [/^\/api\/files\/([^/]*)$/, ['GET'], ANSWERED],
+  [/^\/api\/outputs$/, ['GET'], ANSWERED],
 ]
 
 // The most a file holds, and a picture; the most pixels on a picture's
@@ -232,9 +248,12 @@ function tagHeld(given, tag) {
 }
 
 // A file's ID, of the form the server gives one: 16 hexadecimal digits,
-// and a new one, made at random as the server makes one.
+// and a new one, made at random as the server makes one; and the ID of a
+// file under outputs/, by its path there, as the server gives it
+// (ports/files.py, output_id).
 export const FILE_ID = /^[0-9a-f]{16}$/
 const fileId = () => randomBytes(8).toString('hex')
+export const outputId = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
 
 // A file's name from X-File-Name, or null when it is not one: missing,
 // not percent-encoded UTF-8, empty, over 255 characters, or holding a
@@ -398,6 +417,8 @@ export function createStub({ root, fixtures }) {
     mcpServers: { servers: [], seen_at: null, connectors: null },
     // The account's usage, or null for none.
     usage: null,
+    // The files under outputs/, each {path, at, changed}.
+    outputs: [],
   }
   // The files the stub serves, by path: the test's, and each upload's.
   const served = new Map(Object.entries(fixtures.files ?? {}))
@@ -410,8 +431,9 @@ export function createStub({ root, fixtures }) {
   // The scripts of the next uploads, each run once, in order.
   const uploadScripts = []
   // The scripts of the next reads of a file, by its path, each run once,
-  // in order.
+  // in order; and of the next reads of the files under outputs/.
   const readScripts = new Map()
+  const listScripts = []
   // The folder the uploads are kept in, made at the first.
   let folder = null
   const turns = []
@@ -785,7 +807,9 @@ export function createStub({ root, fixtures }) {
     if (!res.destroyed) res.end(data.subarray(1))
   }
   async function fileAnswer(req, res, pathname, held = null) {
-    const file = served.get(pathname)
+    const listed = served.has(pathname) ? null : await outputOf(pathname.slice('/api/files/'.length))
+    if (listed?.refused) return refuse(res, ...refused(listed.refused))
+    const file = served.get(pathname) ?? listed?.file
     if (!file) return refuse(res, 404, 'not_found', 'No file has that ID.')
     let data
     let at
@@ -804,6 +828,73 @@ export function createStub({ root, fixtures }) {
     }
     res.writeHead(200, { ...headers, 'Content-Length': data.length })
     return ending(res, data, held)
+  }
+
+  // A file under outputs/, as the server lists one: its object, with its
+  // folder, when it changed and its refusal, and the file the stub serves;
+  // or null where its bytes are gone.
+  async function shownOutput({ path: where, at, changed }) {
+    const name = where.split('/').pop()
+    const id = outputId(where)
+    let data
+    try {
+      data = await readFile(at)
+    } catch {
+      return null
+    }
+    const named = [...name].length <= 255 && !/[\p{Cc}/\\]/u.test(name)
+    const found = !named ? { refused: 'bad_name' } : data.length > FILE_MOST ? { refused: 'too_large' } : typeOf(data, name)
+    const shown = {
+      id,
+      name,
+      media_type: found.type ?? null,
+      bytes: data.length,
+      width: found.width ?? null,
+      height: found.height ?? null,
+      direction: 'presented',
+      folder: where.split('/').slice(0, -1).join('/'),
+      changed: new Date(Math.floor(changed / 1000) * 1000).toISOString().replace('.000Z', '+00:00'),
+      refused: found.refused ?? null,
+    }
+    return { shown, refused: found.refused ?? null, file: found.refused ? null : { type: found.type, path: at, direction: 'presented', name } }
+  }
+  // The listed file of an ID, or null.
+  async function outputOf(id) {
+    const output = state.outputs.find((each) => outputId(each.path) === id)
+    return output ? shownOutput(output) : null
+  }
+  // GET /api/outputs, a page at a time, or what the read's script does.
+  async function outputsAnswer(res, search) {
+    const cursors = new URLSearchParams(search).getAll('before')
+    const told = 'This page of files is not one the server gave.'
+    const cursor = cursors.length === 1 ? /^(-?[0-9]{1,20})\.([0-9a-f]{16})$/.exec(cursors[0]) : null
+    if (cursors.length > 1 || (cursors.length === 1 && !cursor)) return refuse(res, 400, 'bad_request', told)
+    const order = (each) => [-BigInt(each.changed) * 1000000n, outputId(each.path)]
+    const after = (each) => {
+      if (!cursor) return true
+      const [time, id] = order(each)
+      const [since, from] = [-BigInt(cursor[1]), cursor[2]]
+      return time > since || (time === since && id > from)
+    }
+    const listed = state.outputs.filter(after).sort((a, b) => {
+      const [x, y] = [order(a), order(b)]
+      return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0
+    })
+    const page = listed.slice(0, 50)
+    const files = (await Promise.all(page.map(shownOutput))).filter(Boolean).map((each) => each.shown)
+    const last = page[page.length - 1]
+    return json(res, 200, { files, before: listed.length > 50 ? `${BigInt(last.changed) * 1000000n}.${outputId(last.path)}` : null })
+  }
+  async function outputsRead(req, res) {
+    const search = new URL(req.url, 'http://stub').search
+    const script = listScripts.shift()
+    if (!script) return outputsAnswer(res, search)
+    await script({
+      wait: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      answer: () => outputsAnswer(res, search),
+      fail: () => refuse(res, 500, 'failed', 'Something went wrong.'),
+      drop: () => req.socket.destroy(),
+    }, stub)
   }
 
   // The page of earlier messages from the one at from, newest first, with
@@ -1057,6 +1148,8 @@ export function createStub({ root, fixtures }) {
         return uploadFile(req, res)
       case `GET ${ROUTES[17][0].source}`:
         return fileBytes(req, res, pathname, raw)
+      case `GET ${ROUTES[18][0].source}`:
+        return outputsRead(req, res)
       case `POST ${ROUTES[9][0].source}`: {
         if (!body || Object.keys(body).length !== 0) return refuse(res, 400, 'bad_request', 'The body is an empty JSON object, {}.')
         const index = state.unsaved.findIndex((session) => session.id === id)
@@ -1160,6 +1253,10 @@ export function createStub({ root, fixtures }) {
     uploads,
     upload(script) {
       uploadScripts.push(script)
+    },
+    // The next read of the files under outputs/'s script.
+    readOutputs(script) {
+      listScripts.push(script)
     },
     // The next read of the file of this ID's script.
     read(id, script) {

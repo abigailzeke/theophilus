@@ -8,7 +8,7 @@
 //   fake memory, with its Files port over a Workspace of its own and Claude
 //   Code's stand-in, started as real.mjs starts it, by startReal().
 //
-// A server is begun with { messages, earlier, files, takingIn }: the open
+// A server is begun with { messages, earlier, files, takingIn, outputs }: the open
 // session's messages, oldest first, and the earlier sessions' messages,
 // newest first, each session wrapped up by the user and its update done,
 // but, `takingIn`, the newest, wrapped up by the schedule and its update
@@ -17,7 +17,10 @@
 // each file's ID, the path its bytes lie at, or null for a file whose bytes
 // are gone. A file's type, name and direction are its object's alone, and
 // begin() refuses, before either server starts, a file of a message with no
-// path given and a path given for a file no message holds. The names are
+// path given and a path given for a file no message holds; and `outputs`,
+// the files under outputs/ in the Workspace, each {path, at, changed}, its
+// path there, where its bytes lie, and when it was last changed, in
+// milliseconds since 1970, which GET /api/outputs lists. The names are
 // NAMES, confirmed. Begun, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is
@@ -45,6 +48,8 @@
 //   times it read the bytes of the file of that ID, each as the server
 //   itself can say it;
 // - read(), the conversation, as GET /api/messages gives it;
+// - outputGone(path), the file at that path under outputs/ removed, as the
+//   agent or the user may remove one;
 // - end().
 // The stub's own handle, `stub`, is the stub's alone: a journey that
 // scripts it runs on the stub alone, and says why (`stubAlone`).
@@ -240,7 +245,7 @@ export const stubServer = {
   scripted: true,
   // The folder its pictures go to, within a drive's own.
   pictures: '',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [] } = {}) {
     const served = Object.fromEntries(filesOf({ messages, earlier, files }).map(({ file, at }) => [`/api/files/${file.id}`, { type: file.media_type, path: at, direction: file.direction, name: file.name }]))
     const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
     stub.state.names = { confirmed: true, ...NAMES }
@@ -248,6 +253,7 @@ export const stubServer = {
     stub.state.earlier = structuredClone(earlier)
     stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
     if (takingIn) stub.state.earlierSessions[earlier[0].session] = { consolidation: 'pending', wrapped_up_at: new Date().toISOString(), wrapped_up_by: 'schedule' }
+    stub.state.outputs = structuredClone(outputs)
     const url = await stub.start()
     return {
       url,
@@ -305,6 +311,9 @@ export const stubServer = {
       uploads: (made) => counted(async () => stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/files').length, made),
       reads: async (id) => stub.log.filter((entry) => entry.method === 'GET' && entry.path === `/api/files/${id}`).length,
       read: read(url),
+      outputGone: async (where) => {
+        stub.state.outputs = stub.state.outputs.filter((each) => each.path !== where)
+      },
       end: () => stub.stop(),
     }
   },
@@ -314,12 +323,14 @@ export const realServer = {
   name: 'the real server',
   scripted: false,
   pictures: 'real',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [] } = {}) {
     filesOf({ messages, earlier, files })
     const server = await startReal()
     try {
       const { kept } = await server.command({ conversation: { names: NAMES, messages, earlier, files, taking_in: takingIn } })
       if (kept !== messages.length + earlier.length) throw new Error(`the real server kept ${kept} messages of the ${messages.length + earlier.length} given`)
+      const written = (await server.command({ outputs })).outputs
+      if (written !== outputs.length) throw new Error(`the real server wrote ${written} files under outputs/ of the ${outputs.length} given`)
     } catch (error) {
       await server.stop().catch(() => {})
       throw error
@@ -358,6 +369,7 @@ export const realServer = {
       uploads: (made) => counted(async () => (await server.command({ received: {} })).uploads, made),
       reads: async (id) => (await server.command({ reads: id })).reads,
       read: read(url),
+      outputGone: (where) => server.command({ output_gone: where }),
       end: () => server.stop(),
     }
   },

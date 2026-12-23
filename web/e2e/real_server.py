@@ -79,12 +79,21 @@ answered by one line of JSON:
                 presented every one, or null until then>}.
   land          Lets a reply held after its files be written. Answers
                 {"land": true}.
+  outputs       Given a list of {"path", "at", "changed"}: each file
+                written under OUTPUTS at its path there, as the agent's
+                Write leaves one, from the bytes at "at", and last changed
+                at "changed", in milliseconds since 1970, so that GET
+                /api/outputs lists it from the Workspace alone. Answers
+                {"outputs": <how many>}.
+  output_gone   Given a path under OUTPUTS, removes the file there, as the
+                agent or the user may. Answers {"gone": <whether it was>}.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
 
 import http.client
 import json
+import os
 import shutil
 import sys
 import threading
@@ -343,6 +352,25 @@ def _kept(messages, session, served, memory, workspace):
             attachments=tuple(held)))
 
 
+def outputs(given, workspace):
+    """Writes each file of given under OUTPUTS, and gives how many."""
+    for each in given:
+        where = workspace / OUTPUTS / each["path"]
+        where.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(each["at"], where)
+        changed = each["changed"] * 10 ** 6
+        os.utime(where, ns=(changed, changed))
+    return {"outputs": len(given)}
+
+
+def output_gone(given, workspace):
+    """Removes the file under OUTPUTS at the path given."""
+    where = workspace / OUTPUTS / given
+    gone = where.is_file()
+    where.unlink(missing_ok=True)
+    return {"gone": gone}
+
+
 def main():
     folder = Path(sys.argv[1])
     (folder / "settings").mkdir(mode=0o700, exist_ok=True)
@@ -453,6 +481,8 @@ def main():
         "presenting": provider.present,
         "presented": lambda given: {"files": provider.presented},
         "land": land,
+        "outputs": lambda given: outputs(given, workspace),
+        "output_gone": lambda given: output_gone(given, workspace),
     }
     server = ApiServer(
         chat=chat,
