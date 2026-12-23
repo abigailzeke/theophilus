@@ -11,10 +11,15 @@ file there is as it was, and a write that fails leaves nothing beside it.
 
 A write cut off, by a crash among other causes, can leave its new file
 half written; the next write of that path removes it. So a path has one
-writer at a time, which each class that writes here sees to by a lock."""
+writer at a time, which each class that writes here sees to by a lock.
+
+read_whole reads one back: the regular file at a path, and nothing put in
+its place, up to a limit."""
 
 import contextlib
+import errno
 import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -22,11 +27,52 @@ from pathlib import Path
 # what mkstemp adds, and this.
 _NEW = ".new"
 
+# Why what is at a path is not read, each a word the log keeps.
+NOT_A_FILE = "not_a_file"
+TOO_LARGE = "too_large"
+
 
 class NotFlushed(OSError):
     """The new file is whole and in its place, and the folder's entries
     could not be flushed after it, so a crash of the machine may still
     undo it."""
+
+
+class NotRead(Exception):
+    """What is at the path is not a file that is read: a link, a folder or
+    anything else that is no regular file, or one over the limit. reason is
+    a word above."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def read_whole(path: Path, limit: int) -> bytes:
+    """Return the bytes of the regular file at path, at most limit of them.
+
+    A link there is not followed, and a FIFO is not waited for. Raises
+    NotRead for either, or for a file over limit; FileNotFoundError when
+    nothing is there; and any other OSError when the system cannot read
+    it."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW |
+                             os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise NotRead(NOT_A_FILE) from None
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise NotRead(NOT_A_FILE)
+        data = b""
+        while piece := os.read(descriptor, limit + 1 - len(data)):
+            data += piece
+    finally:
+        os.close(descriptor)
+    if len(data) > limit:
+        raise NotRead(TOO_LARGE)
+    return data
 
 
 def write_whole(path: Path, data: bytes) -> None:

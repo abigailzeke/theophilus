@@ -15,12 +15,11 @@ from theophilus.dashboard_file import (
     FILE_NAME,
     LIMIT,
     NEWER_VERSION,
-    NOT_A_FILE,
     NOT_CHOICES,
-    TOO_LARGE,
     Chosen,
     DashboardFile,
 )
+from theophilus.whole_file import NOT_A_FILE, TOO_LARGE
 
 
 @pytest.fixture

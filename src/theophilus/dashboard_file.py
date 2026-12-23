@@ -20,10 +20,7 @@ made: one the system cannot read now, and one of a newer version, whose
 choices this module cannot tell."""
 
 import contextlib
-import errno
 import json
-import os
-import stat
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -31,7 +28,12 @@ from pathlib import Path
 from typing import Any
 
 from theophilus.dashboard import ChoiceRefused
-from theophilus.whole_file import NotFlushed, write_whole
+from theophilus.whole_file import (
+    NotFlushed,
+    NotRead,
+    read_whole,
+    write_whole,
+)
 
 # The file's name, in the directory it is kept in, and the version of its
 # shape that this module reads and writes.
@@ -41,9 +43,8 @@ VERSION = 1
 # The most bytes read of it: room for thousands of panels.
 LIMIT = 1024 * 1024
 
-# Why a file counts as no choice made, each a word the log keeps.
-NOT_A_FILE = "not_a_file"
-TOO_LARGE = "too_large"
+# Why a file counts as no choice made, each a word the log keeps, beside
+# those a file is not read by.
 CANNOT_READ = "cannot_read"
 NOT_CHOICES = "not_choices"
 NEWER_VERSION = "newer_version"
@@ -103,13 +104,11 @@ class DashboardFile:
         """Return the object the file holds, or an empty one when it is
         missing. Raises OSError when the system cannot read it."""
         try:
-            data = json.loads(self._bytes().decode("utf-8"))
+            data = json.loads(read_whole(self.path, LIMIT).decode("utf-8"))
         except FileNotFoundError:
             return {}
-        except OSError as error:
-            if error.errno == errno.ELOOP:
-                raise _Unread(NOT_A_FILE) from None
-            raise
+        except NotRead as unread:
+            raise _Unread(unread.reason) from None
         except (ValueError, RecursionError):
             raise _Unread(NOT_CHOICES) from None
         version = data.get("version") if isinstance(data, dict) else None
@@ -121,24 +120,6 @@ class DashboardFile:
                 not all(isinstance(shown, bool)
                         for shown in data["shown"].values()):
             raise _Unread(NOT_CHOICES)
-        return data
-
-    def _bytes(self) -> bytes:
-        """Return the bytes of the regular file at the path. A link there is
-        not followed, and raises OSError with ELOOP; a FIFO is not waited
-        for."""
-        descriptor = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW |
-                             os.O_CLOEXEC | os.O_NONBLOCK)
-        try:
-            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                raise _Unread(NOT_A_FILE)
-            data = b""
-            while piece := os.read(descriptor, LIMIT + 1 - len(data)):
-                data += piece
-        finally:
-            os.close(descriptor)
-        if len(data) > LIMIT:
-            raise _Unread(TOO_LARGE)
         return data
 
     def _write(self, data: dict[str, Any]) -> None:

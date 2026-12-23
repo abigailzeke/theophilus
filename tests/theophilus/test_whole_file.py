@@ -1,5 +1,6 @@
 """The one writer of Theophilus's own small files (theophilus.whole_file):
-a file is put in its place whole or not at all; and the three that write
+a file is put in its place whole or not at all; the reader of one, which
+reads a regular file and nothing in its place; and the three that write
 through it, the settings, the agent's photo and the dashboard's choices,
 each keep what it keeps."""
 
@@ -15,7 +16,14 @@ from theophilus.agent_photo import AgentPhoto
 from theophilus.dashboard_file import DashboardFile
 from theophilus.ports.memory import Parties
 from theophilus.user_settings import UserSettings
-from theophilus.whole_file import NotFlushed, write_whole
+from theophilus.whole_file import (
+    NOT_A_FILE,
+    TOO_LARGE,
+    NotFlushed,
+    NotRead,
+    read_whole,
+    write_whole,
+)
 
 SOURCE = Path(user_settings.__file__).parent
 
@@ -108,6 +116,40 @@ def test_only_what_a_write_of_the_same_path_left_is_removed(path, tmp_path):
     write_whole(path, b"mine")
     assert set(os.listdir(tmp_path)) == {*others, path.name,
                                          ".kept.json.folder.new"}
+
+
+# Reading one back.
+
+
+def not_read(path, limit=8):
+    """The word a thing at path is not read by."""
+    with pytest.raises(NotRead) as raised:
+        read_whole(path, limit)
+    assert str(raised.value) == raised.value.reason
+    return raised.value.reason
+
+
+def test_a_file_is_read_whole_up_to_its_limit(path):
+    for data in (b"", b"\x00seven\xff", b"8 bytes."):
+        write_whole(path, data)
+        assert read_whole(path, 8) == data
+    write_whole(path, b"9 bytes..")
+    assert not_read(path) == TOO_LARGE
+
+
+def test_a_missing_file_is_told_apart_from_one_that_is_not_read(path):
+    with pytest.raises(FileNotFoundError):
+        read_whole(path, 8)
+
+
+def test_a_link_a_folder_and_a_fifo_are_not_read_and_hold_nobody(
+        path, tmp_path):
+    (tmp_path / "elsewhere").write_bytes(b"left")
+    for make in (lambda: path.symlink_to(tmp_path / "elsewhere"), path.mkdir,
+                 lambda: os.mkfifo(path)):
+        make()
+        assert not_read(path) == NOT_A_FILE
+        path.rmdir() if path.is_dir() else path.unlink()
 
 
 # The three that write through it.
