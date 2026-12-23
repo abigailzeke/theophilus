@@ -3,8 +3,8 @@ made in a temporary folder and started on port 0, is walked object by
 object, through attributes, a partial's function and arguments, a
 function's closure, a bound method's object, and lists, tuples, sets and
 dicts, and no Mind Palace adapter, Claude Code adapter, key file adapter,
-Files adapter or User settings is reached by any edge but a proxy's own
-inner. Every function given to the API server, the Scheduler and the
+Files adapter, usage file adapter or User settings is reached by any edge
+but a proxy's own inner. Every function given to the API server, the Scheduler and the
 Worker is a recording wrapper, and the Tool server's permissions is the
 wrapper of Guardrails' request.
 
@@ -134,7 +134,8 @@ def test_no_adapter_is_reached_but_through_its_proxy(theophilus):
     leaks, through = walked(theophilus)
     assert leaks == []
     assert through == {"MindPalaceMemory", "ClaudeCodeProvider",
-                       "KeyFileSecretStore", "UserSettings", "WorkspaceFiles"}
+                       "KeyFileSecretStore", "UsageFile", "UserSettings",
+                       "WorkspaceFiles"}
 
 
 def test_a_raw_adapter_kept_anywhere_is_found(theophilus):
@@ -182,7 +183,7 @@ def test_an_attribute_set_on_a_proxy_reaches_its_adapter(theophilus):
 def test_the_adapters_guarded_are_read_from_the_composition_root():
     assert {kind.__name__ for kind in GUARDED} == {
         "ClaudeCodeProvider", "KeyFileSecretStore", "MindPalaceMemory",
-        "UserSettings", "WorkspaceFiles"}
+        "UsageFile", "UserSettings", "WorkspaceFiles"}
 
 
 def test_the_adapter_of_a_port_added_later_is_guarded():

@@ -223,7 +223,7 @@ def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
     port_modules = {path.stem for path in
                     Path(ports.__file__).parent.glob("*.py")}
     assert port_modules == {"__init__", "files", "log", "memory", "notices",
-                            "provider", "secret_store"}
+                            "provider", "secret_store", "usage_store"}
 
 
 def test_the_folder_it_says_to_write_under_is_the_one_a_write_is_allowed_in(

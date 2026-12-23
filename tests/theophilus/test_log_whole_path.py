@@ -636,9 +636,9 @@ def test_the_entry_point_records_the_signal_and_closes_the_log(tmp_path):
                           "WHERE component = 'theophilus' ORDER BY id") \
             .fetchall()
     assert [name for name, _ in kept] == [
-        "starting", "memory_key_made", "started", "stopping",
-        "memory.close", "stopped"]
-    assert json.loads(kept[3][1]) == {"signal": "SIGTERM"}
+        "starting", "memory_key_made", "usage_store.read", "started",
+        "stopping", "memory.close", "stopped"]
+    assert json.loads(kept[4][1]) == {"signal": "SIGTERM"}
     assert not os.path.exists(tmp_path / "log" / "log.db-wal") or \
         os.path.getsize(tmp_path / "log" / "log.db-wal") == 0
 

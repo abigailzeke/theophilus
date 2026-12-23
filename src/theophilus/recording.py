@@ -89,6 +89,7 @@ from theophilus.ports.memory import (
 from theophilus.ports.notices import Notices
 from theophilus.ports.provider import CallFailed, Provider, Unavailable
 from theophilus.ports.secret_store import SecretStore
+from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.tool_server import Board
 from theophilus.use_cases.chat_turn import AlreadySent, MessageRefused, NoNames
 from theophilus.use_cases.first_words import (
@@ -579,10 +580,20 @@ FILES = Table(Files, "files", (FileRefused, BodyRefused), {
         "info", lambda call: {"deleted": call.result} if _ok(call) else {}),
 })
 
+# The account's latest usage, by whether one is kept alone, never what it
+# says; a usage that could not be read or kept is a warning, with why under
+# reason.
+USAGE_STORE = Table(UsageStore, "usage_store", (UsageUnavailable,), {
+    "read": Member(
+        "debug", lambda call: {"present": call.result is not None}
+        if _ok(call) else {}),
+    "save": Member("debug"),
+})
+
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
     MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, NOTICES,
-    FILES)}
+    FILES, USAGE_STORE)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its

@@ -3,12 +3,12 @@
 It makes an outbound adapter behind each port: Mind Palace behind the
 Memory port, Claude Code twice behind the Provider port, the key file
 behind the Secret store port, the SQLite log behind the Log port, the
-Workspace behind the Files port, and the notice board behind the Notices
-port. It binds each use case to its ports
-and gives it to the API server, the Tool server, the Scheduler or the
-Worker, which call it. The App's folder is APP_FILES when it holds an
-index.html, and None otherwise, so that a checkout that has not built the
-App still starts.
+Workspace behind the Files port, the usage's file behind the Usage store
+port, and the notice board behind the Notices port. It binds each use case
+to its ports and gives it to the API server, the Tool server, the
+Scheduler or the Worker, which call it. The App's folder is APP_FILES when
+it holds an index.html, and None otherwise, so that a checkout that has
+not built the App still starts.
 
 Logging. Each adapter, User settings and the agent's photo is put at once
 behind a recording proxy for each caller, and no raw adapter is kept
@@ -54,7 +54,9 @@ What the parts share:
 - The usage: the account's usage of its window, as a run of either
   provider reports it, to one holder, so that the latest of the two is
   the one the API server serves, until its window starts again by the
-  clock. Held in the process only, and never logged.
+  clock. The holder keeps each through the Usage store port, beside the
+  Settings file, and reads it back once, as it is made, so that a restart
+  loses none. What it says is never logged.
 - Servers seen: the MCP servers each message's run names as it starts,
   with the time, each server's tools and whether the run had the
   account's connectors on. Held in the process only, and announced as
@@ -151,6 +153,7 @@ Standard error keeps what the log cannot:
 - the log's own failures to open or to write;
 - last, how many log entries could not be kept, when any could not."""
 
+import contextlib
 import errno
 import fcntl
 import os
@@ -193,6 +196,7 @@ from theophilus.adapters.outbound.key_file import (
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.adapters.outbound.sqlite_log import FILE_NAME as LOG_FILE
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
+from theophilus.adapters.outbound.usage_file import UsageFile
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.agent_photo import AgentPhoto
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
@@ -206,6 +210,7 @@ from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.ports.usage_store import UsageStore, UsageUnavailable
 from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
 from theophilus.tool_server import (
     PRESENT_TOOL,
@@ -512,8 +517,11 @@ class Theophilus:
         self.models_used = _ModelsUsed()
         chosen = _models_of(settings_of["provider"])
         # The account's usage, as the latest run of either provider
-        # reported it, until its window starts again by the clock.
-        self.usage = _LatestUsage(clock)
+        # reported it, until its window starts again by the clock, kept
+        # beside the Settings file from one start to the next.
+        self.usage = _LatestUsage(clock, recorder.proxy(
+            UsageFile(configuration.settings_dir), "theophilus",
+            "usage_store"))
         # The notice board: every part that changes what the App reads
         # announces to it, and the API server serves it to every open App.
         # servers_seen holds the MCP servers the latest message's run named,
@@ -888,19 +896,33 @@ class _LatestUsage:
     """The account's usage, as the latest run to report one reported it,
     whichever provider ran it, the latest to arrive.
 
-    Held in the process only, and never logged: none until a run has
-    reported one, none once its window has started again by clock, and
-    none after a restart."""
+    Kept in store too, which is read once, here, so that a restart starts
+    with the latest: none until a run has reported one, and none once its
+    window has started again by clock. A usage the store cannot read is
+    none, and one it cannot keep is held in the process alone: neither
+    stops a start or a run."""
 
-    def __init__(self, clock: Callable[[], datetime]) -> None:
+    def __init__(self, clock: Callable[[], datetime],
+                 store: UsageStore) -> None:
         self._clock = clock
+        self._store = store
+        # _saving is held while a usage is held and saved, so that the
+        # latest held is the latest saved; _lock only while one is held or
+        # read, so that no read waits for the store.
+        self._saving = threading.Lock()
         self._lock = threading.Lock()
-        self._usage: Usage | None = None
+        try:
+            self._usage = store.read()
+        except UsageUnavailable:
+            self._usage = None
 
     def hold(self, usage: Usage) -> None:
         """Keep usage as the latest."""
-        with self._lock:
-            self._usage = usage
+        with self._saving:
+            with self._lock:
+                self._usage = usage
+            with contextlib.suppress(UsageUnavailable):
+                self._store.save(usage)
 
     def read(self) -> Usage | None:
         """Return the latest usage, or None when there is none or its
