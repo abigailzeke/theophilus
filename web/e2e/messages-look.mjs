@@ -133,17 +133,29 @@ export function repliesLook() {
   return problems
 }
 
-// A reply's formatting, a messenger's: no reply holds a heading or a rule;
-// each heading a reply was written with, its words given in `headings`, is
-// a line of its own in the reply's bold, in every other respect as the
-// words of its paragraphs are, and 8 from the block after it, as any two
-// blocks of a tile stand; and two tiles stand 4 apart, whether a rule or a
-// paragraph cut them.
+// A reply's formatting, a messenger's:
+// - no reply holds a heading or a rule; each heading a reply was written
+//   with, its words given in `headings`, is a line of its own in the
+//   reply's bold, in every other respect as the words of its paragraphs
+//   are, and 8 from the block after it, as any two blocks of a tile stand;
+// - a link has the weight of the words it stands in, bold or not;
+// - a quotation has A's bar and A's grey, its words upright and at the
+//   tile's weight, but for the italics it was written with;
+// - an item's words stand in a block; two blocks of an item stand 4 apart,
+//   as two items do, and two of a quotation 8, whether or not a rule was
+//   written between them;
+// - two tiles stand 4 apart, whether a rule or a paragraph cut them.
+// The replies read hold a link in bold and one that is not, and an item and
+// a quotation of two paragraphs each, the quotation's with italics.
 export function formattingLook(headings) {
-  const step = parseFloat(window.e2e.themed('width', '--spacing'))
+  const { colour, themed } = window.e2e
+  const step = parseFloat(themed('width', '--spacing'))
   const problems = []
   const near = (what, found, wanted) => {
     if (Math.abs(found - wanted) > 0.5) problems.push(`${what}: ${found.toFixed(2)}, where A gives ${wanted}`)
+  }
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where A gives ${JSON.stringify(wanted)}`)
   }
   const apart = (above, below) => below.getBoundingClientRect().top - above.getBoundingClientRect().bottom
   const face = (element) => {
@@ -168,10 +180,27 @@ export function formattingLook(headings) {
     if (line.nextElementSibling) near(`"${words}", the room under it`, apart(line, line.nextElementSibling), 2 * step)
     if (line.previousElementSibling) near(`"${words}", the room above it`, apart(line.previousElementSibling, line), 2 * step)
   }
-  for (const reply of replies) {
-    const tiles = [...reply.querySelectorAll('[data-testid=reply-tile]')]
-    tiles.slice(1).forEach((tile, index) => near(`the room above a reply's tile ${index + 2}`, apart(tiles[index], tile), step))
+  const found = (selector) => replies.flatMap((reply) => [...reply.querySelectorAll(selector)])
+  const said = (element) => `"${element.textContent.trim().slice(0, 30)}"`
+  for (const held of ['strong a', 'p > a', 'blockquote > p + p', 'blockquote em', 'li > p + p']) if (!found(held).length) problems.push(`no reply holds ${held}`)
+  for (const link of found('a')) want(`the link ${said(link)}, its weight`, getComputedStyle(link).fontWeight, getComputedStyle(link.parentElement).fontWeight)
+  for (const quote of found('blockquote')) {
+    const style = getComputedStyle(quote)
+    const tile = getComputedStyle(quote.closest('[data-testid=reply-tile]'))
+    want(`the quotation ${said(quote)}, its bar`, `${style.borderLeftWidth} ${style.borderLeftStyle} ${style.borderLeftColor}`, `${step}px solid ${colour('border')}`)
+    want(`the quotation ${said(quote)}, its words`, [style.color, style.fontStyle, style.fontWeight], [colour('muted-foreground'), 'normal', tile.fontWeight])
   }
+  for (const words of found('blockquote em')) want(`the italics ${said(words)} of a quotation`, [words, words.parentElement].map((each) => getComputedStyle(each).fontStyle), ['italic', 'normal'])
+  for (const item of found('li')) {
+    const bare = [...item.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+    if (bare.length) problems.push(`the item ${said(item)} holds words that stand in no block`)
+  }
+  const rooms = (holders, room) => {
+    for (const each of holders) [...each.children].slice(1).forEach((below, index) => near(`the room above ${said(below)} in a ${each.dataset.testid ?? each.localName}`, apart(each.children[index], below), room))
+  }
+  rooms(replies, step)
+  rooms(found('ul, ol, li'), step)
+  rooms(found('blockquote'), 2 * step)
   return problems
 }
 

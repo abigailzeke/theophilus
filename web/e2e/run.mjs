@@ -39,6 +39,8 @@ const REPLY = [
   'A plan, a day at a time:',
   '',
   '1. **The Duomo**, early, before the queues.',
+  '   ***',
+  '   Its dome has a ticket of its own.',
   '2. The Uffizi, booked ahead.',
   '',
   '| Day | Morning | Afternoon | Evening | Train | Fare |',
@@ -52,11 +54,25 @@ const REPLY = [
   '',
   '#### Before you leave',
   '',
-  '> Open daily from 8:15.',
+  '- Keep both tickets.',
+  '',
+  '  They are read again on the way out.',
+  '',
+  '  ---',
+  '',
+  '  > Stamp them *before* the train leaves.',
+  '',
+  '- Bring water.',
+  '',
+  '### [Opening hours](https://example.com/hours)',
+  '',
+  '> Open *daily* from 8:15.',
+  '>',
+  '> Closed on 1 May.',
   '>',
   '> ---',
   '>',
-  '> Closed on 1 May.',
+  '> Last entry at 18:00.',
   '',
   '---',
   '',
@@ -229,13 +245,15 @@ async function run(variant) {
       assert.equal(target, '_blank')
       assert.equal(rel, 'noopener noreferrer')
     }
-    // Its two headings are lines in bold, and its two rules nothing, one
-    // of them the room between two of its tiles; and a screen reader is
-    // given the headings as text, with no heading and no separator.
-    assert.deepEqual(await page.evaluate(formattingLook, ['Five days in Florence', 'Before you leave']), [], `${variant.name}: a reply's formatting`)
+    // Its three headings are lines in bold, one of them a link, its rules
+    // nothing but the room they stand in, and its quotations and its
+    // lists' items as a messenger draws them; and a screen reader is given
+    // the headings as text, with no heading, no separator and no quotation
+    // mark the agent did not write.
+    assert.deepEqual(await page.evaluate(formattingLook, ['Five days in Florence', 'Before you leave', 'Opening hours (example.com)']), [], `${variant.name}: a reply's formatting`)
     const announced = await rolesIn(page, '[data-testid=agent-message]')
-    assert.deepEqual(announced.filter(({ role }) => role === 'heading' || role === 'separator'), [], `${variant.name}: a reply announces no heading and no separator`)
-    for (const words of ['Five days in Florence', 'Before you leave']) assert.ok(announced.some(({ role, name }) => role === 'StaticText' && name === words), `${variant.name}: "${words}" is heard as text`)
+    assert.deepEqual(announced.filter(({ role, name }) => role === 'heading' || role === 'separator' || /[“”]/.test(name)), [], `${variant.name}: a reply announces no heading, no separator and no quotation mark added`)
+    for (const words of ['Five days in Florence', 'Before you leave', 'Opening hours']) assert.ok(announced.some(({ role, name }) => role === 'StaticText' && name === words), `${variant.name}: "${words}" is heard as text`)
     await check(page, 'a reply')
     await shot(page, '02-reply')
 
