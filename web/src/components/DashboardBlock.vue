@@ -31,10 +31,10 @@ const rows = computed<{ of: Block, items: BlockItem[] }>((before) => {
   return before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items }
 })
 
-// A question in words, with the name alone of the file it is about.
-function asked({ number, asks, question, suggestion, why, file, picture }: Question): BlockQuestion {
+// A question in words, with the name of the file it is about.
+function asked({ number, asks, question, suggestion, why, fileName, picture }: Question): BlockQuestion {
   const suggested = suggestion === null ? null : { by: W.dashboard.suggests(props.agent), words: suggestion, stop: endsSentence(suggestion) ? '' : '.', why }
-  return { number, asks, says: W.dashboard.asks[asks], question, suggestion: suggested, file: file && file.slice(file.lastIndexOf('/') + 1), picture }
+  return { number, asks, says: W.dashboard.asks[asks], question, suggestion: suggested, file: fileName, picture }
 }
 
 // Worked out from the block and the name alone, so that these too are the

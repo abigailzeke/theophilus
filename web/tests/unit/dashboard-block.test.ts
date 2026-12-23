@@ -111,11 +111,12 @@ describe('a block of an opened panel', () => {
 
   const questions = (...items: Record<string, unknown>[]) => ({ blocks: [{ kind: 'questions', items: items.map((item, at) => ({ number: at + 1, asks: 'answer', question: 'Which night suits dinner with Nina?', time: here(23, 8), ...item })) }] })
 
-  it('is, of what the agent asks, each question with whose suggestion follows and why, or the name of its file, and never when it was asked', async () => {
+  it('is, of what the agent asks, each question with whose suggestion follows and why, the name of its file on a line of its own, and never when it was asked', async () => {
     const [block] = await drawn(questions(
       { suggestion: 'Tuesday at 20:00', why: 'Wednesday is the night before your early train.' },
-      { asks: 'review', question: 'Is this map ready to print?', suggestion: 'Yes, print it.', file: 'trips/map.md' },
-      { asks: 'comment', question: 'What is missing from the packing list?', file: 'trips/florence/packing-list.md' },
+      { asks: 'review', question: 'Is this map ready to print?', suggestion: 'Yes, print it.', file: 'trips/map.md', file_name: 'map.md' },
+      // A name alone, of a file whose path no block takes.
+      { asks: 'comment', question: 'What is missing from the packing list?', file_name: 'packing-list.md' },
       { question: 'Where to?' },
     ))
     const by = `${isolated('Lark')} suggests:`
@@ -123,16 +124,16 @@ describe('a block of an opened panel', () => {
       'block-questions',
       'To answer:', 'Which night suits dinner with Nina?', by, 'Tuesday at 20:00', '.', 'Wednesday is the night before your early train.',
       // A suggestion that ends by itself is given no stop.
-      'To review:', 'Is this map ready to print?', by, 'Yes, print it.',
+      'To review:', 'Is this map ready to print?', by, 'Yes, print it.', 'map.md',
       'To comment on:', 'What is missing from the packing list?', 'packing-list.md',
       'To answer:', 'Where to?',
     ])
     const said = [...made!.root.querySelectorAll('[data-slot=item-description]')].map((line) => line.textContent!.trim().replace(/\s+/g, ' '))
-    expect(said).toEqual([`${by} Tuesday at 20:00. Wednesday is the night before your early train.`, `${by} Yes, print it.`, 'packing-list.md'])
+    expect(said).toEqual([`${by} Tuesday at 20:00. Wednesday is the night before your early train.`, `${by} Yes, print it.`, 'map.md', 'packing-list.md'])
     // The suggestion alone is in the text's colour, and each string of the
     // agent's is isolated from the words beside it.
     expect([...made!.root.querySelectorAll('bdi.text-foreground')].map((words) => words.textContent)).toEqual(['Tuesday at 20:00', 'Yes, print it.'])
-    expect([...made!.root.querySelectorAll('bdi')].map((words) => words.textContent)).toEqual(expect.arrayContaining(['Which night suits dinner with Nina?', 'Wednesday is the night before your early train.', 'packing-list.md']))
+    expect([...made!.root.querySelectorAll('bdi')].map((words) => words.textContent)).toEqual(expect.arrayContaining(['Which night suits dinner with Nina?', 'Wednesday is the night before your early train.', 'map.md', 'packing-list.md']))
   })
 
   it('names the agent by no name where it is not known', async () => {
@@ -140,7 +141,7 @@ describe('a block of an opened panel', () => {
   })
 
   it('has nothing in a question that can be pressed or focused, and the mark of what it asks hidden from a screen reader, one for each', async () => {
-    await drawn(questions({ suggestion: 'Tuesday', why: 'It is free.' }, { asks: 'review', file: 'a.png', picture: 'a.png' }, { asks: 'comment', file: 'b.md' }))
+    await drawn(questions({ suggestion: 'Tuesday', why: 'It is free.' }, { asks: 'review', file: 'a.png', file_name: 'a.png', picture: 'a.png' }, { asks: 'comment', file: 'b.md', file_name: 'b.md' }))
     expect(made!.root.querySelector('a, button, input, textarea, select, [tabindex], [role=button], [role=link], [contenteditable]')).toBeNull()
     const marks = [...made!.root.querySelectorAll('[data-slot=block-asks]')]
     expect([marks.map((mark) => mark.getAttribute('aria-hidden')), new Set(marks.map((mark) => mark.innerHTML)).size]).toEqual([['true', 'true', 'true'], 3])
@@ -148,7 +149,7 @@ describe('a block of an opened panel', () => {
   })
 
   it('has a question’s picture at its row’s end, before the room kept there, with its place kept where it could not be loaded', async () => {
-    await drawn(questions({ asks: 'review', file: 'trips/map.png', picture: 'trips/map.png', changed: here(23, 9) }, { asks: 'comment', file: 'list.md' }))
+    await drawn(questions({ asks: 'review', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: here(23, 9) }, { asks: 'comment', file: 'list.md', file_name: 'list.md' }))
     const parts = (row: Element) => [...row.querySelector('[data-slot=item-link]')!.children].map((part) => (part as HTMLElement).dataset.slot)
     const [first, second] = [...made!.root.querySelectorAll('li')]
     expect([parts(first), parts(second)]).toEqual([['block-asks', 'item-content', 'block-picture', 'block-room'], ['block-asks', 'item-content', 'block-room']])
@@ -176,7 +177,7 @@ describe('a block of an opened panel', () => {
 
   it('draws every string as text, and none as markup', async () => {
     const mark = '<img src=x onerror=alert(1)>'
-    const said = (await drawn({ blocks: [{ kind: 'text', text: mark }, { kind: 'list', items: [{ title: mark, note: mark, detail: mark }] }, { kind: 'pairs', pairs: [{ name: mark, value: mark }] }, { kind: 'meter', label: mark, share: 0.5 }, { kind: 'status', tone: 'good', text: mark, note: mark }, { kind: 'questions', items: [{ number: 1, question: mark, suggestion: mark, why: mark }, { number: 2, question: mark, file: mark }] }] })).flat()
+    const said = (await drawn({ blocks: [{ kind: 'text', text: mark }, { kind: 'list', items: [{ title: mark, note: mark, detail: mark }] }, { kind: 'pairs', pairs: [{ name: mark, value: mark }] }, { kind: 'meter', label: mark, share: 0.5 }, { kind: 'status', tone: 'good', text: mark, note: mark }, { kind: 'questions', items: [{ number: 1, question: mark, suggestion: mark, why: mark }, { number: 2, question: mark, file_name: mark }] }] })).flat()
     expect([made!.root.querySelector('img'), said.filter((words) => words === mark).length]).toEqual([null, 14])
   })
 })

@@ -21,9 +21,9 @@ const comment: Partial<BlockQuestion> = { asks: 'comment', says: 'To comment on:
 <template>
   <div class="mx-auto flex max-w-column flex-col gap-3 px-4 py-8">
     <h2 class="text-xl font-semibold">block, questions</h2>
-    <div data-testid="kit-block-questions-asks" class="p-2"><Card><BlockQuestions :items="[one(1, { suggestion }), one(2, { ...review, suggestion: { ...suggestion, why: null } }), one(3, { ...comment, file: 'a-file.md' })]" /></Card></div>
+    <div data-testid="kit-block-questions-asks" class="p-2"><Card><BlockQuestions :items="[one(1, { suggestion }), one(2, { ...review, suggestion: { ...suggestion, why: null }, file: 'another-file.md' }), one(3, { ...comment, file: 'a-file.md' })]" /></Card></div>
     <div data-testid="kit-block-questions-bare" class="p-2"><Card><BlockQuestions :items="[one(1)]" /></Card></div>
-    <div data-testid="kit-block-questions-pictures" class="p-2"><Card><BlockQuestions :items="[one(1, { ...review, suggestion, picture: PICTURE }), one(2, { ...review, file: 'a-picture.png', picture: NONE }), one(3, { ...comment, file: 'a-file.md' })]" /></Card></div>
-    <div data-testid="kit-block-questions-long" class="p-2"><Card><BlockQuestions :items="[one(1, { ...review, question: LINE, suggestion: { by: `${LINE} suggests:`, words: LINE, stop: '.', why: LINE }, picture: PICTURE }), one(2, { ...comment, question: LONG, suggestion: { by: 'Somebody suggests:', words: LONG, stop: '.', why: LONG } }), one(3, { ...comment, file: LONG, picture: PICTURE })]" /></Card></div>
+    <div data-testid="kit-block-questions-pictures" class="p-2"><Card><BlockQuestions :items="[one(1, { ...review, suggestion, file: 'a-map.png', picture: PICTURE }), one(2, { ...review, file: 'a-picture.png', picture: NONE }), one(3, { ...comment, file: 'a-file.md' })]" /></Card></div>
+    <div data-testid="kit-block-questions-long" class="p-2"><Card><BlockQuestions :items="[one(1, { ...review, question: LINE, suggestion: { by: `${LINE} suggests:`, words: LINE, stop: '.', why: LINE }, file: LINE, picture: PICTURE }), one(2, { ...comment, question: LONG, suggestion: { by: 'Somebody suggests:', words: LONG, stop: '.', why: LONG }, file: LONG }), one(3, { ...comment, file: LONG, picture: PICTURE })]" /></Card></div>
   </div>
 </template>

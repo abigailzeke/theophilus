@@ -89,7 +89,8 @@ export type Asks = (typeof ASKS)[number]
 // A question from the agent, which the user answers in the conversation: its
 // number, by which it is told from the others; what it asks for, and what it
 // asks; the answer the agent suggests, and why; the file it is about, by its
-// path under outputs/, and its picture, by the address of its bytes; and
+// path under outputs/, and that file's name, which stands without the path
+// where the server gives none; its picture, by the address of its bytes; and
 // when it was asked, which nothing here draws.
 export interface Question {
   number: number
@@ -98,6 +99,7 @@ export interface Question {
   suggestion: string | null
   why: string | null
   file: string | null
+  fileName: string | null
   picture: string | null
   time: Moment | null
 }
@@ -183,9 +185,9 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     return items.length ? { kind: 'list', items } : null
   },
   questions: (given) => {
-    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, picture, changed, time }) =>
+    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, file_name: fileName, picture, changed, time }) =>
       isNumber(number) && isText(question)
-        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), picture: pictureOf(picture, changed), time: momentOf(time) }
+        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), fileName: orNull(fileName), picture: pictureOf(picture, changed), time: momentOf(time) }
         : null,
     )
     // One number is one question's alone.

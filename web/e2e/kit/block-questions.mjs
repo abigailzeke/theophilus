@@ -16,7 +16,7 @@ export default async function blockQuestions(kit) {
   const { page, check, state } = kit
   for (const each of ['asks', 'bare', 'pictures', 'long'].map((name) => `block-questions-${name}`)) {
     const problems = [...await page.$eval(state(each), blocksLook), ...await page.$eval(state(each), wordsLook), ...await page.$eval(state(each), rowsLook)]
-    check(`${each}: each row the card's width and 44 tall at the least, padded 12 by 16 and split from the next by a hairline: its mark 20 square in grey at its start, its question 12 after it and what is under that 2 below, and at its end its picture, 40 square, and the room of 16 kept after it`, problems.length === 0, problems.join(' | '))
+    check(`${each}: each row the card's width and 44 tall at the least, padded 12 by 16 and split from the next by a hairline: its mark 20 square in grey at its start, its question 12 after it and each line under that 2 below the one before, its file\'s name the last of them, and at its end its picture, 40 square, and the room of 16 kept after it`, problems.length === 0, problems.join(' | '))
   }
   const suggested = await page.$eval(state('block-questions-asks'), suggestionLook)
   check('block-questions-asks: whose suggestion it is in grey, the suggestion in the text\'s colour, and its stop and its reason in grey, on one line where there is room', suggested.length === 0, suggested.join(' | '))
@@ -26,8 +26,8 @@ export default async function blockQuestions(kit) {
   check('nothing in a question takes the keyboard or the look of a control', pressed.length === 0, pressed.join(' | '))
   const list = await page.accessibility.snapshot({ root: await page.$(`${state('block-questions-pictures')} [data-slot=block-questions]`), interestingOnly: false })
   const rows = (list?.children ?? []).filter((child) => child.role === 'listitem').map(wordsOf)
-  const heard = ['To review: A question? Somebody suggests: A suggestion. Its reason, which is a sentence.', 'To review: A question? a-picture.png', 'To comment on: A question? a-file.md']
-  check('block-questions-pictures: a list of three, each heard as what it asks for, its question and what is under that, with no picture and no mark', list?.role === 'list' && JSON.stringify(rows) === JSON.stringify(heard) && !/"role":"(image|img|graphics-[a-z]+)"/i.test(JSON.stringify(list)), JSON.stringify({ role: list?.role, rows }))
+  const heard = ['To review: A question? Somebody suggests: A suggestion. Its reason, which is a sentence. a-map.png', 'To review: A question? a-picture.png', 'To comment on: A question? a-file.md']
+  check('block-questions-pictures: a list of three, each heard as what it asks for, its question, what is suggested and its file\'s name, with no picture and no mark', list?.role === 'list' && JSON.stringify(rows) === JSON.stringify(heard) && !/"role":"(image|img|graphics-[a-z]+)"/i.test(JSON.stringify(list)), JSON.stringify({ role: list?.role, rows }))
 }
 
 // The words of a part of the accessibility tree, in their order.
@@ -59,10 +59,15 @@ function rowsLook(root) {
       if (!near(before.width, 40) || !near(before.height, 40) || !near(before.top, box.top + 12) || !near(before.left, words.right + 12)) said(`its picture ${before.width} by ${before.height} from ${before.left - words.right} after its words, ${before.top - box.top} down`)
       if (style.borderRadius !== themed('border-radius', '--radius-sm') || style.overflow !== 'hidden' || style.backgroundColor !== colour('muted')) said(`its picture's place ${style.borderRadius} ${style.overflow} ${style.backgroundColor}`)
     }
-    const [question, under, ...more] = [...content.children].filter((line) => getComputedStyle(line).position !== 'absolute')
-    if (question.dataset.slot !== 'item-title' || (under && under.dataset.slot !== 'item-description') || more.length) said(`it holds ${[...content.children].map((line) => line.dataset.slot ?? line.localName).join(' ')}`)
+    const [question, ...under] = [...content.children].filter((line) => getComputedStyle(line).position !== 'absolute')
+    if (question.dataset.slot !== 'item-title' || under.some((line) => line.dataset.slot !== 'item-description') || under.length > 2) said(`it holds ${[...content.children].map((line) => line.dataset.slot ?? line.localName).join(' ')}`)
     if (!near(question.getBoundingClientRect().left, words.left)) said(`its question from ${question.getBoundingClientRect().left - words.left}`)
-    if (under && !near(under.getBoundingClientRect().top - question.getBoundingClientRect().bottom, 2)) said(`what is under its question ${under.getBoundingClientRect().top - question.getBoundingClientRect().bottom} below`)
+    for (const [at, line] of under.entries()) {
+      const gap = line.getBoundingClientRect().top - (under[at - 1] ?? question).getBoundingClientRect().bottom
+      if (!near(gap, 2)) said(`line ${at + 1} under its question ${gap} below what is before it`)
+    }
+    // A suggestion is the first of them, and a file's name the last.
+    if (under.slice(1).some((line) => line.querySelector('bdi.text-foreground') || line.children.length !== 1)) said(`under its question ${under.map((line) => line.textContent.trim()).join(' | ')}`)
   }
   return problems
 }
@@ -93,6 +98,6 @@ function longLook(root) {
     // On a laptop its card is wide enough for the words of the first.
     if (window.innerWidth < 600 ? !isCut || Math.abs(lines(title) - 3) > 0.05 : lines(title) > 3.05) problems.push(`question ${at + 1} has ${lines(title)} lines, ${isCut ? 'cut' : 'whole'}`)
   }
-  for (const [at, under] of [...root.querySelectorAll('[data-slot=item-description]')].entries()) if (under.scrollHeight > under.clientHeight + 1 || getComputedStyle(under).webkitLineClamp !== 'none') problems.push(`what is under question ${at + 1} is cut`)
+  for (const [at, under] of [...root.querySelectorAll('[data-slot=item-description]')].entries()) if (under.scrollHeight > under.clientHeight + 1 || getComputedStyle(under).webkitLineClamp !== 'none') problems.push(`line ${at + 1} of those under the questions is cut`)
   return problems
 }

@@ -43,7 +43,7 @@ export interface BlockQuestion {
   // The answer suggested: whose it is, as "Lark suggests:"; the suggestion,
   // and the stop after it, or "" where it ends by itself; and why.
   suggestion?: { by: string, words: string, stop: string, why?: string | null } | null
-  // The name of the file it is about, shown where nothing is suggested.
+  // The name of the file it is about.
   file?: string | null
   // The address of that file's picture.
   picture?: string | null
