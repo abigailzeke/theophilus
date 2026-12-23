@@ -1,0 +1,173 @@
+"""The Model Context Protocol's messages, in its revision 2026-07-28 alone,
+with nothing of HTTP but the headers that repeat a message's fields.
+
+A request stands by itself: it carries its revision and its client's
+capabilities in its _meta, and three headers repeat its revision, its method
+and the tool it calls. read parses a body into a Message, and check holds a
+message to its headers, its _meta and the revision, in that order. Each
+raises Refusal for the first thing that is wrong, with the status and the
+JSON-RPC error that answer it."""
+
+import base64
+import binascii
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+REVISION = "2026-07-28"
+
+# JSON-RPC's error codes, and the protocol's own.
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
+HEADER_MISMATCH = -32020
+UNSUPPORTED_VERSION = -32022
+
+DISCOVER = "server/discover"
+LIST_TOOLS = "tools/list"
+CALL_TOOL = "tools/call"
+
+# The method that opens a session in the revisions before this one.
+INITIALIZE = "initialize"
+
+VERSION_HEADER = "MCP-Protocol-Version"
+METHOD_HEADER = "Mcp-Method"
+NAME_HEADER = "Mcp-Name"
+HEADERS = (VERSION_HEADER, METHOD_HEADER, NAME_HEADER)
+
+_META = "io.modelcontextprotocol/"
+META_VERSION = f"{_META}protocolVersion"
+META_CAPABILITIES = f"{_META}clientCapabilities"
+META_SERVER = f"{_META}serverInfo"
+
+# How a header holds a value that a header cannot hold as it is.
+_BASE64 = ("=?base64?", "?=")
+
+
+class Refusal(Exception):
+    """A request is answered with this status and this JSON-RPC error."""
+
+    def __init__(self, status: int, code: int, message: str,
+                 data: Any = None, *,
+                 headers: Mapping[str, str] | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+        self.data = data
+        self.headers = dict(headers or {})
+
+
+@dataclass(frozen=True)
+class Message:
+    """A request, or a notification, whose id is None."""
+
+    method: str
+    id: str | int | None = None
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+def read(body: bytes) -> Message:
+    """The message a body holds."""
+    try:
+        held = json.loads(body.decode("utf-8"), parse_constant=_no_constant)
+    except (ValueError, RecursionError):
+        raise Refusal(400, PARSE_ERROR, "The body is not JSON.") from None
+    if not isinstance(held, dict) or held.get("jsonrpc") != "2.0" or \
+            not isinstance(held.get("method"), str) or \
+            not isinstance(held.get("params", {}), dict) or \
+            ("id" in held and not _is_id(held["id"])):
+        raise Refusal(400, INVALID_REQUEST,
+                      "The body is not one JSON-RPC 2.0 request or "
+                      "notification.")
+    return Message(held["method"], held.get("id"), held.get("params", {}))
+
+
+def check(message: Message, headers: Mapping[str, Sequence[str]]) -> None:
+    """Hold a message to its headers, its _meta and the revision. headers
+    gives every value each of the three was sent with."""
+    meta = message.params.get("_meta")
+    meta = meta if isinstance(meta, dict) else {}
+    if message.method == INITIALIZE:
+        raise Refusal(400, HEADER_MISMATCH,
+                      f"This server speaks revision {REVISION} alone, which "
+                      f"has no initialize. Each of its requests carries the "
+                      f"headers {VERSION_HEADER} and {METHOD_HEADER}.")
+    version = _header(headers, VERSION_HEADER)
+    if version is None or meta.get(META_VERSION, version) != version:
+        raise _mismatch(VERSION_HEADER, f"_meta's {META_VERSION}")
+    if _header(headers, METHOD_HEADER) != message.method:
+        raise _mismatch(METHOD_HEADER, "method")
+    if message.method == CALL_TOOL:
+        name = _header(headers, NAME_HEADER)
+        if name is None or _decoded(name) != message.params.get("name"):
+            raise _mismatch(NAME_HEADER, "params.name")
+    if message.id is not None:
+        if not isinstance(meta.get(META_VERSION), str) or \
+                not isinstance(meta.get(META_CAPABILITIES), dict):
+            raise Refusal(400, INVALID_PARAMS,
+                          f"A request carries {META_VERSION} and "
+                          f"{META_CAPABILITIES} in its _meta.")
+    if version != REVISION:
+        raise Refusal(400, UNSUPPORTED_VERSION,
+                      f"This server speaks revision {REVISION} alone.",
+                      {"supported": [REVISION], "requested": version})
+
+
+def result(id: str | int, held: Mapping[str, Any],
+           server: Mapping[str, str]) -> dict[str, Any]:
+    """The answer to a request that was carried out. server is the server's
+    name and version."""
+    return {"jsonrpc": "2.0", "id": id, "result": {
+        **held, "resultType": "complete", "_meta": {META_SERVER: server}}}
+
+
+def error(refusal: Refusal, id: str | int | None = None) -> dict[str, Any]:
+    """The answer to a request that was refused, with its ID where the
+    request was read far enough to know it."""
+    told: dict[str, Any] = {"code": refusal.code, "message": refusal.message}
+    if refusal.data is not None:
+        told["data"] = refusal.data
+    return {"jsonrpc": "2.0", **({} if id is None else {"id": id}),
+            "error": told}
+
+
+def _mismatch(header: str, field: str) -> Refusal:
+    return Refusal(400, HEADER_MISMATCH,
+                   f"The header {header} is missing, or differs from the "
+                   f"body's {field}.")
+
+
+def _header(headers: Mapping[str, Sequence[str]], name: str) -> str | None:
+    """The one value a header was sent with, or None when there is none.
+    Sent twice, it is as if missing, since it has no one value."""
+    values = headers.get(name) or ()
+    return values[0].strip() if len(values) == 1 else None
+
+
+def _decoded(value: str) -> str | None:
+    """A header's value out of its Base64 form, when it is in it."""
+    opening, closing = _BASE64
+    if not (value.startswith(opening) and value.endswith(closing)):
+        return value
+    try:
+        return base64.b64decode(value[len(opening):-len(closing)],
+                                validate=True).decode("utf-8")
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _is_id(value: Any) -> bool:
+    if isinstance(value, str):
+        try:
+            return value.encode("utf-8") is not None
+        except UnicodeEncodeError:
+            return False
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _no_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")

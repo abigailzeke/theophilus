@@ -1,0 +1,483 @@
+"""The MCP server: one endpoint, POST /mcp, over Streamable HTTP in one
+revision of the protocol, stateless.
+
+Two keys open it, the host's and the agent's, and the key a request carries
+decides which tools it is listed and which it may call. server/discover and
+tools/list never touch the memory, so they are answered while it is still
+being opened.
+
+A request is held to these checks in this order, and the first that fails
+answers it: its path, Host, Origin, HTTP method, key and rate; its body's
+type, length, size and arrival; then the message, its headers, its _meta,
+its revision, its method, its tool and the tool's arguments. Every refusal
+is a JSON-RPC error, with the request's ID once that is known. One that
+comes before the body was read never reads it: what the caller is still
+sending is dropped for LINGER seconds, so that the refusal reaches it.
+
+A connection carries one request, on a thread of its own, and is closed.
+At most CONNECTIONS are served at once, and the next waits its turn in the
+system's queue. A request has DEADLINE seconds to arrive whole, from when
+its connection is taken. The rate is counted over the second before each
+request, by key: one that would be more than RATE in it is refused, and is
+not itself counted.
+
+Nothing a request holds is ever written to standard error, where an
+unexpected fault is told by its class and its place in the code."""
+
+import hmac
+import io
+import socket
+import socketserver
+import sys
+import threading
+import time
+import traceback
+from collections import deque
+from collections.abc import Iterable
+from http.server import BaseHTTPRequestHandler
+from pathlib import PurePath
+from typing import Any
+from urllib.parse import urlsplit
+
+from palace.core.json_text import written
+from palace.core.memory import Memory
+from palace.inbound import mcp_messages as mcp
+from palace.inbound.mcp_messages import Message, Refusal
+from palace.inbound.tools import AGENT, HOST, INSTRUCTIONS, TOOLS, Tool, call
+from palace.names import CODE, PRODUCT
+
+PATH = "/mcp"
+
+# The largest body, in bytes: 8 MiB, which holds the longest message with
+# every character of it escaped.
+BODY = 8 * 1024 * 1024
+
+# Requests a second for one key.
+RATE = 50
+
+# Seconds: for a request to arrive whole and for each write of its answer;
+# for what a refused caller is still sending to be dropped; and for the
+# calls under way to end at a stop.
+DEADLINE = 10.0
+LINGER = 2.0
+STOP_WAIT = 5.0
+
+CONNECTIONS = 64
+
+# How long a client may keep the answers of server/discover and tools/list,
+# in milliseconds, and for whom: they vary by key.
+_KEPT = {"ttlMs": 3_600_000, "cacheScope": "private"}
+
+_LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
+
+_JSON = "application/json"
+
+# The longest first line of a request, in bytes.
+_LINE = 65536
+
+# How often a wait for a free place looks for a stop, in seconds.
+_LOOK = 0.1
+
+
+class McpServer:
+    """The server over memory. It is bound to address and port as it is
+    made, start serves it on a thread of its own, and stop ends it.
+
+    host_key and agent_key are the two keys. hosts are the values of Host it
+    answers to beside the loopback names at its port. release is the version
+    it names itself with."""
+
+    def __init__(self, memory: Memory, *, host_key: str, agent_key: str,
+                 address: str, port: int, release: str,
+                 hosts: Iterable[str] = (), deadline: float = DEADLINE,
+                 linger: float = LINGER, rate: int = RATE,
+                 connections: int = CONNECTIONS) -> None:
+        self.memory = memory
+        self.keys = {HOST: host_key.encode("ascii"),
+                     AGENT: agent_key.encode("ascii")}
+        self.rates = {key: _Rate(rate) for key in self.keys}
+        self.itself = {"name": CODE, "title": PRODUCT, "version": release}
+        self.deadline = deadline
+        self.linger = linger
+        self._server = _Server(address, port, connections, self)
+        at = self._server.server_address[1]
+        self.port: int = at
+        self.hosts = frozenset(
+            {f"{name}:{at}" for name in _LOOPBACK} |
+            # A client leaves out the port that HTTP has by default.
+            (set(_LOOPBACK) if at == 80 else set()) |
+            {host.lower() for host in hosts})
+        self._thread = threading.Thread(target=self._server.serve_forever,
+                                        args=(_LOOK,), name="palace-server",
+                                        daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Take no more requests, drop those still arriving, and wait at
+        most STOP_WAIT seconds for the calls under way."""
+        self._server.stopping.set()
+        self._server.shutdown()
+        self._thread.join()
+        self._server.server_close()
+        self._server.end(STOP_WAIT)
+
+    def whose(self, given: bytes) -> str | None:
+        """Whose key was given. Each key is compared, and in constant time,
+        so that the time tells nothing of either."""
+        same = [name for name, key in self.keys.items()
+                if hmac.compare_digest(key, given)]
+        return same[0] if same else None
+
+    def answer(self, message: Message, key: str) -> dict[str, Any]:
+        """The result of a request that passed every check before its
+        method."""
+        if message.method == mcp.DISCOVER:
+            told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
+            return {"supportedVersions": [mcp.REVISION],
+                    "capabilities": {"tools": {}}, **told, **_KEPT}
+        if message.method == mcp.LIST_TOOLS:
+            if message.params.get("cursor") is not None:
+                raise Refusal(200, mcp.INVALID_PARAMS,
+                              "The list of tools is one page, and has no "
+                              "cursor.")
+            return {"tools": [tool.listed() for tool in TOOLS
+                              if tool.key == key], **_KEPT}
+        if message.method == mcp.CALL_TOOL:
+            return call(_tool(message.params["name"], key), self.memory,
+                        message.params.get("arguments"))
+        raise Refusal(404, mcp.METHOD_NOT_FOUND,
+                      "This server has no such method.")
+
+
+def _tool(name: str, key: str) -> Tool:
+    for tool in TOOLS:
+        if tool.name == name:
+            if tool.key != key:
+                raise Refusal(403, mcp.INVALID_PARAMS,
+                              f"The tool {name} is not for this key.")
+            return tool
+    raise Refusal(200, mcp.INVALID_PARAMS, "There is no such tool.")
+
+
+class _Rate:
+    """The requests of one key in the last second."""
+
+    def __init__(self, most: int) -> None:
+        self._most = most
+        self._taken: deque[float] = deque()
+        self._guard = threading.Lock()
+
+    def takes(self) -> bool:
+        """Count a request, and return whether it is within the rate."""
+        with self._guard:
+            now = time.monotonic()
+            while self._taken and now - self._taken[0] >= 1:
+                self._taken.popleft()
+            if len(self._taken) >= self._most:
+                return False
+            self._taken.append(now)
+            return True
+
+
+class _Server(socketserver.TCPServer):
+    allow_reuse_address = True
+    request_queue_size = 128
+
+    def __init__(self, address: str, port: int, connections: int,
+                 mcp_server: McpServer) -> None:
+        self.mcp_server = mcp_server
+        self.stopping = threading.Event()
+        self._places = threading.BoundedSemaphore(connections)
+        self._guard = threading.Lock()
+        self._under_way: dict[socket.socket, threading.Thread] = {}
+        if ":" in address:
+            self.address_family = socket.AF_INET6
+        super().__init__((address, port), _Handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        """Serve a connection on a thread of its own, once there is a place
+        for it."""
+        while not self._places.acquire(timeout=_LOOK):
+            if self.stopping.is_set():
+                self.shutdown_request(request)
+                return
+        thread = threading.Thread(target=self._serve,
+                                  args=(request, client_address),
+                                  name="palace-request", daemon=True)
+        with self._guard:
+            self._under_way[request] = thread
+        try:
+            thread.start()
+        except RuntimeError:
+            # The system gives no more threads. The caller's connection is
+            # closed, and the server goes on.
+            with self._guard:
+                del self._under_way[request]
+            self._places.release()
+            raise
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """What the standard library would tell with the caller's address
+        and a message."""
+        error = sys.exception()
+        if isinstance(error, Exception):
+            tell(error)
+
+    def _serve(self, request: Any, client_address: Any) -> None:
+        try:
+            self.finish_request(request, client_address)
+        except OSError:
+            pass  # The caller has gone.
+        except Exception as error:
+            tell(error)
+        finally:
+            with self._guard:
+                self._under_way.pop(request, None)
+            self.shutdown_request(request)
+            self._places.release()
+
+    def end(self, most: float) -> None:
+        """Drop what is still arriving, and wait at most `most` seconds for
+        the answers under way."""
+        with self._guard:
+            under_way = dict(self._under_way)
+        for connection in under_way:
+            try:
+                connection.shutdown(socket.SHUT_RD)
+            except OSError:
+                pass
+        until = time.monotonic() + most
+        for thread in under_way.values():
+            thread.join(max(0.0, until - time.monotonic()))
+
+
+class _Unread(Exception):
+    """There is no request to answer: the caller sent none, or one that was
+    refused as it was parsed."""
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """One connection, and the one request it carries."""
+
+    protocol_version = "HTTP/1.1"
+    # The head and the body of an answer are two writes, and neither waits.
+    disable_nagle_algorithm = True
+    server: _Server
+
+    def setup(self) -> None:
+        self.mcp_server = self.server.mcp_server
+        self.timeout = self.mcp_server.deadline
+        # The request's ID, and whether its body was read to its end.
+        self.id: str | int | None = None
+        self.whole = False
+        super().setup()
+        self.arriving = _Arriving(
+            self.connection, time.monotonic() + self.mcp_server.deadline)
+        self.rfile.close()
+        self.rfile = io.BufferedReader(self.arriving)
+
+    def handle(self) -> None:
+        try:
+            try:
+                message, key = self._request()
+            except TimeoutError:
+                if self.arriving.begun:
+                    self._refuse(Refusal(408, mcp.INVALID_REQUEST,
+                                         "The request did not arrive whole "
+                                         "in time."))
+                return
+            if message.id is None:
+                self._send(202, None)
+            else:
+                self._send(200, mcp.result(
+                    message.id, self._result(message, key),
+                    self.mcp_server.itself))
+        except Refusal as refusal:
+            self._refuse(refusal)
+        except _Unread:
+            pass
+
+    def _request(self) -> tuple[Message, str]:
+        """The request, once it has passed every check before its method,
+        and whose key it carries."""
+        self.raw_requestline = self.rfile.readline(_LINE + 1)
+        if len(self.raw_requestline) > _LINE:
+            raise Refusal(414, mcp.INVALID_REQUEST,
+                          "The request's first line is too long.")
+        if not self.raw_requestline or not self.parse_request():
+            raise _Unread
+        key = self._sender()
+        message = mcp.read(self._body())
+        self.id = message.id
+        mcp.check(message, {name: self.headers.get_all(name) or []
+                            for name in mcp.HEADERS})
+        return message, key
+
+    def _result(self, message: Message, key: str) -> dict[str, Any]:
+        try:
+            return self.mcp_server.answer(message, key)
+        except Refusal:
+            raise
+        except Exception as error:
+            tell(error)
+            raise Refusal(500, mcp.INTERNAL_ERROR,
+                          "The server met a fault of its own.") from None
+
+    def _sender(self) -> str:
+        """Hold the request to every check before its body, and return whose
+        key it carries."""
+        if _path(self.path) != PATH:
+            raise Refusal(404, mcp.INVALID_REQUEST,
+                          f"The endpoint is {PATH}.")
+        hosts = self.headers.get_all("Host") or []
+        if len(hosts) != 1 or \
+                hosts[0].strip().lower() not in self.mcp_server.hosts:
+            raise Refusal(403, mcp.INVALID_REQUEST,
+                          "This server does not answer to that Host.")
+        if "Origin" in self.headers:
+            raise Refusal(403, mcp.INVALID_REQUEST,
+                          "A request with an Origin is refused, since no "
+                          "client of this server is a browser.")
+        if self.command != "POST":
+            raise Refusal(405, mcp.INVALID_REQUEST,
+                          "The endpoint takes POST alone.",
+                          headers={"Allow": "POST"})
+        key = self.mcp_server.whose(self._bearer())
+        if key is None:
+            raise Refusal(401, mcp.INVALID_REQUEST,
+                          "The request does not carry a key of this server.",
+                          headers={"WWW-Authenticate": "Bearer"})
+        if not self.mcp_server.rates[key].takes():
+            raise Refusal(429, mcp.INVALID_REQUEST,
+                          "There are too many requests with this key. Try "
+                          "again in a second.",
+                          headers={"Retry-After": "1"})
+        return key
+
+    def _bearer(self) -> bytes:
+        """The key the request carries, or nothing."""
+        given = self.headers.get_all("Authorization") or []
+        scheme, _, key = given[0].strip().partition(" ") \
+            if len(given) == 1 else ("", "", "")
+        return key.strip().encode("latin-1", "replace") \
+            if scheme.lower() == "bearer" else b""
+
+    def _body(self) -> bytes:
+        """Hold the body to its type, its length and its size, and read
+        it."""
+        if self.headers.get_content_type() != _JSON:
+            raise Refusal(415, mcp.INVALID_REQUEST,
+                          f"The body is sent as {_JSON}.")
+        lengths = self.headers.get_all("Content-Length") or []
+        if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
+            raise Refusal(411, mcp.INVALID_REQUEST,
+                          "The body is sent with its length.")
+        length = lengths[0].strip()
+        if not (length.isascii() and length.isdigit()):
+            raise Refusal(400, mcp.INVALID_REQUEST,
+                          "The body's length is not a number.")
+        if len(length.lstrip("0")) > len(str(BODY)) or int(length) > BODY:
+            raise Refusal(413, mcp.INVALID_REQUEST,
+                          f"A body has at most {BODY:,} bytes.")
+        if self.headers.get("Expect", "").lower() == "100-continue":
+            self.send_response_only(100)
+            self.end_headers()
+        body = self.rfile.read(int(length))
+        self.whole = True
+        if len(body) < int(length):
+            raise Refusal(400, mcp.INVALID_REQUEST,
+                          "The body is shorter than its length.")
+        return body
+
+    def handle_expect_100(self) -> bool:
+        """Leave the caller waiting for its go-ahead until the checks before
+        the body are passed."""
+        return True
+
+    def send_error(self, code: int, message: str | None = None,
+                   explain: str | None = None) -> None:
+        """The standard library's own refusals, as of a first line it cannot
+        read, in the form of every other."""
+        said = self.responses.get(code, ("The request cannot be read",))[0]
+        self._refuse(Refusal(int(code), mcp.INVALID_REQUEST, f"{said}."))
+
+    def _refuse(self, refusal: Refusal) -> None:
+        self._send(refusal.status, mcp.error(refusal, self.id),
+                   refusal.headers)
+        if not self.whole:
+            self._drop()
+
+    def _send(self, status: int, answer: dict[str, Any] | None,
+              headers: dict[str, str] | None = None) -> None:
+        body = b"" if answer is None else written(answer).encode("utf-8")
+        self.connection.settimeout(self.mcp_server.deadline)
+        self.send_response(status)
+        if body:
+            self.send_header("Content-Type", _JSON)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _drop(self) -> None:
+        """Drop what the caller is still sending, so that it reads the
+        answer. A connection closed with bytes unread is reset, which can
+        take the answer with it."""
+        self.connection.shutdown(socket.SHUT_WR)
+        until = time.monotonic() + self.mcp_server.linger
+        while (left := until - time.monotonic()) > 0:
+            self.connection.settimeout(left)
+            if not self.connection.recv(65536):
+                return
+
+    def version_string(self) -> str:
+        return CODE
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Nothing: a line of the standard library's would hold what the
+        caller sent."""
+
+
+class _Arriving(io.RawIOBase):
+    """What a connection receives, under one deadline for all of it, so that
+    a request that trickles in is ended as one that stopped is."""
+
+    def __init__(self, connection: socket.socket, deadline: float) -> None:
+        self._connection = connection
+        self._deadline = deadline
+        # Whether anything has arrived.
+        self.begun = False
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        self._connection.settimeout(left)
+        count = self._connection.recv_into(buffer)
+        self.begun = self.begun or count > 0
+        return count
+
+
+def _path(target: str) -> str | None:
+    try:
+        return urlsplit(target).path
+    except ValueError:
+        return None
+
+
+def tell(error: Exception) -> None:
+    """Tell of a fault of the code on standard error, by its class and by
+    where it happened, and with nothing of its message, which may quote what
+    a request holds."""
+    where = " > ".join(f"{PurePath(each.filename).name}:{each.lineno}"
+                       for each in traceback.extract_tb(error.__traceback__))
+    print(f"{PRODUCT} met a fault: {type(error).__name__}, {where}",
+          file=sys.stderr, flush=True)
