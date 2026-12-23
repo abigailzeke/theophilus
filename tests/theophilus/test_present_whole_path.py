@@ -150,10 +150,11 @@ def test_a_file_written_under_outputs_is_presented_with_the_reply(started):
     assert asked == []
     assert (config.workspace / WRITTEN).read_text() == WORDS
 
-    # The stream: the file, then the reply, which carries none.
+    # The stream: the file and the words, each written by a thread of its
+    # own and so in either order, then the reply, which carries no file.
     names = [event for event, _ in stream]
-    assert names.count("file") == 1
-    assert names[names.index("file"):] == ["file", "text", "reply"]
+    assert names[-1] == "reply"
+    assert (names[:-1].count("file"), names[:-1].count("text")) == (1, 1)
     [shown] = [data for event, data in stream if event == "file"]
     assert re.fullmatch(r"[0-9a-f]{16}", shown["id"])
     assert shown == {"id": shown["id"], "name": "kestrel-notes.md",

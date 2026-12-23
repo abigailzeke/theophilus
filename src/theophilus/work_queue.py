@@ -49,7 +49,8 @@ from pathlib import Path
 from typing import Any
 
 from theophilus.file_types import is_utf8
-from theophilus.panel_blocks import MOST_ITEMS, is_line
+from theophilus.panel_blocks import MOST_ITEMS
+from theophilus.plain_text import is_line
 from theophilus.ports.files import is_output
 from theophilus.whole_file import (
     NOT_A_FILE,

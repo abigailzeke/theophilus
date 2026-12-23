@@ -60,6 +60,8 @@ What the parts share:
   account's connectors on. Held in the process only, and announced as
   "servers" each time it is kept. The first words' and memory runs leave
   it alone.
+- The subagents: those a message's run starts, as the Chat turn's provider
+  hands them over, held by LatestSubagents and announced as "subagents".
 - Connections: the user's MCP servers and the account's connectors, read
   and changed through Connections, over User settings, and the servers
   THEOPHILUS_OFFER_SERVERS_FROM offers to copy. The Chat turn's provider
@@ -241,6 +243,7 @@ from theophilus.ports.notices import SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.recording import CHAT_TURN_PART, FIRST_WORDS_PART, Recorder
+from theophilus.subagents import LatestSubagents
 from theophilus.tool_server import (
     PRESENT_TOOL,
     SEARCH_TOOL,
@@ -558,6 +561,8 @@ class Theophilus:
         self.notices = NoticeBoard()
         self.servers_seen = _ServersSeen(
             clock, recorder.proxy(self.notices, "provider", "notices"))
+        self.subagents = LatestSubagents(
+            recorder.proxy(self.notices, "provider", "notices"))
         # The Chat turn's provider. It gets the Tool server's address and
         # tools' names at start, once that port is bound; the proxy passes
         # them on. First words reaches the same adapter through a proxy of
@@ -582,6 +587,7 @@ class Theophilus:
             connectors=connectors,
             on_tools=run_tools,
             on_servers=self.servers_seen.ran,
+            on_subagents=self.subagents.hold,
             every_shell_command=self.guardrails.run_starts,
             on_activity=recorder.activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
@@ -747,6 +753,7 @@ class Theophilus:
             models_used=self.models_used.read,
             usage=self.usage.read,
             mcp_servers=self.servers_seen.read,
+            subagents=self.subagents.read,
             connections=self.connections,
             dashboard=self.dashboard,
             seconds=self._seconds,

@@ -8,6 +8,8 @@ route that writes, added later, fails here until what it announces is
 decided in WRITES; and each write is made, through the server, and the
 notices an open App would hear are read back."""
 
+import inspect
+import re
 import threading
 
 import pytest
@@ -16,11 +18,13 @@ from test_api_server_notices import PHOTO, Listening, World, kinds, until
 from theophilus.adapters.inbound.api_server import (
     ROUTES,
     WRITES as WRITE_METHODS,
+    _Handler,
 )
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.connections import Connections
 from theophilus.guardrails import Waiting
 from theophilus.notices import NoticeBoard
+from theophilus.ports.notices import KINDS
 from theophilus.ports.provider import ROLES, ModelChoice, Reply
 
 CHOICES = (ModelChoice(None, "Default"), ModelChoice("haiku", "Haiku"))
@@ -148,7 +152,8 @@ WRITES = {
         200, ["session"]),
     ("POST", "/api/permissions/<id>"): (
         named, lambda w: w.asking("allow"),
-        200, ["message", "reply_begun", "permission", "permission"]),
+        200, ["message", "reply_begun", "permission", "permission",
+              "message", "reply_ended"]),
     ("DELETE", "/api/grants/<id>"): (
         granted, lambda w: w.http(
             "DELETE",
@@ -246,6 +251,12 @@ def test_what_each_write_announces_is_decided():
     assert undecided(writes()) == []
 
 
+def test_the_stream_says_what_each_kind_of_notice_tells_of():
+    told = re.findall(r"^  (\w+)  +\S", inspect.getdoc(
+        _Handler._watch_notices), re.MULTILINE)
+    assert told == list(KINDS)
+
+
 def test_a_write_added_later_is_found_undecided():
     later = {"/api/forget": ("POST",), "/api/names": ("GET", "PUT")}
     assert undecided(writes([later])) == ["POST /api/forget"]
@@ -261,10 +272,12 @@ def test_each_write_is_announced_as_it_is_made(world, write):
     assert status == expected
     if not wanted:
         assert world.board.number() == before
-    # The notices of a request settled come on Guardrails' watcher's
-    # thread, so its settling may be heard before or after the reply.
+    # The notice of a request settled comes on Guardrails' watcher's
+    # thread, so it may be heard before or after the reply is recorded, and
+    # always before the reply has ended.
     if write == ("POST", "/api/permissions/<id>"):
         assert sorted(told) == sorted(wanted)
+        assert told[-1] == "reply_ended"
     else:
         assert told == wanted
 

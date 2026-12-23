@@ -220,7 +220,7 @@ def test_what_it_says_the_agent_cannot_do_yet_has_no_part_in_the_code(
     assert list(started.tools.table) == [SEARCH_TOOL, PRESENT_TOOL,
                                          *QUEUE_TOOLS, PERMISSION_TOOL]
     assert not any(tool in TOOLS for tool in ("CronCreate", "ScheduleWakeup",
-                                              "PushNotification", "Agent"))
+                                              "PushNotification"))
     port_modules = {path.stem for path in
                     Path(ports.__file__).parent.glob("*.py")}
     assert port_modules == {"__init__", "files", "log", "memory", "notices",

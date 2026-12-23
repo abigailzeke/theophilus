@@ -164,7 +164,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('chat_turn', 'memory.record_message', { sender: 'agent', created: true }, 'ok')).toBe('Recorded the agent’s reply.')
     expect(says('tool_server', 'memory.retrieve', { key: 'entity', next_page: false, rows: 7 }, 'ok')).toBe('Searched the memory by name: 7 rows.')
     expect(says('chat_turn', 'provider.submit', { exit_code: 1 }, 'CallFailed')).toBe('Sending your message to the agent failed: exit code 1.')
-    expect(says('guardrails', 'waiting', { tool: 'Write', path: '/Users/sample/itinerary.md' })).toBe('Asked you whether the agent may write /Users/sample/itinerary.md.')
+    expect(says('guardrails', 'waiting', { tool: 'Write', path: '/Users/sample/itinerary.md' })).toBe('Asked you for permission to write /Users/sample/itinerary.md.')
     expect(says('agent', 'tool_called', { tool: 'Bash', command: 'git status' })).toBe('Started to run the shell command git status.')
   })
 
@@ -174,8 +174,8 @@ describe('a sentence for every entry of the design', () => {
     expect(says('agent', 'tool_called', { tool: 'mcp__calendar__list_events' })).toBe('Started to use the tool list_events of the server calendar.')
     expect(says('agent', 'tool_called', { tool: 'mcp__theophilus__search_memory', key: 'words' })).toBe('Started to search the memory by keywords.')
     expect(says('agent', 'tool_returned', { tool: 'Bash', result: 'error', decision: 'user_reject' })).toBe('The call to run a shell command failed (denied).')
-    expect(says('guardrails', 'decided', { tool: 'Bash', command: 'git push', by: 'grant', answer: 'allow' })).toBe('Allowed the agent to run the shell command git push (saved permission).')
-    expect(says('guardrails', 'decided', { tool: 'Read', path: '/etc/hosts', by: 'too_many', answer: 'deny' })).toBe('Denied the agent’s request to read /etc/hosts (too many requests waiting).')
+    expect(says('guardrails', 'decided', { tool: 'Bash', command: 'git push', by: 'grant', answer: 'allow' })).toBe('Allowed a request to run the shell command git push (saved permission).')
+    expect(says('guardrails', 'decided', { tool: 'Read', path: '/etc/hosts', by: 'too_many', answer: 'deny' })).toBe('Denied a request to read /etc/hosts (too many requests waiting).')
     expect(says('guardrails', 'settled', { by: 'user', answer: 'always', saved: 2 })).toBe('You always allowed it, and 2 permissions were saved.')
     expect(says('guardrails', 'withdrawn', { reason: 'timed_out' })).toBe('Denied automatically because nobody answered in time.')
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
@@ -267,6 +267,79 @@ describe('a sentence for every entry of the design', () => {
     expect(components.filter((name) => !Object.hasOwn(W.log.components, name))).toEqual([])
   })
 
+  it('says what a subagent did as the agent’s own, and that a subagent did it', () => {
+    const subagent = 'a017d18d857cef832'
+    expect(says('agent', 'tool_called', { tool: 'Bash', call: 'toolu_1', subagent, command: 'git status' })).toBe('A subagent started to run the shell command git status.')
+    expect(says('agent', 'tool_returned', { tool: 'Bash', call: 'toolu_1', subagent, result: 'ok', decision: 'config' })).toBe(
+      'A subagent’s call to run a shell command returned (allowed by built-in rules).',
+    )
+    expect(says('agent', 'tool_returned', { tool: 'WebFetch', call: 'toolu_1', subagent, result: 'error' })).toBe('A subagent’s call to fetch a page failed.')
+  })
+
+  // A permission request names no agent, so nor does its sentence: it may
+  // be a subagent's.
+  it('says a permission request without saying whose it was', () => {
+    const asked = { tool: 'Bash', call: 'toolu_1', command: 'git push' }
+    const said = [
+      says('guardrails', 'waiting', asked),
+      says('guardrails', 'waiting', { ...asked, run_under_setting: true }),
+      ...['own_tool', 'not_callable', 'outputs', 'grant', 'stopped', 'unreadable', 'no_turn', 'too_many', 'timed_out'].flatMap((by) =>
+        ['allow', 'deny', 'odd'].map((answer) => says('guardrails', 'decided', { ...asked, by, answer })),
+      ),
+      ...['user', 'grant', 'odd'].map((by) => says('guardrails', 'settled', { by, answer: 'allow' })),
+      ...['timed_out', 'turn_ended', 'connection_closed', 'stopping', 'odd'].map((reason) => says('guardrails', 'withdrawn', { reason })),
+    ]
+    expect(said.filter((sentence) => /\bagent/i.test(sentence))).toEqual([])
+    expect(said.slice(0, 2)).toEqual([
+      'Asked you for permission to run the shell command git push.',
+      'Asked you for permission to run the shell command git push, with “Allow all shell commands” on.',
+    ])
+    expect(says('guardrails', 'decided', { ...asked, answer: 'odd' })).toBe('Decided on a request to run the shell command git push.')
+    expect(says('guardrails', 'decided', { tool: 'mcp__theophilus__approve', by: 'not_callable', answer: 'deny' })).toBe(
+      'Denied a request to use the tool approve of the server theophilus (a Theophilus tool that cannot be called).',
+    )
+    expect(says('guardrails', 'withdrawn', { reason: 'connection_closed' })).toBe('Denied automatically because the connection closed before an answer arrived.')
+  })
+
+  it('says a call of a subagent whose ID could not be kept as a subagent’s', () => {
+    expect(says('agent', 'tool_called', { tool: 'Bash', call: 'toolu_1', subagent: 'unknown', command: 'git status' })).toBe(
+      'A subagent started to run the shell command git status.',
+    )
+    expect(says('agent', 'tool_returned', { tool: 'Bash', call: 'toolu_1', subagent: 'unknown', result: 'ok' })).toBe('A subagent’s call to run a shell command returned.')
+  })
+
+  it('says a subagent the agent started as one', () => {
+    expect(says('agent', 'tool_called', { tool: 'Agent', call: 'toolu_1' })).toBe('Started to run a subagent.')
+    expect(says('agent', 'tool_returned', { tool: 'Agent', call: 'toolu_1', result: 'ok' })).toBe('The call to run a subagent returned.')
+  })
+
+  it('names the time limit that stopped a run before the exit code it left', () => {
+    const cut = { timed_out_after: 600, exit_code: 143 }
+    expect(says('provider', 'run_ended', { ...cut, subagents: 1, unfinished: true }, 'TimedOut')).toBe(
+      'The agent timed out after 600 seconds, exit code 143. Some work was left unfinished.',
+    )
+    expect(says('chat_turn', 'provider.submit', cut, 'TimedOut')).toBe('Sending your message to the agent failed: timed out after 600 seconds, exit code 143.')
+    expect(says('worker', 'attempt_failed', { failure: 'call_failed', attempt: 2, timed_out_after: 300, exit_code: 143 })).toBe(
+      'A memory task attempt failed: call_failed, attempt 2, timed out after 300 seconds, exit code 143.',
+    )
+    // With one of the two, as it was.
+    expect(says('chat_turn', 'provider.submit', { exit_code: 1 }, 'CallFailed')).toBe('Sending your message to the agent failed: exit code 1.')
+    expect(says('memory_task', 'provider.background', { timed_out_after: 300 }, 'TimedOut')).toBe(
+      'Sending a memory task’s prompt to the agent failed: timed out after 300 seconds.',
+    )
+    expect(says('provider', 'run_ended', { turns: 1, exit_code: 1 }, 'CallFailed')).toBe('The agent finished after 1 turn, exit code 1. Outcome: CallFailed.')
+  })
+
+  it('says when the agent finished with work unfinished, or with a subagent that failed', () => {
+    const ended = { subtype: 'success', turns: 3, denials: 0, exit_code: 0, subagents: 2 }
+    expect(says('provider', 'run_ended', ended, 'ok')).toBe('The agent finished after 3 turns, exit code 0.')
+    expect(says('provider', 'run_ended', { ...ended, unfinished: true }, 'ok')).toBe('The agent finished after 3 turns, exit code 0. Some work was left unfinished.')
+    expect(says('provider', 'run_ended', { ...ended, subagents_failed: 1 }, 'ok')).toBe('The agent finished after 3 turns, exit code 0. 1 subagent failed.')
+    expect(says('provider', 'run_ended', { ...ended, subagents_failed: 2, unfinished: true }, 'ok')).toBe(
+      'The agent finished after 3 turns, exit code 0. 2 subagents failed. Some work was left unfinished.',
+    )
+  })
+
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {
     expect(says('api_server', 'file_received', { media_type: 'image/jpeg', bytes: 812345, width: 2576, height: 1932 })).toBe('Received a file from the App: JPEG image, 2,576 × 1,932 pixels, 812,345 bytes.')
     expect(says('api_server', 'file_received', { media_type: 'text/markdown', bytes: 2048 })).toBe('Received a file from the App: Markdown, 2,048 bytes.')
@@ -288,16 +361,16 @@ describe('a sentence for every entry of the design', () => {
     )
     expect(says('agent', 'tool_called', { tool: 'mcp__theophilus__present_file' })).toBe('Started to show you a file.')
     expect(says('guardrails', 'decided', { tool: 'mcp__theophilus__present_file', path: 'outputs/a.md', by: 'own_tool', answer: 'allow' })).toBe(
-      'Allowed the agent to show you outputs/a.md (one of Theophilus’s own tools).',
+      'Allowed a request to show you outputs/a.md (one of Theophilus’s own tools).',
     )
   })
 
   it('says a write allowed in the Workspace’s outputs folder by a word of its own', () => {
     expect(says('guardrails', 'decided', { tool: 'Write', path: '/workspace/outputs/plan.md', by: 'outputs', answer: 'allow' })).toBe(
-      'Allowed the agent to write /workspace/outputs/plan.md (in the Workspace’s outputs folder).',
+      'Allowed a request to write /workspace/outputs/plan.md (in the Workspace’s outputs folder).',
     )
     expect(says('guardrails', 'decided', { tool: 'Edit', path: '/workspace/outputs/plan.md', by: 'outputs', answer: 'allow' })).toBe(
-      'Allowed the agent to edit /workspace/outputs/plan.md (in the Workspace’s outputs folder).',
+      'Allowed a request to edit /workspace/outputs/plan.md (in the Workspace’s outputs folder).',
     )
   })
 

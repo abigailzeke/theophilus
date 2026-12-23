@@ -165,6 +165,8 @@ function act(facts: Facts): Said {
       return [t('search the web')]
     case 'ToolSearch':
       return [t('look up a tool')]
+    case 'Agent':
+      return [t('run a subagent')]
     case 'mcp__theophilus__search_memory':
       return [t('search the memory'), ...searchedBy(facts)]
     case 'mcp__theophilus__present_file':
@@ -194,7 +196,7 @@ const period = (facts: Facts): Said => {
 // Why Guardrails decided a request without asking the user.
 const DECIDED_BY: Record<string, string> = {
   own_tool: ' (one of Theophilus’s own tools)',
-  not_callable: ' (a Theophilus tool the agent may not call)',
+  not_callable: ' (a Theophilus tool that cannot be called)',
   outputs: ' (in the Workspace’s outputs folder)',
   grant: ' (saved permission)',
   stopped: ' (Theophilus is stopping)',
@@ -208,7 +210,7 @@ const DECIDED_BY: Record<string, string> = {
 const WITHDRAWN: Record<string, string> = {
   timed_out: 'nobody answered in time',
   turn_ended: 'the reply finished before an answer arrived',
-  connection_closed: 'the agent stopped waiting for an answer',
+  connection_closed: 'the connection closed before an answer arrived',
   stopping: 'Theophilus is stopping',
 }
 
@@ -228,28 +230,33 @@ const SKIPPED_FOR: Record<string, string> = {
   named_with_two_underscores: ': a name with two underscores in a row can give its tools another server’s names.',
 }
 
-const exitOrTime = (facts: Facts): Said => {
+// How a run of the agent ended: the time limit that stopped it, if one did,
+// then the exit code it left.
+const timedOut = (after: number) => `timed out after ${counted(after, 'second', 'seconds')}`
+const exitCode = (facts: Facts): string[] => {
   const exit = facts.count('exit_code')
+  return exit !== null ? [`exit code ${exit}`] : []
+}
+const limitAndExit = (facts: Facts): string[] => {
   const after = facts.count('timed_out_after')
-  if (exit !== null) return [t(`, exit code ${exit}`)]
-  if (after !== null) return [t(`, after ${counted(after, 'second', 'seconds')}`)]
-  return []
+  return [...(after !== null ? [timedOut(after)] : []), ...exitCode(facts)]
 }
 
 const providerFailed = (lead: string): Say => (facts) => {
   if (facts.text('reason') === 'model_unavailable') return [t(`${lead}: the model is not available.`)]
-  const exit = facts.count('exit_code')
-  const after = facts.count('timed_out_after')
-  if (exit !== null) return [t(`${lead}: exit code ${exit}.`)]
-  if (after !== null) return [t(`${lead}: timed out after ${counted(after, 'second', 'seconds')}.`)]
+  const ended = limitAndExit(facts)
+  if (ended.length) return [t(`${lead}: ${ended.join(', ')}.`)]
   return [t(`${lead}: `), raw(facts.outcome ?? ''), t('.')]
 }
+
+// An entry's outcome, said after its sentence.
+const outcomeSaid = (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')]
 
 // A request entry's lead, by outcome: "ok", "refused" or "failed". Any
 // other outcome is appended after the sentence.
 const REQUEST_LEAD: Record<string, string> = { refused: 'Rejected', failed: 'Failed to answer' }
 const requestLead = (f: Facts) => (f.outcome !== null && Object.hasOwn(REQUEST_LEAD, f.outcome) ? REQUEST_LEAD[f.outcome] : 'Answered')
-const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? [t(' Outcome: '), raw(f.outcome), t('.')] : [])
+const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? outcomeSaid(f.outcome) : [])
 
 // The panel a dashboard entry is about, by its ID, as the words after "the
 // dashboard panel".
@@ -426,7 +433,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
         t('A memory task attempt failed'),
         ...(f.text('failure') !== null ? [t(': '), s(f.text('failure') ?? '')] : []),
         ...(attempt !== null ? [t(`, attempt ${attempt}`)] : []),
-        ...exitOrTime(f),
+        ...limitAndExit(f).map((each) => t(`, ${each}`)),
         t('.'),
       ]
     },
@@ -463,16 +470,18 @@ const BY_PART: Record<string, Record<string, Say>> = {
     failed: (f) => [t('The Scheduler timer failed'), ...error(f), t('.')],
     stopped: () => [t('The Scheduler stopped while waiting for a reply to finish.')],
   },
+  // A permission request may be the agent's or a subagent's, and does not
+  // say which, so its sentences name neither.
   guardrails: {
     decided: (f) => {
       const answer = f.text('answer')
       const by = f.text('by')
-      const lead = answer === 'allow' ? 'Allowed the agent to ' : answer === 'deny' ? 'Denied the agent’s request to ' : 'Decided on the agent’s request to '
+      const lead = answer === 'allow' ? 'Allowed a request to ' : answer === 'deny' ? 'Denied a request to ' : 'Decided on a request to '
       const why: Said = by === null ? [] : Object.hasOwn(DECIDED_BY, by) ? [t(DECIDED_BY[by])] : [t(' (by '), s(by), t(')')]
       return [t(lead), ...act(f), ...why, t('.')]
     },
     waiting: (f) => [
-      t('Asked you whether the agent may '),
+      t('Asked you for permission to '),
       ...act(f),
       t(f.flag('run_under_setting') === true ? `, with ${SHELL_SETTING} on.` : '.'),
     ],
@@ -525,13 +534,19 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const turns = f.count('turns')
       const denials = f.count('denials')
       const subtype = f.text('subtype')
+      const failed = f.count('subagents_failed')
+      const after = f.count('timed_out_after')
       return [
-        t('The agent finished'),
+        t(`The agent ${after !== null ? timedOut(after) : 'finished'}`),
         ...(turns !== null ? [t(` after ${counted(turns, 'turn', 'turns')}`)] : []),
         ...(denials ? [t(`, with ${counted(denials, 'denial', 'denials')}`)] : []),
         ...(subtype !== null && subtype !== 'success' ? [t(': '), s(subtype)] : []),
-        ...exitOrTime(f),
+        ...exitCode(f).map((each) => t(`, ${each}`)),
         t('.'),
+        ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
+        ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
+        // The time limit, once named, is the outcome.
+        ...(f.outcome !== null && after === null ? outcomeSaid(f.outcome) : []),
       ]
     },
     slow_to_start: (f) => {
@@ -558,12 +573,14 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const output = f.count('output_tokens')
       return [t(input !== null && output !== null ? `Sent a prompt to the model: ${figure(input)} tokens in, ${figure(output)} out.` : 'Sent a prompt to the model.')]
     },
-    tool_called: (f) => [t('Started to '), ...act(f), t('.')],
+    // A call that names a subagent is that subagent's. Any other is the
+    // agent's own.
+    tool_called: (f) => [t(f.text('subagent') !== null ? 'A subagent started to ' : 'Started to '), ...act(f), t('.')],
     tool_returned: (f) => {
       const decision = f.text('decision')
       const result = f.text('result')
       return [
-        t('The call to '),
+        t(f.text('subagent') !== null ? 'A subagent’s call to ' : 'The call to '),
         ...act(f),
         ...(result === 'ok' ? [t(' returned')] : result === 'error' ? [t(' failed')] : result !== null ? [t(' returned: '), s(result)] : [t(' ended')]),
         ...(decision === null ? [] : Object.hasOwn(DECISIONS, decision) ? [t(DECISIONS[decision])] : [t(' (decided by '), s(decision), t(')')]),
@@ -602,7 +619,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
 
 // Entries whose sentence states their own outcome. Any other entry with an
 // outcome other than "ok" has the outcome appended.
-const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'dashboard panel_filled']
+const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'provider run_ended', 'dashboard panel_filled']
 
 interface Call {
   // What was done, without its full stop.
@@ -1236,6 +1253,7 @@ export const W = {
     no_names: 'Enter both names before you send a message.',
     provider_unavailable: 'The agent is unavailable, so this message has no reply.',
     call_failed: 'The agent failed before replying, so this message has no reply.',
+    timed_out: 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.',
     memory_unavailable: 'The memory is unavailable, so this message was not answered.',
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',
@@ -1680,7 +1698,7 @@ export const W = {
       byPart: BY_PART,
       calls: CALLS,
       saysOutcome: SAYS_OUTCOME,
-      endedWith: (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')],
+      endedWith: outcomeSaid,
       // A User settings call with its caller: "Guardrails saved a
       // permission: …", or "Saving a permission for Guardrails failed: …".
       by: (caller: string, done: Said): Said => [...firstLetter(whom(caller), true), t(' '), ...firstLetter(done, false), t('.')],

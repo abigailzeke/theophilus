@@ -16,6 +16,7 @@ BASH = "Bash"
 WEB_SEARCH = "WebSearch"
 WEB_FETCH = "WebFetch"
 TOOL_SEARCH = "ToolSearch"
+AGENT = "Agent"
 
 # The built-in tools whose input names one file by its path.
 FILE_TOOLS = frozenset({READ, WRITE, EDIT})

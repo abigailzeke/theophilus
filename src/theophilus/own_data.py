@@ -40,8 +40,8 @@ from theophilus.panel_blocks import (
     WRONG,
     NotFilled,
     is_path,
-    one_line,
 )
+from theophilus.plain_text import one_line
 from theophilus.ports.files import OUTPUTS, Output
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.ports.provider import Usage

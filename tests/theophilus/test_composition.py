@@ -32,7 +32,13 @@ import pytest
 from clocks import FRIDAY, holding_memory, running_from
 from first_words_support import WordsRefused
 from test_api_server import events, exchange
-from test_claude_code import FakeRunner, conversation, recorded, value
+from test_claude_code import (
+    WAITED_FOR,
+    FakeRunner,
+    conversation,
+    recorded,
+    value,
+)
 from theophilus.adapters.inbound.api_server import TOLD
 from theophilus.adapters.outbound.claude_code import ChildProcessRunner
 from theophilus.composition import (
@@ -351,7 +357,8 @@ def test_the_provider_has_the_tool_server_and_runs_in_the_workspace(
     assert "--max-turns" not in args
     assert json.loads(value(args, "--settings")) == {
         "autoMemoryEnabled": False, "disableAllHooks": True,
-        "autoCompactEnabled": False, "disableClaudeAiConnectors": True}
+        "autoCompactEnabled": False, "disableClaudeAiConnectors": True,
+        **WAITED_FOR}
     assert (given, cwd) == (FIRST, str(config.workspace))
 
 

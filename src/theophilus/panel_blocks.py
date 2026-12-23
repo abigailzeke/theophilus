@@ -15,9 +15,7 @@ A block is a JSON object of its kind, under "kind", and its fields; a list
 holds its items under "items" and a pairs its pairs under "pairs", each an
 object of its own fields. A field is one of five things:
 
-  a line   plain text: one line of 1 to LINE_LENGTH characters with no
-           space round it, and no control character, line separator, mark
-           that turns the direction of text or half of a surrogate pair
+  a line   one line of plain text, as theophilus.plain_text has it
   a time   ISO 8601 with its offset, or a date alone for a whole day
   a share  a number from 0 to 1
   a tone   one of TONES
@@ -43,6 +41,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+from theophilus.plain_text import is_line
+
 # The kinds of block.
 TEXT = "text"
 LIST = "list"
@@ -59,18 +59,10 @@ WAITING = "waiting"
 WRONG = "wrong"
 TONES = (GOOD, WAITING, WRONG)
 
-# The most characters of a line; the most items of a list, and pairs of a
-# pairs; and the most blocks of a panel.
-LINE_LENGTH = 200
+# The most items of a list, and pairs of a pairs; and the most blocks of a
+# panel.
 MOST_ITEMS = 10
 MOST_BLOCKS = 6
-
-# What no line holds: the control characters, C0, DEL and C1; the line and
-# the paragraph separator; the marks that turn the direction of the text
-# after them, U+202A to U+202E and U+2066 to U+2069, by which a name can be
-# drawn as another; and half of a surrogate pair.
-_NOT_PLAIN = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e"
-                        "\u2066-\u2069\ud800-\udfff]")
 
 # A time and a date, in the one form of each that a block holds.
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?"
@@ -94,12 +86,6 @@ class Fitted:
     blocks, items and pairs were dropped."""
     blocks: tuple[dict[str, Any], ...]
     dropped: int
-
-
-def is_line(value: object) -> bool:
-    """Whether value may be a field of text."""
-    return isinstance(value, str) and 1 <= len(value) <= LINE_LENGTH and \
-        value == value.strip() and _NOT_PLAIN.search(value) is None
 
 
 def is_time(value: object) -> bool:
@@ -132,19 +118,6 @@ def is_path(value: object) -> bool:
     return isinstance(value, str) and is_line(value) and \
         not any(not part or part.startswith(".")
                 for part in value.split("/"))
-
-
-def one_line(text: str, keep: int = 0) -> str:
-    """Return text as a field may hold it: its white space, and each
-    character no line holds, made one space, none left round it, and cut,
-    where it is longer than a line, with "…" for what was cut, which is at
-    its end but for its last keep characters. "" for a text that holds
-    nothing else."""
-    line = " ".join(_NOT_PLAIN.sub(" ", text).split())
-    if len(line) <= LINE_LENGTH:
-        return line
-    end = line[len(line) - keep:]
-    return line[:LINE_LENGTH - 1 - keep].rstrip() + "…" + end
 
 
 @dataclass(frozen=True)

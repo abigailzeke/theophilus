@@ -16,10 +16,10 @@ Theophilus currently works with Claude Code, on the user's existing Claude subsc
 - **It hands over what it makes.** The agent writes files for the user under `outputs/` in the Workspace, its folder, and presents them in the conversation, at most ten to a reply. In the App, a picture opens full screen, Markdown and text of up to 64 KiB open in a reader, and a PDF or a longer document opens in a new tab, or in the share sheet on a phone. The App's Files view lists the files under `outputs/`, newest first, opens those of a supported type in the same way, and deletes a file permanently after confirmation.
 - **The memory belongs to the user.** It is stored on the user's machine in an encrypted SQLite database. When the user corrects the agent, the memory replaces the earlier record with the correction.
 - **The user controls what the agent does.** Every action that needs permission is checked against the grants the user has saved, or shown in the App for approval. A grant can be given once or always, and revoked at any time. Reading a file in the Workspace needs no permission, by Claude Code's own rule, and neither does a Write or an Edit that names, by its absolute path, a file whose real path lies under `outputs/` in the Workspace.
-- **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account.
+- **It works with the tools the user already has.** The agent uses Claude Code's built-in tools, any MCP server the user adds, and the connectors of the user's Claude account. It can start subagents for parts of a task, under the same permissions, and a reply waits for all of them. The agent reads web pages itself, and Claude Code's page-reading subagent is turned off.
 - **It runs on an existing Claude subscription.** Theophilus uses Claude Code as its provider, so no API key is required.
 - **It is available on desktop and phone.** The App runs in a browser, and can be opened from a phone over a private network.
-- **Its activity is visible.** A log in the App shows what the agent did, in plain sentences, and stores no message content.
+- **Its activity is visible.** A log in the App shows what the agent and its subagents did, in plain sentences, and stores no message content.
 
 ## How it works
 
@@ -148,6 +148,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 - The volumes are not backed up. Removing them deletes the memory.
 - At each start, Theophilus removes any file under `uploads/` in the Workspace that is more than 24 hours old and that no message carries.
 - A file is opened by its path in the Workspace. Once moved or removed, it stays in the conversation by its name and can no longer be opened.
+- Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
 
 ## Option 2: From source on macOS
@@ -203,6 +204,7 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 
 - At each start, Theophilus removes any file under `uploads/` in the Workspace that is more than 24 hours old and that no message carries.
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
+- Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
 
 ## Coming soon

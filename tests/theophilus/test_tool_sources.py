@@ -13,7 +13,7 @@ from theophilus.adapters.outbound.claude_code import (
     FROM_TOOL_SERVER,
     TOOLS,
 )
-from theophilus.claude_code_tools import name_problem
+from theophilus.claude_code_tools import AGENT, name_problem
 from theophilus.connections import Connections
 from theophilus.tool_registry import (
     ACCOUNT,
@@ -53,10 +53,11 @@ def server(name, status="connected", came_from=FROM_ACCOUNT, tools=()):
 # The built-in tools.
 
 
-def test_each_built_in_tool_has_an_entry_of_its_own():
+def test_each_built_in_tool_has_an_entry_of_its_own_but_the_subagents():
+    assert AGENT in TOOLS
     entries = built_in(TOOLS)
     assert [entry.id for entry in entries] == [
-        f"built-in:{name}" for name in TOOLS]
+        f"built-in:{name}" for name in TOOLS if name != AGENT]
     assert len(entries) == 9
     assert {(entry.kind, entry.state) for entry in entries} == \
         {(BUILT_IN, CONNECTED)}

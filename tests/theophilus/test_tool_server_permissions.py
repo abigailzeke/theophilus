@@ -21,6 +21,7 @@ from theophilus.guardrails import (
     ENDED,
     NO_TURN,
     REFUSED,
+    WAITING_LIMIT,
     Guardrails,
     Settled,
     Waiting,
@@ -288,11 +289,11 @@ def test_a_stop_denies_every_request_that_waits(served):
                 if isinstance(event, Settled)} == {"stopping"}
 
 
-def test_eight_calls_waiting_leave_room_for_a_search(served):
+def test_as_many_calls_as_may_wait_leave_room_for_a_search(served):
     with served.guardrails.turn():
         threads = [served.ask_later({**WRITE, "input": {
             "file_path": f"/tmp/{number}", "content": ""}})
-            for number in range(8)]
+            for number in range(WAITING_LIMIT)]
         for _ in threads:
             served.waited()
         data = served.call(SEARCH_TOOL, {"words": "boat"})

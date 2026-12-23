@@ -6,7 +6,7 @@ import { fake, settle } from './fake'
 
 describe('the sentence of each failure', () => {
   it('is a sentence of its own for every error event and every refusal of a sent message', () => {
-    const errors = ['no_names', 'provider_unavailable', 'call_failed', 'memory_unavailable', 'already_sent', 'id_taken', 'failed']
+    const errors = ['no_names', 'provider_unavailable', 'call_failed', 'timed_out', 'memory_unavailable', 'already_sent', 'id_taken', 'failed']
     const refusals = [
       'bad_request', 'not_json', 'message_refused', 'origin_refused', 'not_found', 'method_not_allowed', 'request_timeout',
       'busy', 'wrapping_up', 'length_required', 'too_large', 'unsupported_media_type', 'host_refused', 'memory_unavailable', 'unreadable', 'invalid_character',
@@ -35,6 +35,12 @@ describe('the sentence of each failure', () => {
     )
   })
 
+  it('says a reply that reached the time limit as that, and not as a failure of the agent', () => {
+    const { sentence } = failureFor({ kind: 'error', error: 'timed_out', message: '' })
+    expect(sentence).toBe(W.failure.timed_out)
+    expect(sentence).not.toBe(W.failure.call_failed)
+  })
+
   it('says a message whose ID is taken was not sent', () => {
     expect(failureFor({ kind: 'error', error: 'id_taken', message: 'Another message holds this message’s ID.' })).toEqual({
       sentence: 'This message’s ID is already in use, so it was not sent.',
@@ -47,6 +53,7 @@ describe('what a message does on each failure', () => {
   for (const [kind, sentence] of [
     ['provider_unavailable', W.failure.provider_unavailable],
     ['call_failed', W.failure.call_failed],
+    ['timed_out', 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.'],
     ['memory_unavailable', W.failure.memory_unavailable],
     ['failed', W.failure.failed],
   ] as const) {

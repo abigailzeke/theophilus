@@ -81,12 +81,14 @@ def test_every_message_runs_with_the_designs_built_in_tools_alone(settings):
     for args, _, _ in runner.starts:
         assert args.count("--tools") == 1
         assert value(args, "--tools") == \
-            "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,ToolSearch"
+            "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,ToolSearch," \
+            "Agent"
 
 
-def test_the_tools_name_no_agent_and_nothing_that_schedules_or_notifies():
+def test_the_tools_name_the_one_that_starts_subagents_and_none_that_schedules(
+        ):
     assert set(TOOLS) == {"Read", "Write", "Edit", "Glob", "Grep", "Bash",
-                          "WebSearch", "WebFetch", "ToolSearch"}
+                          "WebSearch", "WebFetch", "ToolSearch", "Agent"}
 
 
 def test_a_memory_prompt_still_has_no_tool():

@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import Any
 
 from theophilus.outputs import Outputs
-from theophilus.panel_blocks import LINE_LENGTH, is_line
+from theophilus.plain_text import LINE_LENGTH, is_line
 from theophilus.ports.files import OUTPUTS, Files
 from theophilus.ports.notices import QUEUE, Notices
 from theophilus.work_queue import (

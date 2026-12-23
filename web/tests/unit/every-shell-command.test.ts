@@ -221,10 +221,10 @@ describe('the log', () => {
 
   it('says a request of a run under the setting as such, and no more', () => {
     expect(says('waiting', { tool: 'Bash', command: 'rm -rf build', run_under_setting: true })).toBe(
-      'Asked you whether the agent may run the shell command rm -rf build, with “Allow all shell commands” on.',
+      'Asked you for permission to run the shell command rm -rf build, with “Allow all shell commands” on.',
     )
-    expect(says('waiting', { tool: 'Bash', command: 'rm -rf build', run_under_setting: false })).toBe('Asked you whether the agent may run the shell command rm -rf build.')
-    expect(says('waiting', { tool: 'Bash', command: 'rm -rf build' })).toBe('Asked you whether the agent may run the shell command rm -rf build.')
+    expect(says('waiting', { tool: 'Bash', command: 'rm -rf build', run_under_setting: false })).toBe('Asked you for permission to run the shell command rm -rf build.')
+    expect(says('waiting', { tool: 'Bash', command: 'rm -rf build' })).toBe('Asked you for permission to run the shell command rm -rf build.')
   })
 
   it('never says a request was decided or settled by the setting', () => {

@@ -26,6 +26,7 @@ from test_claude_code import (
     provider,
     recorded,
     value,
+    with_subagents,
 )
 from theophilus.adapters.outbound.claude_code import SHELL_RULE
 from theophilus.ports.provider import Submission
@@ -110,7 +111,7 @@ def test_the_recorded_run_is_the_adapters_own():
                      max_turns=4).submit(PRESENTING)
     _, (args, given, _) = runner.starts
     assert [CONVERSATION if arg == conversation(PRESENTING.session) else arg
-            for arg in args] == present["args"]
+            for arg in args] == with_subagents(present["args"])
     assert given == present["input"]
     assert reply.text == "Done."
     assert allowed(present["args"]) == [SEARCH, PRESENT]

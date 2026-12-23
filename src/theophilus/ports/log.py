@@ -70,20 +70,22 @@ _INT = ("status", "rows", "count", "limit", "parts", "characters", "queued",
         "offered", "seconds_left", "tools", "turns", "denials", "exit_code",
         "timed_out_after", "api_error_status", "input_tokens",
         "output_tokens", "cache_read_tokens", "cache_write_tokens",
+        "total_input_tokens", "total_output_tokens",
+        "total_cache_read_tokens", "total_cache_write_tokens",
         "context_tokens", "context_window", "port", "tool_server_port",
         "deleted", "kept", "wait_seconds", "waited_ms", "bytes", "width",
-        "height", "dropped", "item")
+        "height", "dropped", "item", "subagents", "subagents_failed")
 _BOOL = ("created", "open", "next_page", "stored", "retried", "removed",
          "on", "ran", "wrapped", "resumed", "background", "connectors",
          "app_files", "names_saved", "every_shell_command", "in_time",
          "scheduler_stopped", "worker_stopped", "run_under_setting",
-        "present")
+        "present", "unfinished")
 _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "task_kind", "answer", "by", "reason", "why", "failure", "what",
          "subtype", "terminal_reason", "stop_reason", "decision", "error",
          "errno", "signal", "field", "model", "version", "address",
-         "request", "grant", "call", "name", "caller", "image_type",
-         "media_type")
+         "request", "grant", "call", "subagent", "name", "caller",
+         "image_type", "media_type")
 _TIME = ("due", "since", "older_than", "oldest")
 _NAME = ("tool", "grant_tool", "route", "panel")
 _TEXT = {"command": 8000, "path": PATH_LENGTH, "pattern": 500, "glob": 500,

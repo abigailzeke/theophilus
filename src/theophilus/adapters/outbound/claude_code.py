@@ -8,7 +8,8 @@ run:
   conversation, in the Workspace. It has the built-in tools in TOOLS,
   the Tool server, the MCP server list and, while they are on, the
   account's connectors. The session context is appended to the system
-  prompt.
+  prompt. The agent may start subagents, and waits for them, so that one
+  message is one turn and one reply.
 - The first words, a submission with tools False: run as a message is,
   but with no tool, no MCP server and no connector.
 - A memory prompt: one process per call, with no tools, no saved
@@ -31,7 +32,7 @@ the program as a child process, on a Mac and in the container alike.
 
 Every flag and event shape is Claude Code's own, from its CLI reference
 and the Agent SDK reference at code.claude.com, as verified with Claude
-Code 2.1.341."""
+Code 2.1.341, and what is of subagents with 2.1.357."""
 
 import json
 import os
@@ -44,11 +45,12 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from theophilus.claude_code_tools import (
+    AGENT,
     BASH,
     EDIT,
     GLOB,
@@ -65,15 +67,21 @@ from theophilus.claude_code_tools import (
 )
 from theophilus.ports.provider import (
     CONVERSATION,
+    DONE,
+    FAILED,
     MEMORY,
+    STOPPED,
     SUBAGENTS,
+    WORKING,
     Answer,
     Attached,
     CallFailed,
     ModelChoice,
     ModelUnavailable,
     Reply,
+    Subagent,
     Submission,
+    TimedOut,
     Unavailable,
     Usage,
 )
@@ -258,12 +266,98 @@ BEFORE_FILES = "\n\n"
 # The built-in tools of a message's run, passed by --tools, which limits a
 # run's built-in tools to those named and leaves MCP tools alone
 # (code.claude.com/docs/en/cli-reference). They are the file, shell and
-# web tools, by their names in code.claude.com/docs/en/tools-reference,
-# and ToolSearch, which loads an MCP tool whose description is deferred.
-# There is no Agent, and no tool that schedules, notifies or reaches
-# another session. A memory prompt has none.
+# web tools, by their names in code.claude.com/docs/en/tools-reference;
+# ToolSearch, which loads an MCP tool whose description is deferred; and
+# Agent, which starts subagents and asks no permission of its own, since
+# each tool a subagent calls is held to the run's permissions as the
+# agent's own is. A run's system/init lists Agent by its former name, Task.
+# There is no tool that schedules, notifies or reaches another session. A
+# memory prompt has none.
 TOOLS = (READ, WRITE, EDIT, GLOB, GREP, BASH, WEB_SEARCH, WEB_FETCH,
-         TOOL_SEARCH)
+         TOOL_SEARCH, AGENT)
+
+# How a message's run may use subagents, in the env block of its --settings
+# (code.claude.com/docs/en/env-vars):
+#
+# - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS "1": the agent waits for the
+#   subagents it starts, which still work side by side. Without it a -p run
+#   starts them in the background: the reply's words end, the process stays
+#   open for them, and each that ends begins another turn with a result of
+#   its own (recordings/message-subagents-background.json). It turns
+#   background shell commands off too, so a command that reaches its
+#   timeout is stopped.
+# - CLAUDE_CODE_FORK_SUBAGENT "0": the agent cannot start a fork, a subagent
+#   that carries the whole conversation on. A fork runs on the
+#   conversation's model whatever the user chose for the subagents
+#   (SUBAGENT_MODEL). Verified with Claude Code 2.1.357: asked for one, a
+#   run made it, and with "0" was answered "Agent type 'fork' not found".
+# - CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH "1": a subagent cannot start
+#   another, since Claude Code withholds Agent from it
+#   (code.claude.com/docs/en/sub-agents, "Let subagents spawn their own
+#   subagents"; Claude Code 2.1.217 or later). The stream gives the calls of
+#   a subagent the agent started, and of one started by a subagent only its
+#   steps, so what that one did could not be logged. Verified with Claude
+#   Code 2.1.357: asked to start another, a subagent did
+#   (recordings/message-subagents.json), and with "1" had no tool to and did
+#   the work itself (recordings/message-subagent-one-level.json).
+SUBAGENTS_ENV = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+                 "CLAUDE_CODE_FORK_SUBAGENT": "0",
+                 "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}
+
+# The agent reads a web page with its own WebFetch. Under a claude.ai
+# sign-in, a run that has Agent loses WebFetch from its tools, and a
+# subagent of Claude Code's own, web-fetch, is to read pages for it; this
+# deny rule, in the run's --settings, turns that subagent off and gives
+# WebFetch back (code.claude.com/docs/en/tools-reference, "Turn off the
+# web-fetch subagent"). Verified with Claude Code 2.1.357: without the
+# rule, a run asked to read a page fetched it with curl, for which the user
+# is asked to allow curl; with it, the run called WebFetch, for which the
+# user is asked to allow the page's host. Any other subagent may call
+# WebFetch itself.
+OWN_WEB_FETCH = {"permissions": {"deny": [f"{AGENT}(web-fetch)"]}}
+
+# The events that tell of a run's tasks, and what tells a subagent from
+# another task, such as a shell command a subagent runs in the background
+# (code.claude.com/docs/en/agent-sdk/typescript, SDKTaskStartedMessage,
+# SDKTaskProgressMessage, SDKTaskUpdatedMessage and
+# SDKTaskNotificationMessage): its task_type is SUBAGENT_TASK, and it is not
+# "ambient", a task of Claude Code's own. ENDS holds how a task ended, by
+# each word for it that ends one: "killed" is task_updated's, "stopped"
+# task_notification's, and the others are both's.
+TASK_STARTED = "task_started"
+TASK_PROGRESS = "task_progress"
+TASK_UPDATED = "task_updated"
+TASK_NOTIFICATION = "task_notification"
+SUBAGENT_TASK = "local_agent"
+ENDS = {"completed": DONE, "failed": FAILED, "killed": STOPPED,
+        "stopped": STOPPED}
+
+# What a result holds of the tokens of its run. Its usage counts the agent's
+# own calls of the Model alone, and its modelUsage, by model, every call of
+# the session, those of the runs before it among them
+# (code.claude.com/docs/en/agent-sdk/cost-tracking). USED_SINCE, which the
+# documentation does not list, holds by model, in modelUsage's own form,
+# every call since the result before it or, in a run's first, since the run
+# began: the agent's, its subagents' and Claude Code's own. That rests on
+# the runs of one session in recordings/, message-slash-unmatched and the
+# five that resume it, where each run's is what it added to modelUsage; on
+# recordings/message-subagents-background.json, where the first of three
+# results holds all and the others nothing; and on a run of Claude Code
+# 2.1.357 that resumed one cut off with no result, whose tokens were in its
+# modelUsage and not in this. TOTALS names each count as the log does.
+USED_SINCE = "model_usage_since_last_result"
+TOTALS = {"total_input_tokens": "inputTokens",
+          "total_output_tokens": "outputTokens",
+          "total_cache_read_tokens": "cacheReadInputTokens",
+          "total_cache_write_tokens": "cacheCreationInputTokens"}
+
+# What begins the line Claude Code writes to standard error when it stops
+# background work it has waited for too long, and ends as if nothing were
+# lost, with exit code 0 (code.claude.com/docs/en/headless, "Check whether
+# claude -p stopped waiting for a subagent";
+# recordings/message-subagents-stopped.json). No run waits for background
+# work while SUBAGENTS_ENV holds.
+WORK_STOPPED = "Background tasks still running"
 
 # The provider's own rule that allows its shell tool: the bare tool name
 # in --allowedTools, with no pattern, so that it matches every command
@@ -313,10 +407,12 @@ RUNTIME_DEFAULT = "default"
 # move the built-in Explore and Plan subagents, a model Claude passes as
 # it starts one, or a subagent's own model field. With
 # CLAUDE_CODE_SUBAGENT_MODEL_FORCE "1", Claude Code applies the one model
-# "to every subagent, teammate, and workflow agent", the built-in
-# web-fetch subagent among them. A fork is the exception, and no run makes
-# one (code.claude.com/docs/en/sub-agents, "Choose a model" and "Run every
-# subagent on one model"; Claude Code 2.1.257 or later).
+# "to every subagent, teammate, and workflow agent". Two are excepted, and
+# run on the conversation's model: a fork, which SUBAGENTS_ENV keeps the
+# agent from starting, and a skill that runs in a subagent, which no run
+# has, since none has the Skill tool (code.claude.com/docs/en/sub-agents,
+# "Choose a model" and "Run every subagent on one model"; Claude Code
+# 2.1.257 or later).
 SUBAGENT_MODEL = "CLAUDE_CODE_SUBAGENT_MODEL"
 SUBAGENT_MODEL_FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
 
@@ -359,14 +455,28 @@ class Activity:
     and its input as the Model wrote it, which the receiver keeps only in
     part. A result carries the tool's name, the call's ID, whether it was
     an error, and the permission decision's source as a word, when the
-    stream gave one. The other kinds carry facts: each a number, a word or
-    a flag. No text, thinking or tool result is ever in one."""
+    stream gave one. subagent is the ID of the subagent whose call or result
+    it is, the one its Subagent has, empty where Claude Code gave none, or
+    None for the agent's own. The other kinds carry facts: each a number, a
+    word or a flag. No text, thinking or tool result is ever in one, and no
+    word of a subagent's.
+
+    "run_started" is told once for each run. "run_ended" counts the whole
+    run, over every result Claude Code gives of it: its turns, its tokens,
+    its permission denials and the time it worked; with how many subagents
+    it started and how many of them failed, and "unfinished" when it ended
+    with work it had begun not done. The tokens are the run's total, under
+    the names of TOTALS: the agent's, its subagents' and Claude Code's own.
+    Where Claude Code gives no such count for the whole run (USED_SINCE),
+    they are the agent's own, under the names a "model_call" has. A run that
+    gave no result has neither."""
     kind: str
     tool: str | None = None
     call: str | None = None
     input: Mapping[str, Any] | None = None
     error: bool | None = None
     source: str | None = None
+    subagent: str | None = None
     facts: Mapping[str, int | str | bool | None] = field(default_factory=dict)
 
 
@@ -542,6 +652,12 @@ class ClaudeCodeProvider:
         system/init event, unless the run raised ModelUnavailable. The
         subagents' comes from the first message, naming its model, of the
         last subagent the run started.
+    on_subagents: given the session's ID and the Subagents of its message's
+        run, all of them in the order they started, each time anything of
+        them changes, on the caller's thread. A run that starts none gives
+        none. One still working when its run ends, however it ends, is
+        given as STOPPED, since Claude Code then tells no end of it. Each
+        time is what now gives as its event is read.
     on_usage: given the account's Usage of its week each time a run's
         stream carries it, as the event comes: in a message's run, the
         first words' and a memory prompt's alike, and so in a run then
@@ -564,12 +680,12 @@ class ClaudeCodeProvider:
     clock: a monotonic clock, in seconds, that a run's start is measured
         by.
     now: the time, as an aware datetime, that a usage's reset is held to
-        as its event is read.
+        as its event is read, and that a subagent starts and ends at.
 
-    What on_servers, on_activity, on_model or on_usage raises is dropped,
-    and the run goes on. A run whose model Claude Code refused raises
-    ModelUnavailable, which names the model. A session's messages run one
-    at a time: a second submit for a session waits until the first has
+    What on_servers, on_activity, on_model, on_subagents or on_usage raises
+    is dropped, and the run goes on. A run whose model Claude Code refused
+    raises ModelUnavailable, which names the model. A session's messages run
+    one at a time: a second submit for a session waits until the first has
     ended, and two sessions never wait for each other. An argument longer
     than Linux takes is refused before anything starts."""
 
@@ -588,6 +704,8 @@ class ClaudeCodeProvider:
                  chosen_models: Callable[[], Mapping[str, str | None]] |
                  None = None,
                  on_model: Callable[[str, str], None] | None = None,
+                 on_subagents: Callable[[str, tuple[Subagent, ...]], None] |
+                 None = None,
                  on_usage: Callable[[Usage], None] | None = None,
                  max_turns: int | None = None,
                  timeout: float | None = None,
@@ -613,6 +731,7 @@ class ClaudeCodeProvider:
         self.model = model
         self.chosen_models = chosen_models
         self.on_model = on_model
+        self.on_subagents = on_subagents
         self.on_usage = on_usage
         self.max_turns = max_turns
         self.timeout = timeout
@@ -645,23 +764,30 @@ class ClaudeCodeProvider:
                 servers, skipped = {}, ()
                 args = self._words_args(submission, model, files)
             conversation = str(uuid.uuid5(CONVERSATIONS, submission.session))
+            subagents = _Subagents(submission.session, self.on_subagents,
+                                   self.now)
             stream = _Stream(on_text,
                              self.on_tools if submission.tools else None,
                              self.on_activity,
                              self.on_servers if submission.tools else None,
                              frozenset(servers),
-                             clock=self.clock if submission.tools else None)
+                             clock=self.clock if submission.tools else None,
+                             subagents=subagents)
             for name, reason in skipped:
                 stream.skipped(name, reason)
             text = listed(submission.text, submission.attachments)
-            outcome = self._run([*args, "--resume", conversation],
-                                as_message(text), self.workspace, stream)
-            if outcome.no_conversation():
-                stream.started_anew()
-                outcome = self._run([*args, "--session-id", conversation],
-                                    as_message(opened(text,
-                                                      submission.opening)),
-                                    self.workspace, stream)
+            try:
+                outcome = self._run([*args, "--resume", conversation],
+                                    as_message(text), self.workspace, stream)
+                if outcome.no_conversation():
+                    stream.started_anew()
+                    outcome = self._run([*args, "--session-id",
+                                         conversation],
+                                        as_message(opened(
+                                            text, submission.opening)),
+                                        self.workspace, stream)
+            finally:
+                subagents.run_ended()
             try:
                 result = outcome.checked(model)
             except (Unavailable, CallFailed) as error:
@@ -832,16 +958,16 @@ class ClaudeCodeProvider:
         if self.permission_tool is not None:
             args += ["--permission-prompt-tool",
                      tool_prefix(TOOL_SERVER) + self.permission_tool]
-        # The env block: the wait for the connectors while they are on, and
-        # the subagents' model, which every subagent the run starts runs on,
-        # when the user chose one.
-        env = dict(CONNECTORS_ENV) if connectors else {}
+        # The env block: how the run may use subagents; the wait for the
+        # connectors while they are on; and the subagents' model, which every
+        # subagent the run starts runs on, when the user chose one.
+        env = {**SUBAGENTS_ENV, **(CONNECTORS_ENV if connectors else {})}
         if subagents is not None:
             env.update({SUBAGENT_MODEL: subagents, SUBAGENT_MODEL_FORCE: "1"})
         args += ["--settings", json.dumps(
             {**NO_AUTO_MEMORY, **NO_HOOKS, **NO_AUTO_COMPACT,
-             **({} if connectors else NO_CONNECTORS),
-             **({"env": env} if env else {})})]
+             **({} if connectors else NO_CONNECTORS), **OWN_WEB_FETCH,
+             "env": env})]
         return args + _context_args(submission.context, files)
 
     def _words_args(self, submission, model, files=None):
@@ -1122,27 +1248,33 @@ class _Stream:
     """Hands a run's stream events to the callbacks.
 
     on_text gets each text delta of the main conversation, with
-    BETWEEN_BLOCKS before each text block after the first. on_tools gets
-    the run's tool list, from its system/init event. on_activity gets what
-    the main conversation does: the run's start, each prompt sent to the
-    Model (once per message_delta), each tool call (once per ID), and each
-    result; no text block, thinking or tool result's content is read for
-    it. on_servers gets the MCP servers each system/init event names, each
-    with where it came from, given the names of the run's --mcp-config
-    servers. Given clock, a system/init event that comes more than
-    SLOW_START_S seconds after the start is reported to on_activity, with
-    its servers' states. What on_activity and on_servers raise is dropped.
-    """
+    BETWEEN_BLOCKS before each text block after the first. A run's start is
+    the first system/init event of its main conversation: Claude Code
+    prints another each time background work sets the agent to work again,
+    which starts nothing. From the start, on_tools gets the run's tool
+    list, and on_servers the MCP servers it names, each with where it came
+    from, given the names of the run's --mcp-config servers. on_activity
+    gets what the main conversation does: the run's start, each prompt sent
+    to the Model (once per message_delta), each tool call (once per ID), and
+    each result; and each call and result of a subagent, which is all that
+    is read of one here. No text block, thinking or tool result's content is
+    read for it. Given clock, a start that comes more than SLOW_START_S
+    seconds after the program's is reported to on_activity, with its
+    servers' states. subagents is given every event, before anything else
+    is. What on_activity and on_servers raise is dropped."""
 
     def __init__(self, on_text, on_tools=None, on_activity=None,
-                 on_servers=None, given=frozenset(), clock=None):
+                 on_servers=None, given=frozenset(), clock=None,
+                 subagents=None):
         self.on_text = on_text
         self.on_tools = on_tools
         self.on_activity = on_activity
         self.on_servers = on_servers
         self.given = given
         self.clock = clock
+        self.subagents = subagents
         self.began = None
+        self.started = False
         self.streamed = False
         self.fresh = True
         self.resumed = True
@@ -1155,8 +1287,9 @@ class _Stream:
         self._tell(Activity("conversation_started"))
 
     def run_began(self):
-        """Note the time a run of Claude Code starts."""
+        """Note that a run of Claude Code starts, and when."""
         self.began = self.clock() if self.clock is not None else None
+        self.started = False
 
     def skipped(self, name, reason=NAMED_LIKE_A_CONNECTOR):
         """Report a server of the MCP server list left out of the run for
@@ -1165,46 +1298,45 @@ class _Stream:
             "server": name, "reason": reason}))
 
     def ended(self, outcome, error):
-        """Report the run's end: its result, exit code and time limit, and
-        the kind of its failure."""
+        """Report the run's end: how it ended, by its last result, exit code
+        and time limit and the kind of its failure; what it took, over every
+        turn's result; and its subagents, once they are told of its end."""
         if self.on_activity is None:
             return
-        result = outcome.result() or {}
-        usage = result.get("usage") if isinstance(result.get("usage"),
-                                                  dict) else {}
-        denials = result.get("permission_denials")
+        results = outcome.results()
+        last = results[-1] if results else {}
+        states = self.subagents.states if self.subagents else []
         self._tell(Activity("run_ended", facts={
             "outcome": "ok" if error is None else type(error).__name__,
-            "subtype": _text_of(result.get("subtype")),
-            "turns": _number(result.get("num_turns")),
-            "terminal_reason": _text_of(result.get("terminal_reason")),
-            "api_error_status": _number(result.get("api_error_status")),
-            "denials": len(denials) if isinstance(denials, list) else None,
+            "subtype": _text_of(last.get("subtype")),
+            "turns": _total(results, "num_turns"),
+            "terminal_reason": _text_of(last.get("terminal_reason")),
+            "api_error_status": _number(last.get("api_error_status")),
+            "denials": _denials(results),
             "exit_code": outcome.code,
             "timed_out_after": None if outcome.stopped_after is None
             else int(outcome.stopped_after),
-            "duration_ms": _number(result.get("duration_ms")),
-            **_usage(usage)}))
+            "duration_ms": _total(results, "duration_ms"),
+            "subagents": len(states) or None,
+            "subagents_failed": states.count(FAILED) or None,
+            "unfinished": True if outcome.work_stopped() or
+            STOPPED in states else None,
+            **_used(results)}))
 
     def __call__(self, event):
-        if self.on_tools is not None and event.get("type") == "system" and \
-                event.get("subtype") == "init" and \
-                isinstance(event.get("tools"), list):
-            self.on_tools(tuple(tool for tool in event["tools"]
-                                if isinstance(tool, str)))
-        if self.on_servers is not None and event.get("type") == "system" \
-                and event.get("subtype") == "init" and \
-                not event.get("parent_tool_use_id"):
-            self._servers(event.get("mcp_servers"))
-        if self.began is not None and event.get("type") == "system" and \
-                event.get("subtype") == "init" and \
-                not event.get("parent_tool_use_id"):
-            self._slow(event)
-        if self.on_activity is not None and \
-                not event.get("parent_tool_use_id"):
-            self._activity(event)
-        if self.on_text is None or event.get("type") != "stream_event" or \
-                event.get("parent_tool_use_id"):
+        if self.subagents is not None:
+            self.subagents(event)
+        if event.get("parent_tool_use_id"):
+            if event.get("type") in ("assistant", "user"):
+                self._activity(event)
+            return
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            if not self.started:
+                self.started = True
+                self._start(event)
+            return
+        self._activity(event)
+        if self.on_text is None or event.get("type") != "stream_event":
             return
         inner = event.get("event") or {}
         if inner.get("type") == "content_block_start":
@@ -1219,13 +1351,29 @@ class _Stream:
         self.fresh, self.streamed = False, True
         self.on_text(delta["text"])
 
+    def _start(self, init):
+        """Hand on what a run's start tells: its tools, its servers, how
+        long it took when that is long, and that it started."""
+        tools, servers = init.get("tools"), init.get("mcp_servers")
+        if self.on_tools is not None and isinstance(tools, list):
+            self.on_tools(tuple(tool for tool in tools
+                                if isinstance(tool, str)))
+        if self.on_servers is not None:
+            self._servers(servers)
+        if self.began is not None:
+            self._slow(init)
+        self._tell(Activity("run_started", facts={
+            "model": _text_of(init.get("model")),
+            "resumed": self.resumed,
+            "tools": len(tools) if isinstance(tools, list) else None,
+            "servers": _named_states(servers),
+            "version": _text_of(init.get("claude_code_version"))}))
+
     def _slow(self, init):
-        """Report, once for the run, how long its system/init event took,
-        when that is more than SLOW_START_S, with each server's name and
-        state."""
+        """Report how long the run's system/init event took, when that is
+        more than SLOW_START_S, with each server's name and state."""
         try:
             took = self.clock() - self.began
-            self.began = None
             if took <= SLOW_START_S:
                 return
             self._tell(Activity("slow_to_start", facts={
@@ -1255,18 +1403,14 @@ class _Stream:
             pass
 
     def _activity(self, event):
-        """Report one event of the main conversation to on_activity."""
+        """Report to on_activity one event of the main conversation, or one
+        message of a subagent's."""
+        if self.on_activity is None:
+            return
         try:
             kind = event.get("type")
-            if kind == "system" and event.get("subtype") == "init":
-                tools = event.get("tools")
-                self._tell(Activity("run_started", facts={
-                    "model": _text_of(event.get("model")),
-                    "resumed": self.resumed,
-                    "tools": len(tools) if isinstance(tools, list) else None,
-                    "servers": _named_states(event.get("mcp_servers")),
-                    "version": _text_of(event.get("claude_code_version"))}))
-            elif kind == "stream_event":
+            subagent = _subagent_of(event)
+            if kind == "stream_event":
                 inner = event.get("event") or {}
                 if inner.get("type") == "message_delta":
                     usage = inner.get("usage") \
@@ -1291,7 +1435,8 @@ class _Stream:
                     given = block.get("input")
                     self._tell(Activity(
                         "tool_called", tool=self.called[ident], call=ident,
-                        input=given if isinstance(given, dict) else None))
+                        input=given if isinstance(given, dict) else None,
+                        subagent=subagent))
             elif kind == "user":
                 meta = event.get("tool_result_meta")
                 for block in (event.get("message") or {}).get("content") \
@@ -1306,7 +1451,7 @@ class _Stream:
                         if isinstance(ident, str) else None,
                         call=ident if isinstance(ident, str) else None,
                         error=block.get("is_error") is True,
-                        source=_source(meta, ident)))
+                        source=_source(meta, ident), subagent=subagent))
         except Exception:
             pass
 
@@ -1320,8 +1465,114 @@ class _Stream:
             pass
 
 
+class _Subagents:
+    """The subagents of one message's run, read from its task events.
+
+    tell is given the session and the subagents, all of them in the order
+    they started, each time anything of them changes, and what it raises is
+    dropped. now gives the time one starts and ends at: Claude Code
+    documents no start of its own. Only a task that is a subagent is one
+    (SUBAGENT_TASK), and any other task's events change nothing. No event of
+    any shape raises."""
+
+    def __init__(self, session, tell, now):
+        self.session = session
+        self.tell = tell
+        self.now = now
+        # Each subagent, by its ID.
+        self.held = {}
+
+    @property
+    def states(self):
+        """The state of each the run has started."""
+        return [each.state for each in self.held.values()]
+
+    def __call__(self, event):
+        if event.get("type") != "system":
+            return
+        kind, ident = event.get("subtype"), event.get("task_id")
+        if not isinstance(ident, str) or not ident:
+            return
+        if kind == TASK_STARTED:
+            self._started(ident, event)
+        elif ident in self.held:
+            if kind == TASK_PROGRESS:
+                self._progress(self.held[ident], event)
+            elif kind == TASK_UPDATED:
+                patch = event.get("patch")
+                self._ended(self.held[ident], patch.get("status")
+                            if isinstance(patch, dict) else None)
+            elif kind == TASK_NOTIFICATION:
+                self._ended(self.held[ident], event.get("status"))
+
+    def run_ended(self):
+        """Stop whatever still works: the run has ended, and Claude Code
+        tells no end of a subagent that its own end cut off
+        (recordings/message-subagent-cut.json)."""
+        working = [each for each in self.held.values()
+                   if each.state == WORKING]
+        if working:
+            at = self.now()
+            self._hold(*(replace(each, state=STOPPED, ended_at=at)
+                         for each in working))
+
+    def _started(self, ident, event):
+        if event.get("task_type") != SUBAGENT_TASK or \
+                event.get("ambient") is True:
+            return
+        parent = event.get("parent_task_id")
+        self._hold(Subagent(
+            ident, _text_of(event.get("description")) or "", None, WORKING,
+            self.now(),
+            # "Treat an ID you don't recognize as no parent"
+            # (SDKTaskStartedMessage).
+            parent=parent if isinstance(parent, str) and
+            parent in self.held else None))
+
+    def _progress(self, subagent, event):
+        # A call Claude Code has no words for, ToolSearch's among them, is
+        # told as the subagent's title again, which says no step.
+        step = event.get("description")
+        if subagent.state == WORKING and isinstance(step, str) and step and \
+                step not in (subagent.title, subagent.step):
+            self._hold(replace(subagent, step=step))
+
+    def _ended(self, subagent, status):
+        # Both task_updated and task_notification tell one end: the first
+        # stands.
+        state = ENDS.get(status) if isinstance(status, str) else None
+        if state is not None and subagent.state == WORKING:
+            self._hold(replace(subagent, state=state, ended_at=self.now()))
+
+    def _hold(self, *changed):
+        """Keep each subagent changed, and tell of them all."""
+        self.held.update({each.id: each for each in changed})
+        if self.tell is None:
+            return
+        try:
+            self.tell(self.session, tuple(self.held.values()))
+        except Exception:
+            # What the App is told never stops a run.
+            pass
+
+
 def _text_of(value):
     return value if isinstance(value, str) else None
+
+
+def _subagent_of(event):
+    """The ID of the subagent a message is of, or None for the agent's own.
+
+    A subagent's message names the call that started it, as its
+    parent_tool_use_id, and the subagent, as its agent_id, which equals the
+    task_id of its task events (code.claude.com/docs/en/agent-sdk/typescript,
+    SDKAssistantMessage). Claude Code before 2.1.292 gives no agent_id: the
+    call then stands for the subagent. Where neither is text the ID is
+    empty, so that nothing a subagent does is taken for the agent's."""
+    parent = event.get("parent_tool_use_id")
+    if not parent:
+        return None
+    return _text_of(event.get("agent_id")) or _text_of(parent) or ""
 
 
 def _named_states(servers):
@@ -1361,6 +1612,44 @@ def _usage(usage):
                 usage.get("cache_creation_input_tokens"))}
 
 
+def _total(counted, name):
+    """The sum of the number name over what counted holds, a run's results
+    among them, each of which counts only what came since the one before it;
+    None when none gives one."""
+    numbers = [number for number in (_number(each.get(name))
+                                     for each in counted)
+               if number is not None]
+    return sum(numbers) if numbers else None
+
+
+def _used(results):
+    """The token counts of a run, over its results: all that it used, by the
+    names of TOTALS, or what the agent itself used, by the names of _usage,
+    unless every result holds USED_SINCE and a model in it gives a
+    number."""
+    since = [result.get(USED_SINCE) for result in results]
+    if all(isinstance(each, dict) for each in since):
+        models = [model for each in since for model in each.values()
+                  if isinstance(model, dict)]
+        used = {name: _total(models, key) for name, key in TOTALS.items()}
+        if any(count is not None for count in used.values()):
+            return used
+    counted = [_usage(result["usage"]) for result in results
+               if isinstance(result.get("usage"), dict)] or [_usage({})]
+    return {name: _total(counted, name) for name in counted[0]}
+
+
+def _denials(results):
+    """How many calls a run's results say were denied permission, each once
+    by its ID; None when none gives a list."""
+    lists = [result["permission_denials"] for result in results
+             if isinstance(result.get("permission_denials"), list)]
+    if not lists:
+        return None
+    return len({str(denial.get("tool_use_id")) for denials in lists
+                for denial in denials if isinstance(denial, dict)})
+
+
 def _source(meta, ident):
     """The source of a tool result's permission decision, from the stream's
     tool_result_meta. The documentation does not list that member, so it
@@ -1393,10 +1682,21 @@ class _Outcome:
                 return event
         return None
 
+    def results(self):
+        """The run's results. A run gives one for its message, and another
+        each time background work that ends sets the agent to work again."""
+        return [event for event in self.events
+                if event.get("type") == "result"]
+
     def result(self):
-        results = [event for event in self.events
-                   if event.get("type") == "result"]
-        return results[-1] if results else None
+        """The run's last result, which tells how it ended, or None."""
+        return (self.results() or [None])[-1]
+
+    def work_stopped(self):
+        """Whether Claude Code stopped background work of the run's, and
+        ended the run all the same (WORK_STOPPED)."""
+        return any(line.startswith(WORK_STOPPED)
+                   for line in self.errors.splitlines())
 
     def main(self, kind):
         return [event for event in self.events if event.get("type") == kind
@@ -1433,7 +1733,8 @@ class _Outcome:
                    if isinstance(text, str))
 
     def checked(self, model=None):
-        """Return the run's result, or raise Unavailable or CallFailed.
+        """Return the run's result, or raise Unavailable or CallFailed, a
+        TimedOut when the run was stopped at its limit.
 
         Raises ModelUnavailable when the API refused the run's model. It
         names model, the name the run was given, or the model the run's
@@ -1441,11 +1742,11 @@ class _Outcome:
         """
         result = self.result()
         if self.stopped_after is not None:
-            raise CallFailed(f"Claude Code was stopped after "
-                             f"{self.stopped_after:g} seconds",
-                             (result or {}).get("usage"), reason="timed_out",
-                             exit_code=self.code,
-                             timed_out_after=self.stopped_after)
+            raise TimedOut(f"Claude Code was stopped after "
+                           f"{self.stopped_after:g} seconds",
+                           (result or {}).get("usage"),
+                           exit_code=self.code,
+                           timed_out_after=self.stopped_after)
         if result is None:
             if self.first("system", "init") is None:
                 raise Unavailable(f"Claude Code ended with exit code "

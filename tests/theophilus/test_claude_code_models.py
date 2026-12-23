@@ -16,6 +16,7 @@ from theophilus.adapters.outbound.claude_code import (
     RUNTIME_DEFAULT,
     SUBAGENT_MODEL,
     SUBAGENT_MODEL_FORCE,
+    SUBAGENTS_ENV,
     ClaudeCodeProvider,
 )
 from theophilus.ports.provider import (
@@ -31,6 +32,9 @@ from theophilus.ports.provider import (
 )
 
 RECORDINGS = Path(__file__).resolve().parent / "recordings"
+
+# A message's env block with the connectors on and no subagents' model.
+MESSAGE_ENV = {**SUBAGENTS_ENV, **CONNECTORS_ENV}
 
 # The model every recording's system/init event names.
 RECORDED_MODEL = "claude-haiku-5-5"
@@ -176,10 +180,9 @@ def test_no_choice_and_no_deployment_model_passes_the_default_alias():
             assert args[at + 1] == RUNTIME_DEFAULT == "default"
             assert args[:at + 1] + args[at + 2:] == \
                 other[:at + 1] + other[at + 2:]
-            # The env block holds the wait for the connectors alone (slice
-            # 24), in a message's run, and nothing of the subagents.
-            assert settings_of(args).get("env", CONNECTORS_ENV) == \
-                CONNECTORS_ENV
+            # The env block holds how subagents are used and the wait for
+            # the connectors, in a message's run, and no subagents' model.
+            assert settings_of(args).get("env", MESSAGE_ENV) == MESSAGE_ENV
 
 
 def test_no_choice_with_a_deployment_model_passes_what_was_passed_before():
@@ -258,7 +261,7 @@ def test_a_messages_run_gives_the_subagents_their_choice():
     provider.submit(MESSAGE)
     [args] = runner.starts
     settings = settings_of(args)
-    assert settings["env"] == {**CONNECTORS_ENV, SUBAGENT_MODEL: "haiku",
+    assert settings["env"] == {**MESSAGE_ENV, SUBAGENT_MODEL: "haiku",
                                SUBAGENT_MODEL_FORCE: "1"}
     # The run's other settings are as they were.
     assert settings["autoMemoryEnabled"] is False
@@ -270,7 +273,7 @@ def test_no_subagent_choice_gives_the_subagents_nothing():
                                 chosen_models=lambda: {CONVERSATION: "opus"})
     provider.submit(MESSAGE)
     [args] = runner.starts
-    assert settings_of(args)["env"] == CONNECTORS_ENV
+    assert settings_of(args)["env"] == MESSAGE_ENV
     assert SUBAGENT_MODEL not in json.dumps(args)
 
 
