@@ -57,13 +57,13 @@ describe('the meter ring', () => {
   it('with a name and no value, is no meter, and screen readers hear the name in its label’s place, then its words', () => {
     const root = document.createElement('div')
     document.body.append(root)
-    const app = createApp(MeterRing, { label: 'Week', name: 'Weekly usage', value: null, says: 'Not reported yet' })
+    const app = createApp(MeterRing, { label: 'Week', name: 'Weekly usage', value: null, says: 'No reading yet' })
     app.mount(root)
     const heard = [...root.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !part.closest('[aria-hidden=true]')).map((part) => part.textContent)
     const seen = { heard, meter: root.querySelector('[role=meter]'), fill: root.querySelector('circle[stroke-dasharray]'), label: root.querySelector('[data-testid=meter-ring-label]')!.textContent }
     app.unmount()
     root.remove()
-    expect(seen).toEqual({ heard: ['Weekly usage', 'Not reported yet'], meter: null, fill: null, label: 'Week' })
+    expect(seen).toEqual({ heard: ['Weekly usage', 'No reading yet'], meter: null, fill: null, label: 'Week' })
   })
 
   it('without a name, is named by its drawn label, which screen readers read', () => {

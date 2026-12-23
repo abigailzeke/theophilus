@@ -744,6 +744,8 @@ const CALLS: Record<string, Call> = {
     failed: providerFailed('Sending a memory task’s prompt to the agent failed'),
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
+  'usage_store.read': plainCall('Read the latest weekly usage', 'Reading the latest weekly usage'),
+  'usage_store.save': plainCall('Saved the latest weekly usage', 'Saving the latest weekly usage'),
   'user_settings.read': plainCall('Read the settings', 'Reading the settings'),
   'user_settings.save_names': plainCall('Saved the names to the settings', 'Saving the names to the settings'),
   'user_settings.save_mcp_servers': {
@@ -1533,7 +1535,7 @@ export const W = {
     // The week's ring as a screen reader names it: "Week" is drawn.
     usageName: 'Weekly usage',
     // Heard in place of its share while there is no reading to show.
-    usageNone: 'Not reported yet',
+    usageNone: 'No reading yet',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
     next: (time: string) => `Next update at ${time}`,

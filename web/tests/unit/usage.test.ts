@@ -107,8 +107,8 @@ describe('what a meter of the usage shows', () => {
     expect(usageReading(0)).toEqual({ value: 0, says: '0%' })
   })
 
-  it('is no value, and that none is reported yet, while there is none', () => {
-    expect(usageReading(null)).toEqual({ value: null, says: 'Not reported yet' })
+  it('is no value, and that there is no reading yet, while there is none', () => {
+    expect(usageReading(null)).toEqual({ value: null, says: 'No reading yet' })
   })
 })
 

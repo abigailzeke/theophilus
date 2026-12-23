@@ -123,6 +123,8 @@ const LISTED: Array<[string, string]> = [
   ['agent', 'tool_called'],
   ['agent', 'tool_returned'],
   ['memory', 'secret_store.read_memory_key'],
+  ['theophilus', 'usage_store.read'],
+  ['theophilus', 'usage_store.save'],
   ['log', 'opened'],
   ['log', 'pruned'],
   ['log', 'dropped'],

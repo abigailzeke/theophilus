@@ -373,7 +373,7 @@ describe('the model and the context, in the row of the box to type in', () => {
   it.each([
     ['before a run has reported it', null],
     ['once its reset has passed', { ...WEEK, resetsAt: new Date(Date.now() - 1000).toISOString() }],
-  ])('holds the ring of the week’s usage %s too, empty and no meter, saying that it is not reported yet', async (_when, usage) => {
+  ])('holds the ring of the week’s usage %s too, empty and no meter, saying that there is no reading yet', async (_when, usage) => {
     const { root, app } = await facts((made) => {
       Object.assign(made.store.state, { reportsUsage: true, usage })
     })
@@ -384,7 +384,7 @@ describe('the model and the context, in the row of the box to type in', () => {
       meters: [...root.querySelectorAll('[role=meter]')].map((meter) => meter.getAttribute('aria-valuetext')),
     }
     app.unmount()
-    expect(seen).toEqual({ parts: ['Week', 'Weekly usage', 'Not reported yet'], arc: null, meters: ['18%'] })
+    expect(seen).toEqual({ parts: ['Week', 'Weekly usage', 'No reading yet'], arc: null, meters: ['18%'] })
   })
 
   it('holds no ring of the week’s usage where the provider does not report it', async () => {
