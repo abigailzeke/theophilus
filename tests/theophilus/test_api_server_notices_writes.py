@@ -88,6 +88,9 @@ class OnePanel:
     def show(self, panel, shown):
         return panel == "memory"
 
+    def arrange(self, order):
+        return order == ["memory"]
+
 
 class _Later:
     """Connections, made once the world's User settings are."""
@@ -199,6 +202,11 @@ WRITES = {
     ("PUT", "/api/dashboard/<id>"): (
         None, lambda w: w.http("PUT", "/api/dashboard/memory",
                                {"shown": False})[0],
+        200, ["panels"]),
+    # And so it is once its panels are put in another order.
+    ("PUT", "/api/dashboard"): (
+        None, lambda w: w.http("PUT", "/api/dashboard",
+                               {"order": ["memory"]})[0],
         200, ["panels"]),
     # A file no message names yet is in no read of the App's.
     ("POST", "/api/files"): (

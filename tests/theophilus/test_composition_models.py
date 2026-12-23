@@ -188,10 +188,15 @@ def test_a_choice_set_is_logged_as_the_other_settings_are(tmp_path,
                    {"role": "subagents", "model": "haiku"})[0] == 200
     assert request(theophilus, "PUT", "/api/models",
                    {"role": "subagents", "model": None})[0] == 200
-    entries = eventually(lambda: [
-        entry for entry in named(theophilus, "user_settings",
-                                 "user_settings.set_model")
-        if entry.fields.get("caller") == "api_server"] or None)
+    def set_twice():
+        found = [entry for entry in named(theophilus, "user_settings",
+                                          "user_settings.set_model")
+                 if entry.fields.get("caller") == "api_server"]
+        return found if len(found) >= 2 else None
+    # Each request is answered before its entry is written, so the wait is
+    # for both entries, and a wait that ran out fails on what was found.
+    entries = eventually(set_twice) or named(
+        theophilus, "user_settings", "user_settings.set_model")
     assert [(entry.level, entry.fields.get("field"),
              entry.fields.get("model")) for entry in entries] == [
         ("info", "subagents", "haiku"), ("info", "subagents", None)]

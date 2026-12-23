@@ -10,11 +10,13 @@ of a server reaches an answer or the log. Every name is made up."""
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPConnection
 from urllib.parse import quote
 
 import pytest
 
 from clocks import FRIDAY, running_from
+from files_support import png
 from first_words_support import WordsRefused
 from log_support import eventually
 from test_claude_code import FakeRunner, changed
@@ -114,7 +116,7 @@ def test_every_member_of_the_dashboards_file_has_its_describer():
     table = TABLES["dashboard"]
     assert table.interface is DashboardFile and table.own
     assert members(DashboardFile) == sorted(table.members) == \
-        ["read", "show"]
+        ["arrange", "read", "show"]
 
 
 def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
@@ -126,11 +128,10 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
     assert [given[id]["blocks"] for id in ("queue", "memory", "usage",
                                            "files")] == [
         [{"kind": "text", "text": "Nothing to answer."}],
-        [{"kind": "status", "tone": "waiting", "text": "Not updated yet"},
-         {"kind": "pairs", "pairs": [
-             {"name": "Next update",
-              "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
-                       ).isoformat(timespec="seconds")}]}],
+        [{"kind": "status", "tone": "waiting", "text": "Not updated yet",
+          "note": "Next update",
+          "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
+                   ).isoformat(timespec="seconds")}],
         [{"kind": "text", "text": "No usage reported yet."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
@@ -169,13 +170,11 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
 
 
 @pytest.mark.parametrize("panel, blocks", [
-    (MAIL, [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "2"}]}]),
+    (MAIL, [{"kind": "text", "text": "2 tools"}]),
     # Its tools are the agent's five, from its own table: this run lists the
     # permission tool too, which no recorded run of Claude Code does.
-    ("own:theophilus",
-     [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "5"}]}]),
-    ("built-in:Read",
-     [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "1"}]}]),
+    ("own:theophilus", [{"kind": "text", "text": "5 tools"}]),
+    ("built-in:Read", [{"kind": "text", "text": "1 tool"}]),
     # What a connector that needs a sign-in offers is not known.
     (BOARD, [])])
 def test_a_tools_panel_shown_says_how_many_tools_it_offers(
@@ -211,6 +210,72 @@ def test_a_restart_keeps_what_was_chosen_and_forgets_what_a_run_said(
         (False, [])
     assert given["usage"]["blocks"] == [
         {"kind": "text", "text": "No usage reported yet."}]
+
+
+def arrange(theophilus, *order):
+    """The IDs of the dashboard's panels, once they are put in order."""
+    status, body = request(theophilus, "PUT", "/api/dashboard",
+                           {"order": order})
+    assert status == 200, body
+    return [panel["id"] for panel in body["panels"]]
+
+
+def test_a_connectors_place_waits_for_the_run_that_names_it_again(tmp_path,
+                                                                  started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    assert arrange(theophilus, "files", BOARD, "memory")[:4] == \
+        ["files", BOARD, "memory", "queue"]
+    theophilus.stop()
+    # It is hidden, so nothing names it after the restart. Meanwhile the
+    # panels are arranged by an App that has not heard of it.
+    again, _ = begun(tmp_path, started, a_run())
+    assert BOARD not in panels(again)
+    status, body = request(again, "PUT", "/api/dashboard",
+                           {"order": ["memory", BOARD]})
+    assert (status, body["error"]) == (404, "unknown_panel")
+    assert arrange(again, "usage", "files", "memory")[:4] == \
+        ["usage", "files", "memory", "queue"]
+    status, stream = request(again, "POST", "/api/messages",
+                             {"id": "m-2", "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert list(panels(again))[:5] == ["usage", "files", BOARD, "memory",
+                                       "queue"]
+
+
+def test_an_order_of_another_shape_leaves_one_entry_and_no_failed_read(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started)
+    file = theophilus.configuration.settings_dir / FILE_NAME
+    file.write_text('{"version": 1, "shown": {"usage": false}, '
+                    '"order": ["Zanzibar", "Zanzibar"]}')
+    for _ in range(3):
+        given = panels(theophilus)
+        assert list(given)[:4] == ["queue", "memory", "usage", "files"]
+        assert given["usage"]["shown"] is False
+    # Shown or hidden, a panel leaves the order as it is, and it is met
+    # again.
+    show(theophilus, "memory", False)
+    eventually(lambda: named(theophilus, "dashboard", "dashboard.show"))
+    [entry] = named(theophilus, "dashboard", "order_ignored")
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "warning", None, {})
+    assert named(theophilus, "dashboard", "dashboard.read") == []
+
+
+def test_a_connector_away_as_the_order_is_reset_comes_back_to_its_default(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    default = list(panels(theophilus))
+    arrange(theophilus, "files", BOARD)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, a_run())
+    assert arrange(again) == [id for id in default if id not in (MAIL, BOARD)]
+    status, stream = request(again, "POST", "/api/messages",
+                             {"id": "m-2", "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert list(panels(again)) == default
 
 
 def test_a_connection_removed_is_gone_at_once_and_the_connectors_off(
@@ -261,6 +326,25 @@ def test_connectors_turned_off_read_disabled_after_a_run_without_them(
         ("Example Mail", "disabled")
 
 
+def test_a_picture_is_named_by_the_path_its_own_route_takes(tmp_path,
+                                                            started):
+    theophilus, _ = begun(tmp_path, started)
+    output(theophilus, "plan.md")
+    folder = theophilus.configuration.workspace / "outputs" / "trips"
+    folder.mkdir()
+    (folder / "map 1.png").write_bytes(png())
+    [block] = panels(theophilus)["files"]["blocks"]
+    [picture] = [item["picture"] for item in block["items"]
+                 if "picture" in item]
+    assert picture == "trips/map 1.png"
+    connection = HTTPConnection(*theophilus.api.address, timeout=20)
+    connection.request("GET", f"/api/outputs/{quote(picture, safe='')}")
+    answer = connection.getresponse()
+    assert (answer.status, answer.getheader("Content-Type"),
+            answer.read()) == (200, "image/png", png())
+    connection.close()
+
+
 def test_an_unavailable_memory_fails_its_own_panel_alone(tmp_path, started):
     theophilus, _ = begun(tmp_path, started)
     theophilus.memory.close()
@@ -291,8 +375,14 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     show(theophilus, "connection:fares", True)
     answer = json.dumps(panels(theophilus))
     assert "Zanzibar.md" in answer and "hidden" not in answer
-    filled = eventually(lambda: named(theophilus, "dashboard",
-                                      "panel_filled"))
+    def all_filled():
+        found = named(theophilus, "dashboard", "panel_filled")
+        return found if len({entry.fields["panel"]
+                             for entry in found}) >= 5 else None
+    # The answer is given before its entries are written, so the wait is
+    # for all five panels, and a wait that ran out fails on what was found.
+    filled = eventually(all_filled) or named(theophilus, "dashboard",
+                                             "panel_filled")
     assert {entry.fields["panel"] for entry in filled} == {
         "queue", "memory", "usage", "files", "connection:fares"}
     logged = json.dumps([[kept.entry.name, dict(kept.entry.fields)]
@@ -302,9 +392,12 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
         assert word not in logged, word
     # What the panels read is the dashboard's own in the log, and a panel
     # shown is announced as such.
-    assert named(theophilus, "dashboard", "files.outputs")
-    assert named(theophilus, "dashboard", "memory.open_session")
-    [chosen] = named(theophilus, "dashboard", "dashboard.show")
+    assert eventually(lambda: named(theophilus, "dashboard",
+                                    "files.outputs"))
+    assert eventually(lambda: named(theophilus, "dashboard",
+                                    "memory.open_session"))
+    [chosen] = eventually(lambda: named(theophilus, "dashboard",
+                                        "dashboard.show"))
     assert dict(chosen.fields) == {"caller": "api_server",
                                    "panel": "connection:fares", "on": True}
     assert PANELS == "panels"

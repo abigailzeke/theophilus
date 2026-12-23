@@ -554,7 +554,8 @@ AGENT_PHOTO = Table(AgentPhoto, "agent_photo", (PhotoRefused,), {
 
 # The dashboard's file records its own entries too. Recorded: a panel shown
 # or hidden, by its ID, which the dashboard has found to be one before it
-# is given here, so that no word taken from a route's ID is kept; and a
+# is given here, so that no word taken from a route's ID is kept; the
+# panels put in an order, by how many it names and none of their IDs; and a
 # reading of a file that counts as no choice made, with the word for why.
 DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
     "read": Member(
@@ -565,6 +566,8 @@ DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
     "show": Member(
         "info", lambda call: {"panel": _panel(call.arg(0, "panel")),
                               "on": call.arg(1, "shown")}),
+    "arrange": Member(
+        "info", lambda call: {"count": len(call.arg(0, "order"))}),
 }, own=True)
 
 
@@ -1098,6 +1101,13 @@ class Recorder:
         return _mark(passed)
 
     # The dashboard.
+
+    def order_ignored(self) -> None:
+        """Record that the order in the dashboard's file is of another
+        shape and counts as none, as dashboard · order_ignored, a warning:
+        no failed read, since what is shown is read all the same. Never what
+        the order holds."""
+        self.record("dashboard", "order_ignored", "warning", stamp="context")
 
     def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the filling of a panel: record each as dashboard ·

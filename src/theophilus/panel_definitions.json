@@ -3,26 +3,30 @@
     {
       "id": "queue",
       "title": "Work queue",
+      "mark": "queue",
       "source": "own",
       "shown": true,
       "blocks": {
         "list": ["title", "note", "detail", "time"],
         "text": ["text"]
-      }
+      },
+      "lead": "title"
     },
     {
       "id": "memory",
       "title": "Memory",
+      "mark": "memory",
       "source": "own",
       "shown": true,
       "blocks": {
-        "status": ["tone", "text"],
+        "status": ["tone", "text", "note", "time"],
         "pairs": ["name", "time"]
       }
     },
     {
       "id": "usage",
       "title": "Usage",
+      "mark": "usage",
       "source": "own",
       "shown": true,
       "blocks": {
@@ -33,19 +37,22 @@
     {
       "id": "files",
       "title": "Recent files",
+      "mark": "files",
       "source": "own",
       "shown": true,
       "blocks": {
-        "list": ["title", "time"],
+        "list": ["title", "time", "picture"],
         "text": ["text"]
-      }
+      },
+      "lead": "picture"
     }
   ],
   "tool": {
+    "mark": "tool",
     "source": "tool",
     "shown": false,
     "blocks": {
-      "pairs": ["name", "value"]
+      "text": ["text"]
     }
   }
 }

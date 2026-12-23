@@ -873,6 +873,7 @@ class Theophilus:
                 server["name"] for server in self.connections.servers()),
             servers_seen,
             lambda: tool_sources.built_in(TOOLS)))
+        outputs = Outputs(self._files_of["dashboard"])
         data = own_data.OwnData(
             queue=self._queue_of["dashboard"].unsettled,
             update=partial(memory_update, SimpleNamespace(
@@ -885,7 +886,7 @@ class Theophilus:
                 day_start_hour=memory.day_start_hour,
                 next_day_start=self._next_day_start)),
             usage=self.usage.read,
-            newest=Outputs(self._files_of["dashboard"]).newest)
+            newest=outputs.newest, is_picture=outputs.is_picture)
         sources = {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),
@@ -895,7 +896,8 @@ class Theophilus:
             panel_definitions.shipped(), registry=registry.read,
             unseen=lambda id: tool_sources.unseen(id, off()),
             choices=recorder.proxy(
-                DashboardFile(self.configuration.settings_dir), "api_server",
+                DashboardFile(self.configuration.settings_dir,
+                              recorder.order_ignored), "api_server",
                 "dashboard"),
             fill=recorder.filling(partial(fill, sources)))
 

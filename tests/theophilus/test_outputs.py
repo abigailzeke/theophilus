@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fakes import FakeFiles
-from files_support import CSV, MARKDOWN, PDF, png
+from files_support import CSV, MARKDOWN, PDF, png, png_of
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MOST_BYTES, PICTURE_BYTES, Found
 from theophilus import outputs
@@ -441,6 +441,113 @@ def test_the_newest_of_one_instant_are_in_the_pages_order(files):
 
 def test_there_are_no_newest_files_with_no_outputs(files):
     assert Outputs(files).newest(5) == ()
+
+
+def test_a_picture_is_told_by_its_bytes_read_once_for_each_version(files):
+    put(files, "pier.md", png(9, 11), minutes=9)
+    put(files, "plan.png", MARKDOWN, minutes=8)
+    put(files, "tickets.pdf", PDF, minutes=7)
+    put(files, "large.png", png_of(PICTURE_BYTES + 1), minutes=6)
+    put(files, "broken.png", png(9, 11)[:-20], minutes=5)
+    put(files, "archive.zip", b"PK\x03\x04", minutes=4)
+    made, opened = Outputs(files), opened_of(files)
+    newest = made.newest(6)
+    for _ in range(2):
+        assert [each.path.rpartition("/")[2] for each in newest
+                if made.is_picture(each)] == ["pier.md"]
+        # The one over a picture's bytes is told by its size, unopened.
+        assert len(opened) == 5
+    # Another version of it is another file.
+    put(files, "pier.md", MARKDOWN, minutes=10)
+    for _ in range(2):
+        assert made.is_picture(made.newest(1)[0]) is False
+    assert len(opened) == 6
+
+
+def test_a_picture_may_be_asked_for_within_a_bound_and_is_read_once_for_any(
+        files):
+    put(files, "map.png", png(9, 11))
+    made, read = Outputs(files), read_of(files)
+    newest, = made.newest(1)
+    size = newest.bytes
+    assert made.is_picture(newest, size - 1, 99) is False and read == {}
+    assert [made.is_picture(newest, most, side) for most, side in (
+        (size, 11), (size, 10), (size - 1, 11), (99999, 9))] == [
+        True, False, False, False]
+    assert made.is_picture(newest) is True
+    assert read == {f"{OUTPUTS}/map.png": 12 + size}
+
+
+def test_a_picture_grown_since_it_was_listed_is_held_to_the_bound(files):
+    put(files, "map.png", png_of(500))
+    made = Outputs(files)
+    newest, = made.newest(1)
+    put(files, "map.png", png_of(501), minutes=1)
+    assert made.is_picture(newest, 500) is False
+    assert made.is_picture(newest, 501) is True
+
+
+def test_only_what_begins_as_a_picture_is_read_past_its_first_bytes(files):
+    picture = png(9, 11, b"x" * outputs.PIECE * 2)
+    put(files, "map.png", picture, minutes=4)
+    put(files, "long.csv", b"day,km\n" * 100_000, minutes=3)
+    put(files, "tickets.pdf", PDF + b"\x00" * outputs.PIECE * 3, minutes=2)
+    put(files, "archive.zip", b"PK\x03\x04" * 5000, minutes=1)
+    put(files, "short.md", b"Pier", minutes=0)
+    made, read = Outputs(files), read_of(files)
+    newest = made.newest(5)
+    for _ in range(2):  # And once for each version.
+        assert [made.is_picture(each) for each in newest] == [
+            True, False, False, False, False]
+        assert read == {f"{OUTPUTS}/map.png": 12 + len(picture),
+                        f"{OUTPUTS}/long.csv": 12,
+                        f"{OUTPUTS}/tickets.pdf": 12,
+                        f"{OUTPUTS}/archive.zip": 12,
+                        f"{OUTPUTS}/short.md": 4}
+
+
+def test_a_file_known_by_its_first_bytes_is_still_told_whole_for_a_page(
+        files):
+    put(files, "plan.md", MARKDOWN)
+    made = Outputs(files)
+    newest, = made.newest(1)
+    assert made.is_picture(newest) is False
+    shown, = made.page()["files"]
+    assert (shown["media_type"], shown["refused"]) == ("text/markdown", None)
+    # And what a page knows of it is not forgotten for the first bytes.
+    opened = opened_of(files)
+    assert made.is_picture(newest) is False
+    assert made.page()["files"] == [shown] and opened == []
+
+
+def test_a_file_whose_first_bytes_cannot_be_read_is_no_picture_for_now(
+        files):
+    put(files, "map.png", png())
+    opening, streams = files.open_output, []
+
+    def failing(path):
+        opened = opening(path)
+
+        def read(size=-1):
+            raise OSError("the disk")
+        opened.stream.read = read
+        streams.append(opened.stream)
+        return opened
+    files.open_output = failing
+    made = Outputs(files)
+    newest, = made.newest(1)
+    assert made.is_picture(newest) is False
+    assert [stream.closed for stream in streams] == [True]
+    files.open_output = opening
+    assert made.is_picture(newest) is True
+
+
+def test_a_file_gone_since_it_was_listed_is_no_picture(files):
+    put(files, "pier.png", png(9, 11))
+    made = Outputs(files)
+    newest, = made.newest(1)
+    files.remove_output(newest.path)
+    assert made.is_picture(newest) is False
 
 
 def test_when_a_file_changed_is_said_to_the_second_in_utc():

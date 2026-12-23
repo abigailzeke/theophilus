@@ -8,11 +8,18 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fakes import DAY_START, FakeFiles, FakeMemory
+from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
 from theophilus.conversation import memory_update
 from theophilus.outputs import Outputs
-from theophilus.own_data import FILES_SHOWN, OwnData, tool_blocks
+from theophilus.own_data import (
+    FILES_SHOWN,
+    LIST_PICTURE_BYTES,
+    LIST_PICTURE_SIDE,
+    OwnData,
+    tool_blocks,
+)
 from theophilus.panel_blocks import NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.memory import MemoryUnavailable, Parties
@@ -29,7 +36,7 @@ from theophilus.work_queue import Asked, QueueUnread, WorkQueue
 
 AT_FOUR = datetime(2026, 12, 13, 4, 0,
                    tzinfo=timezone(timedelta(hours=8)))
-NEXT = {"name": "Next update", "time": "2026-12-14T04:00:00+08:00"}
+NEXT = {"note": "Next update", "time": "2026-12-14T04:00:00+08:00"}
 RESETS = datetime(2026, 12, 21, 1, tzinfo=timezone.utc)
 
 
@@ -66,9 +73,11 @@ def queue(tmp_path):
 
 @pytest.fixture
 def own(memory, files, queue):
+    outputs = Outputs(files)
     made = OwnData(queue=queue.unsettled,
                    update=lambda: memory_update(Reads(memory)),
-                   usage=lambda: made.held, newest=Outputs(files).newest)
+                   usage=lambda: made.held, newest=outputs.newest,
+                   is_picture=outputs.is_picture)
     made.held = None
     return made
 
@@ -148,7 +157,7 @@ def test_a_queue_that_cannot_be_read_is_said_by_a_word(files):
     def broken():
         raise QueueUnread("not_a_queue")
     own = OwnData(queue=broken, update=dict, usage=lambda: None,
-                  newest=lambda most: ())
+                  newest=lambda most: (), is_picture=None)
     with pytest.raises(NotFilled) as raised:
         own.read("queue")
     assert (raised.value.reason, str(raised.value)) == \
@@ -162,27 +171,33 @@ def test_a_queue_that_cannot_be_read_is_said_by_a_word(files):
 def test_before_any_update_the_memory_says_so_with_the_next(own):
     assert DAY_START == 4
     assert read(own, "memory") == [
-        {"kind": "status", "tone": "waiting", "text": "Not updated yet"},
-        {"kind": "pairs", "pairs": [NEXT]}]
+        {"kind": "status", "tone": "waiting", "text": "Not updated yet",
+         **NEXT}]
 
 
 def test_an_update_going_done_and_failed_each_say_how_it_stands(own, memory):
     made = Conversation(memory).first_words("s-0")
     assert read(own, "memory") == [
-        {"kind": "status", "tone": "waiting", "text": "Updating"},
-        {"kind": "pairs", "pairs": [NEXT]}]
+        {"kind": "status", "tone": "waiting", "text": "Updating", **NEXT}]
     memory.complete_task(memory.next_task().id, NOTHING_FOUND)
     last = {"name": "Last update", "time": "2026-12-13T04:00:00+08:00"}
     assert read(own, "memory") == [
-        {"kind": "status", "tone": "good", "text": "Updated"},
-        {"kind": "pairs", "pairs": [last, NEXT]}]
+        {"kind": "status", "tone": "good", "text": "Updated", **NEXT},
+        {"kind": "pairs", "pairs": [last]}]
     memory.clock = lambda: AT_FOUR + timedelta(hours=6)
     made.session("s-1", 3)
     fails_for_good(memory, memory.next_task())
     # The last update that was done keeps its time.
     assert read(own, "memory") == [
-        {"kind": "status", "tone": "wrong", "text": "Update failed"},
-        {"kind": "pairs", "pairs": [last, NEXT]}]
+        {"kind": "status", "tone": "wrong", "text": "Update failed", **NEXT},
+        {"kind": "pairs", "pairs": [last]}]
+
+
+def test_with_no_next_update_known_the_memory_has_no_second_line(own):
+    own._update = lambda: {"latest": None, "updated_at": None,
+                           "next_update_at": None}
+    assert read(own, "memory") == [
+        {"kind": "status", "tone": "waiting", "text": "Not updated yet"}]
 
 
 @pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
@@ -190,7 +205,7 @@ def test_a_memory_that_is_unavailable_is_said_by_a_word(files, error):
     def broken():
         raise error("palace.db at /a/secret/place")
     own = OwnData(queue=lambda: (), update=broken, usage=lambda: None,
-                  newest=lambda most: ())
+                  newest=lambda most: (), is_picture=None)
     with pytest.raises(NotFilled) as raised:
         own.read("memory")
     assert (raised.value.reason, str(raised.value)) == \
@@ -227,18 +242,88 @@ def test_before_the_agent_has_made_a_file_a_line_says_so(own, files):
     assert read(own, "files") == [{"kind": "text", "text": "No files yet."}]
 
 
-def test_the_newest_files_are_listed_by_their_names_and_nothing_is_opened(
-        own, files):
+def test_the_newest_files_are_listed_by_their_names(own, files):
     for at in range(FILES_SHOWN + 2):
         files.put(f"outputs/week/day-{at}.md", b"# Day",
                   changed=RESETS + timedelta(minutes=at))
-    files.open_output = None
     [block] = read(own, "files")
     assert block["kind"] == "list"
     assert block["items"][0] == {"title": "day-6.md",
                                  "time": "2026-12-21T01:06:00+00:00"}
     assert [item["title"] for item in block["items"]] == [
         f"day-{at}.md" for at in (6, 5, 4, 3, 2)]
+
+
+def test_a_picture_has_its_path_under_outputs_and_no_other_file_has_one(
+        own, files):
+    for at, (path, data) in enumerate((
+            ("notes.pdf", b"%PDF-1.4"), ("plan.png", b"# No picture"),
+            ("film.png", png()[:-20]), ("map.png", png()),
+            ("trips/florence/map 2.png", png(7, 5)))):
+        files.put(f"outputs/{path}", data,
+                  changed=RESETS + timedelta(minutes=at))
+    [block] = read(own, "files")
+    assert block["items"] == [
+        {"title": "map 2.png", "time": "2026-12-21T01:04:00+00:00",
+         "picture": "trips/florence/map 2.png"},
+        {"title": "map.png", "time": "2026-12-21T01:03:00+00:00",
+         "picture": "map.png"},
+        # One cut short, one that is text by its bytes, and a PDF.
+        {"title": "film.png", "time": "2026-12-21T01:02:00+00:00"},
+        {"title": "plan.png", "time": "2026-12-21T01:01:00+00:00"},
+        {"title": "notes.pdf", "time": "2026-12-21T01:00:00+00:00"}]
+
+
+def test_a_picture_whose_path_no_block_takes_is_listed_without_it(own,
+                                                                  files):
+    # Each is a picture that opens, and the App could write its address.
+    for at, path in enumerate((f"{'x' * 197}.png", "two\nlines/map.png",
+                               "map.png ", "map\u202egnp.png")):
+        files.put(f"outputs/{path}", png(),
+                  changed=RESETS - timedelta(minutes=at))
+    opened = []
+    opening = files.open_output
+    files.open_output = lambda path: opened.append(path) or opening(path)
+    [block] = read(own, "files")
+    assert [(item["title"], "picture" in item)
+            for item in block["items"]] == [
+        ("x" * 195 + "….png", False), ("map.png", False),
+        ("map.png", False), ("map gnp.png", False)]
+    assert opened == []
+
+
+def test_a_picture_too_large_for_a_list_is_listed_without_it(own, files):
+    # The App loads each whole, for a square of 40 points.
+    assert (LIST_PICTURE_BYTES, LIST_PICTURE_SIDE) == (1024 * 1024, 2048)
+    for at, (name, data) in enumerate((
+            ("full.png", png_of(1024 * 1024)),
+            ("heavy.png", png_of(1024 * 1024 + 1)),
+            ("square.png", png(2048, 2048)), ("wide.png", png(2049, 1)),
+            ("high.png", png(1, 2049)))):
+        files.put(f"outputs/{name}", data,
+                  changed=RESETS - timedelta(minutes=at))
+    opened = []
+    opening = files.open_output
+    files.open_output = lambda path: opened.append(path) or opening(path)
+    for _ in range(2):
+        [block] = read(own, "files")
+        assert [(item["title"], item.get("picture"))
+                for item in block["items"]] == [
+            ("full.png", "full.png"), ("heavy.png", None),
+            ("square.png", "square.png"), ("wide.png", None),
+            ("high.png", None)]
+    # One too large by its size is not opened to learn what it is, and each
+    # other is opened once, as for any picture.
+    assert opened == [f"outputs/{name}.png"
+                      for name in ("full", "square", "wide", "high")]
+
+
+def test_a_picture_that_cannot_be_opened_now_is_listed_without_it(own,
+                                                                  files):
+    files.put("outputs/map.png", png(), changed=RESETS)
+    files.open_output = lambda path: "not_read"
+    assert read(own, "files") == [{"kind": "list", "items": [
+        {"title": "map.png", "time": "2026-12-21T01:00:00+00:00"}]}]
 
 
 def test_a_files_name_is_made_one_line(own, files):
@@ -272,13 +357,12 @@ def entry(state, tools):
     return Entry("connection:fares", CONNECTION, "fares", state, tools)
 
 
-@pytest.mark.parametrize("count, said", [(0, "0"), (1, "1"),
-                                         (1024, "1,024")])
+@pytest.mark.parametrize("count, said", [
+    (0, "0 tools"), (1, "1 tool"), (7, "7 tools"), (1024, "1,024 tools")])
 def test_a_tools_panel_says_how_many_tools_it_offers(count, said):
     tool = entry(CONNECTED, (Tool("search", "mcp__fares__search"),) * count)
     blocks = tool_blocks(tool)
-    assert blocks == [{"kind": "pairs", "pairs": [
-        {"name": "Tools", "value": said}]}]
+    assert blocks == [{"kind": "text", "text": said}]
     assert fitted(blocks, shipped().generic.blocks).dropped == 0
 
 

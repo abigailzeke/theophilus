@@ -192,6 +192,13 @@ class Checking:
         return self.found
 
 
+def begins_as_picture(stream: BinaryIO) -> bool:
+    """Whether a file begins as a picture, by the first HEAD bytes of its
+    stream, or all of a shorter one: one that does not is none, by
+    Checking's own rule, and one that does may still be refused."""
+    return picture_type(stream.read(HEAD)) is not None
+
+
 def found_in(name: str, stream: BinaryIO, size: int, piece: int) -> Found:
     """What a file of that name and size is, the size at most MOST_BYTES,
     decided by Checking from its bytes, read from stream at most piece bytes
