@@ -12,6 +12,12 @@
 // the page's margin of 16 round it at a phone's; the long one within 16 of
 // the window's top and foot, its header where it was as its body scrolls,
 // by the keys with the focus on its title too.
+//
+// A third takes the option by which a press on the dimmed page closes it:
+// it does, by a tap or a click that begins and ends there, and a drag out of
+// its words, or into it, closes nothing. Held, neither the dimmed page, nor
+// Escape, again and again, nor its close control, drawn as held, closes it,
+// and closed by a script it opens again; let go, each closes it.
 
 // The room between a dialog and the window's sides, in points, and a
 // dialog's widest, --container-dialog.
@@ -153,6 +159,75 @@ export default async function dialog(kit) {
   await page.keyboard.press('Escape')
   await settle()
   await cdp.detach()
+
+  // The one the dimmed page closes. The dimmed page is pressed at the
+  // window's side, half way down.
+  const side = [4, mode.viewport.height / 2]
+  const pressSide = async () => {
+    if (mode.viewport.hasTouch) await page.touchscreen.tap(...side)
+    else await page.mouse.click(...side)
+    await settle()
+  }
+  const drag = async (from, to) => {
+    await page.mouse.move(...from)
+    await page.mouse.down()
+    await page.mouse.move(...to, { steps: 8 })
+    await page.mouse.up()
+    await page.mouse.move(0, 0)
+    await settle()
+  }
+  const again = async () => {
+    if (!(await isOpen('light'))) await press(opener('light'))
+  }
+  await press(opener('light'))
+  const words = await page.$eval('[data-testid=light-words]', (line) => {
+    const box = line.getBoundingClientRect()
+    return [box.left + 80, box.top + box.height / 2]
+  })
+  await drag(words, side)
+  const out = { open: await isOpen('light'), selected: await page.evaluate(() => String(window.getSelection()).trim()) }
+  await again()
+  await drag(side, words)
+  const into = await isOpen('light')
+  await again()
+  await pressSide()
+  const closed = { open: await page.$eval(inside('light'), (element) => element.open), focus: await focus() }
+  check('dialog-light: a press on the dimmed page closes it, the focus on the control that opened it, and a drag out of its words or into it closes nothing',
+    out.open && out.selected.length > 0 && into && !closed.open && closed.focus.startsWith('Open the light'), JSON.stringify({ out, into, closed }))
+
+  // Held, and let go.
+  await again()
+  await press('[data-testid=light-hold]')
+  const heldLook = await page.$eval(`${inside('light')} [aria-label=Close]`, (control) => `${control.getAttribute('aria-disabled')} ${getComputedStyle(control, '::before').borderTopStyle}`)
+  const held = {}
+  const tries = [
+    ['the dimmed page', pressSide],
+    ['Escape', async () => {
+      for (let time = 0; time < 4; time += 1) await page.keyboard.press('Escape')
+      await settle()
+    }],
+    ['its close control', () => press(`${inside('light')} [aria-label=Close]`)],
+    ['a script', async () => {
+      await page.$eval(inside('light'), (element) => element.close())
+      await settle()
+    }],
+  ]
+  for (const [how, tried] of tries) {
+    await tried()
+    held[how] = await isOpen('light')
+    await again()
+  }
+  check('dialog-light, held: neither the dimmed page, nor Escape, nor its close control, drawn as held, closes it, and closed by a script it opens again',
+    Object.values(held).every(Boolean) && heldLook === 'true dashed', JSON.stringify({ held, heldLook }))
+  await kit.shoot(inside('light'), 'kit-dialog-light-held')
+  await press('[data-testid=light-hold]')
+  const free = {}
+  for (const [how, tried] of tries) {
+    await again()
+    await tried()
+    free[how] = !(await page.$eval(inside('light'), (element) => element.open))
+  }
+  check('dialog-light, let go: each of them closes it', Object.values(free).every(Boolean), JSON.stringify(free))
 }
 
 // Runs in the page, on an open dialog: what is not drawn as the theme's

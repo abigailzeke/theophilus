@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// The kit's dialog: one that is as tall as what it holds, and one that
-// holds more than the window, each opened by a control of its own and
-// closed at rest, so that a state shows the control. Behind them, a box
+// The kit's dialog: one that is as tall as what it holds, one that holds
+// more than the window, and one that a press on the dimmed page closes, and
+// that can be held open, each opened by a control of its own and closed at
+// rest, so that a state shows the control. Behind them, a box
 // that scrolls and a control, which take nothing while a dialog is open.
 // Its words are placeholders. e2e/kit/dialog.mjs opens each, and drives it.
 import { ref } from 'vue'
@@ -10,6 +11,8 @@ import { Dialog, DialogBody, DialogClose, DialogHeader, DialogTitle } from '@/co
 
 const short = ref(false)
 const long = ref(false)
+const light = ref(false)
+const isHeld = ref(false)
 const pressed = ref(0)
 </script>
 
@@ -38,6 +41,18 @@ const pressed = ref(0)
             <DialogBody class="flex flex-col gap-3">
               <DialogTitle>A long dialog, whose title goes on until it wraps onto a second line on a phone</DialogTitle>
               <p v-for="line in 40" :key="line">Line {{ line }} of what it holds.</p>
+            </DialogBody>
+          </Dialog>
+        </div>
+        <div data-testid="kit-dialog-light" class="flex flex-col items-start gap-2 p-2">
+          <Button variant="outline" aria-haspopup="dialog" @click="light = true">Open the light one</Button>
+          <p class="text-xs text-muted-foreground">closed by the dimmed page, and held at will</p>
+          <Dialog v-model:open="light" data-testid="dialog-light" scrim-closes :held="isHeld">
+            <DialogHeader><DialogClose label="Close" /></DialogHeader>
+            <DialogBody class="flex flex-col gap-3">
+              <DialogTitle>A light dialog</DialogTitle>
+              <p data-testid="light-words">A line whose words can be selected.</p>
+              <Button data-testid="light-hold" variant="outline" class="self-start" :aria-pressed="isHeld" @click="isHeld = !isHeld">{{ isHeld ? 'Let it go' : 'Hold it open' }}</Button>
             </DialogBody>
           </Dialog>
         </div>

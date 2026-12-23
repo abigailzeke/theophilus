@@ -7,11 +7,12 @@ export { default as DialogHeader } from './DialogHeader.vue'
 export { default as DialogTitle } from './DialogTitle.vue'
 
 // What a Dialog gives the parts inside it: its title's id, by which it is
-// named; its title, which takes the focus as it opens; and the way to
-// close it.
+// named; its title, which takes the focus as it opens; whether it is held
+// open; and the way to close it.
 export interface DialogContext {
   titleId: string
   title: Ref<HTMLElement | null>
+  held: Readonly<Ref<boolean>>
   close: () => void
 }
 export const DIALOG: InjectionKey<DialogContext> = Symbol('dialog')
