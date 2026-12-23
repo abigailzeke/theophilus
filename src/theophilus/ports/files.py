@@ -164,13 +164,19 @@ class Files(Protocol):
         Workspace's own. A link under it is never followed."""
         ...
 
-    def outputs(self) -> tuple[Output, ...]:
+    def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
         """Return every regular file under OUTPUTS, at any depth, in the
         order of their paths: none when OUTPUTS is missing, a link, or not
         a folder of the Workspace's own. A link under it is never followed,
         and a file whose path is_output does not take, or whose real path
         does not lie under the Workspace's real path followed by /OUTPUTS/,
-        is never listed."""
+        is never listed.
+
+        Given newest, at least 1, return only so many, those last changed
+        the latest, the newest first; and with them every other changed at
+        the same instant as the last, so that whoever asks may order those
+        of one instant. It costs less than the whole list, since no more is
+        asked of the files left out than when each was changed."""
         ...
 
     def open_output(self, path: str) -> Opened | str:

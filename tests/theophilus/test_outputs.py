@@ -429,6 +429,16 @@ def test_the_newest_files_are_the_first_of_the_pages_order_unopened(files):
     assert opened == []
 
 
+def test_the_newest_of_one_instant_are_in_the_pages_order(files):
+    for at in range(9):
+        put(files, f"tie-{at}.md", MARKDOWN, minutes=1)
+    put(files, "newest.md", MARKDOWN, minutes=2)
+    listed = [each["name"] for each in Outputs(files).page()["files"]]
+    for most in (1, 3, 5, 10):
+        assert [output.path.rpartition("/")[2] for output in
+                Outputs(files).newest(most)] == listed[:most]
+
+
 def test_there_are_no_newest_files_with_no_outputs(files):
     assert Outputs(files).newest(5) == ()
 

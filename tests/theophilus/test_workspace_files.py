@@ -588,6 +588,72 @@ def test_a_file_whose_real_path_leaves_outputs_as_listed_is_left_out(
     assert files.outputs() == ()
 
 
+def aged(files, path, second):
+    """A file under outputs/, last changed at second, in the adapter's
+    Workspace or in the fake."""
+    if isinstance(files, FakeFiles):
+        files.put(f"{OUTPUTS}/{path}", b"# Plan", changed=datetime.fromtimestamp(
+            second, timezone.utc))
+        return
+    where = files.workspace / OUTPUTS / path
+    where.parent.mkdir(parents=True, exist_ok=True)
+    where.write_bytes(b"# Plan")
+    os.utime(where, (second, second))
+
+
+@pytest.mark.parametrize("fake", [False, True], ids=["adapter", "fake"])
+def test_the_newest_are_listed_first_with_those_of_the_last_ones_instant(
+        files, fake):
+    files = FakeFiles() if fake else files
+    assert files.outputs(2) == ()
+    for path, second in (("a.md", 10), ("week/b.md", 40), ("c.md", 20),
+                         ("d.md", 30), ("e.md", 20), ("f.md", 20)):
+        aged(files, path, second)
+    named = {most: [each.path.rpartition("/")[2]
+                    for each in files.outputs(most)] for most in range(1, 9)}
+    assert named[1] == ["b.md"] and named[2] == ["b.md", "d.md"]
+    # c, e and f were changed at one instant: which comes first is not the
+    # port's to say.
+    assert named[3] == named[4] == named[5] == \
+        ["b.md", "d.md", "c.md", "e.md", "f.md"]
+    assert named[6] == named[8] == [*named[5], "a.md"]
+    assert set(files.outputs(6)) == set(files.outputs())
+
+
+def test_only_the_newest_have_their_real_paths_read(files, workspace,
+                                                    monkeypatch):
+    for at in range(40):
+        aged(files, f"day-{at:02}.md", 1000 + at)
+    read = []
+    realpath = os.path.realpath
+
+    def reading(path, **given):
+        read.append(os.path.basename(path))
+        return realpath(path, **given)
+    monkeypatch.setattr(os.path, "realpath", reading)
+    assert len(files.outputs(5)) == 5
+    assert [name for name in read if name.startswith("day-")] == [
+        f"day-{at}.md" for at in (39, 38, 37, 36, 35)]
+
+
+def test_a_newest_file_whose_real_path_leaves_outputs_gives_its_place_up(
+        files, workspace, tmp_path, monkeypatch):
+    aged(files, "week/newest.md", 30)
+    aged(files, "plan.md", 20)
+    aged(files, "older.md", 10)
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "newest.md").write_text("the key")
+    walked = files._walked
+
+    def swapped(*given):
+        found = walked(*given)
+        os.rename(workspace / OUTPUTS / "week", workspace / OUTPUTS / "was")
+        (workspace / OUTPUTS / "week").symlink_to(tmp_path / "elsewhere")
+        return found
+    monkeypatch.setattr(files, "_walked", swapped)
+    assert [each.path for each in files.outputs(1)] == [f"{OUTPUTS}/plan.md"]
+
+
 def test_the_fake_lists_the_files_under_outputs_by_their_spelling():
     fake = FakeFiles()
     fake.put(f"{OUTPUTS}/week/plan.md", b"# Plan",

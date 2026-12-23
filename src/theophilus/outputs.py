@@ -29,6 +29,7 @@ import hashlib
 import re
 import threading
 from collections import OrderedDict
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from typing import Any
@@ -115,7 +116,7 @@ class Outputs:
         is left out. Raises UnknownPage for a cursor not of the form a page
         gives."""
         after = None if before is None else _place(before)
-        listed = self._in_order()
+        listed = _in_order(self._files.outputs())
         if after is not None:
             listed = [pair for pair in listed if pair[0] > after]
         page = [output for _, output in listed[:OUTPUTS_PAGE]]
@@ -128,13 +129,8 @@ class Outputs:
         """Return the first files of page's order, at most most, each as the
         port lists it. None is opened, so one that cannot be is among them.
         """
-        return tuple(output for _, output in self._in_order()[:most])
-
-    def _in_order(self) -> list[tuple[tuple[int, str], Output]]:
-        """Every file under OUTPUTS, with its place, the newest first."""
-        return sorted(((_place(cursor_of(each)), each)
-                       for each in self._files.outputs()),
-                      key=lambda pair: pair[0])
+        return tuple(output for _, output in
+                     _in_order(self._files.outputs(most))[:most])
 
     def open(self, path: str) -> tuple[Opened, Found, str] | str:
         """Open the file under OUTPUTS at path, relative to the Workspace,
@@ -237,6 +233,13 @@ class Outputs:
             return None
         self._verdicts.move_to_end(path)
         return known
+
+
+def _in_order(outputs: Iterable[Output]
+              ) -> list[tuple[tuple[int, str], Output]]:
+    """Files under OUTPUTS, each with its place, the newest first."""
+    return sorted(((_place(cursor_of(each)), each) for each in outputs),
+                  key=lambda pair: pair[0])
 
 
 def _refused(path: str, size: int) -> str | None:

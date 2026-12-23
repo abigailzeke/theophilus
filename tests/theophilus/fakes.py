@@ -1041,7 +1041,8 @@ class FakeFiles:
     keeps any other file a test arranges, under uploads/ or not. A path
     names a file the fake holds, as it was given; resolve gives it back,
     and open gives its bytes. remove removes one under uploads/ alone;
-    outputs lists each under outputs/, by the same spelling, open_output
+    outputs lists each under outputs/, by the same spelling, or the newest
+    of them, with those of the last one's instant, open_output
     opens one there, but those of unreadable, and remove_output removes one,
     a path some file lies under being a folder.
     Whether a file lies under uploads/ is decided by its path's spelling,
@@ -1104,11 +1105,19 @@ class FakeFiles:
                      for path, (_, changed) in sorted(self.files.items())
                      if self.sent(path))
 
-    def outputs(self) -> tuple[Output, ...]:
-        return tuple(Output(path, len(data),
-                            int(changed.timestamp()) * 10 ** 9)
-                     for path, (data, changed) in sorted(self.files.items())
-                     if is_output(path))
+    def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
+        listed = tuple(Output(path, len(data),
+                              int(changed.timestamp()) * 10 ** 9)
+                       for path, (data, changed) in sorted(self.files.items())
+                       if is_output(path))
+        if newest is None or len(listed) <= newest:
+            wanted = listed
+        else:
+            last = sorted((each.changed for each in listed),
+                          reverse=True)[newest - 1]
+            wanted = tuple(each for each in listed if each.changed >= last)
+        return wanted if newest is None else tuple(sorted(
+            wanted, key=lambda each: each.changed, reverse=True))
 
     def open_output(self, path: str) -> Opened | str:
         return self._no_output(path) or (

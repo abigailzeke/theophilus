@@ -128,13 +128,19 @@ class WorkspaceFiles:
             found.st_mtime, timezone.utc))
             for relative, found in self._listed())
 
-    def outputs(self) -> tuple[Output, ...]:
+    def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
         root = self._root()
         # The allowance's own rule: under the Workspace's real path
         # followed by /OUTPUTS/, read now.
         under = os.path.join(root, OUTPUTS, "")
-        listed = []
-        for relative, held in self._walked(OUTPUTS, is_output):
+        walked = self._walked(OUTPUTS, is_output)
+        if newest is not None:
+            walked.sort(key=lambda pair: pair[1].st_mtime_ns, reverse=True)
+        listed: list[Output] = []
+        for relative, held in walked:
+            if newest is not None and len(listed) >= newest and \
+                    held.st_mtime_ns != listed[-1].changed:
+                break
             try:
                 real = os.path.realpath(os.path.join(root, relative),
                                         strict=True)
