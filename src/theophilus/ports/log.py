@@ -50,8 +50,8 @@ LEVELS: tuple[Level, ...] = ("debug", "info", "warning", "error")
 COMPONENTS = frozenset({
     "theophilus", "api_server", "scheduler", "worker", "tool_server",
     "chat_turn", "first_words", "naming", "wrap_up", "memory_task",
-    "guardrails", "user_settings", "agent_photo", "dashboard", "memory",
-    "provider", "agent", "log"})
+    "guardrails", "user_settings", "agent_photo", "dashboard", "work_queue",
+    "memory", "provider", "agent", "log"})
 
 # A word: an identifier from a fixed vocabulary, or an ID's form.
 WORD = re.compile(r"[A-Za-z0-9_.:/<>+-]{1,80}")
@@ -72,7 +72,7 @@ _INT = ("status", "rows", "count", "limit", "parts", "characters", "queued",
         "output_tokens", "cache_read_tokens", "cache_write_tokens",
         "context_tokens", "context_window", "port", "tool_server_port",
         "deleted", "kept", "wait_seconds", "waited_ms", "bytes", "width",
-        "height", "dropped")
+        "height", "dropped", "item")
 _BOOL = ("created", "open", "next_page", "stored", "retried", "removed",
          "on", "ran", "wrapped", "resumed", "background", "connectors",
          "app_files", "names_saved", "every_shell_command", "in_time",

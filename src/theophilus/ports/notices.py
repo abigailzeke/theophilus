@@ -21,6 +21,7 @@ one source: the reads.
                as the latest seen
   outputs      a file under outputs/ deleted from the App
   panels       a panel of the dashboard shown or hidden
+  queue        an item of the work queue added, changed or settled
 
 A change is announced where it is made, after it is made, so a read begun
 after its notice arrives holds the change. announce never raises and
@@ -40,10 +41,11 @@ MEMORY = "memory"
 SERVERS = "servers"
 OUTPUTS = "outputs"
 PANELS = "panels"
+QUEUE = "queue"
 
 # Every kind of notice, in the order above.
 KINDS = (MESSAGE, REPLY_BEGUN, REPLY_ENDED, PERMISSION, SESSION, NAMES,
-         SETTINGS, MEMORY, SERVERS, OUTPUTS, PANELS)
+         SETTINGS, MEMORY, SERVERS, OUTPUTS, PANELS, QUEUE)
 
 
 @runtime_checkable

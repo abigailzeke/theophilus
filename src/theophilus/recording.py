@@ -10,7 +10,8 @@ imports it, so the functions that do the work record nothing themselves.
             fields, and a describer that raises gives no fields: recording
             never fails the call.
   TABLES    the describers: one table per port, one for User settings,
-            one for the agent's photo and one for the dashboard's file.
+            one for the agent's photo, one for the dashboard's file and one
+            for the work queue.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
             agent's activity in a run, each file the agent presents, and
@@ -104,6 +105,7 @@ from theophilus.use_cases.first_words import (
 )
 from theophilus.use_cases.naming import NameRefused
 from theophilus.user_settings import UserSettings
+from theophilus.work_queue import QueueRefused, QueueUnread, WorkQueue
 
 # Longest message ID, as the App sends it.
 ID_LENGTH = 200
@@ -564,6 +566,29 @@ DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
                               "on": call.arg(1, "shown")}),
 }, own=True)
 
+
+def _of_item(call: Call) -> dict[str, Value]:
+    """Return the number of the item a change was made to, or was refused
+    for."""
+    return {"item": call.arg(0, "id")}
+
+
+# The work queue records its own entries too. Recorded: each change, by the
+# item's number and never a word of it, at warning when the file before it
+# was broken and is set aside; and a read that failed, with the word for
+# why.
+WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
+    "unsettled": Member(recorded=lambda call: not _ok(call)),
+    "settled": Member(recorded=lambda call: not _ok(call)),
+    "add": Member(
+        lambda call: "info" if call.result.set_aside is None else "warning",
+        lambda call: {"item": call.result.item.id,
+                      "reason": _word(call.result.set_aside)}
+        if _ok(call) else {}),
+    "change": Member("info", _of_item),
+    "settle": Member("info", _of_item),
+}, own=True)
+
 # A notice is logged by its kind alone, at debug: what changed is in the
 # entries of the call that changed it.
 NOTICES = Table(Notices, "notices", (), {
@@ -607,7 +632,7 @@ FILES = Table(Files, "files", (FileRefused, BodyRefused), {
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
     MEMORY, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO, DASHBOARD,
-    NOTICES, FILES)}
+    WORK_QUEUE, NOTICES, FILES)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its

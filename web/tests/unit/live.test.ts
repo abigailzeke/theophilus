@@ -36,6 +36,19 @@ describe('a notice', () => {
     expect({ raised: one.store.state.outputsNoticed - before, reads: READS_FOR[kind].includes('outputs') }).toEqual({ raised: 1, reads: true })
   })
 
+  it('of the work queue, which nothing in the App shows, is passed over: it reads nothing, and the next is read as ever', async () => {
+    const one = await opened()
+    const before = { ...one.calls }
+    one.announce('queue')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls).toEqual(before)
+    one.announce('message')
+    one.advance(GATHER)
+    await settle()
+    expect(one.calls).toEqual({ ...before, messages: before.messages + 1 })
+  })
+
   it('reads again what its kind touches, once for the notices that come together', async () => {
     const one = await opened()
     const before = { ...one.calls }
