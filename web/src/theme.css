@@ -153,8 +153,16 @@
   --color-destructive-subtle: var(--red-50);
   --color-warning: var(--amber-700);
   --color-warning-subtle: var(--amber-50);
+  /* The warning as a fill, with a mark on it, the same in dark. */
+  --color-warning-fill: var(--amber-300);
+  --color-warning-fill-foreground: var(--stone-ink);
   --color-ring: var(--blue-600);
   --color-scrim: rgb(8 19 13 / 0.38);
+  /* The tint of a capsule of glass, laid at the theme's glass strength over
+     what passes beneath it, and the light a control on it gains under the
+     pointer. */
+  --color-glass: var(--stone-50);
+  --color-glass-hover: rgb(255 255 255 / 0.5);
   --color-mark: #ffd84d;
   --color-mark-foreground: #1d1300;
 
@@ -232,6 +240,16 @@
      warning's amber under the pointer, whose hover lies over the face, 3
      to 1 from 76%, as drawn: at 75% it is 2.98. */
   --opacity-bubble: 76%;
+  /* How strong a capsule of glass is over whatever passes beneath it, black
+     in light and white in dark at the worst, where the ink holds 4.5 to 1
+     on it and a held mark, the ink let through, 3 to 1; and how far it
+     blurs what passes. */
+  --opacity-glass: 60%;
+  --blur-glass: 20px;
+  /* How much of the page's ground lies over what passes under a scrolling
+     view's upper edge, 40% of the way down it, between full strength at the
+     edge and none at its foot. */
+  --opacity-scroll-edge: 16%;
 
   --container-column: 46rem;
   --container-column-form: 28rem;
@@ -291,6 +309,7 @@
   --shadow-lg: var(--elevation-lg);
   --shadow-xl: var(--elevation-xl);
   --shadow-control: var(--elevation-xs);
+  --shadow-glass: var(--elevation-glass);
   --shadow-composer: var(--elevation-sm);
   --shadow-card: var(--elevation-md);
   --shadow-menu: var(--elevation-lg);
@@ -346,6 +365,7 @@
   :root {
     --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
     --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
+    --elevation-glass: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(16 24 20 / 0.12), 0 2px 10px rgb(16 24 20 / 0.08);
     --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
     --elevation-lg: 0 12px 32px rgb(16 24 20 / 0.14), 0 2px 8px rgb(16 24 20 / 0.08);
     --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
@@ -387,9 +407,13 @@
       --color-warning-subtle: var(--amber-950);
       --color-ring: var(--blue-300);
       --color-scrim: rgb(0 0 0 / 0.55);
+      --color-glass: var(--night-raised);
+      --opacity-glass: 74%;
+      --color-glass-hover: rgb(230 236 233 / 0.05);
 
       --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
       --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
+      --elevation-glass: inset 0 0 0 1px rgb(255 255 255 / 0.09), inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 10px rgb(0 0 0 / 0.35);
       --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
       --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
       --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);

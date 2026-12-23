@@ -3,6 +3,7 @@ import type { PrimitiveProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import type { ButtonVariants } from '.'
 import { BUBBLE } from '@/components/ui/bubble'
+import { GLASS } from '@/components/ui/glass'
 import { refuseWhenHeld } from '@/components/ui/held'
 import { cn } from '@/lib/utils'
 import { Primitive } from 'reka-ui'
@@ -22,7 +23,9 @@ const props = withDefaults(defineProps<Props>(), {
 // The one control of a Bubble stands on the bubble's face, which any other
 // variant's own ground would cover.
 const bubble = inject(BUBBLE, null)
-const drawnAs = computed(() => (bubble?.value ? 'ghost' : props.variant))
+// A control in a Glass stands on the glass, in the same way.
+const glass = inject(GLASS, null)
+const drawnAs = computed(() => (glass ? 'glass' : bubble?.value ? 'ghost' : props.variant))
 </script>
 
 <template>
