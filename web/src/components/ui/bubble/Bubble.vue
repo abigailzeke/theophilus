@@ -10,7 +10,8 @@ import { bubbleVariants } from '.'
 // A ground for lines of words, or for one control, that stand over a view
 // passing beneath them. Over any content, a picture black in light or
 // white in dark among it, the theme's ink holds 4.5 to 1 on it, and a
-// control's mark 3 to 1, in the warning's amber or held as well.
+// control's mark 3 to 1: at rest, held, and in the warning's amber, under
+// the pointer as well.
 const props = withDefaults(defineProps<PrimitiveProps & {
   holds?: BubbleVariants['holds']
   class?: HTMLAttributes['class']

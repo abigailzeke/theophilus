@@ -32,7 +32,7 @@ export const inksOff = (page, selector) => page.$eval(selector, (root) => {
   for (const icon of root.querySelectorAll('svg')) {
     if (!drawn(icon.parentElement)) continue
     const control = icon.closest('button, a')
-    inks.push({ name: `the mark of ${control?.id || control?.getAttribute('aria-label') || 'the line'}`, ...seen(icon.getBoundingClientRect(), icon), ink: getComputedStyle(icon).color, held: 3 })
+    inks.push({ name: `the mark of ${control?.id || control?.getAttribute('aria-label') || control?.textContent.trim() || 'the line'}`, ...seen(icon.getBoundingClientRect(), icon), ink: getComputedStyle(icon).color, held: 3 })
   }
   for (const element of root.querySelectorAll('*')) {
     element.style.transition = 'none'

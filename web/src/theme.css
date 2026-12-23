@@ -228,9 +228,10 @@
   --opacity-top-ground: 40%;
   /* How strong a bubble's face is over whatever passes under it, black in
      light and white in dark at the worst. The ink holds 4.5 to 1 on it
-     from 65%, and every mark of a control 3 to 1 from 73%: in light the
-     warning's amber, and in dark the grey of one held. */
-  --opacity-bubble: 73%;
+     from 65%, every mark of a control at rest 3 to 1 from 73%, and the
+     warning's amber under the pointer, whose hover lies over the face, 3
+     to 1 from 76%, as drawn: at 75% it is 2.98. */
+  --opacity-bubble: 76%;
 
   --container-column: 46rem;
   --container-column-form: 28rem;

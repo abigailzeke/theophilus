@@ -17,8 +17,10 @@ export const bubbleVariants = cva(
         words: 'w-fit max-w-full before:-inset-x-2 before:-inset-y-1 before:rounded-tile',
         // One control, a ghost Button, round or slim, which draws no ground
         // of its own: the face lies 4 inside its target, where the button
-        // draws its hover, its held edge and its focus.
-        control: 'flex w-fit flex-none before:inset-1 before:rounded-control',
+        // draws its hover, its held edge and its focus. The focus stands 2
+        // off the face, and those 2 are the page's ground, on which it is
+        // seen whatever passes.
+        control: 'flex w-fit flex-none before:inset-1 before:rounded-control has-focus-visible:before:ring-2 has-focus-visible:before:ring-background',
       },
     },
   },
