@@ -5,7 +5,7 @@
 // name isolated in every sentence and name a screen reader hears.
 
 import { describe, expect, it } from 'vitest'
-import { fileOf, filesOf, isPicture, jpegNamed, MOST_BYTES, MOST_FILES, withFiles, type AttachedFile } from '../../src/lib/files'
+import { fileOf, filesOf, isPicture, jpegNamed, MOST_BYTES, MOST_FILES, MOST_PICTURE_BYTES, withFiles, type AttachedFile } from '../../src/lib/files'
 import { isolated, W } from '../../src/lib/words'
 import { attached } from './attached'
 
@@ -65,8 +65,8 @@ describe('the file object', () => {
 })
 
 describe('the limits', () => {
-  it('are the server’s: 20 MiB a file and ten files a message, said so in the App’s words', () => {
-    expect(MOST_BYTES).toBe(20 * 1024 * 1024)
+  it('are the server’s: 20 MiB a file, 8 MiB a picture and ten files a message, said so in the App’s words', () => {
+    expect([MOST_BYTES, MOST_PICTURE_BYTES]).toEqual([20 * 1024 * 1024, 8 * 1024 * 1024])
     expect(MOST_FILES).toBe(10)
     expect(W.files.tooLarge('scan.tiff')).toBe('\u2068scan.tiff\u2069 is over 20 MB, the limit for a file.')
     expect(W.files.tooMany).toBe('A message can have at most 10 files.')

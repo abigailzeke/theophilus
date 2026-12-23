@@ -10,7 +10,7 @@
 // call) build each log entry's sentence from its Facts. lib/log.ts reaches
 // them through W.log.sentences.
 
-import { MOST_BYTES, MOST_FILES } from './files'
+import { MOST_BYTES, MOST_FILES, MOST_PICTURE_BYTES } from './files'
 import { grantWords, mcpParts, type Said } from './grants'
 import { capText, marksIn } from './logtext'
 import type { Facts } from './log'
@@ -1041,11 +1041,11 @@ export const W = {
     facts: (type: string, size: string, time: string) => `${type} · ${size} · ${time}`,
     // Why a file cannot be opened here, by the server's word for it.
     refused: {
-      unsupported_type: 'Only images, PDFs and text files can be opened here.',
-      too_large: `Too large to open here: over ${sizeWords(MOST_BYTES)}.`,
+      unsupported_type: 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.',
+      too_large: `Too large to open here. The limit is ${sizeWords(MOST_BYTES)}, or ${sizeWords(MOST_PICTURE_BYTES)} for an image.`,
       unreadable: 'This image cannot be read, so it cannot be opened here.',
       too_many_pixels: 'This image has more than 4,096 pixels on a side, so it cannot be opened here.',
-      bad_name: 'Its name holds a character the server does not take, so it cannot be opened here.',
+      bad_name: 'The file name contains an unsupported character, so the file cannot be opened here.',
       not_read: 'The server cannot read this file, so it cannot be opened here.',
     } as Record<string, string>,
     refusedOther: 'This file cannot be opened here.',
@@ -1053,7 +1053,7 @@ export const W = {
     // what it means; its two answers; and how it ended where it did not.
     delete: (name: string) => `Delete ${isolated(name)}`,
     deleteAsk: (name: string) => `Delete ${isolated(name)}?`,
-    deleteSays: 'It is removed from the Workspace and cannot be restored.',
+    deleteSays: 'The file will be permanently removed from the Workspace.',
     deleteYes: 'Delete',
     deleting: 'Deleting…',
     cancel: 'Cancel',

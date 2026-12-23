@@ -140,9 +140,17 @@ describe('the Files view', () => {
     })
   })
 
-  it.each(['unsupported_type', 'too_large', 'unreadable', 'too_many_pixels', 'bad_name', 'not_read'])('says why a file refused as %s cannot be opened, in words of its own', async (kind) => {
+  it.each([
+    ['unsupported_type', 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.'],
+    ['too_large', 'Too large to open here. The limit is 20 MB, or 8 MB for an image.'],
+    ['unreadable', 'This image cannot be read, so it cannot be opened here.'],
+    ['too_many_pixels', 'This image has more than 4,096 pixels on a side, so it cannot be opened here.'],
+    ['bad_name', 'The file name contains an unsupported character, so the file cannot be opened here.'],
+    ['not_read', 'The server cannot read this file, so it cannot be opened here.'],
+    ['a_later_kind', 'This file cannot be opened here.'],
+  ])('says why a file refused as %s cannot be opened', async (kind, sentence) => {
     const { root } = await viewed({ '': ok({ files: [given('locked.md', 1, { refused: kind })], before: null }) })
-    expect({ link: root.querySelector('[data-testid=file-link]'), said: said(root, 'file-row-refused') }).toEqual({ link: null, said: W.outputs.refused[kind] ?? 'none of its own' })
+    expect({ link: root.querySelector('[data-testid=file-link]'), said: said(root, 'file-row-refused') }).toEqual({ link: null, said: sentence })
   })
 
   it('asks the App to open Markdown in the reader and a picture in the viewer, from the link that asked', async () => {
@@ -184,7 +192,7 @@ describe('deleting a file', () => {
       after: { expanded: 'true', controls: true },
       role: 'group',
       named: W.outputs.deleteAsk('b.md'),
-      says: W.outputs.deleteSays,
+      says: 'The file will be permanently removed from the Workspace.',
       focused: W.outputs.deleteYes,
       inRow: 'b.md',
       deleted: [],

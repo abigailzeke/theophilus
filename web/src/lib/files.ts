@@ -11,8 +11,8 @@
 //
 // A picture is a file the server keeps as one, a JPEG, a PNG or a WebP;
 // every other file is a document, drawn as a card. The limits are the
-// server's: a file of at most MOST_BYTES, and at most MOST_FILES to a
-// message.
+// server's: a file of at most MOST_BYTES, a picture of at most
+// MOST_PICTURE_BYTES, and at most MOST_FILES to a message.
 
 import { pathOf } from './paths'
 
@@ -41,6 +41,7 @@ export interface Attachment {
 }
 
 export const MOST_BYTES = 20 * 1024 * 1024
+export const MOST_PICTURE_BYTES = 8 * 1024 * 1024
 export const MOST_FILES = 10
 
 // The media types the server keeps as pictures.

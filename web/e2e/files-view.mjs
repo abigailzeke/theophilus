@@ -120,12 +120,12 @@ const WORDS = {
   older: 'Show older files',
   retry: 'Retry',
   folder: (folder) => `In ${I(folder)}`,
-  unsupported: 'Only images, PDFs and text files can be opened here.',
+  unsupported: 'Only JPEG, PNG and WebP images, PDFs and UTF-8 text files can be opened here.',
   unreadable: 'This image cannot be read, so it cannot be opened here.',
   notRead: 'The server cannot read this file, so it cannot be opened here.',
   delete: (name) => `Delete ${I(name)}`,
   ask: (name) => `Delete ${I(name)}?`,
-  says: 'It is removed from the Workspace and cannot be restored.',
+  says: 'The file will be permanently removed from the Workspace.',
   yes: 'Delete',
   cancel: 'Cancel',
   deleting: 'Deleting…',
@@ -990,7 +990,7 @@ async function deleting(server, mode, samples) {
     await page.waitForSelector(`${FILES} [data-testid=file-ask]`)
     await sleep(SETTLED)
     const asked = await page.evaluate(askHolds)
-    record(`${where}: the delete control, named by its file, asks first, under the row, on the sunken fill: a group named by its question, which names the file, saying that it is removed from the Workspace and cannot be restored, its Delete focused`,
+    record(`${where}: the delete control, named by its file, asks first, under the row, on the sunken fill: a group named by its question, which names the file, saying that it will be permanently removed from the Workspace, its Delete focused`,
       named === WORDS.delete('map.png') && asked?.row === 'map.png' && asked.role === 'group' && asked.named === WORDS.ask('map.png') && asked.says === WORDS.says && JSON.stringify(asked.answers) === JSON.stringify([WORDS.yes, WORDS.cancel]) &&
         asked.expanded === 'true' && asked.controls && asked.focus === 'file-confirm' && asked.fill,
       JSON.stringify({ named, asked }))

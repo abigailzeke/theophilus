@@ -15,7 +15,7 @@ import pytest
 from fakes import FakeFiles
 from files_support import CSV, MARKDOWN, PDF, png
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
-from theophilus.file_types import MOST_BYTES, Found
+from theophilus.file_types import MOST_BYTES, PICTURE_BYTES, Found
 from theophilus import outputs
 from theophilus.outputs import OUTPUTS_PAGE, Outputs, UnknownPage, output_id
 from theophilus.ports.files import (
@@ -182,6 +182,15 @@ def test_a_file_over_the_limit_is_refused_by_its_size_unread(files):
     shown, = Outputs(files).page()["files"]
     assert (shown["refused"], shown["bytes"], opened) == \
         ("too_large", MOST_BYTES + 1, [])
+
+
+def test_a_picture_is_held_to_the_limit_of_a_picture(files):
+    head = png(9, 11)
+    put(files, "map.png", head + b"\x00" * (PICTURE_BYTES + 1 - len(head)))
+    put(files, "map.txt", b"x" * (PICTURE_BYTES + 1))
+    refused = {each["name"]: each["refused"]
+               for each in Outputs(files).page()["files"]}
+    assert refused == {"map.png": "too_large", "map.txt": None}
 
 
 def test_a_file_over_the_limit_is_refused_as_it_is_opened(files):
