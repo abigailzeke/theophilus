@@ -12,7 +12,7 @@ removes it and syncs the folder. Each folder it makes is readable,
 writable and searchable by its owner only. A file is removed, a
 temporary one among them, only by remove's own rule. The files under
 OUTPUTS are walked as those under UPLOADS are, with no link followed, and
-each is listed only when its real path, read as it is listed, lies under
+no folder is_output does not take; each is listed only when its real path, read as it is listed, lies under
 the Workspace's real path followed by /OUTPUTS/; and one is opened, and
 removed, by the same rule, read again as it is. A known limit, as for a
 sent file: a folder swapped for a link between that reading and the
@@ -133,7 +133,7 @@ class WorkspaceFiles:
         # followed by /OUTPUTS/, read now.
         under = os.path.join(root, OUTPUTS, "")
         listed = []
-        for relative, held in self._walked(OUTPUTS):
+        for relative, held in self._walked(OUTPUTS, is_output):
             try:
                 real = os.path.realpath(os.path.join(root, relative),
                                         strict=True)
@@ -254,28 +254,34 @@ class WorkspaceFiles:
 
     def _listed(self) -> list[tuple[str, os.stat_result]]:
         """Each regular file under UPLOADS, as _walked gives them."""
-        return self._walked(UPLOADS)
+        return self._walked(UPLOADS, lambda path: True)
 
-    def _walked(self, name: str) -> list[tuple[str, os.stat_result]]:
+    def _walked(self, name: str, takes: Callable[[str], bool]) \
+            -> list[tuple[str, os.stat_result]]:
         """Each regular file under the Workspace's own folder of that name,
         by its path relative to the Workspace, with what its folder holds
         of it, in the order of their paths: none when it is not a folder of
-        the Workspace's own. No link is followed."""
+        the Workspace's own. No link is followed, and a file or a folder
+        whose path takes says no to is passed over, with all in it."""
         top = self._own(name)
         if top is None:
             return []
         root = self._root()
         found = []
-        for folder, _, names in os.walk(top, followlinks=False):
-            for name in names:
-                each = os.path.join(folder, name)
+        for folder, folders, names in os.walk(top, followlinks=False):
+            within = Path(os.path.relpath(folder, root))
+            folders[:] = [each for each in folders
+                          if takes((within / each).as_posix())]
+            for each in names:
+                relative = (within / each).as_posix()
+                if not takes(relative):
+                    continue
                 try:
-                    held = os.lstat(each)
+                    held = os.lstat(os.path.join(folder, each))
                 except OSError:
                     continue
                 if stat.S_ISREG(held.st_mode):
-                    found.append((Path(os.path.relpath(each, root))
-                                  .as_posix(), held))
+                    found.append((relative, held))
         return sorted(found, key=lambda pair: pair[0])
 
     def _folder(self, day: str) -> str:

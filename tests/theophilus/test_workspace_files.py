@@ -469,7 +469,10 @@ def test_what_a_store_cut_off_left_is_cleared_and_nothing_else(files,
 
 @pytest.mark.parametrize(("path", "is_one"), [
     (f"{OUTPUTS}/plan.md", True), (f"{OUTPUTS}/week/days/plan.md", True),
-    (f"{OUTPUTS}/a\\b.md", True), (OUTPUTS, False), (f"{OUTPUTS}/", False),
+    (f"{OUTPUTS}/a\\b.md", True), (f"{OUTPUTS}/v1.2/plan.", True),
+    (f"{OUTPUTS}/.DS_Store", False), (f"{OUTPUTS}/week/.plan.md", False),
+    (f"{OUTPUTS}/.git/HEAD", False), (f"{OUTPUTS}/.../plan.md", False),
+    (OUTPUTS, False), (f"{OUTPUTS}/", False),
     (f"{OUTPUTS}//plan.md", False), (f"{OUTPUTS}/./plan.md", False),
     (f"{OUTPUTS}/../notes.md", False), (f"{OUTPUTS}/plan.md/", False),
     (f"/{OUTPUTS}/plan.md", False), (f"{OUTPUTS}/plan.md\x00", False),
@@ -492,6 +495,40 @@ def test_the_files_under_outputs_are_listed_at_any_depth_by_their_paths(
         Output(f"{OUTPUTS}/week/days/monday.txt", 1,
                os.lstat(workspace / OUTPUTS / "week" / "days" /
                         "monday.txt").st_mtime_ns))
+
+
+def hidden(workspace):
+    """Files under outputs/ whose names, or a folder of theirs, begin with a
+    dot, beside one of neither; and the paths of the first."""
+    paths = (".DS_Store", "week/.plan.md", ".git/HEAD", ".cache/week/plan.md")
+    for path in (*paths, "week/plan.md"):
+        where = workspace / OUTPUTS / path
+        where.parent.mkdir(parents=True, exist_ok=True)
+        where.write_text("# Plan")
+    return [f"{OUTPUTS}/{path}" for path in paths]
+
+
+def test_a_hidden_file_or_folder_is_never_listed_opened_nor_removed(
+        files, workspace):
+    paths = hidden(workspace)
+    assert [each.path for each in files.outputs()] == \
+        [f"{OUTPUTS}/week/plan.md"]
+    for path in paths:
+        assert files.open_output(path) == NOT_A_FILE
+        assert files.remove_output(path) == NOT_A_FILE
+        assert (workspace / path).exists()
+
+
+def test_a_hidden_folder_is_not_walked(files, workspace, monkeypatch):
+    # A repository's folder, or a cache, may hold thousands of files.
+    hidden(workspace)
+    looked = []
+    lstat = os.lstat
+    monkeypatch.setattr(os, "lstat",
+                        lambda path: looked.append(str(path)) or lstat(path))
+    files.outputs()
+    assert looked != [] and not any("/.git/" in path or "/.cache/" in path
+                                    for path in looked)
 
 
 def test_none_are_listed_with_no_outputs_yet(files, workspace):
@@ -541,8 +578,8 @@ def test_a_file_whose_real_path_leaves_outputs_as_listed_is_left_out(
     (tmp_path / "elsewhere" / "plan.md").write_text("the key")
     walked = files._walked
 
-    def swapped(name):
-        found = walked(name)
+    def swapped(*given):
+        found = walked(*given)
         os.rename(workspace / OUTPUTS / "week", workspace / OUTPUTS / "was")
         (workspace / OUTPUTS / "week").symlink_to(tmp_path / "elsewhere")
         return found

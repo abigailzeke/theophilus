@@ -318,7 +318,8 @@ OUTPUT_ROUTE = "/api/outputs/<path>"
 OUTPUT_REFUSED = {
     "bad_request": (400, "This is not the path of a file under outputs/: one "
                          "segment, percent-encoded as UTF-8, its parts "
-                         "joined by /, none of them empty, . or ..."),
+                         "joined by /, none of them empty or beginning with "
+                         "a dot."),
     NOT_A_FILE: (400, "Only a file under outputs/ is served or deleted, "
                       "never a folder or a link."),
     GONE: (410, "This file is no longer there."),
@@ -2047,7 +2048,8 @@ class _Handler(BaseHTTPRequestHandler):
         and its name; and "before", the cursor of the page's last file, or
         null when none is left after it. With ?before=<cursor>, the page
         after that cursor. A folder outputs/ that does not exist yet, or is
-        a link, lists none, and no link under it is followed.
+        a link, lists none; no link under it is followed; and a file or a
+        folder whose name begins with a dot is left out.
 
         400 "bad_request" for a cursor not of the form a page gives, or
         given twice; 404, as an unknown route is, for a server that keeps
@@ -2068,7 +2070,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _send_output(self, api: ApiServer, ident: str) -> None:
         """GET /api/outputs/<path>: the bytes of the file at path under
         outputs/, the path one segment, percent-encoded as UTF-8, its parts
-        joined by "/". It is opened through the Files port alone, by the
+        joined by "/", none empty or beginning with a dot. It is opened through the Files port alone, by the
         rule the list, a deletion and the allowance of a write there keep,
         and served as GET /api/files/<id> serves a presented file, its type
         found from its bytes (theophilus.outputs). A query is accepted and

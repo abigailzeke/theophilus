@@ -261,6 +261,9 @@ function tagHeld(given, tag) {
 export const FILE_ID = /^[0-9a-f]{16}$/
 const fileId = () => randomBytes(8).toString('hex')
 export const outputId = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
+// Whether a path under outputs/ is one the server lists, serves and deletes
+// (ports/files.py, is_output).
+const isOutput = (where) => where !== null && !where.includes('\0') && where.split('/').every((part) => part && !part.startsWith('.'))
 // Its cursor: when it was changed, in nanoseconds, and its ID (cursor_of).
 const cursorOf = ({ path, changed }) => `${BigInt(changed) * 1000000n}.${outputId(path)}`
 
@@ -884,7 +887,7 @@ export function createStub({ root, fixtures }) {
       const [since, from] = [-BigInt(cursor[1]), cursor[2]]
       return time > since || (time === since && id > from)
     }
-    const listed = state.outputs.filter(after).sort((a, b) => {
+    const listed = state.outputs.filter((each) => isOutput(each.path) && after(each)).sort((a, b) => {
       const [x, y] = [order(a), order(b)]
       return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0
     })
@@ -913,8 +916,8 @@ export function createStub({ root, fixtures }) {
     } catch {
       where = null
     }
-    if (!where || where.includes('\0') || where.split('/').some((part) => ['', '.', '..'].includes(part))) {
-      refuse(res, 400, 'bad_request', 'This is not the path of a file under outputs/: one segment, percent-encoded as UTF-8, its parts joined by /, none of them empty, . or ...')
+    if (!isOutput(where)) {
+      refuse(res, 400, 'bad_request', 'This is not the path of a file under outputs/: one segment, percent-encoded as UTF-8, its parts joined by /, none of them empty or beginning with a dot.')
       return -1
     }
     const at = state.outputs.findIndex((each) => each.path === where)

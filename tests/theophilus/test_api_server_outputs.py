@@ -76,6 +76,14 @@ def test_the_files_are_listed_newest_first_with_the_page_after_them(world):
          "refused": None}]}
 
 
+def test_a_hidden_file_is_not_listed(world):
+    # Finder writes .DS_Store into every folder it opens.
+    for path in (".DS_Store", "week/.DS_Store", ".git/HEAD", "plan.md"):
+        written(world, path, MARKDOWN)
+    _, _, body = world.request("GET", "/api/outputs")
+    assert [each["name"] for each in body["files"]] == ["plan.md"]
+
+
 def test_more_files_than_a_page_are_reached_by_the_cursor(world):
     for at in range(OUTPUTS_PAGE + 2):
         written(world, f"day-{at:02}.md", MARKDOWN, 1_765_500_000 + at)
@@ -405,16 +413,18 @@ def test_a_sent_file_is_never_deleted_through_an_outputs_that_is_a_link(
 @pytest.mark.parametrize("given", [
     "", "..%2Fnotes.md", "week%2F..%2F..%2Fnotes.md", "%2Fplan.md",
     "plan.md%2F", "week%2F%2Fplan.md", ".", "..", "%2E%2E", "plan%00.md",
+    ".DS_Store", "%2EDS_Store", "week%2F.plan.md", ".git%2FHEAD",
     "%ff.md", f"..%2F{UPLOADS}%2Fx.txt"])
 def test_a_path_not_of_the_form_is_refused_and_serves_and_deletes_nothing(
         world, given):
-    written(world, "plan.md", MARKDOWN)
+    for path in ("plan.md", ".DS_Store", "week/.plan.md", ".git/HEAD"):
+        written(world, path, MARKDOWN)
     (world.workspace / "notes.md").write_bytes(MARKDOWN)
+    before = world.stored()
     for method in ("GET", "DELETE"):
         status, _, body = world.request(method, f"/api/outputs/{given}")
         assert (status, body["error"]) == (400, "bad_request"), method
-    assert (world.workspace / "notes.md").exists()
-    assert (world.workspace / OUTPUTS / "plan.md").exists()
+    assert world.stored() == before
 
 
 def test_a_path_written_with_its_slashes_is_no_route(world):

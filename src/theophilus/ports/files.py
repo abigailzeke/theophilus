@@ -75,13 +75,15 @@ def is_id(value: object) -> bool:
 
 def is_output(path: object) -> bool:
     """Whether path, relative to the Workspace, names a place under OUTPUTS
-    by its own parts: OUTPUTS, then one part or more, none of them empty,
-    "." or "..", with no NUL."""
+    by its own parts: OUTPUTS, then one part or more, none of them empty or
+    beginning with a dot, with no NUL. So neither "." nor ".." is ever one,
+    and a hidden file, or one in a hidden folder, as .DS_Store and what lies
+    in .git are, is in no list, and is neither opened nor removed."""
     if not isinstance(path, str) or "\x00" in path:
         return False
     top, *parts = path.split("/")
     return top == OUTPUTS and bool(parts) and \
-        not any(part in ("", ".", "..") for part in parts)
+        not any(not part or part.startswith(".") for part in parts)
 
 
 @dataclass(frozen=True)
@@ -164,8 +166,9 @@ class Files(Protocol):
         """Return every regular file under OUTPUTS, at any depth, in the
         order of their paths: none when OUTPUTS is missing, a link, or not
         a folder of the Workspace's own. A link under it is never followed,
-        and a file whose real path does not lie under the Workspace's real
-        path followed by /OUTPUTS/ is never listed."""
+        and a file whose path is_output does not take, or whose real path
+        does not lie under the Workspace's real path followed by /OUTPUTS/,
+        is never listed."""
         ...
 
     def open_output(self, path: str) -> Opened | str:
