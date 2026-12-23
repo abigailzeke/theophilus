@@ -4,11 +4,11 @@ to hide, by panel ID.
 It is FILE_NAME in the directory it is given, the Settings file's, and
 apart from the settings: an earlier version, which does not know it,
 passes it over. It is JSON, {"version": 1, "shown": {"<panel ID>": true or
-false}}, readable by its owner only, and written whole and atomically (a
-new file beside it, synced, moved over it), so a reader never finds half
-of one. Only what the user chose is in it: an ID it does not hold takes
-its panel's default, and one whose panel is gone stays, and shows nothing.
-Any other member of the object is kept as it is by a write.
+false}}, readable by its owner only, and written whole and atomically
+(theophilus.whole_file), so a reader never finds half of one. Only what
+the user chose is in it: an ID it does not hold takes its panel's default,
+and one whose panel is gone stays, and shows nothing. Any other member of
+the object is kept as it is by a write.
 
 A file that cannot be read counts as no choice made, with the reason, and
 reading never raises. What the next choice does with it depends on what
@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from theophilus.dashboard import ChoiceRefused
+from theophilus.whole_file import NotFlushed, write_whole
 
 # The file's name, in the directory it is kept in, and the version of its
 # shape that this module reads and writes.
@@ -141,28 +142,8 @@ class DashboardFile:
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        """Write the file whole. The new file has one name, so what a write
-        cut off left there is removed by the next."""
-        new = self.path.with_name(f".{FILE_NAME}.new")
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(new)
-        descriptor = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                             os.O_CLOEXEC, 0o600)
-        try:
-            with open(descriptor, "w", encoding="utf-8") as file:
-                file.write(json.dumps(data, indent=2) + "\n")
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(new, self.path)
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(new)
-            raise
-        # The file is in its place: a folder that cannot be flushed after it
-        # is no failure of the write.
-        with contextlib.suppress(OSError):
-            directory = os.open(self.path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+        """Write the file whole. A choice that is in its place is made, and
+        is no failure where only its folder could not be flushed after it."""
+        text = json.dumps(data, indent=2) + "\n"
+        with contextlib.suppress(NotFlushed):
+            write_whole(self.path, text.encode("utf-8"))

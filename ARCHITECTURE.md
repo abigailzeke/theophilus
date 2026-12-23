@@ -27,7 +27,7 @@ The path of one message:
   - `dashboard.py`: `Dashboard`, which joins the dashboard's panels from `panel_definitions.py`, whose definitions are data in `panel_definitions.json`; `tool_registry.py`, every tool in one list, with its sources in `tool_sources.py`; `own_data.py`, the server's own data as panels show it; and `dashboard_file.py`, what the user has chosen to show and to hide. `panel_blocks.py`: the blocks a panel is made of, their limits, and their check.
   - `user_settings.py`: `UserSettings`, over `settings.json`: names, grants, MCP servers.
   - `recording.py`: the log's recording proxies and `Recorder`.
-  - `notices.py` (`NoticeBoard`), `connections.py`, `agent_photo.py`, `conversation.py`, `first_words_runner.py`, `http_guard.py` and `claude_code_tools.py`: smaller parts, each named for what it holds.
+  - `notices.py` (`NoticeBoard`), `connections.py`, `agent_photo.py`, `conversation.py`, `first_words_runner.py`, `http_guard.py`, `whole_file.py` and `claude_code_tools.py`: smaller parts, each named for what it holds. `whole_file.py` is the one writer of the settings, the agent's photo and the dashboard's choices: each is replaced whole, by a new file moved over it.
 - `src/mindpalace/`: the memory, which calls no model and no network.
   - `palace.py`: `MindPalace`, the facade: argument checks, one lock, one unit of work per operation.
   - `interface.py`, `errors.py`, `keys.py`: public types, errors, and `generate_key`.

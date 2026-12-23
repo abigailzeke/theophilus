@@ -50,17 +50,13 @@ grants.
   not saved twice.
 
 The file is JSON with a version number, readable by its owner only, and
-written whole and atomically: a new file beside it, synced, is moved over
-it. A missing file reads as settings with no names. A file that cannot be
-read as settings raises SettingsUnreadable, which names the file, and is
-never written over."""
+written whole and atomically (theophilus.whole_file). A missing file reads
+as settings with no names. A file that cannot be read as settings raises
+SettingsUnreadable, which names the file, and is never written over."""
 
-import contextlib
 import json
-import os
 import re
 import secrets
-import tempfile
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -75,6 +71,7 @@ from theophilus.claude_code_tools import (
 )
 from theophilus.ports.memory import Parties
 from theophilus.ports.provider import ROLES
+from theophilus.whole_file import write_whole
 
 # The Settings file's name, in the directory it is kept in.
 FILE_NAME = "settings.json"
@@ -388,21 +385,7 @@ class UserSettings:
         if settings.connectors is not None:
             data[CONNECTORS] = settings.connectors
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
-        directory = self.path.parent
-        descriptor, temporary = tempfile.mkstemp(
-            prefix=f".{FILE_NAME}.", suffix=".new", dir=directory)
-        try:
-            os.fchmod(descriptor, 0o600)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-                file.write(text)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temporary, self.path)
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(temporary)
-            raise
-        _sync_directory(directory)
+        write_whole(self.path, text.encode("utf-8"))
 
 
 def _settings(data: Any, path: Path) -> Settings:
@@ -497,12 +480,3 @@ def _objects(value: Any, what: str) -> list[dict[str, Any]]:
 
 def _no_constant(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
-
-
-def _sync_directory(directory: Path) -> None:
-    """Flush the directory's entry for a file just moved into it to disk."""
-    descriptor = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
