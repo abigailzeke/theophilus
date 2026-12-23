@@ -131,6 +131,7 @@ def parts(**given: Any) -> dict[str, Any]:
         "models_used": dict,
         "usage": lambda: None,
         "mcp_servers": lambda: None,
+        "subagents": lambda: (None, ()),
         "connections": NoConnections(),
         "dashboard": NoDashboard(),
         "seconds": time.monotonic,

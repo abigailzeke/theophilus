@@ -24,6 +24,7 @@ gives its request and response.
   GET    /api/models                        each role's models
   PUT    /api/models                        chooses a role's model
   GET    /api/mcp-servers                   the latest run's MCP servers
+  GET    /api/subagents                     the latest run's subagents
   GET    /api/connections                   the user's own MCP servers
   POST   /api/connections                   adds one
   DELETE /api/connections/<name>            removes one
@@ -150,6 +151,7 @@ from theophilus.ports.provider import (
     ModelChoice,
     ModelUnavailable,
     Reply,
+    Subagent,
     Unavailable,
     Usage,
 )
@@ -197,6 +199,7 @@ RETRY = "/api/unsaved-sessions/<id>/retry"
 FIRST_WORDS_ROUTE = "/api/first-words"
 MODELS = "/api/models"
 MCP_SERVERS = "/api/mcp-servers"
+SUBAGENTS = "/api/subagents"
 CONNECTIONS = "/api/connections"
 CONNECTION = "/api/connections/<name>"
 FOUND_CONNECTIONS = "/api/found-connections"
@@ -225,7 +228,7 @@ OWN_SITE = frozenset({"same-origin", "none"})
 # seconds, a notice stream checks whether its caller has gone.
 NOTICED_READS = frozenset({NAMES, MESSAGES, USAGE, PERMISSIONS,
                            UNSAVED_SESSIONS, MEMORY, MODELS, MCP_SERVERS,
-                           DASHBOARD})
+                           SUBAGENTS, DASHBOARD})
 NOTICE_POLL = 1.0
 
 # Seconds: the longest a message waits for first words being written,
@@ -583,6 +586,8 @@ class ApiServer:
         servers a tuple of {"name", "status", "source", "from", "tools"},
         and connectors whether the run had the account's connectors on,
         or None if unknown.
+    subagents: returns (session, subagents) for the latest message's run
+        that started any, or (None, ()) before any.
     connections: Connections, whose reads and changes the connection
         routes carry.
     dashboard: the Dashboard, whose panels the dashboard's routes give, and
@@ -645,6 +650,8 @@ class ApiServer:
                  usage: Callable[[], Usage | None],
                  mcp_servers: Callable[[], tuple[datetime, tuple[
                      dict[str, Any], ...], bool | None] | None],
+                 subagents: Callable[[], tuple[
+                     str | None, tuple[Subagent, ...]]],
                  connections: Connections,
                  dashboard: Dashboard,
                  seconds: Callable[[], float],
@@ -695,6 +702,7 @@ class ApiServer:
         self.models_used = models_used
         self.usage = usage
         self.mcp_servers = mcp_servers
+        self.subagents = subagents
         self.connections = connections
         self.dashboard = dashboard
         self.seconds = seconds
@@ -2235,6 +2243,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
         handler._json(200, _memory(api)),
     (MCP_SERVERS, "GET"): lambda handler, api, ident:
         handler._json(200, _mcp_servers(api)),
+    (SUBAGENTS, "GET"): lambda handler, api, ident:
+        handler._json(200, _subagents(api)),
     (CONNECTIONS, "GET"): lambda handler, api, ident:
         handler._json(200, _connections(api)),
     (CONNECTIONS, "POST"): lambda handler, api, ident:
@@ -2684,6 +2694,43 @@ def _tool_names(tools: Any) -> list[str] | None:
     if not isinstance(tools, (list, tuple)):
         return None
     return [tool for tool in tools if isinstance(tool, str)]
+
+
+def _subagents(api: ApiServer) -> dict[str, Any]:
+    """GET /api/subagents: the subagents of the latest run that started any.
+
+    Returns {"session", "subagents": [{"id", "title", "step", "state",
+    "started_at", "ended_at", "parent"}, ...]}, in the order they started:
+
+      session     the ID of the session whose run started them, or null
+                  before any run since the server started has
+      id          opaque, and the same for the subagent's whole life
+      title       what the agent called its task, one line; "" for none
+      step        its latest step, one line, or null before it told one
+      state       "working", "done", "failed", or "stopped" for one ended
+                  before its work was done
+      started_at  when it started, and
+      ended_at    when it ended, or null while it works: each in UTC, to
+                  the millisecond (ISO 8601 with its offset, +00:00)
+      parent      the id of the subagent that started it, or null for one
+                  the agent itself did
+
+    The title and the step are the Model's own words, to be shown as plain
+    text. An open App reads this again on the "subagents" notice, which
+    tells of each change; how long one has worked it reckons itself. Held in
+    the process only, so a restart loses them. The list of a run that has
+    ended is given until a later run starts a subagent."""
+    session, subagents = api.subagents()
+
+    def shown(at: datetime | None) -> str | None:
+        return None if at is None else \
+            at.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+
+    return {"session": session, "subagents": [
+        {"id": each.id, "title": each.title, "step": each.step,
+         "state": each.state, "started_at": shown(each.started_at),
+         "ended_at": shown(each.ended_at), "parent": each.parent}
+        for each in subagents]}
 
 
 def _connections(api: ApiServer) -> dict[str, Any]:
