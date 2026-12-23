@@ -32,9 +32,9 @@ over, and each read and each change of it raises QueueUnread. One that is
 broken, a link or anything else that is no regular file, one over LIMIT
 bytes, or one that does not hold what this module writes, is set aside by
 the next item added, under a name of its own beside it, and the queue
-begins again. One that may only be out of reach stays in its place, and
-nothing is added: one the system cannot read now, and one of a newer
-version."""
+begins again; where that item cannot be written, it is put back. One that
+may only be out of reach stays in its place, and nothing is added: one the
+system cannot read now, and one of a newer version."""
 
 import contextlib
 import itertools
@@ -174,10 +174,10 @@ class WorkQueue:
         return tuple(_by_settling(self._read())[::-1][:most])
 
     def add(self, asked: Asked, at: datetime) -> Changed:
-        """Add an item, asked at at. A broken file is set aside first.
-        Raises QueueRefused, FULL, with MOST_OPEN items unsettled;
-        QueueUnread for a file that is out of reach; and OSError when the
-        file cannot be written."""
+        """Add an item, asked at at. A broken file is set aside first, and
+        put back when the new one cannot be written. Raises QueueRefused,
+        FULL, with MOST_OPEN items unsettled; QueueUnread for a file that is
+        out of reach; and OSError when the file cannot be written."""
         with self._lock:
             broken = None
             try:
@@ -192,10 +192,11 @@ class WorkQueue:
                         **asdict(asked), outcome=None,
                         asked=_to_the_second(at), settled=None)
             _held_to_the_form(item)
-            if broken is not None:
-                self._set_aside()
             items = [*items, item]
-            self._write(items)
+            if broken is None:
+                self._write(items)
+            else:
+                self._begin_again(items)
         return Changed(item, _not_settled(items), broken)
 
     def change(self, id: int, asked: Asked) -> Changed:
@@ -265,14 +266,25 @@ class WorkQueue:
         with contextlib.suppress(NotFlushed):
             write_whole(self.path, text.encode("utf-8"))
 
-    def _set_aside(self) -> None:
+    def _begin_again(self, items: Sequence[Item]) -> None:
+        """Write a new file, with the broken one set aside; or put the
+        broken one back, when the new one cannot be written, so that the
+        next item finds it and says so."""
+        aside = self._set_aside()
+        try:
+            self._write(items)
+        except BaseException:
+            os.rename(aside, self.path)
+            raise
+
+    def _set_aside(self) -> Path:
         """Name what is in the file's place by the first name of _ASIDE's
-        that nothing has."""
+        that nothing has, and return that path."""
         for number in itertools.count(1):
             aside = self.path.with_name(f"{FILE_NAME}{_ASIDE}{number}")
             if not os.path.lexists(aside):
                 os.rename(self.path, aside)
-                return
+                return aside
 
 
 def _not_settled(items: Sequence[Item]) -> tuple[Item, ...]:

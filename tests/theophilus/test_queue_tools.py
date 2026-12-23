@@ -432,6 +432,21 @@ def test_a_disk_that_is_full_is_said_as_a_tool_error(world, monkeypatch):
     assert "space left" not in text
 
 
+def test_a_full_disk_loses_no_word_of_a_queue_that_is_broken(world,
+                                                             monkeypatch):
+    world.queue.path.write_bytes(b"broken")
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", full)
+    assert world.unchanged(lambda: world.call("queue_item", **DINNER)) == \
+        TOLD["queue_unavailable"]
+    monkeypatch.undo()
+    assert world.added(**DINNER).startswith(
+        "The queue before it could not be read: its file is kept beside the "
+        "new one, and the numbers begin again. Item 1 is in the work queue.")
+
+
 # What the agent is told of it as a conversation of its own begins.
 
 

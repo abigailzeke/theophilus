@@ -437,6 +437,38 @@ def test_a_broken_file_that_cannot_be_set_aside_is_not_written_over(
     assert queue.path.read_bytes() == b"broken"
 
 
+def broken_file(path):
+    path.write_bytes(b"broken")
+
+
+def broken_link(path):
+    path.symlink_to("elsewhere")
+
+
+@pytest.mark.parametrize("make, reason", [
+    (broken_file, NOT_A_QUEUE), (broken_link, NOT_A_FILE),
+    (os.mkdir, NOT_A_FILE)], ids=["file", "link", "folder"])
+def test_a_broken_file_is_put_back_when_the_new_one_cannot_be_written(
+        queue, tmp_path, monkeypatch, make, reason):
+    make(queue.path)
+    before = os.lstat(queue.path).st_ino
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError) as raised:
+        queue.add(DINNER, AT)
+    assert raised.value.errno == 28
+    monkeypatch.undo()
+    # What was there is in its own place, with nothing beside it, and the
+    # next item says that it is set aside.
+    assert os.listdir(tmp_path) == [FILE_NAME]
+    assert os.lstat(queue.path).st_ino == before
+    made = queue.add(DINNER, AT)
+    assert (made.item.id, made.set_aside) == (1, reason)
+    assert os.lstat(tmp_path / ASIDE).st_ino == before
+
+
 def test_an_item_not_of_the_form_sets_nothing_aside(queue, tmp_path):
     queue.path.write_bytes(b"broken")
     with pytest.raises(ValueError):

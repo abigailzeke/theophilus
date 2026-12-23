@@ -39,10 +39,11 @@ current.
 What never reaches an entry: the text of a message, a reply, the memory
 or a file; a name of the user's or the agent's; a key; an exception's
 message. A field is made by a describer that reads only a count, a flag,
-a word, a path, a host or a masked command. An error is kept by its class
-alone."""
+a word, a path, a host or a masked command. An error is kept by its class,
+and by a word or the system's name for it where it has one."""
 
 import contextvars
+import errno
 import re
 import threading
 import time
@@ -567,16 +568,26 @@ DASHBOARD = Table(DashboardFile, "dashboard", (ChoiceRefused,), {
 }, own=True)
 
 
+def _unwritten(call: Call) -> dict[str, Value]:
+    """Return why a change of the work queue could not be written: a word,
+    and the system's name for the error, never its message. {} for a call
+    that ended otherwise."""
+    if not isinstance(call.error, OSError):
+        return {}
+    return {"reason": "cannot_write",
+            "errno": errno.errorcode.get(call.error.errno)}
+
+
 def _of_item(call: Call) -> dict[str, Value]:
     """Return the number of the item a change was made to, or was refused
     for."""
-    return {"item": call.arg(0, "id")}
+    return {"item": call.arg(0, "id"), **_unwritten(call)}
 
 
 # The work queue records its own entries too. Recorded: each change, by the
 # item's number and never a word of it, at warning when the file before it
-# was broken and is set aside; and a read that failed, with the word for
-# why.
+# was broken and is set aside, and with the reason when it could not be
+# written; and a read that failed, with the word for why.
 WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
     "unsettled": Member(recorded=lambda call: not _ok(call)),
     "settled": Member(recorded=lambda call: not _ok(call)),
@@ -584,7 +595,7 @@ WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
         lambda call: "info" if call.result.set_aside is None else "warning",
         lambda call: {"item": call.result.item.id,
                       "reason": _word(call.result.set_aside)}
-        if _ok(call) else {}),
+        if _ok(call) else _unwritten(call)),
     "change": Member("info", _of_item),
     "settle": Member("info", _of_item),
 }, own=True)

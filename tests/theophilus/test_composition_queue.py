@@ -8,8 +8,10 @@ to the conversation; what an item recommends decides no permission; and no
 word of an item reaches the memory or the log. Every item is made up."""
 
 import json
+import os
 import stat
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -200,6 +202,36 @@ def test_a_broken_queue_keeps_no_message_from_being_answered(world):
     [entry] = named(world.theophilus, "work_queue", "work_queue.add")
     assert (entry.level, dict(entry.fields)) == ("warning", {
         "caller": "tool_server", "item": 1, "reason": "not_a_queue"})
+
+
+def test_a_change_that_cannot_be_written_is_logged_with_the_reason(
+        world, monkeypatch):
+    world.message(("queue_item", DINNER))
+    replaced = os.replace
+
+    def full(source, target):
+        if Path(target) == world.file:
+            raise OSError(28, "No space left on device")
+        replaced(source, target)
+    monkeypatch.setattr(os, "replace", full)
+    said = world.message(
+        ("queue_item", MAP), ("queue_item", {**DINNER, "item": 1}),
+        ("settle_item", {"item": 1, "outcome": "Booked."}))
+    assert [error for _, error in said] == [True] * 3
+    world.file.write_bytes(b"broken")
+    [(_, error)] = world.message(("queue_item", MAP))
+    assert error and world.file.read_bytes() == b"broken"
+    kept = [each.entry for each in entries(world.theophilus)
+            if each.entry.component == "work_queue" and
+            each.entry.name != "work_queue.unsettled"][1:]
+    why = {"caller": "tool_server", "reason": "cannot_write",
+           "errno": "ENOSPC"}
+    assert [(entry.name, entry.level, entry.outcome, dict(entry.fields))
+            for entry in kept] == [
+        ("work_queue.add", "error", "OSError", why),
+        ("work_queue.change", "error", "OSError", {**why, "item": 1}),
+        ("work_queue.settle", "error", "OSError", {**why, "item": 1}),
+        ("work_queue.add", "error", "OSError", why)]
 
 
 def test_a_hidden_panel_sends_the_agent_to_the_conversation(world):
