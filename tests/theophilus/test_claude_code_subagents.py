@@ -443,20 +443,14 @@ def test_a_conversation_begun_anew_starts_once_too():
     assert started["resumed"] is False
 
 
-def test_its_turns_tokens_and_time_are_counted_over_every_result():
+def test_its_turns_and_time_are_counted_over_every_result():
     recording = recorded("message-subagents-background")
     results = [event for event in events(recording)
                if event["type"] == "result"]
     assert [result["num_turns"] for result in results] == [3, 1, 1]
     _, heard = run(recording)
     [ended] = heard.facts("run_ended")
-    assert {name: ended[name] for name in (
-        "turns", "duration_ms", "input_tokens", "output_tokens",
-        "cache_read_tokens", "cache_write_tokens")} == {
-        "turns": 5, "duration_ms": 4900, "input_tokens": 12,
-        "output_tokens": 374 + 77 + 43,
-        "cache_read_tokens": 11542 + 12683 + 13231,
-        "cache_write_tokens": 12683 + 548 + 587}
+    assert (ended["turns"], ended["duration_ms"]) == (5, 4900)
     assert (ended["subtype"], ended["denials"], ended["unfinished"]) == \
         ("success", 0, None)
 
@@ -479,6 +473,103 @@ def test_a_denial_is_counted_once_however_many_results_list_it(given, count):
     _, heard = run(changed("message-subagents-background", change))
     [ended] = heard.facts("run_ended")
     assert ended["denials"] == count
+
+
+# ------------------------------------------------------- the tokens of a run
+
+TOKENS = {"total_input_tokens": "inputTokens",
+          "total_output_tokens": "outputTokens",
+          "total_cache_read_tokens": "cacheReadInputTokens",
+          "total_cache_write_tokens": "cacheCreationInputTokens"}
+
+
+def tokens(ended):
+    """The token counts a run's end tells."""
+    return {name: count for name, count in ended.items()
+            if name.endswith("_tokens") and count is not None}
+
+
+def result_of(name):
+    return [event for event in events(recorded(name))
+            if event["type"] == "result"][-1]
+
+
+def test_what_claude_code_counts_since_the_last_result_is_the_run_alone():
+    """The runs of one session, each resuming it after the one before.
+    modelUsage is the session's whole count by the documentation, and what
+    one run adds to it is what that run gives as counted since the last
+    result."""
+    before = dict.fromkeys(TOKENS.values(), 0)
+    for name in ("slash-unmatched", "resumed", "slash-as-text",
+                 "line-feed-slash", "slash-path", "slash-punctuation"):
+        result = result_of(f"message-{name}")
+        [whole], [since] = (
+            result[key].values() for key in (
+                "modelUsage", "model_usage_since_last_result"))
+        assert {key: whole[key] - before[key] for key in before} == {
+            key: since[key] for key in before}, name
+        before = {key: whole[key] for key in before}
+
+
+@pytest.mark.parametrize("name, counted", [
+    # One, waited for: its tokens and the agent's.
+    ("message-subagent-one-level", (8, 880, 25897, 9509)),
+    ("message-subagents", (16, 1022, 57184, 14557)),
+    # Three results, of which the first counts all that came before it.
+    ("message-subagents-background", (20, 664, 62210, 25718)),
+    # None: the agent's alone, and not the session's earlier runs'.
+    ("message-slash-punctuation", (4, 80, 24189, 69))])
+def test_the_tokens_of_a_run_are_all_that_it_used(name, counted):
+    _, heard = run(recorded(name))
+    [ended] = heard.facts("run_ended")
+    assert tokens(ended) == dict(zip(TOKENS, counted))
+
+
+def test_the_tokens_of_every_result_and_every_model_are_added_up():
+    given = iter([{"a": {"inputTokens": 1, "outputTokens": 20,
+                         "cacheReadInputTokens": 300,
+                         "cacheCreationInputTokens": 4000},
+                   "b": {"inputTokens": 2, "outputTokens": True}},
+                  {}, {"a": {"outputTokens": 5}, "c": None}])
+
+    def change(event):
+        if event["type"] == "result":
+            event["model_usage_since_last_result"] = next(given)
+
+    _, heard = run(changed("message-subagents-background", change))
+    [ended] = heard.facts("run_ended")
+    assert tokens(ended) == dict(zip(TOKENS, (3, 25, 300, 4000)))
+
+
+@pytest.mark.parametrize("given", ["absent", None, 7])
+def test_where_there_is_no_such_count_the_agents_own_is_told_as_its_own(
+        given):
+    def change(event):
+        if event["type"] == "result":
+            if given == "absent":
+                del event["model_usage_since_last_result"]
+            else:
+                event["model_usage_since_last_result"] = given
+
+    _, heard = run(changed("message-subagents-background", change))
+    [ended] = heard.facts("run_ended")
+    assert tokens(ended) == {
+        "input_tokens": 12, "output_tokens": 374 + 77 + 43,
+        "cache_read_tokens": 11542 + 12683 + 13231,
+        "cache_write_tokens": 12683 + 548 + 587}
+
+
+def test_the_log_names_the_total_as_the_total():
+    log = FakeLog()
+    run(recorded("message-subagents"), on_activity=Recorder(log).activity)
+    [ended] = log.named("provider", "run_ended")
+    assert tokens(ended.fields) == dict(zip(
+        TOKENS, (16, 1022, 57184, 14557)))
+    # A cut run gives no result, so no count of either kind.
+    log = FakeLog()
+    run(recorded("message-subagent-cut"), on_activity=Recorder(log).activity)
+    [ended] = log.named("provider", "run_ended")
+    assert tokens(ended.fields) == {}
 
 
 # ---------------------------------------- a run that ends with work unfinished

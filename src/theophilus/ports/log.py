@@ -70,6 +70,8 @@ _INT = ("status", "rows", "count", "limit", "parts", "characters", "queued",
         "offered", "seconds_left", "tools", "turns", "denials", "exit_code",
         "timed_out_after", "api_error_status", "input_tokens",
         "output_tokens", "cache_read_tokens", "cache_write_tokens",
+        "total_input_tokens", "total_output_tokens",
+        "total_cache_read_tokens", "total_cache_write_tokens",
         "context_tokens", "context_window", "port", "tool_server_port",
         "deleted", "kept", "wait_seconds", "waited_ms", "bytes", "width",
         "height", "dropped", "subagents")

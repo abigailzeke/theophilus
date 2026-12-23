@@ -329,6 +329,25 @@ SUBAGENT_TASK = "local_agent"
 ENDS = {"completed": DONE, "failed": FAILED, "killed": STOPPED,
         "stopped": STOPPED}
 
+# What a result holds of the tokens of its run. Its usage counts the agent's
+# own calls of the Model alone, and its modelUsage, by model, every call of
+# the session, those of the runs before it among them
+# (code.claude.com/docs/en/agent-sdk/cost-tracking). USED_SINCE, which the
+# documentation does not list, holds by model, in modelUsage's own form,
+# every call since the result before it or, in a run's first, since the run
+# began: the agent's, its subagents' and Claude Code's own. That rests on
+# the runs of one session in recordings/, message-slash-unmatched and the
+# five that resume it, where each run's is what it added to modelUsage; on
+# recordings/message-subagents-background.json, where the first of three
+# results holds all and the others nothing; and on a run of Claude Code
+# 2.1.357 that resumed one cut off with no result, whose tokens were in its
+# modelUsage and not in this. TOTALS names each count as the log does.
+USED_SINCE = "model_usage_since_last_result"
+TOTALS = {"total_input_tokens": "inputTokens",
+          "total_output_tokens": "outputTokens",
+          "total_cache_read_tokens": "cacheReadInputTokens",
+          "total_cache_write_tokens": "cacheCreationInputTokens"}
+
 # What begins the line Claude Code writes to standard error when it stops
 # background work it has waited for too long, and ends as if nothing were
 # lost, with exit code 0 (code.claude.com/docs/en/headless, "Check whether
@@ -442,10 +461,10 @@ class Activity:
     run, over every result Claude Code gives of it: its turns, its tokens,
     its permission denials and the time it worked; with how many subagents
     it started, and "unfinished" when it ended with work it had begun not
-    done. The tokens are the agent's own. A subagent's are left out, since
-    Claude Code gives them only within totals that carry the session's
-    earlier runs (modelUsage;
-    code.claude.com/docs/en/agent-sdk/cost-tracking)."""
+    done. The tokens are the run's total, under the names of TOTALS: the
+    agent's, its subagents' and Claude Code's own. Where Claude Code gives
+    no such count (USED_SINCE), they are the agent's own, under the names a
+    "model_call" has. A run that gave no result has neither."""
     kind: str
     tool: str | None = None
     call: str | None = None
@@ -1592,7 +1611,16 @@ def _total(results, name):
 
 
 def _used(results):
-    """The token counts of a run's results together, by the log's names."""
+    """The token counts of a run, over its results: all that it used, by the
+    names of TOTALS, or, where no result says so, what the agent itself
+    used, by the names of _usage."""
+    since = [result[USED_SINCE] for result in results
+             if isinstance(result.get(USED_SINCE), dict)]
+    if since:
+        models = [model for each in since for model in each.values()
+                  if isinstance(model, dict)]
+        return {name: sum(_number(model.get(key)) or 0 for model in models)
+                for name, key in TOTALS.items()}
     counted = [_usage(result["usage"]) for result in results
                if isinstance(result.get("usage"), dict)] or [_usage({})]
     return {name: _total(counted, name) for name in counted[0]}
