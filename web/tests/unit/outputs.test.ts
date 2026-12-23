@@ -1,0 +1,246 @@
+// The files under outputs/, as the Files view's list holds them
+// (lib/outputs.ts): each page shaped from untrusted JSON, a file that opens
+// as a whole file object and one that does not by its refusal; the first
+// page read as the view opens, said while it is read and when it could not
+// be, and read again by Retry; older pages appended at the list's foot,
+// each file once; the first page read again at a notice and merged in,
+// the older pages read kept; only the newest read applying its answer;
+// and a file deleted, or found gone, taken out of the list, and how a
+// deletion that did not take ended.
+
+import { describe, expect, it } from 'vitest'
+import type { Result } from '../../src/lib/api'
+import { createOutputs, outputDays, outputOf, outputPath, pageOf, type Output } from '../../src/lib/outputs'
+
+// A file as GET /api/outputs gives one, its ID of its name alone, as the
+// server's is of its path, and changed `at` seconds into the morning.
+const idOf = (name: string) => [...name].map((char) => char.charCodeAt(0).toString(16)).join('').padEnd(16, '0').slice(0, 16)
+function given(name: string, at: number, { folder = '', refused = null as string | null, id = idOf(name) } = {}) {
+  return {
+    id,
+    name,
+    media_type: refused === null ? 'text/markdown' : null,
+    bytes: 120,
+    width: null,
+    height: null,
+    direction: 'presented',
+    folder,
+    changed: new Date(Date.UTC(2026, 11, 22, 9, 0, at)).toISOString().replace('.000Z', '+00:00'),
+    refused,
+  }
+}
+const ok = (data: unknown): Result<unknown> => ({ ok: true, data })
+
+// A list over pages given by their cursor, the first by '', each answered
+// when the test lets it.
+function listOver(pages: Record<string, unknown>) {
+  const asked: string[] = []
+  const waiting: Array<() => void> = []
+  let holding = false
+  const deleted: string[] = []
+  const deletions: Array<Result<unknown>> = []
+  const list = createOutputs(
+    (before) => {
+      asked.push(before ?? '')
+      const answer = (pages[before ?? ''] as Result<unknown> | undefined) ?? ok({ files: [], before: null })
+      if (!holding) return Promise.resolve(answer)
+      return new Promise((resolve) => waiting.push(() => resolve(answer)))
+    },
+    async (path) => {
+      deleted.push(path)
+      return deletions.shift() ?? ok({ deleted: path })
+    },
+  )
+  return {
+    list,
+    asked,
+    deleted,
+    deletions,
+    hold: () => (holding = true),
+    let: () => {
+      holding = false
+      for (const each of waiting.splice(0)) each()
+    },
+  }
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+const names = (outputs: readonly Output[]) => outputs.map((each) => each.name)
+
+describe('a page of files', () => {
+  it('shapes a file that opens as a file object of the agent’s, and one that does not by its refusal', () => {
+    const opens = outputOf(given('plan.md', 1, { folder: 'week' }))
+    const not = outputOf(given('itinerary.docx', 2, { refused: 'unsupported_type' }))
+    expect(opens).toEqual({
+      id: given('plan.md', 1).id,
+      name: 'plan.md',
+      bytes: 120,
+      folder: 'week',
+      changed: new Date(Date.UTC(2026, 11, 22, 9, 0, 1)),
+      file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented' },
+      refused: null,
+    })
+    expect(not).toMatchObject({ name: 'itinerary.docx', file: null, refused: 'unsupported_type' })
+  })
+
+  it.each([
+    ['no folder', { folder: undefined }],
+    ['a time with no offset', { changed: '2026-12-22T09:00:00' }],
+    ['the user’s file', { direction: 'sent' }],
+    ['a refusal with a type', { refused: 'unsupported_type' }],
+    ['an empty refusal', { refused: '', media_type: null }],
+    ['a size that is no whole number', { bytes: 1.5 }],
+  ])('passes over a file of %s', (_what, changed) => {
+    expect(outputOf({ ...given('plan.md', 1), ...changed })).toBeNull()
+  })
+
+  it('gives each file once, by its ID, in its order, with its cursor; and none for a body that is no page', () => {
+    const page = pageOf({ files: [given('a.md', 3), given('b.md', 2), given('a.md', 3), { name: 'broken' }], before: '1.0123456789abcdef' })
+    expect({ names: names(page!.outputs), before: page!.before }).toEqual({ names: ['a.md', 'b.md'], before: '1.0123456789abcdef' })
+    for (const body of [null, [], { files: {} }, { files: [], before: '' }, { files: [], before: 3 }]) expect(pageOf(body)).toBeNull()
+  })
+
+  it('groups the files by the day each was last changed on, in order, and says a file’s path under outputs/', () => {
+    const outputs = [given('a.md', 3), given('b.md', 2, { folder: 'week/days' }), given('c.md', 1)].map((each) => outputOf(each)!)
+    const days = outputDays(outputs, (date) => (date.getUTCSeconds() > 1 ? 'late' : 'early'))
+    expect(days.map((day) => [day.key, names(day.outputs)])).toEqual([
+      ['late', ['a.md', 'b.md']],
+      ['early', ['c.md']],
+    ])
+    expect(outputs.map(outputPath)).toEqual(['a.md', 'week/days/b.md', 'c.md'])
+  })
+})
+
+describe('the list', () => {
+  it('reads the first page as it opens, saying so until it is in hand', async () => {
+    const made = listOver({ '': ok({ files: [given('a.md', 2), given('b.md', 1)], before: null }) })
+    made.hold()
+    made.list.open()
+    const reading = made.list.state.phase
+    made.let()
+    await settle()
+    expect({ reading, phase: made.list.state.phase, names: names(made.list.state.outputs), asked: made.asked }).toEqual({ reading: 'reading', phase: 'shown', names: ['a.md', 'b.md'], asked: [''] })
+  })
+
+  it.each([
+    ['no answer', { ok: false, kind: 'unreachable' }],
+    ['a refusal', { ok: false, kind: 'refused', status: 500, error: 'failed', message: '' }],
+    ['a body that is no page', ok({ files: 'none' })],
+  ])('says it could not read the first page on %s, and Retry reads it again', async (_what, answer) => {
+    const made = listOver({ '': answer as Result<unknown> })
+    made.list.open()
+    await settle()
+    const failed = made.list.state.phase
+    made.list.retry()
+    const again = made.list.state.phase
+    await settle()
+    expect({ failed, again, asked: made.asked }).toEqual({ failed: 'failed', again: 'reading', asked: ['', ''] })
+  })
+
+  it('appends the older page at its foot, each file once, and its cursor with it', async () => {
+    const made = listOver({
+      '': ok({ files: [given('a.md', 3), given('b.md', 2)], before: 'p2' }),
+      p2: ok({ files: [given('b.md', 2), given('c.md', 1)], before: null }),
+    })
+    made.list.open()
+    await settle()
+    const busy = made.list.older()
+    const held = made.list.state.olderBusy
+    await busy
+    expect({ held, names: names(made.list.state.outputs), before: made.list.state.before, busy: made.list.state.olderBusy, asked: made.asked }).toEqual({
+      held: true,
+      names: ['a.md', 'b.md', 'c.md'],
+      before: null,
+      busy: false,
+      asked: ['', 'p2'],
+    })
+  })
+
+  it('says where the older page could not be read, keeps what it holds, and reads it again at the next press', async () => {
+    const made = listOver({ '': ok({ files: [given('a.md', 3)], before: 'p2' }), p2: { ok: false, kind: 'unreachable' } })
+    made.list.open()
+    await settle()
+    await made.list.older()
+    const failed = { said: made.list.state.olderFailed, names: names(made.list.state.outputs), before: made.list.state.before }
+    await made.list.older()
+    expect({ failed, asked: made.asked }).toEqual({ failed: { said: true, names: ['a.md'], before: 'p2' }, asked: ['', 'p2', 'p2'] })
+  })
+
+  it('reads the first page again at a notice, its files in place of those it reaches, and those held below it kept', async () => {
+    const pages: Record<string, unknown> = {
+      '': ok({ files: [given('b.md', 4), given('c.md', 3)], before: 'p2' }),
+      p2: ok({ files: [given('d.md', 2), given('e.md', 1)], before: null }),
+    }
+    const made = listOver(pages)
+    made.list.open()
+    await settle()
+    await made.list.older()
+    // A new file at the top, and c.md changed since, which leaves its place
+    // for the page's; those held below the page stay, and every page is
+    // still read.
+    pages[''] = ok({ files: [given('a.md', 9), given('c.md', 8)], before: 'p1' })
+    made.list.refresh()
+    await settle()
+    expect({ names: names(made.list.state.outputs), before: made.list.state.before }).toEqual({ names: ['a.md', 'c.md', 'b.md', 'd.md', 'e.md'], before: null })
+  })
+
+  it('takes the first page whole at a notice when it holds every file', async () => {
+    const pages: Record<string, unknown> = { '': ok({ files: [given('a.md', 3), given('b.md', 2)], before: null }) }
+    const made = listOver(pages)
+    made.list.open()
+    await settle()
+    pages[''] = ok({ files: [given('b.md', 2)], before: null })
+    made.list.refresh()
+    await settle()
+    expect(names(made.list.state.outputs)).toEqual(['b.md'])
+  })
+
+  it('keeps the list as it is shown while a notice’s read is in flight, and where it fails', async () => {
+    const pages: Record<string, unknown> = { '': ok({ files: [given('a.md', 3)], before: null }) }
+    const made = listOver(pages)
+    made.list.open()
+    await settle()
+    pages[''] = { ok: false, kind: 'unreachable' }
+    made.hold()
+    made.list.refresh()
+    const meanwhile = { phase: made.list.state.phase, names: names(made.list.state.outputs) }
+    made.let()
+    await settle()
+    expect({ meanwhile, after: { phase: made.list.state.phase, names: names(made.list.state.outputs) } }).toEqual({
+      meanwhile: { phase: 'shown', names: ['a.md'] },
+      after: { phase: 'shown', names: ['a.md'] },
+    })
+  })
+
+  it('applies only the newest read of the first page, and nothing read for a list it has let go of', async () => {
+    const pages: Record<string, unknown> = { '': ok({ files: [given('old.md', 1)], before: 'p2' }), p2: ok({ files: [given('older.md', 0)], before: null }) }
+    const made = listOver(pages)
+    made.hold()
+    made.list.open()
+    pages[''] = ok({ files: [given('new.md', 2)], before: null })
+    made.list.open()
+    made.let()
+    await settle()
+    const newest = names(made.list.state.outputs)
+    made.list.close()
+    made.hold()
+    made.list.open()
+    made.list.close()
+    made.let()
+    await settle()
+    expect({ newest, closed: { phase: made.list.state.phase, names: names(made.list.state.outputs) } }).toEqual({ newest: ['new.md'], closed: { phase: 'reading', names: [] } })
+  })
+
+  it('takes a file deleted, or found already gone, out of the list, and says how a deletion that did not take ended', async () => {
+    const made = listOver({ '': ok({ files: [given('a.md', 4), given('b.md', 3, { folder: 'week' }), given('c.md', 2), given('d.md', 1)], before: null }) })
+    made.list.open()
+    await settle()
+    const [a, b, c, d] = made.list.state.outputs
+    made.deletions.push(ok({ deleted: 'a.md' }), { ok: false, kind: 'refused', status: 410, error: 'gone', message: '' }, { ok: false, kind: 'unreachable' }, { ok: false, kind: 'refused', status: 400, error: 'not_a_file', message: '' }, { ok: false, kind: 'refused', status: 500, error: 'not_removed', message: '' })
+    const ended = [await made.list.remove(a), await made.list.remove(b), await made.list.remove(c), await made.list.remove(c), await made.list.remove(d)]
+    expect({ ended, names: names(made.list.state.outputs), deleted: made.deleted }).toEqual({
+      ended: ['deleted', 'deleted', 'unreachable', 'not_a_file', 'failed'],
+      names: ['c.md', 'd.md'],
+      deleted: ['a.md', 'week/b.md', 'c.md', 'c.md', 'd.md'],
+    })
+  })
+})

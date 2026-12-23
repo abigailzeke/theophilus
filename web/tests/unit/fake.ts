@@ -108,6 +108,15 @@ export function fake() {
     // the answer to give in its place.
     usage: { usage: null } as unknown,
     usageAnswer: null as Result<unknown> | null,
+    // The pages of the files under outputs/, by the cursor that asks for
+    // each, the first by '', or the answer to give for it, none by
+    // default; and the cursors asked for, in order.
+    outputs: {} as Record<string, unknown>,
+    outputsAsked: [] as string[],
+    // The answers to the next deletions of a file under outputs/, in order,
+    // each a success past them; and the paths deleted, in order.
+    deletions: [] as Array<Result<unknown>>,
+    deleted: [] as string[],
   }
   const api: Api = {
     names: async () => ({ ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: world.photo } }),
@@ -200,6 +209,15 @@ export function fake() {
     copyConnection: async () => ({ ok: true, data: structuredClone(CONNECTIONS) }),
     accountConnectors: async () => ({ ok: true, data: structuredClone(CONNECTIONS) }),
     mcpServers: async () => ({ ok: true, data: structuredClone(NO_RUN) }),
+    outputs: async (before) => {
+      world.outputsAsked.push(before ?? '')
+      const given = world.outputs[before ?? ''] ?? { files: [], before: null }
+      return given !== null && typeof given === 'object' && 'ok' in given ? (given as Result<unknown>) : { ok: true, data: structuredClone(given) }
+    },
+    deleteOutput: async (path) => {
+      world.deleted.push(path)
+      return world.deletions.shift() ?? { ok: true, data: { deleted: path } }
+    },
     // The stream of notices, held open until it is stopped. The fake's
     // reads say no notice's number, so the store asks for it only where a
     // test numbers them.

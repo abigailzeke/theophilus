@@ -13,9 +13,9 @@
 //
 // The types here are the server's wire shapes. Most bodies are passed on
 // as they come. The models, the memory update times, the account's usage,
-// the connections, the latest run's servers and the log are typed as
-// unknown and shaped by their own modules, and a message's files by
-// lib/files.ts.
+// the connections, the latest run's servers, the files under outputs/ and
+// the log are typed as unknown and shaped by their own modules, and a
+// message's files by lib/files.ts.
 
 import { readEventStream } from './events'
 import { fileOf, type AttachedFile } from './files'
@@ -260,6 +260,13 @@ export interface Api {
   accountConnectors(on: boolean): Promise<Result<unknown>>
   // The MCP servers the agent's latest run reported, each with its tools.
   mcpServers(): Promise<Result<unknown>>
+  // A page of the files under outputs/ in the Workspace, newest first: the
+  // first, or the one after the cursor `before`. Untrusted JSON, shaped by
+  // lib/outputs.ts.
+  outputs(before?: string): Promise<Result<unknown>>
+  // Deletes the file at a path under outputs/ for good: its parts joined by
+  // "/", sent as one percent-encoded segment.
+  deleteOutput(path: string): Promise<Result<unknown>>
   // Holds the notices stream open until it ends or `signal` aborts it.
   notices(handlers: NoticeHandlers, signal?: AbortSignal): Promise<NoticesOutcome>
 }
@@ -339,6 +346,8 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     copyConnection: (name) => call('POST', '/api/found-connections', { name }),
     accountConnectors: (on) => call('PUT', '/api/account-connectors', { on }),
     mcpServers: () => call('GET', '/api/mcp-servers'),
+    outputs: (before) => call('GET', before === undefined ? '/api/outputs' : pathOf`/api/outputs?before=${before}`),
+    deleteOutput: (path) => call('DELETE', pathOf`/api/outputs/${path}`),
     notices: (handlers, signal) => notices(fetcher, handlers, signal),
   }
 }

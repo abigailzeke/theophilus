@@ -24,6 +24,8 @@ describe('a value in a path', () => {
     await api.retryUnsaved(value)
     await api.removeConnection(value)
     await log.readMessage(value)
+    await api.outputs(value)
+    await api.deleteOutput(value)
     const encoded = encodeURIComponent(value)
     expect(asked).toEqual([
       `/api/messages?before=${encoded}`,
@@ -32,6 +34,8 @@ describe('a value in a path', () => {
       `/api/unsaved-sessions/${encoded}/retry`,
       `/api/connections/${encoded}`,
       `/api/log/messages/${encoded}`,
+      `/api/outputs?before=${encoded}`,
+      `/api/outputs/${encoded}`,
     ])
   })
 
@@ -46,6 +50,7 @@ describe('a value in a path', () => {
       await api.retryUnsaved(`\uDC00${half}`),
       await api.removeConnection(half),
       await log.readMessage(half),
+      await api.deleteOutput(half),
     ]) {
       expect(result).toEqual(refused)
     }
