@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// MessageFiles: a message's files, in its bubble, in either direction.
+// MessageFiles: a message's files, in its tile, in either direction.
 // Its pictures are one tile: a picture alone at its own proportions, never
 // cropped, as large as fits 256 wide and 320 tall; several as a grid of
 // squares two to a row, the first across its row when they are odd in

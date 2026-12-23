@@ -108,7 +108,7 @@ try {
   await step('a message is sent, and its reply streams in, in the server\'s own framing', async () => {
     await send(page, 'Make me a plan.')
     await page.waitForSelector('[data-testid=replying]', { timeout: 10000 })
-    // The last agent's bubble: the first is the agent's first words.
+    // The last agent's tile: the first is the agent's first words.
     const partial = await page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'a few more words to end it.')
     await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))

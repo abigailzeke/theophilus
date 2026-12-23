@@ -54,12 +54,6 @@ describe('the kit’s button', () => {
     expect(plainRound).toEqual(expect.arrayContaining(['bg-transparent', 'before:bg-card', 'before:border-border', 'before:shadow-control', 'aria-disabled:before:border-dashed', 'disabled:before:border-dashed']))
   })
 
-  it('has a fourth, for a figure that is its own face: the 44-point target with no edge and no face, and its ring close about it', async () => {
-    const figure = classes(await button({ variant: 'ghost', size: 'figure' }))
-    expect(figure).toEqual(expect.arrayContaining(['size-target', 'border-0', 'p-0', 'rounded-control', 'focus-visible:outline-offset-0']))
-    expect(figure.filter((name) => name.includes('before:'))).toEqual([])
-  })
-
   it.each(['default', 'outline', 'ghost'])('held, as %s, carries the held classes by disabled and by aria-disabled alike, and no opacity class', async (variant) => {
     const carried = classes(await button({ variant, disabled: true }))
     for (const way of ['disabled', 'aria-disabled']) expect(carried).toEqual(expect.arrayContaining([...HELD, ...EDGE].map((name) => `${way}:${name}`)))

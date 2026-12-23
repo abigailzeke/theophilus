@@ -99,27 +99,12 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           </Button>
           <p class="text-xs text-muted-foreground">round outline</p>
         </div>
-        <div data-testid="kit-button-round-ghost" class="flex flex-col items-start gap-2 p-2">
-          <Button variant="ghost" size="round" title="Settings">
-            <SettingsIcon />
-            <span class="sr-only">Settings</span>
-          </Button>
-          <p class="text-xs text-muted-foreground">round ghost</p>
-        </div>
-        <div data-testid="kit-button-slim" class="flex flex-col items-start gap-2 p-2">
-          <Button variant="ghost" size="slim">Back</Button>
-          <p class="text-xs text-muted-foreground">slim ghost</p>
-        </div>
         <div data-testid="kit-button-round-small" class="flex flex-col items-start gap-2 p-2">
           <Button variant="outline" size="round-small" title="Remove">
             <XIcon />
             <span class="sr-only">Remove</span>
           </Button>
           <p class="text-xs text-muted-foreground">round small</p>
-        </div>
-        <div data-testid="kit-button-figure" class="flex flex-col items-start gap-2 p-2">
-          <Button variant="ghost" size="figure" aria-label="A figure"><span class="size-10 rounded-full bg-primary-subtle" /></Button>
-          <p class="text-xs text-muted-foreground">figure</p>
         </div>
       </div>
       <div class="flex flex-wrap items-start gap-4">
@@ -149,13 +134,6 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           </Button>
           <p class="text-xs text-muted-foreground">round outline, held</p>
         </div>
-        <div data-testid="kit-button-round-ghost-held" class="flex flex-col items-start gap-2 p-2">
-          <Button variant="ghost" size="round" title="Settings" disabled>
-            <SettingsIcon />
-            <span class="sr-only">Settings</span>
-          </Button>
-          <p class="text-xs text-muted-foreground">round ghost, held</p>
-        </div>
       </div>
       <div class="flex flex-wrap items-start gap-4">
         <div data-testid="kit-button-default-aria-held" class="flex flex-col items-start gap-2 p-2">
@@ -183,13 +161,6 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
             <span class="sr-only">Settings</span>
           </Button>
           <p class="text-xs text-muted-foreground">round outline, held by aria-disabled</p>
-        </div>
-        <div data-testid="kit-button-round-ghost-aria-held" class="flex flex-col items-start gap-2 p-2">
-          <Button variant="ghost" size="round" title="Settings" aria-disabled="true">
-            <SettingsIcon />
-            <span class="sr-only">Settings</span>
-          </Button>
-          <p class="text-xs text-muted-foreground">round ghost, held by aria-disabled</p>
         </div>
       </div>
       <div class="flex flex-wrap items-start gap-4">

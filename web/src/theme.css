@@ -231,12 +231,6 @@
   --spacing-top-foot: 9px;
   --aspect-portrait: 1;
 
-  /* How strong a bubble's face is over whatever passes under it, black in
-     light and white in dark at the worst. The ink holds 4.5 to 1 on it
-     from 65%, every mark of a control at rest 3 to 1 from 73%, and the
-     warning's amber under the pointer, whose hover lies over the face, 3
-     to 1 from 76%, as drawn: at 75% it is 2.98. */
-  --opacity-bubble: 76%;
   /* How strong a capsule of glass is over whatever passes beneath it, black
      in light and white in dark at the worst, where the ink holds 4.5 to 1
      on it and a held mark, the ink let through, 3 to 1; and how far it

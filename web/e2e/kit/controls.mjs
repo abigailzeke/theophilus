@@ -23,7 +23,7 @@
 // the window, and no chosen segment's fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
-const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-ghost', 'button-round-small', 'button-figure', 'button-slim', 'button-tall', 'button-tall-outline']
+const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-small', 'button-tall', 'button-tall-outline']
 
 // Each held control: its state, what it is in that state, and how it is
 // drawn held, an edge dashed, a face muted or dashed, or a track dashed.
@@ -34,7 +34,6 @@ const HELD = [
   { state: 'button-tall-held', control: 'button', look: 'edge' },
   { state: 'button-round-held', control: 'button', look: 'muted face' },
   { state: 'button-round-outline-held', control: 'button', look: 'dashed face' },
-  { state: 'button-round-ghost-held', control: 'button', look: 'dashed face' },
   { state: 'field-held', control: 'input', look: 'edge' },
   { state: 'input-held', control: 'input', look: 'edge' },
   { state: 'textarea-held', control: 'textarea', look: 'edge' },
@@ -51,7 +50,6 @@ const ARIA_HELD = [
   { state: 'button-ghost-aria-held', control: 'button', look: 'edge' },
   { state: 'button-round-aria-held', control: 'button', look: 'muted face' },
   { state: 'button-round-outline-aria-held', control: 'button', look: 'dashed face' },
-  { state: 'button-round-ghost-aria-held', control: 'button', look: 'dashed face' },
   { state: 'switch-aria-held', control: '[role=switch]', look: 'track' },
   { state: 'share-round-waiting', control: 'a', look: 'dashed face' },
   { state: 'share-words-waiting', control: 'a', look: 'edge' },
@@ -218,47 +216,6 @@ export default async function controls(kit) {
   // at 24 in its middle, and its icon at 14.
   const smallRound = await page.$eval(`${state('button-round-small')} button`, smallRoundLook)
   check('button-round-small: a target of 44 whose face is the round outline\'s, the card under the theme\'s edge, 24 across in its middle, its icon 14', smallRound.length === 0, smallRound.join(' | '))
-
-  // The ghosts that stand in a Bubble: the round one's face and the slim
-  // one's alike 36 inside the target, and drawn as nothing at rest.
-  for (const each of ['button-round-ghost', 'button-slim']) {
-    const ghost = await page.$eval(`${state(each)} button`, ghostLook)
-    check(`${each}: a target of 44 whose face of 36 is drawn as nothing at rest`, ghost.length === 0, ghost.join(' | '))
-  }
-
-  // The button round a figure: the target of 44, with nothing of its own
-  // drawn at rest and the figure of 40 in its middle, its ring 2 off the
-  // figure, as a round button's is off its face.
-  await page.evaluate(() => document.activeElement?.blur())
-  await settle()
-  const figure = await page.$eval(`${state('button-figure')} button`, figureLook)
-  check('button-figure: a round target of 44 that draws no fill, no edge and no shadow at rest, its figure in its middle', figure.length === 0, figure.join(' | '))
-  await tabTo(`${state('button-figure')} button`)
-  await settle()
-  const about = await page.evaluate(() => {
-    const box = document.activeElement.getBoundingClientRect()
-    const held = document.activeElement.firstElementChild.getBoundingClientRect()
-    const style = getComputedStyle(document.activeElement)
-    const ground = window.kit.token('background')
-    return {
-      ring: held.left - box.left + window.kit.focusRing().offset,
-      gap: [style.backgroundColor === ground, style.backgroundClip, parseFloat(style.borderTopLeftRadius) >= box.width / 2],
-      contrast: window.kit.ratio(window.kit.parse(style.outlineColor), window.kit.parse(ground)),
-    }
-  })
-  check("button-figure: its ring stands 2 off its figure, as a round button's stands off its face, the gap between them round and filled with the page's ground, against which the ring holds 3 to 1 over whatever passes under it",
-    about.ring === 2 && about.gap[0] && about.gap[2] && about.contrast >= 3, JSON.stringify(about))
-  // The gap as it is drawn, over a black ground and over a white one.
-  const gaps = []
-  for (const under of ['#000', '#fff']) {
-    await page.$eval(state('button-figure'), (holder, under) => (holder.style.background = under), under)
-    await settle()
-    gaps.push(await gapPixel(page, `${state('button-figure')} button`))
-  }
-  await page.$eval(state('button-figure'), (holder) => (holder.style.background = ''))
-  const wanted = await page.evaluate(() => window.kit.parse(window.kit.token('background')))
-  check("button-figure, focused over black and over white: the gap inside its ring is drawn in the page's ground",
-    gaps.every((pixel) => ['r', 'g', 'b'].every((part) => Math.abs(pixel[part] - wanted[part]) <= 2)), JSON.stringify({ gaps, wanted }))
 
   // The share control: each a link to a new tab, of its look, taken by a
   // press and by Enter, which the page's own listener stops, as the App
@@ -875,56 +832,6 @@ async function chosenSegment(page, radios) {
     chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
     focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
   }))
-}
-
-// Runs in the page, on a ghost button for a Bubble: what is not drawn as a
-// target of 44 with a face of 36, its ::before where it is round and what
-// its clear edge leaves of it where it is slim, with no ground and no edge.
-function ghostLook(button) {
-  const problems = []
-  const clear = 'rgba(0, 0, 0, 0)'
-  const own = getComputedStyle(button)
-  const before = getComputedStyle(button, '::before')
-  const round = button.dataset.size === 'round'
-  const face = round ? before : own
-  const height = round ? parseFloat(before.height) : button.clientHeight
-  if (Math.abs(button.getBoundingClientRect().height - 44) > 0.5) problems.push(`its target ${button.getBoundingClientRect().height} high`)
-  if (Math.abs(height - 36) > 0.5) problems.push(`its face ${height} high`)
-  if (own.backgroundColor !== clear || face.backgroundColor !== clear || face.borderTopColor !== clear) problems.push(`its face ${own.backgroundColor} ${face.backgroundColor} under ${face.borderTopColor}`)
-  if (!round && own.backgroundClip !== 'padding-box') problems.push(`its ground over its ${own.backgroundClip}`)
-  return problems
-}
-
-// The colour drawn in the gap between a figure and its button's ring, half
-// a point inside the button's side, at its middle.
-async function gapPixel(page, selector) {
-  const box = await (await page.$(selector)).boundingBox()
-  const data = await page.screenshot({ encoding: 'base64', clip: { x: box.x + 0.5, y: box.y + box.height / 2, width: 1, height: 1 } })
-  return page.evaluate(async (data) => {
-    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-    const canvas = new OffscreenCanvas(image.width, image.height)
-    const drawing = canvas.getContext('2d')
-    drawing.drawImage(image, 0, 0)
-    const [r, g, b] = drawing.getImageData(0, 0, 1, 1).data
-    return { r, g, b }
-  }, data)
-}
-
-// Runs in the page, on the button round a figure: what it draws of its
-// own, and where its figure stands in it.
-function figureLook(button) {
-  const problems = []
-  const style = getComputedStyle(button)
-  const box = button.getBoundingClientRect()
-  const held = button.firstElementChild.getBoundingClientRect()
-  if (box.width !== 44 || box.height !== 44) problems.push(`${box.width} by ${box.height}`)
-  if (style.borderTopWidth !== '0px') problems.push(`an edge of ${style.borderTopWidth}`)
-  if (window.kit.parse(style.backgroundColor).a !== 0) problems.push(`filled ${style.backgroundColor}`)
-  if (window.kit.shadowed(style.boxShadow)) problems.push(`shadowed ${style.boxShadow}`)
-  if (getComputedStyle(button, '::before').content !== 'none') problems.push('a face of its own')
-  if (held.left - box.left !== 2 || box.right - held.right !== 2 || held.top - box.top !== 2 || box.bottom - held.bottom !== 2) problems.push('its figure is not in its middle')
-  return problems
 }
 
 // Runs in the page, on the small round button: what is not drawn as its
