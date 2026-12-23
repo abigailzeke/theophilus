@@ -42,6 +42,12 @@
 //   and nothing at its foot, with no line there. Every word and every
 //   control of the top stands on a ground of its own over it, in the kit's
 //   Glass or in an Alert.
+// - The top's sides are the views' own side margin, so that on a phone the
+//   outer edge of whatever stands in it, a capsule, the way back or a band,
+//   is in line with the messages' and with what the other views hold. A
+//   phone of 320 points keeps less, since the memory's line needs the room;
+//   and on a wide screen each view stands in a column that the top does not
+//   follow.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -431,7 +437,7 @@ onBeforeUnmount(() => {
       <header
         ref="header"
         data-testid="top"
-        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2.5),env(safe-area-inset-right))] pb-top-foot pl-[max(--spacing(2.5),env(safe-area-inset-left))] md:pr-[max(--spacing(4),env(safe-area-inset-right))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]"
+        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(4),env(safe-area-inset-right))] pb-top-foot pl-[max(--spacing(4),env(safe-area-inset-left))] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))]"
       >
         <ScrollEdge data-testid="top-ground" />
         <template v-if="view === 'conversation'">

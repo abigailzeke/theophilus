@@ -12,7 +12,8 @@
 // Update now filled with amber, with the model and the context in the box to
 // type in; the memory's line at its widest in each state, at the widths of
 // four phones, each half that is drawn whole, and its first half alone,
-// never cut, where there is no room for both; the two glasses' outer edges in line with his
+// never cut, where there is no room for both; the two glasses' outer edges,
+// a band's under them and the way back's from another view, in line with his
 // messages' and hers, at every width of a phone's; "Update
 // now", hidden until there is something to update, held while a reply is
 // being written, asking first, with the model and the context in view
@@ -427,20 +428,12 @@ async function walk(theme, viewport, name) {
     stub.state.memoryDown = false
 
     // 8. A server that does not answer: the banner under the top's row.
-    await tab.setRequestInterception(true)
-    const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
-    tab.on('request', silence)
-    refuse('net::ERR_FAILED', '/api/messages')
-    await tab.evaluate(() => window.dispatchEvent(new Event('online')))
-    await waitText(tab, '[data-testid=top] [data-testid=banner]', 'The server is not responding.')
-    await sleep(200)
+    await silent(tab)
     assert.deepEqual(quiet(), [], 'nothing heard, and the read the step refused was logged')
     await oneRow(tab)
     await bandRow(tab, '[data-testid=banner]')
     await looks(tab, 'band', '[data-testid=banner]')
     await screen('11-banner', 'the banner of a server that does not answer')
-    tab.off('request', silence)
-    await tab.setRequestInterception(false)
     return `${name}: the first start, the first message and its suggestions, the top, Update now, the lines of the memory; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.where})`
   } finally {
     await close()
@@ -651,9 +644,11 @@ async function oneHalf() {
   }
 }
 
-// The row's sides, at the widths of phones held upright: the agent's glass
-// begins where his messages' tiles do, and the controls' ends where hers do,
-// but at 320 points, where the words have the room, 10 from each side.
+// The top's sides, at the widths of phones held upright: the agent's glass
+// begins where his messages' tiles do, and the controls' ends where hers do;
+// the band of a silent server reaches from the one edge to the other; and in
+// Settings the way back begins at the one. At 320 points, where the memory's
+// line needs the room, all of them stand 10 from each side.
 async function sides() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -665,27 +660,52 @@ async function sides() {
   const { page: tab, close } = await page(PHONE, 'light', stub)
   try {
     await tab.waitForSelector('#update-now')
-    for (const width of [320, 360, 375, 390, 393, 402, 430, 440]) {
+    await silent(tab)
+    // How far each of the parts given stands from the window's sides, the
+    // first from the left and the last from the right.
+    const apart = (...parts) => tab.evaluate((parts) => {
+      const boxes = parts.map((where) => document.querySelector(where).getBoundingClientRect())
+      return [boxes[0].left, innerWidth - boxes.at(-1).right].map((value) => Math.round(value * 10) / 10)
+    }, parts)
+    const widths = [320, 360, 375, 390, 393, 402, 430, 440]
+    const meant = new Map()
+    for (const width of widths) {
       await tab.setViewport({ ...PHONE, width })
       await sleep(100)
-      const found = await tab.evaluate(() => {
-        const box = (where) => document.querySelector(where).getBoundingClientRect()
-        const glass = (id) => document.getElementById(id).closest('[data-slot=glass]').getBoundingClientRect()
-        const tenth = (value) => Math.round(value * 10) / 10
-        return {
-          glasses: [tenth(glass('open-agent').left), tenth(innerWidth - glass('open-settings').right)],
-          messages: [tenth(box('[data-testid=agent-message] [data-testid=reply-tile]').left), tenth(innerWidth - box('[data-testid=user-message] [data-testid=message-text]').right)],
-        }
-      })
-      assert.deepEqual(found.glasses, width === 320 ? [10, 10] : found.messages, `at ${width} points, the glasses' outer edges against the messages': ${JSON.stringify(found)}`)
+      const messages = await apart('[data-testid=agent-message] [data-testid=reply-tile]', '[data-testid=user-message] [data-testid=message-text]')
+      meant.set(width, width === 320 ? [10, 10] : messages)
+      const glasses = await apart('[data-slot=glass]:has(> #open-agent)', '[data-slot=glass]:has(> #open-settings)')
+      const band = await apart('[data-testid=top] [data-testid=banner]')
+      assert.deepEqual({ glasses, band }, { glasses: meant.get(width), band: meant.get(width) }, `at ${width} points, the outer edges of the glasses and of the band, against the messages', ${messages}`)
       await oneRow(tab)
     }
+    await tab.click('#open-settings')
+    await tab.waitForSelector('#back-to-conversation')
+    for (const width of widths) {
+      await tab.setViewport({ ...PHONE, width })
+      await sleep(100)
+      assert.equal((await apart('[data-slot=glass]:has(> #back-to-conversation)'))[0], meant.get(width)[0], `at ${width} points, the way back's outer edge, against the agent's glass`)
+    }
     assert.deepEqual(heard, [])
-    return 'the row\'s sides at the widths of phones: the glasses\' outer edges in line with his messages\' and hers'
+    return 'the top\'s sides at the widths of phones: the outer edges of the glasses, of a band and of the way back in line with his messages\' and hers'
   } finally {
     await close()
     await stub.stop()
   }
+}
+
+// The next read of the messages refused, as by a server that does not
+// answer: the banner under the top's row, which stays until the next read.
+async function silent(tab) {
+  await tab.setRequestInterception(true)
+  const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
+  tab.on('request', silence)
+  refuse('net::ERR_FAILED', '/api/messages')
+  await tab.evaluate(() => window.dispatchEvent(new Event('online')))
+  await waitText(tab, '[data-testid=top] [data-testid=banner]', 'The server is not responding.')
+  await sleep(200)
+  tab.off('request', silence)
+  await tab.setRequestInterception(false)
 }
 
 // Runs in the page: how the memory's line is drawn: whether what of it is
@@ -827,18 +847,14 @@ async function oneRow(tab) {
 
 // A band of the App's under the top's row, the refused update's or the
 // silent server's: under the gear, after it in the order a screen reader
-// reads: on a phone as wide as what holds it, the refused update's as the
-// row, from the edge of the one glass to the edge of the other, and the
-// silent server's as the top's own room; on a wide screen centred there, at
-// the column's width at most.
+// reads: on a phone the row's own width, from the edge of the one glass to
+// the edge of the other; on a wide screen centred in the row, at the
+// column's width at most.
 async function bandRow(tab, selector) {
   const found = await tab.evaluate((where) => {
     const element = document.querySelector(where)
     const band = element.getBoundingClientRect()
-    const holder = element.closest('[data-testid=conversation-top], [data-testid=top]')
-    const room = getComputedStyle(holder)
-    const held = holder.getBoundingClientRect()
-    const row = { left: held.left + parseFloat(room.paddingLeft), width: held.width - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight) }
+    const row = document.querySelector('[data-testid=conversation-top]').getBoundingClientRect()
     const gearElement = document.querySelector('#open-settings')
     const gear = gearElement.getBoundingClientRect()
     const after = Boolean(gearElement.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
