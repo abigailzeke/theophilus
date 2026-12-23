@@ -12,7 +12,9 @@ import { cn } from '@/lib/utils'
 // Where each gives way is a share of the theme's top-foot, the room between
 // what floats there and the foot: the first two are whole down to the foot
 // of what floats, so that no letter is read beside it, and only the last
-// begins to give way above that.
+// begins to give way above that. Where the theme has the ground solid, as
+// where nothing can be blurred, the ground holds its strength down to there
+// too, and hides what passes by itself.
 const props = defineProps<{ class?: HTMLAttributes['class'] }>()
 
 const LAYERS = [
@@ -25,6 +27,6 @@ const LAYERS = [
 <template>
   <div data-slot="scroll-edge" aria-hidden="true" :class="cn('pointer-events-none absolute inset-0 -z-1', props.class)">
     <div v-for="layer in LAYERS" :key="layer" class="absolute inset-0" :class="layer" />
-    <div class="absolute inset-0 bg-linear-to-b from-background from-1% via-background/scroll-edge via-40% to-transparent" />
+    <div class="absolute inset-0 bg-linear-to-b from-background from-1% via-background/scroll-edge via-40% to-transparent solid:via-[calc(100%-var(--spacing-top-foot))]" />
   </div>
 </template>

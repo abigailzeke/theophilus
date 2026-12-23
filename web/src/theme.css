@@ -28,6 +28,21 @@
   }
 }
 
+/* Where a ground must hide what passes beneath it by its strength alone:
+   the browser blurs nothing beneath an element, under either name of the
+   property, or the user asked for less transparency or for more contrast. */
+@custom-variant solid {
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    @slot;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    @slot;
+  }
+  @media (prefers-contrast: more) {
+    @slot;
+  }
+}
+
 /* The kit's states, as shadcn-vue's tailwind.css gives them: Reka marks a
    state as data-state, and the kit's parts read data-checked: and the
    rest. */
@@ -365,6 +380,16 @@
     --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
   }
 
+  /* The glass and the scroll edge, where nothing is blurred beneath them:
+     whole, since at anything less the ghost of a letter is read through
+     either. */
+  :root {
+    @variant solid {
+      --opacity-glass: 100%;
+      --opacity-scroll-edge: 100%;
+    }
+  }
+
   /* Dark: the colour tokens it changes, and its elevations. */
   :root {
     @variant dark {
@@ -411,6 +436,10 @@
       --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
       --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
       --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);
+
+      @variant solid {
+        --opacity-glass: 100%;
+      }
     }
   }
 }

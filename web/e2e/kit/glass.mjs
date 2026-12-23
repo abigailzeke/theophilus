@@ -63,6 +63,28 @@ export default async function glass(kit) {
   check('glass-named: over black and over white, the circle of an initial holds 3 to 1 against the glass', circles.length === 2 && circles.every(({ ratio }) => ratio >= 3), JSON.stringify(circles))
   console.log(`  ${kit.mode.name}: the circle of an initial, ${circles.map(({ ratio, over }) => `${ratio} over ${over}`).join(', ')}`)
 
+  // The same where the glass is to hide what passes by its strength alone,
+  // as the user asks for less transparency or for more contrast.
+  const scheme = { name: 'prefers-color-scheme', value: kit.mode.scheme }
+  const strengths = () => page.evaluate(() => ['glass', 'scroll-edge'].map((name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--opacity-${name}`))))
+  const rest = await strengths()
+  for (const asked of [{ name: 'prefers-reduced-transparency', value: 'reduce' }, { name: 'prefers-contrast', value: 'more' }]) {
+    await page.emulateMediaFeatures([scheme, asked])
+    await settle()
+    const strong = await strengths()
+    const drawn = []
+    for (const each of STATES) {
+      const look = await page.$$eval(`${state(each)} [data-slot=glass]`, glassLook)
+      const found = await short(each)
+      drawn.push(...look, ...found.short.map((ink) => `${each}: ${ink}`), ...(found.read >= 2 ? [] : [`${each}: ${found.read} read`]))
+    }
+    const round = await overBoth('glass-named', async () => [{ ratio: two(await leastRound(page, circle)) }])
+    check(`with ${asked.name}: ${asked.value}, the glass and the scroll edge are stronger, and over black and over white the words of every state hold 4.5 to 1, and the marks and the circle of an initial 3 to 1`,
+      strong.every((strength, at) => strength > rest[at]) && drawn.length === 0 && round.every(({ ratio }) => ratio >= 3), `${rest} to ${strong}; ${drawn.join(' | ')}; ${JSON.stringify(round)}`)
+  }
+  await page.emulateMediaFeatures([scheme])
+  await settle()
+
   // Each control under the pointer, whose hover is laid over the glass.
   if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
     for (const each of STATES) {

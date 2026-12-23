@@ -23,7 +23,11 @@
 // favourable pixel of their boxes while his text, her tile, and a picture of
 // his and one of hers, black in light and white in dark, pass behind them;
 // the memory line is in the ink. No letter of his text or of her tile can be
-// read between the glasses as it passes beneath them. And each control of
+// read between the glasses as it passes beneath them. Where nothing is
+// blurred, in a browser without the property or while the user asks for less
+// transparency or for more contrast, nothing of one is seen there, nor
+// through a glass, the arrow's to the latest message among them, and every
+// word and mark holds its contrast still. And each control of
 // the top, reached by the keyboard, draws the kit's ring, on whose inner
 // side is the page's ground, over a view all black and all white. Tab
 // backwards from the foot to the start of the conversation, and from the
@@ -56,7 +60,7 @@ import { logEntries } from './log-entries.mjs'
 import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
-import { atStart, frames, lettersBetween, scrolled, tabBack, topLook, underTheTop, unread } from './top-look.mjs'
+import { atStart, frames, heldOver, lettersBetween, lettersThrough, scrolled, tabBack, topLook, underTheTop, unread } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -130,8 +134,11 @@ function earlier() {
 
 // The App over a conversation, of 60 messages unless others are given,
 // with the earlier sessions above it, or none, and the bytes of every
-// message's file from the file `picture`, where one is given.
-async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, picture = null } = {}) {
+// message's file from the file `picture`, where one is given; with other
+// settings of the system's than its theme, as `features`; and, `unblurred`,
+// in a browser that has no backdrop-filter, by either of its names, as one
+// has none whose stylesheet names a property it does not know.
+async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, picture = null, features = [], unblurred = false } = {}) {
   const files = Object.fromEntries(messages.flatMap((message) => message.files ?? []).map(({ id, name, direction }) => [`/api/files/${id}`, { type: 'image/png', path: picture, name, direction }]))
   const stub = createStub({ root: APP, fixtures: { ...fixtures, files: { ...fixtures.files, ...files } } })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -150,7 +157,15 @@ async function open({ viewport, theme }, { messages = conversation(60), withEarl
   await listen(page)
   await measure(page)
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
-  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }, ...features])
+  if (unblurred) {
+    await page.setRequestInterception(true)
+    page.on('request', async (request) => {
+      if (request.resourceType() !== 'stylesheet') return request.continue()
+      const given = await (await fetch(request.url())).text()
+      await request.respond({ status: 200, contentType: 'text/css', body: given.replaceAll('backdrop-filter', 'no-such-filter') })
+    })
+  }
   // A ResizeObserver whose notices a change of the top's height would
   // leave for the next frame says so by an error event, which reaches no
   // console: each is counted.
@@ -377,6 +392,47 @@ async function wordsOverAPicture({ size, viewport, theme }) {
   }
 }
 
+// 7. Where nothing is blurred beneath the top: the browser cannot, or the
+// user asks for less transparency or more contrast. For the last two the
+// blur is taken off here, so that what is read is the strength alone.
+const SOLID = [
+  { why: 'in a browser that blurs nothing', unblurred: true },
+  { why: 'with less transparency asked for', features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] },
+  { why: 'with more contrast asked for', features: [{ name: 'prefers-contrast', value: 'more' }] },
+]
+async function whereNothingIsBlurred({ size, viewport, theme }) {
+  for (const { why, ...setting } of SOLID) {
+    const mode = `${size}, ${theme}, ${why}`
+    const { page, close } = await open({ viewport, theme }, { withEarlier: false, ...setting })
+    try {
+      await page.evaluate(() => {
+        const none = new CSSStyleSheet()
+        none.replaceSync('* { backdrop-filter: none !important }')
+        document.adoptedStyleSheets = [none]
+      })
+      const letters = []
+      for (const [items, at] of [['[data-testid=agent-message] [data-testid=message-text]', -9], ['[data-testid=user-message] [data-testid=message-text]', -6]]) {
+        const { between, below } = await lettersBetween(page, CONVERSATION, items, at)
+        const through = []
+        for (const glass of [`${TOP} [data-slot=glass]:has(#open-agent)`, `${TOP} [data-slot=glass]:has(#open-settings)`, '[data-testid=jump-to-latest]']) through.push(await lettersThrough(page, CONVERSATION, items, at, glass))
+        letters.push({ below, between, through })
+      }
+      console.log(`  ${mode}: his letters and then hers, ${letters.map(({ below, between, through }) => `${between} as sharp between the glasses and ${through.join(', ')} through the agent's, the controls' and the arrow's, where they are ${below} below the top`).join('; ')}`)
+      record(`${mode}: as his text and her tile pass beneath the top and the arrow to the latest message, nothing of a letter of either is seen between the glasses or through one, each less than a fiftieth as sharp there as below the top`,
+        letters.every(({ below, between, through }) => below > 60 && [between, ...through].every((most) => most * 50 <= below)), JSON.stringify(letters))
+      const held = []
+      for (const over of ['black', 'white']) held.push(...(await heldOver(page, CONVERSATION, over)))
+      const least = held.toSorted((one, other) => one.ratio / one.held - other.ratio / other.held)[0]
+      console.log(`  ${mode}: the least of the top's words and marks, ${least.name} ${least.ratio.toFixed(2)} to 1 over ${least.over}`)
+      record(`${mode}: over a view all black and all white, every word of the top holds 4.5 to 1, and every mark and the circle of the initial 3 to 1`, held.length === 16 && held.every(({ ratio, held }) => ratio >= held), held.filter(({ ratio, held }) => !(ratio >= held)).map((each) => `${each.name} ${each.ratio.toFixed(2)} over ${each.over}`).join(', ') || `${held.length} read`)
+    } catch (error) {
+      record(`${mode}: the walk`, false, error.message.split('\n')[0])
+    } finally {
+      await close()
+    }
+  }
+}
+
 try {
   for (const { size, viewport, theme } of MODES) {
     const mode = `${size}, ${theme}`
@@ -557,6 +613,7 @@ try {
     }
     await followsAfterTheWayBack({ size, viewport, theme })
     await wordsOverAPicture({ size, viewport, theme })
+    if (size === 'phone') await whereNothingIsBlurred({ size, viewport, theme })
   }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {

@@ -122,7 +122,7 @@ const INITIAL = `${TOP} [data-testid=agent-portrait]:not(:has(img))`
 // mark with its least contrast on what is drawn in its place, and the
 // circle of the agent's initial, where there is one, with its least against
 // the glass round it.
-function heldOver(page, scroller, over) {
+export function heldOver(page, scroller, over) {
   return overColour(page, scroller, over, async () => {
     const inks = await leastUnder(page, await inksOff(page, TOP))
     const circle = (await page.$(INITIAL)) ? [{ name: 'the circle of the initial', ratio: await leastRound(page, INITIAL), held: 3 }] : []
@@ -213,6 +213,30 @@ export async function lettersBetween(page, scroller, items, at) {
     most.between = Math.max(most.between, await sharpest(page, clip))
     most.below = Math.max(most.below, await sharpest(page, { ...clip, y: place.foot }))
   }
+  return most
+}
+// How sharp the same letters are at the most through the glass that `glass`
+// finds, its own words and marks taken off, as they pass beneath it, 3
+// points at a time: in the room inside it, 8 from its edge, where its round
+// ends are not, and after the portrait where it holds one.
+export async function lettersThrough(page, scroller, items, at, glass) {
+  await inksOff(page, glass)
+  const place = await page.$eval(glass, (glass) => {
+    const box = glass.getBoundingClientRect()
+    const portrait = glass.querySelector('[data-testid=agent-portrait]')?.getBoundingClientRect()
+    const x = Math.max(box.left + 8, (portrait?.right ?? 0) + 3)
+    return { x, y: box.top + 8, width: box.right - 8 - x, height: box.height - 16 }
+  })
+  const height = await page.$eval(scroller, (view, items, at) => [...view.querySelectorAll(items)].at(at).getBoundingClientRect().height, items, at)
+  let most = 0
+  for (let start = place.y - height; start <= place.y + place.height; start += 3) {
+    await page.$eval(scroller, (view, items, at, start) => {
+      view.scrollTop += [...view.querySelectorAll(items)].at(at).getBoundingClientRect().top - start
+    }, items, at, start)
+    await frames(page)
+    most = Math.max(most, await sharpest(page, place))
+  }
+  await inksBack(page, glass)
   return most
 }
 // Whether none of them can be read: none is a tenth as sharp as it is below.
