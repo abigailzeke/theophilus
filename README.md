@@ -120,7 +120,7 @@ Data is kept in three named volumes:
 
 | Volume | Contents |
 |---|---|
-| `theophilus-data` | Settings, grants, the agent's photo, the memory, its key and the log. |
+| `theophilus-data` | Settings, grants, the agent's photo, the latest weekly usage, the memory, its key and the log. |
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them. |
 
