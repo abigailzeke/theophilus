@@ -674,6 +674,34 @@ describe('the model and the context, in the row of the box to type in', () => {
   })
 })
 
+describe('the agent’s button at the top, to a screen reader', () => {
+  // Its name and its description, each from the parts it points to: of the
+  // memory's line, its two halves.
+  const button = (root: Element) => {
+    const parts = (by: string) => root.querySelector('#open-agent')?.getAttribute(by)?.split(' ').map((id) => document.getElementById(id)) ?? null
+    return { name: parts('aria-labelledby')?.map(heard).join(' '), describedBy: parts('aria-describedby')?.flatMap((part) => [...(part?.children ?? [])].map(heard)) ?? null }
+  }
+
+  it('is named for the agent’s profile and the agent alone, and described by the memory’s line in its long form', async () => {
+    const { root, app } = await top((made) => {
+      made.store.state.memory = updated(new Date(Date.now() - 6.5 * 3600000).toISOString(), new Date(Date.now() + 3.5 * 3600000).toISOString())
+      made.store.state.context = { tokens: 60000, window: 100000 }
+    })
+    const seen = button(root)
+    app.unmount()
+    expect(seen).toEqual({ name: 'Agent profile: Rowan', describedBy: ['Memory update due', 'last updated 6 hours ago'] })
+  })
+
+  it('has no description where the memory’s line is not known', async () => {
+    const { root, app } = await top((made) => {
+      made.store.state.memory = null
+    })
+    const seen = [button(root), root.querySelector('[data-testid=memory-line]')]
+    app.unmount()
+    expect(seen).toEqual([{ name: 'Agent profile: Rowan', describedBy: null }, null])
+  })
+})
+
 describe('the question "Update now" asks', () => {
   it('is word for word, with the agent’s name, and Cancel first with the focus', async () => {
     await import('../../src/app')

@@ -227,7 +227,7 @@ async function walk(theme, viewport, name) {
     assert.equal(before.context, 'Context')
     assert.equal(before.last, 'Not updated yet')
     assert.equal(before.next, 'first in 3h')
-    assert.equal(before.heard, 'Agent profile: Rowan Memory not updated yet · first update in 3 hours', 'the agent\'s button is named for what it opens, by the agent, and by the memory\'s line, short for the eye and long for a screen reader')
+    assert.deepEqual([before.heard, before.described], ['Agent profile: Rowan', 'Memory not updated yet · first update in 3 hours'], 'the agent\'s button is named for what it opens and by the agent alone, and described by the memory\'s line, short for the eye and long for a screen reader')
     assert.equal(before.update, null, 'nothing to update yet: Update now is not drawn')
     assert.ok(await tab.$('#open-settings'))
     await oneRow(tab)
@@ -294,7 +294,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=context-ring] [data-testid=meter-ring-says]', '60%')
     await tab.waitForSelector('[data-testid=conversation-top][data-state=half]')
     const half = await top(tab)
-    assert.deepEqual([half.last, half.next, half.heard], [HALF, null, `Agent profile: Rowan ${HALF}`])
+    assert.deepEqual([half.last, half.next, half.heard, half.described], [HALF, null, 'Agent profile: Rowan', HALF])
     await sleep(300)
     const amber = await tab.evaluate(amberMeasure)
     assert.ok(amber.bar >= 3, `the amber ring against its track is ${amber.bar.toFixed(2)} to 1`)
@@ -498,7 +498,7 @@ async function narrow(theme) {
     assert.equal(measured.topHeight, 61, 'the top is as tall here as at every width')
     const said = await top(tab)
     assert.deepEqual([said.last, said.next], ['Update due', null], 'the line\'s first half alone, without the memory\'s name, for which it has no room')
-    assert.equal(said.heard, `Agent profile: ${LONG_AGENT} ${HALF} · last updated 6 hours ago`, 'a screen reader hears both halves still, the memory named')
+    assert.deepEqual([said.heard, said.described], [`Agent profile: ${LONG_AGENT}`, `${HALF} · last updated 6 hours ago`], 'a screen reader hears both halves still, the memory named')
     await tab.screenshot({ path: path.join(SHOTS, `top-10-narrow-${theme}.png`) })
     return `320 points, ${theme}: a name of thirty characters cut, a model of twenty whole, the half-full line's first half alone, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`
   } finally {
@@ -637,7 +637,7 @@ async function oneHalf() {
         await sleep(100)
         const said = await top(tab)
         assert.deepEqual([said.last, said.next], ['Updated 6h ago', width < from ? null : 'next in 3h'], `at ${width} points`)
-        assert.equal(said.heard, 'Agent profile: Rowan Memory updated 6 hours ago · next update in 3 hours', `at ${width} points, a screen reader hears both halves`)
+        assert.equal(said.described, 'Memory updated 6 hours ago · next update in 3 hours', `at ${width} points, a screen reader hears both halves`)
         const drawn = await tab.evaluate(lineDrawn)
         assert.ok(drawn.whole && drawn.clear >= 4 && Math.abs(drawn.after - 12) <= 0.5, `at ${width} points, the line whole and the glass closed round it: ${JSON.stringify(drawn)}`)
         await oneRow(tab)
@@ -754,7 +754,7 @@ async function noEarlierMessage() {
     assert.equal(await tab.$('[data-testid=earlier]'), null, 'no earlier message is loaded')
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updated 6h ago')
     const said = await top(tab)
-    assert.deepEqual([said.last, said.next, said.heard], ['Updated 6h ago', 'next in 3h', 'Agent profile: Rowan Memory updated 6 hours ago · next update in 3 hours'])
+    assert.deepEqual([said.last, said.next, said.heard, said.described], ['Updated 6h ago', 'next in 3h', 'Agent profile: Rowan', 'Memory updated 6 hours ago · next update in 3 hours'])
     assert.deepEqual(heard, [])
     await tab.screenshot({ path: path.join(SHOTS, 'top-11-no-earlier-phone-light.png') })
     return 'the memory’s line on a device with no earlier message: Updated 6h ago, next in 3h, and to a screen reader Memory updated 6 hours ago, next update in 3 hours'
@@ -765,7 +765,8 @@ async function noEarlierMessage() {
 }
 
 // What the top says, as the eye has it, and the name a screen reader hears
-// of the agent's button, from Chrome's own accessibility tree.
+// of the agent's button and its description, from Chrome's own
+// accessibility tree.
 async function top(tab) {
   const node = await tab.accessibility.snapshot({ root: await tab.$('#open-agent'), interestingOnly: false })
   const seen = await tab.evaluate(() => {
@@ -783,7 +784,8 @@ async function top(tab) {
       update: document.querySelector('#update-now')?.textContent.trim() ?? null,
     }
   })
-  return { ...seen, heard: node?.name.replace(/\s+/g, ' ').trim() ?? null }
+  const words = (said) => said?.replace(/\s+/g, ' ').trim() ?? null
+  return { ...seen, heard: words(node?.name), described: words(node?.description) }
 }
 
 // The top's one row, at every size: the portrait, the name with the

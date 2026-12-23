@@ -5,7 +5,9 @@
 //   it. The line says when the memory was last updated and when it next is,
 //   counted on this device and kept current while the page is open, each
 //   short for the eye and long for a screen reader. The first of the two
-//   stands alone where there is no room for both;
+//   stands alone where there is no room for both. To a screen reader the
+//   button's name is what it opens and the agent's name, "Agent profile:
+//   Rowan", and the line is its description;
 // - "Update now", a round button with a circular arrow, named by its text;
 // - the folder button, named Files, which opens the Files view;
 // - the gear button, named Settings.
@@ -99,18 +101,18 @@ function update() {
   <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-1" :class="SIDES">
     <div class="@container/agent min-w-0 flex-1">
       <Glass>
-        <Button id="open-agent" class="min-w-0 shrink justify-start gap-1.25 pr-2 pl-1 text-left font-normal" aria-haspopup="dialog" @click="emit('openAgent')">
+        <Button id="open-agent" class="min-w-0 shrink justify-start gap-1.25 pr-2 pl-1 text-left font-normal" aria-haspopup="dialog" aria-labelledby="open-agent-says open-agent-name" :aria-describedby="line ? 'open-agent-line' : undefined" @click="emit('openAgent')">
           <AgentPortrait :name="agent" size="top" />
           <span data-testid="who-text" class="min-w-0">
-            <span class="sr-only">{{ W.header.openAgent }}: </span>
-            <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
+            <span id="open-agent-says" class="sr-only">{{ W.header.openAgent }}: </span>
+            <span id="open-agent-name" data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
             <!-- One line, of two halves, and 4 more of the capsule's room
                  after them. What has no room beside what is before it falls
                  below the line, whole, and is not seen: those 4 first, and
                  then the second half, which leaves by itself where the
                  agent's place is too narrow for both. The first is cut with
                  an ellipsis only where large text leaves it no room. -->
-            <span v-if="line" data-testid="memory-line" class="flex h-4 flex-wrap overflow-hidden text-xs tracking-tight after:w-1 after:content-['']">
+            <span v-if="line" id="open-agent-line" data-testid="memory-line" class="flex h-4 flex-wrap overflow-hidden text-xs tracking-tight after:w-1 after:content-['']">
               <span data-testid="memory-last" class="max-w-full truncate"><Spinner v-if="working" class="mr-1 inline align-text-bottom" /><TwoForms v-bind="line.first" :whole="line.named && NAMED" /></span>
               <span v-if="line.second" data-testid="memory-next" class="sr-only before:mx-0.75 before:content-['·']" :class="both"><TwoForms v-bind="line.second" /></span>
             </span>
