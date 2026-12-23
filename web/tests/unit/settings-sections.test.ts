@@ -90,7 +90,7 @@ describe('Settings, in four sections', () => {
     ])
   })
 
-  it('puts the photo, the agent name and Models in Agent; the context in Session; your name, Appearance and the permissions in You; the log in Log', async () => {
+  it('puts the portrait, the agent name and Models in Agent, and nothing that changes the photo; the context in Session; your name, Appearance and the permissions in You; the log in Log', async () => {
     const { root, app, opened } = await settings()
     const of = (key: string) => root.querySelector(`#settings-section-${key}`)!
     const agent = of('agent')
@@ -102,7 +102,7 @@ describe('Settings, in four sections', () => {
         portrait: agent.querySelector('[data-testid=agent-portrait]') !== null,
         name: text(agent.querySelector('[data-testid=profile-name]')),
         label: text(agent.querySelector('[data-testid=profile-label]')),
-        photo: [...agent.querySelectorAll('[data-testid=photo-buttons] button, [data-testid=photo-control] button, button')].some((button) => /photo/i.test(button.textContent ?? '')),
+        photo: root.querySelector('[data-testid=photo-control], input[type=file]') !== null || [...root.querySelectorAll('button')].some((button) => /photo/i.test(button.textContent ?? '')),
         models: text(agent.querySelector('#settings-models')),
         roles: [...agent.querySelectorAll('[data-testid=model-row] label')].map(text),
       },
@@ -124,7 +124,7 @@ describe('Settings, in four sections', () => {
     ;(log.querySelector('#open-log') as HTMLButtonElement).click()
     app.unmount()
     expect(seen).toEqual({
-      agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: true, models: 'Models', roles: ['Conversation', 'Memory updates'] },
+      agent: { portrait: true, name: 'Rowan', label: 'Agent name', photo: false, models: 'Models', roles: ['Conversation', 'Memory updates'] },
       session: { label: 'Context usage', percent: '18%', under: 'Updating memory resets the context.' },
       you: {
         user: ['Your name', 'Ines'],

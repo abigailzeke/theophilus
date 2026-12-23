@@ -281,15 +281,16 @@ describe('the arch', () => {
 })
 
 describe('the controls', () => {
-  // The controls as the first start and Settings hold them: given the
-  // version the store holds, as it changes.
-  async function control(props: Record<string, unknown>) {
+  // The controls as the first start and the agent's dialog hold them:
+  // given the version the store holds, as it changes, and by the first
+  // start a line for while there is none.
+  async function control(props: { photo?: string; hint?: string }) {
     const fake = await theFake()
     await fake.store.start()
-    fake.store.photoChanged((props.photo as string | null) ?? null)
+    fake.store.photoChanged(props.photo ?? null)
     const { default: PhotoControl } = await import('../../src/components/PhotoControl.vue')
     const holder = defineComponent({
-      setup: () => () => h(PhotoControl, { agent: 'Rowan', place: 'names', ...props, photo: fake.store.state.names?.photo ?? null }),
+      setup: () => () => h(PhotoControl, { photo: fake.store.state.names?.photo ?? null }, props.hint ? { default: () => h('p', { 'data-testid': 'hint' }, props.hint) } : undefined),
     })
     const shown = mounted(holder)
     await pastTheMountingMillisecond()
@@ -304,22 +305,21 @@ describe('the controls', () => {
 
   const words = (root: Element) => [...root.querySelectorAll('button')].map((button) => button.textContent?.trim())
 
-  it('offers a photo at the first start word for word, with the agent’s name', async () => {
-    const { root, app } = await control({})
+  it('offers a photo word for word, with what its caller says of having none', async () => {
+    const { root, app } = await control({ hint: 'Optional.' })
     expect(words(root)).toEqual(['Add photo'])
-    expect(root.querySelector('[data-testid=names-hint]')?.textContent).toBe('Optional. Without one, Rowan’s initial is shown.')
+    expect(root.querySelector('[data-testid=hint]')?.textContent).toBe('Optional.')
     app.unmount()
+    const plain = await control({})
+    expect(plain.root.querySelector('[data-testid=hint]')).toBeNull()
+    plain.app.unmount()
   })
 
-  it('changes or removes one once there is one, in Settings word for word, with no hint', async () => {
-    const settings = await control({ photo: 'c'.repeat(32), place: 'settings' })
-    expect(words(settings.root)).toEqual(['Change photo', 'Remove photo'])
-    expect(settings.root.querySelector('[data-testid=names-hint]')).toBeNull()
-    settings.app.unmount()
-    const atStart = await control({ photo: 'c'.repeat(32), place: 'names' })
-    expect(words(atStart.root)).toEqual(['Change photo', 'Remove photo'])
-    expect(atStart.root.querySelector('[data-testid=names-hint]')).toBeNull()
-    atStart.app.unmount()
+  it('changes or removes one once there is one, word for word, with nothing said of having none', async () => {
+    const { root, app } = await control({ photo: 'c'.repeat(32), hint: 'Optional.' })
+    expect(words(root)).toEqual(['Change photo', 'Remove photo'])
+    expect(root.querySelector('[data-testid=hint]')).toBeNull()
+    app.unmount()
   })
 
   it('is a button for each control, reached by the keyboard, and the file’s own field is out of the way', async () => {

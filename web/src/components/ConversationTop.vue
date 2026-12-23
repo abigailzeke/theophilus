@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ConversationTop: the top of the conversation, in one row:
-// - the agent's round portrait;
+// - the agent's round portrait, a button that opens the agent's dialog;
 // - its name, cut with an ellipsis when too long, and the memory line
 //   under it. The line says when the memory was last updated and when it
 //   next is, counted on this device and kept current while the page is
@@ -36,7 +36,7 @@ import { memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 
-const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
+const emit = defineEmits<{ openAgent: []; openSettings: []; openFiles: []; update: [] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
@@ -67,7 +67,7 @@ function update() {
 
 <template>
   <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-3">
-    <AgentPortrait :name="agent" size="top" />
+    <Button id="open-agent" variant="ghost" size="figure" class="-m-0.5" aria-haspopup="dialog" :aria-label="W.header.openAgent" @click="emit('openAgent')"><AgentPortrait :name="agent" size="top" /></Button>
     <div data-testid="who-text" class="min-w-0 flex-1">
       <span data-testid="who-name" class="block truncate text-base/5 font-semibold"><bdi>{{ agent }}</bdi></span>
       <p v-if="line" class="text-xs text-foreground wrap-anywhere">

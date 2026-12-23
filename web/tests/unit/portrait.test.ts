@@ -28,12 +28,13 @@ function drawn(size: string, photo: string | null = null) {
 
 describe('the portrait', () => {
   it('carries the width class of each size the App gives it', () => {
-    const widths = Object.fromEntries(['top', 'settings', 'opening', 'names', 'request'].map((size) => [size, drawn(size).frame.filter((name) => name.startsWith('w-'))]))
+    const widths = Object.fromEntries(['top', 'settings', 'opening', 'names', 'dialog', 'request'].map((size) => [size, drawn(size).frame.filter((name) => name.startsWith('w-'))]))
     expect(widths).toEqual({
       top: ['w-portrait-top'],
       settings: ['w-portrait-opening'],
       opening: ['w-portrait-opening'],
       names: ['w-portrait-names'],
+      dialog: ['w-portrait-names'],
       request: ['w-portrait-message'],
     })
     expect(drawn('top').frame).toEqual(expect.arrayContaining(['@container', 'relative', 'inline-block', 'shrink-0', 'aspect-portrait', 'overflow-hidden', 'rounded-portrait']))

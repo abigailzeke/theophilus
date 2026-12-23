@@ -105,6 +105,12 @@ export function fake() {
     memory: { latest: null, updated_at: null, day_start_hour: 4, next_update_at: null } as unknown,
     memoryRead: null as Result<unknown> | null,
     newSession: null as Result<{ wrapped_up: string | null }> | null,
+    // The profile the memory keeps of the agent, as GET /api/agent-profile
+    // gives it, none by default; the answers to give the next readings in
+    // its place, in order; and how many times it was read.
+    profile: { profile: null } as unknown,
+    profileAnswers: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
+    profilesRead: 0,
     // The account's usage, as GET /api/usage gives it, none by default, or
     // the answer to give in its place.
     usage: { usage: null } as unknown,
@@ -170,6 +176,10 @@ export function fake() {
     memory: async () => {
       calls.memory += 1
       return world.memoryRead ?? { ok: true, data: structuredClone(world.memory) }
+    },
+    agentProfile: async () => {
+      world.profilesRead += 1
+      return world.profileAnswers.shift() ?? { ok: true, data: structuredClone(world.profile) }
     },
     usage: async () => {
       calls.usage += 1
