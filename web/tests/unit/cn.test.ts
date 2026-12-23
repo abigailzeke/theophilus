@@ -16,15 +16,15 @@ interface Group {
   names: string[]
 }
 const GROUPS: Group[] = [
-  { group: 'font size', own: 'text-sm', prefix: 'text', names: ['control', 'label'] },
+  { group: 'font size', own: 'text-sm', prefix: 'text', names: ['control', 'label', 'figure', 'lead'] },
   { group: 'letter spacing', own: 'tracking-tight', prefix: 'tracking', names: ['label'] },
   { group: 'size', own: 'size-9', prefix: 'size', names: SPACING },
   { group: 'height', own: 'h-9', prefix: 'h', names: SPACING },
   { group: 'padding', own: 'p-2', prefix: 'p', names: SPACING },
   { group: 'maximum width', own: 'max-w-md', prefix: 'max-w', names: ['column', 'column-form', 'dialog', 'panel'] },
   { group: 'aspect ratio', own: 'aspect-square', prefix: 'aspect', names: ['portrait'] },
-  { group: 'radius', own: 'rounded-md', prefix: 'rounded', names: ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'] },
-  { group: 'shadow', own: 'shadow-sm', prefix: 'shadow', names: ['control', 'composer', 'card', 'menu', 'dialog'] },
+  { group: 'radius', own: 'rounded-md', prefix: 'rounded', names: ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait', 'panel'] },
+  { group: 'shadow', own: 'shadow-sm', prefix: 'shadow', names: ['control', 'composer', 'card', 'menu', 'dialog', 'fill'] },
   { group: 'easing', own: 'ease-linear', prefix: 'ease', names: ['standard', 'enter', 'exit'] },
   { group: 'duration', own: 'duration-180', prefix: 'duration', names: ['fast', 'base', 'slow'] },
   { group: 'layer', own: 'z-50', prefix: 'z', names: ['top', 'menu', 'dialog'] },

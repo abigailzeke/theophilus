@@ -7,13 +7,13 @@ import { createCn } from 'cn/config'
 export const cn = createCn({
   extend: {
     theme: {
-      text: ['control', 'label', 'field'],
+      text: ['control', 'label', 'field', 'figure', 'lead'],
       tracking: ['label'],
       spacing: ['target', 'face', 'field', 'icon', 'icon-sm', 'portrait-top', 'portrait-message', 'portrait-opening', 'portrait-names'],
       container: ['column', 'column-form', 'dialog', 'panel', 'note'],
       aspect: ['portrait'],
-      radius: ['control', 'segments', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'],
-      shadow: ['control', 'composer', 'card', 'menu', 'dialog'],
+      radius: ['control', 'segments', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait', 'panel'],
+      shadow: ['control', 'composer', 'card', 'menu', 'dialog', 'fill'],
       ease: ['standard', 'enter', 'exit'],
     },
     classGroups: {
