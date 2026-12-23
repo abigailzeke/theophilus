@@ -172,9 +172,9 @@ async function run({ name, viewport, theme }) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
 
-    // The gear, named Settings, is the top's last control, and the portrait
-    // keeps A's hairline over its edge, as the shared measures read it,
-    // with no arc.
+    // The gear, named Settings, is the top's last control, and the portrait,
+    // inside the agent's own control, keeps A's hairline over its edge, as
+    // the shared measures read it, with no arc.
     const top = await page.evaluate(() => {
       const gear = document.querySelector('#open-settings')
       const rect = gear?.getBoundingClientRect()
@@ -189,8 +189,8 @@ async function run({ name, viewport, theme }) {
     })
     // With a message of the user's to update the memory
     // from, Update now stands before the folder, and the folder before the
-    // gear; and before them all stands the portrait, which opens the
-    // agent's dialog.
+    // gear; and before them all stands the agent, one button of the
+    // portrait, the name and the memory's line, which opens its dialog.
     assert.deepEqual(top, { buttons: ['open-agent', 'update-now', 'open-files', 'open-settings'], name: 'Settings', icon: true, size: [44, 44], arc: false, hairline: true })
 
     // Send and Update now: a round face of 36 points in a target of 44,
