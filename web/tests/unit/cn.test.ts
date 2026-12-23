@@ -24,7 +24,7 @@ const GROUPS: Group[] = [
   { group: 'maximum width', own: 'max-w-md', prefix: 'max-w', names: ['column', 'column-form', 'dialog', 'panel'] },
   { group: 'aspect ratio', own: 'aspect-square', prefix: 'aspect', names: ['portrait'] },
   { group: 'radius', own: 'rounded-md', prefix: 'rounded', names: ['control', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'] },
-  { group: 'shadow', own: 'shadow-sm', prefix: 'shadow', names: ['control', 'composer', 'card', 'menu', 'dialog'] },
+  { group: 'shadow', own: 'shadow-sm', prefix: 'shadow', names: ['control', 'glass', 'composer', 'card', 'menu', 'dialog'] },
   { group: 'easing', own: 'ease-linear', prefix: 'ease', names: ['standard', 'enter', 'exit'] },
   { group: 'duration', own: 'duration-180', prefix: 'duration', names: ['fast', 'base', 'slow'] },
   { group: 'layer', own: 'z-50', prefix: 'z', names: ['top', 'menu', 'dialog'] },

@@ -2,7 +2,8 @@
 // built App, against the stub, in headless Chrome. Where a thumb lands
 // round Send and Update now, and what a tap on the card outside its text
 // does; a click and a drag in the text, which stay the text's; the focus
-// on the card in each theme and with forced colours; a model's name of
+// on the card in each theme and with forced colours, and the edge the top's
+// glasses have then; a model's name of
 // forty characters with no space, at 320 points with the text raised by
 // half; what the App counts as covered at its foot while the page is
 // pinch-zoomed with no keyboard; and the foot's room for the home
@@ -281,6 +282,19 @@ try {
       const shots = process.env.E2E_SHOTS
       if (shots) await page.screenshot({ path: path.join(shots, 'edges-forced-colours-focused.png') })
       record('with forced colours, the card shows that the box has the focus', forced && resting !== focused, `forced colours ${forced ? 'on' : 'not applied'}; resting: ${resting}; focused: ${focused}`)
+      // The glasses of the top, over the conversation and over Settings,
+      // whose edge is otherwise a shadow, which these colours do not draw.
+      await blur(page)
+      const edges = () => page.$$eval('[data-testid=top] [data-slot=glass]', (glasses) => glasses.map((glass) => {
+        const drawn = getComputedStyle(glass)
+        return { holds: glass.querySelector('button').id, edge: `${drawn.outlineWidth} ${drawn.outlineStyle} ${drawn.outlineColor}`, text: getComputedStyle(document.body).color, shadow: drawn.boxShadow }
+      }))
+      const glasses = await edges()
+      await page.click('#open-settings')
+      await page.waitForSelector('#back-to-conversation')
+      glasses.push(...(await edges()))
+      record('with forced colours, the agent, the controls and the way back each stand inside an edge, a line in the text\'s colour',
+        glasses.map((glass) => glass.holds).join() === 'open-agent,update-now,back-to-conversation' && glasses.every((glass) => glass.shadow === 'none' && glass.edge === `1px solid ${glass.text}`), JSON.stringify(glasses))
     } finally {
       await close()
     }
@@ -302,10 +316,14 @@ try {
         const model = document.querySelector('[data-testid=model-menu-trigger] bdi')
         // What is drawn past the window's side, less what a parent clips.
         const past = window.e2e.pastTheSide(document.querySelectorAll('[data-testid=top] *, [data-testid=foot] *'))
-        return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, pageWidth: document.documentElement.scrollWidth }
+        // The agent's name and the memory's line, inside their glass.
+        const words = document.querySelector('[data-testid=who-text]').getBoundingClientRect()
+        const glass = document.querySelector('[data-testid=who-text]').closest('[data-slot=glass]').getBoundingClientRect()
+        const inside = words.top >= glass.top - 0.5 && words.bottom <= glass.bottom + 0.5 && words.right <= glass.right
+        return { width, sendRight: send.right, sendLeft: send.left, cardRight: card.right, model: model ? { shown: model.textContent.trim(), cut: model.scrollWidth > model.clientWidth } : null, past, inside, glass: [glass.top, glass.bottom], pageWidth: document.documentElement.scrollWidth }
       })
-      record(`320 points, text raised by half, ${what}: Send in the card and nothing past the window`,
-        found.sendRight <= found.cardRight + 0.5 && found.sendRight <= found.width && found.past.length === 0 && found.pageWidth <= found.width,
+      record(`320 points, text raised by half, ${what}: Send in the card, the name and the memory's line inside their glass, and nothing past the window`,
+        found.inside && found.sendRight <= found.cardRight + 0.5 && found.sendRight <= found.width && found.past.length === 0 && found.pageWidth <= found.width,
         JSON.stringify(found))
     } finally {
       await close()

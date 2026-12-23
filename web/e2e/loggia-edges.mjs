@@ -297,7 +297,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
       })
       if (on) { ring = on; break }
     }
-    // The top's first control is the portrait, which opens the agent's
+    // The top's first control is the agent, one button that opens its
     // dialog.
     record('with a keyboard the top’s controls are first, and a message’s control is reached and drawn round the message', first === 'open-agent' && ring === 'solid', `first ${first}, ring ${ring}`)
   } finally {

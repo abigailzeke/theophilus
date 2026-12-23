@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// AgentDialog: who the agent is, in the kit's dialog, which its portrait at
-// the top of the conversation opens: its portrait, large, its name, by
-// which the dialog is named, and the controls of its photo (PhotoControl).
-// A photo changed here is in every portrait at once, since each takes it
-// from the names the App holds.
+// AgentDialog: who the agent is, in the kit's dialog, which the agent at the
+// top of the conversation opens: its portrait, large, its name, by which the
+// dialog is named, and the controls of its photo (PhotoControl). A photo
+// changed here is in every portrait at once, since each takes it from the
+// names the App holds.
 //
 // It asks nothing, so a press on the dimmed page closes it; but while a
 // photo is being set or removed it is held open, so that a failure is

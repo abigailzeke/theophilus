@@ -227,8 +227,7 @@ describe('"Update now", in the App', () => {
     ;(root.querySelector('#update-go') as HTMLButtonElement).click()
     await flush()
     const top = () => ({
-      line: root.querySelector('[data-testid=memory-last]')?.textContent?.replace(/\s+/g, ' ').trim(),
-      next: eye(root.querySelector('[data-testid=memory-next]')),
+      line: eye(root.querySelector('[data-testid=memory-line]')),
       control: root.querySelector('#update-now'),
     })
     const working = { calls: made.calls.newSession - before, ...top() }
@@ -242,9 +241,9 @@ describe('"Update now", in the App', () => {
     const doneNow = top()
     made.store.state.server = []
     mounted.unmount()
-    expect(working).toEqual({ calls: 1, line: 'Updating memory…', next: expect.stringMatching(/^Next update in \d+(m|h|d)$/), control: null })
+    expect(working).toEqual({ calls: 1, line: 'Updating memory…', control: null })
     expect(stillWorking.control).toBeNull()
-    expect(doneNow.line).toBe('Memory updated just now')
+    expect(doneNow.line).toBe('Updated just now')
     expect(doneNow.control).not.toBeNull()
   })
 

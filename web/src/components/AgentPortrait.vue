@@ -69,7 +69,7 @@ const initial = computed(() => {
     :class="WIDTH[size]"
     aria-hidden="true"
   >
-    <span data-testid="portrait-fallback" class="absolute inset-0 grid place-items-center bg-linear-to-b from-niche-top to-niche-bottom font-heading text-[42cqw] leading-none font-medium text-niche-foreground"
+    <span data-testid="portrait-fallback" class="absolute inset-0 grid place-items-center bg-niche-bottom bg-linear-to-b from-niche-top to-niche-bottom font-heading text-[42cqw] leading-none font-medium text-niche-foreground"
       ><span data-testid="portrait-initial">{{ initial }}</span></span
     >
     <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="absolute inset-0 size-full object-cover" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />

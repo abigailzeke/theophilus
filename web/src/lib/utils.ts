@@ -13,7 +13,7 @@ export const cn = createCn({
       container: ['column', 'column-form', 'dialog', 'panel', 'note'],
       aspect: ['portrait'],
       radius: ['control', 'segments', 'field', 'tile', 'tile-tail', 'card', 'composer', 'dialog', 'notice', 'well', 'portrait'],
-      shadow: ['control', 'composer', 'card', 'menu', 'dialog'],
+      shadow: ['control', 'glass', 'composer', 'card', 'menu', 'dialog'],
       ease: ['standard', 'enter', 'exit'],
     },
     classGroups: {

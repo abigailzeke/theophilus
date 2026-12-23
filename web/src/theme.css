@@ -28,6 +28,21 @@
   }
 }
 
+/* Where a ground must hide what passes beneath it by its strength alone:
+   the browser blurs nothing beneath an element, under either name of the
+   property, or the user asked for less transparency or for more contrast. */
+@custom-variant solid {
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    @slot;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    @slot;
+  }
+  @media (prefers-contrast: more) {
+    @slot;
+  }
+}
+
 /* The kit's states, as shadcn-vue's tailwind.css gives them: Reka marks a
    state as data-state, and the kit's parts read data-checked: and the
    rest. */
@@ -153,8 +168,16 @@
   --color-destructive-subtle: var(--red-50);
   --color-warning: var(--amber-700);
   --color-warning-subtle: var(--amber-50);
+  /* The warning as a fill, with a mark on it, the same in dark. */
+  --color-warning-fill: var(--amber-300);
+  --color-warning-fill-foreground: var(--stone-ink);
   --color-ring: var(--blue-600);
   --color-scrim: rgb(8 19 13 / 0.38);
+  /* The tint of a capsule of glass, laid at the theme's glass strength over
+     what passes beneath it, and the light a control on it gains under the
+     pointer. */
+  --color-glass: var(--stone-50);
+  --color-glass-hover: rgb(255 255 255 / 0.5);
   --color-mark: #ffd84d;
   --color-mark-foreground: #1d1300;
 
@@ -213,25 +236,26 @@
   --spacing-field: 3rem;
   --spacing-icon: 1.25rem;
   --spacing-icon-sm: 1rem;
-  --spacing-portrait-top: 40px;
+  --spacing-portrait-top: 36px;
   --spacing-portrait-message: 28px;
   --spacing-portrait-opening: 96px;
   --spacing-portrait-names: 112px;
   /* The room under what the top holds: the 8 points of its padding and
      the 1 of the hairline it no longer draws, so that its height is as it
-     was. */
+     was. The kit's scroll edge gives way over it, by shares of it. */
   --spacing-top-foot: 9px;
   --aspect-portrait: 1;
 
-  /* How strong the top's ground is at its middle, on its way from full
-     strength at the upper edge to nothing at the foot. */
-  --opacity-top-ground: 40%;
-  /* How strong a bubble's face is over whatever passes under it, black in
-     light and white in dark at the worst. The ink holds 4.5 to 1 on it
-     from 65%, every mark of a control at rest 3 to 1 from 73%, and the
-     warning's amber under the pointer, whose hover lies over the face, 3
-     to 1 from 76%, as drawn: at 75% it is 2.98. */
-  --opacity-bubble: 76%;
+  /* How strong a capsule of glass is over whatever passes beneath it, black
+     in light and white in dark at the worst, where the ink holds 4.5 to 1
+     on it and a held mark, the ink let through, 3 to 1; and how far it
+     blurs what passes. */
+  --opacity-glass: 60%;
+  --blur-glass: 20px;
+  /* How much of the page's ground lies over what passes under a scrolling
+     view's upper edge, 40% of the way down it, between full strength at the
+     edge and none at its foot. */
+  --opacity-scroll-edge: 16%;
 
   --container-column: 46rem;
   --container-column-form: 28rem;
@@ -240,6 +264,17 @@
   /* The App's own lines in the conversation, a note and the suggested
      answers: 30rem at the most, and never past the column. */
   --container-note: min(100%, 30rem);
+  /* The least room the agent's place at the top has, with the portrait in
+     it, for what the memory's line says: for its two halves where both
+     count in hours or days; for the two where one counts in minutes or in
+     months, or gives an hour of the day; for the two where the first names
+     the memory, "Memory update due", and they count in hours; and for that
+     first half alone. A line wider than its place all the same still loses
+     its second half whole. */
+  --container-both-times: 13.75rem;
+  --container-both-wide: 14.5625rem;
+  --container-both-named: 15.25rem;
+  --container-named: 10.875rem;
 
   --radius-*: initial;
   --radius-xs: 4px;
@@ -291,6 +326,7 @@
   --shadow-lg: var(--elevation-lg);
   --shadow-xl: var(--elevation-xl);
   --shadow-control: var(--elevation-xs);
+  --shadow-glass: var(--elevation-glass);
   --shadow-composer: var(--elevation-sm);
   --shadow-card: var(--elevation-md);
   --shadow-menu: var(--elevation-lg);
@@ -342,13 +378,27 @@
     --blue-300: #8ab4ff;
   }
 
-  /* The elevations in light, which the shadows above are drawn through. */
+  /* The elevations in light, which the shadows above are drawn through. A
+     capsule of glass has a bright line along its upper edge, a fainter one
+     inside the rest of it, and a fine dark line all round, by which it is
+     seen over a page as pale, or as dark, as itself. */
   :root {
     --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
     --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
+    --elevation-glass: inset 0 1px 0 rgb(255 255 255), inset 0 0 0 1px rgb(255 255 255 / 0.35), 0 0 0 0.5px rgb(16 24 20 / 0.32), 0 2px 10px rgb(16 24 20 / 0.1);
     --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
     --elevation-lg: 0 12px 32px rgb(16 24 20 / 0.14), 0 2px 8px rgb(16 24 20 / 0.08);
     --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
+  }
+
+  /* The glass and the scroll edge, where nothing is blurred beneath them:
+     whole, since at anything less the ghost of a letter is read through
+     either. */
+  :root {
+    @variant solid {
+      --opacity-glass: 100%;
+      --opacity-scroll-edge: 100%;
+    }
   }
 
   /* Dark: the colour tokens it changes, and its elevations. */
@@ -387,12 +437,20 @@
       --color-warning-subtle: var(--amber-950);
       --color-ring: var(--blue-300);
       --color-scrim: rgb(0 0 0 / 0.55);
+      --color-glass: var(--night-raised);
+      --opacity-glass: 74%;
+      --color-glass-hover: rgb(230 236 233 / 0.05);
 
       --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
       --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
+      --elevation-glass: inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 0 0.5px rgb(0 0 0 / 0.85), 0 2px 10px rgb(0 0 0 / 0.35);
       --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
       --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
       --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);
+
+      @variant solid {
+        --opacity-glass: 100%;
+      }
     }
   }
 }

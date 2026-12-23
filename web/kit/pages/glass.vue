@@ -1,0 +1,112 @@
+<script setup lang="ts">
+// The kit's glass and its scroll edge, over the least favourable thing that
+// can pass beneath them, black in light and white in dark, each state in an
+// element named kit-<state>: one control with a circle, a name and a line,
+// as wide as they are and cut to their place; a few controls side by side,
+// at rest, filled with the warning's amber, held, and the share control; one
+// round control alone; one with words; one whose line has a spinner before
+// it; and the edge a view scrolls under, over lines of words. Its words are
+// placeholders. e2e/kit/glass.mjs drives it.
+import { ArrowDownIcon, ChevronLeftIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
+import AgentPortrait from '@/components/AgentPortrait.vue'
+import { Button } from '@/components/ui/button'
+import { Glass } from '@/components/ui/glass'
+import { ScrollEdge } from '@/components/ui/scroll-edge'
+import { ShareControl } from '@/components/ui/share'
+import { Spinner } from '@/components/ui/spinner'
+
+const UNDER = 'absolute inset-0 bg-[#000] dark:bg-[#fff]'
+const NAMED = 'min-w-0 shrink justify-start gap-1.25 pr-3 pl-1 text-left font-normal'
+</script>
+
+<template>
+  <div class="mx-auto flex max-w-column flex-col gap-10 px-4 py-8">
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">glass</h2>
+      <div class="flex flex-col gap-4">
+        <div data-testid="kit-glass-named" class="flex flex-col gap-2 p-2">
+          <div class="relative px-4 py-3">
+            <div data-testid="under" :class="UNDER" />
+            <Glass>
+              <Button :class="NAMED">
+                <AgentPortrait name="Rowan" size="top" :photo="null" />
+                <span class="min-w-0">
+                  <span class="block text-base/5 font-semibold">Rowan</span>
+                  <span class="block text-xs">A line under it</span>
+                </span>
+              </Button>
+            </Glass>
+          </div>
+          <p class="text-xs text-muted-foreground">one control, a circle with an initial and two lines in it</p>
+        </div>
+        <div data-testid="kit-glass-named-long" class="flex flex-col gap-2 p-2">
+          <div class="relative w-64 px-4 py-3">
+            <div data-testid="under" :class="UNDER" />
+            <Glass>
+              <Button :class="NAMED">
+                <AgentPortrait name="Rowan" size="top" :photo="null" />
+                <span class="min-w-0">
+                  <span class="block truncate text-base/5 font-semibold">A name of more letters than its place holds</span>
+                  <span class="block truncate text-xs">A line of more words than its place holds</span>
+                </span>
+              </Button>
+            </Glass>
+          </div>
+          <p class="text-xs text-muted-foreground">no wider than its place</p>
+        </div>
+        <div data-testid="kit-glass-controls" class="flex flex-col gap-2 p-2">
+          <div class="relative px-4 py-3">
+            <div data-testid="under" :class="UNDER" />
+            <Glass>
+              <Button size="round" aria-label="Settings"><SettingsIcon /></Button>
+              <Button size="round" aria-label="Update" class="text-warning-fill-foreground before:bg-warning-fill hover:text-warning-fill-foreground hover:before:bg-warning-fill focus-visible:text-warning active:text-warning-fill-foreground active:before:bg-warning-fill"><RotateCwIcon /></Button>
+              <Button size="round" aria-label="Update, held" aria-disabled="true"><RotateCwIcon /></Button>
+              <ShareControl href="/kit-share.txt" opens="share" aria-label="Share notes.txt" />
+            </Glass>
+          </div>
+          <p class="text-xs text-muted-foreground">round controls side by side: at rest, filled with amber, held, and the share control</p>
+        </div>
+        <div data-testid="kit-glass-control" class="flex flex-col gap-2 p-2">
+          <div class="relative px-4 py-3">
+            <div data-testid="under" :class="UNDER" />
+            <Glass>
+              <Button size="round" aria-label="Jump"><ArrowDownIcon /></Button>
+            </Glass>
+          </div>
+          <p class="text-xs text-muted-foreground">one round control</p>
+        </div>
+        <div data-testid="kit-glass-words" class="flex flex-col gap-2 p-2">
+          <div class="relative px-4 py-3">
+            <div data-testid="under" :class="UNDER" />
+            <Glass>
+              <Button class="gap-1 pr-4 pl-2 text-base font-semibold"><ChevronLeftIcon class="size-icon" />Back</Button>
+            </Glass>
+          </div>
+          <p class="text-xs text-muted-foreground">one control with words</p>
+        </div>
+        <div data-testid="kit-glass-spinner" class="flex flex-col gap-2 p-2">
+          <div class="relative px-4 py-3">
+            <div data-testid="under" :class="UNDER" />
+            <Glass>
+              <Button class="px-4 text-xs font-normal"><span><Spinner class="mr-1 inline align-text-bottom" />A line on its way</span></Button>
+            </Glass>
+          </div>
+          <p class="text-xs text-muted-foreground">a spinner before its words</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">scroll edge</h2>
+      <div data-testid="kit-scroll-edge" class="flex flex-col gap-2 p-2">
+        <div class="relative h-32 overflow-hidden rounded-card bg-user-tile">
+          <p data-testid="passing" class="px-4 text-base/6 text-user-tile-foreground">
+            Words that pass beneath the edge of a view, of as many lines as fill it from its first point to its last and past it, so that a line of them lies at every height as they are moved, and each can be read below the foot of the edge and none of them can be read above it, wherever they stand, on a phone as on a wide screen, for as many lines as there are.
+          </p>
+          <div data-testid="edge" class="absolute inset-x-0 top-0 isolate h-16"><ScrollEdge /></div>
+        </div>
+        <p class="text-xs text-muted-foreground">over lines of words</p>
+      </div>
+    </section>
+  </div>
+</template>

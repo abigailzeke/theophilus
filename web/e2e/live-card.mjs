@@ -8,7 +8,7 @@
 //
 // 1. A reply of words, a picture and two documents: while it is written,
 //    the words, the picture's tile and the documents' cards are drawn in
-//    the reply's bubble, under the typing indicator's place, each once,
+//    the reply, under the typing indicator's place, each once,
 //    and each opens as it does afterwards: the picture in the viewer,
 //    the Markdown in the reader, the PDF in the share sheet on a phone and
 //    in a new tab on a desktop. When the reply lands and the conversation

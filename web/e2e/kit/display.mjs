@@ -17,7 +17,7 @@ export const fixtures = {
 }
 
 // Each portrait's size, and its width as A draws it, in points.
-const PORTRAITS = { top: 40, settings: 96, opening: 96, names: 112, dialog: 112, request: 28 }
+const PORTRAITS = { top: 36, settings: 96, opening: 96, names: 112, dialog: 112, request: 28 }
 
 // The version of the page's photo that failed to load, as the store notes it.
 const FAILED = 'b'.repeat(32)

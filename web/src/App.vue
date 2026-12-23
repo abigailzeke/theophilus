@@ -17,8 +17,8 @@
 //   whatever view is shown; no view knows of it.
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
-// - The agent's portrait at the top opens AgentDialog, the agent's photo and
-//   what changes it, over the conversation, until it is closed.
+// - The agent at the top opens AgentDialog, the agent's photo and what
+//   changes it, over the conversation, until it is closed.
 // - The reader opens from a document's card, and its top holds the way
 //   back and, where the reading says (lib/reader.ts), the share control
 //   (ReaderShare). The way back, and Escape, return to the conversation
@@ -37,17 +37,18 @@
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
 // - Each view's scroller passes under the top (UNDER_TOP) and is seen
-//   passing. The top's ground is the page's own at its upper edge, one
-//   surface with the phone's status area, and falls from there, with no
-//   line at its foot. It holds no words: every word and every control of
-//   the top stands on a ground of its own, in the kit's Bubble, or in an
-//   Alert, but the agent's portrait, which is its own.
+//   passing, blurred: the top's ground is the kit's ScrollEdge, the page's
+//   own ground at its upper edge, one surface with the phone's status area,
+//   and nothing at its foot, with no line there. Every word and every
+//   control of the top stands on a ground of its own over it, in the kit's
+//   Glass or in an Alert.
 import { ChevronLeftIcon, CircleAlertIcon } from '@lucide/vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
-import { Bubble } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
+import { Glass } from '@/components/ui/glass'
+import { ScrollEdge } from '@/components/ui/scroll-edge'
 import { api, store } from './app'
 import type { Answer } from './lib/api'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
@@ -274,8 +275,8 @@ watch(
 const viewing = ref<AttachedFile | null>(null)
 
 // Whether the agent's dialog is open. Once it closes, the focus is on the
-// portrait that opened it, in a browser too where a tap focuses nothing for
-// it to be given back to.
+// agent at the top that opened it, in a browser too where a tap focuses
+// nothing for it to be given back to.
 const agentShown = ref(false)
 watch(agentShown, (open) => {
   if (!open) focusOn('open-agent')
@@ -430,22 +431,12 @@ onBeforeUnmount(() => {
       <header
         ref="header"
         data-testid="top"
-        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2),env(safe-area-inset-right))] pb-top-foot md:pr-[max(--spacing(4),env(safe-area-inset-right))]"
-        :class="
-          view === 'conversation'
-            ? 'pl-[max(--spacing(4),env(safe-area-inset-left))] md:pl-[max(--spacing(6),env(safe-area-inset-left))]'
-            : 'pl-[max(--spacing(2),env(safe-area-inset-left))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]'
-        "
+        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(2.5),env(safe-area-inset-right))] pb-top-foot pl-[max(--spacing(2.5),env(safe-area-inset-left))] md:pr-[max(--spacing(4),env(safe-area-inset-right))] md:pl-[max(--spacing(4),env(safe-area-inset-left))]"
       >
-        <!-- The top's ground, a layer of its own beneath what the top holds:
-             the page's ground at full strength in its first point, falling to
-             the theme's top-ground by the middle and to nothing at the foot.
-             What passes is seen through it as it is; the bubbles alone
-             soften what passes under them. -->
-        <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background from-1% via-background/top-ground to-transparent" />
+        <ScrollEdge data-testid="top-ground" />
         <template v-if="view === 'conversation'">
           <ConversationTop @open-agent="agentShown = true" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
-          <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
+          <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 md:mx-auto md:w-full md:max-w-column">
             <CircleAlertIcon />
             <AlertDescription>{{ state.banner }}</AlertDescription>
             <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
@@ -454,20 +445,14 @@ onBeforeUnmount(() => {
         <!-- The way back, and in the reader its share control at the row's
              end. -->
         <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
-          <Bubble holds="control">
-            <Button
-              id="back-to-conversation"
-              size="slim"
-              class="gap-1 pr-3.25 pl-1.25 text-base font-semibold"
-              :aria-label="backNamed"
-              @click="back"
-            >
+          <Glass>
+            <Button id="back-to-conversation" class="gap-1 pr-4 pl-2 text-base font-semibold" :aria-label="backNamed" @click="back">
               <ChevronLeftIcon class="size-icon" />{{ backWords }}
             </Button>
-          </Bubble>
-          <Bubble v-if="view === 'reader' && topShares" holds="control">
+          </Glass>
+          <Glass v-if="view === 'reader' && topShares">
             <ReaderShare data-testid="reader-share" :reader="reader" />
-          </Bubble>
+          </Glass>
         </div>
       </header>
 

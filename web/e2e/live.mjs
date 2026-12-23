@@ -235,7 +235,7 @@ try {
     })()
     go()
     await a.page.waitForSelector('[data-testid=replying]', { timeout: 5000 })
-    // The last agent's bubble: the first is the agent's first words.
+    // The last agent's tile: the first is the agent's first words.
     const streamedOnA = await a.page.$$eval('[data-testid=agent-message] [data-testid=message-text]', (bubbles) => bubbles[bubbles.length - 1].textContent.length)
     await answered(a.page, 'Plan five days in Florence, slowly.')
     await answered(b.page, 'Plan five days in Florence, slowly.', 3000)

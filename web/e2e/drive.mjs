@@ -362,7 +362,7 @@ function measures() {
   }
   const colour = (name) => themed('color', `--color-${name}`)
   // A colour of the theme at one of its strengths, as the page computes it:
-  // `mixed('card', 'bubble')` is --color-card at --opacity-bubble.
+  // `mixed('glass', 'glass')` is --color-glass at --opacity-glass.
   function mixed(name, strength) {
     const probe = document.createElement('i')
     probe.style.setProperty('background-color', `color-mix(in oklab, var(--color-${name}) var(--opacity-${strength}), transparent)`)

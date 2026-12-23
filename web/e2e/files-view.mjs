@@ -526,7 +526,7 @@ async function walk(server, mode, samples) {
     const start = await page.evaluate(atStart, FILES)
     record(`${where}: at the view's start its first content stands wholly below the top, and its scroller reaches up beneath the top`, start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
     const top = await topLook(page, FILES)
-    record(`${where}: over the view the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, falls without a step to the theme's strength at its middle, and is at most 0.08 at its foot; and its words and its controls stand each in a bubble, and hold their contrast over a view of one colour`, top.length === 0, top.join(' | '))
+    record(`${where}: over the view the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, falls without a step to the theme's strength 40% of the way down, and is at most 0.08 at its foot; it is as tall as over the conversation; and its words and its controls stand each on a glass, and hold their contrast over a view all black and all white`, top.length === 0, top.join(' | '))
     if (phone) {
       const crossing = await page.evaluate(underTheTop, FILES, `[data-output="${idOf('packing.txt')}"]`)
       record(`${where}: scrolled, a row crosses the top's lower edge and is stacked beneath the top there`, crossing.crosses && crossing.stacked, JSON.stringify(crossing))
