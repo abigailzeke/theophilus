@@ -76,6 +76,37 @@ def test_the_best_match_is_on_the_first_page_however_old_it_is(memory):
     assert memory.search_text("harbour")["rows"][0]["id"] == "message:1"
 
 
+@pytest.mark.parametrize("words", [
+    "Ines's", "ines\u2019s", "INES'S birthday", "well-known's"])
+def test_a_possessive_looks_for_the_plain_word(memory, words):
+    """In texts that have no possessive, and in one that has."""
+    record(memory, "Ines came by", "a well-known road", "Ines's boat",
+           "s and nothing else")
+    texts = _texts(memory.search_text(words))
+    if "well" in words:
+        assert texts == ["a well-known road"]
+    else:
+        assert sorted(texts) == ["Ines came by", "Ines's boat"]
+
+
+@pytest.mark.parametrize("word", [
+    "2026-12-07", "a.b.c.d@example.com", "a-b-c-d-e-f-g-h",
+    "a-b-c-d-e-f-g-h's"])
+def test_a_word_may_have_eight_parts(memory, word):
+    record(memory, f"There is {word} in it")
+    assert len(memory.search_text(word)["rows"]) == 1
+
+
+@pytest.mark.parametrize("word", [
+    "a-b-c-d-e-f-g-h-i", "a.b'c@d_e-f\u2011g\u2010h\u2019i",
+    "-".join("a" * 500)])
+def test_a_word_of_more_parts_is_refused_and_not_looked_for(memory, word):
+    record(memory, word)
+    with pytest.raises(Failure, match="more than 8 parts") as failure:
+        memory.search_text(f"plain {word}")
+    assert failure.value.kind == "invalid_argument"
+
+
 def test_as_many_words_as_an_argument_can_hold(memory):
     record(memory, "the last is zz")
     assert len(memory.search_text(" ".join(
@@ -152,7 +183,7 @@ def test_a_part_with_nul_and_marks_in_the_text_is_still_round_the_word(
 def test_a_phrase_longer_than_a_part_still_gives_a_part(memory):
     """No part of the text holds the whole of it, and its beginning is
     given."""
-    word = "-".join(["ab"] * 330)
+    word = "ab" * 450
     record(memory, f"{'x ' * 600}{word}")
     [row] = memory.search_text(word)["rows"]
     assert row["cut"] and row["text"].startswith("x x")

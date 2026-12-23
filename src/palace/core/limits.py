@@ -13,6 +13,11 @@ MEDIA_TYPE = 100
 
 # The words of a search, in characters.
 WORDS = 1_000
+WORD_PARTS = 8
+
+# How long a tool may read the database, and how long it may then look for
+# the words in what it found, in seconds.
+READING = 3.0
 
 # A tool's result, as its JSON is written, in characters.
 RESULT = 8_000 * TOKEN
