@@ -209,6 +209,14 @@ def test_a_question_about_a_picture_shows_it_while_it_is_there(world):
     [item] = world.asked()
     assert (item["file"], item["picture"]) == ("trips/map.png",) * 2
     assert item["file_name"] == "map.png"
+    # Made again under the same path, it is told from the one before.
+    nanoseconds = path.stat().st_mtime_ns
+    path.write_bytes(png(5, 7))
+    os.utime(path, ns=(nanoseconds, nanoseconds + 1))
+    [again] = world.asked()
+    assert again["changed"] > item["changed"]
+    assert {**again, "changed": item["changed"]} == item
+    path.write_bytes(png(7, 5))
     # The App's one route for a file under outputs/ takes the path as it is
     # given, and not with that folder's name.
     assert served(world, item["picture"]) == (200, png(7, 5))
@@ -217,7 +225,7 @@ def test_a_question_about_a_picture_shows_it_while_it_is_there(world):
     path.unlink()
     [left] = world.asked()
     assert left == {key: value for key, value in item.items()
-                    if key != "picture"}
+                    if key not in ("picture", "changed")}
 
 
 def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):

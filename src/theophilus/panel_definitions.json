@@ -8,7 +8,7 @@
       "shown": true,
       "blocks": {
         "questions": ["number", "asks", "question", "suggestion", "why",
-                      "file", "file_name", "picture", "time"],
+                      "file", "file_name", "picture", "changed", "time"],
         "text": ["text"]
       }
     },

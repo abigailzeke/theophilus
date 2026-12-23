@@ -166,7 +166,7 @@ def test_each_open_item_is_a_question_in_the_order_asked(own, queue):
 
 def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
     line, path = "x" * 200, f"{'y' * 100}/{'z' * 95}.png"
-    files.put(f"outputs/{path}", png())
+    files.put(f"outputs/{path}", png(), changed=RESETS)
     for _ in range(10):
         queue.add(Asked("comment", line, line, line, f"outputs/{path}"),
                   AT_FOUR)
@@ -177,7 +177,7 @@ def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
     assert block["items"][0] == {
         "number": 1, "asks": "comment", "question": line, "suggestion": line,
         "why": line, "file": path, "file_name": f"{'z' * 95}.png",
-        "picture": path,
+        "picture": path, "changed": "2026-12-21T01:00:00.000000000+00:00",
         "time": "2026-12-13T04:00:00+08:00"}
 
 
@@ -228,6 +228,26 @@ def test_a_question_has_its_files_picture_told_by_its_bytes_read_once(
     assert picture_asked(own) is None
     files.remove_output(path)
     assert picture_asked(own) is None
+
+
+def test_a_picture_made_again_is_told_from_the_one_before_by_when_it_changed(
+        own, queue, files):
+    path, asked = "outputs/trips/map.png", []
+    queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
+    for data, past in ((png(), timedelta(0)), (png(), timedelta(0)),
+                       (png(3, 4), timedelta(microseconds=1)),
+                       (b"# No picture", timedelta(seconds=1))):
+        files.put(path, data, changed=RESETS + past)
+        [block] = own.read("queue")
+        asked += block["items"]
+    # Within one second too, and with nothing else of the question changed;
+    # and a file that is no picture has no such time.
+    assert [item.pop("changed", None) for item in asked] == [
+        "2026-12-21T01:00:00.000000000+00:00",
+        "2026-12-21T01:00:00.000000000+00:00",
+        "2026-12-21T01:00:00.000001000+00:00", None]
+    assert asked[0] == asked[1] == asked[2] == {**asked[3], "picture":
+                                                "trips/map.png"}
 
 
 @pytest.mark.parametrize("data, shown", [

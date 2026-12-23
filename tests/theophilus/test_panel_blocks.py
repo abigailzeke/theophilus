@@ -35,7 +35,8 @@ QUESTIONS = {"kind": "questions", "items": [
     {"number": 2, "asks": "review", "question": "Is this map ready?",
      "suggestion": "Yes, print it", "why": "All four stops are on it.",
      "file": "trips/map.png", "file_name": "map.png",
-     "picture": "trips/map.png", "time": AT},
+     "picture": "trips/map.png",
+     "changed": "2026-12-23T01:12:44.123456789+00:00", "time": AT},
     {"number": 3, "asks": "answer", "question": "Which night?", "time": AT},
     {"number": 14, "asks": "comment", "question": "What is missing?",
      "file": "packing list.md", "time": AT},
@@ -58,7 +59,7 @@ def test_there_are_six_kinds_of_block():
         "text": {"text"},
         "list": {"title", "note", "detail", "time", "until", "picture"},
         "questions": {"number", "asks", "question", "suggestion", "why",
-                      "file", "file_name", "picture", "time"},
+                      "file", "file_name", "picture", "changed", "time"},
         "pairs": {"name", "value", "time"},
         "meter": {"label", "share", "resets_at"},
         "status": {"tone", "text", "note", "time"}}
@@ -112,7 +113,8 @@ def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
     {"file": "https://example.com/map.png"}, {"file": "../map.png"},
     {"file": "trips/.map.png"}, {"file_name": "map\n.png"},
     {"file_name": "map\u202egnp.png"}, {"file_name": " "},
-    {"file_name": "x" * 201}, {"picture": "/map.png"},
+    {"file_name": "x" * 201}, {"changed": "just now"},
+    {"changed": 1797067800}, {"picture": "/map.png"},
     {"picture": "//example.com/map.png"}, {"time": None}, {"time": "soon"},
     {"answer": "Yes"}, {"title": "Is this map ready?"}], ids=repr)
 def test_a_question_that_does_not_fit_is_dropped_whole_and_the_others_kept(
@@ -124,7 +126,7 @@ def test_a_question_that_does_not_fit_is_dropped_whole_and_the_others_kept(
 
 
 @pytest.mark.parametrize("without", ["suggestion", "why", "file",
-                                     "file_name", "picture"])
+                                     "file_name", "picture", "changed"])
 def test_a_question_may_be_without_each_field_it_does_not_need(without):
     # And with it null is as without it.
     whole = QUESTIONS["items"][0]
@@ -216,6 +218,8 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
 @pytest.mark.parametrize("time, fits", [
     (AT, True), ("2026-12-23T09:30+00:00", True), ("2026-12-23", True),
     ("2026-12-23T09:30:00Z", True), ("2026-12-23T09:30:00.250-03:30", True),
+    ("2026-12-23T09:30:00.123456789+00:00", True),
+    ("2026-12-23T09:30:00.1234567890+00:00", False),
     ("2026-12-23T09:30:00", False), ("2026-12-23 09:30:00+08:00", False),
     ("2026-13-23", False), ("2026-02-30T09:30:00Z", False),
     ("20261223", False), ("2026-W52-3", False), ("today", False),

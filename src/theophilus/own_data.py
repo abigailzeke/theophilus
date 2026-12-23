@@ -4,8 +4,9 @@ as those of the generic one.
 
   queue    the open items of the work queue, in the order asked, each as a
            question: its number, what it asks of the user, the answer the
-           agent recommends and why, the file it is about and its name,
-           with its picture where it is one, and when it was asked
+           agent recommends and why; the file it is about and its name, and
+           where it is a picture, that, with when it was last changed; and
+           when it was asked
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
@@ -37,7 +38,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
-from theophilus.outputs import changed_at
+from theophilus.outputs import changed_at, changed_exactly_at
 from theophilus.panel_blocks import (
     GOOD,
     LIST,
@@ -245,7 +246,8 @@ class OwnData:
     def _about(self, path: str | None) -> dict[str, str]:
         """The file a question is about: its name, where that leaves
         something to read; and, where a block takes its path, that path under
-        outputs/, and its picture. Nothing for a question about none."""
+        outputs/, and its picture, with when that was last changed. Nothing
+        for a question about none."""
         if path is None:
             return {}
         name, shown = _name_shown(path), _path_shown(path)
@@ -253,8 +255,10 @@ class OwnData:
         if shown is None:
             return named
         output = self._file_at(path)
-        return {"file": shown, **named,
-                **({} if output is None else self._picture(output))}
+        picture = {} if output is None else self._picture(output)
+        return {"file": shown, **named, **picture,
+                **({"changed": changed_exactly_at(output)} if picture
+                   else {})}
 
     def _picture(self, output: Output) -> dict[str, str]:
         """The picture of a file, by its path under outputs/, or nothing for

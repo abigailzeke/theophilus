@@ -44,13 +44,14 @@ BLOCKS = [
          "suggestion": "Yes", "why": "It is the only one with a light.",
          "file": "trips/pier 7.png", "file_name": "pier 7.png",
          "picture": "trips/pier 7.png",
+         "changed": "2026-12-24T01:12:44.123456789+00:00",
          "time": AT}]},
     {"kind": "text", "text": "No delay is known of."}]
 TAKEN = {"list": ["title", "note", "detail", "time", "until", "picture"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
          "questions": ["number", "asks", "question", "suggestion", "why",
-                       "file", "file_name", "picture", "time"],
+                       "file", "file_name", "picture", "changed", "time"],
          "text": ["text"]}
 
 

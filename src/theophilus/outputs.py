@@ -98,6 +98,13 @@ def changed_at(output: Output) -> str:
                                   timezone.utc).isoformat()
 
 
+def changed_exactly_at(output: Output) -> str:
+    """The same time to the nanosecond, as its folder holds it: what tells
+    a file from one made before it at its path, within one second too."""
+    time, plus, offset = changed_at(output).partition("+")
+    return f"{time}.{output.changed % 10 ** 9:09d}{plus}{offset}"
+
+
 class Outputs:
     """The files under OUTPUTS, read through files, the Files port. It may
     be called from any thread."""

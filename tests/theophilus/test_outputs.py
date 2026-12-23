@@ -596,3 +596,12 @@ def test_a_file_gone_since_it_was_listed_is_no_picture(files):
 def test_when_a_file_changed_is_said_to_the_second_in_utc():
     output = Output(f"{OUTPUTS}/plan.md", 4, nanoseconds(0) + 999_999_999)
     assert outputs.changed_at(output) == "2026-12-12T09:30:00+00:00"
+
+
+@pytest.mark.parametrize("past, said", [
+    (0, "00.000000000"), (1, "00.000000001"), (250_000_000, "00.250000000"),
+    (999_999_999, "00.999999999"), (-1, "59.999999999")])
+def test_when_a_file_changed_exactly_is_said_to_the_nanosecond(past, said):
+    at = Output(f"{OUTPUTS}/map.png", 4, nanoseconds(0) + past)
+    minute = "2026-12-12T09:29:" if past < 0 else "2026-12-12T09:30:"
+    assert outputs.changed_exactly_at(at) == f"{minute}{said}+00:00"
