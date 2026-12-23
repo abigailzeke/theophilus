@@ -205,11 +205,11 @@ export function onlyLine({ blocks: [first, ...rest] }: Panel): string | null {
 
 // The state of a panel's tool, where it comes before what the panel holds:
 // any state but connected, which is news; and connected where the panel
-// has no more to say than a line. Null for any other, and for a panel of
-// the server's own.
+// has no more to say than a line, or nothing. Null for any other, and for a
+// panel of the server's own.
 export function stateFirst(panel: Panel): StatusBlock | null {
   const { tool, state } = panel
-  if (tool === null || state === null || (state === CONNECTED && onlyLine(panel) === null)) return null
+  if (tool === null || state === null || (state === CONNECTED && panel.blocks.length && onlyLine(panel) === null)) return null
   return { kind: 'status', ...(Object.hasOwn(STATES, state) ? STATES[state] : { tone: 'waiting' as const, text: state }), note: null, time: null }
 }
 

@@ -145,11 +145,11 @@ describe('what a panel draws', () => {
     )
   })
 
-  it('has a connected tool’s state first only where it holds a line of text and nothing else', () => {
+  it('has a connected tool’s state first only where it holds no more than a line of text', () => {
     expect(shown('connected', [LINE])).toEqual([status('good', 'Connected'), LINE])
     expect(shown('connected', [LINE, LINE])).toEqual([LINE, LINE])
     expect(shown('connected', [status('good', 'Well')])).toEqual([status('good', 'Well')])
-    expect(shown('connected')).toEqual([])
+    expect(shown('connected')).toEqual([status('good', 'Connected')])
   })
 
   it('says a failure by its kind, and one it does not know in the other words', () => {

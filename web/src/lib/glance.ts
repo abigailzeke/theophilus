@@ -8,8 +8,8 @@
 // as every other is. What leads is the one thing worth a glance, by the
 // first of these that is so:
 // - the panel's tool is in a state that comes first: any but connected, or
-//   connected where the panel holds one line of text alone, which is then
-//   its second line;
+//   connected where the panel holds nothing, or one line of text alone,
+//   which is then its second line;
 // - the panel holds a block, and the first of them leads: a list by the
 //   field its panel names, or by its title where its first item has none of
 //   that field; a meter by its share; a status by its text; pairs by the
@@ -22,10 +22,12 @@
 // them, since that a tool is connected is no news.
 //
 // Its sentence is what a screen reader hears after the panel's title: the
-// panel's own words, each isolated, and the joining words of W.dashboard.
+// panel's own words, each isolated, and the joining words of W.dashboard;
+// and, where the panel could not be filled, why, at its end, so that what
+// it showed before is not heard as what it holds now.
 
 import { shareReading } from './context'
-import { onlyLine, sentenceFor, stateFirst, type Block, type ListLead, type Panel, type Tone } from './dashboard'
+import { onlyLine, sentenceFor, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
 import { momentParts, type Moment, type MomentParts } from './moments'
 import type { Mark } from './panel-mark'
 import { W, isolated } from './words'
@@ -65,16 +67,22 @@ export interface Glance {
   sentence: string
 }
 
-export function glanceOf(panel: Panel, now: Date): Glance {
+export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const line = onlyLine(panel)
-  const failure = panel.failure === null ? null : sentenceFor(panel.failure, W.dashboard.notRefreshedFor, W.dashboard.notRefreshed)
+  const failure = panel.failure === null ? null : sentenceFor(panel.failure, W.dashboard.notFilledFor, panel.at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
   const state = stateFirst(panel)
   // A connected tool's one line stands under its state.
   const first: Block | undefined = state ? { ...state, note: state.tone === 'good' ? line : null } : panel.blocks[0]
   const lead: Lead = first ? leadOf(first, panel.lead, now) : { kind: 'nothing', text: failure ?? W.dashboard.nothing }
-  const after = first?.kind === 'list' ? first.items.slice(1).map(({ title, time }) => ({ title, time: apart(time, now) })) : []
-  return { title: panel.title, mark: panel.mark, lead, after, ground: groundOf(panel, lead), quiet: panel.tool === null && line !== null, failure, sentence: sentenceOf(lead, after) }
+  const items = first?.kind === 'list' ? first.items : []
+  const after = items.slice(1).map(({ title, time }) => ({ title, time: apart(time, now) }))
+  const said = sentenceOf(lead, after, isLater(items[1]?.time, items[0]?.time))
+  const sentence = failure !== null && first ? `${closed(said)} ${failure}` : said
+  return { title: panel.title, mark: panel.mark, lead, after, ground: groundOf(panel, lead), quiet: panel.tool === null && line !== null, failure, sentence }
 }
+
+// Whether a time comes after another, which a missing one never does.
+const isLater = (time: Moment | null | undefined, than: Moment | null | undefined): boolean => Boolean(time && than && time.date > than.date)
 
 const apart = (time: Moment | null, now: Date) => time && momentParts(time, now, W.dashboard)
 
@@ -98,17 +106,18 @@ function leadOf(block: Block, by: ListLead, now: Date): Lead {
   }
 }
 
-function groundOf({ tool, failure }: Panel, lead: Lead): Ground {
+function groundOf({ tool, failure }: ReadPanel, lead: Lead): Ground {
   const tone = lead.kind === 'status' ? lead.tone : null
   if (tone === 'wanting') return 'wanting'
   if (failure !== null || tone === 'wrong') return 'wrong'
   return tone === 'good' && tool === null ? 'well' : 'plain'
 }
 
-// The sentence. Whatever ends one by itself, as a question does, is given
-// no stop, and what follows it begins a sentence of its own.
+// The sentence. Whatever ends one by itself, as a question does, in any
+// script and inside a quotation or a bracket too, is given no stop, and what
+// follows it begins a sentence of its own.
 const { spoken } = W.dashboard
-const ends = (words: string) => /[.?!…]\u2069?$/.test(words)
+const ends = (words: string) => /[\p{Sentence_Terminal}…][\p{Pe}\p{Pf}"']*\u2069?$/u.test(words)
 const closed = (words: string) => (ends(words) ? words : `${words}.`)
 
 // A time at a sentence's start, "Today at 18:30", and among other words,
@@ -127,7 +136,11 @@ function secondLine({ note, time }: SecondLine): string[] {
   return [time ? `${isolated(note)} ${within(time)}.` : closed(isolated(note))]
 }
 
-function sentenceOf(lead: Lead, after: Glance['after']): string {
+// `isNext` is whether the second item's time comes after the first's, so
+// that it is what is next, and not only what follows in the list. The first
+// item's time is left out where its title leads, since after a question it
+// would be heard as the answer.
+function sentenceOf(lead: Lead, after: Glance['after'], isNext: boolean): string {
   switch (lead.kind) {
     case 'nothing':
       return lead.text
@@ -140,11 +153,13 @@ function sentenceOf(lead: Lead, after: Glance['after']): string {
     case 'status':
       return [closed(isolated(lead.text)), ...secondLine(lead)].join(' ')
     case 'item': {
-      const [name, [next]] = [isolated(lead.title), after]
+      const [name, [second]] = [isolated(lead.title), after]
       const wrote = lead.by === 'who' && lead.note !== null ? spoken.of(name, isolated(lead.note)) : name
-      const said = lead.by === 'who' ? closed(wrote) : dated(name, lead.time)
-      if (!next) return said
-      return `${said} ${lead.by === 'time' ? dated(spoken.next(isolated(next.title)), next.time) : `${spoken.more(after.length)}.`}`
+      const said = lead.by === 'who' || lead.by === 'title' ? closed(wrote) : dated(name, lead.time)
+      if (!second) return said
+      if (lead.by !== 'time') return `${said} ${spoken.more(after.length)}.`
+      const following = isolated(second.title)
+      return `${said} ${dated(isNext ? spoken.next(following) : following, second.time)}`
     }
   }
 }

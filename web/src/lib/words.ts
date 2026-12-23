@@ -1184,8 +1184,12 @@ export const W = {
     empty: 'No panels are shown.',
     refresh: (title: string) => `Refresh ${isolated(title)}`,
     refreshing: 'Refreshing…',
+    // Why a panel could not be filled, by the server's word for it; and,
+    // where there is none for it here, that a panel never read could not be
+    // loaded, or that one read before could not be refreshed.
+    notLoaded: 'Could not load this panel.',
     notRefreshed: 'Could not refresh.',
-    notRefreshedFor: {
+    notFilledFor: {
       unreachable: 'The server is not responding.',
       memory_unavailable: 'The memory is unavailable.',
       queue_unread: 'The work queue cannot be read.',
