@@ -23,7 +23,7 @@
 // the window, and no chosen segment's fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
-const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-small', 'button-tall', 'button-tall-outline']
+const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-ghost', 'button-round-small', 'button-slim', 'button-tall', 'button-tall-outline']
 
 // Each held control: its state, what it is in that state, and how it is
 // drawn held, an edge dashed, a face muted or dashed, or a track dashed.
@@ -34,6 +34,7 @@ const HELD = [
   { state: 'button-tall-held', control: 'button', look: 'edge' },
   { state: 'button-round-held', control: 'button', look: 'muted face' },
   { state: 'button-round-outline-held', control: 'button', look: 'dashed face' },
+  { state: 'button-round-ghost-held', control: 'button', look: 'dashed face' },
   { state: 'field-held', control: 'input', look: 'edge' },
   { state: 'input-held', control: 'input', look: 'edge' },
   { state: 'textarea-held', control: 'textarea', look: 'edge' },
@@ -50,6 +51,7 @@ const ARIA_HELD = [
   { state: 'button-ghost-aria-held', control: 'button', look: 'edge' },
   { state: 'button-round-aria-held', control: 'button', look: 'muted face' },
   { state: 'button-round-outline-aria-held', control: 'button', look: 'dashed face' },
+  { state: 'button-round-ghost-aria-held', control: 'button', look: 'dashed face' },
   { state: 'switch-aria-held', control: '[role=switch]', look: 'track' },
   { state: 'share-round-waiting', control: 'a', look: 'dashed face' },
   { state: 'share-words-waiting', control: 'a', look: 'edge' },
@@ -216,6 +218,13 @@ export default async function controls(kit) {
   // at 24 in its middle, and its icon at 14.
   const smallRound = await page.$eval(`${state('button-round-small')} button`, smallRoundLook)
   check('button-round-small: a target of 44 whose face is the round outline\'s, the card under the theme\'s edge, 24 across in its middle, its icon 14', smallRound.length === 0, smallRound.join(' | '))
+
+  // The ghosts that stand in a Bubble: the round one's face and the slim
+  // one's alike 36 inside the target, and drawn as nothing at rest.
+  for (const each of ['button-round-ghost', 'button-slim']) {
+    const ghost = await page.$eval(`${state(each)} button`, ghostLook)
+    check(`${each}: a target of 44 whose face of 36 is drawn as nothing at rest`, ghost.length === 0, ghost.join(' | '))
+  }
 
   // The share control: each a link to a new tab, of its look, taken by a
   // press and by Enter, which the page's own listener stops, as the App
@@ -832,6 +841,24 @@ async function chosenSegment(page, radios) {
     chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
     focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
   }))
+}
+
+// Runs in the page, on a ghost button for a Bubble: what is not drawn as a
+// target of 44 with a face of 36, its ::before where it is round and what
+// its clear edge leaves of it where it is slim, with no ground and no edge.
+function ghostLook(button) {
+  const problems = []
+  const clear = 'rgba(0, 0, 0, 0)'
+  const own = getComputedStyle(button)
+  const before = getComputedStyle(button, '::before')
+  const round = button.dataset.size === 'round'
+  const face = round ? before : own
+  const height = round ? parseFloat(before.height) : button.clientHeight
+  if (Math.abs(button.getBoundingClientRect().height - 44) > 0.5) problems.push(`its target ${button.getBoundingClientRect().height} high`)
+  if (Math.abs(height - 36) > 0.5) problems.push(`its face ${height} high`)
+  if (own.backgroundColor !== clear || face.backgroundColor !== clear || face.borderTopColor !== clear) problems.push(`its face ${own.backgroundColor} ${face.backgroundColor} under ${face.borderTopColor}`)
+  if (!round && own.backgroundClip !== 'padding-box') problems.push(`its ground over its ${own.backgroundClip}`)
+  return problems
 }
 
 // Runs in the page, on the small round button: what is not drawn as its
