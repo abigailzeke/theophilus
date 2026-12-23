@@ -121,9 +121,11 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
         tmp_path, started):
     theophilus, runner = begun(tmp_path, started)
     given = panels(theophilus)
-    assert list(given) == ["memory", "usage", "files", "own:theophilus",
-                           *BUILT_IN]
-    assert [given[id]["blocks"] for id in ("memory", "usage", "files")] == [
+    assert list(given) == ["queue", "memory", "usage", "files",
+                           "own:theophilus", *BUILT_IN]
+    assert [given[id]["blocks"] for id in ("queue", "memory", "usage",
+                                           "files")] == [
+        [{"kind": "text", "text": "Nothing to answer."}],
         [{"kind": "status", "tone": "waiting", "text": "Not updated yet"},
          {"kind": "pairs", "pairs": [
              {"name": "Next update",
@@ -133,7 +135,7 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
     assert [id for id, panel in given.items() if panel["shown"]] == [
-        "memory", "usage", "files"]
+        "queue", "memory", "usage", "files"]
     # The Tool server is registered from its own table, and no run has
     # named it yet; the built-in tools are in every run.
     assert given["own:theophilus"]["state"] == "not seen"
@@ -149,8 +151,9 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
     output(theophilus, "plan.md")
     output(theophilus, "days.md", 5)
     given = panels(theophilus)
-    assert list(given) == ["memory", "usage", "files", "own:theophilus",
-                           "connection:fares", MAIL, BOARD, *BUILT_IN]
+    assert list(given) == ["queue", "memory", "usage", "files",
+                           "own:theophilus", "connection:fares", MAIL, BOARD,
+                           *BUILT_IN]
     assert {id: (given[id]["title"], given[id]["state"]) for id in (
         "own:theophilus", "connection:fares", MAIL, BOARD)} == {
         "own:theophilus": ("Theophilus", "connected"),
@@ -167,10 +170,10 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
 
 @pytest.mark.parametrize("panel, blocks", [
     (MAIL, [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "2"}]}]),
-    # Its tools are the agent's two, from its own table: this run lists the
+    # Its tools are the agent's five, from its own table: this run lists the
     # permission tool too, which no recorded run of Claude Code does.
     ("own:theophilus",
-     [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "2"}]}]),
+     [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "5"}]}]),
     ("built-in:Read",
      [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "1"}]}]),
     # What a connector that needs a sign-in offers is not known.
@@ -291,7 +294,7 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     filled = eventually(lambda: named(theophilus, "dashboard",
                                       "panel_filled"))
     assert {entry.fields["panel"] for entry in filled} == {
-        "memory", "usage", "files", "connection:fares"}
+        "queue", "memory", "usage", "files", "connection:fares"}
     logged = json.dumps([[kept.entry.name, dict(kept.entry.fields)]
                          for kept in entries(theophilus)], default=str)
     for word in ("Zanzibar", "hidden", "0.37", str(RESETS), "Not updated",

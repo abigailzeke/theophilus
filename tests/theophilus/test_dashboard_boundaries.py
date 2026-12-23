@@ -2,7 +2,10 @@
 source as test_boundaries.py reads the rest: the registry and the blocks
 know no other module, a definition knows the blocks alone, the file knows
 the interface it is reached by and the writer of a whole file, and the join
-knows the three interfaces it joins and none of what is behind them."""
+knows the three interfaces it joins and none of what is behind them. And
+what may know of the work queue: the tools that change it, the panel that
+shows it, the log that records it and the root that wires them, so that
+nothing that decides a permission reads an answer."""
 
 import pytest
 
@@ -11,6 +14,8 @@ from test_boundaries import KNOWN, imports, is_standard
 BLOCKS = "theophilus.panel_blocks"
 DEFINITIONS = "theophilus.panel_definitions"
 REGISTRY = "theophilus.tool_registry"
+QUEUE = "theophilus.work_queue"
+TOOLS = "theophilus.queue_tools"
 
 # Each part, with every module of the package it may import.
 MAY_KNOW = {
@@ -23,7 +28,11 @@ MAY_KNOW = {
     "theophilus.own_data": {
         BLOCKS, REGISTRY, "theophilus.outputs", "theophilus.ports.files",
         "theophilus.ports.memory", "theophilus.ports.provider",
-        "theophilus.ports.secret_store"},
+        "theophilus.ports.secret_store", QUEUE},
+    QUEUE: {BLOCKS, "theophilus.file_types", "theophilus.ports.files",
+            "theophilus.whole_file"},
+    TOOLS: {BLOCKS, QUEUE, "theophilus.outputs", "theophilus.ports.files",
+            "theophilus.ports.notices"},
     "theophilus.dashboard": {BLOCKS, DEFINITIONS, REGISTRY},
 }
 
@@ -46,3 +55,13 @@ def test_no_other_part_reaches_the_file_or_the_registry(name):
     if name not in ("theophilus.composition", *MAY_KNOW):
         assert REGISTRY not in reached
         assert "theophilus.tool_sources" not in reached
+
+
+@pytest.mark.parametrize("name", sorted(KNOWN))
+def test_the_queue_is_known_to_what_changes_shows_and_records_it(name):
+    reached = set(imports(name, KNOWN[name].read_text(encoding="utf-8")))
+    if name not in ("theophilus.composition", "theophilus.recording",
+                    "theophilus.own_data", TOOLS):
+        assert QUEUE not in reached
+    if name not in ("theophilus.composition", "theophilus.tool_server"):
+        assert TOOLS not in reached

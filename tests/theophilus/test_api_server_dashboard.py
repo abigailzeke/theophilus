@@ -95,6 +95,8 @@ def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
 
 def test_every_panel_is_given_the_hidden_among_them(world):
     assert world.panels() == [
+        {"id": "queue", "title": "Work queue", "tool": None, "state": None,
+         "shown": True, "blocks": [LINE], "failure": None},
         {"id": "memory", "title": "Memory", "tool": None, "state": None,
          "shown": True, "blocks": [], "failure": None},
         {"id": "usage", "title": "Usage", "tool": None, "state": None,
@@ -109,10 +111,10 @@ def test_every_panel_is_given_the_hidden_among_them(world):
 def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):
     status, _, body = world.show(MAIL, True)
     assert status == 200 and body == {"panels": world.panels()}
-    assert [panel["shown"] for panel in body["panels"]] == [True] * 4
+    assert [panel["shown"] for panel in body["panels"]] == [True] * 5
     status, _, body = world.show("usage", False)
     assert [(panel["shown"], panel["blocks"]) for panel in body["panels"]
-            ][1] == (False, [])
+            ][2] == (False, [])
     kept = json.loads((world.folder / FILE_NAME).read_text())
     assert kept["shown"] == {MAIL: True, "usage": False}
 
@@ -203,7 +205,7 @@ def test_a_file_that_cannot_be_read_once_is_kept_and_says_failed(
 def test_a_file_of_a_newer_version_is_kept_and_the_choice_refused(world):
     newer = b'{"version": 2, "shown": {"usage": false}, "interval": 15}'
     (world.folder / FILE_NAME).write_bytes(newer)
-    assert [panel["shown"] for panel in world.panels()][:3] == [True] * 3
+    assert [panel["shown"] for panel in world.panels()][:4] == [True] * 4
     status, _, data = world.show("memory", False)
     assert (status, data) == (409, {
         "error": "newer_version",
@@ -232,7 +234,7 @@ def test_a_choice_is_logged_by_the_panels_id_and_what_was_chosen(world):
 def test_a_file_that_counts_as_no_choice_is_logged_with_why(world):
     (world.folder / FILE_NAME).write_text(f'{{"{WORD}": 1}}')
     assert [panel["shown"] for panel in world.panels()] == [
-        True, True, True, False]
+        True, True, True, True, False]
     [entry] = world.logged("dashboard.read")
     assert (entry.level, dict(entry.fields)) == (
         "warning", {"caller": "api_server", "reason": "not_choices"})
@@ -245,7 +247,7 @@ def test_each_panel_filled_is_logged_and_never_a_word_of_it(world):
     assert [(entry.level, entry.outcome, dict(entry.fields))
             for entry in filled] == [
         ("debug", "ok", {"panel": panel, "dropped": 0})
-        for panel in ("memory", "usage", "files")]
+        for panel in ("queue", "memory", "usage", "files")]
     assert all(entry.duration_ms is not None for entry in filled)
     assert WORD not in repr(world.log.entries)
 
@@ -256,10 +258,10 @@ def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
             raise RuntimeError(f"{WORD} is not here")
         return [LINE, {"kind": "text", "text": f"{WORD}\n"}, WORD]
     world.own = own
-    first, second, *_ = world.panels()
+    _, first, second, *_ = world.panels()
     assert (first["blocks"], first["failure"]) == ([], "failed")
     assert (second["blocks"], second["failure"]) == ([LINE], None)
-    memory, usage, _ = world.logged("panel_filled")
+    _, memory, usage, _ = world.logged("panel_filled")
     assert (memory.level, memory.outcome, memory.fields["panel"]) == (
         "error", "RuntimeError", "memory")
     # Where it failed, as any other unexpected failure is logged: by each
@@ -278,8 +280,8 @@ def test_a_panel_whose_failure_is_expected_is_logged_with_no_trace(world):
     def own(definition):
         raise NotFilled("memory_unavailable")
     world.own = own
-    assert world.panels()[0]["failure"] == "memory_unavailable"
-    entry = world.logged("panel_filled")[0]
+    assert world.panels()[1]["failure"] == "memory_unavailable"
+    entry = world.logged("panel_filled")[1]
     assert (entry.level, entry.outcome, dict(entry.fields)) == (
         "warning", "NotFilled", {"panel": "memory",
                                  "reason": "memory_unavailable"})

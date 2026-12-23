@@ -30,6 +30,7 @@ from test_composition import SOURCE, environment, placed, request
 from theophilus.composition import CHAT_TIMEOUT, PERMISSION_TOOL, Theophilus
 from theophilus.guardrails import ENDED, NO_TURN, Waiting
 from theophilus.ports.memory import Parties
+from theophilus.tool_server import UNASKED
 from theophilus.user_settings import Grant, UserSettings
 
 FARES = "mcp__fares__check"
@@ -141,14 +142,12 @@ def send_later(theophilus):
     return thread, sent
 
 
-def test_the_tool_server_serves_the_search_present_and_permission_tools(
+def test_the_tool_server_serves_the_agents_tools_and_the_permission_tool(
         named):
     theophilus, _, _ = named
     host, port = theophilus.tools.address
     assert host == "127.0.0.1" and port > 0
-    assert tools_list(theophilus.tools.url) == ["search_memory",
-                                                "present_file",
-                                                PERMISSION_TOOL]
+    assert tools_list(theophilus.tools.url) == [*UNASKED, PERMISSION_TOOL]
     assert call(theophilus.tools.url, "search_memory",
                 {"words": "boat"}).startswith("No rows")
 
@@ -281,8 +280,7 @@ def test_the_entry_point_starts_both_servers_and_the_agent_can_search(
                           r"[0-9]+/mcp)", line)
         assert found, line
         url = found.group(1)
-        assert tools_list(url) == ["search_memory", "present_file",
-                                   PERMISSION_TOOL]
+        assert tools_list(url) == [*UNASKED, PERMISSION_TOOL]
         assert call(url, "search_memory", {"words": "boat"}).startswith(
             "No rows")
         assert json.loads(call(url, PERMISSION_TOOL, ASKED)) == \

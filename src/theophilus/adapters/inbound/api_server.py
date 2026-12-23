@@ -1734,6 +1734,8 @@ class _Handler(BaseHTTPRequestHandler):
                        session retried
           servers      the MCP servers a message's run named as it
                        started kept, as GET /api/mcp-servers returns them
+          queue        an item of the work queue added, changed or settled
+                       by the agent
 
         A change is announced where it is made, once it is made, by the use
         case or by this server, so a read begun once its notice is heard
@@ -2734,12 +2736,12 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now; [] for a panel that is hidden,
                that has nothing to say, or that could not be filled
-      failure  null, or why it could not be filled: "memory_unavailable" or
-               "failed"
+      failure  null, or why it could not be filled: "memory_unavailable",
+               "queue_unread" or "failed"
 
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what
-    the panels show: "settings", "servers", "session", "memory",
+    the panels show: "queue", "settings", "servers", "session", "memory",
     "reply_ended" and "outputs"."""
     return api.dashboard.read()
 

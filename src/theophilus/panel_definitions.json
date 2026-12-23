@@ -1,6 +1,16 @@
 {
   "panels": [
     {
+      "id": "queue",
+      "title": "Work queue",
+      "source": "own",
+      "shown": true,
+      "blocks": {
+        "list": ["title", "note", "detail", "time"],
+        "text": ["text"]
+      }
+    },
+    {
       "id": "memory",
       "title": "Memory",
       "source": "own",

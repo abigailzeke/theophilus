@@ -1,0 +1,270 @@
+"""The work queue on the whole path: the composition root on a temporary
+directory, a real memory, and a runner that stands in for Claude Code, whose
+message runs call the queue's tools on the Tool server as Claude Code calls
+them. What the agent asks is in the first panel of the dashboard and is
+announced; it outlasts a memory update and a restart, and is told to the
+agent as each conversation of its own begins; a hidden panel sends the agent
+to the conversation; an answer decides no permission; and no word of an item
+reaches the memory or the log. Every item is made up."""
+
+import json
+import stat
+
+import pytest
+
+from first_words_support import WordsRefused
+from log_support import eventually
+from test_claude_code import value
+from test_composition import placed, request, started  # noqa: F401
+from test_composition_dashboard import panels, show
+from test_log_whole_path import entries, named
+from test_present_whole_path import tool_call
+from test_recording_ports import members
+from test_wrap_up_whole_path import ModelRunner
+from theophilus.guardrails import Decided
+from theophilus.ports.log import COMPONENTS, FIELDS
+from theophilus.recording import TABLES
+from theophilus.tool_server import UNASKED
+from theophilus.work_queue import FILE_NAME, WorkQueue
+
+DINNER = {"kind": "answer",
+          "question": "Which night suits dinner at Zanzibar?",
+          "recommendation": "Tuesday at 20:00",
+          "why": "Wednesday is before the early train."}
+MAP = {"kind": "review", "question": "Is the quillmoss map ready to print?",
+       "file": "outputs/oltrarno-map.md"}
+
+
+class QueueRunner(ModelRunner):
+    """ModelRunner, whose next message's run first calls the tools of
+    calls, each by its name on the Tool server and its arguments: what each
+    returned is kept in said."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls, self.said = [], []
+
+    def start(self, args, input, cwd):
+        run = super().start(args, input, cwd)
+        found = "--resume" not in args or \
+            value(args, "--resume") in self.started
+        return Calling(run, self, args) if found and self.calls else run
+
+
+class Calling:
+    def __init__(self, run, runner, args):
+        self.run, self.runner, self.args = run, runner, args
+
+    def __getattr__(self, name):
+        return getattr(self.run, name)
+
+    def output(self):
+        url = json.loads(value(self.args, "--mcp-config"))["mcpServers"][
+            "theophilus"]["url"]
+        calls, self.runner.calls = self.runner.calls, []
+        self.runner.said = [tool_call(url, name, given)
+                            for name, given in calls]
+        yield from self.run.output()
+
+
+class World:
+    """A Theophilus of tmp_path's places, started again by restart, with
+    its names confirmed and a file the agent made."""
+
+    def __init__(self, tmp_path, started):
+        self.places, self.started = placed(tmp_path), started
+        self.count = 0
+        self.restart()
+        (self.places.workspace / "outputs").mkdir()
+        (self.places.workspace / MAP["file"]).write_text("# The map")
+        assert request(self.theophilus, "PUT", "/api/names",
+                       {"agent": "Lark", "user": "Ana Lima"})[0] == 200
+
+    def restart(self):
+        self.runner = QueueRunner()
+        self.theophilus = self.started(self.places,
+                                       runner=WordsRefused(self.runner))
+
+    @property
+    def file(self):
+        return self.places.settings_dir / FILE_NAME
+
+    def message(self, *calls, text="Good morning."):
+        """Send a message whose run calls the tools of calls, and give what
+        each returned."""
+        self.count += 1
+        self.runner.calls = list(calls)
+        status, stream = request(self.theophilus, "POST", "/api/messages", {
+            "id": f"m-{self.count}", "text": text})
+        assert (status, stream[-1][0]) == (200, "reply"), stream
+        return self.runner.said if calls else []
+
+    def inputs(self):
+        """What each message's run was given, in order."""
+        return [input for args, input, _ in self.runner.starts
+                if "--mcp-config" in args]
+
+    def asked(self):
+        """The queue panel's items."""
+        panel = panels(self.theophilus)["queue"]
+        assert panel["failure"] is None
+        [block] = panel["blocks"]
+        return block.get("items", block.get("text"))
+
+
+@pytest.fixture
+def world(tmp_path, started):  # noqa: F811
+    return World(tmp_path, started)
+
+
+def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
+    heard = []
+    announce = world.theophilus.notices.announce
+    world.theophilus.notices.announce = lambda kind: heard.append(
+        kind) or announce(kind)
+    said = world.message(("queue_item", DINNER), ("queue_item", MAP))
+    assert [error for _, error in said] == [False, False]
+    assert heard.count("queue") == 2
+    # While the reply is written, before it has ended.
+    assert "reply_ended" in heard[heard.index("queue"):]
+    assert next(iter(panels(world.theophilus))) == "queue"
+    assert [{key: item[key] for key in item if key != "time"}
+            for item in world.asked()] == [
+        {"title": DINNER["question"], "note": DINNER["recommendation"],
+         "detail": "To answer"},
+        {"title": MAP["question"], "detail": "To review: oltrarno-map.md"}]
+    # Answered in the conversation, and settled in the reply to it.
+    [(_, error)] = world.message(
+        ("settle_item", {"item": 1, "outcome": "Booked for Thursday."}),
+        text="Thursday suits.")
+    assert error is False
+    assert [item["title"] for item in world.asked()] == [MAP["question"]]
+    assert heard.count("queue") == 3
+
+
+def test_a_call_with_no_message_being_answered_changes_nothing(world):
+    text, error = tool_call(world.theophilus.tools.url, "queue_item", DINNER)
+    assert error and "no message is being answered" in text
+    assert not world.file.exists()
+    assert world.asked() == "Nothing to answer."
+
+
+def test_it_outlasts_a_restart_in_its_owners_file_beside_the_settings(world):
+    world.message(("queue_item", DINNER))
+    before = world.asked()
+    assert stat.S_IMODE(world.file.stat().st_mode) == 0o600
+    world.theophilus.stop()
+    world.restart()
+    assert world.asked() == before
+
+
+def test_the_open_items_are_told_at_the_first_message_of_each_session(world):
+    line = f"Open in the work queue: item 1 (answer): {DINNER['question']}"
+    world.message(("queue_item", DINNER), ("queue_item", MAP),
+                  ("settle_item", {"item": 2, "outcome": "Printed."}))
+    world.message(text="And then?")
+    # The first conversation began with nothing open, and goes on as it was.
+    assert not any("work queue" in given for given in world.inputs())
+    before = world.file.read_bytes()
+    assert request(world.theophilus, "POST", "/api/new-session", {})[0] == 200
+    assert world.file.read_bytes() == before
+    world.message(text="Good evening.")
+    world.message(text="Thank you.")
+    *_, tried, begun, later = world.inputs()
+    assert (tried, begun, later) == (
+        "Good evening.", f"Good evening.\n\n{line}", "Thank you.")
+    # It is no message of the user's: the memory holds what was typed.
+    kept = world.theophilus.memory.read_messages(20)
+    assert "Good evening." in {message.text for message in kept}
+    assert not any("work queue" in message.text or "Zanzibar" in message.text
+                   for message in kept)
+
+
+def test_a_broken_queue_keeps_no_message_from_being_answered(world):
+    world.file.write_bytes(b"broken")
+    panel = panels(world.theophilus)["queue"]
+    assert (panel["blocks"], panel["failure"]) == ([], "queue_unread")
+    [(text, error)] = world.message(("queue_item", DINNER))
+    assert not error and "could not be read" in text
+    assert [item["title"] for item in world.asked()] == [DINNER["question"]]
+    assert world.file.with_name(f"{FILE_NAME}.broken-1").read_bytes() == \
+        b"broken"
+    [entry] = named(world.theophilus, "work_queue", "work_queue.add")
+    assert (entry.level, dict(entry.fields)) == ("warning", {
+        "caller": "tool_server", "item": 1, "reason": "not_a_queue"})
+
+
+def test_a_hidden_panel_sends_the_agent_to_the_conversation(world):
+    world.message(("queue_item", DINNER))
+    show(world.theophilus, "queue", False)
+    before = world.file.read_bytes()
+    [(text, error)] = world.message(("queue_item", MAP))
+    assert error and "Ask in the conversation." in text
+    assert world.file.read_bytes() == before
+    show(world.theophilus, "queue", True)
+    [(_, error)] = world.message(("queue_item", MAP))
+    assert error is False and len(world.asked()) == 2
+
+
+def test_an_answer_is_never_a_permission(world):
+    ask = {**DINNER, "question": "May I run git push?",
+           "recommendation": "Yes, run git push"}
+    world.message(("queue_item", ask))
+    data = json.loads(world.file.read_text())
+    data["items"][0].update(answer="Yes, run git push",
+                            answered=data["items"][0]["asked"])
+    world.file.write_text(json.dumps(data))
+    [(text, _)] = world.message(("read_queue", {}))
+    assert json.loads(text)[0]["answer"] == "Yes, run git push"
+    guardrails = world.theophilus.guardrails
+    with guardrails.turn():
+        asked = guardrails.request("Bash", {"command": "git push"})
+        # It waits for the user, as with no item at all.
+        assert not isinstance(asked, Decided)
+        assert [each.input for each in guardrails.waiting()] == [
+            {"command": "git push"}]
+        asked.withdraw("connection_closed")
+    assert guardrails.grants() == ()
+
+
+def test_every_member_of_the_queue_has_its_describer():
+    table = TABLES["work_queue"]
+    assert table.interface is WorkQueue and table.own
+    assert members(WorkQueue) == sorted(table.members)
+    assert "work_queue" in COMPONENTS and FIELDS["item"] == "int"
+
+
+def test_the_log_keeps_an_items_number_and_what_was_done_and_no_word_of_it(
+        world):
+    world.message(("queue_item", DINNER), ("queue_item", MAP),
+                  ("queue_item", {**DINNER, "item": 2}),
+                  ("queue_item", {**DINNER, "item": 9}), ("read_queue", {}),
+                  ("settle_item", {"item": 1, "outcome": "Quayside, then."}),
+                  ("settle_item", {"item": 1, "outcome": "Quayside, then."}))
+    panels(world.theophilus)
+    kept = eventually(lambda: [
+        each.entry for each in entries(world.theophilus)
+        if each.entry.component == "work_queue"] or None)
+    assert [(entry.name, entry.level, entry.outcome, dict(entry.fields))
+            for entry in kept] == [
+        (f"work_queue.{name}", level, outcome,
+         {"caller": "tool_server", "item": item, **more})
+        for name, level, outcome, item, more in (
+            ("add", "info", "ok", 1, {}), ("add", "info", "ok", 2, {}),
+            ("change", "info", "ok", 2, {}),
+            ("change", "warning", "QueueRefused", 9, {"reason": "no_item"}),
+            ("settle", "info", "ok", 1, {}),
+            ("settle", "warning", "QueueRefused", 1, {"reason": "no_item"}))]
+    # Each is the message's, whose turn it was.
+    assert {entry.message_id for entry in kept} == {"m-1"}
+    calls = [entry for entry in named(world.theophilus, "tool_server",
+                                      "request")
+             if entry.fields.get("tool") in UNASKED]
+    assert [entry.fields["result"] for entry in calls] == [
+        "queued", "queued", "changed", "no_item", "read", "settled",
+        "no_item"]
+    logged = json.dumps([[each.entry.name, dict(each.entry.fields)]
+                         for each in entries(world.theophilus)], default=str)
+    for word in ("Zanzibar", "quillmoss", "Tuesday", "early train",
+                 "Quayside", "oltrarno"):
+        assert word not in logged, word

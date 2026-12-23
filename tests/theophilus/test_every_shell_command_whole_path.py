@@ -36,6 +36,11 @@ HELD_BACK = ("echo x >> .zshrc", "rm -rf /tmp/work")
 UNASKED = ("touch a.txt", "echo y > /tmp/other/out.txt",
            "python3 -c \"open('.zshrc','a').write('x')\"")
 
+# The Tool server's tools a message's run allows unasked.
+OWN_TOOLS = [f"mcp__theophilus__{name}" for name in (
+    "search_memory", "present_file", "queue_item", "read_queue",
+    "settle_item")]
+
 
 def allowed(args):
     at = args.index("--allowedTools") + 1
@@ -181,8 +186,7 @@ def test_a_run_under_the_setting_asks_only_what_the_providers_checks_hold(
         thread.join(20)
         [run] = runner.runs
         assert run.ruled
-        assert allowed(run.args) == ["mcp__theophilus__search_memory",
-                                     "mcp__theophilus__present_file", "Bash"]
+        assert allowed(run.args) == [*OWN_TOOLS, "Bash"]
         assert run.unasked == list(UNASKED)
         assert run.asked == list(HELD_BACK)
         assert run.answers == [{"behavior": "allow"}] * 2
@@ -226,8 +230,7 @@ def test_a_run_without_the_setting_is_decided_by_the_grants_as_before(
         thread.join(20)
         [run] = runner.runs
         assert not run.ruled
-        assert allowed(run.args) == ["mcp__theophilus__search_memory",
-                                     "mcp__theophilus__present_file"]
+        assert allowed(run.args) == OWN_TOOLS
         assert run.asked == ["git status", "rm x"]
         assert run.answers[0] == {"behavior": "allow"}
         assert run.answers[1]["behavior"] == "deny"

@@ -1,7 +1,10 @@
 """The server's own data for the dashboard: a read model of what the
-server knows by itself, as the blocks of its three panels, and of a tool,
+server knows by itself, as the blocks of its four panels, and of a tool,
 as those of the generic one.
 
+  queue   the open items of the work queue, in the order asked, each by what
+          is asked, the answer the agent recommends, what is to be done with
+          it and the file it is about, and when it was asked
   memory  how the memory's latest update stands, when the memory was last
           updated and when it next is, as conversation.memory_update
           gives them
@@ -12,11 +15,11 @@ as those of the generic one.
 
 Each is read when it is asked for, through what the class is given, and
 nothing of it is kept. Where the server has nothing yet, a panel says so:
-the memory's says that it has not been updated, with its next update; the
-usage's and the files' hold one line of text. A file whose name leaves
-nothing to read is left out. No model is called. Data
-that cannot be read raises NotFilled for a memory that is unavailable, and
-whatever else was raised as it is."""
+the memory's says that it has not been updated, with its next update; each
+of the others holds one line of text. A file whose name leaves nothing to
+read is left out. No model is called. Data that cannot be read raises
+NotFilled for a memory that is unavailable and for a queue that is unread,
+and whatever else was raised as it is."""
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -40,8 +43,16 @@ from theophilus.ports.memory import MemoryUnavailable
 from theophilus.ports.provider import Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.tool_registry import Entry
+from theophilus.work_queue import (
+    ANSWER,
+    COMMENT,
+    REVIEW,
+    Item,
+    QueueUnread,
+)
 
 # The panels, by their definitions' IDs.
+QUEUE = "queue"
 MEMORY = "memory"
 USAGE = "usage"
 FILES = "files"
@@ -61,7 +72,11 @@ STANDINGS = {None: (WAITING, "Not updated yet"),
              "done": (GOOD, "Updated"),
              "failed": (WRONG, "Update failed")}
 
+# What an item of the work queue is for, by its kind.
+ASKS = {ANSWER: "To answer", REVIEW: "To review", COMMENT: "To comment on"}
+
 # The other words a user reads.
+NO_ITEMS = "Nothing to answer."
 LAST_UPDATE = "Last update"
 NEXT_UPDATE = "Next update"
 WEEK = "Week"
@@ -70,8 +85,10 @@ NO_USAGE = "No usage reported yet."
 NO_FILES = "No files yet."
 TOOLS = "Tools"
 
-# Why a panel could not be filled, for a memory that is unavailable.
+# Why a panel could not be filled, for a memory that is unavailable and for
+# a work queue that cannot be read.
 MEMORY_UNAVAILABLE = "memory_unavailable"
+QUEUE_UNREAD = "queue_unread"
 
 # What fills a panel: its blocks, each a JSON object.
 Blocks = list[dict[str, Any]]
@@ -80,24 +97,42 @@ Blocks = list[dict[str, Any]]
 class OwnData:
     """The server's own panels, read through what it is given.
 
+    queue: returns the work queue's items that are not settled, in the order
+        asked.
     update: returns how the memory's latest update stands, as
         conversation.memory_update does.
     usage: returns the account's latest Usage, or None.
     newest: given how many, returns the newest files under outputs/, the
         newest first."""
 
-    def __init__(self, *, update: Callable[[], Mapping[str, Any]],
+    def __init__(self, *, queue: Callable[[], Sequence[Item]],
+                 update: Callable[[], Mapping[str, Any]],
                  usage: Callable[[], Usage | None],
                  newest: Callable[[int], Sequence[Output]]) -> None:
+        self._queue = queue
         self._update = update
         self._usage = usage
         self._newest = newest
         self._panels: Mapping[str, Callable[[], Blocks]] = {
-            MEMORY: self._memory, USAGE: self._used, FILES: self._files}
+            QUEUE: self._asked, MEMORY: self._memory, USAGE: self._used,
+            FILES: self._files}
 
     def read(self, panel: str) -> Blocks:
         """Return the blocks of the panel whose ID is panel, read now."""
         return self._panels[panel]()
+
+    def _asked(self) -> Blocks:
+        try:
+            items = self._queue()
+        except QueueUnread as error:
+            raise NotFilled(QUEUE_UNREAD) from error
+        if not items:
+            return [{"kind": TEXT, "text": NO_ITEMS}]
+        return [{"kind": LIST, "items": [
+            {"title": item.question, "note": item.recommendation,
+             "detail": ASKS[item.kind] if item.file is None else
+             _name_shown(item.file, f"{ASKS[item.kind]}: "),
+             "time": item.asked.isoformat()} for item in items]}]
 
     def _memory(self) -> Blocks:
         try:
@@ -127,18 +162,19 @@ class OwnData:
         newest = self._newest(FILES_SHOWN)
         if not newest:
             return [{"kind": TEXT, "text": NO_FILES}]
-        named = [(_name_shown(output), output) for output in newest]
+        named = [(_name_shown(output.path), output) for output in newest]
         return [{"kind": LIST, "items": [
             {"title": name, "time": changed_at(output)}
             for name, output in named if name]}]
 
 
-def _name_shown(output: Output) -> str:
-    """A file's name as one line, with its extension where it is cut; or ""
-    for a name that leaves nothing to read, as one of spaces alone."""
-    path = PurePosixPath(output.path)
-    extension = len(path.suffix)
-    return one_line(path.name,
+def _name_shown(path: str, before: str = "") -> str:
+    """The name of the file at path as one line, after before, with its
+    extension where it is cut; or "" for a name that leaves nothing to read,
+    as one of spaces alone, with nothing before it."""
+    named = PurePosixPath(path)
+    extension = len(named.suffix)
+    return one_line(before + named.name,
                     extension if extension <= EXTENSION_LENGTH else 0)
 
 

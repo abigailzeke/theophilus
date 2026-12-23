@@ -88,6 +88,13 @@ What the parts share:
   What fills a panel is bound to its sources here, each by its word in a
   definition, and no source is the provider's: no run is started for a
   panel.
+- The work queue: what the agent asks the user, in a file beside the
+  Settings file, behind a proxy for each caller: the Tool server, whose
+  tools for it change it while the API server is answering a message, and
+  are told by the dashboard whether its panel is shown; the dashboard,
+  whose panel shows it; and the Chat turn, which gives the provider the
+  open items to open a conversation with. The tools announce each change
+  to the notice board.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
@@ -187,6 +194,7 @@ from theophilus import (
     __version__,
     own_data,
     panel_definitions,
+    queue_tools,
     tool_registry,
     tool_sources,
 )
@@ -250,6 +258,7 @@ from theophilus.user_settings import (
     SettingsUnreadable,
     UserSettings,
 )
+from theophilus.work_queue import WorkQueue
 
 __all__ = ["main"]
 
@@ -610,13 +619,29 @@ class Theophilus:
         notices_of = {caller: recorder.proxy(self.notices, caller, "notices")
                       for caller in ("chat_turn", "first_words", "naming",
                                      "wrap_up", "memory_task")}
+        # The work queue, beside the Settings file, behind a proxy for each
+        # caller, and the agent's tools for it, which the Tool server is
+        # given at start.
+        queue = WorkQueue(configuration.settings_dir)
+        self._queue_of = {caller: recorder.proxy(queue, caller, "work_queue")
+                          for caller in ("chat_turn", "tool_server",
+                                         "dashboard")}
+        self.queue_tools = queue_tools.QueueTools(
+            self._queue_of["tool_server"],
+            turn=lambda: self.api.answering,
+            shown=lambda: self.dashboard.shown(own_data.QUEUE),
+            files=self._files_of["tool_server"],
+            notices=recorder.proxy(self.notices, "tool_server", "notices"),
+            clock=clock)
         self.chat = recorder.chat(_in_turn(
             partial(chat_turn, memory=memory_of["chat_turn"],
                     provider=self.provider,
                     names=_names_of(settings_of["chat_turn"]),
                     new_session=new_session, clock=clock,
                     notices=notices_of["chat_turn"],
-                    written=self.board.close), self.guardrails))
+                    written=self.board.close,
+                    opening=partial(queue_tools.opening, self._queue_of[
+                        "chat_turn"].unsettled)), self.guardrails))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],
             provider=self.first_words_provider,
@@ -739,7 +764,8 @@ class Theophilus:
             log=recorder.stamped(), begin=recorder.bound,
             files=self._files_of["tool_server"],
             board=recorder.presenting(self.board),
-            turn=lambda: self.api.answering, clock=self._clock)
+            turn=lambda: self.api.answering, queue=self.queue_tools,
+            clock=self._clock)
         self._unwatch = self.guardrails.watch(recorder.watcher)
         self.provider.tool_server = self.tools.url
         self.provider.permission_tool = PERMISSION_TOOL
@@ -844,6 +870,7 @@ class Theophilus:
             servers_seen,
             lambda: tool_sources.built_in(TOOLS)))
         data = own_data.OwnData(
+            queue=self._queue_of["dashboard"].unsettled,
             update=partial(memory_update, SimpleNamespace(
                 open_session=memory.open_session,
                 read_messages=memory.read_messages,

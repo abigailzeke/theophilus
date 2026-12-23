@@ -112,6 +112,14 @@ class Dashboard:
         self._choices.show(panel, shown)
         return True
 
+    def shown(self, panel: str) -> bool:
+        """Whether the panel defined whose ID is panel is shown now, by the
+        user's choice or by default. No panel is filled for it."""
+        chosen = self._choices.read().shown
+        return any(chosen.get(panel, definition.shown)
+                   for definition in self._definitions.panels
+                   if definition.id == panel)
+
     def _listed(self, chosen: Mapping[str, bool]
                 ) -> list[tuple[Definition, Entry | None]]:
         """Every panel's definition, in order, with its tool's entry."""

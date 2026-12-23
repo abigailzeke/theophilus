@@ -117,6 +117,19 @@ def test_only_a_panel_that_is_shown_is_filled(world):
     assert world.filled == [(FARES.id, FARES)] * 2
 
 
+def test_whether_a_defined_panel_is_shown_is_told_with_nothing_filled(world):
+    world.tools = None  # Never read for it.
+    assert world.dashboard.shown("weather") is True
+    assert world.dashboard.shown("events") is False
+    world.kept.shown.update({"weather": False, "events": True,
+                             FARES.id: True})
+    assert world.dashboard.shown("weather") is False
+    assert world.dashboard.shown("events") is True
+    # An ID that no definition has is no panel defined.
+    assert world.dashboard.shown(FARES.id) is False
+    assert world.filled == []
+
+
 def test_a_choice_is_kept_and_an_id_with_none_takes_its_default(world):
     assert world.dashboard.show("weather", False) is True
     assert world.dashboard.show(FARES.id, True) is True

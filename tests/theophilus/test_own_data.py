@@ -1,5 +1,5 @@
 """The server's own data for the dashboard (theophilus.own_data): what each
-of its three panels holds, what each says when the server has nothing yet,
+of its four panels holds, what each says when the server has nothing yet,
 and what the generic panel says of a tool. Every block is held to its
 panel's definition as it ships. Every file and time is made up."""
 
@@ -25,6 +25,7 @@ from theophilus.tool_registry import (
     Entry,
     Tool,
 )
+from theophilus.work_queue import Asked, QueueUnread, WorkQueue
 
 AT_FOUR = datetime(2026, 12, 13, 4, 0,
                    tzinfo=timezone(timedelta(hours=8)))
@@ -59,8 +60,14 @@ def files():
 
 
 @pytest.fixture
-def own(memory, files):
-    made = OwnData(update=lambda: memory_update(Reads(memory)),
+def queue(tmp_path):
+    return WorkQueue(tmp_path)
+
+
+@pytest.fixture
+def own(memory, files, queue):
+    made = OwnData(queue=queue.unsettled,
+                   update=lambda: memory_update(Reads(memory)),
                    usage=lambda: made.held, newest=Outputs(files).newest)
     made.held = None
     return made
@@ -79,6 +86,74 @@ def test_it_fills_every_panel_that_ships_as_its_own(own):
     for definition in shipped().panels:
         assert definition.source == OWN
         assert read(own, definition.id)
+
+
+# The work queue.
+
+
+def test_with_nothing_asked_the_queue_says_so(own):
+    assert read(own, "queue") == [
+        {"kind": "text", "text": "Nothing to answer."}]
+
+
+def test_each_open_item_is_a_row_in_the_order_asked(own, queue):
+    for minutes, asked in enumerate((
+            Asked("answer", "Which night suits dinner with Nina?",
+                  "Tuesday at 20:00", "Wednesday is before the early train."),
+            Asked("review", "Is this map ready to print?", "Yes, print it",
+                  file="outputs/florence/oltrarno-map.png"),
+            Asked("comment", "What is missing from the packing list?",
+                  file="outputs/packing-list.md"),
+            Asked("answer", "Is the last page right?",
+                  file="outputs/plan.pdf"))):
+        queue.add(asked, AT_FOUR + timedelta(minutes=minutes))
+    rows = [
+        {"title": "Which night suits dinner with Nina?",
+         "note": "Tuesday at 20:00", "detail": "To answer",
+         "time": "2026-12-13T04:00:00+08:00"},
+        {"title": "Is this map ready to print?", "note": "Yes, print it",
+         "detail": "To review: oltrarno-map.png",
+         "time": "2026-12-13T04:01:00+08:00"},
+        {"title": "What is missing from the packing list?", "note": None,
+         "detail": "To comment on: packing-list.md",
+         "time": "2026-12-13T04:02:00+08:00"},
+        {"title": "Is the last page right?", "note": None,
+         "detail": "To answer: plan.pdf",
+         "time": "2026-12-13T04:03:00+08:00"}]
+    assert own.read("queue") == [{"kind": "list", "items": rows}]
+    queue.settle(2, "Printed.", AT_FOUR)
+    [block] = own.read("queue")
+    assert block["items"] == rows[:1] + rows[2:]
+
+
+def test_a_full_queue_at_its_longest_is_shown_whole(own, queue):
+    line, name = "x" * 200, "y" * 251 + ".md"
+    for _ in range(10):
+        queue.add(Asked("comment", line, line, line, f"outputs/{name}"),
+                  AT_FOUR)
+    [block] = read(own, "queue")
+    assert len(block["items"]) == 10
+    detail = block["items"][0]["detail"]
+    assert detail.startswith("To comment on: yyy")
+    assert detail.endswith("y….md") and len(detail) == 200
+
+
+def test_a_file_whose_name_leaves_nothing_leaves_what_is_asked(own, queue):
+    queue.add(Asked("review", "Ready?", file="outputs/ \n"), AT_FOUR)
+    [block] = own.read("queue")
+    assert block["items"][0]["detail"] == "To review:"
+
+
+def test_a_queue_that_cannot_be_read_is_said_by_a_word(files):
+    def broken():
+        raise QueueUnread("not_a_queue")
+    own = OwnData(queue=broken, update=dict, usage=lambda: None,
+                  newest=lambda most: ())
+    with pytest.raises(NotFilled) as raised:
+        own.read("queue")
+    assert (raised.value.reason, str(raised.value)) == \
+        ("queue_unread", "queue_unread")
+    assert own.read("usage") and own.read("files")
 
 
 # The memory.
@@ -114,12 +189,13 @@ def test_an_update_going_done_and_failed_each_say_how_it_stands(own, memory):
 def test_a_memory_that_is_unavailable_is_said_by_a_word(files, error):
     def broken():
         raise error("palace.db at /a/secret/place")
-    own = OwnData(update=broken, usage=lambda: None, newest=lambda most: ())
+    own = OwnData(queue=lambda: (), update=broken, usage=lambda: None,
+                  newest=lambda most: ())
     with pytest.raises(NotFilled) as raised:
         own.read("memory")
     assert (raised.value.reason, str(raised.value)) == \
         ("memory_unavailable", "memory_unavailable")
-    assert own.read("usage") and own.read("files")
+    assert own.read("queue") and own.read("usage") and own.read("files")
 
 
 # The usage.

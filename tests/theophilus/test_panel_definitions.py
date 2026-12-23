@@ -28,10 +28,11 @@ EVENTS = {"id": "events", "title": "Events", "source": "provider",
                    "tools": ["list_events"], "drops_passed": True}}
 
 
-def test_three_panels_ship_shown_and_filled_by_the_server_itself():
+def test_four_panels_ship_shown_and_filled_by_the_server_itself():
     panels = shipped().panels
     assert [(panel.id, panel.title, panel.source, panel.shown, panel.tool)
             for panel in panels] == [
+        ("queue", "Work queue", OWN, True, None),
         ("memory", "Memory", OWN, True, None),
         ("usage", "Usage", OWN, True, None),
         ("files", "Recent files", OWN, True, None)]
