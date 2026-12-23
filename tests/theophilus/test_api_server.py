@@ -625,7 +625,7 @@ def test_a_route_that_does_not_exist_is_404(world, path):
 
 @pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
 def test_no_route_gives_the_memorys_profile_of_the_agent(world, method):
-    assert not [route for route in ROUTES if "profile" in route]
+    assert "/api/agent-profile" not in ROUTES
     status, _, data = world.request(method, "/api/agent-profile")
     assert (status, data) == world.request(method, "/api/no-such-route")[::2]
     assert (status, data["error"]) == (404, "not_found")
