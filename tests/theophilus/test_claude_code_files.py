@@ -228,6 +228,12 @@ def test_the_agent_read_its_file_and_no_permission_was_asked():
     assert ended["permission_denials"] == [] and ended["num_turns"] == 2
 
 
+def fields_of(log):
+    """What the log's entries hold, without their times, whose digits could
+    be a size's."""
+    return repr([dict(entry.fields) for entry in log.entries])
+
+
 def test_the_log_keeps_the_read_and_nothing_of_the_lines(fake_log):
     recorder = Recorder(fake_log, search_tool=SEARCH_TOOL)
     adapter = provider(FakeRunner(recorded("message-resume-not-found"),
@@ -240,7 +246,7 @@ def test_the_log_keeps_the_read_and_nothing_of_the_lines(fake_log):
                          "path": "/workspace/" + PIER.path}),
         ("tool_returned", {"tool": "Read", "call": "toolu_recorded01",
                            "result": "ok", "decision": "config"})]
-    kept = repr(fake_log.entries)
+    kept = fields_of(fake_log)
     for words in ("File: ", "pier.jpg", "48213", WORDS, "Grey"):
         assert words not in kept, words
 
@@ -252,6 +258,6 @@ def test_with_no_file_read_the_log_holds_nothing_of_a_line():
              on_activity=recorder.activity).submit(
         Submission(LATER.session, CONTEXT, LATER.text, attachments=(PLAN,)))
     assert log.entries
-    kept = repr(log.entries)
+    kept = fields_of(log)
     for words in ("File: ", PLAN.path, "Kestrel", "912", "text/markdown"):
         assert words not in kept, words
