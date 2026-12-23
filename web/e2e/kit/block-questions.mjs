@@ -28,7 +28,7 @@ export default async function blockQuestions(kit) {
   check('nothing in a question takes the keyboard or the look of a control', pressed.length === 0, pressed.join(' | '))
   const list = await page.accessibility.snapshot({ root: await page.$(`${state('block-questions-pictures')} [data-slot=block-questions]`), interestingOnly: false })
   const rows = (list?.children ?? []).filter((child) => child.role === 'listitem').map(wordsOf)
-  const heard = ['To review: A question? Somebody suggests: A suggestion. Its reason, which is a sentence. a-map.png', 'To review: A question? a-picture.png', 'To comment on: A question? a-file.md']
+  const heard = ['To review: A question? Somebody suggests: A suggestion. Its reason, which is a sentence. a-map.png', 'To review: A question? a-picture.png', 'To comment: A question? a-file.md']
   check('block-questions-pictures: a list of three, each heard as what it asks for, its question, what is suggested and its file\'s name, with no picture and no mark', list?.role === 'list' && JSON.stringify(rows) === JSON.stringify(heard) && !/"role":"(image|img|graphics-[a-z]+)"/i.test(JSON.stringify(list)), JSON.stringify({ role: list?.role, rows }))
 }
 

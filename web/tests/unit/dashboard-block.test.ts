@@ -125,7 +125,7 @@ describe('a block of an opened panel', () => {
       'To answer:', 'Which night suits dinner with Nina?', by, 'Tuesday at 20:00', '.', 'Wednesday is the night before your early train.',
       // A suggestion that ends by itself is given no stop.
       'To review:', 'Is this map ready to print?', by, 'Yes, print it.', 'map.md',
-      'To comment on:', 'What is missing from the packing list?', 'packing-list.md',
+      'To comment:', 'What is missing from the packing list?', 'packing-list.md',
       'To answer:', 'Where to?',
     ])
     const said = [...made!.root.querySelectorAll('[data-slot=item-description]')].map((line) => line.textContent!.trim().replace(/\s+/g, ' '))

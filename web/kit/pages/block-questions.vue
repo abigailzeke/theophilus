@@ -16,7 +16,7 @@ const suggestion = { by: 'Somebody suggests:', words: 'A suggestion', stop: '.',
 const reason = { by: 'Somebody says:', words: 'A reason alone, which is a sentence.' }
 const one = (number: number, given: Partial<BlockQuestion> = {}): BlockQuestion => ({ number, asks: 'answer', says: 'To answer:', question: 'A question?', ...given })
 const review: Partial<BlockQuestion> = { asks: 'review', says: 'To review:' }
-const comment: Partial<BlockQuestion> = { asks: 'comment', says: 'To comment on:' }
+const comment: Partial<BlockQuestion> = { asks: 'comment', says: 'To comment:' }
 </script>
 
 <template>

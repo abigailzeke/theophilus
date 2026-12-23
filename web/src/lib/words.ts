@@ -1321,7 +1321,7 @@ export const W = {
     // asks for, as a screen reader hears it where a mark is drawn; whose the
     // answer suggested under one is; and whose a reason with no answer is.
     forYou: (count: number) => `${figure(count)} for you`,
-    asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment on:' },
+    asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment:' },
     suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
     says: (agent: string) => (agent ? `${isolated(agent)} says:` : 'The agent says:'),
     // The words that join a panel's own in the sentence a screen reader
