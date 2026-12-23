@@ -535,9 +535,10 @@ NOTICES = Table(Notices, "notices", (), {
         if _is_word(call.arg(0, "kind")) else {}),
 })
 
-# A message's files by their presence and their counts alone: never a
-# name, a path, an ID or a byte. Storing and removing change the Workspace,
-# at info; the reads are debug. A store whose pieces raise, as a file
+# A message's files, and the files under outputs/, by their presence,
+# their counts and what came of a removal alone: never a name, a path, an
+# ID or a byte. Storing and removing change the Workspace, at info; the
+# reads are debug. A store whose pieces raise, as a file
 # refused for its bytes or a body that stopped coming does, is a warning.
 FILES = Table(Files, "files", (FileRefused, BodyRefused), {
     "store": Member("info"),
@@ -552,6 +553,12 @@ FILES = Table(Files, "files", (FileRefused, BodyRefused), {
         "info", lambda call: {"removed": call.result} if _ok(call) else {}),
     "uploads": Member(
         "debug", lambda call: {"count": len(call.result)} if _ok(call)
+        else {}),
+    "outputs": Member(
+        "debug", lambda call: {"count": len(call.result)} if _ok(call)
+        else {}),
+    "remove_output": Member(
+        "info", lambda call: {"result": _word(call.result)} if _ok(call)
         else {}),
     "clear_unfinished": Member(
         "info", lambda call: {"deleted": call.result} if _ok(call) else {}),

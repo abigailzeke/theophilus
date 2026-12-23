@@ -13,7 +13,10 @@ writable and searchable by its owner only. A file is removed, a
 temporary one among them, only by remove's own rule. The files under
 OUTPUTS are walked as those under UPLOADS are, with no link followed, and
 each is listed only when its real path, read as it is listed, lies under
-the Workspace's real path followed by /OUTPUTS/.
+the Workspace's real path followed by /OUTPUTS/; and one is removed,
+unlinked, by the same rule, read as it is removed. A known limit, as for
+a sent file: a folder swapped for a link between that reading and the
+unlinking.
 
 A known limit: a folder swapped for a link between the resolving and the
 removing of a file under it, or between the checking of the day's folder
@@ -31,7 +34,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from theophilus.ports.files import (
+    GONE,
+    NOT_A_FILE,
     OUTPUTS,
+    REMOVED,
     UPLOADS,
     Opened,
     Output,
@@ -147,6 +153,34 @@ class WorkspaceFiles:
                 listed.append(Output(output_id(relative), relative,
                                      held.st_size, held.st_mtime_ns))
         return tuple(listed)
+
+    def remove_output(self, path: str) -> str:
+        if not isinstance(path, str) or "\x00" in path:
+            return NOT_A_FILE
+        parts = path.split("/")
+        if len(parts) < 2 or parts[0] != OUTPUTS or \
+                any(part in ("", ".", "..") for part in parts):
+            return NOT_A_FILE
+        root = self._root()
+        given = os.path.join(root, *parts)
+        try:
+            held = os.lstat(given)
+        except (FileNotFoundError, NotADirectoryError):
+            return GONE
+        if not stat.S_ISREG(held.st_mode):
+            return NOT_A_FILE
+        try:
+            real = os.path.realpath(given, strict=True)
+        except (FileNotFoundError, NotADirectoryError):
+            return GONE
+        if not real.startswith(os.path.join(root, OUTPUTS, "")):
+            return NOT_A_FILE
+        try:
+            os.unlink(given)
+        except FileNotFoundError:
+            return GONE
+        _sync(os.path.dirname(given))
+        return REMOVED
 
     def clear_unfinished(self) -> int:
         # Each by remove's own rule, so that a folder swapped for a link

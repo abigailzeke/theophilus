@@ -13,7 +13,16 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from theophilus.ports.files import OUTPUTS, UPLOADS, Opened, Output, Stored
+from theophilus.ports.files import (
+    GONE,
+    NOT_A_FILE,
+    OUTPUTS,
+    REMOVED,
+    UPLOADS,
+    Opened,
+    Output,
+    Stored,
+)
 from theophilus.ports.files import is_id as is_file_id
 from theophilus.ports.files import output_id
 from theophilus.ports.log import LEVELS, Entry, Kept, Page, refused
@@ -1030,8 +1039,10 @@ class FakeFiles:
     nothing when reading its pieces raises or a file holds its name; put
     keeps any other file a test arranges, under uploads/ or not. A path
     names a file the fake holds, as it was given; resolve gives it back,
-    and open gives its bytes. remove removes one under uploads/ alone, and
-    outputs lists each under outputs/, by the same spelling.
+    and open gives its bytes. remove removes one under uploads/ alone;
+    outputs lists each under outputs/, by the same spelling, and
+    remove_output removes one there, a path some file lies under being a
+    folder.
     Whether a file lies under uploads/ is decided by its path's spelling,
     sent's alone: the one place the port's rule is a spelling, since the
     fake has no file system to ask what a folder is, and its paths are the
@@ -1096,6 +1107,19 @@ class FakeFiles:
                             int(changed.timestamp()) * 10 ** 9)
                      for path, (data, changed) in sorted(self.files.items())
                      if path.startswith(f"{OUTPUTS}/"))
+
+    def remove_output(self, path: str) -> str:
+        parts = path.split("/") if isinstance(path, str) else []
+        if len(parts) < 2 or parts[0] != OUTPUTS or \
+                any(part in ("", ".", "..") for part in parts):
+            return NOT_A_FILE
+        if path not in self.files:
+            # A folder of the fake is a path some file lies under.
+            return NOT_A_FILE if any(each.startswith(f"{path}/")
+                                     for each in self.files) else GONE
+        del self.files[path]
+        self.removed.append(path)
+        return REMOVED
 
     def clear_unfinished(self) -> int:
         cleared = len(self.unfinished)

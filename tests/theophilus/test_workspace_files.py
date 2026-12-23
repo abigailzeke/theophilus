@@ -16,8 +16,11 @@ import pytest
 from fakes import FakeFiles
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.ports.files import (
+    GONE,
     ID_DIGITS,
+    NOT_A_FILE,
     OUTPUTS,
+    REMOVED,
     UPLOADS,
     Files,
     Opened,
@@ -55,7 +58,8 @@ def test_the_adapter_and_the_fake_are_the_port():
     for made in (WorkspaceFiles("/nowhere"), FakeFiles()):
         assert isinstance(made, Files)
         for name in ("store", "resolve", "open", "sent", "remove",
-                     "uploads", "outputs", "clear_unfinished"):
+                     "uploads", "outputs", "remove_output",
+                     "clear_unfinished"):
             assert inspect.signature(getattr(type(made), name)) == \
                 inspect.signature(getattr(Files, name)), name
 
@@ -553,3 +557,104 @@ def test_the_fake_lists_the_files_under_outputs_by_their_spelling():
         output_id(f"{OUTPUTS}/week/plan.md"), f"{OUTPUTS}/week/plan.md", 6,
         int(datetime(2026, 12, 12, tzinfo=timezone.utc).timestamp()) *
         10 ** 9),)
+
+
+# A file under outputs/, removed.
+
+
+def test_a_file_under_outputs_is_removed_for_good_its_folder_left(files,
+                                                                  workspace):
+    (workspace / OUTPUTS / "week").mkdir(parents=True)
+    (workspace / OUTPUTS / "week" / "plan.md").write_text("# Plan")
+    assert files.remove_output(f"{OUTPUTS}/week/plan.md") == REMOVED
+    assert not (workspace / OUTPUTS / "week" / "plan.md").exists()
+    assert os.listdir(workspace / OUTPUTS / "week") == []
+    assert files.outputs() == ()
+
+
+@pytest.mark.parametrize("path", [f"{OUTPUTS}/plan.md",
+                                  f"{OUTPUTS}/week/plan.md"])
+def test_nothing_there_is_gone(files, workspace, path):
+    assert files.remove_output(path) == GONE
+    (workspace / OUTPUTS).mkdir()
+    (workspace / OUTPUTS / "week").write_text("a file, where a folder was")
+    assert files.remove_output(path) == GONE
+
+
+def test_a_folder_under_outputs_is_never_removed(files, workspace):
+    (workspace / OUTPUTS / "week").mkdir(parents=True)
+    assert files.remove_output(f"{OUTPUTS}/week") == NOT_A_FILE
+    assert (workspace / OUTPUTS / "week").is_dir()
+
+
+def test_a_link_under_outputs_is_never_removed_nor_what_it_names(
+        files, workspace, tmp_path):
+    (tmp_path / "secret.md").write_text("the key")
+    (workspace / OUTPUTS).mkdir()
+    (workspace / OUTPUTS / "plan.md").write_text("# Plan")
+    (workspace / OUTPUTS / "out.md").symlink_to(tmp_path / "secret.md")
+    (workspace / OUTPUTS / "in.md").symlink_to(workspace / OUTPUTS /
+                                               "plan.md")
+    for name in ("out.md", "in.md"):
+        assert files.remove_output(f"{OUTPUTS}/{name}") == NOT_A_FILE
+        assert (workspace / OUTPUTS / name).is_symlink()
+    assert (tmp_path / "secret.md").read_text() == "the key"
+    assert (workspace / OUTPUTS / "plan.md").exists()
+
+
+def test_a_file_through_a_folder_linked_out_of_outputs_is_never_removed(
+        files, workspace, tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "secret.md").write_text("the key")
+    (workspace / OUTPUTS).mkdir()
+    (workspace / OUTPUTS / "linked").symlink_to(tmp_path / "elsewhere")
+    assert files.remove_output(f"{OUTPUTS}/linked/secret.md") == NOT_A_FILE
+    assert (tmp_path / "elsewhere" / "secret.md").exists()
+
+
+def test_an_outputs_that_is_a_link_removes_nothing(files, workspace):
+    stored = files.store(iter([b"sent"]), ID, "txt", DAY)
+    (workspace / OUTPUTS).symlink_to(workspace / UPLOADS)
+    assert files.remove_output(
+        f"{OUTPUTS}/{stored.split('/', 1)[1]}") == NOT_A_FILE
+    assert (workspace / stored).read_bytes() == b"sent"
+
+
+@pytest.mark.parametrize("path", [
+    f"{UPLOADS}/2026-12-12/{ID}.txt", "notes.md", OUTPUTS, f"{OUTPUTS}/",
+    f"{OUTPUTS}/../notes.md", f"{OUTPUTS}/week/../../notes.md",
+    f"{OUTPUTS}//plan.md", f"{OUTPUTS}/./plan.md", f"/{OUTPUTS}/plan.md",
+    f"{OUTPUTS}/plan.md\x00", "", "Outputs/plan.md"])
+def test_a_path_that_names_no_place_under_outputs_removes_nothing(
+        files, workspace, path):
+    files.store(iter([b"sent"]), ID, "txt", DAY)
+    (workspace / "notes.md").write_text("beside outputs")
+    (workspace / OUTPUTS).mkdir()
+    (workspace / OUTPUTS / "plan.md").write_text("# Plan")
+    before = sorted(str(each) for each in workspace.rglob("*"))
+    assert files.remove_output(path) == NOT_A_FILE
+    assert sorted(str(each) for each in workspace.rglob("*")) == before
+
+
+def test_a_file_that_cannot_be_removed_raises(files, workspace):
+    (workspace / OUTPUTS).mkdir()
+    (workspace / OUTPUTS / "plan.md").write_text("# Plan")
+    os.chmod(workspace / OUTPUTS, 0o500)
+    try:
+        with pytest.raises(OSError):
+            files.remove_output(f"{OUTPUTS}/plan.md")
+    finally:
+        os.chmod(workspace / OUTPUTS, 0o700)
+    assert (workspace / OUTPUTS / "plan.md").exists()
+
+
+def test_the_fake_removes_a_file_under_outputs_by_its_spelling():
+    fake = FakeFiles()
+    fake.put(f"{OUTPUTS}/week/plan.md", b"# Plan")
+    fake.put(f"{UPLOADS}/2026-12-12/{ID}.txt", b"sent")
+    assert fake.remove_output(f"{OUTPUTS}/week") == NOT_A_FILE
+    assert fake.remove_output(f"{UPLOADS}/2026-12-12/{ID}.txt") == NOT_A_FILE
+    assert fake.remove_output(f"{OUTPUTS}/week/../plan.md") == NOT_A_FILE
+    assert fake.remove_output(f"{OUTPUTS}/week/plan.md") == REMOVED
+    assert fake.remove_output(f"{OUTPUTS}/week/plan.md") == GONE
+    assert list(fake.files) == [f"{UPLOADS}/2026-12-12/{ID}.txt"]

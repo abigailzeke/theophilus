@@ -29,7 +29,10 @@ which has the form of new_id's and is the same for the same path from one
 start to the next. A file is listed only when its real path lies under the
 Workspace's real path followed by /OUTPUTS/, the rule by which a write
 there is allowed unasked; an OUTPUTS that is a link, like an UPLOADS that
-is one, is no folder of the Workspace's own, and holds none.
+is one, is no folder of the Workspace's own, and holds none. A file under
+OUTPUTS may be removed by the same rule, the user's own act, for good: no
+folder, no link and nothing elsewhere is ever removed so, and a folder
+left empty is left.
 
 A store cut off, by a crash among other causes, can leave its temporary
 file behind; clear_unfinished removes every one, and is called at start,
@@ -49,6 +52,12 @@ UPLOADS = "uploads"
 
 # The folder of what the agent makes for the user, in the Workspace.
 OUTPUTS = "outputs"
+
+# What came of removing a file under OUTPUTS: it was removed; nothing was
+# there; or what was there is no file that may be removed so.
+REMOVED = "removed"
+GONE = "gone"
+NOT_A_FILE = "not_a_file"
 
 # A file's ID: so many hexadecimal digits, which new_id makes at random.
 ID_DIGITS = 16
@@ -156,6 +165,18 @@ class Files(Protocol):
         a folder of the Workspace's own. A link under it is never followed,
         and a file whose real path does not lie under the Workspace's real
         path followed by /OUTPUTS/ is never listed."""
+        ...
+
+    def remove_output(self, path: str) -> str:
+        """Remove the file under OUTPUTS at path, relative to the
+        Workspace, for good, with no Trash, and return REMOVED; return GONE
+        when nothing is there; and return NOT_A_FILE, removing nothing,
+        when path does not name a place under OUTPUTS by its own parts,
+        none of them empty, "." or "..", or what is there is a folder, a
+        link, anything else that is not a regular file, or a file whose
+        real path does not lie under the Workspace's real path followed by
+        /OUTPUTS/. A folder the file leaves empty is left. Raises OSError
+        when the file cannot be removed."""
         ...
 
     def clear_unfinished(self) -> int:
