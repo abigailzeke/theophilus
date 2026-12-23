@@ -91,6 +91,45 @@ describe('a sent message’s stream', () => {
     expect(outcome).toEqual({ kind: 'reply', text: 'Hello', contextTokens: 10, contextWindow: 100 })
   })
 
+  // Whether the message has been said to be recorded, as each part of its
+  // stream comes.
+  async function toldBy(parts: string[]): Promise<boolean[]> {
+    let recorded = 0
+    const seen: boolean[] = []
+    let next: (part: string | null) => void = () => {}
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => (next = (part) => (part === null ? controller.close() : controller.enqueue(new TextEncoder().encode(part)))),
+      // The App lets a stream go at its last event.
+      cancel: () => {
+        next = () => {}
+      },
+    })
+    const outcome = send(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }), 'm1', 'hi', [], { started: () => (recorded += 1) })
+    for (const part of parts) {
+      next(part)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(recorded).toBeLessThan(2)
+      seen.push(recorded === 1)
+    }
+    next(null)
+    await outcome
+    return seen
+  }
+  const PIECE = 'event: text\ndata: {"text": "Hel"}\n\n'
+
+  it('says once that the message is recorded, at the server’s own word of it, and never for a keep-alive before that', async () => {
+    expect(await toldBy([': keep-alive\n\n', 'event: recorded\ndata: {}\n\n', ': keep-alive\n\n', PIECE])).toEqual([false, true, true, true])
+  })
+
+  it('of a server of a version before that word, says it at the first event of the reply, never at the stream’s opening', async () => {
+    const REQUEST = 'event: permission\ndata: {"id": "a1"}\n\n'
+    for (const first of [PIECE, REQUEST]) expect(await toldBy([': keep-alive\n\n', first, PIECE])).toEqual([false, true, true])
+  })
+
+  it('never says it of a message that ends in an error before it is recorded', async () => {
+    expect(await toldBy([': keep-alive\n\n', 'event: error\ndata: {"error": "busy", "message": ""}\n\n'])).toEqual([false, false])
+  })
+
   it('is broken when the stream ends before its reply or its error', async () => {
     const outcome = await send(async () => response(['event: text\ndata: {"text": "Hel"}\n\nevent: reply\ndata: {"te']), 'm1', 'hi', [], {})
     expect(outcome).toEqual({ kind: 'broken' })

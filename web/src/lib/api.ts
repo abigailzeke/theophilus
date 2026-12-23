@@ -191,8 +191,10 @@ export interface StreamHandlers {
   // Called on any bytes received: the response headers or any chunk,
   // keep-alive comments included.
   heard?: () => void
-  // Called when the stream begins, which for a message is once the server
-  // has recorded it, before the reply begins.
+  // Called once, as the turn starts: the server has recorded the message,
+  // and its reply is next. The server says so by `recorded`; one of a
+  // version before that event, by the first event of the reply. A stream
+  // that is open tells nothing of it, since a keep-alive may open it.
   started?: () => void
   text?: (piece: string) => void
   // Called with each file the agent presents in the turn, as it does,
@@ -374,10 +376,10 @@ function refusal(status: number, body: unknown): Refusal {
   }
 }
 
-// Sends a message and reads the reply stream: `text` pieces and permission
-// events, then one `reply` or `error`. A stream that ends before either is
-// `broken`. The body is {id, text}, with `files` only when the message
-// carries any.
+// Sends a message and reads the reply stream: `recorded`, `text` pieces and
+// permission events, then one `reply` or `error`. A stream that ends before
+// either is `broken`. The body is {id, text}, with `files` only when the
+// message carries any.
 export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
   const outcome = await streamed(
     fetcher,
@@ -479,6 +481,9 @@ export async function firstWords(fetcher: Fetch, handlers: StreamHandlers, signa
   )
 }
 
+// The events a message's stream carries only once the message is recorded.
+const AFTER_RECORDING = new Set(['recorded', 'text', 'file', 'permission', 'permission_settled', 'reply'])
+
 // Reads a reply or first-words event stream to its end. Only a first-words
 // stream (`words`) may end with `none`.
 async function streamed(fetcher: Fetch, path: string, init: RequestInit, handlers: StreamHandlers, words: boolean): Promise<WordsOutcome> {
@@ -498,7 +503,7 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
   handlers.heard?.()
   const turn = noticeOf(response)
   if (turn !== null) handlers.notice?.(turn)
-  handlers.started?.()
+  let started = false
   let outcome: WordsOutcome | null = null
   await readEventStream(response.body, (event) => {
     let data: unknown
@@ -509,6 +514,10 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
     }
     const shaped = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : null
     if (shaped === null) return false
+    if (!started && AFTER_RECORDING.has(event.event)) {
+      started = true
+      handlers.started?.()
+    }
     switch (event.event) {
       case 'text':
         if (typeof shaped.text === 'string') handlers.text?.(shaped.text)

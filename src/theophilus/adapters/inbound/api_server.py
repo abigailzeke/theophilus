@@ -183,9 +183,6 @@ SOCKET_TIMEOUT = 60
 KEEP_ALIVE = 15
 POLL_INTERVAL = 0.1
 
-# The comment a reply's stream opens with, once its message is recorded.
-OPENED = b": recorded\n\n"
-
 NAMES = "/api/names"
 MESSAGES = "/api/messages"
 USAGE = "/api/usage"
@@ -1501,12 +1498,12 @@ class _Handler(BaseHTTPRequestHandler):
         files a list of one to MOST_FILES distinct strings, the IDs POST
         /api/files gave; any other body is 400 "bad_request". With files,
         text may be empty or white space alone, and is kept as the empty
-        text. Responds with server-sent events, and opens the stream once
-        the message is recorded, before the reply begins, with a comment
-        alone, so that the App knows from the stream's opening that the
-        server has the message: "text" for each piece as it comes, then one
+        text. Responds with server-sent events: "recorded", {}, once the
+        message is recorded, before the reply begins, so that the App knows
+        that the server has it; "text" for each piece as it comes; then one
         "reply", {"text", "context_tokens", "context_window"}, or one
-        "error", {"error", "message"}. In between:
+        "error", {"error", "message"}. A message refused, or sent before and
+        answered, has no "recorded". In between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1540,7 +1537,8 @@ class _Handler(BaseHTTPRequestHandler):
         notice. The permission events alone are also announced to every
         open App, since another device may answer. A quiet stream carries
         a comment every keep_alive seconds, so that a proxy does not close
-        it.
+        it; one may come before the message is recorded, and tells nothing
+        of it.
 
         One message is answered at a time: another is refused at once with
         409 "busy", or "wrapping_up" while a wrap-up holds the turn. A
@@ -1612,7 +1610,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # Chat turn of before files is called as it always was.
                 reply = api.chat(body["text"], body["id"],
                                  on_text=events.text,
-                                 recorded=events.open,
+                                 recorded=events.recorded,
                                  **({"files": tuple(body["files"])}
                                     if "files" in body else {}))
                 # Hold the numbers before the permission events are drained,
@@ -2369,9 +2367,10 @@ class _LastContext:
 class _Events:
     """The server-sent events of one message's reply.
 
-    The response's headers go out with the first event, or when open sends
-    them with a comment before any. Between begin and end, a keep-alive
-    comment is sent whenever keep_alive seconds pass without a write. Once the caller has gone, events are dropped and
+    The response's headers go out with the first event or keep-alive
+    comment, and ask a proxy in between to hold nothing back. Between begin
+    and end, a keep-alive comment is sent whenever keep_alive seconds pass
+    without a write. Once the caller has gone, events are dropped and
     nothing is raised, so the turn runs to its end. An event that is not
     serialisable as JSON raises."""
 
@@ -2402,14 +2401,9 @@ class _Events:
         if self._thread is not None:
             self._thread.join()
 
-    def open(self) -> None:
-        """Send the response's headers now, with a comment that tells
-        nothing, unless they are sent already. The comment is there since
-        some callers and proxies hold a response back until its first
-        bytes."""
-        with self._lock:
-            if not self.started:
-                self._write(OPENED)
+    def recorded(self) -> None:
+        """Send "recorded": the message this stream answers is recorded."""
+        self.send("recorded", {})
 
     def text(self, piece: str) -> None:
         self.send("text", {"text": piece})
