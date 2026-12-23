@@ -7,6 +7,8 @@
   inbound                  the standard library, itself, the core and the
                            names
   outbound                 the standard library, itself and the ports
+  the smaller parts        the standard library, and of the package only
+                           whole_file, for keys and the service's log
   composition              imported by the entry point alone, and the one
                            module that reads the environment
   the driver               sqlcipher3, the one package from outside the
@@ -75,6 +77,10 @@ MAY = {
     "palace.core": ("palace.core", "palace.ports"),
     "palace.inbound": ("palace.inbound", "palace.core", "palace.names"),
     "palace.outbound": ("palace.outbound", "palace.ports"),
+    "palace.names": (), "palace.whole_file": (), "palace.folder": (),
+    "palace.settings": (), "palace.keys": ("palace.whole_file",),
+    "palace.service_log": ("palace.whole_file",),
+    "palace.__main__": ("palace.composition",),
 }
 
 
@@ -86,10 +92,9 @@ def broken(name, source):
         if module is None:
             found.append(f"{name} imports what it does not name")
         elif module.split(".")[0] == "palace":
-            for part, may in MAY.items():
-                if _under(name, part) and not _under(module, *may):
-                    found.append(where)
-            if module == "palace.composition" and name != "palace.__main__":
+            if name != "palace.composition" and not any(
+                    _under(name, part) and _under(module, *may)
+                    for part, may in MAY.items()):
                 found.append(where)
         elif module.split(".")[0] == "sqlcipher3":
             if name != DRIVER:
@@ -110,6 +115,14 @@ def test_the_parts_the_rules_name_are_there():
     assert {*MAY, DRIVER, "palace.composition", "palace.__main__",
             "palace.names", "palace.ports.db", "palace.core.memory",
             "palace.inbound.mcp_server"} <= set(PALACE)
+
+
+def test_every_module_has_a_rule():
+    """But the package itself, which imports nothing, and the composition
+    root, which may import anything."""
+    assert [name for name in PALACE if not _under(name, *MAY)] == \
+        ["palace", "palace.composition"]
+    assert list(imports("palace", PALACE["palace"])) == []
 
 
 @pytest.mark.parametrize("name", sorted(PALACE))
@@ -175,7 +188,13 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.inbound.tools", "from palace.outbound import sqlite"),
     ("palace.outbound.sqlite", "from palace.core import times"),
     ("palace.outbound.sqlite.search", "from sqlcipher3 import dbapi2"),
-    ("palace.settings", "from palace.composition import main")])
+    ("palace.settings", "from palace.composition import main"),
+    ("palace.settings", "from palace.core import limits"),
+    ("palace.keys", "from palace.inbound import mcp_server"),
+    ("palace.folder", "from palace.keys import read_key"),
+    ("palace.service_log", "from palace.core.json_text import written"),
+    ("palace.whole_file", "import palace.names"),
+    ("palace", "from palace.core import memory")])
 def test_an_import_that_breaks_a_boundary_is_found(name, source):
     assert len(broken(name, source)) == 1
 

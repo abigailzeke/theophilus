@@ -19,13 +19,24 @@ _KEY = re.compile(rb"([0-9a-fA-F]{64})\n?")
 _OPEN_TO_OTHERS = stat.S_IRWXG | stat.S_IRWXO
 
 
-class KeyRefused(Exception):
-    """A key file is absent or refused. reason says why without naming the
-    file, and path names it."""
+MISSING = "missing"
+NOT_MADE = "not_made"
+NOT_A_FILE = "not_a_file"
+OPEN_TO_OTHERS = "open_to_others"
+UNREADABLE = "unreadable"
+NOT_A_KEY = "not_a_key"
+SAME_AS_HOSTS = "same_as_hosts"
 
-    def __init__(self, path: Path, reason: str) -> None:
+
+class KeyRefused(Exception):
+    """A key file is absent or refused. why is one of the words above, and
+    reason says it in a sentence without naming the file, which path
+    does."""
+
+    def __init__(self, path: Path, why: str, reason: str) -> None:
         super().__init__(f"{path}: {reason}")
         self.path = path
+        self.why = why
         self.reason = reason
 
 
@@ -43,7 +54,8 @@ def memory_key(path: Path, memory: Path) -> str:
     never given a new key."""
     if not os.path.lexists(path):
         if os.path.lexists(memory):
-            raise KeyRefused(path, "the key of the memory is missing")
+            raise KeyRefused(path, MISSING,
+                             "the key of the memory is missing")
         _make(path)
     return read_key(path)
 
@@ -56,21 +68,26 @@ def read_key(path: Path) -> str:
         try:
             status = os.fstat(descriptor)
             if not stat.S_ISREG(status.st_mode):
-                raise KeyRefused(path, "the key file is not a regular file")
+                raise KeyRefused(path, NOT_A_FILE,
+                                 "the key file is not a regular file")
             if status.st_mode & _OPEN_TO_OTHERS:
-                raise KeyRefused(path, "accounts other than its owner hold "
-                                       "permissions on the key file")
+                raise KeyRefused(path, OPEN_TO_OTHERS,
+                                 "accounts other than its owner hold "
+                                 "permissions on the key file")
             found = _KEY.fullmatch(os.read(descriptor, _DIGITS + 2))
         finally:
             os.close(descriptor)
     except FileNotFoundError:
-        raise KeyRefused(path, "the key file is missing") from None
+        raise KeyRefused(path, MISSING,
+                         "the key file is missing") from None
     except OSError as error:
-        raise KeyRefused(path, f"the key file cannot be read "
-                               f"({error.strerror})") from None
+        raise KeyRefused(path, UNREADABLE,
+                         f"the key file cannot be read ({error.strerror})"
+                         ) from None
     if found is None:
-        raise KeyRefused(path, "the key file does not hold a key, which is "
-                               "64 hexadecimal digits")
+        raise KeyRefused(path, NOT_A_KEY,
+                         "the key file does not hold a key, which is 64 "
+                         "hexadecimal digits")
     return found[1].decode("ascii")
 
 
@@ -79,5 +96,6 @@ def _make(path: Path) -> None:
     try:
         write_whole(path, secrets.token_hex(_DIGITS // 2).encode("ascii"))
     except OSError as error:
-        raise KeyRefused(path, f"the key file cannot be made "
-                               f"({error.strerror})") from None
+        raise KeyRefused(path, NOT_MADE,
+                         f"the key file cannot be made ({error.strerror})"
+                         ) from None

@@ -12,17 +12,20 @@ is separated by commas.
                    host:port
   day_start_hour   the hour a day starts, from 0 to 23
 
-What cannot be used stops nothing. A file that is not one JSON object, a
-name that is no setting and a value that does not fit are each a fault, a
-sentence that names the file's line or the variable, and the setting is
-taken from the next of its places. Nothing here writes the file.
+What cannot be used stops nothing, and changes nothing. A file that is not
+one JSON object, a name that is no setting and a value that does not fit are
+each a Fault, and whatever of the file cannot be used leaves the value that
+is running, which at a start is the default. A variable that does not fit
+leaves what the file says. Nothing here writes the file.
 
-The file is read afresh by each read, so that a setting which takes effect
-at once does so without a start."""
+The file is looked at by each read and read again when it has changed, so
+that a setting which takes effect at once does so without a start."""
 
 import ipaddress
 import json
+import os
 import re
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,15 +36,34 @@ VARIABLE = "PALACE_"
 _HOST = re.compile(r"[^\s,/@]+")
 
 
+UNREADABLE = "unreadable"
+DAMAGED = "damaged"
+UNKNOWN_NAME = "unknown_name"
+DOES_NOT_FIT = "does_not_fit"
+
+
+@dataclass(frozen=True)
+class Fault:
+    """Something of the settings that cannot be used. why is one of the
+    words above and said is a sentence. line is the file's, and setting
+    names the one that is meant, each None when there is none."""
+
+    why: str
+    said: str
+    line: int | None = None
+    setting: str | None = None
+
+
 @dataclass(frozen=True)
 class Settings:
-    """The settings as one read found them, and the faults it met."""
+    """The settings that hold, and the faults of the variables and of the
+    file as it is."""
 
     address: str
     port: int
     hosts: tuple[str, ...]
     day_start_hour: int
-    faults: tuple[str, ...] = ()
+    faults: tuple[Fault, ...] = ()
 
 
 class _Setting(NamedTuple):
@@ -97,58 +119,108 @@ _SETTINGS = {
 
 class SettingsReader:
     """Reads the settings from the environment's variables and the file at
-    path."""
+    path. told is given the faults of the first read, and those of the file
+    each time it has changed and has any."""
 
-    def __init__(self, path: Path, environ: Mapping[str, str]) -> None:
+    def __init__(self, path: Path, environ: Mapping[str, str],
+                 told: Callable[[tuple[Fault, ...]], None] =
+                 lambda faults: None) -> None:
         self._path = Path(path)
+        self._told = told
+        self._guard = threading.Lock()
         self._variables = {
             name: environ[f"{VARIABLE}{name.upper()}"].strip()
             for name in _SETTINGS
             if environ.get(f"{VARIABLE}{name.upper()}", "").strip()}
+        # The settings of the last read, and the file's state at it.
+        self._running: Settings | None = None
+        self._seen: Any = None
 
     def read(self) -> Settings:
-        values = {name: each.default for name, each in _SETTINGS.items()}
-        faults = self._from_file(values)
+        with self._guard:
+            seen = self._state()
+            if self._running is None or seen != self._seen:
+                running = {name: getattr(self._running, name, each.default)
+                           for name, each in _SETTINGS.items()}
+                values, faults = self._from_file(running)
+                variables = self._from_variables(values)
+                first, self._seen = self._running is None, seen
+                self._running = Settings(
+                    **values, faults=(*faults, *variables))
+                if faults or first and variables:
+                    self._told((*faults, *(variables if first else ())))
+            return self._running
+
+    def _state(self) -> Any:
+        """What changes whenever the file does, looked at before the file is
+        read, so that a change during the read is seen by the next."""
+        try:
+            found = os.stat(self._path)
+        except OSError as error:
+            return error.errno
+        return (found.st_ino, found.st_size, found.st_mtime_ns,
+                found.st_ctime_ns)
+
+    def _from_variables(self, values: dict[str, Any]) -> list[Fault]:
+        """Put the variables' values in values, and return their faults."""
+        faults = []
         for name, text in self._variables.items():
             setting = _SETTINGS[name]
             try:
                 values[name] = setting.taken(setting.written(text))
             except ValueError:
-                faults.append(f"{VARIABLE}{name.upper()} is not "
-                              f"{setting.is_}.")
-        return Settings(**values, faults=tuple(faults))
+                faults.append(Fault(
+                    DOES_NOT_FIT, f"{VARIABLE}{name.upper()} is not "
+                                  f"{setting.is_}.", setting=name))
+        return faults
 
-    def _from_file(self, values: dict[str, Any]) -> list[str]:
-        """Put the file's values in values, and return its faults."""
+    def _from_file(self, running: dict[str, Any]
+                   ) -> tuple[dict[str, Any], list[Fault]]:
+        """The values the file gives, with the default of what it leaves
+        out and the running value of what it gives wrongly, and its
+        faults."""
         file = self._path.name
+        defaults = {name: each.default for name, each in _SETTINGS.items()}
         try:
             text = self._path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            return []
+            return defaults, []
         except OSError as error:
-            return [f"{file} cannot be read ({error.strerror})."]
+            return running, [Fault(UNREADABLE, f"{file} cannot be read "
+                                               f"({error.strerror}).")]
         except UnicodeDecodeError:
-            return [f"{file} is not text in UTF-8."]
+            return running, [Fault(DAMAGED, f"{file} is not text in UTF-8.")]
         try:
             held = json.loads(text)
         except json.JSONDecodeError as error:
-            return [f"{file}, line {error.lineno}: this is not JSON."]
+            return running, [Fault(
+                DAMAGED, f"{file}, line {error.lineno}: this is not JSON.",
+                error.lineno)]
         except (ValueError, RecursionError):
-            return [f"{file} is not JSON that can be read."]
+            return running, [Fault(DAMAGED, f"{file} is not JSON that can "
+                                            f"be read.")]
         if not isinstance(held, dict):
-            return [f"{file}, line 1: the settings are one JSON object."]
-        faults = []
+            return running, [Fault(
+                DAMAGED, f"{file}, line 1: the settings are one JSON "
+                         f"object.", 1)]
+        values, faults = defaults, []
         for name, value in held.items():
-            where = f"{file}, line {_line_of(name, text)}"
+            line = _line_of(name, text)
+            where = f"{file}, line {line}"
             if name not in _SETTINGS:
-                faults.append(f"{where}: {json.dumps(name)} is no setting.")
+                faults.append(Fault(
+                    UNKNOWN_NAME,
+                    f"{where}: {json.dumps(name)} is no setting.", line))
                 continue
             try:
                 values[name] = _SETTINGS[name].taken(value)
             except ValueError:
-                faults.append(f"{where}: {name} is not "
-                              f"{_SETTINGS[name].is_}.")
-        return faults
+                values[name] = running[name]
+                faults.append(Fault(
+                    DOES_NOT_FIT,
+                    f"{where}: {name} is not {_SETTINGS[name].is_}.", line,
+                    name))
+        return values, faults
 
 
 def _line_of(name: str, text: str) -> int:

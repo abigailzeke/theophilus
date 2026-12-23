@@ -88,8 +88,9 @@ def test_the_memorys_key_is_made_only_where_there_is_no_memory(tmp_path):
     memory.touch()
     assert memory_key(path, memory) == key
     path.unlink()
-    with pytest.raises(KeyRefused, match="missing"):
+    with pytest.raises(KeyRefused, match="missing") as refused:
         memory_key(path, memory)
+    assert refused.value.why == "missing"
     assert not path.exists()
 
 
@@ -105,6 +106,7 @@ def test_a_file_that_holds_no_key_is_refused_and_not_quoted(key_file, held):
     key_file.write_text(held)
     with pytest.raises(KeyRefused, match="does not hold a key") as refused:
         client_key(key_file)
+    assert refused.value.why == "not_a_key"
     assert "abab" not in str(refused.value)
     assert key_file.read_text() == held
 
@@ -112,16 +114,20 @@ def test_a_file_that_holds_no_key_is_refused_and_not_quoted(key_file, held):
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o620, 0o644])
 def test_a_key_file_that_others_can_reach_is_refused(key_file, mode):
     key_file.chmod(mode)
-    with pytest.raises(KeyRefused, match="accounts other than its owner"):
+    with pytest.raises(KeyRefused, match="accounts other than its owner"
+                       ) as refused:
         client_key(key_file)
+    assert refused.value.why == "open_to_others"
 
 
 def test_what_is_no_regular_file_is_refused_without_waiting(tmp_path):
     os.mkfifo(tmp_path / "pipe.key", 0o600)
     (tmp_path / "folder.key").mkdir(mode=0o700)
     for name in ("pipe.key", "folder.key"):
-        with pytest.raises(KeyRefused, match="not a regular file"):
+        with pytest.raises(KeyRefused, match="not a regular file"
+                           ) as refused:
             client_key(tmp_path / name)
+        assert refused.value.why == "not_a_file"
     (tmp_path / "link.key").symlink_to(tmp_path / "nothing")
     with pytest.raises(KeyRefused, match="missing"):
         client_key(tmp_path / "link.key")

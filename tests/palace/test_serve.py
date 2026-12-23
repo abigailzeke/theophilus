@@ -8,6 +8,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -16,6 +17,7 @@ from conftest import SOURCE
 from palace import composition
 from palace.names import release
 from palace.outbound.sqlite import driver
+from palace.ports.db import REASONS, StorageUnavailable
 from support import MEMORY_KEY, Client, message, said
 
 
@@ -277,24 +279,38 @@ def test_an_interrupt_ends_it_as_a_stop_does(service):
     assert service.log() == ["started", "stopped"]
 
 
-@pytest.mark.parametrize("wrong", ["open", "damaged", "same"])
-def test_a_clients_key_that_cannot_be_used_ends_the_start(service, wrong):
+@pytest.mark.parametrize("client, wrong, why", [
+    ("agent", "open", "open_to_others"), ("host", "damaged", "not_a_key"),
+    ("agent", "same", "same_as_hosts")])
+def test_a_clients_key_that_cannot_be_used_ends_the_start(service, client,
+                                                          wrong, why):
+    """The service's log says which and why, once however often it is
+    started, and check says the same."""
     service.start()
     service.end()
-    host, agent = (service.folder / "clients" / f"{name}.key"
-                   for name in ("host", "agent"))
-    key = agent.read_text()
+    keys = {name: service.folder / "clients" / f"{name}.key"
+            for name in ("host", "agent")}
+    path, held = keys[client], keys[client].read_text()
     if wrong == "open":
-        agent.chmod(0o644)
+        path.chmod(0o644)
     elif wrong == "damaged":
-        agent.write_text(key[:-1])
+        path.write_text(held[:-1])
     else:
-        agent.write_text(host.read_text())
-    ended = service.run("serve")
-    assert ended.returncode == 1 and ended.stdout == ""
-    assert str(agent) in ended.stderr
-    assert key[:20] not in ended.stderr
-    assert host.read_text() not in ended.stderr
+        path.write_text(keys["host"].read_text())
+    for _ in range(2):
+        ended = service.run("serve")
+        assert ended.returncode == 1 and ended.stdout == ""
+        assert str(path) in ended.stderr
+        for key in (held, keys["host"].read_text()):
+            assert key[:20] not in ended.stderr
+    assert [(line["kind"], line["facts"]) for line in service.lines()[2:]] \
+        == [("key_refused", {"client": client, "why": why})]
+    checked = service.run("check")
+    assert checked.returncode == 1 and checked.stderr == ended.stderr
+    path.write_text(held)
+    path.chmod(0o600)
+    service.start()
+    assert service.run("check").returncode == 0
 
 
 def test_a_port_that_is_taken_ends_the_start(service):
@@ -306,7 +322,8 @@ def test_a_port_that_is_taken_ends_the_start(service):
 
 
 def test_the_settings_file_is_read_and_a_fault_in_it_is_told(service):
-    """The hour a day starts holds as soon as the file is changed."""
+    """The hour a day starts holds as soon as the file is changed, and a slip
+    in the file leaves the hour that is running."""
     service.folder.mkdir(mode=0o700)
     path = service.folder / "settings.json"
     del service.environ["PALACE_PORT"]
@@ -322,8 +339,92 @@ def test_the_settings_file_is_read_and_a_fault_in_it_is_told(service):
     assert day() == "2026-12-06"
     path.write_text(json.dumps({"port": service.port, "day_start_hour": 3}))
     assert day() == "2026-12-07"
+    path.write_text('{"day_start_hour": 3,\n "port": "Zelda" }')
+    for _ in range(3):
+        assert day() == "2026-12-07"
     code, errors = service.end()
     assert code == 0 and '"hour" is no setting' in errors
+    assert errors.count("line 2: port is not a whole number") == 1
+    # The log says so too, and holds nothing of what the file says.
+    assert [line["facts"]["faults"] for line in service.lines()
+            if line["kind"] == "settings_refused"] == [
+        [{"why": "unknown_name", "line": 1, "setting": None}],
+        [{"why": "does_not_fit", "line": 2, "setting": "port"}]]
+    assert "Zelda" not in (service.folder / "log.jsonl").read_text()
+
+
+# The composition root in this process, where no address but the loopback one
+# is listened on.
+
+def test_an_address_that_others_can_reach_is_told_of_once(tmp_path, capfd,
+                                                          monkeypatch):
+    class Server:
+        """Stands for the server, so that nothing listens."""
+        def __init__(self, memory, **given):
+            self.given = given
+
+        def start(self):
+            signal.raise_signal(signal.SIGTERM)
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(composition, "McpServer", Server)
+    before = {each: signal.getsignal(each)
+              for each in (signal.SIGTERM, signal.SIGINT)}
+    warned = "is not a loopback address"
+    try:
+        for address, times in (("127.0.0.1", 0), ("127.0.0.2", 0),
+                               ("::1", 0), ("0.0.0.0", 1), ("::", 1),
+                               ("192.0.2.5", 1)):
+            assert composition.main(["serve"], {
+                "PALACE_DIR": str(tmp_path / "palace"),
+                "PALACE_ADDRESS": address}) == 0
+            told = capfd.readouterr().err
+            assert told.count(warned) == times, address
+            assert not times or "unencrypted" in told
+    finally:
+        for each, handler in before.items():
+            signal.signal(each, handler)
+
+
+class _Held:
+    """A memory that another process holds, for as many tries as given, or
+    that then fails for the reason given."""
+
+    def __init__(self, tries, reason=None):
+        self.tries, self.reason, self.tried = tries, reason, 0
+
+    def open(self):
+        self.tried += 1
+        if self.tried <= self.tries:
+            raise StorageUnavailable("in_use", "another process holds it")
+        if self.reason:
+            raise StorageUnavailable(self.reason, "it fails")
+
+
+def test_a_memory_another_process_holds_is_tried_until_it_opens(monkeypatch,
+                                                                capfd):
+    monkeypatch.setattr(composition, "_AGAIN", 0.01)
+    held = _Held(3)
+    assert composition._opened(held, threading.Event()) is True
+    assert held.tried == 4
+    assert capfd.readouterr().err.count("not open yet") == 1
+    for reason in set(REASONS) - {"in_use"}:
+        failing = _Held(1, reason)
+        assert composition._opened(failing, threading.Event()) is False
+        assert failing.tried == 2
+        assert "did not open: it fails" in capfd.readouterr().err
+
+
+def test_a_stop_ends_the_wait_for_a_memory_another_process_holds(
+        monkeypatch):
+    monkeypatch.setattr(composition, "_AGAIN", 5)
+    stopping = threading.Event()
+    threading.Timer(0.2, stopping.set).start()
+    began = time.monotonic()
+    assert composition._opened(_Held(1000), stopping) is False
+    assert time.monotonic() - began < 1
 
 
 def test_the_key_of_the_other_client_opens_nothing_of_its_own(service):

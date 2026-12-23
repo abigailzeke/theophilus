@@ -109,6 +109,22 @@ def test_a_line_after_one_cut_off_while_it_runs_starts_a_line(path,
         [(1, "a"), (2, "b")]
 
 
+def test_what_is_met_at_each_of_many_starts_is_written_once(path):
+    """Until something else is written, or the facts are others."""
+    for _ in range(3):
+        _log(path).add_once("key_refused", client="host", why="missing")
+    assert _numbers(path) == [1]
+    log = _log(path)
+    log.add_once("key_refused", client="agent", why="missing")
+    log.add_once("key_refused", client="agent", why="missing")
+    log.add("started")
+    log.add_once("key_refused", client="agent", why="missing")
+    assert [(line["number"], line["kind"], line["facts"].get("client"))
+            for line in _lines(path)] == [
+        (1, "key_refused", "host"), (2, "key_refused", "agent"),
+        (3, "started", None), (4, "key_refused", "agent")]
+
+
 def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):
     log = ServiceLog(tmp_path / "none" / "log.jsonl")
     log.add("a")

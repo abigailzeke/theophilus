@@ -2,7 +2,8 @@
 commands.
 
   python -m palace serve   runs the service until SIGTERM or SIGINT
-  python -m palace check   exits 0 when the service answers
+  python -m palace check   exits 0 when the clients' keys can be used and
+                           the service answers
 
 Every command needs PALACE_DIR, which names the service's folder, and is the
 one module that reads the environment. A command exits with 2 when it is
@@ -11,9 +12,10 @@ given wrong and with 1 when it fails.
 serve takes the folder's lock, makes the keys of the two clients that are
 absent, binds the endpoint and starts to answer. Only then does it open the
 memory, so that a memory that takes long to open, or does not, still leaves
-an endpoint that says so. It ends at once when another service holds the
-folder, when a client's key is refused, or when the endpoint cannot be
-bound."""
+an endpoint that says so. A file that another process holds is tried again
+until it opens. serve ends at once when another service holds the folder,
+when a client's key is refused, which the service's log then tells, or when
+the endpoint cannot be bound."""
 
 import argparse
 import ipaddress
@@ -21,7 +23,7 @@ import os
 import signal
 import sys
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from palace import keys
@@ -31,14 +33,31 @@ from palace.inbound.mcp_check import answers
 from palace.inbound.mcp_server import PATH, McpServer
 from palace.names import CODE, PRODUCT, release
 from palace.outbound.sqlite import SqliteDatabase
-from palace.ports.db import KEY_MISSING, KEY_REFUSED, StorageUnavailable
+from palace.ports.db import (
+    IN_USE,
+    KEY_MISSING,
+    KEY_REFUSED,
+    StorageUnavailable,
+)
 from palace.service_log import ServiceLog
-from palace.settings import Settings, SettingsReader
+from palace.settings import Fault, Settings, SettingsReader
 
 DIR = "PALACE_DIR"
 
 FAILED = 1
 GIVEN_WRONG = 2
+
+# Seconds between two tries at opening a memory that another process holds.
+_AGAIN = 1.0
+
+
+class _ClientRefused(Exception):
+    """The key of a client, "host" or "agent", is refused."""
+
+    def __init__(self, client: str, refused: keys.KeyRefused) -> None:
+        super().__init__(str(refused))
+        self.client = client
+        self.why = refused.why
 
 
 def main(argv: Sequence[str] | None = None,
@@ -54,11 +73,10 @@ def main(argv: Sequence[str] | None = None,
         return _ended(f"{DIR} is not set. It names the folder {PRODUCT} "
                       f"keeps everything in.", GIVEN_WRONG)
     folder = Folder(Path(environ[DIR]))
-    settings = SettingsReader(folder.settings, environ)
-    return {"serve": serve, "check": check}[command](folder, settings)
+    return {"serve": serve, "check": check}[command](folder, environ)
 
 
-def serve(folder: Folder, settings: SettingsReader) -> int:
+def serve(folder: Folder, environ: Mapping[str, str]) -> int:
     """Run the service until it is told to stop."""
     try:
         folder.make()
@@ -69,44 +87,56 @@ def serve(folder: Folder, settings: SettingsReader) -> int:
         return _ended(f"{folder.path}: another service is running on this "
                       f"folder.", FAILED)
     try:
-        return _serve(folder, settings)
+        return _serve(folder, environ)
     finally:
         os.close(lock)
 
 
-def check(folder: Folder, settings: SettingsReader) -> int:
-    """Exit 0 when the service answers the agent's key."""
+def check(folder: Folder, environ: Mapping[str, str]) -> int:
+    """Exit 0 when the service answers the agent's key. A client's key that
+    is refused is why the service does not start, and is told of first."""
     try:
-        key = keys.read_key(folder.agent_key)
-    except keys.KeyRefused as refused:
+        _, agent_key = _client_keys(folder, keys.read_key)
+    except _ClientRefused as refused:
         return _ended(str(refused), FAILED)
-    read = settings.read()
-    if not answers(_reached(read.address), read.port, key):
+    read = SettingsReader(folder.settings, environ).read()
+    if not answers(_reached(read.address), read.port, agent_key):
         return _ended(f"{PRODUCT} does not answer at port {read.port}.",
                       FAILED)
     print(f"{PRODUCT} answers.")
     return 0
 
 
-def _serve(folder: Folder, settings: SettingsReader) -> int:
-    read = settings.read()
-    for fault in read.faults:
-        _say(fault)
+def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     log = ServiceLog(folder.log)
+    settings = SettingsReader(folder.settings, environ,
+                              lambda faults: _faults_told(log, faults))
+    read = settings.read()
+    try:
+        host_key, agent_key = _client_keys(folder, keys.client_key)
+    except _ClientRefused as refused:
+        # Whatever starts the service again and again meets this each time.
+        log.add_once("key_refused", client=refused.client, why=refused.why)
+        return _ended(str(refused), FAILED)
     database = SqliteDatabase(folder.database, lambda: _memory_key(folder))
+    # The hour a day starts is read each time it is needed, since it takes
+    # effect at once.
+    memory = Memory(database, lambda: settings.read().day_start_hour)
     stopping = threading.Event()
     for each in (signal.SIGTERM, signal.SIGINT):
         signal.signal(each, lambda *_: stopping.set())
     try:
-        server = _server(folder, settings, read, database)
-    except (keys.KeyRefused, OSError) as error:
-        return _ended(str(error) if isinstance(error, keys.KeyRefused) else
-                      f"{read.address}, port {read.port}: the endpoint "
+        server = McpServer(memory, host_key=host_key, agent_key=agent_key,
+                           address=read.address, port=read.port,
+                           hosts=read.hosts, release=release())
+    except OSError as error:
+        return _ended(f"{read.address}, port {read.port}: the endpoint "
                       f"cannot be opened ({error.strerror}).", FAILED)
+    _address_told(read)
     server.start()
     print(f"{PRODUCT} answers at http://{_shown(read.address)}:{read.port}"
           f"{PATH}", flush=True)
-    opened = _opened(database)
+    opened = _opened(database, stopping)
     log.add("started", release=release(), memory_opened=opened)
     stopping.wait()
     server.stop()
@@ -115,19 +145,38 @@ def _serve(folder: Folder, settings: SettingsReader) -> int:
     return 0
 
 
-def _server(folder: Folder, settings: SettingsReader, read: Settings,
-            database: SqliteDatabase) -> McpServer:
-    host_key = keys.client_key(folder.host_key)
-    agent_key = keys.client_key(folder.agent_key)
-    if host_key == agent_key:
-        raise keys.KeyRefused(folder.agent_key,
-                              "the host's key and the agent's are the same")
-    # The hour a day starts is read each time it is needed, since it takes
-    # effect at once.
-    memory = Memory(database, lambda: settings.read().day_start_hour)
-    return McpServer(memory, host_key=host_key, agent_key=agent_key,
-                     address=read.address, port=read.port, hosts=read.hosts,
-                     release=release())
+def _faults_told(log: ServiceLog, faults: Sequence[Fault]) -> None:
+    """Tell of what the settings hold that cannot be used, in the service's
+    log and on standard error."""
+    for fault in faults:
+        _say(fault.said)
+    log.add("settings_refused", faults=[
+        {"why": fault.why, "line": fault.line, "setting": fault.setting}
+        for fault in faults])
+
+
+def _address_told(read: Settings) -> None:
+    """Warn of an address that others can reach."""
+    if not ipaddress.ip_address(read.address).is_loopback:
+        _say(f"{read.address} is not a loopback address. The keys and the "
+             f"messages cross the network to it unencrypted.")
+
+
+def _client_keys(folder: Folder,
+                 key_of: Callable[[Path], str]) -> tuple[str, str]:
+    """The host's key and the agent's, each as key_of gives it."""
+    held = {}
+    for client, path in (("host", folder.host_key),
+                         ("agent", folder.agent_key)):
+        try:
+            held[client] = key_of(path)
+            if held["host"] == held.get("agent"):
+                raise keys.KeyRefused(
+                    path, keys.SAME_AS_HOSTS,
+                    "the key is the host's, and each client has its own")
+        except keys.KeyRefused as refused:
+            raise _ClientRefused(client, refused) from refused
+    return held["host"], held["agent"]
 
 
 def _memory_key(folder: Folder) -> str:
@@ -135,19 +184,31 @@ def _memory_key(folder: Folder) -> str:
         return keys.memory_key(folder.memory_key, folder.database)
     except keys.KeyRefused as refused:
         raise StorageUnavailable(
-            KEY_REFUSED if folder.memory_key.exists() else KEY_MISSING,
+            KEY_MISSING if refused.why == keys.MISSING else KEY_REFUSED,
             refused.reason) from refused
 
 
-def _opened(database: SqliteDatabase) -> bool:
-    """Open the memory, and return whether it opened."""
-    try:
-        database.open()
-        return True
-    except StorageUnavailable as error:
-        _say(f"The memory did not open: {error}. The service answers without "
-             f"it. Put right what is wrong, and start the service again.")
-        return False
+def _opened(database: SqliteDatabase, stopping: threading.Event) -> bool:
+    """Open the memory, and return whether it opened. One that another
+    process holds is tried again until it opens or the service is to
+    stop."""
+    waited = False
+    while not stopping.is_set():
+        try:
+            database.open()
+            return True
+        except StorageUnavailable as error:
+            if error.reason != IN_USE:
+                _say(f"The memory did not open: {error}. The service answers "
+                     f"without it. Put right what is wrong, and start the "
+                     f"service again.")
+                return False
+            if not waited:
+                _say(f"The memory is not open yet: {error}. The service "
+                     f"answers without it, and tries again until it opens.")
+            waited = True
+        stopping.wait(_AGAIN)
+    return False
 
 
 def _reached(address: str) -> str:

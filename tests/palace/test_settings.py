@@ -1,11 +1,13 @@
-"""The settings: each from its variable, else the file, else its default,
-and what a value that cannot be used leaves standing."""
+"""The settings: each from its variable, else the file, else its default;
+what a value that cannot be used leaves standing; and a file that changes
+while the service runs."""
 
 import json
+import os
 
 import pytest
 
-from palace.settings import Settings, SettingsReader
+from palace.settings import Fault, Settings, SettingsReader
 
 DEFAULTS = Settings("127.0.0.1", 8643, (), 4)
 
@@ -19,6 +21,25 @@ def read(tmp_path):
                             json.dumps(held, indent=2), encoding="utf-8")
         return SettingsReader(path, variables).read()
     return read
+
+
+class Running:
+    """A file that changes under one reader, and the faults it has told."""
+
+    def __init__(self, path, **variables):
+        self.path = path
+        self.told = []
+        self.reader = SettingsReader(path, variables, self.told.append)
+
+    def change(self, held):
+        self.path.write_text(held if isinstance(held, str) else
+                             json.dumps(held, indent=2))
+        return self.reader.read()
+
+
+@pytest.fixture
+def running(tmp_path):
+    return Running(tmp_path / "settings.json")
 
 
 def test_with_no_file_and_no_variable_each_is_its_default(read):
@@ -50,10 +71,14 @@ def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
     other = {"port": 9000} if name != "port" else {"day_start_hour": 5}
     found = read({**other, name: value})
     [fault] = found.faults
-    assert fault.startswith("settings.json, line 3: ") and name in fault
+    known = hasattr(DEFAULTS, name)
+    assert (fault.why, fault.line, fault.setting) == (
+        ("does_not_fit", 3, name) if known else ("unknown_name", 3, None))
+    assert fault.said.startswith("settings.json, line 3: ")
+    assert name in fault.said
     [(kept, held)] = other.items()
     assert getattr(found, kept) == held
-    if hasattr(DEFAULTS, name):
+    if known:
         assert getattr(found, name) == getattr(DEFAULTS, name)
 
 
@@ -66,7 +91,9 @@ def test_a_variable_that_does_not_fit_leaves_what_the_file_says(read, name,
             "day_start_hour": 5}
     found = read(held, **{f"PALACE_{name}": text})
     [fault] = found.faults
-    assert fault.startswith(f"PALACE_{name} is not ")
+    assert fault.said.startswith(f"PALACE_{name} is not ")
+    assert (fault.why, fault.line, fault.setting) == \
+        ("does_not_fit", None, name.lower())
     assert (found.address, found.port, found.hosts, found.day_start_hour) \
         == ("::1", 9000, ("c",), 5)
 
@@ -78,23 +105,83 @@ def test_a_damaged_file_leaves_the_variables_and_the_defaults(read, text,
                                                               line):
     found = read(text, PALACE_DAY_START_HOUR="6")
     [fault] = found.faults
-    assert f"line {line}:" in fault
+    assert (fault.why, fault.line) == ("damaged", line)
+    assert f"line {line}:" in fault.said
     assert (found.port, found.day_start_hour) == (8643, 6)
 
 
 def test_a_file_that_cannot_be_read_is_a_fault(tmp_path):
     (tmp_path / "settings.json").mkdir()
     [fault] = SettingsReader(tmp_path / "settings.json", {}).read().faults
-    assert "cannot be read" in fault
+    assert fault.why == "unreadable" and "cannot be read" in fault.said
     (tmp_path / "other.json").write_bytes(b'{"port": "\xe9"}')
     [fault] = SettingsReader(tmp_path / "other.json", {}).read().faults
-    assert "UTF-8" in fault
+    assert fault.why == "damaged" and "UTF-8" in fault.said
 
 
-def test_the_file_is_read_again_each_time(tmp_path):
-    path = tmp_path / "settings.json"
-    settings = SettingsReader(path, {})
-    path.write_text('{"day_start_hour": 5}')
-    assert settings.read().day_start_hour == 5
-    path.write_text('{"day_start_hour": 6}')
-    assert settings.read().day_start_hour == 6
+# A file that changes while the service runs.
+
+def test_a_change_of_the_file_is_taken_at_the_next_read(running):
+    assert running.change({"day_start_hour": 5}).day_start_hour == 5
+    assert running.change({"day_start_hour": 6}).day_start_hour == 6
+    # What is taken out of the file goes back to its default.
+    assert running.change({"port": 9000}).day_start_hour == 4
+    running.path.unlink()
+    assert running.reader.read() == DEFAULTS
+    assert running.told == []
+
+
+def test_the_file_is_read_again_only_when_it_has_changed(running,
+                                                         monkeypatch):
+    running.change({"day_start_hour": 5})
+    reads = []
+    whole = type(running.path).read_text
+    monkeypatch.setattr(type(running.path), "read_text",
+                        lambda path, **given: reads.append(path) or
+                        whole(path, **given))
+    for _ in range(5):
+        assert running.reader.read().day_start_hour == 5
+    assert reads == []
+    assert running.change({"day_start_hour": 6}).day_start_hour == 6
+    assert len(reads) == 1
+
+
+@pytest.mark.parametrize("held, why, line", [
+    ("{", "damaged", 1), ("[]", "damaged", 1),
+    ({"port": 9000, "day_start_hour": 24}, "does_not_fit", 3)])
+def test_a_slip_in_the_file_leaves_what_is_running_and_is_told_once(
+        running, held, why, line):
+    running.change({"port": 9000, "day_start_hour": 7})
+    for _ in range(3):
+        found = running.change(held) if not running.told else \
+            running.reader.read()
+        assert (found.port, found.day_start_hour) == (9000, 7)
+        # It stays a fault for as long as the file has it.
+        assert [each.why for each in found.faults] == [why]
+    [[fault]] = running.told
+    assert (fault.why, fault.line) == (why, line)
+    mended = running.change({"day_start_hour": 8})
+    assert (mended.day_start_hour, mended.port) == (8, 8643)
+    assert mended.faults == () and len(running.told) == 1
+
+
+def test_a_file_that_can_no_longer_be_read_leaves_what_is_running(running):
+    running.change({"day_start_hour": 7})
+    os.chmod(running.path, 0)
+    if os.access(running.path, os.R_OK):
+        pytest.skip("this account reads every file")
+    assert running.reader.read().day_start_hour == 7
+    assert [fault.why for [fault] in running.told] == ["unreadable"]
+    os.chmod(running.path, 0o600)
+    assert running.reader.read().faults == ()
+
+
+def test_a_fault_of_a_variable_is_told_at_the_start_alone(tmp_path):
+    running = Running(tmp_path / "settings.json", PALACE_PORT="eighty")
+    running.reader.read()
+    assert [fault.setting for [fault] in running.told] == ["port"]
+    running.change({"day_start_hour": 5})
+    running.change("{")
+    assert [[fault.why for fault in told] for told in running.told] == \
+        [["does_not_fit"], ["damaged"]]
+    assert {type(fault) for told in running.told for fault in told} == {Fault}
