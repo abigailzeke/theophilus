@@ -1,0 +1,26 @@
+import type { VariantProps } from 'class-variance-authority'
+import { cva } from 'class-variance-authority'
+
+export { default as Bubble } from './Bubble.vue'
+
+// The bubble's face is its ::before: the round button's own ground, at the
+// bubble's strength, with its edge, over what passes under it, blurred. It
+// takes no room, so that what the bubble holds stands where it would stand
+// without one.
+export const bubbleVariants = cva(
+  'relative isolate before:absolute before:-z-1 before:border before:border-border before:bg-card/bubble before:shadow-control before:backdrop-blur-lg before:backdrop-saturate-140',
+  {
+    variants: {
+      holds: {
+        // Lines of words, as wide as they are: the face reaches past them on
+        // every side, 8 and 4, with a tile's corner.
+        words: 'w-fit max-w-full before:-inset-x-2 before:-inset-y-1 before:rounded-tile',
+        // One control, a ghost Button, round or slim, which draws no ground
+        // of its own: the face lies 4 inside its target, where the button
+        // draws its hover, its held edge and its focus.
+        control: 'flex w-fit flex-none before:inset-1 before:rounded-control',
+      },
+    },
+  },
+)
+export type BubbleVariants = VariantProps<typeof bubbleVariants>

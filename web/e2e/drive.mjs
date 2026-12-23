@@ -349,6 +349,16 @@ function measures() {
     return found
   }
   const colour = (name) => themed('color', `--color-${name}`)
+  // A colour of the theme at one of its strengths, as the page computes it:
+  // `mixed('card', 'bubble')` is --color-card at --opacity-bubble.
+  function mixed(name, strength) {
+    const probe = document.createElement('i')
+    probe.style.setProperty('background-color', `color-mix(in oklab, var(--color-${name}) var(--opacity-${strength}), transparent)`)
+    document.body.append(probe)
+    const found = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return found
+  }
 
   // Where what a view shows begins: the top's lower edge. Each view's
   // scroller reaches up beneath the top, so that what lies above this line
@@ -369,5 +379,5 @@ function measures() {
     return { problems, lowest: lowest.lowest, lowestWhere: lowest.lowestWhere, smallest: pressed.smallest }
   }
 
-  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, themed, colour, topEdge, audit }) })
+  Object.defineProperty(window, 'e2e', { value: Object.freeze({ unseen, controls, texts, contrast, pastTheSide, hairline, themed, colour, mixed, topEdge, audit }) })
 }

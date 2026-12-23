@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { createStub } from './stub.mjs'
 import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { bubblesLook } from './kit/bubble.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -646,9 +647,9 @@ function plaque(tab) {
 }
 
 // The amber of half the context: the context's ring in the box against
-// its track, Update now's icon against the top's ground, which is the
-// page's own, and whether the ring, the icon and the round face's edge are
-// one colour.
+// its track, Update now's icon against its bubble with nothing passing
+// beneath it, which is between the card and the page's ground, and whether
+// the ring, the icon and the round face's edge are one colour.
 function amberMeasure() {
   const parse = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map(Number)
   const lum = ([r, g, b]) => {
@@ -666,8 +667,8 @@ function amberMeasure() {
   const track = getComputedStyle(document.querySelector('[data-testid=context-ring] circle:not([stroke-dasharray])')).stroke
   const update = getComputedStyle(document.querySelector('#update-now'))
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
-  const ground = window.e2e.colour('background')
-  return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(ground)), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
+  const grounds = ['card', 'background'].map((name) => parse(window.e2e.colour(name)))
+  return { bar: ratio(parse(fill), parse(track)), update: Math.min(...grounds.map((ground) => ratio(parse(update.color), ground))), same: parse(fill).join() === parse(update.color).join() && parse(face.borderTopColor).join() === parse(fill).join(), fill, icon: update.color, face: face.borderTopColor }
 }
 
 
@@ -675,7 +676,8 @@ function amberMeasure() {
 // computed style against the theme's tokens, as `what` names them: the
 // top with no ground or edge of its own, its ground a layer of the page's
 // own in a gradient, blurred, and the foot with neither ground nor edge;
-// each round button's face, at rest, held, or amber past half; a band's
+// each round button's face, at rest, held, or amber past half, on its
+// bubble's; a band's
 // fill and role; the question's card; and the spinner, turning or still.
 async function looks(tab, what, where = '') {
   // The pointer off every control, and past the kit's transitions, the
@@ -711,7 +713,9 @@ async function looks(tab, what, where = '') {
         const shadowed = drawn.shadow ? before.boxShadow.includes(drawn.shadow) : !drawnShadow(before.boxShadow)
         if (!shadowed) problems.push(`${selector}'s face's shadow: ${before.boxShadow}, where ${drawn.shadow ? `the control's elevation ${drawn.shadow}` : 'none'} is drawn`)
       }
-      const rest = { fill: colour('card'), edge: colour('border'), style: 'solid', ink: colour('foreground'), shadow: elevation('xs') }
+      // A button in a bubble draws nothing at rest: the bubble's face, read
+      // below, is under it.
+      const rest = { fill: 'rgba(0, 0, 0, 0)', edge: 'rgba(0, 0, 0, 0)', style: 'solid', ink: colour('foreground'), shadow: null }
       if (what === 'rest') {
         // How the ground fades, and the words over it, under-the-top.mjs
         // reads from pixels.
@@ -722,8 +726,8 @@ async function looks(tab, what, where = '') {
         if (!layer) problems.push('the top has no ground of its own')
         else {
           const ground = getComputedStyle(layer)
-          want('the top\'s ground', /^linear-gradient\(/.test(ground.backgroundImage) && ground.backgroundImage.includes(`${colour('background')} 0%`) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
-          want('the top\'s blur', /blur\(16px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
+          want('the top\'s ground', ground.backgroundImage.startsWith(`linear-gradient(${colour('background')} `) ? 'the page\'s, in a gradient' : ground.backgroundImage, 'the page\'s, in a gradient')
+          want('the top\'s blur', /blur\(4px\)/.test(ground.backdropFilter) ? 'blurred' : ground.backdropFilter, 'blurred')
         }
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
         want('the foot\'s ground', foot.backgroundColor, 'rgba(0, 0, 0, 0)')
@@ -764,6 +768,7 @@ async function looks(tab, what, where = '') {
     what,
     where,
   )
+  if (['rest', 'held', 'amber'].includes(what)) problems.push(...(await tab.$$eval('[data-testid=conversation-top] [data-slot=bubble]', bubblesLook)))
   assert.deepEqual(problems, [], `the look of ${what}${where ? ` (${where})` : ''}`)
 }
 

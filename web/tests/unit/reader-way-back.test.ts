@@ -133,7 +133,7 @@ describe('the reader in the App', () => {
       backWords: root.querySelector('#back-to-conversation')?.textContent?.trim(),
       read: reads.length,
       share: share ? [share.localName, share.getAttribute('href'), share.getAttribute('target'), share.getAttribute('aria-label')] : null,
-      last: share !== null && share === root.querySelector('[data-testid=top-row]')?.lastElementChild,
+      last: share !== null && share === [...root.querySelectorAll('[data-testid=top-row] :is(a, button)')].at(-1),
     }
     mounted.unmount()
     expect(opened).toEqual({
