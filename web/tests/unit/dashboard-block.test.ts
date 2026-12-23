@@ -148,12 +148,12 @@ describe('a block of an opened panel', () => {
   })
 
   it('has a question’s picture at its row’s end, before the room kept there, with its place kept where it could not be loaded', async () => {
-    await drawn(questions({ asks: 'review', file: 'trips/map.png', picture: 'trips/map.png' }, { asks: 'comment', file: 'list.md' }))
+    await drawn(questions({ asks: 'review', file: 'trips/map.png', picture: 'trips/map.png', changed: here(23, 9) }, { asks: 'comment', file: 'list.md' }))
     const parts = (row: Element) => [...row.querySelector('[data-slot=item-link]')!.children].map((part) => (part as HTMLElement).dataset.slot)
     const [first, second] = [...made!.root.querySelectorAll('li')]
     expect([parts(first), parts(second)]).toEqual([['block-asks', 'item-content', 'block-picture', 'block-room'], ['block-asks', 'item-content', 'block-room']])
     const picture = first.querySelector('img')!
-    expect([picture.getAttribute('src'), picture.getAttribute('alt'), picture.parentElement!.getAttribute('aria-hidden')]).toEqual([`/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(here(23, 8))}`, '', 'true'])
+    expect([picture.getAttribute('src'), picture.getAttribute('alt'), picture.parentElement!.getAttribute('aria-hidden')]).toEqual([`/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(here(23, 9))}`, '', 'true'])
     picture.dispatchEvent(new Event('error'))
     await nextTick()
     expect([first.querySelector('img'), parts(first)[2]]).toEqual([null, 'block-picture'])

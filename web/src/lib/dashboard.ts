@@ -164,14 +164,15 @@ const OUTPUT_PATH = /^(?!\.)[^/]+(?:\/(?!\.)[^/]+)*$/
 const outputPathOf = (given: unknown): string | null => (isText(given) && OUTPUT_PATH.test(given) ? given : null)
 
 // The address of an item's picture, by the one route that serves a file
-// under outputs/, and its version, by the item's time: when a listed file
-// was last changed, so that a picture the agent has made again is not drawn
-// as it was; or when a question was asked, so that one made again for another
-// question is not. Null for anything that is no such path.
-function pictureOf(given: unknown, time: unknown): string | null {
+// under outputs/, and its version, by when the file was last changed, so
+// that a picture the agent has made again is not drawn as it was. That is
+// the time of a listed file, and of a question's a field of its own, since a
+// question keeps its time as its picture changes. Null for anything that is
+// no such path.
+function pictureOf(given: unknown, changed: unknown): string | null {
   const path = outputPathOf(given)
   if (path === null) return null
-  return isText(time) ? pathOf`/api/outputs/${path}?version=${time}` : pathOf`/api/outputs/${path}`
+  return isText(changed) ? pathOf`/api/outputs/${path}?version=${changed}` : pathOf`/api/outputs/${path}`
 }
 
 // Each kind of block, shaped from an object of that kind, or null.
@@ -182,9 +183,9 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     return items.length ? { kind: 'list', items } : null
   },
   questions: (given) => {
-    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, picture, time }) =>
+    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, picture, changed, time }) =>
       isNumber(number) && isText(question)
-        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), picture: pictureOf(picture, time), time: momentOf(time) }
+        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), picture: pictureOf(picture, changed), time: momentOf(time) }
         : null,
     )
     // One number is one question's alone.

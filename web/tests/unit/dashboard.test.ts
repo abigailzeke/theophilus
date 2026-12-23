@@ -13,6 +13,7 @@ import { W } from '../../src/lib/words'
 import { settle } from './fake'
 
 const TIME = '2026-12-24T04:00:00+08:00'
+const CHANGED = '2026-12-23T19:31:07.123456789+00:00'
 const panel = (id: string, given: Record<string, unknown> = {}) => ({ id, title: `The ${id}`, tool: null, state: null, shown: true, blocks: [{ kind: 'text', text: `What ${id} holds.` }], failure: null, ...given })
 const ok = (...panels: Record<string, unknown>[]): Result<unknown> => ({ ok: true, data: { panels } })
 const refused = (error: string, status = 500): Result<unknown> => ({ ok: false, kind: 'refused', status, error, message: '' })
@@ -68,7 +69,7 @@ describe('an answer', () => {
           blocks: [
             { kind: 'text', text: 'A line.' },
             { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25' }] },
-            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', picture: 'trips/map.png', time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file: 'list.md', time: TIME }] },
+            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file: 'list.md', time: TIME }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
             { kind: 'meter', label: 'Context', share: 0.09 },
@@ -87,7 +88,7 @@ describe('an answer', () => {
         {
           kind: 'questions',
           items: [
-            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(TIME)}`, time },
+            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time },
             { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: 'list.md', picture: null, time },
           ],
         },
@@ -156,6 +157,17 @@ describe('an answer', () => {
         { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', picture: '/api/outputs/trips%2Fmap.png', time: null },
       ],
     })
+  })
+
+  it('has of a question’s picture another address once its file is changed, within one second too, and never by when it was asked', () => {
+    const address = (given: object) => {
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', picture: 'map.png', time: TIME, ...given }] }] })] })![0].blocks
+      return block.kind === 'questions' && block.items[0].picture
+    }
+    const [one, again] = ['2026-12-23T01:12:44.123456788+00:00', '2026-12-23T01:12:44.123456789+00:00'].map((changed) => address({ changed }))
+    expect([one, again]).toEqual(['788', '789'].map((last) => `/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456${last}%2B00%3A00`))
+    expect(address({ changed: '2026-12-23T01:12:44.123456788+00:00', time: '2026-12-24' })).toBe(one)
+    expect(address({})).toBe('/api/outputs/map.png')
   })
 
   it('is no dashboard without a list of panels', () => {
