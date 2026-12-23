@@ -34,6 +34,8 @@ const NAMES = panels.flatMap(({ id, title }) => [id, title])
 const registry = readFileSync(path.join(SERVER, 'tool_registry.py'), 'utf8')
 const KINDS = registry.match(/^KINDS = \(([^)]*)\)/m)[1].split(',').map((name) => registry.match(new RegExp(`^${name.trim()} = "(.*)"$`, 'm'))[1])
 
+const titleOf = (id) => panels.find((panel) => panel.id === id).title
+
 // What every panel is drawn from.
 const DASHBOARD = 'src/lib/dashboard.ts'
 const TABLE = 'src/lib/panel-mark.ts'
@@ -112,7 +114,7 @@ describe('the code every panel is drawn from', () => {
   it.each([
     ['a new tile, by a panel’s ID', 'src/components/Tile.vue', tile(`const ring = props.id === '${NAMES[0]}'`), NAMES[0]],
     ['a new tile’s template, by its title', 'src/components/Tile.vue', tile('', `<p v-if="glance.title === '${NAMES[1]}'" />`), NAMES[1]],
-    ['its title in another case', 'src/components/Tile.vue', tile(`const own = props.glance.title.toUpperCase() === '${NAMES[7].toUpperCase()}'`), NAMES[7].toUpperCase()],
+    ['a title of two words in another case', 'src/components/Tile.vue', tile(`const own = props.glance.title.toUpperCase() === '${titleOf('files').toUpperCase()}'`), titleOf('files').toUpperCase()],
     ['code after two strokes in a string', 'src/components/Tile.vue', tile(`const [site, own] = ['//', props.id === '${NAMES[2]}']`), NAMES[2]],
     ['a component named for a panel', `src/components/${NAMES[3]}Tile.vue`, tile(''), `${NAMES[3]}Tile`],
     ['a tool’s ID', 'src/components/Tile.vue', tile("const mail = props.id === 'account:claude.ai Gmail'"), 'account:claude.ai Gmail'],
