@@ -1,17 +1,23 @@
 """The one writer of Theophilus's own small files (theophilus.whole_file):
 a file is put in its place whole or not at all; the reader of one, which
-reads a regular file and nothing in its place; and the three that write
-through it, the settings, the agent's photo and the dashboard's choices,
-each keep what it keeps."""
+reads a regular file and nothing in its place; and the four that write
+through it, the settings, the agent's photo, the dashboard's choices and
+the work queue, each keep what it keeps."""
 
 import os
 import stat
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from test_agent_photo import photo
-from theophilus import agent_photo, dashboard_file, user_settings
+from theophilus import (
+    agent_photo,
+    dashboard_file,
+    user_settings,
+    work_queue,
+)
 from theophilus.agent_photo import AgentPhoto
 from theophilus.dashboard_file import DashboardFile
 from theophilus.ports.memory import Parties
@@ -24,6 +30,7 @@ from theophilus.whole_file import (
     read_whole,
     write_whole,
 )
+from theophilus.work_queue import Asked, WorkQueue
 
 SOURCE = Path(user_settings.__file__).parent
 
@@ -152,7 +159,7 @@ def test_a_link_a_folder_and_a_fifo_are_not_read_and_hold_nobody(
         path.rmdir() if path.is_dir() else path.unlink()
 
 
-# The three that write through it.
+# The four that write through it.
 
 
 def settings_saved(folder):
@@ -167,10 +174,16 @@ def choice_made(folder):
     DashboardFile(folder).show("memory", False)
 
 
+def item_added(folder):
+    WorkQueue(folder).add(Asked("answer", "Which night?"),
+                          datetime(2026, 12, 12, tzinfo=timezone.utc))
+
+
 EACH = [(settings_saved, user_settings.FILE_NAME),
         (photo_saved, agent_photo.FILE_NAME),
-        (choice_made, dashboard_file.FILE_NAME)]
-IDS = ["settings", "photo", "dashboard"]
+        (choice_made, dashboard_file.FILE_NAME),
+        (item_added, work_queue.FILE_NAME)]
+IDS = ["settings", "photo", "dashboard", "queue"]
 
 
 @pytest.mark.parametrize("write, name", EACH, ids=IDS)
@@ -191,8 +204,8 @@ def test_the_settings_and_the_photo_say_that_a_folder_was_not_flushed(
 
 
 @pytest.mark.parametrize("module", ["user_settings", "agent_photo",
-                                    "dashboard_file"])
-def test_none_of_the_three_writes_a_file_by_itself(module):
+                                    "dashboard_file", "work_queue"])
+def test_none_of_the_four_writes_a_file_by_itself(module):
     source = (SOURCE / f"{module}.py").read_text(encoding="utf-8")
     assert "write_whole(self.path, " in source
     for own in ("os.replace", "mkstemp", "os.fsync", "O_CREAT"):

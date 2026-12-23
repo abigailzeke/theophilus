@@ -1,5 +1,5 @@
 """A small file of Theophilus's own, written whole: the one writer of the
-settings, the agent's photo and the dashboard's choices.
+settings, the agent's photo, the dashboard's choices and the work queue.
 
 write_whole puts a new file in place of the one at a path, so that whoever
 reads it finds the old bytes or the new ones, and never half of either: the
