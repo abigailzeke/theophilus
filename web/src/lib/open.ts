@@ -59,7 +59,8 @@ export function openingOf(file: AttachedFile, nav: Navigator = navigator, touch:
 }
 
 // The file being read for sharing, or read last: the address of its bytes,
-// and those bytes as a File, or the reading's failure.
+// which for a listed file names its version, and those bytes as a File, or
+// the reading's failure.
 let kept: { address: string; read: Promise<File | null> } | null = null
 
 export function warm(file: AttachedFile, fetcher: typeof fetch = fetch): Promise<File | null> {

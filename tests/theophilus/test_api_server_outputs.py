@@ -160,6 +160,19 @@ def test_a_listed_file_is_served_by_its_path_as_a_presented_one(world):
     assert "Content-Length" not in headers
 
 
+@pytest.mark.parametrize("query", [
+    "version=9-1765500000123456789", "version=", "version=older", "v=1&v=2",
+    "before=x"])
+def test_a_files_version_in_its_address_is_accepted_and_ignored(world,
+                                                                query):
+    written(world, "week/plan.md", MARKDOWN)
+    path = segment("week/plan.md")
+    _, plain, _ = fetched(world, path)
+    status, headers, body = fetched(world, f"{path}?{query}")
+    assert (status, body, headers["ETag"]) == (200, MARKDOWN, plain["ETag"])
+    assert requests_logged(world.log)[-1] == "GET /api/outputs/<path> 200"
+
+
 def test_a_listed_file_has_every_header_a_presented_one_has(world):
     # The one file, served as listed, and as the agent presented it.
     written(world, "week/plan.md", MARKDOWN)

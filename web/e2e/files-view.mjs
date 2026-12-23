@@ -34,6 +34,9 @@
 //    again; and no file yet, with what will appear there.
 // 4. A file gone since the list was read, which opens in the reader as a
 //    file the server no longer has.
+// 4b. On a phone, a PDF and a picture written again at the same path: the
+//    share sheet is given the newer bytes, and the viewer draws the newer
+//    picture, though the App and the browser both read the older.
 // 5. Deleting: the delete control named by its file asks first, below the
 //    row, naming the file and what deleting means, its Delete focused;
 //    Cancel and Escape put the question away with the focus back on the
@@ -122,8 +125,10 @@ const WORDS = {
   gone: (name) => `${I(name)} is no longer on the server.`,
 }
 
-// The path the bytes of a file under outputs/ are served at.
+// The path the bytes of a file under outputs/ are served at, which the
+// App's address of one follows with its version.
 const addressOf = (where) => `/api/outputs/${encodeURIComponent(where)}`
+const versioned = (address, where) => address.startsWith(`${addressOf(where)}?`) && /\?version=\d+-\d{19}$/.test(address)
 // A file's ID under outputs/, as the server gives it (outputs.py,
 // output_id).
 const idOf = (where) => createHash('sha256').update(`outputs/${where}`, 'utf8').digest('hex').slice(0, 16)
@@ -164,17 +169,20 @@ async function makeSamples() {
   await writeFile(at('fares.csv'), 'day,to,fare\nTuesday,Pisa,9.90\nFriday,Siena,10.20\n')
   await writeFile(at('budget.csv'), 'item,cost\nhotel,620\ntrains,40\n')
   await writeFile(at('tickets.pdf'), '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 72 72]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n')
+  // The PDF again, corrected.
+  await writeFile(at('invoice.pdf'), `${await readFile(at('tickets.pdf'), 'utf8')}% corrected\n`)
   // A document no browser draws, and a picture broken after its first bytes.
   await writeFile(at('itinerary.docx'), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00]))
   await writeFile(at('scan.png'), Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('not a picture after all')]))
   const page = await chrome.browser.newPage()
   try {
-    for (const [name, colours] of [['map.png', ['#f3d6c4', '#a6cdb8', '#1d3d30']], ['duomo.png', ['#1c2f4a', '#6e8fb3', '#0e2238']]]) {
-      const data = await page.evaluate((colours) => {
+    for (const [name, colours, scale = 1] of [['map.png', ['#f3d6c4', '#a6cdb8', '#1d3d30']], ['duomo.png', ['#1c2f4a', '#6e8fb3', '#0e2238']], ['small.png', ['#f3d6c4', '#a6cdb8', '#1d3d30'], 1 / 15]]) {
+      const data = await page.evaluate((colours, scale) => {
         const canvas = document.createElement('canvas')
-        canvas.width = 900
-        canvas.height = 600
+        canvas.width = 900 * scale
+        canvas.height = 600 * scale
         const g = canvas.getContext('2d')
+        g.scale(scale, scale)
         const sky = g.createLinearGradient(0, 0, 0, 600)
         sky.addColorStop(0, colours[0])
         sky.addColorStop(1, colours[1])
@@ -187,7 +195,7 @@ async function makeSamples() {
         g.lineTo(900, 600)
         g.fill()
         return canvas.toDataURL('image/png').split(',')[1]
-      }, colours)
+      }, colours, scale)
       await writeFile(at(name), Buffer.from(data, 'base64'))
     }
   } finally {
@@ -242,7 +250,9 @@ async function open(server, mode, { messages = welcome(), outputs = [], files = 
   let context
   try {
     context = await chrome.browser.createBrowserContext()
-    return await openedIn(context, served, server, mode, messages.length)
+    const app = await openedIn(context, served, server, mode, messages.length)
+    // When each file under outputs/ was last changed, by its path there.
+    return { ...app, changed: Object.fromEntries(outputs.map((each) => [each.path, each.changed])) }
   } catch (error) {
     await context?.close().catch(() => {})
     await served.end().catch(() => {})
@@ -606,7 +616,7 @@ async function walk(server, mode, samples) {
   const where = whereOf(server, mode)
   const phone = mode.size === 'phone'
   const app = await open(server, mode, { outputs: await outputsOf(samples) })
-  const { page, context } = app
+  const { page, context, served } = app
   try {
     // The top, and its control.
     const control = await page.evaluate(() => {
@@ -637,7 +647,7 @@ async function walk(server, mode, samples) {
     const scan = held.rows.find((row) => row.name === 'scan.png')
     record(`${where}: a file the server would not serve is no link, and says why: a document no browser draws, and a picture that cannot be read`,
       docx.link === null && docx.refused === WORDS.unsupported && docx.facts.startsWith('File · ') && scan.link === null && scan.refused === WORDS.unreadable &&
-        held.rows.filter((row) => row.link === null).length === 2 && held.rows.find((row) => row.name === 'plan.md').link === addressOf('plan.md'),
+        held.rows.filter((row) => row.link === null).length === 2 && versioned(held.rows.find((row) => row.name === 'plan.md').link, 'plan.md'),
       JSON.stringify({ docx, scan }))
     const look = await page.evaluate(rowsLook)
     record(`${where}: each row is an item of a card, its link from the row's start to its delete control and 44 tall at the least, its name in the title's size and weight, its lines in grey in the small size, its control a round target of 44 at its end; each day's heading in the small size and the heading's weight`, look.length === 0, look.join(' | '))
@@ -721,7 +731,7 @@ async function walk(server, mode, samples) {
       record(`${where}: a PDF's row hands the file to the share sheet, as a file of its name and type, and the view stays`,
         shared[0]?.[0]?.name === 'tickets.pdf' && shared[0]?.[0]?.type === 'application/pdf' && (await page.evaluate(viewHolds)).shown, JSON.stringify(shared))
     } else {
-      const tab = context.waitForTarget((target) => target.url().endsWith(addressOf('tickets.pdf')), { timeout: 5000 })
+      const tab = context.waitForTarget((target) => versioned(target.url().replace(served.url, ''), 'tickets.pdf'), { timeout: 5000 })
       await page.evaluate(linkToMiddle, tickets)
       await sleep(SETTLED)
       await app.press(`${FILES} [data-output="${tickets}"]`)
@@ -857,6 +867,43 @@ async function goneSince(server, mode, samples) {
     await backToRow(app, idOf('plan.md'), 'control')
   } catch (error) {
     record(`${where}: a file gone since the list was read, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// 4b. A PDF and a picture, each opened, written again and opened again.
+async function rewritten(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const files = [['invoice.pdf', 'tickets.pdf', 5], ['map.png', 'map.png', 6]]
+  const app = await open(server, mode, { outputs: await outputsOf(samples, files) })
+  const { page, served } = app
+  const opened = async () => {
+    const shares = await page.evaluate(() => window.__shared.length)
+    await app.press(`${FILES} [data-output="${idOf('invoice.pdf')}"]`)
+    await page.waitForFunction((shares) => window.__shared.length === shares + 1, { timeout: 5000 }, shares)
+    await app.press(`${FILES} [data-output="${idOf('map.png')}"]`)
+    await page.waitForFunction(() => document.querySelector('[data-testid=picture-viewer][open] img')?.naturalWidth > 0, { timeout: 15000 })
+    const seen = await page.evaluate(() => ({ shared: window.__shared.at(-1)[0].size, width: document.querySelector('[data-testid=picture-viewer] img').naturalWidth }))
+    await app.press('[data-testid=viewer-close]')
+    await page.waitForFunction(() => !document.querySelector('[data-testid=picture-viewer]').open)
+    return seen
+  }
+  try {
+    await app.files()
+    const before = await opened()
+    // The same second, a few milliseconds on, so that only the full time
+    // tells the two apart.
+    const again = (await outputsOf(samples, [['invoice.pdf', 'invoice.pdf', 0], ['map.png', 'small.png', 0]])).map((each) => ({ ...each, changed: app.changed[each.path] + 7 }))
+    await served.outputsWritten(again)
+    await app.press('#back-to-conversation')
+    await app.files()
+    const after = await opened()
+    const [older, newer] = await Promise.all(['tickets.pdf', 'invoice.pdf'].map(async (name) => (await readFile(samples.at(name))).length))
+    record(`${where}: a PDF and a picture written again at the same path are opened as they now are: the newer bytes to the share sheet, and the newer picture in the viewer`,
+      before.shared === older && before.width === 900 && after.shared === newer && after.width === 60, JSON.stringify({ before, after, older, newer }))
+  } catch (error) {
+    record(`${where}: a file written again, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
     await app.close()
   }
@@ -1126,6 +1173,7 @@ const JOURNEYS = [
   { run: paging, sizes: ['phone'] },
   { run: states, stubAlone: 'the stub holds a read while the list arrives for as long as the drive asks, and a read refused with a 500 or dropped is a fault' },
   { run: goneSince },
+  { run: rewritten, sizes: ['phone'] },
   { run: deleting },
   { run: deleteFails, stubAlone: 'a deletion refused with a 500 or dropped is a fault, which the real server makes only when the file system refuses' },
   { run: cardGone, sizes: ['phone'] },

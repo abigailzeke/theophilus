@@ -48,6 +48,8 @@
 //   times it read the bytes of the file of that ID, each as the server
 //   itself can say it;
 // - read(), the conversation, as GET /api/messages gives it;
+// - outputsWritten(outputs), each file given written under outputs/, over
+//   the one at its path where one is, as the agent writes it again;
 // - outputGone(path), the file at that path under outputs/ removed, as the
 //   agent or the user may remove one;
 // - end().
@@ -311,6 +313,10 @@ export const stubServer = {
       uploads: (made) => counted(async () => stub.log.filter((entry) => entry.method === 'POST' && entry.path === '/api/files').length, made),
       reads: async (id) => stub.log.filter((entry) => entry.method === 'GET' && entry.path === `/api/files/${id}`).length,
       read: read(url),
+      outputsWritten: async (outputs) => {
+        const written = new Set(outputs.map((each) => each.path))
+        stub.state.outputs = [...stub.state.outputs.filter((each) => !written.has(each.path)), ...structuredClone(outputs)]
+      },
       outputGone: async (where) => {
         stub.state.outputs = stub.state.outputs.filter((each) => each.path !== where)
       },
@@ -369,6 +375,7 @@ export const realServer = {
       uploads: (made) => counted(async () => (await server.command({ received: {} })).uploads, made),
       reads: async (id) => (await server.command({ reads: id })).reads,
       read: read(url),
+      outputsWritten: (outputs) => server.command({ outputs }),
       outputGone: (where) => server.command({ output_gone: where }),
       end: () => server.stop(),
     }

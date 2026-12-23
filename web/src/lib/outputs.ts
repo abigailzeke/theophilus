@@ -10,7 +10,10 @@
 // under outputs/, when it was last changed, and, for a file the server would
 // not serve, the kind of its refusal, in place of the object. Its ID is what
 // the list, its rows and the way back to one tell it from another by, and no
-// route takes it.
+// route takes it. The address names the file's version, its size and the
+// nanosecond it was changed, which the server passes over: a file the agent
+// has rewritten is at another address, so that neither the browser nor
+// lib/open.ts gives what it read of the one before.
 //
 // createOutputs() holds the list for the view, through one function that
 // reads a page, given it, and nothing else of the App:
@@ -84,7 +87,7 @@ export function outputOf(given: unknown): Output | null {
     const file = fileOf({ ...rest, media_type: type })
     if (!file || file.direction !== 'presented') return null
     const { id, name, bytes } = file
-    const address = pathOf`/api/outputs/${pathUnder(folder, name)}`
+    const address = pathOf`/api/outputs/${pathUnder(folder, name)}?version=${`${bytes}-${cursor.split('.')[0]}`}`
     return address === null ? null : { id, name, bytes, folder, changed: date, cursor, file: { ...file, address }, refused: null }
   }
   const { id, name, bytes } = rest

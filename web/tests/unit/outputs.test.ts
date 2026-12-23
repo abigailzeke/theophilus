@@ -76,7 +76,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const names = (outputs: readonly Output[]) => outputs.map((each) => each.name)
 
 describe('a page of files', () => {
-  it('shapes a file that opens as a file object of the agent’s, its bytes at its path under outputs/, and one that does not by its refusal', () => {
+  it('shapes a file that opens as a file object of the agent’s, its bytes at its path under outputs/ with its version, and one that does not by its refusal', () => {
     const opens = outputOf(given('plan.md', 1, { folder: 'week' }))
     const not = outputOf(given('itinerary.docx', 2, { refused: 'unsupported_type' }))
     expect(opens).toEqual({
@@ -86,7 +86,7 @@ describe('a page of files', () => {
       folder: 'week',
       changed: new Date(Date.UTC(2026, 11, 22, 9, 0, 1)),
       cursor: cursorOf(idOf('plan.md'), 1),
-      file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented', address: '/api/outputs/week%2Fplan.md' },
+      file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented', address: `/api/outputs/week%2Fplan.md?version=120-${BigInt(Date.UTC(2026, 11, 22, 9, 0, 1)) * 1000000n}` },
       refused: null,
     })
     expect(not).toMatchObject({ name: 'itinerary.docx', file: null, refused: 'unsupported_type' })

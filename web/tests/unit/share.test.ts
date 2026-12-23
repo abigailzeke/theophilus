@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { share, shared, sharingOf } from '../../src/lib/open'
+import { outputOf } from '../../src/lib/outputs'
 import { attached } from './attached'
 
 const PLAN: AttachedFile = attached({ id: 'a1b2c3d4e5f60718', name: 'plan.md', media_type: 'text/markdown', bytes: 11, width: null, height: null, direction: 'presented' })
@@ -52,6 +53,32 @@ describe('the share control', () => {
       ],
       before: 0,
       reads: ['/api/files/a1b2c3d4e5f60718'],
+    })
+  })
+
+  it('reads a listed file again once it has changed at the same path, and shares the newer bytes, and reads one version once', async () => {
+    const listed = (nanoseconds: string, bytes: number) =>
+      outputOf({ id: '6ba71f5d454ef058', name: 'invoice.pdf', media_type: 'application/pdf', bytes, width: null, height: null, direction: 'presented', folder: '', changed: '2026-12-22T09:00:05+00:00', cursor: `${nanoseconds}.6ba71f5d454ef058`, refused: null })!.file!
+    const { nav, handed } = device(true)
+    const reads: string[] = []
+    let holds = 'uncorrected'
+    const fetcher = (async (input: string) => {
+      reads.push(input)
+      return new Response(holds)
+    }) as unknown as typeof fetch
+    // Two versions changed in one second, and a third in the second's own
+    // nanosecond, told by its size.
+    await shared(press(), listed('1797930005000000001', 11), { nav, touch: true, fetcher })
+    await shared(press(), listed('1797930005000000001', 11), { nav, touch: true, fetcher })
+    holds = 'corrected'
+    await shared(press(), listed('1797930005000000002', 9), { nav, touch: true, fetcher })
+    holds = 'corrected again'
+    await shared(press(), listed('1797930005000000002', 15), { nav, touch: true, fetcher })
+    expect({ handed: handed.map(([, , size]) => size), reads: reads.length, paths: [...new Set(reads.map((read) => read.split('?')[0]))], distinct: new Set(reads).size }).toEqual({
+      handed: [11, 11, 9, 15],
+      reads: 3,
+      paths: ['/api/outputs/invoice.pdf'],
+      distinct: 3,
     })
   })
 

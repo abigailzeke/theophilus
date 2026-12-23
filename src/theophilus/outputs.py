@@ -84,14 +84,13 @@ def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
     "refused"}.
 
     The first seven are a file's object, as a presented file's: its name
-    is its path's last part, its type and its size what its bytes were
-    found to be, and its direction "presented". folder is the path of the
+    is its path's last part, its type what its bytes were found to be, its
+    size its folder's, and its direction "presented". folder is the path of the
     folder it lies in under OUTPUTS, or "" for OUTPUTS itself; changed,
     when it was last changed, to the second, in ISO 8601 with its offset;
     cursor, its place in the order, as cursor_of gives it; and refused,
     None, or the kind of refusal, a word of file_types, for a file that
-    cannot be opened, whose type is then None, its size its folder's, and
-    its sides None."""
+    cannot be opened, whose type and sides are then None."""
     path = PurePosixPath(output.path)
     name = path.name
     found: Found | None = None
@@ -104,7 +103,7 @@ def output_shown(files: Files, output: Output) -> dict[str, Any] | None:
         return None
     return {"id": output_id(output.path), "name": name,
             "media_type": found.media_type if found else None,
-            "bytes": found.bytes if found else output.bytes,
+            "bytes": output.bytes,
             "width": found.width if found else None,
             "height": found.height if found else None,
             "direction": "presented",
