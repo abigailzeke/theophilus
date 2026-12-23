@@ -12,8 +12,12 @@
 // What is held of a panel stays when a later read fails. `kept` is why it
 // is not newer, for the surface to say beside it; and null where nothing is
 // held, since that why is then itself what leads.
+//
+// A read of the panel that was asked for, by its own control, is said as it
+// goes on; and where it fails, `status` says why, until another is asked for
+// or the panel is filled. One that nobody asked for says nothing.
 
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { HeldPanel } from './dashboard'
 import { glanceOf } from './glance'
 import { W, isolated } from './words'
@@ -31,6 +35,14 @@ export function usePanelGlance(props: { panel: HeldPanel; now: Date }) {
     const title = isolated(props.panel.title)
     return isFirstRead.value ? title : W.dashboard.spoken.of(title, glance.value.sentence)
   })
-  const status = computed(() => (isFirstRead.value ? W.dashboard.loadingOf(props.panel.title) : props.panel.refreshing ? W.dashboard.refreshing : ''))
+  const missed = ref<string | null>(null)
+  watch([() => props.panel.refreshing, () => props.panel.failure], ([isAsked, failure], [wasAsked]) => {
+    if (isAsked || failure === null) missed.value = null
+    else if (wasAsked) missed.value = glance.value.failure
+  })
+  const status = computed(() => {
+    if (isFirstRead.value) return W.dashboard.loadingOf(props.panel.title)
+    return props.panel.refreshing ? W.dashboard.refreshing : (missed.value ?? '')
+  })
   return { glance, isFirstRead, kept, name, status }
 }

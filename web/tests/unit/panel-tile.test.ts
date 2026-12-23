@@ -204,6 +204,29 @@ describe('a tile whose panel could not be read again', () => {
     expect([part('tile-retry'), document.activeElement === part('tile-title'), part('tile-status')!.textContent]).toEqual([null, true, ''])
   })
 
+  it('says why again where a read that was asked for fails too, with the focus kept, and until the next is asked for or the panel is filled', async () => {
+    const { part, becomes } = await tile(kept)
+    const says = () => part('tile-status')!.textContent
+    // One that failed with nobody asking says nothing.
+    expect(says()).toBe('')
+    part('tile-retry')!.focus()
+    const heard = []
+    for (const next of [{ refreshing: true }, {}, { refreshing: true }, { failure: 'failed', refreshing: false }, { failure: null }, { failure: 'failed' }]) {
+      await becomes({ ...kept, ...next })
+      heard.push([says(), document.activeElement === part('tile-retry')])
+    }
+    expect(heard).toEqual([['Refreshing…', true], ['The server is not responding.', true], ['Refreshing…', true], ['Could not refresh.', true], ['', false], ['', false]])
+  })
+
+  it('says why again, too, where it has never been read', async () => {
+    const never = { title: 'Mine', failure: 'memory_unavailable', at: null }
+    const { part, lead, becomes } = await tile(never)
+    await becomes({ ...never, refreshing: true })
+    expect([part('tile-status')!.textContent, part('tile-lead')]).toEqual([`${isolated('Mine')} is loading`, null])
+    await becomes(never)
+    expect([part('tile-status')!.textContent, lead()]).toEqual(['The memory is unavailable.', ['The memory is unavailable.']])
+  })
+
   it('takes the focus from nothing else as that control goes', async () => {
     const { part, becomes } = await tile(kept)
     part('tile-title')!.blur()
