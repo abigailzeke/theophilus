@@ -249,11 +249,14 @@ const providerFailed = (lead: string): Say => (facts) => {
   return [t(`${lead}: `), raw(facts.outcome ?? ''), t('.')]
 }
 
+// An entry's outcome, said after its sentence.
+const outcomeSaid = (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')]
+
 // A request entry's lead, by outcome: "ok", "refused" or "failed". Any
 // other outcome is appended after the sentence.
 const REQUEST_LEAD: Record<string, string> = { refused: 'Rejected', failed: 'Failed to answer' }
 const requestLead = (f: Facts) => (f.outcome !== null && Object.hasOwn(REQUEST_LEAD, f.outcome) ? REQUEST_LEAD[f.outcome] : 'Answered')
-const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? [t(' Outcome: '), raw(f.outcome), t('.')] : [])
+const requestEnd = (f: Facts): Said => (f.outcome !== null && !Object.hasOwn(REQUEST_LEAD, f.outcome) ? outcomeSaid(f.outcome) : [])
 
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
@@ -489,6 +492,8 @@ const BY_PART: Record<string, Record<string, Say>> = {
         t('.'),
         ...(failed ? [t(` ${counted(failed, 'subagent', 'subagents')} failed.`)] : []),
         ...(f.flag('unfinished') === true ? [t(' Some work was left unfinished.')] : []),
+        // The time limit, once named, is the outcome.
+        ...(f.outcome !== null && after === null ? outcomeSaid(f.outcome) : []),
       ]
     },
     slow_to_start: (f) => {
@@ -561,7 +566,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
 
 // Entries whose sentence states their own outcome. Any other entry with an
 // outcome other than "ok" has the outcome appended.
-const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request']
+const SAYS_OUTCOME: readonly string[] = ['chat_turn ended', 'first_words ended', 'naming ran', 'wrap_up ran', 'api_server request', 'tool_server request', 'provider run_ended']
 
 interface Call {
   // What was done, without its full stop.
@@ -1520,7 +1525,7 @@ export const W = {
       byPart: BY_PART,
       calls: CALLS,
       saysOutcome: SAYS_OUTCOME,
-      endedWith: (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')],
+      endedWith: outcomeSaid,
       // A User settings call with its caller: "Guardrails saved a
       // permission: …", or "Saving a permission for Guardrails failed: …".
       by: (caller: string, done: Said): Said => [...firstLetter(whom(caller), true), t(' '), ...firstLetter(done, false), t('.')],

@@ -185,7 +185,7 @@ describe('a sentence for every entry of the design', () => {
   it('names the time limit that stopped a run before the exit code it left', () => {
     const cut = { timed_out_after: 600, exit_code: 143 }
     expect(says('provider', 'run_ended', { ...cut, subagents: 1, unfinished: true }, 'TimedOut')).toBe(
-      'The agent timed out after 600 seconds, exit code 143. Some work was left unfinished. Outcome: TimedOut.',
+      'The agent timed out after 600 seconds, exit code 143. Some work was left unfinished.',
     )
     expect(says('chat_turn', 'provider.submit', cut, 'TimedOut')).toBe('Sending your message to the agent failed: timed out after 600 seconds, exit code 143.')
     expect(says('worker', 'attempt_failed', { failure: 'call_failed', attempt: 2, timed_out_after: 300, exit_code: 143 })).toBe(
