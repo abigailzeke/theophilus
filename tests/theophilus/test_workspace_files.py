@@ -592,8 +592,8 @@ def aged(files, path, second):
     """A file under outputs/, last changed at second, in the adapter's
     Workspace or in the fake."""
     if isinstance(files, FakeFiles):
-        files.put(f"{OUTPUTS}/{path}", b"# Plan", changed=datetime.fromtimestamp(
-            second, timezone.utc))
+        files.put(f"{OUTPUTS}/{path}", b"# Plan",
+                  changed=datetime.fromtimestamp(second, timezone.utc))
         return
     where = files.workspace / OUTPUTS / path
     where.parent.mkdir(parents=True, exist_ok=True)

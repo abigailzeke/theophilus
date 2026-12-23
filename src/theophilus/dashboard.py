@@ -94,10 +94,10 @@ class Dashboard:
 
         tool is the ID of the tool it shows, or None; state that tool's, one
         of the registry's, NOT_SEEN for a tool that neither the registry
-        nor unseen knows, and None for a panel that shows no tool. blocks are those that fit,
-        and [] for a panel that is hidden, that has nothing to say or that
-        could not be filled; failure is None, or a word for why it could
-        not."""
+        nor unseen knows, and None for a panel that shows no tool. blocks
+        are those that fit, and [] for a panel that is hidden, that has
+        nothing to say or that could not be filled; failure is None, or a
+        word for why it could not."""
         chosen = self._choices.read().shown
         return {"panels": [self._panel(definition, tool, chosen)
                            for definition, tool in self._listed(chosen)]}

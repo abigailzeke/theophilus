@@ -1,7 +1,8 @@
 """Small fakes of the API server's parts, for a test that builds a server
 and has no use for some of them. Each holds nothing and changes nothing:
 no permission request waits, no photo is kept, no connection is listed,
-the dashboard has no panel, no session's wrap-up has begun, and First words records nothing."""
+the dashboard has no panel, no session's wrap-up has begun, and First
+words records nothing."""
 
 import threading
 import time
