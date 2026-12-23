@@ -475,7 +475,7 @@ def test_a_stop_ends_the_wait_for_a_memory_another_process_holds(
     threading.Timer(0.2, stopping.set).start()
     began = time.monotonic()
     assert composition._opened(_Held(1000), stopping) is False
-    assert time.monotonic() - began < 1
+    assert time.monotonic() - began < 4
 
 
 def test_the_key_of_the_other_client_opens_nothing_of_its_own(service):

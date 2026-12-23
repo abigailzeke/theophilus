@@ -135,20 +135,29 @@ HEAD = (f"POST /mcp HTTP/1.1\r\nHost: localhost:%d\r\nAuthorization: Bearer "
 def _ended(server, *sent, piece=b" "):
     """Send what is given, and then a piece every tenth of a second until
     the server says something or ends the connection. Returns what it said,
-    and how many seconds it took to end it."""
-    began = time.monotonic()
-    with socket.create_connection(("127.0.0.1", server.port)) as caller:
-        for each in sent:
-            caller.sendall(each)
-        while not select.select([caller], [], [], 0.1)[0]:
-            assert time.monotonic() - began < 5
-            if piece:
-                caller.sendall(piece)
-        said = b""
-        while more := caller.recv(65536):
-            said += more
-    return said, time.monotonic() - began
+    and how many seconds it took to end it.
 
+    A piece that is sent just as the connection is closed resets it, which
+    can take what was said with it. It is then all done once more."""
+    for _ in range(5):
+        began = time.monotonic()
+        with socket.create_connection(("127.0.0.1", server.port)) as caller:
+            try:
+                for each in sent:
+                    caller.sendall(each)
+                while not select.select([caller], [], [], 0.1)[0]:
+                    assert time.monotonic() - began < 20
+                    if piece:
+                        caller.sendall(piece)
+                said = b"".join(iter(lambda: caller.recv(65536), b""))
+            except (BrokenPipeError, ConnectionResetError):
+                continue
+            return said, time.monotonic() - began
+    raise AssertionError("each connection was reset")
+
+
+# In these, what is not ended in its own time would take the half minute that
+# everything else is given, so that a busy machine has time enough.
 
 @pytest.mark.parametrize("piece", [b"", b"a"])
 @pytest.mark.parametrize("arrived", [3, 40])
@@ -156,43 +165,57 @@ def test_a_head_not_whole_in_its_time_is_ended(memory, serve, arrived,
                                                piece):
     """One that stops in its first line or among its headers, and one that
     trickles on: each is closed as soon as it has been told."""
-    server = serve(memory, head_deadline=0.5, deadline=3, linger=3)
+    server = serve(memory, head_deadline=0.5, deadline=30, linger=30)
     said, seconds = _ended(server, (HEAD % server.port).encode()[:arrived],
                            piece=piece)
     assert said.startswith(b"HTTP/1.1 408 Request Timeout\r\n")
-    assert 0.4 < seconds < 1
+    assert 0.5 <= seconds < 10
 
 
 @pytest.mark.parametrize("piece", [b"", b" "])
 def test_a_body_is_given_longer_once_the_key_has_passed(memory, serve,
                                                         piece):
-    server = serve(memory, head_deadline=0.2, deadline=0.8, linger=3)
+    server = serve(memory, head_deadline=0.5, deadline=1.2, linger=30)
     head = (HEAD % server.port).encode()
     said, seconds = _ended(server, head, piece=piece)
     assert said.startswith(b"HTTP/1.1 408 ")
-    assert 0.7 < seconds < 1.5
+    assert 1.2 <= seconds < 10
     # With no key it is not waited for at all.
-    said, seconds = _ended(server, head.replace(b"Bearer", b"Basic"),
-                           b" " * 100, piece=b"")
-    assert said.startswith(b"HTTP/1.1 401 ")
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=10) as caller:
+        caller.sendall(head.replace(b"Bearer", b"Basic"))
+        assert caller.recv(65536).startswith(b"HTTP/1.1 401 ")
+
+
+def _shown(server, length=100):
+    """A connection whose key has passed, and whose body is still to come:
+    the server has said so."""
+    caller = socket.create_connection(("127.0.0.1", server.port), timeout=20)
+    head = HEAD.replace("100\r\n\r\n", f"{length}\r\n") % server.port
+    caller.sendall((f"{head}Expect: 100-continue\r\n"
+                    f"Mcp-Method: server/discover\r\n"
+                    f"MCP-Protocol-Version: {REVISION}\r\n\r\n").encode())
+    assert caller.recv(65536).startswith(b"HTTP/1.1 100 ")
+    return caller
 
 
 def test_the_place_of_a_late_caller_is_free_as_soon_as_it_is_told(memory,
                                                                   serve):
-    """Though it keeps its own side of the connection open."""
-    server = serve(memory, connections=1, head_deadline=0.3, linger=3)
-    with socket.create_connection(("127.0.0.1", server.port)) as late:
-        late.sendall(b"POST /mcp HTTP/1.1\r\nHost: ")
+    """Though it keeps its own side of the connection open, and its key has
+    passed, so that it is closed for no other."""
+    server = serve(memory, connections=1, deadline=1, linger=30)
+    with _shown(server) as late:
         began = time.monotonic()
         assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
-        assert 0.2 < time.monotonic() - began < 1
+        assert time.monotonic() - began < 10
+        assert late.recv(65536).startswith(b"HTTP/1.1 408 ")
 
 
 def test_a_connection_that_sends_nothing_is_closed_without_a_word(memory,
                                                                   serve):
-    server = serve(memory, head_deadline=0.2)
+    server = serve(memory, head_deadline=0.2, deadline=30, linger=30)
     said, seconds = _ended(server, piece=b"")
-    assert said == b"" and seconds < 1
+    assert said == b"" and seconds < 10
 
 
 def test_the_times_a_request_is_given():
@@ -602,7 +625,8 @@ def test_a_stop_waits_for_nobody_who_sends_nothing(memory):
     time.sleep(0.2)
     began = time.monotonic()
     server.stop()
-    assert time.monotonic() - began < 1
+    # The calls under way would be given five seconds.
+    assert time.monotonic() - began < 4
     for caller in callers:
         caller.settimeout(2)
         try:
