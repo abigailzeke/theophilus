@@ -237,6 +237,32 @@ describe('the arch', () => {
     app.unmount()
   })
 
+  it('has a failure that comes late noted for the version that failed: a photo set since then is shown, and one that failed is not asked for again', async () => {
+    const { default: AgentPortrait } = await import('../../src/components/AgentPortrait.vue')
+    const fake = await theFake()
+    await fake.store.start()
+    const [older, newer] = ['a', 'b'].map((each) => each.repeat(32))
+    const { root, app } = mounted(AgentPortrait, { name: 'Rowan', size: 'top' })
+    const photo = () => root.querySelector('img[data-testid=portrait-photo]')
+    const give = async (version: string | null) => {
+      fake.store.state.names!.photo = version
+      await nextTick()
+      return photo()
+    }
+    // Its failure comes once another is set.
+    const first = await give(older)
+    await give(newer)
+    first?.dispatchEvent(new Event('error'))
+    await nextTick()
+    expect(photo()?.getAttribute('src')).toBe(`/api/agent-photo?v=${newer}`)
+    // Its failure comes once there is none, and the names then bring it back.
+    const second = photo()
+    await give(null)
+    second?.dispatchEvent(new Event('error'))
+    expect(await give(newer)).toBeNull()
+    app.unmount()
+  })
+
   it('tries a photo that failed to load once more at the App’s next refresh, and only then', async () => {
     const { default: AgentPortrait } = await import('../../src/components/AgentPortrait.vue')
     const fake = await theFake()
