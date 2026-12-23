@@ -65,7 +65,7 @@ from datetime import datetime, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 from theophilus import file_types
@@ -538,6 +538,16 @@ KINDS = (
 NULL = object()
 
 
+class OpenSession(NamedTuple):
+    """The open session, as read_open_session reads it: its ID, or None with
+    no session open; its messages, newest first; and context, how many
+    tokens of the Model's context window it uses and that window's size, as
+    its last reply gave them, or (None, None)."""
+    session: str | None
+    messages: list[Message]
+    context: tuple[int | None, int | None]
+
+
 class ApiServer:
     """The HTTP server, bound to address and port on construction.
 
@@ -760,6 +770,23 @@ class ApiServer:
     def announce(self, kind: str) -> None:
         """Announces a change of the server's own making."""
         self.notices.announce(kind)
+
+    def read_open_session(self) -> OpenSession:
+        """Read the open session: its ID, its messages, newest first, and
+        the context numbers of its last reply.
+
+        GET /api/messages and the dashboard's own data both read the
+        numbers by this, so that the App is never given two readings of
+        one session that differ. GET /api/messages documents them. Raises
+        what the memory's reads raise."""
+        session = self.open_session()
+        messages = [] if session is None else [
+            message for message in self.read_messages(READ_LIMIT)
+            if message.session == session]
+        return OpenSession(session, messages, self.last_context.of(
+            {message.conversation_id for message in messages},
+            None if session is None else
+            partial(self.last_reply, session, messages)))
 
     def wait_for_turn(self, timeout: float) -> bool:
         """Acquire the turn, waiting at most timeout seconds.
@@ -1425,20 +1452,14 @@ class _Handler(BaseHTTPRequestHandler):
         null for a log that cannot be read too, which is tried again at the
         next read. The read is answered as usual in each case. The two are
         held and read as one pair, so a reader never mixes the numbers of
-        two replies."""
+        two replies. The dashboard's panel of them reads them by the same
+        read_open_session."""
         cursors = [value for name, value in parse_qsl(
             urlsplit(self.path).query, keep_blank_values=True)
             if name == "before"]
         if cursors:
             return self._earlier_page(api, cursors)
-        session = api.open_session()
-        messages = [] if session is None else [
-            message for message in api.read_messages(READ_LIMIT)
-            if message.session == session]
-        tokens, window = api.last_context.of(
-            {message.conversation_id for message in messages},
-            None if session is None else
-            partial(api.last_reply, session, messages))
+        session, messages, (tokens, window) = api.read_open_session()
         self._json(200, {
             "session": session,
             "messages": [_shown(message) for message in messages],
