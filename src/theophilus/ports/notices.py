@@ -19,6 +19,8 @@ one source: the reads.
                ends or a session is retried
   servers      the MCP servers a message's run named as it started, kept
                as the latest seen
+  subagents    a subagent of a message's run started, on another step, or
+               ended
   outputs      a file under outputs/ deleted from the App
   panels       a panel of the dashboard shown or hidden
 
@@ -38,12 +40,13 @@ NAMES = "names"
 SETTINGS = "settings"
 MEMORY = "memory"
 SERVERS = "servers"
+SUBAGENTS = "subagents"
 OUTPUTS = "outputs"
 PANELS = "panels"
 
 # Every kind of notice, in the order above.
 KINDS = (MESSAGE, REPLY_BEGUN, REPLY_ENDED, PERMISSION, SESSION, NAMES,
-         SETTINGS, MEMORY, SERVERS, OUTPUTS, PANELS)
+         SETTINGS, MEMORY, SERVERS, SUBAGENTS, OUTPUTS, PANELS)
 
 
 @runtime_checkable

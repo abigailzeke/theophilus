@@ -19,8 +19,11 @@ provider starts inside a conversation run. The provider lists the models
 that may be chosen, each with a name to pass and a label to show,
 "Default" first, whose name is None: the provider's own.
 
-A provider may also report the account's Usage, through a callback its
-adapter takes, outside the port. One that reports none does nothing."""
+A provider may also report the account's Usage, and the Subagents a
+message's run starts, each through a callback its adapter takes, outside
+the port. One that reports none does nothing. The subagents are handed over
+as a list, whole, each time anything of it changes, so that a change missed
+is made good by the next."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -109,6 +112,37 @@ class Usage:
     resets_at: datetime
 
 
+# How a subagent stands: at work; ended with its work done; ended by a
+# failure; and stopped before its work was done, by the provider or because
+# its run ended.
+WORKING = "working"
+DONE = "done"
+FAILED = "failed"
+STOPPED = "stopped"
+
+
+@dataclass(frozen=True)
+class Subagent:
+    """An agent that the agent started inside a message's run, to do a part
+    of the work, or that another such agent did.
+
+    id is opaque, and the same for the subagent's whole life. title is what
+    the agent that started it called its task, and may be empty; step its
+    latest step, in a few words, or None before it has told one. Both are
+    the Model's own words: untrusted text, for the user to read and never
+    for the log. state is WORKING, DONE, FAILED or STOPPED. started_at is
+    when it started and ended_at when it ended, each an aware datetime, None
+    while it works. parent is the id of the subagent that started it, or
+    None for one the agent itself did."""
+    id: str
+    title: str
+    step: str | None
+    state: str
+    started_at: datetime
+    ended_at: datetime | None = None
+    parent: str | None = None
+
+
 class Unavailable(Exception):
     """The provider could not make the call, and nothing reached the Model.
 
@@ -177,6 +211,10 @@ class Provider(Protocol):
         server's, the account's own included. So it raises no permission
         request, and the MCP server list is not read for it. It is in the
         session's conversation, so the next message continues it.
+
+        The agent may start subagents. Each has the agent's tools, or fewer,
+        under the same permissions, and by the time submit returns or raises
+        every one of them has ended.
 
         The provider's conversation is named from the session's ID. So a
         session's ID must never be reused for another conversation by
