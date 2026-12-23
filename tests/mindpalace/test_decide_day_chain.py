@@ -439,7 +439,8 @@ def test_the_door_has_no_operation_of_its_own_for_the_pass():
             "consolidation_requested_by",
             "recover_tasks", "next_task", "complete_task", "fail_task",
             "release_task", "retry_task", "request_rollup", "build_context",
-            "read_messages", "retrieve", "tasks", "settings", "set_settings",
+            "agent_profile", "read_messages", "retrieve", "tasks", "settings",
+            "set_settings",
             "record_attachment", "attachment", "turn_attachments",
             "unattached_attachments", "forget_attachment"}
 
