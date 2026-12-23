@@ -4,11 +4,12 @@ message runs call the queue's tools on the Tool server as Claude Code calls
 them. What the agent asks is in the first panel of the dashboard and is
 announced; it outlasts a memory update and a restart, and is told to the
 agent as each conversation of its own begins; a hidden panel sends the agent
-to the conversation; an answer decides no permission; and no word of an item
-reaches the memory or the log. Every item is made up."""
+to the conversation; what an item recommends decides no permission; and no
+word of an item reaches the memory or the log. Every item is made up."""
 
 import json
 import stat
+import threading
 
 import pytest
 
@@ -21,7 +22,8 @@ from test_log_whole_path import entries, named
 from test_present_whole_path import tool_call
 from test_recording_ports import members
 from test_wrap_up_whole_path import ModelRunner
-from theophilus.guardrails import Decided
+from theophilus.composition import PERMISSION_TOOL
+from theophilus.guardrails import Waiting
 from theophilus.ports.log import COMPONENTS, FIELDS
 from theophilus.recording import TABLES
 from theophilus.tool_server import UNASKED
@@ -212,24 +214,31 @@ def test_a_hidden_panel_sends_the_agent_to_the_conversation(world):
     assert error is False and len(world.asked()) == 2
 
 
-def test_an_answer_is_never_a_permission(world):
-    ask = {**DINNER, "question": "May I run git push?",
-           "recommendation": "Yes, run git push"}
-    world.message(("queue_item", ask))
-    data = json.loads(world.file.read_text())
-    data["items"][0].update(answer="Yes, run git push",
-                            answered=data["items"][0]["asked"])
-    world.file.write_text(json.dumps(data))
-    [(text, _)] = world.message(("read_queue", {}))
-    assert json.loads(text)[0]["answer"] == "Yes, run git push"
-    guardrails = world.theophilus.guardrails
-    with guardrails.turn():
-        asked = guardrails.request("Bash", {"command": "git push"})
-        # It waits for the user, as with no item at all.
-        assert not isinstance(asked, Decided)
-        assert [each.input for each in guardrails.waiting()] == [
-            {"command": "git push"}]
-        asked.withdraw("connection_closed")
+def test_an_action_an_open_item_recommends_still_asks_for_permission(world):
+    item = {"kind": "answer", "question": "May I run git push?",
+            "recommendation": "Yes, run git push"}
+    push = {"tool_name": "Bash", "input": {"command": "git push"},
+            "tool_use_id": "toolu_01LqzjPPNSAsbCsthYAnYwqM"}
+    guardrails, waits = world.theophilus.guardrails, threading.Event()
+    guardrails.watch(
+        lambda event: waits.set() if isinstance(event, Waiting) else None)
+    # One run puts the item in the queue, and then asks to do what it
+    # recommends, by the permission tool, as Claude Code asks.
+    reply = threading.Thread(target=world.message, args=(
+        ("queue_item", item), (PERMISSION_TOOL, push)))
+    reply.start()
+    assert waits.wait(10)
+    assert [row["note"] for row in world.asked()] == [item["recommendation"]]
+    [asked] = request(world.theophilus, "GET", "/api/permissions")[1][
+        "permissions"]
+    assert (asked["tool"], asked["input"]) == ("Bash", push["input"])
+    # What comes of it is the user's answer to the request alone.
+    assert request(world.theophilus, "POST",
+                   f"/api/permissions/{asked['id']}",
+                   {"answer": "deny"})[0] == 200
+    reply.join(20)
+    [_, (text, _)] = world.runner.said
+    assert json.loads(text)["behavior"] == "deny"
     assert guardrails.grants() == ()
 
 

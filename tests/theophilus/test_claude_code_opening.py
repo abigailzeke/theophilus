@@ -1,7 +1,8 @@
 """The Provider port's adapter for Claude Code, for what a submission opens
 a conversation with: it follows the message's words and its files after a
 blank line, in the run that begins the session's conversation and in no
-other. A run Claude Code found no conversation for is the one it began.
+other. A run Claude Code found no conversation for is the one it began, and
+a message sent again is told it again only where the run before made none.
 Replayed through the fake runner of test_claude_code.py."""
 
 from dataclasses import replace
@@ -17,6 +18,15 @@ OPENING = ("Open in the work queue: item 2 (review): Is this map ready to "
            "print?\nOpen in the work queue: item 3 (answer): Which night?")
 FIRST = replace(LATER, opening=OPENING)
 MISSING = "message-resume-not-found"
+
+# A run of Claude Code that ended before it started, so that it made no
+# conversation; and one stopped while it answered, in the conversation it
+# had begun.
+NOT_STARTED = {"stdout": [], "code": 127,
+               "stderr": "launcher: could not start claude: [Errno 2] No "
+                         "such file or directory: '/usr/bin/claude'\n"}
+STOPPED = {**recorded("message-resumed"), "code": 143,
+           "stdout": recorded("message-resumed")["stdout"][:8]}
 
 
 def given(submission, *names):
@@ -56,13 +66,27 @@ def test_words_that_read_as_a_command_are_still_marked_as_a_message():
     assert begun == f"{tried}\n\n{OPENING}"
 
 
-def test_a_message_that_never_reached_the_model_is_told_it_again():
-    # The run that failed left no conversation, so the next begins it.
-    runner = FakeRunner(recorded(MISSING), recorded(MISSING),
-                        recorded(MISSING), recorded("message-resumed"))
+def sent_again(failure, *recordings):
+    """Each start of FIRST, sent, failed by failure, and sent again: the
+    flag that named its conversation, and whether it was told OPENING."""
+    runner = FakeRunner(*recordings)
     made = provider(runner)
-    with pytest.raises((Unavailable, CallFailed)):
+    with pytest.raises(failure):
         made.submit(FIRST)
     made.submit(FIRST)
-    assert [input.endswith(OPENING) for _, input, _ in runner.starts] == [
-        False, True, False, True]
+    return [("--session-id" if "--session-id" in args else "--resume",
+             input.endswith(OPENING)) for args, input, _ in runner.starts]
+
+
+def test_a_message_whose_run_never_started_is_told_it_when_sent_again():
+    assert sent_again(Unavailable, recorded(MISSING), NOT_STARTED,
+                      recorded(MISSING), recorded("message-resumed")) == [
+        ("--resume", False), ("--session-id", True),
+        ("--resume", False), ("--session-id", True)]
+
+
+def test_a_message_whose_run_began_the_conversation_is_told_it_once():
+    # The conversation is found when it is sent again, and holds it already.
+    assert sent_again(CallFailed, recorded(MISSING), STOPPED,
+                      recorded("message-resumed")) == [
+        ("--resume", False), ("--session-id", True), ("--resume", False)]
