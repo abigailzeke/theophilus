@@ -375,8 +375,14 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     show(theophilus, "connection:fares", True)
     answer = json.dumps(panels(theophilus))
     assert "Zanzibar.md" in answer and "hidden" not in answer
-    filled = eventually(lambda: named(theophilus, "dashboard",
-                                      "panel_filled"))
+    def all_filled():
+        found = named(theophilus, "dashboard", "panel_filled")
+        return found if len({entry.fields["panel"]
+                             for entry in found}) >= 5 else None
+    # The answer is given before its entries are written, so the wait is
+    # for all five panels, and a wait that ran out fails on what was found.
+    filled = eventually(all_filled) or named(theophilus, "dashboard",
+                                             "panel_filled")
     assert {entry.fields["panel"] for entry in filled} == {
         "queue", "memory", "usage", "files", "connection:fares"}
     logged = json.dumps([[kept.entry.name, dict(kept.entry.fields)]
@@ -386,9 +392,12 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
         assert word not in logged, word
     # What the panels read is the dashboard's own in the log, and a panel
     # shown is announced as such.
-    assert named(theophilus, "dashboard", "files.outputs")
-    assert named(theophilus, "dashboard", "memory.open_session")
-    [chosen] = named(theophilus, "dashboard", "dashboard.show")
+    assert eventually(lambda: named(theophilus, "dashboard",
+                                    "files.outputs"))
+    assert eventually(lambda: named(theophilus, "dashboard",
+                                    "memory.open_session"))
+    [chosen] = eventually(lambda: named(theophilus, "dashboard",
+                                        "dashboard.show"))
     assert dict(chosen.fields) == {"caller": "api_server",
                                    "panel": "connection:fares", "on": True}
     assert PANELS == "panels"
