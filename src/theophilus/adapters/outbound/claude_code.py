@@ -454,9 +454,10 @@ class Activity:
     part. A result carries the tool's name, the call's ID, whether it was
     an error, and the permission decision's source as a word, when the
     stream gave one. subagent is the ID of the subagent whose call or result
-    it is, the one its Subagent has, or None for the agent's own. The other
-    kinds carry facts: each a number, a word or a flag. No text, thinking or
-    tool result is ever in one, and no word of a subagent's.
+    it is, the one its Subagent has, empty where Claude Code gave none, or
+    None for the agent's own. The other kinds carry facts: each a number, a
+    word or a flag. No text, thinking or tool result is ever in one, and no
+    word of a subagent's.
 
     "run_started" is told once for each run. "run_ended" counts the whole
     run, over every result Claude Code gives of it: its turns, its tokens,
@@ -1556,12 +1557,12 @@ def _subagent_of(event):
     parent_tool_use_id, and the subagent, as its agent_id, which equals the
     task_id of its task events (code.claude.com/docs/en/agent-sdk/typescript,
     SDKAssistantMessage). Claude Code before 2.1.292 gives no agent_id: the
-    call then stands for the subagent, so that nothing one does is ever
-    taken for the agent's."""
+    call then stands for the subagent. Where neither is text the ID is
+    empty, so that nothing a subagent does is taken for the agent's."""
     parent = event.get("parent_tool_use_id")
     if not parent:
         return None
-    return _text_of(event.get("agent_id")) or _text_of(parent)
+    return _text_of(event.get("agent_id")) or _text_of(parent) or ""
 
 
 def _named_states(servers):

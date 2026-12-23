@@ -141,6 +141,10 @@ RECALL_LOOKS = 20
 REFUSING = frozenset({"not_callable", "stopped", "unreadable", "no_turn",
                       "too_many", "timed_out"})
 
+# What a subagent's call is kept under when its ID is not a word an entry
+# may hold: without it, the call would read as the agent's own.
+UNKNOWN_SUBAGENT = "unknown"
+
 _HALF_PAIR = re.compile("[\ud800-\udfff]")
 _EXIT_CODE = re.compile(r"exit code (-?[0-9]+)")
 _STOPPED = re.compile(r"stopped after ([0-9]+)(?:\.[0-9]+)? seconds")
@@ -1176,8 +1180,8 @@ class Recorder:
 
         Nothing of an input is kept but what subject keeps. A call of a
         subagent's, and its result, are kept as the agent's own are, with
-        the subagent's ID. No text, thinking or tool result ever reaches
-        here, and no word of a subagent's."""
+        the subagent's ID, or UNKNOWN_SUBAGENT. No text, thinking or tool
+        result ever reaches here, and no word of a subagent's."""
         try:
             kind = activity.kind
             facts = dict(activity.facts or {})
@@ -1227,7 +1231,7 @@ class Recorder:
                             self._calls.popitem(last=False)
                 self.record("agent", "tool_called", stamp="context",
                             fields={**_tool(activity.tool), "call": call,
-                                    "subagent": _word(activity.subagent),
+                                    "subagent": _subagent(activity.subagent),
                                     **self.subject(activity.tool,
                                                    activity.input)})
             elif kind == "tool_returned":
@@ -1241,7 +1245,7 @@ class Recorder:
                             duration_ms=None if made is None
                             else _milliseconds(made),
                             fields={**_tool(activity.tool), "call": call,
-                                    "subagent": _word(activity.subagent),
+                                    "subagent": _subagent(activity.subagent),
                                     "result": "error" if error else "ok",
                                     "decision": _word(activity.source)})
             elif kind == "run_ended":
@@ -2280,6 +2284,12 @@ def _is_word(value: Any) -> bool:
 
 def _word(value: Any) -> str | None:
     return value if _is_word(value) else None
+
+
+def _subagent(ident: str | None) -> str | None:
+    """Return a subagent's ID as an entry keeps it: None for the agent's own
+    call, which has none, and UNKNOWN_SUBAGENT for one that is no word."""
+    return None if ident is None else _word(ident) or UNKNOWN_SUBAGENT
 
 
 def _word_in(value: Any, words: frozenset[str] | set[str]) -> str | None:

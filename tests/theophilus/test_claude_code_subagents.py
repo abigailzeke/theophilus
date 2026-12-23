@@ -733,6 +733,30 @@ def test_one_claude_code_gives_no_id_of_goes_by_the_call_that_began_it(ident):
         None, "toolu_recorded01"]
 
 
+@pytest.mark.parametrize("ident, parent", [
+    (None, 7), ("", ["toolu_recorded01"]), (7, {"id": "toolu_recorded01"}),
+    ("a" * 81, "toolu_recorded01"), ("the reader", "toolu_recorded01"),
+    (None, "t" * 81)],
+    ids=["neither text", "a list", "an object", "too long", "not a word",
+         "the call's too long"])
+def test_one_whose_id_cannot_be_kept_is_logged_as_unknown_never_as_the_agent(
+        ident, parent):
+    def odd(event):
+        if event.get("parent_tool_use_id"):
+            event["agent_id"], event["parent_tool_use_id"] = ident, parent
+
+    log = FakeLog()
+    reply, _ = run(changed("message-subagent-one-level", odd),
+                   on_activity=Recorder(log).activity)
+    assert reply.text and log.refused == []
+    assert [(entry.name, entry.fields["tool"], entry.fields.get("subagent"))
+            for entry in log.entries
+            if entry.name in ("tool_called", "tool_returned")] == [
+        ("tool_called", "Agent", None), ("tool_called", "Bash", "unknown"),
+        ("tool_returned", "Bash", "unknown"),
+        ("tool_returned", "Agent", None)]
+
+
 def test_a_failed_call_of_a_subagents_is_a_warning_as_the_agents_own_is():
     def failed(event):
         if event["type"] == "user" and event.get("parent_tool_use_id"):
