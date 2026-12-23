@@ -1274,6 +1274,8 @@ export const W = {
     back: 'Back to the conversation',
     backShort: 'Conversation',
     loading: 'Loading…',
+    // One panel, being read for the first time, as a screen reader hears it.
+    loadingOf: (title: string) => `${isolated(title)} is loading`,
     failed: 'Could not load the dashboard.',
     failedFor: {
       unreachable: 'Could not load the dashboard. The server is not responding.',

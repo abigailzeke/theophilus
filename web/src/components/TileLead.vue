@@ -1,0 +1,123 @@
+<script setup lang="ts">
+// TileLead: what leads a panel, as its tile draws it, large, and what
+// stands beside it, small, all from the panel's glance (lib/glance.ts). It
+// knows what kind of thing leads, and never whose it is.
+//
+// - An item by its time: the day, the hour large, the title; and, on a tall
+//   tile, the items after it at the foot, as many of them as there is room
+//   for, each whole.
+// - An item by who wrote: the monogram, the name, when, the note large and
+//   the detail in two lines. Beside the monogram on a wide tile, and under
+//   it on one that is not.
+// - An item by its picture: over its name, or, on a wide tile, on its right
+//   half, to its edges.
+// - An item by its title, a pair, a status and a line of text: in words at
+//   the tile's foot.
+// - A share: its figure, its ring, and its second line, or its label. The
+//   time of a second line goes to the next one whole where it must.
+//
+// Its words are in the text's own colours, whatever ground the tile gives
+// it, but for a status whose own ground that is, which speaks in the
+// ground's colour, as does why a panel holds nothing.
+import { computed } from 'vue'
+import { Monogram } from '@/components/ui/monogram'
+import { Progress } from '@/components/ui/progress'
+import { timed, within, type Glance, type Ground, type Lead } from '../lib/glance'
+import type { MomentParts } from '../lib/moments'
+import { W } from '../lib/words'
+import PanelMark from './PanelMark.vue'
+import PanelPicture from './PanelPicture.vue'
+
+const props = defineProps<{ glance: Glance; size: 'small' | 'wide' | 'tall'; read: Date | null }>()
+
+const D = W.dashboard
+const lead = computed(() => props.glance.lead)
+const wide = computed(() => props.size === 'wide')
+
+// The ground a status gives a tile of its own accord.
+const OWN: Record<Extract<Lead, { kind: 'status' }>['tone'], Ground> = { good: 'well', wanting: 'wanting', wrong: 'wrong', waiting: 'plain' }
+const inks = computed(() => {
+  const { lead, ground, quiet, failure } = props.glance
+  if (lead.kind === 'status' && ground !== 'plain' && OWN[lead.tone] === ground) return { words: '', small: '' }
+  if (lead.kind === 'nothing' && failure !== null) return { words: '', small: '' }
+  const isGrey = quiet || lead.kind === 'nothing' || (lead.kind === 'status' && lead.tone === 'waiting')
+  return { words: isGrey ? 'text-muted-foreground' : 'text-foreground', small: 'text-muted-foreground' }
+})
+
+// The day and the hour side by side, as a small line gives them.
+const beside = ({ day, hour }: MomentParts) => (hour === null ? day : `${day} ${hour}`)
+// When someone wrote: the hour where it was today, and the day before that.
+const wrote = ({ day, hour }: MomentParts) => (day === D.today && hour !== null ? hour : day)
+// The time of a second line, after what is said of it or by itself.
+const second = (note: string | null, time: MomentParts) => (note === null ? timed(time) : within(time))
+// What stands under a title: when it is, and how many more there are.
+const under = (time: MomentParts | null) => [time && beside(time), props.glance.after.length && D.spoken.more(props.glance.after.length)].filter(Boolean).join(D.between)
+</script>
+
+<template>
+  <template v-if="lead.kind === 'item' && lead.by === 'time' && lead.time">
+    <div data-testid="tile-lead" class="mt-3">
+      <p v-if="lead.time.hour !== null" :class="['text-sm', inks.small]">{{ lead.time.day }}</p>
+      <p :class="['font-heading font-semibold tabular-nums', lead.time.hour === null ? 'text-lead' : 'text-figure', inks.words]">{{ lead.time.hour ?? lead.time.day }}</p>
+      <p :class="['mt-0.5 line-clamp-3 text-base font-medium wrap-anywhere', inks.words]"><bdi>{{ lead.title }}</bdi></p>
+    </div>
+    <!-- The rows that find no room wrap into a column past the side,
+         which is cut away, so that none is cut in half. -->
+    <div v-if="size === 'tall' && glance.after.length" class="relative mt-4 min-h-14 flex-1">
+      <ul role="list" data-testid="tile-after" class="absolute inset-0 flex flex-col flex-wrap content-start justify-end gap-y-2.5 overflow-hidden">
+        <li v-for="(item, index) in glance.after" :key="index" class="w-full">
+          <p v-if="item.time" :class="['text-xs tabular-nums', inks.small]">{{ beside(item.time) }}</p>
+          <p :class="['line-clamp-2 text-sm font-medium wrap-anywhere', inks.words]"><bdi>{{ item.title }}</bdi></p>
+        </li>
+      </ul>
+    </div>
+  </template>
+
+  <div v-else-if="lead.kind === 'item' && lead.by === 'who'" data-testid="tile-lead" class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+    <Monogram :name="lead.title" :class="wide ? 'row-span-3' : 'size-9'" />
+    <p :class="['flex min-w-0 text-sm', inks.small, wide ? 'items-baseline justify-between gap-2' : 'flex-col justify-center']">
+      <bdi :class="['truncate', lead.note === null && ['text-base font-semibold', inks.words]]">{{ lead.title }}</bdi>
+      <span v-if="lead.time" class="text-xs whitespace-nowrap tabular-nums">{{ wrote(lead.time) }}</span>
+    </p>
+    <p v-if="lead.note" :class="['line-clamp-3 text-base font-semibold wrap-anywhere', inks.words, !wide && 'col-span-2 mt-2']"><bdi>{{ lead.note }}</bdi></p>
+    <p v-if="lead.detail" :class="['mt-0.5 line-clamp-2 text-sm wrap-anywhere', inks.small, !wide && 'col-span-2']"><bdi>{{ lead.detail }}</bdi></p>
+  </div>
+
+  <template v-else-if="lead.kind === 'item' && lead.by === 'picture' && lead.picture">
+    <div data-testid="tile-lead" :class="wide ? 'mt-auto pt-3' : 'mt-2 flex flex-1 flex-col'">
+      <PanelPicture v-if="!wide" :picture="lead.picture" :read="read" class="min-h-15 w-full flex-1 rounded-md" />
+      <p :class="['line-clamp-2 font-medium wrap-anywhere', inks.words, wide ? 'text-base leading-5 font-semibold' : 'mt-2 text-sm']"><bdi>{{ lead.title }}</bdi></p>
+      <p v-if="wide && lead.time" :class="['mt-1 text-xs tabular-nums', inks.small]">{{ beside(lead.time) }}</p>
+    </div>
+    <PanelPicture v-if="wide" :picture="lead.picture" :read="read" class="absolute inset-y-0 right-0 w-1/2" />
+  </template>
+
+  <div v-else-if="lead.kind === 'item'" data-testid="tile-lead" class="mt-auto pt-3">
+    <p :class="['line-clamp-3 font-heading text-lg leading-6 font-semibold text-balance wrap-anywhere', inks.words]"><bdi>{{ lead.title }}</bdi></p>
+    <p v-if="lead.note" :class="['mt-0.5 line-clamp-2 text-sm wrap-anywhere', inks.small]"><bdi>{{ lead.note }}</bdi></p>
+    <p v-if="under(lead.time)" :class="['mt-1 text-xs tabular-nums', inks.small]">{{ under(lead.time) }}</p>
+  </div>
+
+  <div v-else-if="lead.kind === 'share'" data-testid="tile-lead" class="mt-auto pt-3">
+    <div class="flex items-center justify-between gap-2">
+      <p :class="['font-heading text-figure font-semibold tabular-nums', inks.words]">{{ lead.says }}</p>
+      <Progress :model-value="lead.filled" :label="lead.label" class="size-[min(--spacing(11),30cqw)]" />
+    </div>
+    <p :class="['line-clamp-2 text-xs wrap-anywhere', inks.small]"><bdi v-if="lead.note !== null || !lead.time">{{ lead.note ?? lead.label }}</bdi> <span v-if="lead.time" class="inline-block">{{ second(lead.note, lead.time) }}</span></p>
+  </div>
+
+  <template v-else-if="lead.kind === 'status'">
+    <PanelMark v-if="glance.ground !== 'plain'" :mark="glance.mark" class="absolute -top-1 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12" />
+    <div data-testid="tile-lead" class="mt-auto pt-3">
+      <p :class="['line-clamp-3 font-heading text-lead font-semibold text-balance wrap-anywhere', inks.words]"><bdi>{{ lead.text }}</bdi></p>
+      <p v-if="lead.note !== null || lead.time" :class="['line-clamp-2 text-xs wrap-anywhere', inks.small]"><bdi v-if="lead.note !== null">{{ lead.note }}</bdi> <span v-if="lead.time" class="inline-block">{{ second(lead.note, lead.time) }}</span></p>
+    </div>
+  </template>
+
+  <div v-else-if="lead.kind === 'pair'" data-testid="tile-lead" class="mt-auto pt-3">
+    <p :class="['line-clamp-3 font-heading text-lead font-semibold text-balance wrap-anywhere tabular-nums', inks.words]"><bdi>{{ typeof lead.value === 'string' ? lead.value : timed(lead.value) }}</bdi></p>
+    <p :class="['line-clamp-2 text-xs wrap-anywhere', inks.small]"><bdi>{{ lead.name }}</bdi></p>
+  </div>
+
+  <p v-else data-testid="tile-lead" :class="['mt-auto pt-3', inks.words]"><bdi class="line-clamp-6 text-base font-medium wrap-anywhere">{{ lead.text }}</bdi></p>
+</template>

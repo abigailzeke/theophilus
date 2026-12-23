@@ -123,8 +123,8 @@ const closed = (words: string) => (ends(words) ? words : `${words}.`)
 // A time at a sentence's start, "Today at 18:30", and among other words,
 // "today at 18:30".
 const NAMED = new Map<string, string>([[W.dashboard.today, spoken.today], [W.dashboard.yesterday, spoken.yesterday], [W.dashboard.tomorrow, spoken.tomorrow]])
-const timed = ({ day, hour }: MomentParts) => (hour === null ? day : W.dashboard.at(day, hour))
-const within = ({ day, hour }: MomentParts) => timed({ day: NAMED.get(day) ?? day, hour })
+export const timed = ({ day, hour }: MomentParts): string => (hour === null ? day : W.dashboard.at(day, hour))
+export const within = ({ day, hour }: MomentParts): string => timed({ day: NAMED.get(day) ?? day, hour })
 
 function dated(name: string, time: MomentParts | null): string {
   if (!time) return closed(name)
