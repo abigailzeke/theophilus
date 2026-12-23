@@ -9,9 +9,9 @@
 // - the waiting permission requests (`requests`) and the notes (`notes`);
 // - the unsaved sessions, the context's numbers, the memory update times
 //   and the conversation's model, with the models it may be given;
-// - the account's usage, as the server last reported it (`usage`), and
-//   the one to draw (drawnUsage()), with its share in percent
-//   (drawnPercent()).
+// - whether the provider reports the account's usage (`reportsUsage`),
+//   that usage, as the server last reported it (`usage`), and the one to
+//   draw (drawnUsage()), with its share in percent (drawnPercent()).
 // Beside `state`, `tray` holds the files chosen for the next message
 // (lib/tray.ts), which send() takes with the message's words.
 //
@@ -274,6 +274,13 @@ export function usageOf(given: unknown): Usage | null {
   return { window: seconds, used, resetsAt }
 }
 
+// Whether the provider reports the account's usage, from the same answer.
+// A server from before it said so still says it by giving one.
+export function reportsUsageOf(given: unknown): boolean {
+  const said = given !== null && typeof given === 'object' ? (given as Record<string, unknown>).reports_usage : undefined
+  return typeof said === 'boolean' ? said : usageOf(given) !== null
+}
+
 // The usage to draw at `now`, by this device's clock: none when the server
 // has none, and none once the window has started again, since the reading
 // then tells nothing of the new one.
@@ -472,8 +479,10 @@ export function createStore(deps: Deps) {
     // The sentence saying the model chosen in the composer's menu could not
     // be saved, while that is so.
     modelSentence: null as string | null,
-    // The account's usage, as the server last reported it, or null while
-    // it has none.
+    // Whether the provider reports the account's usage, false until the
+    // server has said; and that usage, as the server last reported it, or
+    // null while it has none.
+    reportsUsage: false,
     usage: null as Usage | null,
   })
 
@@ -922,6 +931,7 @@ export function createStore(deps: Deps) {
     const result = await api.usage()
     if (mine !== usageReadings) return notices.ended('usage', from, 'passed')
     if (!result.ok) return notices.ended('usage', from, 'failed')
+    state.reportsUsage = reportsUsageOf(result.data)
     state.usage = usageOf(result.data)
     notices.ended('usage', from, 'shown', result.notice)
   }

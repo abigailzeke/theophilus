@@ -246,8 +246,9 @@ export interface Api {
   // When the memory was last updated, the hour a day starts, and the next
   // start of a day. Untrusted JSON, shaped by lib/top.ts.
   memory(): Promise<Result<unknown>>
-  // How much of the account's usage window is spent, as the provider last
-  // reported it, or none. Untrusted JSON, shaped by lib/store.ts.
+  // Whether the provider reports the account's usage, and how much of its
+  // window is spent, as it last reported it, or none. Untrusted JSON,
+  // shaped by lib/store.ts.
   usage(): Promise<Result<unknown>>
   // The connections: the user's own servers, the account's connectors and
   // the servers found in Claude Code. Untrusted JSON, shaped by

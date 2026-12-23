@@ -407,12 +407,16 @@ try {
 
   // The account's usage, which each run may change: read again when a
   // reply ends, by the App that sent the message, at its own turn's end,
-  // and by the other, on the notice; once on each, and no more.
-  await step('the usage is read again exactly once on each App when a reply ends, the one that sent the message and the other', async () => {
+  // and by the other, on the notice; once on each, and no more; and the
+  // week's ring on each drawn to the share that reply's run reported, a
+  // hundredth more than the one before.
+  await step('the usage is read again exactly once on each App when a reply ends, the one that sent the message and the other, and the week’s ring on each follows it', async () => {
     // The Mac catches up, the usage among what it reads, when its stream
     // opens again.
     await Promise.all([settled(a), settled(b)])
     const [fromA, fromB] = [a.requests.length, b.requests.length]
+    const rings = () => Promise.all([a, b].map(({ page }) => page.$eval('[data-testid=usage-ring]', (ring) => parseFloat(getComputedStyle(ring.querySelectorAll('circle')[1]).strokeDasharray))))
+    const [before] = await rings()
     await send(a.page, 'How much of the week is spent?')
     await answered(a.page, 'How much of the week is spent?')
     await answered(b.page, 'How much of the week is spent?', 4000)
@@ -422,7 +426,9 @@ try {
     await sleep(600)
     const [onA, onB] = reads()
     if (onA !== 1 || onB !== 1) throw new Error(`GET /api/usage was read ${onA} times on the Mac and ${onB} on the phone after the reply`)
-    return 'read once on the Mac and once on the phone'
+    const after = await rings()
+    if (after.some((filled) => filled !== before + 1)) throw new Error(`the week's ring filled to ${after.join(' on the Mac and ')} on the phone, from ${before}`)
+    return `read once on the Mac and once on the phone, each ring from ${before} to ${after[0]} in the hundred`
   })
 
   await step('nothing went wrong in either page', async () => {

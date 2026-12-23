@@ -1,19 +1,22 @@
 // The account's usage in the App, with nothing drawn: GET /api/usage as
-// lib/api.ts reads it; the reading shaped and kept by the store, and the
-// one it offers to draw, none past its reset by this device's clock; and
-// the reading made again on reply_ended and memory, on the device that
-// sent the message too, and when the stream opens (lib/live.ts).
+// lib/api.ts reads it; whether the provider reports one, and the reading,
+// shaped and kept by the store, through an update of the memory too; the
+// one it offers to draw, none past its reset by this device's clock, and
+// what its meter shows; and the reading made again on reply_ended and
+// memory, on the device that sent the message too, and when the stream
+// opens (lib/live.ts).
 
 import { describe, expect, it } from 'vitest'
 import { createApi } from '../../src/lib/api'
 import { GATHER, READS_FOR } from '../../src/lib/live'
-import { usageOf, usageToDraw, type Usage } from '../../src/lib/store'
+import { reportsUsageOf, usageOf, usageToDraw, type Usage } from '../../src/lib/store'
+import { usageReading } from '../../src/lib/usage'
 import { device } from './device'
 import { fake, settle } from './fake'
 
 // A reading as the server gives it, and as the store keeps it; a moment
 // before its reset, and its reset.
-const READING = { usage: { window: 604800, used: 0.42, resets_at: '2026-12-21T09:00:00+08:00' } }
+const READING = { reports_usage: true, usage: { window: 604800, used: 0.42, resets_at: '2026-12-21T09:00:00+08:00' } }
 const KEPT: Usage = { window: 604800, used: 0.42, resetsAt: '2026-12-21T09:00:00+08:00' }
 const BEFORE = new Date('2026-12-21T08:59:59+08:00')
 const RESET = new Date('2026-12-21T09:00:00+08:00')
@@ -79,6 +82,36 @@ describe('the usage shaped', () => {
   })
 })
 
+describe('whether the provider reports the usage', () => {
+  it('is as the server says, with a reading and with none', () => {
+    expect(reportsUsageOf(READING)).toBe(true)
+    expect(reportsUsageOf({ reports_usage: true, usage: null })).toBe(true)
+    expect(reportsUsageOf({ reports_usage: false, usage: null })).toBe(false)
+    expect(reportsUsageOf({ reports_usage: false, usage: READING.usage })).toBe(false)
+  })
+
+  it('is told by the reading alone where the server does not say, as one from before it did', () => {
+    expect(reportsUsageOf({ usage: READING.usage })).toBe(true)
+    expect(reportsUsageOf({ usage: null })).toBe(false)
+    expect(reportsUsageOf({ reports_usage: 'yes', usage: null })).toBe(false)
+  })
+
+  it.each([['no body', null], ['a body not an object', 'usage'], ['nothing', {}]])('is no for %s', (_name, given) => {
+    expect(reportsUsageOf(given)).toBe(false)
+  })
+})
+
+describe('what a meter of the usage shows', () => {
+  it('is its share, and its percentage in words', () => {
+    expect(usageReading(42)).toEqual({ value: 42, says: '42%' })
+    expect(usageReading(0)).toEqual({ value: 0, says: '0%' })
+  })
+
+  it('is no value, and that none is reported yet, while there is none', () => {
+    expect(usageReading(null)).toEqual({ value: null, says: 'Not reported yet' })
+  })
+})
+
 describe('the usage to draw', () => {
   it('is the reading until it resets, by this device’s clock', () => {
     expect(usageToDraw(KEPT, BEFORE)).toEqual(KEPT)
@@ -117,6 +150,30 @@ describe('the store', () => {
     expect(made.calls.usage).toBe(1)
     expect(made.store.state.usage).toBeNull()
     expect(made.store.drawnUsage(BEFORE)).toBeNull()
+    expect(made.store.state.reportsUsage).toBe(true)
+  })
+
+  it('knows of no provider that reports it until the server has said, and follows what it says', async () => {
+    const made = fake()
+    expect(made.store.state.reportsUsage).toBe(false)
+    made.world.usage = { reports_usage: false, usage: null }
+    await made.store.start()
+    await settle()
+    expect(made.store.state.reportsUsage).toBe(false)
+    made.world.usage = READING
+    await made.store.readUsage()
+    expect(made.store.state.reportsUsage).toBe(true)
+  })
+
+  it('keeps the reading through an update of the memory', async () => {
+    const made = fake()
+    made.world.usage = READING
+    await made.store.start()
+    await settle()
+    await made.store.newSession()
+    await settle()
+    expect(made.calls.newSession).toBe(1)
+    expect(made.store.state.usage).toEqual(KEPT)
   })
 
   it('takes none from the server in place of the reading it kept', async () => {
@@ -137,6 +194,7 @@ describe('the store', () => {
     made.world.usageAnswer = { ok: false, kind: 'unreachable' }
     await made.store.readUsage()
     expect(made.store.state.usage).toEqual(KEPT)
+    expect(made.store.state.reportsUsage).toBe(true)
   })
 
   it('applies only the newest read', async () => {
@@ -146,7 +204,7 @@ describe('the store', () => {
     const gate = new Promise<void>((resolve) => (open = resolve))
     made.api.usage = async () => {
       await gate
-      return { ok: true, data: { usage: { ...READING.usage, used: 0.1 } } }
+      return { ok: true, data: { reports_usage: false, usage: { ...READING.usage, used: 0.1 } } }
     }
     const older = made.store.readUsage()
     made.api.usage = served
@@ -155,6 +213,7 @@ describe('the store', () => {
     open()
     await older
     expect(made.store.state.usage).toEqual(KEPT)
+    expect(made.store.state.reportsUsage).toBe(true)
   })
 })
 

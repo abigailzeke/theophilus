@@ -105,9 +105,10 @@ export function fake() {
     memory: { latest: null, updated_at: null, day_start_hour: 4, next_update_at: null } as unknown,
     memoryRead: null as Result<unknown> | null,
     newSession: null as Result<{ wrapped_up: string | null }> | null,
-    // The account's usage, as GET /api/usage gives it, none by default, or
-    // the answer to give in its place.
-    usage: { usage: null } as unknown,
+    // The account's usage, as GET /api/usage gives it, from a provider
+    // that reports it and has not yet by default, or the answer to give in
+    // its place.
+    usage: { reports_usage: true, usage: null } as unknown,
     usageAnswer: null as Result<unknown> | null,
     // The pages of the files under outputs/, by the cursor that asks for
     // each, the first by '', or the answer to give for it, none by

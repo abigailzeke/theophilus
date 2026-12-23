@@ -1532,6 +1532,8 @@ export const W = {
     usage: 'Week',
     // The week's ring as a screen reader names it: "Week" is drawn.
     usageName: 'Weekly usage',
+    // Heard in place of its share while there is no reading to show.
+    usageNone: 'Not reported yet',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',
     next: (time: string) => `Next update at ${time}`,

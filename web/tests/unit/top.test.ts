@@ -343,7 +343,7 @@ const WEEK = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 
 describe('the model and the context, in the row of the box to type in', () => {
   it('holds the model, as the button of its menu, and the context and the week’s usage, each with its label and percentage, the week’s meter named in full', async () => {
     const { root, app } = await facts((made) => {
-      made.store.state.usage = WEEK
+      Object.assign(made.store.state, { reportsUsage: true, usage: WEEK })
     })
     const model = root.querySelector('[data-testid=model-menu-trigger]')
     const seen = {
@@ -370,19 +370,30 @@ describe('the model and the context, in the row of the box to type in', () => {
     })
   })
 
-  it('holds no ring of the week’s usage while the server reports none, nor once its reset has passed', async () => {
-    const none = await facts((made) => {
-      made.store.state.usage = null
-    })
-    const without = [none.root.querySelector('[data-testid=usage-ring]'), none.root.querySelectorAll('[role=meter]').length]
-    none.app.unmount()
+  it.each([
+    ['before a run has reported it', null],
+    ['once its reset has passed', { ...WEEK, resetsAt: new Date(Date.now() - 1000).toISOString() }],
+  ])('holds the ring of the week’s usage %s too, empty and no meter, saying that it is not reported yet', async (_when, usage) => {
     const { root, app } = await facts((made) => {
-      made.store.state.usage = { ...WEEK, resetsAt: new Date(Date.now() - 1000).toISOString() }
+      Object.assign(made.store.state, { reportsUsage: true, usage })
     })
-    const past = [root.querySelector('[data-testid=usage-ring]'), root.querySelectorAll('[role=meter]').length]
+    const ring = root.querySelector('[data-testid=usage-ring]')
+    const seen = {
+      parts: [...(ring?.querySelectorAll('[data-testid^=meter-ring-]') ?? [])].map((part) => part.textContent),
+      arc: ring?.querySelector('circle[stroke-dasharray]'),
+      meters: [...root.querySelectorAll('[role=meter]')].map((meter) => meter.getAttribute('aria-valuetext')),
+    }
     app.unmount()
-    expect(without).toEqual([null, 1])
-    expect(past).toEqual([null, 1])
+    expect(seen).toEqual({ parts: ['Week', 'Weekly usage', 'Not reported yet'], arc: null, meters: ['18%'] })
+  })
+
+  it('holds no ring of the week’s usage where the provider does not report it', async () => {
+    const { root, app } = await facts((made) => {
+      Object.assign(made.store.state, { reportsUsage: false, usage: null })
+    })
+    const seen = [root.querySelector('[data-testid=usage-ring]'), root.querySelectorAll('[role=meter]').length]
+    app.unmount()
+    expect(seen).toEqual([null, 1])
   })
 
   it('holds an alert among the facts that a save of the model failed, and none once the next save is made', async () => {

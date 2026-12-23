@@ -9,8 +9,8 @@
 // indicator, less what is covered. Each check is named, and a check that
 // fails says what it found. Then the card's padding under the row, at the
 // phone sizes where the row is one line; the box, its card and its row of
-// the model and the rings as A draws them, with the week's usage and
-// without; the model's menu above the card, and closed by a press outside
+// the model and the rings as A draws them, with the week's usage, before it
+// is reported and where it never is; the model's menu above the card, and closed by a press outside
 // one frame after it opens; and a model chosen and not saved. Run after
 // `npm run build`: node e2e/top-and-box-edges.mjs. APP may name another
 // build to drive.
@@ -53,7 +53,7 @@ function record(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A conversation with something to update, a model and the context known.
-async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false, usage = null } = {}) {
+async function open(viewport, theme, { model = 'opus', context = { tokens: 30000, window: 200000 }, agent = 'Rowan', forced = false, raised = false, reportsUsage = true, usage = null } = {}) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent, user: 'Ines' }
   if (model) stub.state.models.chosen = { conversation: model }
@@ -67,7 +67,7 @@ async function open(viewport, theme, { model = 'opus', context = { tokens: 30000
     time: new Date(t - (10 - i) * 60000).toISOString(),
   }))
   if (context) stub.state.context = context
-  stub.state.usage = usage
+  Object.assign(stub.state, { reportsUsage, usage })
   const url = await stub.start()
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
@@ -391,29 +391,33 @@ try {
     }
   }
 
-  // 7. The box as A draws it, in each theme, with the week's usage and
-  // without: the card's edge, corner and elevation, the room under its row,
-  // Send's face, and the row of the model and the rings, each ring's words
-  // 4 from it, the rings 8 apart, the model's pill holding its own room
-  // before them; with no usage, no ring of it and nothing in its place.
+  // 7. The box as A draws it, in each theme, with the week's usage, before
+  // it is reported and with a provider that does not report it: the card's
+  // edge, corner and elevation, the room under its row, Send's face, and
+  // the row of the model and the rings, each ring's words 4 from it, the
+  // rings 8 apart, the model's pill holding its own room before them; the
+  // week's ring filled to its share, or its track alone with "Week" beside
+  // it and no number, or no ring of it and nothing in its place.
   for (const theme of ['light', 'dark']) {
-    for (const usage of [WEEK, null]) {
-      const { page, close } = await open(PHONE, theme, { usage })
+    for (const [state, usage, reportsUsage] of [['with the week\'s usage', WEEK, true], ['before the usage is reported', null, true], ['with a provider that reports no usage', null, false]]) {
+      const { page, close } = await open(PHONE, theme, { usage, reportsUsage })
       try {
         await blur(page)
         await sleep(300)
-        const held = await page.evaluate(boxLook)
+        const held = await page.evaluate(boxLook, { rings: reportsUsage ? ['context-ring', 'usage-ring'] : ['context-ring'], week: usage && 37 })
         await typeInto(page, 'Ready to send')
         await blur(page)
         await sleep(300)
         const ready = await page.evaluate(sendFace)
         const problems = [...held, ...ready]
-        record(`${theme}, ${usage ? 'with the week\'s usage' : 'with no usage'}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${usage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
+        record(`${theme}, ${state}: the card's edge, corner and elevation, the room under its row, its words at a field's size, Send's face held and ready, and the row of the model and the ${reportsUsage ? 'two rings' : 'context\'s ring alone'} as A draws them`,
           problems.length === 0, problems.join(' | '))
-        if (usage) {
+        if (reportsUsage) {
           // The week's ring, as Chrome gives it to a screen reader: one
           // meter, named in full, at its value, and the drawn "Week" and
-          // "37%" not heard again beside it.
+          // "37%" not heard again beside it; or no meter, its name in full
+          // and that there is no reading.
+          const meant = usage ? 'meter "Weekly usage" 37' : 'text "Weekly usage", text "Not reported yet"'
           const heard = []
           const walk = (node) => {
             if (node.role === 'meter') heard.push(`meter "${node.name}" ${node.value}`)
@@ -421,7 +425,7 @@ try {
             for (const child of node.children ?? []) walk(child)
           }
           walk(await page.accessibility.snapshot({ root: await page.$('[data-testid=usage-ring]'), interestingOnly: false }))
-          record(`${theme}: the week's ring is heard as one meter, "Weekly usage", while "Week" is drawn`, heard.join(', ') === 'meter "Weekly usage" 37', heard.join(', '))
+          record(`${theme}, ${state}: the week's ring is heard as ${meant}, while "Week" is drawn`, heard.join(', ') === meant, heard.join(', '))
         }
       } finally {
         await close()
@@ -518,8 +522,9 @@ try {
 
 // Runs in the page: what is not drawn as A draws the box at rest, its
 // text empty: the card's edge, corner and elevation; the room under its
-// row; Send's face held; and the row of the model and the rings.
-function boxLook() {
+// row; Send's face held; and the row of the model and the rings, those
+// `meant.rings` names, the week's filled to `meant.week` percent, or empty.
+function boxLook(meant) {
   const { colour, themed: read } = window.e2e
   const spacing = (steps) => steps * parseFloat(read('width', '--spacing'))
   const problems = []
@@ -543,6 +548,8 @@ function boxLook() {
   const facts = document.querySelector('[data-testid=conversation-facts]')
   const trigger = facts.querySelector('[data-testid=model-menu-trigger]').getBoundingClientRect()
   const rings = [...facts.querySelectorAll('[data-testid$=-ring]')]
+  want('the rings', rings.map((ring) => ring.dataset.testid).join(), meant.rings.join())
+  want('what follows the last ring', facts.lastElementChild === rings.at(-1), true)
   for (const ring of rings) {
     const svg = ring.querySelector('svg').getBoundingClientRect()
     const words = ring.querySelector('[data-testid=meter-ring-label]').getBoundingClientRect()
@@ -552,11 +559,12 @@ function boxLook() {
   const usage = facts.querySelector('[data-testid=usage-ring]')
   if (usage) {
     want('the week\'s ring after the context\'s', Math.round((usage.getBoundingClientRect().left - rings[0].getBoundingClientRect().right) * 10) / 10, spacing(2))
-    want('the week\'s ring', ['label', 'says'].map((part) => usage.querySelector(`[data-testid=meter-ring-${part}]`).textContent.trim()).join(' '), 'Week 37%')
+    const drawn = [...usage.querySelectorAll('[data-testid^=meter-ring-]')].filter((part) => !window.e2e.unseen(part)).map((part) => part.textContent.trim()).join(' ')
+    want('the week\'s words drawn', drawn, meant.week === null ? 'Week' : `Week ${meant.week}%`)
+    const [track, arc] = [...usage.querySelectorAll('circle')].map((circle) => getComputedStyle(circle))
+    want('the week\'s track', track.stroke, colour('meter-track'))
+    want('the week\'s arc', arc ? `${parseFloat(arc.strokeDasharray)} ${arc.stroke}` : null, meant.week === null ? null : `${meant.week} ${colour('meter')}`)
     want('the rings on the model\'s line', Math.abs(usage.getBoundingClientRect().top - rings[0].getBoundingClientRect().top) < 1, true)
-  } else {
-    want('the rings', rings.map((ring) => ring.dataset.testid).join(), 'context-ring')
-    want('what follows the context\'s ring', facts.lastElementChild === rings[0], true)
   }
   return problems
 }

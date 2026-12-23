@@ -44,6 +44,7 @@ const SCENES = {
   'message-menu': { before: ines, reach: messageMenu },
   'composer-grown': { before: ines, reach: composerGrown },
   'no-usage': { before: withoutUsage, reach: conversation },
+  'usage-not-yet': { before: usageNotYet, reach: conversation },
   'model-menu': { before: ines, reach: modelMenu },
   'model-not-saved': { before: ines, reach: modelNotSaved },
   'reply-in-progress': { before: replyWritten, reach: replyInProgress },
@@ -304,9 +305,13 @@ function ines({ stub }) {
   stub.state.models.used = { conversation: 'claude-opus-5-5', memory: 'claude-haiku-5-5' }
 }
 
-// The conversation where the server has no usage to give, as before any
-// run since it started, or with another provider.
+// The conversation with a provider that reports no usage; and with one
+// that does, before any run has reported it.
 function withoutUsage(context) {
+  usageNotYet(context)
+  context.stub.state.reportsUsage = false
+}
+function usageNotYet(context) {
   ines(context)
   context.stub.state.usage = null
 }
