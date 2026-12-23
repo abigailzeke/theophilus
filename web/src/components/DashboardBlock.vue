@@ -4,23 +4,30 @@
 // calendar from `now`, and its share in percent. It knows the block, and
 // not whose it is.
 import { computed } from 'vue'
-import { BlockList, BlockMeter, BlockPairs, BlockStatus, BlockText } from '@/components/ui/block'
+import { BlockList, BlockMeter, BlockPairs, BlockStatus, BlockText, type BlockItem } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
 import type { Block, ListedItem } from '../lib/dashboard'
 import { momentWords, type Moment } from '../lib/moments'
-import { W } from '../lib/words'
+import { W, isolated } from '../lib/words'
 
 const props = defineProps<{ block: Block; now: Date }>()
 
 const when = (moment: Moment) => momentWords(moment, props.now, W.dashboard)
 
 // A row's last line: when it is, and its detail; or, where it has a note
-// alone, that note. A note beside a detail is a line of its own.
-const row = ({ title, note, detail, time, picture }: ListedItem) => ({
-  title,
-  picture,
-  note: detail === null ? null : note,
-  facts: [time && when(time), detail ?? note].filter(Boolean).join(W.dashboard.between),
+// alone, that note, either isolated from the time before it. A note beside
+// a detail is a line of its own.
+function row({ title, note, detail, time, picture }: ListedItem): BlockItem {
+  const last = detail ?? note
+  return { title, picture, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
+}
+
+// A list's rows: the same as before, and not a copy of them, while the
+// block is the one read and time alone has passed with nothing to say, so
+// that the list is new to the kit's part when it was read again.
+const rows = computed<{ of: Block, items: BlockItem[] }>((before) => {
+  const items = props.block.kind === 'list' ? props.block.items.map(row) : []
+  return before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items }
 })
 
 // A status's second line: a row of what is said of a time and the time; or,
@@ -34,7 +41,7 @@ const drawn = computed(() => {
     case 'text':
       return { part: BlockText, with: { text: block.text } }
     case 'list':
-      return { part: BlockList, with: { items: block.items.map(row) } }
+      return { part: BlockList, with: { items: rows.value.items } }
     case 'pairs':
       return { part: BlockPairs, with: { pairs: block.pairs.map(({ name, value }) => ({ name, value: typeof value === 'string' ? value : when(value) })) } }
     case 'meter':

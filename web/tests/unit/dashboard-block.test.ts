@@ -3,10 +3,11 @@
 // this device's calendar, whole, every string of it as text. How each looks
 // is held in a browser, by e2e/kit.mjs.
 
-import { h, nextTick } from 'vue'
+import { h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import DashboardBlock from '../../src/components/DashboardBlock.vue'
 import { drawnBlocks, panelsOf } from '../../src/lib/dashboard'
+import { isolated } from '../../src/lib/words'
 import { mount } from './kit-mount'
 
 const NOW = new Date(2026, 11, 23, 12, 0)
@@ -48,7 +49,7 @@ describe('a block of an opened panel', () => {
       }),
     ).toEqual([
       ['block-text', 'No files yet.'],
-      ['block-list', 'Flight', 'Tomorrow at 07:10 · Gatwick', 'Nina', 'Dinner', 'Which night?', 'Holiday', 'Friday 25 December'],
+      ['block-list', 'Flight', `Tomorrow at 07:10 · ${isolated('Gatwick')}`, 'Nina', 'Dinner', 'Which night?', 'Holiday', 'Friday 25 December'],
       ['block-pairs', 'Tools', '7', 'Last update', 'Today at 04:02'],
       ['block-meter', 'Week', '24%', 'Resets', 'Sunday 27 December at 09:00'],
     ])
@@ -85,6 +86,27 @@ describe('a block of an opened panel', () => {
     picture.dispatchEvent(new Event('error'))
     await nextTick()
     expect([first.querySelector('img'), first.querySelector('[data-slot=block-picture]') === place]).toEqual([null, true])
+  })
+
+  it('isolates a stranger’s detail from the time beside it, so that a mark of direction in it turns none of the App’s own', async () => {
+    const turned = 'שלום 12:30'
+    expect((await drawn({ blocks: [{ kind: 'list', items: [{ title: 'It', note: 'Its note', detail: turned, time: here(24, 7, 10) }, { title: 'It', detail: turned }] }] }))[0]).toEqual(['block-list', 'It', 'Its note', `Tomorrow at 07:10 · \u2068${turned}\u2069`, 'It', turned])
+  })
+
+  it('tries a picture that could not be loaded again when the list is read again, though nothing in it changed, and not as time passes', async () => {
+    const read = () => panelsOf({ panels: [{ id: 'one', title: 'One', shown: true, blocks: [{ kind: 'list', items: [{ title: 'map.png', time: here(23, 8, 10), picture: 'map.png' }, { title: 'plan.png', picture: 'plan.png' }] }] }] })![0].blocks[0]
+    const [block, now] = [ref(read()), ref(NOW)]
+    made = await mount(() => h(DashboardBlock, { block: block.value, now: now.value }))
+    const pictures = () => [...made!.root.querySelectorAll('[data-slot=block-picture]')].map((place) => place.querySelector('img'))
+    const [first, second] = pictures()
+    first!.dispatchEvent(new Event('error'))
+    now.value = new Date(2026, 11, 23, 12, 1)
+    await nextTick()
+    expect(pictures()).toEqual([null, second])
+    block.value = read()
+    await nextTick()
+    // The one that was loaded is the same element still.
+    expect([pictures()[0]?.getAttribute('src'), pictures()[1] === second]).toEqual([first!.getAttribute('src'), true])
   })
 
   it('draws every string as text, and none as markup', async () => {
