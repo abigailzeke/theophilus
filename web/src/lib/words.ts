@@ -1549,6 +1549,15 @@ export const W = {
     onDay: (day: string) => `on ${day}`,
   },
 
+  // A time by its distance from now (lib/relative.ts): "6h ago" behind it
+  // and "in 3h" ahead of it. A month is "mo", since "m" is the minute.
+  relative: {
+    justNow: 'just now',
+    behind: (time: string) => `${time} ago`,
+    ahead: (time: string) => `in ${time}`,
+    units: { minute: 'm', hour: 'h', day: 'd', week: 'w', month: 'mo', year: 'y' },
+  },
+
   // The confirmation "Update now" shows first: heading, description (split
   // around the agent's name) and its two buttons.
   update: {
