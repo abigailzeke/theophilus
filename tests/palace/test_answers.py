@@ -5,6 +5,7 @@ wrong in several ways is refused."""
 import base64
 import http.client
 import json
+import resource
 import select
 import socket
 import threading
@@ -744,7 +745,21 @@ def test_callers_that_wait_for_a_place_are_not_closed_for_each_other(
     shown[1].close()
 
 
-def test_silent_connections_shut_nobody_out(memory, serve):
+@pytest.fixture
+def many_files():
+    """Leave for both ends of some three hundred connections in this one
+    process: a Mac's terminal often allows 256 open files."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = 1024
+    if hard != resource.RLIM_INFINITY and hard < wanted:
+        pytest.skip(f"this machine allows no more than {hard} open files")
+    if soft != resource.RLIM_INFINITY and soft < wanted:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+    yield
+    resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_silent_connections_shut_nobody_out(memory, serve, many_files):
     """As many at once as fill every place and the system's queue: a caller
     with a key is answered well within the five seconds that Claude Code
     gives its first call. Here they would keep their places for half a
