@@ -249,6 +249,10 @@ const providerFailed = (lead: string): Say => (facts) => {
   return [t(`${lead}: `), raw(facts.outcome ?? ''), t('.')]
 }
 
+// What stopped a reply, by the outcome of the Chat turn's entry. Any other
+// outcome is said as the entry gives it.
+const REPLY_STOPPED: Record<string, string> = { TimedOut: 'the agent reached the time limit' }
+
 // An entry's outcome, said after its sentence.
 const outcomeSaid = (outcome: string): Said => [t(' Outcome: '), raw(outcome), t('.')]
 
@@ -352,7 +356,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
       const status = f.count('status')
       const result = f.text('result')
       return [
-        t(`${requestLead(f)} the agent’s MCP request`),
+        t(`${requestLead(f)} an MCP request`),
         ...(rpc !== null ? [t(' '), s(rpc)] : []),
         ...(tool !== null ? [t(' for '), s(tool)] : []),
         ...(status !== null ? [t(`: ${status}`)] : []),
@@ -371,7 +375,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
   chat_turn: {
     began: () => [t('Started replying to your message.')],
     ended: (f) => {
-      if (f.outcome !== null) return [t('Stopped replying to your message: '), raw(f.outcome), t('.')]
+      if (f.outcome !== null) return [t('Stopped replying to your message: '), Object.hasOwn(REPLY_STOPPED, f.outcome) ? t(REPLY_STOPPED[f.outcome]) : raw(f.outcome), t('.')]
       return [t(f.succeeded ? 'Replied to your message.' : 'Ended the reply to your message, outcome unknown.')]
     },
   },
@@ -1358,7 +1362,7 @@ export const W = {
     refused: (why: string) => `Denied automatically because ${why}`,
     timed_out: 'nobody answered in time',
     turn_ended: 'the reply finished before an answer arrived',
-    connection_closed: 'the agent stopped waiting for an answer',
+    connection_closed: 'the connection closed before an answer arrived',
     stopping: 'Theophilus is stopping',
     withdrawnOther: 'it was withdrawn',
     answeredAlready: 'Already answered on another device',

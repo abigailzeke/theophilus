@@ -299,6 +299,8 @@ describe('a sentence for every entry of the design', () => {
       'Denied a request to use the tool approve of the server theophilus (a Theophilus tool that cannot be called).',
     )
     expect(says('guardrails', 'withdrawn', { reason: 'connection_closed' })).toBe('Denied automatically because the connection closed before an answer arrived.')
+    // The conversation gives each reason in the same words.
+    for (const reason of ['timed_out', 'turn_ended', 'connection_closed', 'stopping'] as const) expect(says('guardrails', 'withdrawn', { reason })).toBe(`${W.settled.refused(W.settled[reason])}.`)
   })
 
   it('says a call of a subagent whose ID could not be kept as a subagent’s', () => {
@@ -319,6 +321,7 @@ describe('a sentence for every entry of the design', () => {
       'The agent timed out after 600 seconds, exit code 143. Some work was left unfinished.',
     )
     expect(says('chat_turn', 'provider.submit', cut, 'TimedOut')).toBe('Sending your message to the agent failed: timed out after 600 seconds, exit code 143.')
+    expect(says('chat_turn', 'ended', {}, 'TimedOut')).toBe('Stopped replying to your message: the agent reached the time limit.')
     expect(says('worker', 'attempt_failed', { failure: 'call_failed', attempt: 2, timed_out_after: 300, exit_code: 143 })).toBe(
       'A memory task attempt failed: call_failed, attempt 2, timed out after 300 seconds, exit code 143.',
     )
@@ -416,7 +419,9 @@ describe('a request, by its outcome', () => {
     expect(says('api_server', 'request', { method: 'GET', route: '/api/messages', status: 200 }, 'ok')).toBe('Answered the App’s request GET /api/messages: 200.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' }, 'refused')).toBe('Rejected the App’s request POST /api/messages: 409 (busy).')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 500, kind: 'failed' }, 'failed')).toBe('Failed to answer the App’s request POST /api/messages: 500 (failed).')
-    expect(says('tool_server', 'request', { rpc: 'tools/call', tool: 'search_memory', status: 400 }, 'refused')).toBe('Rejected the agent’s MCP request tools/call for search_memory: 400.')
+    expect(says('tool_server', 'request', { rpc: 'tools/call', tool: 'search_memory', status: 400 }, 'refused')).toBe('Rejected an MCP request tools/call for search_memory: 400.')
+    // It names no agent, since a call may be a subagent's.
+    expect(says('tool_server', 'request', { rpc: 'tools/call', tool: 'queue_item', status: 200, result: 'from_subagent' }, 'ok')).toBe('Answered an MCP request tools/call for queue_item: 200 (from_subagent).')
     expect(says('api_server', 'request', { method: 'GET', route: '/x', status: 200 }, 'odd')).toBe('Answered the App’s request GET /x: 200. Outcome: odd.')
   })
 })
