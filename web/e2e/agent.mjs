@@ -298,13 +298,12 @@ const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) =>
     const button = document.querySelector('#open-agent')
     const box = (element) => element.getBoundingClientRect()
     const portrait = box(button.querySelector('[data-testid=agent-portrait]'))
-    const top = document.querySelector('[data-testid=top]')
     return {
       tag: button.tagName,
       name: window.e2e.said(button).heard,
       target: [box(button).width, box(button).height],
       portrait: [portrait.width, portrait.height],
-      left: portrait.left - box(top).left - parseFloat(getComputedStyle(top).paddingLeft),
+      left: portrait.left - box(button.parentElement).left,
       above: portrait.top - box(button).top,
       gap: box(document.querySelector('[data-testid=who-text]')).left - portrait.right,
       holds: ['who-name', 'memory-line'].every((part) => button.contains(document.querySelector(`[data-testid=${part}]`))),

@@ -11,9 +11,11 @@
 // - the gear button, named Settings.
 // The row is two capsules of Glass over the conversation passing beneath the
 // top: the first is one button, the portrait with the name and the line, and
-// the second holds the buttons after it side by side. A sentence saying an
-// update could not be made is a band below the row. The model and context
-// are shown in MessageComposer, by ConversationFacts.
+// the second holds the buttons after it side by side. On a phone the row
+// stands at the conversation's own side margin (SIDES), so that a capsule's
+// outer edge and a message's are in line. A sentence saying an update
+// could not be made is a band below the row. The model and context are
+// shown in MessageComposer, by ConversationFacts.
 //
 // The memory line shows the latest update's state: done (counted from the
 // latest successful update), running, with a spinner before its words, or
@@ -65,6 +67,16 @@ const line = computed<MemoryLine | null>(() => {
 const something = computed(() => state.server.some((message) => message.sender === 'user') || state.pending.length > 0)
 const held = computed(() => updateHeld(state))
 
+// The conversation's side margin on a phone, less the room the App's top
+// keeps at its own sides, neither less than the device's safe area. A phone
+// of 320 points keeps the top's own, since its words need the room; and on
+// a wide screen the messages stand in a column that the top does not
+// follow.
+const SIDES = [
+  'max-md:min-[22rem]:ml-[calc(max(--spacing(4),env(safe-area-inset-left))-max(--spacing(2.5),env(safe-area-inset-left)))]',
+  'max-md:min-[22rem]:mr-[calc(max(--spacing(4),env(safe-area-inset-right))-max(--spacing(2.5),env(safe-area-inset-right)))]',
+]
+
 function update() {
   if (held.value) return
   emit('update')
@@ -72,7 +84,7 @@ function update() {
 </script>
 
 <template>
-  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-1">
+  <div data-testid="conversation-top" :data-state="half ? 'half' : undefined" class="flex flex-wrap items-center gap-x-1" :class="SIDES">
     <div class="@container/agent min-w-0 flex-1">
       <Glass>
         <Button id="open-agent" class="min-w-0 shrink justify-start gap-1.25 pr-2 pl-1 text-left font-normal" aria-haspopup="dialog" @click="emit('openAgent')">

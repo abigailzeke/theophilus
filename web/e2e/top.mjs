@@ -11,8 +11,9 @@
 // that has loaded no earlier message, and from half of the context, with
 // Update now filled with amber, with the model and the context in the box to
 // type in; the memory's line at its widest in each state that has two
-// halves, whole at 390 points, and its first half alone, never cut, where
-// there is no room for both; "Update
+// halves, whole at 402 points, and its first half alone, never cut, where
+// there is no room for both; the two glasses' outer edges in line with his
+// messages' and hers, at every width of a phone's; "Update
 // now", hidden until there is something to update, held while a reply is
 // being written, asking first, with the model and the context in view
 // under its question, and then updating the memory; the lines
@@ -99,6 +100,7 @@ try {
   for (const theme of ['light', 'dark']) passed.push(await narrow(theme))
   passed.push(await widestLine())
   passed.push(await oneHalf())
+  passed.push(await sides())
   passed.push(await noEarlierMessage())
   passed.push(await stillSpinner())
   assert.deepEqual(quiet(), [], QUIET)
@@ -521,7 +523,7 @@ function times() {
   }
 }
 
-// The memory's line at 390 points at the widest that the times can make it,
+// The memory's line at 402 points at the widest that the times can make it,
 // in each state that has two halves, with Update now beside it: both halves
 // stand whole in one line, inside the agent's glass, which stands clear of
 // the controls'. The widest time of each kind is found in the page, in the
@@ -533,7 +535,7 @@ async function widestLine() {
   stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
   stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
   await stub.start()
-  const { page: tab, close } = await page(PHONE, 'light', stub)
+  const { page: tab, close } = await page({ ...PHONE, width: 402 }, 'light', stub)
   try {
     await tab.waitForSelector('#update-now')
     const widest = await tab.evaluate(({ ago, ahead }) => {
@@ -568,15 +570,15 @@ async function widestLine() {
       await tab.waitForSelector('#update-now')
       await waitText(tab, '[data-testid=memory-last]', words[0])
       const said = await top(tab)
-      assert.deepEqual([said.last, said.next], words, `${state}, at 390 points: the two halves, each drawn whole`)
+      assert.deepEqual([said.last, said.next], words, `${state}, at 402 points: the two halves, each drawn whole`)
       const drawn = await tab.evaluate(lineDrawn)
-      assert.ok(drawn.whole && drawn.clear >= 4 && drawn.after >= 7.5, `${state}, at 390 points, “${words.join(' · ')}”: on one line, inside the glass, clear of the controls': ${JSON.stringify(drawn)}`)
+      assert.ok(drawn.whole && drawn.clear >= 4 && drawn.after >= 7.5, `${state}, at 402 points, “${words.join(' · ')}”: on one line, inside the glass, clear of the controls': ${JSON.stringify(drawn)}`)
       await oneRow(tab)
       if (state === 'done') await tab.screenshot({ path: path.join(SHOTS, 'top-13-widest-line-phone-light.png') })
       rooms.push(`“${words.join(' · ')}” with ${drawn.spare} to spare`)
     }
     assert.deepEqual(heard, [])
-    return `the memory's line at its widest at 390 points, whole in each state of two halves: ${rooms.join(', ')}`
+    return `the memory's line at its widest at 402 points, whole in each state of two halves: ${rooms.join(', ')}`
   } finally {
     await close()
     await stub.stop()
@@ -586,7 +588,7 @@ async function widestLine() {
 // Where the memory's line has no room for its second half, that half leaves
 // whole, the first stands alone and whole, and the agent's glass closes
 // round it; and where it has room, both stand. With Update now beside it,
-// that is from 386 points on, and without it from 342.
+// that is from 388 points on, and without it from 332.
 async function oneHalf() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
@@ -596,12 +598,12 @@ async function oneHalf() {
   await stub.start()
   const { page: tab, close } = await page(PHONE, 'light', stub)
   try {
-    for (const [messages, from] of [[[hers], 386], [[{ ...hers, id: 'first_words', sender: 'agent' }], 342]]) {
+    for (const [messages, from] of [[[hers], 388], [[{ ...hers, id: 'first_words', sender: 'agent' }], 332]]) {
       stub.state.messages = messages
       await tab.reload({ waitUntil: 'networkidle0' })
       await tab.waitForSelector('[data-testid=memory-line]')
-      assert.equal((await tab.$('#update-now')) !== null, from === 386)
-      for (const width of [320, from - 1, from, 390, 430]) {
+      assert.equal((await tab.$('#update-now')) !== null, from === 388)
+      for (const width of [320, from - 1, from, 402, 430]) {
         await tab.setViewport({ ...PHONE, width })
         await sleep(100)
         const said = await top(tab)
@@ -613,7 +615,44 @@ async function oneHalf() {
       }
     }
     assert.deepEqual(heard, [])
-    return 'the memory\'s line at the widths of phones: both halves from 386 points with Update now and from 342 without, and under them the first alone, whole, its glass closed round it'
+    return 'the memory\'s line at the widths of phones: both halves from 388 points with Update now and from 332 without, and under them the first alone, whole, its glass closed round it'
+  } finally {
+    await close()
+    await stub.stop()
+  }
+}
+
+// The row's sides, at the widths of phones held upright: the agent's glass
+// begins where his messages' tiles do, and the controls' ends where hers do,
+// but at 320 points, where the words have the room, 10 from each side.
+async function sides() {
+  const stub = createStub({ root: APP, fixtures })
+  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.session = 'open'
+  stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6.5 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
+  const said = 'As many words as it takes for a message to be as wide as a message can be, on a phone of any width.'
+  stub.state.messages = ['user', 'agent'].map((sender, at) => ({ id: `m${at}`, sender, text: said, time: new Date().toISOString() }))
+  await stub.start()
+  const { page: tab, close } = await page(PHONE, 'light', stub)
+  try {
+    await tab.waitForSelector('#update-now')
+    for (const width of [320, 360, 375, 390, 393, 402, 430, 440]) {
+      await tab.setViewport({ ...PHONE, width })
+      await sleep(100)
+      const found = await tab.evaluate(() => {
+        const box = (where) => document.querySelector(where).getBoundingClientRect()
+        const glass = (id) => document.getElementById(id).closest('[data-slot=glass]').getBoundingClientRect()
+        const tenth = (value) => Math.round(value * 10) / 10
+        return {
+          glasses: [tenth(glass('open-agent').left), tenth(innerWidth - glass('open-settings').right)],
+          messages: [tenth(box('[data-testid=agent-message] [data-testid=reply-tile]').left), tenth(innerWidth - box('[data-testid=user-message] [data-testid=message-text]').right)],
+        }
+      })
+      assert.deepEqual(found.glasses, width === 320 ? [10, 10] : found.messages, `at ${width} points, the glasses' outer edges against the messages': ${JSON.stringify(found)}`)
+      await oneRow(tab)
+    }
+    assert.deepEqual(heard, [])
+    return 'the row\'s sides at the widths of phones: the glasses\' outer edges in line with his messages\' and hers'
   } finally {
     await close()
     await stub.stop()
@@ -753,14 +792,18 @@ async function oneRow(tab) {
 
 // A band of the App's under the top's row, the refused update's or the
 // silent server's: under the gear, after it in the order a screen reader
-// reads: on a phone the row's own width, from the edge of the one glass to
-// the edge of the other; on a wide screen centred in the row, at the
-// column's width at most.
+// reads: on a phone as wide as what holds it, the refused update's as the
+// row, from the edge of the one glass to the edge of the other, and the
+// silent server's as the top's own room; on a wide screen centred there, at
+// the column's width at most.
 async function bandRow(tab, selector) {
   const found = await tab.evaluate((where) => {
     const element = document.querySelector(where)
     const band = element.getBoundingClientRect()
-    const row = document.querySelector('[data-testid=conversation-top]').getBoundingClientRect()
+    const holder = element.closest('[data-testid=conversation-top], [data-testid=top]')
+    const room = getComputedStyle(holder)
+    const held = holder.getBoundingClientRect()
+    const row = { left: held.left + parseFloat(room.paddingLeft), width: held.width - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight) }
     const gearElement = document.querySelector('#open-settings')
     const gear = gearElement.getBoundingClientRect()
     const after = Boolean(gearElement.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
