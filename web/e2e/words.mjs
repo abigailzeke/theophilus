@@ -476,7 +476,7 @@ async function run({ name, viewport, theme }) {
     assert.deepEqual(sheet, {
       legend: 'Filter by component',
       quick: ['All', 'None'],
-      parts: ['Conversation', 'Agent', 'Permissions', 'Memory', 'Scheduler', 'Tool server', 'App requests', 'Settings', 'Theophilus', 'Log'],
+      parts: ['Conversation', 'Agent', 'Permissions', 'Memory', 'Scheduler', 'Tool server', 'App requests', 'Dashboard', 'Work queue', 'Settings', 'Theophilus', 'Log'],
       done: 'Done',
     })
     await screen('09-log-filters-open', 'the Log, with its filters open')
