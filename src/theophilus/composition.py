@@ -892,7 +892,8 @@ class Theophilus:
             panel_definitions.shipped(), registry=registry.read,
             unseen=lambda id: tool_sources.unseen(id, off()),
             choices=recorder.proxy(
-                DashboardFile(self.configuration.settings_dir), "api_server",
+                DashboardFile(self.configuration.settings_dir,
+                              recorder.order_ignored), "api_server",
                 "dashboard"),
             fill=recorder.filling(partial(fill, sources)))
 

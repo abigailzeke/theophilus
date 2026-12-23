@@ -1091,6 +1091,13 @@ class Recorder:
 
     # The dashboard.
 
+    def order_ignored(self) -> None:
+        """Record that the order in the dashboard's file is of another
+        shape and counts as none, as dashboard · order_ignored, a warning:
+        no failed read, since what is shown is read all the same. Never what
+        the order holds."""
+        self.record("dashboard", "order_ignored", "warning", stamp="context")
+
     def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the filling of a panel: record each as dashboard ·
         panel_filled, by the panel's ID, how long it took, and how many

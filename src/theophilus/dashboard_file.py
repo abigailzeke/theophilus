@@ -10,7 +10,8 @@ finds half of one. Only what the user chose is in it: an ID that shown does
 not hold takes its panel's default, and one whose panel is gone stays, and
 shows nothing. order came after shown, and the version is the same: a file
 without one is of no order chosen, and so is one whose order is not a list
-of distinct strings, whose shown holds all the same. Any member of the
+of distinct strings. The shown of such a file holds all the same, and the
+first read that meets it tells of it, once in a process. Any member of the
 object that a choice is not about is kept as it is by its write, so that an
 earlier version, which knows no order, keeps it.
 
@@ -26,7 +27,7 @@ choices this module cannot tell."""
 import contextlib
 import json
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -76,21 +77,32 @@ class Chosen:
 
 class DashboardFile:
     """The dashboard's file, FILE_NAME in directory. Choices are written
-    one at a time, so that none given at once is lost."""
+    one at a time, so that none given at once is lost.
 
-    def __init__(self, directory: Path) -> None:
+    order_ignored: called once, the first time a read finds an order that
+        is not a list of distinct strings, which counts as none."""
+
+    def __init__(self, directory: Path,
+                 order_ignored: Callable[[], None] = lambda: None) -> None:
         self.path = Path(directory) / FILE_NAME
         self._lock = threading.Lock()
+        self._order_ignored: Callable[[], None] | None = order_ignored
 
     def read(self) -> Chosen:
         """Return the choices as the file holds them now."""
         try:
             data = self._data()
-            return Chosen(data.get("shown", {}), order=_order(data))
         except _Unread as unread:
             return Chosen(reason=unread.reason)
         except OSError:
             return Chosen(reason=CANNOT_READ)
+        order = _order(data)
+        if order is None:
+            with self._lock:
+                tell, self._order_ignored = self._order_ignored, None
+            if tell is not None:
+                tell()
+        return Chosen(data.get("shown", {}), order=order or ())
 
     def show(self, panel: str, shown: bool) -> None:
         """Keep whether the panel whose ID is panel is shown, as the user's
@@ -150,14 +162,15 @@ class DashboardFile:
             write_whole(self.path, text.encode("utf-8"))
 
 
-def _order(data: Mapping[str, Any]) -> tuple[str, ...]:
-    """Return the order an object of choices holds, or none for one that is
-    not a list of distinct strings. Any string is taken, as any is of
-    shown: a tool's panel has the tool's own ID, to the letter, which may
-    be longer than a line or hold what no line does."""
-    order = data.get("order")
+def _order(data: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """Return the order an object of choices holds, empty where it holds
+    none, or None for one that is not a list of distinct strings. Any string
+    is taken, as any is of shown: a tool's panel has the tool's own ID, to
+    the letter, which may be longer than a line or hold what no line
+    does."""
+    order = data.get("order", [])
     if not isinstance(order, list) or \
             not all(isinstance(id, str) for id in order) or \
             len(set(order)) != len(order):
-        return ()
+        return None
     return tuple(order)

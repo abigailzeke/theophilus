@@ -160,6 +160,33 @@ def test_an_order_of_another_shape_is_none_and_what_is_shown_holds(kept,
                                  order=("memory",))
 
 
+def test_an_order_of_another_shape_is_told_once_and_by_every_process(
+        tmp_path):
+    told = []
+    for start in range(1, 3):
+        kept = DashboardFile(tmp_path, order_ignored=lambda: told.append(1))
+        kept.arrange(["memory"])
+        assert kept.read().order == ("memory",) and len(told) == start - 1
+        kept.path.write_text('{"version": 1, "shown": {}, "order": null}')
+        for _ in range(3):
+            # It is no failed read: what is shown holds, with no reason.
+            assert kept.read() == Chosen({}, None, ())
+        assert len(told) == start
+
+
+@pytest.mark.parametrize("text", [
+    None, '{"version": 1, "shown": {}}', '{"version": 1, "order": 3}',
+    '{"version": 1, "shown": {}, "order": []}',
+    '{"version": 2, "shown": {}, "order": 3}'], ids=str)
+def test_no_order_and_a_file_that_counts_as_none_are_no_order_ignored(
+        tmp_path, text):
+    told = []
+    kept = DashboardFile(tmp_path, order_ignored=lambda: told.append(1))
+    if text is not None:
+        kept.path.write_text(text)
+    assert kept.read().order == () and told == []
+
+
 def test_an_order_takes_an_id_of_any_length_as_a_tool_may_have(kept):
     order = (f"account:claude.ai {'x' * 300}", "account:two\nlines")
     kept.arrange(order)

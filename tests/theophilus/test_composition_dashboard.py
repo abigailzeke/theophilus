@@ -243,6 +243,26 @@ def test_a_connectors_place_waits_for_the_run_that_names_it_again(tmp_path,
                                        "queue"]
 
 
+def test_an_order_of_another_shape_leaves_one_entry_and_no_failed_read(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started)
+    file = theophilus.configuration.settings_dir / FILE_NAME
+    file.write_text('{"version": 1, "shown": {"usage": false}, '
+                    '"order": ["Zanzibar", "Zanzibar"]}')
+    for _ in range(3):
+        given = panels(theophilus)
+        assert list(given)[:4] == ["queue", "memory", "usage", "files"]
+        assert given["usage"]["shown"] is False
+    # Shown or hidden, a panel leaves the order as it is, and it is met
+    # again.
+    show(theophilus, "memory", False)
+    eventually(lambda: named(theophilus, "dashboard", "dashboard.show"))
+    [entry] = named(theophilus, "dashboard", "order_ignored")
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "warning", None, {})
+    assert named(theophilus, "dashboard", "dashboard.read") == []
+
+
 def test_a_connector_away_as_the_order_is_reset_comes_back_to_its_default(
         tmp_path, started):
     theophilus, _ = begun(tmp_path, started, a_run())
