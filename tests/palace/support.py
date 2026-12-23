@@ -1,0 +1,142 @@
+"""What the tests of the memory service share: a client that sends any
+request, well formed or not, and sample messages. Every message is
+invented."""
+
+import http.client
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+HOST_KEY = "a1" * 32
+AGENT_KEY = "b2" * 32
+MEMORY_KEY = "c3" * 32
+
+REVISION = "2026-07-28"
+VERSION = "io.modelcontextprotocol/protocolVersion"
+CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+SERVER = "io.modelcontextprotocol/serverInfo"
+META = {VERSION: REVISION, CAPABILITIES: {}}
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    headers: dict[str, str]
+    body: bytes
+    json: Any = field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "json", json.loads(self.body)
+                           if self.body else None)
+
+    @property
+    def code(self):
+        """The JSON-RPC error's code, or None for a result."""
+        return (self.json or {}).get("error", {}).get("code")
+
+    @property
+    def result(self):
+        return self.json["result"]
+
+    @property
+    def held(self):
+        """A tool's own result."""
+        assert not self.result["isError"], self.result
+        return self.result["structuredContent"]
+
+    @property
+    def failure(self):
+        """The one block of text that a tool's failure is told by."""
+        assert self.result["isError"] is True
+        assert "structuredContent" not in self.result
+        [block] = self.result["content"]
+        assert block["type"] == "text"
+        return block["text"]
+
+
+def message(method, params=None, id=1, meta=META):
+    """A request, or a notification when id is None."""
+    params = dict(params or {})
+    if meta is not None:
+        params["_meta"] = meta
+    return {"jsonrpc": "2.0", **({} if id is None else {"id": id}),
+            "method": method, "params": params}
+
+
+class Client:
+    """A client of the server at port, with a key."""
+
+    def __init__(self, port, key):
+        self.port = port
+        self.key = key
+
+    def headers(self, message):
+        """The headers that a message is sent with."""
+        params = message.get("params") or {}
+        name = {"Mcp-Name": params["name"]} \
+            if message.get("method") == "tools/call" else {}
+        return {"Host": f"127.0.0.1:{self.port}",
+                "Authorization": f"Bearer {self.key}",
+                "Content-Type": "application/json",
+                "MCP-Protocol-Version": params.get("_meta", META).get(
+                    VERSION, REVISION),
+                "Mcp-Method": message.get("method"), **name}
+
+    def send(self, message=None, *, body=None, method="POST", path="/mcp",
+             timeout=20, **changed):
+        """Send a message with its headers. body is sent in its place, and
+        a header named in changed is sent with that value, its name written
+        with underscores, or not at all for None."""
+        headers = self.headers(message or {"method": "server/discover"})
+        for name, value in changed.items():
+            name = name.replace("_", "-").lower()
+            headers = {each: held for each, held in headers.items()
+                       if each.lower() != name}
+            if value is not None:
+                headers[name] = value
+        if body is None:
+            body = json.dumps(message).encode() if message else b""
+        connection = http.client.HTTPConnection("127.0.0.1", self.port,
+                                                timeout=timeout)
+        try:
+            connection.putrequest(method, path, skip_host=True,
+                                  skip_accept_encoding=True)
+            if "content-length" not in {name.lower() for name in headers} \
+                    and "content_length" not in changed and (
+                        body or method == "POST"):
+                headers["Content-Length"] = str(len(body))
+            for name, value in headers.items():
+                connection.putheader(name, value)
+            connection.endheaders()
+            try:
+                connection.send(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # Refused before it was read whole: the answer says so.
+            answer = connection.getresponse()
+            return Answer(answer.status, dict(answer.getheaders()),
+                          answer.read())
+        finally:
+            connection.close()
+
+    def ask(self, method, params=None):
+        return self.send(message(method, params))
+
+    def call(self, tool, **arguments):
+        return self.ask("tools/call", {"name": tool,
+                                       "arguments": arguments})
+
+
+def said(key, text, *, sender="user", name="Ines", attachments=None,
+         time="2026-12-07T18:15:00.000+08:00"):
+    """The arguments of record_message."""
+    given = {"key": key, "time": time, "sender": sender, "name": name,
+             "text": text}
+    return given if attachments is None else \
+        {**given, "attachments": attachments}
+
+
+def record(memory, *texts, **shared):
+    """Record each text as a message, and return their IDs."""
+    return [memory.record_message(**said(f"{text[:150]}#{place}", text,
+                                         **shared))["message_id"]
+            for place, text in enumerate(texts)]

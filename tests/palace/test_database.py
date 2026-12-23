@@ -1,0 +1,283 @@
+"""The db port's adapter: encrypted, on disk before it is answered, never
+written over when it does not open, and holding its own rules."""
+
+import os
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from palace.core.failures import Failure
+from palace.core.memory import Memory
+from palace.outbound.sqlite import SqliteDatabase, driver, schema
+from palace.ports.db import NewMessage, StorageUnavailable
+from support import MEMORY_KEY, record, said
+
+OTHER_KEY = "d4" * 32
+
+
+def _database(folder, key=MEMORY_KEY):
+    return SqliteDatabase(folder / "memory.db", lambda: key)
+
+
+def _made(folder, *texts):
+    """A memory in folder that holds these messages, closed."""
+    database = _database(folder)
+    database.open()
+    record(Memory(database, lambda: 4), *texts)
+    database.close()
+
+
+def _bytes(folder):
+    return {path.name: path.read_bytes() for path in folder.iterdir()}
+
+
+@pytest.fixture
+def connection(tmp_path):
+    """A connection of the adapter's own to a memory of one message."""
+    database = _database(tmp_path)
+    database.open()
+    record(Memory(database, lambda: 4), "The harbour")
+    yield database._connection
+    database.close()
+
+
+def test_nothing_of_a_message_lies_in_the_file_or_its_log(tmp_path):
+    database = _database(tmp_path)
+    database.open()
+    record(Memory(database, lambda: 4), "harbour " * 200, name="Zelda")
+    files = _bytes(tmp_path)
+    assert "memory.db-wal" in files
+    for held in files.values():
+        assert b"harbour" not in held and b"harbor" not in held
+        assert b"Zelda" not in held and b"SQLite format" not in held
+    database.close()
+    with pytest.raises(sqlite3.DatabaseError):
+        sqlite3.connect(tmp_path / "memory.db").execute(
+            "SELECT * FROM sqlite_master")
+
+
+def test_the_file_and_its_log_are_their_owners_alone(tmp_path):
+    old = os.umask(0)
+    try:
+        database = _database(tmp_path)
+        database.open()
+        record(Memory(database, lambda: 4), "a")
+    finally:
+        os.umask(old)
+    for path in tmp_path.iterdir():
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600, path.name
+    database.close()
+
+
+def test_a_write_is_synced_as_it_is_committed(connection):
+    def held(name):
+        return connection.execute(f"PRAGMA {name}").fetchone()[0]
+
+    assert held("journal_mode") == "wal"
+    assert held("synchronous") == 2
+    assert held("fullfsync") == 1
+    assert held("temp_store") == 2
+
+
+def test_what_was_recorded_is_there_when_the_file_is_opened_again(tmp_path):
+    _made(tmp_path, "The harbour")
+    database = _database(tmp_path, MEMORY_KEY.upper())
+    database.open()
+    memory = Memory(database, lambda: 4)
+    assert memory.search_text("harbour")["rows"][0]["text"] == "The harbour"
+    assert memory.record_message(**said("k", "Next")) == {
+        "message_id": "message:2", "created": True}
+    database.close()
+
+
+def _cut_off(folder, statement):
+    """A memory of one message, on which a statement was run, and whose log
+    a stop left beside it."""
+    script = f"""if True:
+        import os, sys
+        from pathlib import Path
+        sys.path[:0] = {[str(Path(__file__).parent),
+                         str(Path(driver.__file__).parents[3])]!r}
+        from test_database import _database, Memory, record
+        database = _database(Path({str(folder)!r}))
+        database.open()
+        record(Memory(database, lambda: 4), "The harbour")
+        database._connection.execute({statement!r})
+        os._exit(0)"""
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
+    assert (folder / "memory.db-wal").stat().st_size > 0
+
+
+@pytest.mark.parametrize("log", [False, True])
+@pytest.mark.parametrize("wrong", ["key", "random", "text", "cut", "newer",
+                                   "older", "another"])
+def test_a_file_that_does_not_open_is_left_as_it_was(tmp_path, wrong, log):
+    """One that was closed, and one with a log that a stop left beside
+    it."""
+    statement = {
+        "newer": f"PRAGMA user_version = {schema.VERSION + 1}",
+        "older": "PRAGMA user_version = 0",
+        "another": "PRAGMA application_id = 7"}.get(wrong, "SELECT 1")
+    path, key = tmp_path / "memory.db", MEMORY_KEY
+    if log:
+        _cut_off(tmp_path, statement)
+    else:
+        _made(tmp_path, "The harbour")
+        connection = driver.connect(path, MEMORY_KEY)
+        connection.execute(statement)
+        connection.close()
+    if wrong == "key":
+        key = OTHER_KEY
+    elif wrong == "random":
+        path.write_bytes(os.urandom(28672))
+    elif wrong == "text":
+        path.write_bytes(b"Not a database at all.\n" * 500)
+    elif wrong == "cut":
+        path.write_bytes(path.read_bytes()[:3000])
+        (tmp_path / "memory.db-wal").unlink(missing_ok=True)
+    before = _bytes(tmp_path)
+    database = _database(tmp_path, key)
+    with pytest.raises(StorageUnavailable) as told:
+        database.open()
+    after = _bytes(tmp_path)
+    # SQLite makes the index of a log it reads, which holds no row.
+    after.pop("memory.db-shm", None), before.pop("memory.db-shm", None)
+    assert after == before
+    # And it says why, to every call from then on.
+    assert {"newer": "newer release", "older": "does not open",
+            "another": "another program"}.get(wrong, "key does not open") \
+        in str(told.value)
+    with pytest.raises(Failure) as failure:
+        Memory(database, lambda: 4).record_message(**said("k", "a"))
+    assert failure.value.kind == "storage_unavailable"
+    assert str(told.value) in failure.value.message
+    database.close()
+
+
+def test_a_file_that_is_damaged_further_in_says_so_as_it_is_read(tmp_path):
+    _made(tmp_path, *[f"harbour {place} {'filler ' * 300}"
+                      for place in range(60)])
+    path = tmp_path / "memory.db"
+    held = bytearray(path.read_bytes())
+    held[20_000:-4096] = os.urandom(len(held) - 24_096)
+    path.write_bytes(held)
+    database = _database(tmp_path)
+    try:
+        database.open()
+        with pytest.raises(Failure) as failure:
+            Memory(database, lambda: 4).search_text("harbour")
+        assert failure.value.kind == "storage_unavailable"
+        assert failure.value.message.endswith("try again later.")
+    finally:
+        database.close()
+
+
+def test_before_it_is_open_and_after_it_is_closed_every_call_says_so(
+        tmp_path):
+    database = _database(tmp_path)
+    memory = Memory(database, lambda: 4)
+    with pytest.raises(Failure, match="still being opened"):
+        memory.search_text("a")
+    database.open()
+    memory.search_text("a")
+    database.close()
+    with pytest.raises(Failure, match="stopping"):
+        memory.record_message(**said("k", "a"))
+
+
+def test_a_full_disk_refuses_the_write_and_goes_on_reading(tmp_path,
+                                                           database, memory):
+    record(memory, "The harbour")
+    pages = database._connection.execute("PRAGMA page_count").fetchone()[0]
+    database._connection.execute(f"PRAGMA max_page_count = {pages}")
+    with pytest.raises(Failure) as failure:
+        memory.record_message(**said("large", "a boat " * 100_000))
+    assert failure.value.kind == "storage_unavailable"
+    assert "disk is full" in failure.value.message
+    assert len(memory.search_text("harbour")["rows"]) == 1
+    assert memory.search_text("boat")["rows"] == []
+    database._connection.execute("PRAGMA max_page_count = 100000")
+    assert memory.record_message(**said("large", "a boat " * 100_000)) == {
+        "message_id": "message:2", "created": True}
+
+
+# The rules the schema itself holds, whatever the code above it does.
+
+ROW = ("INSERT INTO messages (key, time, utc_offset, sender, name, text, "
+       "attachments) VALUES ({})")
+GOOD = {"key": "'k'", "time": "'2026-12-07T10:15:00.000Z'",
+        "utc_offset": "480", "sender": "'user'", "name": "'Ines'",
+        "text": "'a'", "attachments": "'[]'"}
+
+
+def test_a_row_that_keeps_every_rule_is_taken(connection):
+    connection.execute(ROW.format(", ".join(GOOD.values())))
+
+
+@pytest.mark.parametrize("column, value", [
+    ("time", "'2026-12-07T10:15:00Z'"), ("time", "'2026-12-07 10:15:00.000'"),
+    ("time", "'2026-02-30T10:15:00.000Z'"),
+    ("time", "'2026-12-07T10:15:00.000+08:00'"), ("utc_offset", "1440"),
+    ("utc_offset", "'east'"), ("sender", "'system'"), ("name", "''"),
+    ("text", "''"), ("text", "NULL"), ("text", "x'00'"),
+    ("attachments", "'{}'"), ("attachments", "'none'"),
+    ("key", "(SELECT key FROM messages)")])
+def test_a_row_that_breaks_a_rule_is_refused(connection, column, value):
+    with pytest.raises(driver.Error):
+        connection.execute(ROW.format(", ".join(
+            {**GOOD, column: value}.values())))
+    assert connection.execute(
+        "SELECT count(*) FROM messages").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE messages SET text = 'b'", "UPDATE messages SET id = 9",
+    "DELETE FROM messages",
+    "REPLACE INTO messages SELECT id, key, time, utc_offset, sender, name, "
+    "'b', attachments FROM messages"])
+def test_a_message_is_never_changed_and_never_deleted(connection, statement):
+    with pytest.raises(driver.Error, match="a message is never"):
+        connection.execute(statement)
+
+
+def test_the_file_says_what_it_is_and_of_which_version(connection):
+    assert connection.execute("PRAGMA application_id").fetchone()[0] == \
+        int.from_bytes(b"PALC", "big")
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+
+
+def test_the_index_is_written_in_the_transaction_of_its_row(memory,
+                                                            database):
+    """A message whose write is undone is in neither."""
+    with pytest.raises(RuntimeError):
+        with database.writing() as unit:
+            unit.add_message(NewMessage(
+                "k", datetime.now(timezone.utc), "user", "Ines", "harbour",
+                ()))
+            assert unit.search_messages(["harbour"], newest=9, skip=0,
+                                        most=9, day_start_hour=4)
+            raise RuntimeError
+    assert memory.search_text("harbour")["rows"] == []
+    assert memory.record_message(**said("k", "boat"))["message_id"] == \
+        "message:1"
+    database._connection.execute(
+        "INSERT INTO messages_text (messages_text, rank) "
+        "VALUES ('integrity-check', 1)")
+
+
+def test_a_copy_put_back_opens_with_its_key(tmp_path):
+    """What the user does with an older memory: the file alone is enough."""
+    _made(tmp_path, "The harbour")
+    other = tmp_path / "other"
+    other.mkdir()
+    shutil.copy(tmp_path / "memory.db", other)
+    database = _database(other)
+    database.open()
+    assert Memory(database, lambda: 4).search_text("harbour")["rows"]
+    database.close()

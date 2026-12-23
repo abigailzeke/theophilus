@@ -1,0 +1,26 @@
+"""The memory's limits. A token is four characters, rounded up, and a
+character is one Unicode code point."""
+
+TOKEN = 4
+
+# A message, in characters.
+KEY = 200
+NAME = 200
+TEXT = 1_000_000
+ATTACHMENTS = 10
+ATTACHMENT_NAME = 255
+MEDIA_TYPE = 100
+
+# The words of a search, in characters.
+WORDS = 1_000
+
+# A tool's result, as its JSON is written, in characters.
+RESULT = 8_000 * TOKEN
+
+# The rows of a page.
+PAGE = 30
+
+# The part of a record's text that a match gives, and a part of a message,
+# in characters.
+MATCH = 200 * TOKEN
+PART = 6_000 * TOKEN
