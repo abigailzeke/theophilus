@@ -234,7 +234,14 @@ describe('what is sure of a reply while it arrives', () => {
 // A document, whole, as the reader draws it.
 const drawn = (text: string) => element(documentHtml(text))
 
-describe('a document’s Markdown, in the reader', () => {
+describe('a document’s Markdown', () => {
+  it('draws each heading as it is written, or deeper by the levels given, to the sixth, under its name either way', () => {
+    const levels = (deeper?: number) => [...element(documentHtml('# One\n\n## Two\n\n##### Five', deeper)).querySelectorAll('[id]')].map((heading) => [heading.tagName, heading.id.slice(HEADING_ID.length)])
+    expect(levels()).toEqual([['H1', 'one'], ['H2', 'two'], ['H5', 'five']])
+    expect(levels(2)).toEqual([['H3', 'one'], ['H4', 'two'], ['H6', 'five']])
+    expect(documentHtml('## Two', 2)).toBe(`<h4 id="${HEADING_ID}two" tabindex="-1">Two</h4>\n`)
+  })
+
   it('draws a relative link as its words, and no link, its words’ own marks kept', () => {
     const box = drawn('See [the notes](./notes.md), [**the plan**](plan/week.md?v=2#friday) and [the list][list].\n\n[list]: ../list.txt')
     expect(box.querySelector('a')).toBeNull()
