@@ -16,8 +16,9 @@
 // link carries the file's ID as a handle of the App's own, data-output, by
 // which the way back from a file opened finds it again.
 //
-// The delete control stands apart from the link, a round control of its
-// own, named by its file, and asks before it deletes, in the manner
+// The delete control, which a file that cannot be deleted has none of,
+// stands apart from the link, a round control of its own, named by its
+// file, and asks before it deletes, in the manner
 // Settings asks before it removes a connection: the question on a line of
 // its own under the row, on the sunken fill, naming the file and what
 // deleting means, and put away by Cancel, or Escape, or the control again.
@@ -28,7 +29,8 @@
 // Retry.
 //
 // The elements' ids are the row's own. The view gives the focus, by what
-// the row exposes: toRow(), to its link, or its control where it has none;
+// the row exposes: toRow(), to its link, or its control where it has none,
+// saying whether it had either;
 // toQuestion(), to the question's Delete, the whole question brought into
 // view; and toControl(), to the control.
 import { FileIcon, FileTextIcon, ImageIcon, Trash2Icon } from '@lucide/vue'
@@ -83,7 +85,11 @@ function cancel() {
 
 const element = (id: string) => document.getElementById(id)
 defineExpose({
-  toRow: () => (element(ids.value.link) ?? element(ids.value.remove))?.focus(),
+  toRow: (): boolean => {
+    const taker = element(ids.value.link) ?? element(ids.value.remove)
+    taker?.focus()
+    return taker !== null
+  },
   toQuestion: () => {
     element(ids.value.confirm)?.focus({ preventScroll: true })
     element(ids.value.ask)?.scrollIntoView?.({ block: 'nearest' })
@@ -122,7 +128,7 @@ defineExpose({
         <ItemDescription data-testid="file-row-refused">{{ refusal }}</ItemDescription>
       </ItemContent>
     </div>
-    <ItemActions>
+    <ItemActions v-if="output.deletable">
       <Button
         :id="ids.remove"
         data-testid="file-delete"

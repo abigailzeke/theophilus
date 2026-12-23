@@ -88,8 +88,16 @@ describe('a page of files', () => {
       cursor: cursorOf(idOf('plan.md'), 1),
       file: { id: given('plan.md', 1).id, name: 'plan.md', media_type: 'text/markdown', bytes: 120, width: null, height: null, direction: 'presented', address: `/api/outputs/week%2Fplan.md?version=120-${BigInt(Date.UTC(2026, 11, 22, 9, 0, 1)) * 1000000n}` },
       refused: null,
+      deletable: true,
     })
-    expect(not).toMatchObject({ name: 'itinerary.docx', file: null, refused: 'unsupported_type' })
+    expect(not).toMatchObject({ name: 'itinerary.docx', file: null, refused: 'unsupported_type', deletable: true })
+  })
+
+  it.each([
+    ['name', 'caf\uDCE9.md', ''],
+    ['folder', 'plan.md', 'caf\uDCE9'],
+  ])('keeps a file whose %s is not UTF-8 as one that is neither opened nor deleted', (_what, name, folder) => {
+    expect(outputOf(given(name, 1, { folder, refused: 'bad_name' }))).toMatchObject({ name, folder, file: null, refused: 'bad_name', deletable: false })
   })
 
   it.each([

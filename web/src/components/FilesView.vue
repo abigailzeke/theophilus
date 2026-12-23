@@ -134,10 +134,10 @@ async function confirm(output: Output) {
     return
   }
   asking.value = null
-  const next = state.outputs[at] ?? state.outputs[at - 1]
+  // The rows after it, then those before it, the nearest first.
+  const near = [...state.outputs.slice(at), ...state.outputs.slice(0, at).reverse()]
   void nextTick(() => {
-    if (next) rows.get(next.id)?.toRow()
-    else empty.value?.focus()
+    if (!near.some((each) => rows.get(each.id)?.toRow())) (empty.value ?? title.value)?.focus()
   })
 }
 </script>

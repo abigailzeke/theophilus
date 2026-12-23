@@ -286,8 +286,10 @@ def test_a_name_of_one_to_255_code_points_without_a_control_is_taken(name):
 
 @pytest.mark.parametrize("name", [
     "", "x" * 256, "😀" * 256, "a/b.txt", "a\\b.txt", "a\x00b", "a\tb",
-    "a\nb", "a\x1fb", "a\x7fb", "a\x80b", "a\x9fb", None, 7])
-def test_a_name_empty_too_long_or_with_a_control_or_a_separator_is_not(name):
+    "a\nb", "a\x1fb", "a\x7fb", "a\x80b", "a\x9fb", "caf\udce9.md",
+    "\ud83d.txt", None, 7])
+def test_a_name_empty_too_long_not_utf_8_or_with_a_control_or_a_separator(
+        name):
     assert not is_name(name)
 
 

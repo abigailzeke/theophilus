@@ -214,6 +214,19 @@ def test_a_file_gone_between_its_listing_and_its_reading_is_left_out(files):
         ["plan.md"]
 
 
+@pytest.mark.parametrize("path", ["caf\udce9.md", "caf\udce9/plan.md"])
+def test_a_path_that_is_not_utf_8_is_refused_by_its_name_unread(files, path):
+    # As Linux gives one: a byte of the name on disk that is no UTF-8 is half
+    # of a surrogate pair. No address can name it.
+    put(files, path, MARKDOWN)
+    made, opened = Outputs(files), opened_of(files)
+    shown, = made.page()["files"]
+    assert (shown["refused"], shown["media_type"]) == ("bad_name", None)
+    assert f"{shown['folder']}/{shown['name']}".strip("/") == path
+    assert opened == []
+    assert made.open(f"{OUTPUTS}/{path}") == "bad_name"
+
+
 def test_a_file_that_cannot_be_read_is_listed_and_says_so(files):
     put(files, "plan.md", MARKDOWN, 1)
     put(files, "locked.md", MARKDOWN, 2)

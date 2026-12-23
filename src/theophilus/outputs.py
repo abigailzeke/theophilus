@@ -33,7 +33,13 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from theophilus import file_types
-from theophilus.file_types import FileRefused, Found, found_in, is_name
+from theophilus.file_types import (
+    FileRefused,
+    Found,
+    found_in,
+    is_name,
+    is_utf8,
+)
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
@@ -125,7 +131,7 @@ class Outputs:
         if isinstance(opened, str):
             return opened
         try:
-            found = _refused(name, opened.bytes) or \
+            found = _refused(path, opened.bytes) or \
                 self._found(path, name, opened)
             if not isinstance(found, str):
                 opened.stream.seek(0)
@@ -172,7 +178,7 @@ class Outputs:
         """What a listed file's bytes are, or why it is not opened, as open
         gives it: the file is opened only where its version is not known
         yet."""
-        refused = _refused(name, output.bytes)
+        refused = _refused(output.path, output.bytes)
         if refused is not None:
             return refused
         with self._reading:
@@ -217,10 +223,11 @@ class Outputs:
         return known
 
 
-def _refused(name: str, size: int) -> str | None:
-    """The kind of a file refused before its bytes are read, by its name or
-    its size, or None."""
-    if not is_name(name):
+def _refused(path: str, size: int) -> str | None:
+    """The kind of a file refused before its bytes are read, or None: by its
+    name, or a folder's of its path that is not UTF-8, so that no address
+    names the file; or by its size."""
+    if not is_name(PurePosixPath(path).name) or not is_utf8(path):
         return file_types.BAD_NAME
     return file_types.TOO_LARGE if size > file_types.MOST_BYTES else None
 

@@ -233,6 +233,18 @@ describe('deleting a file', () => {
     expect({ focused, deleted, empty: said(root, 'files-empty') }).toEqual({ focused: ['c.md', 'a.md', 'files-empty'], deleted: ['b.md', 'c.md', 'a.md'], empty: W.outputs.empty })
   })
 
+  it('has no delete control for a file whose name no address can carry, and gives the focus past it', async () => {
+    const files = [given('a.md', 1), given('caf\uDCE9.md', 2, { refused: 'bad_name' })]
+    const { root } = await viewed({ '': ok({ files, before: null }) })
+    const controls = [...root.querySelectorAll('[data-testid=file-row]')].map((row) => row.querySelectorAll('button').length)
+    press(control(root, 'a.md'))
+    await settle()
+    press(root.querySelector('[data-testid=file-confirm]'))
+    await settle()
+    await settle()
+    expect({ controls, rows: rows(root), focused: document.activeElement?.getAttribute('data-testid') }).toEqual({ controls: [1, 0], rows: ['caf\uDCE9.md'], focused: 'files-title' })
+  })
+
   it('takes a file found already gone out as deleted', async () => {
     const { root } = await viewed({ '': three() }, { deletions: [{ ok: false, kind: 'refused', status: 410, error: 'gone', message: '' }] })
     press(control(root, 'a.md'))

@@ -13,8 +13,9 @@ type, decided from its own bytes, never from its name or a header.
 
 Anything else is refused, as is a file over MOST_BYTES. A message carries
 at most MOST_FILES files. A name is 1 to NAME_LENGTH characters, counted
-as code points, with no control character, C0, DEL or C1, and no "/" or
-"\\". Each refusal has its kind, a word the App and the log read."""
+as code points, with no control character, C0, DEL or C1, no "/" or "\\",
+and nothing UTF-8 cannot write. Each refusal has its kind, a word the App
+and the log read."""
 
 import codecs
 from dataclasses import dataclass
@@ -89,11 +90,22 @@ class Found:
 
 
 def is_name(name: object) -> bool:
-    """Whether name may be a file's: 1 to NAME_LENGTH code points, with no
-    control character and no "/" or "\\"."""
+    """Whether name may be a file's: 1 to NAME_LENGTH code points that
+    UTF-8 can write, with no control character and no "/" or "\\"."""
     return isinstance(name, str) and 1 <= len(name) <= NAME_LENGTH and \
         not any(_control(character) or character in "/\\"
-                for character in name)
+                for character in name) and is_utf8(name)
+
+
+def is_utf8(text: str) -> bool:
+    """Whether UTF-8 can write text. A name on disk that is not UTF-8 is
+    read with half of a surrogate pair for each byte that is none, and no
+    address and no header can carry it."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def label(name: str) -> str:

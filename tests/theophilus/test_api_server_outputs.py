@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 import pytest
 
+from fakes import FakeFiles
 from files_support import CSV, MARKDOWN, PDF, png
 from log_support import requests_logged
 from test_api_server import AT
@@ -253,6 +254,24 @@ def test_a_listed_file_the_rules_refuse_is_refused_as_an_upload_is(
     written(world, "x.md", data)
     got, _, body = world.request("GET", "/api/outputs/x.md")
     assert (got, body["error"]) == (status, kind)
+
+
+def test_a_file_name_that_is_not_utf_8_is_neither_served_nor_deleted(
+        workspace):
+    # By the fake of the port, since a Mac's disk holds no such name.
+    kept = FakeFiles()
+    kept.put(f"{OUTPUTS}/caf\udce9.md", MARKDOWN)
+    made = Files(workspace, files=kept)
+    try:
+        _, _, body = made.request("GET", "/api/outputs")
+        assert [(each["name"], each["refused"]) for each in body["files"]] \
+            == [("caf\udce9.md", "bad_name")]
+        for method in ("GET", "DELETE"):
+            status, _, body = made.request(method, "/api/outputs/caf%E9.md")
+            assert (status, body["error"]) == (400, "bad_request"), method
+        assert kept.removed == []
+    finally:
+        made.server.stop()
 
 
 def test_a_file_the_server_cannot_read_is_listed_and_refused_as_that(world):

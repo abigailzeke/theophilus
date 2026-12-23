@@ -47,13 +47,14 @@
 import { reactive } from 'vue'
 import type { Result } from './api'
 import { fileOf, type AttachedFile } from './files'
-import { pathOf } from './paths'
+import { HALF_PAIR, pathOf } from './paths'
 import { timeOf } from './when'
 
 // A file under outputs/, as the list holds it: its ID, name and size; the
 // folder it lies in there, '' at the top; when it was last changed; its
-// place in the server's order, its cursor; and either its object, by which it
-// opens, or the kind of its refusal.
+// place in the server's order, its cursor; either its object, by which it
+// opens, or the kind of its refusal; and whether it can be deleted, which
+// one whose path is not UTF-8 cannot be, since no address names it.
 export interface Output {
   id: string
   name: string
@@ -63,6 +64,7 @@ export interface Output {
   cursor: string
   file: AttachedFile | null
   refused: string | null
+  deletable: boolean
 }
 
 export interface OutputsPage {
@@ -92,12 +94,12 @@ export function outputOf(given: unknown): Output | null {
     const { id, name, bytes } = file
     const version = `${bytes}-${cursor.split('.')[0]}`
     const address = pathOf`/api/outputs/${pathUnder(folder, name)}?version=${version}`
-    return address === null ? null : { id, name, bytes, folder, changed: date, cursor, file: { ...file, address }, refused: null }
+    return address === null ? null : { id, name, bytes, folder, changed: date, cursor, file: { ...file, address }, refused: null, deletable: true }
   }
   const { id, name, bytes } = rest
   if (!isText(refused) || !refused || type !== null || !isText(id) || !id || !isText(name) || !name) return null
   if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
-  return { id, name, bytes, folder, changed: date, cursor, file: null, refused }
+  return { id, name, bytes, folder, changed: date, cursor, file: null, refused, deletable: !HALF_PAIR.test(pathUnder(folder, name)) }
 }
 
 // Shapes a page: its files of the shape, once each by their ID, in its
