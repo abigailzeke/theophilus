@@ -11,10 +11,11 @@ knows of a tool only what a run said of it, and not that it is still
 there, gives no title: an ID that no source titles is no entry, so a tool
 its own list no longer holds is not registered.
 
-A tool's ID is its kind and its name, as tool_id writes it. The list is in
-the order the sources first name each tool. Nothing is kept: the sources
-are read each time the registry is. An entry holds nothing of how a tool
-is reached: no command, argument, variable, address or key."""
+A tool's ID is its kind and its name, as tool_id writes it and
+kind_and_name reads it. The list is in the order the sources first name
+each tool. Nothing is kept: the sources are read each time the registry
+is. An entry holds nothing of how a tool is reached: no command, argument,
+variable, address or key."""
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -35,7 +36,6 @@ FAILED = "failed"
 PENDING = "pending"
 DISABLED = "disabled"
 NOT_SEEN = "not seen"
-STATES = (CONNECTED, NEEDS_SIGN_IN, FAILED, PENDING, DISABLED, NOT_SEEN)
 
 
 @dataclass(frozen=True)
@@ -50,10 +50,10 @@ class Entry:
     """What is known of one registered tool.
 
     id is tool_id of its kind, one of KINDS, and its name; title, what it
-    is called where a user reads it; state, one of STATES; and tools, what
-    it offers the agent, in its own order. As a source gives one, title,
-    state and tools are each None where the source does not know it; as
-    the registry gives one, tools alone may be."""
+    is called where a user reads it; state, one of those above; and tools,
+    what it offers the agent, in its own order. As a source gives one,
+    title, state and tools are each None where the source does not know it;
+    as the registry gives one, tools alone may be."""
     id: str
     kind: str
     title: str | None = None
@@ -66,8 +66,15 @@ Source = Callable[[], Iterable[Entry]]
 
 
 def tool_id(kind: str, name: str) -> str:
-    """The ID of the tool of kind named name."""
+    """The ID of the tool of kind, one of KINDS, named name."""
     return f"{kind}:{name}"
+
+
+def kind_and_name(id: str) -> tuple[str, str] | None:
+    """The kind and the name tool_id made id of, or None for an ID that is
+    no tool's."""
+    kind, _, name = id.partition(":")
+    return (kind, name) if kind in KINDS and name else None
 
 
 class ToolRegistry:

@@ -13,6 +13,7 @@ from theophilus.adapters.outbound.claude_code import (
     FROM_TOOL_SERVER,
     TOOLS,
 )
+from theophilus.claude_code_tools import name_problem
 from theophilus.connections import Connections
 from theophilus.tool_registry import (
     ACCOUNT,
@@ -85,6 +86,16 @@ def test_the_tool_server_is_one_entry_with_the_agents_tools():
 def test_a_connection_is_known_by_its_name_alone():
     assert connections(["fares", None, ""]) == (
         Entry("connection:fares", CONNECTION, "fares"),)
+
+
+@pytest.mark.parametrize("name", [
+    "theophilus", "Theophilus ", "claude.ai Example Mail", "claude_ai_mail",
+    "two__names", "  ", "\t", 3])
+def test_a_connection_that_every_run_leaves_out_is_not_registered(name):
+    # As a file changed by hand may name one: the adapter's own rule.
+    assert name_problem(name) is not None
+    assert [entry.title for entry in connections([name, "fares"])] == [
+        "fares"]
 
 
 def test_nothing_else_of_a_connection_reaches_an_entry(tmp_path):
@@ -216,8 +227,8 @@ def test_a_connection_removed_since_the_run_is_not_registered():
 
 
 def test_every_entry_can_be_told_from_every_other_by_its_id():
-    # One name under every kind.
-    entries = together(["Read", "claude.ai"], [server("claude.ai")])
+    # One name under three kinds.
+    entries = together(["Read", "fares"], [server("fares"), server("Read")])
     ids = [entry.id for entry in entries]
-    assert len(set(ids)) == len(ids) == 1 + 2 + 1 + 9
+    assert len(set(ids)) == len(ids) == 1 + 2 + 2 + 9
     assert json.dumps(ids)

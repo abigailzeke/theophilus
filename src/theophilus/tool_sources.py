@@ -27,6 +27,7 @@ from theophilus.claude_code_tools import (
     TOOL_SERVER,
     WEB_FETCH,
     WEB_SEARCH,
+    name_problem,
     tool_prefix,
 )
 from theophilus.tool_registry import (
@@ -42,6 +43,7 @@ from theophilus.tool_registry import (
     PENDING,
     Entry,
     Tool,
+    kind_and_name,
     tool_id,
 )
 
@@ -73,11 +75,12 @@ def own(names: Iterable[str]) -> tuple[Entry, ...]:
                   tools=_tools(TOOL_SERVER, names)),)
 
 
-def connections(names: Iterable[str | None]) -> tuple[Entry, ...]:
-    """The servers of the user's list, by their names; one with none, as a
-    file changed by hand may hold, is no tool of any run."""
+def connections(names: Iterable[object]) -> tuple[Entry, ...]:
+    """The servers of the user's list, by their names. One that name_problem
+    refuses, as a file changed by hand may name one, is left out of every
+    run by that same rule, and so is no tool."""
     return tuple(Entry(tool_id(CONNECTION, name), CONNECTION, name)
-                 for name in names if name)
+                 for name in names if name_problem(name) is None)
 
 
 def last_run(servers: Iterable[Mapping[str, Any]],
@@ -116,10 +119,10 @@ def unseen(id: str, off: Collection[str] = ()) -> Entry | None:
     connectors: DISABLED while its kind is among off, the kinds the user
     has turned off, and else NOT_SEEN. None for any other, which is no
     longer there."""
-    kind, colon, name = id.partition(":")
-    if kind != ACCOUNT or not name:
+    kind, name = kind_and_name(id) or (None, "")
+    if kind != ACCOUNT:
         return None
-    return Entry(id, ACCOUNT, _account_title(name),
+    return Entry(id, kind, _account_title(name),
                  DISABLED if kind in off else NOT_SEEN)
 
 

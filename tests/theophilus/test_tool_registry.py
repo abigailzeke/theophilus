@@ -10,11 +10,13 @@ from theophilus.tool_registry import (
     CONNECTED,
     CONNECTION,
     FAILED,
+    KINDS,
     NOT_SEEN,
     OWN,
     Entry,
     Tool,
     ToolRegistry,
+    kind_and_name,
     tool_id,
 )
 
@@ -30,6 +32,18 @@ def registry(*sources):
 def test_a_tools_id_carries_its_kind():
     assert tool_id(ACCOUNT, "claude.ai Example Mail") == \
         "account:claude.ai Example Mail"
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("name", ["fares", "claude.ai Example: Mail", " "])
+def test_an_id_is_taken_apart_as_it_was_put_together(kind, name):
+    assert kind_and_name(tool_id(kind, name)) == (kind, name)
+
+
+@pytest.mark.parametrize("id", ["", "memory", "account", "account:",
+                                "elsewhere:fares", ":fares"])
+def test_an_id_of_no_kind_or_no_name_is_no_tools(id):
+    assert kind_and_name(id) is None
 
 
 def test_with_no_source_it_holds_none():
