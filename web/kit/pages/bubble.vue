@@ -41,16 +41,16 @@ const UNDER = 'absolute inset-0 bg-[#000] dark:bg-[#fff]'
           <div class="relative flex px-4 py-3">
             <div data-testid="under" :class="UNDER" />
             <Bubble holds="control">
-              <Button variant="ghost" size="round" aria-label="Settings"><SettingsIcon /></Button>
+              <Button size="round" aria-label="Settings"><SettingsIcon /></Button>
             </Bubble>
             <Bubble holds="control">
-              <Button variant="ghost" size="round" aria-label="Update" class="text-warning before:border-warning hover:text-warning"><RotateCwIcon /></Button>
+              <Button size="round" aria-label="Update" class="text-warning before:border-warning hover:text-warning"><RotateCwIcon /></Button>
             </Bubble>
             <Bubble holds="control">
-              <Button variant="ghost" size="round" aria-label="Update, held" aria-disabled="true"><RotateCwIcon /></Button>
+              <Button size="round" aria-label="Update, held" aria-disabled="true"><RotateCwIcon /></Button>
             </Bubble>
             <Bubble holds="control">
-              <ShareControl variant="ghost" href="/kit-share.txt" opens="share" aria-label="Share notes.txt" />
+              <ShareControl href="/kit-share.txt" opens="share" aria-label="Share notes.txt" />
             </Bubble>
           </div>
           <p class="text-xs text-muted-foreground">a round control in each: at rest, in amber, held, and the share control</p>
@@ -59,7 +59,7 @@ const UNDER = 'absolute inset-0 bg-[#000] dark:bg-[#fff]'
           <div class="relative flex px-4 py-3">
             <div data-testid="under" :class="UNDER" />
             <Bubble holds="control">
-              <Button variant="ghost" size="slim" class="gap-1 pr-3.25 pl-1.25"><ChevronLeftIcon class="size-icon" />Back</Button>
+              <Button size="slim" class="gap-1 pr-3.25 pl-1.25"><ChevronLeftIcon class="size-icon" />Back</Button>
             </Bubble>
           </div>
           <p class="text-xs text-muted-foreground">a control with words</p>

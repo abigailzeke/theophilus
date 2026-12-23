@@ -95,7 +95,6 @@ function update() {
       <Bubble v-if="something && !working" holds="control">
         <Button
           id="update-now"
-          variant="ghost"
           size="round"
           :class="half && !held && 'text-warning before:border-warning hover:text-warning'"
           :title="W.top.updateNow"
@@ -108,12 +107,12 @@ function update() {
         </Button>
       </Bubble>
       <Bubble holds="control">
-        <Button id="open-files" variant="ghost" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
+        <Button id="open-files" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
           <FolderIcon />
         </Button>
       </Bubble>
       <Bubble holds="control">
-        <Button id="open-settings" variant="ghost" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
+        <Button id="open-settings" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
           <SettingsIcon />
         </Button>
       </Bubble>

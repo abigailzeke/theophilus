@@ -10,9 +10,8 @@ const ROUND = 'relative size-target border-0 p-0 before:absolute before:rounded-
 // The outline face of a round button, at rest and held.
 const ROUND_OUTLINE = 'bg-transparent hover:bg-transparent before:border-border before:bg-card before:shadow-control hover:before:bg-muted disabled:before:border-dashed disabled:before:border-input disabled:before:bg-transparent disabled:before:shadow-none aria-disabled:before:border-dashed aria-disabled:before:border-input aria-disabled:before:bg-transparent aria-disabled:before:shadow-none'
 
-// The ghost face of a round button, for one that stands on a ground drawn
-// by what holds it, as a Bubble draws one: nothing at rest, and its hover
-// and its held edge on the face.
+// The ghost face of a round button, as one in a Bubble is drawn, on the
+// bubble's own face: nothing at rest, and its hover and its held edge.
 const ROUND_GHOST = 'bg-transparent hover:bg-transparent before:border-transparent hover:before:bg-accent disabled:before:border-dashed disabled:before:border-input disabled:before:bg-transparent aria-disabled:before:border-dashed aria-disabled:before:border-input aria-disabled:before:bg-transparent'
 
 export const buttonVariants = cva(

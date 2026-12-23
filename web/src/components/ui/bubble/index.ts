@@ -1,7 +1,12 @@
 import type { VariantProps } from 'class-variance-authority'
+import type { ComputedRef, InjectionKey } from 'vue'
 import { cva } from 'class-variance-authority'
 
 export { default as Bubble } from './Bubble.vue'
+
+// What a Bubble gives a Button inside it: whether its face is the button's
+// ground. The button then draws itself as a ghost, whatever its caller asks.
+export const BUBBLE: InjectionKey<ComputedRef<boolean>> = Symbol('bubble')
 
 // The bubble's face is its ::before: the round button's own ground, at the
 // bubble's strength, with its edge, over what passes under it, blurred. It
@@ -15,8 +20,8 @@ export const bubbleVariants = cva(
         // Lines of words, as wide as they are: the face reaches past them on
         // every side, 8 and 4, with a tile's corner.
         words: 'w-fit max-w-full before:-inset-x-2 before:-inset-y-1 before:rounded-tile',
-        // One control, a ghost Button, round or slim, which draws no ground
-        // of its own: the face lies 4 inside its target, where the button
+        // One control, a Button, round or slim, which draws no ground of its
+        // own here: the face lies 4 inside its target, where the button
         // draws its hover, its held edge and its focus. The focus stands 2
         // off the face, and those 2 are the page's ground, on which it is
         // seen whatever passes.

@@ -5,7 +5,8 @@ import type { BubbleVariants } from '.'
 import { reactiveOmit } from '@vueuse/core'
 import { cn } from '@/lib/utils'
 import { Primitive } from 'reka-ui'
-import { bubbleVariants } from '.'
+import { computed, provide } from 'vue'
+import { BUBBLE, bubbleVariants } from '.'
 
 // A ground for lines of words, or for one control, that stand over a view
 // passing beneath them. Over any content, a picture black in light or
@@ -21,6 +22,8 @@ const props = withDefaults(defineProps<PrimitiveProps & {
 })
 
 const delegatedProps = reactiveOmit(props, 'class', 'holds')
+
+provide(BUBBLE, computed(() => props.holds === 'control'))
 </script>
 
 <template>

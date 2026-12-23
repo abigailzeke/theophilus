@@ -447,7 +447,6 @@ onBeforeUnmount(() => {
           <Bubble holds="control">
             <Button
               id="back-to-conversation"
-              variant="ghost"
               size="slim"
               class="gap-1 pr-3.25 pl-1.25 text-base font-semibold"
               :aria-label="backNamed"
@@ -457,7 +456,7 @@ onBeforeUnmount(() => {
             </Button>
           </Bubble>
           <Bubble v-if="view === 'reader' && topShares" holds="control">
-            <ReaderShare data-testid="reader-share" variant="ghost" :reader="reader" />
+            <ReaderShare data-testid="reader-share" :reader="reader" />
           </Bubble>
         </div>
       </header>
