@@ -27,6 +27,9 @@ export interface Names {
   user: string | null
   // The version of the agent's photo, or null when there is none.
   photo: string | null
+  // The features on trial that are on, by name; left out when none is. Read
+  // by lib/features.ts.
+  features?: string[]
 }
 
 // A message of the open session. `files`, as the store keeps it, is

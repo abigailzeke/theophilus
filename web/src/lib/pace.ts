@@ -1,0 +1,114 @@
+// The pace of a reply's bubbles, as a person sends a run of messages: the
+// first is drawn as it comes, and each after it waits behind the three dots
+// for a time set by its own length. On trial, off unless the feature is on
+// (lib/features.ts).
+//
+// Only the drawing waits. The reply is in the store as it arrives, and what
+// is held is held here alone, as how many of its tiles may be drawn, never
+// as a copy of its words.
+//
+// One reply is paced at a time, by the ID of the user's message it answers,
+// which outlives every key the reply is drawn under. It is followed from
+// before its first tile, while its tiles are free to wait, and let go for
+// good, everything held then drawn at once and in order, as soon as they
+// are not, or as another message is sent.
+
+import { computed, onScopeDispose, reactive, watch } from 'vue'
+
+// The pace, in milliseconds: a tile waits `tile`, and `sentence` more for
+// each sentence in it, to `most`; and once the tiles of one reply have
+// waited `reply` in all, the rest of it is drawn at once.
+export const PACE = { tile: 600, sentence: 500, most: 2500, reply: 10000 } as const
+
+const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+
+// How long a tile waits, from its HTML as lib/markdown.ts gives it, in
+// which every < that is not a tag's is escaped. Each line of a list or of
+// code counts as a sentence.
+export function waitOf(tile: string): number {
+  const words = tile.replace(/<[^>]*>/g, '')
+  const count = [...sentences.segment(words)].filter(({ segment }) => segment.trim()).length
+  return Math.min(PACE.tile + PACE.sentence * count, PACE.most)
+}
+
+// A reply as it stands now: its tiles, and whether it is whole.
+export interface Cut {
+  tiles: readonly string[]
+  whole: boolean
+}
+
+export interface Paced {
+  // The message sent from this device whose reply is on its way, or null.
+  asked: () => string | null
+  // Whether the tiles of the reply to a message may wait now.
+  free: (id: string) => boolean
+  // The reply to a message as it stands, or null before there is one.
+  cutOf: (id: string) => Cut | null
+}
+
+export function usePace(given: Paced) {
+  // The reply followed, by its message, and how many of its tiles may be
+  // drawn.
+  const state = reactive({ id: null as string | null, drawn: 1 })
+  // The wait of the tile that comes next: when it began, and its timer.
+  let wait: { began: number; timer: ReturnType<typeof setTimeout> } | null = null
+  // How long the tiles of this reply have waited in all.
+  let spent = 0
+
+  const asked = computed(given.asked)
+  const id = computed(() => state.id ?? asked.value)
+  const free = computed(() => id.value !== null && given.free(id.value))
+  const cut = computed(() => (id.value !== null && free.value ? given.cutOf(id.value) : null))
+
+  function rest() {
+    if (wait) clearTimeout(wait.timer)
+    wait = null
+  }
+  function letGo() {
+    rest()
+    state.id = null
+  }
+  function follow(message: string) {
+    state.id = message
+    state.drawn = 1
+    spent = 0
+  }
+
+  function step() {
+    if (state.id !== null && asked.value !== null && asked.value !== state.id) letGo()
+    if (state.id !== null && !free.value) letGo()
+    if (state.id === null && asked.value !== null && free.value && !cut.value?.tiles.length) follow(asked.value)
+    if (state.id === null) return
+    const next = cut.value?.tiles[state.drawn]
+    if (next !== undefined) hold(next)
+    // Nothing waits, and nothing more will: the reply is whole, or it
+    // failed and there is none.
+    else if (cut.value ? cut.value.whole : asked.value === null) letGo()
+  }
+
+  // Holds the next tile for its time, reckoned again from the same
+  // beginning as the tile grows.
+  function hold(tile: string) {
+    const began = wait?.began ?? Date.now()
+    const time = Math.min(waitOf(tile), PACE.reply - spent)
+    rest()
+    wait = { began, timer: setTimeout(() => release(time), began + time - Date.now()) }
+  }
+  function release(time: number) {
+    wait = null
+    spent += time
+    state.drawn += 1
+    if (spent >= PACE.reply) letGo()
+    else step()
+  }
+
+  watch([asked, free, cut], step, { immediate: true })
+  onScopeDispose(rest)
+
+  return {
+    // How many tiles of the reply to a message may be drawn.
+    drawn: (message: string | undefined): number => (message !== undefined && message === state.id ? state.drawn : Infinity),
+    // Whether some of the reply to a message is held.
+    holding: (message: string | undefined): boolean => message !== undefined && message === state.id && (cut.value?.tiles.length ?? 0) > state.drawn,
+  }
+}

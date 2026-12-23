@@ -60,7 +60,7 @@ export function travelToEnd(element: HTMLElement, ended: () => void, reduced = f
   return () => cancelAnimationFrame(id)
 }
 
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+export const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 // The way back for a scroller. `shown` while it is offered; see(following)
 // after anything that may have moved the view or the end, with whether the

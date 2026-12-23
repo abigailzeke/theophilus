@@ -32,16 +32,20 @@
 // they are; each reply cut into tiles by ReplyText, with its time once;
 // the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
+import { useDocumentVisibility } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { store } from '../app'
 import { useNow } from '../lib/clock'
 import { buildEntries, earlierRuns, entryTime, type CardStanding, type Entry, type EarlierRun, type OpenedFrom } from '../lib/conversation'
+import { featureOn, PACED_BUBBLES } from '../lib/features'
 import type { AttachedFile } from '../lib/files'
 import { RING, toneClasses, toneOf } from '../lib/tiles'
-import { useLatest } from '../lib/latest'
+import { reducedMotion, useLatest } from '../lib/latest'
 import type { About } from '../lib/log'
+import { replyTiles } from '../lib/markdown'
+import { usePace } from '../lib/pace'
 import { marksAcross, type Timed } from '../lib/timeline'
 import type { Pending } from '../lib/store'
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
@@ -61,12 +65,13 @@ const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
 const entries = computed(() => buildEntries(state.server, state.pending, state.notes, state.firstWords, state.answering))
 const scroller = ref<HTMLElement | null>(null)
+type Reply = Extract<Entry, { type: 'agent' }>
 // How much of a reply arriving is sure, whatever the hold would keep back:
 // all of it while a permission request waits, so that what the agent said
 // before asking can be read while the request is decided; otherwise what
 // the store has made sure. The server answers one message at a time, so a
 // request that waits is the reply's.
-const sureOf = (entry: Extract<Entry, { type: 'agent' }>) => (state.requests.length ? entry.text.length : entry.sure)
+const sureOf = (entry: Reply) => (state.requests.length ? entry.text.length : entry.sure)
 
 // The current time for day headings and times, by the App's one clock,
 // so "Today" becomes "Yesterday" at midnight.
@@ -242,7 +247,21 @@ const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text
 // its way: one indication at a time, so not beside a file's card, which
 // shows what the agent has made, nor under a permission request, which says
 // what the agent wants to do.
-const awaited = (entry: Extract<Entry, { type: 'agent' }>) => entry.streaming && !entry.files && !state.requests.length
+const awaited = (entry: Reply) => entry.streaming && !entry.files && !state.requests.length
+
+// The pace of a reply's bubbles, on trial (lib/pace.ts): a reply told to
+// this device, while the conversation is seen, motion is not reduced, and
+// nothing of his that is not words is drawn, a card or a request.
+const visibility = useDocumentVisibility()
+const replyTo = (id: string) => entries.value.find((entry): entry is Reply => entry.type === 'agent' && entry.about?.id === id)
+const pace = usePace({
+  asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
+  free: (id) => featureOn(state.names, PACED_BUBBLES) && visibility.value === 'visible' && !reducedMotion() && !state.requests.length && !replyTo(id)?.files,
+  cutOf: (id) => {
+    const reply = replyTo(id)
+    return reply ? { tiles: replyTiles(reply.text, !reply.streaming, sureOf(reply)), whole: !reply.streaming } : null
+  },
+})
 
 // Files dragged over the conversation are taken, and dropped go to the
 // tray of the box to type in.
@@ -395,7 +414,7 @@ const last = computed(() => {
     : entry.type === 'user'
       ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
       : entry.type === 'agent'
-        ? `${entry.text.length}:${entry.files?.length ?? 0}:${entry.streaming}`
+        ? `${entry.text.length}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}`
         : entry.key
   // Includes the newest earlier message and its session's state. Older
   // pages are inserted above, so they change neither and never move the
@@ -601,12 +620,12 @@ onBeforeUnmount(() => {
             <div
               data-testid="message-text"
               :class="['flex min-w-0 flex-initial flex-col gap-1 rounded-tile', RING]"
-              :aria-busy="entry.empty ? undefined : entry.streaming ? 'true' : 'false'"
+              :aria-busy="entry.empty ? undefined : entry.streaming || pace.holding(entry.about?.id) ? 'true' : 'false'"
               @click="tap($event, entry)"
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="awaited(entry)" />
+              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="awaited(entry) || pace.holding(entry.about?.id)" :drawn="pace.drawn(entry.about?.id)" />
               <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
             </div>
             <!-- Said once, from the server's having her message to the
@@ -634,7 +653,8 @@ onBeforeUnmount(() => {
           <p v-else-if="entry.about && !worded(entry)" data-testid="stamp" :class="[STAMP, TAPPED_STAMP]" @click="tap($event, entry)">
             <time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) ?? shownTime(entry)?.text }}</time>
           </p>
-          <p v-else-if="stampOf(entry.key)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
+          <!-- Under his last tile, so not while some are held. -->
+          <p v-else-if="stampOf(entry.key) && !pace.holding(entry.about?.id)" data-testid="stamp" :class="[STAMP, 'pt-1']"><time :datetime="shownTime(entry)?.iso">{{ stampOf(entry.key) }}</time></p>
         </div>
         <NoteLine v-else data-place :note="entry.note" />
       </template>
