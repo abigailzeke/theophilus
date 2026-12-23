@@ -61,6 +61,8 @@ function rowsLook(root) {
       if (!near(before.width, 40) || !near(before.height, 40) || !near(before.top, box.top + 12) || !near(before.left, words.right + 12)) said(`its picture ${before.width} by ${before.height} from ${before.left - words.right} after its words, ${before.top - box.top} down`)
       if (style.borderRadius !== themed('border-radius', '--radius-sm') || style.overflow !== 'hidden' || style.backgroundColor !== colour('muted')) said(`its picture's place ${style.borderRadius} ${style.overflow} ${style.backgroundColor}`)
     }
+    const heard = content.querySelector('.sr-only')
+    if (heard?.offsetParent?.closest('[data-slot=item]') !== row.closest('[data-slot=item]')) said(`the words of its mark are placed by ${heard?.offsetParent?.localName ?? 'nothing'}, outside its row`)
     const [question, ...under] = [...content.children].filter((line) => getComputedStyle(line).position !== 'absolute')
     if (question.dataset.slot !== 'item-title' || under.some((line) => line.dataset.slot !== 'item-description') || under.length > 2) said(`it holds ${[...content.children].map((line) => line.dataset.slot ?? line.localName).join(' ')}`)
     if (!near(question.getBoundingClientRect().left, words.left)) said(`its question from ${question.getBoundingClientRect().left - words.left}`)

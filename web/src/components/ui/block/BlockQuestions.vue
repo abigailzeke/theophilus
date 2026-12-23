@@ -14,7 +14,8 @@ import BlockPicture from './BlockPicture.vue'
 // file it is about. The file's picture stands small at the row's end. The
 // rows are to be read, and nothing in one can be pressed: after all it
 // holds, a row keeps the room of a small icon, for the mark of one that
-// can.
+// can. Each is placed, so that the words for a screen reader, which are
+// laid out apart, lengthen no page that a list of them scrolls in.
 const props = defineProps<{
   items: readonly BlockQuestion[]
   class?: HTMLAttributes['class']
@@ -30,7 +31,7 @@ const props = defineProps<{
     <Item
       v-for="item in items"
       :key="item.number"
-      class="py-0"
+      class="relative py-0"
     >
       <ItemLink as="div" class="items-start px-4 py-3">
         <component :is="BLOCK_ASKS[item.asks]" data-slot="block-asks" aria-hidden="true" class="size-icon shrink-0 text-muted-foreground" />
