@@ -18,6 +18,7 @@ as code points, with no control character, C0, DEL or C1, and no "/" or
 
 import codecs
 from dataclasses import dataclass
+from typing import BinaryIO
 
 from theophilus import agent_photo
 from theophilus.agent_photo import (
@@ -166,6 +167,18 @@ class Checking:
                 raise FileRefused(UNSUPPORTED_TYPE) from None
         self.found = Found(self.media_type, self._size, width, height)
         return self.found
+
+
+def found_in(name: str, stream: BinaryIO, piece: int) -> Found:
+    """What a file of that name is, decided by Checking from its bytes,
+    read from stream to its end, at most piece bytes at a time, piece at
+    least HEAD. Raises FileRefused as soon as they are refused."""
+    first = stream.read(piece)
+    checking = Checking(name, first)
+    checking.feed(first)
+    while more := stream.read(piece):
+        checking.feed(more)
+    return checking.end()
 
 
 def _control(character: str) -> bool:

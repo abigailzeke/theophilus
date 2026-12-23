@@ -1,8 +1,10 @@
 """What a file a message carries may be, decided from its bytes as they
 arrive: a picture by the agent's photo's readers with limits of its own, a
-PDF by its first bytes, text by an incremental decoder; and a file's name.
+PDF by its first bytes, text by an incremental decoder; a file read whole
+from a stream, a piece at a time, by the same check; and a file's name.
 The photo's own check keeps its limits."""
 
+import io
 import os
 import struct
 import subprocess
@@ -42,6 +44,7 @@ from theophilus.file_types import (
     Checking,
     FileRefused,
     Found,
+    found_in,
     is_name,
     label,
 )
@@ -290,3 +293,20 @@ def test_a_name_empty_too_long_or_with_a_control_or_a_separator_is_not(name):
 
 def test_bad_name_is_a_kind_of_its_own():
     assert BAD_NAME == "bad_name"
+
+
+def test_a_file_read_whole_from_a_stream_is_what_its_bytes_are():
+    reads = []
+
+    class Counted(io.BytesIO):
+        def read(self, size=-1):
+            reads.append(size)
+            return super().read(size)
+    assert found_in("pier.png", Counted(png(9, 11)), HEAD) == \
+        Found(PNG, len(png(9, 11)), 9, 11)
+    assert set(reads) == {HEAD} and len(reads) > 2
+    assert found_in("plan.md", io.BytesIO(MARKDOWN), 64 * 1024) == \
+        Found(MARKDOWN_TYPE, len(MARKDOWN))
+    with pytest.raises(FileRefused) as refused:
+        found_in("plan.md", io.BytesIO(b"# Plan\x00"), 4)
+    assert refused.value.kind == UNSUPPORTED_TYPE

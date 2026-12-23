@@ -142,7 +142,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from theophilus import file_types
-from theophilus.file_types import Checking, FileRefused, is_name
+from theophilus.file_types import FileRefused, found_in, is_name
 from theophilus.http_guard import (
     LOOPBACK,
     PIECE,
@@ -864,13 +864,8 @@ class _Handler(BaseHTTPRequestHandler):
                     return PRESENTED
                 if len(held) >= file_types.MOST_FILES:
                     return TOO_MANY
-                first = opened.stream.read(PIECE)
-                checking = Checking(name, first)
                 try:
-                    checking.feed(first)
-                    while piece := opened.stream.read(PIECE):
-                        checking.feed(piece)
-                    kind = checking.end()
+                    kind = found_in(name, opened.stream, PIECE)
                 except FileRefused as refused:
                     return refused.kind
                 attachment = tools.memory.record_attachment(Attachment(
