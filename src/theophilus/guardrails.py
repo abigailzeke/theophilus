@@ -6,7 +6,8 @@ program the agent started does. Claude Code sends each request through
 the Tool server's permission tool, with the call's tool_name and input.
 Guardrails cannot tell such a request from one a program of the agent's
 sends, so no answer gives a request more than the same request from
-Claude Code would get. A grant is made from the request's tool_name and
+Claude Code would get. A subagent's request has the form of the agent's
+own and names no subagent, so it is decided as the agent's own is. A grant is made from the request's tool_name and
 input as received, by a fixed table, and never taken from the request.
 It is matched by equality: never as a pattern, and never by comparing
 serialised text.
