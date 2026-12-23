@@ -141,7 +141,7 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
           "note": "Next update",
           "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
                    ).isoformat(timespec="seconds")}],
-        [{"kind": "text", "text": "No reading yet"}],
+        [{"kind": "text", "text": "No reading yet."}],
         [{"kind": "text", "text": "No usage reported yet."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
@@ -369,7 +369,7 @@ def test_an_unavailable_memory_fails_the_two_panels_it_fills_alone(
 
 # The context of the open session, which the API server holds.
 
-NO_READING = [{"kind": "text", "text": "No reading yet"}]
+NO_READING = [{"kind": "text", "text": "No reading yet."}]
 
 
 def read_as(tokens, window, share):

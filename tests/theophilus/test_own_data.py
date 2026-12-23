@@ -244,7 +244,7 @@ def test_the_context_is_its_share_then_what_it_is_made_of(own):
 def test_with_no_share_to_give_the_context_is_one_line(own, numbers):
     own.numbers = numbers
     assert read(own, "context") == [{"kind": "text",
-                                     "text": "No reading yet"}]
+                                     "text": "No reading yet."}]
 
 
 @pytest.mark.parametrize("tokens, share", [(0, 0), (200000, 1),
