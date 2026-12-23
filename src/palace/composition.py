@@ -117,15 +117,17 @@ def check(folder: Folder, environ: Mapping[str, str]) -> int:
 def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     log = ServiceLog(folder.log)
     settings = SettingsReader(folder.settings, environ,
-                              lambda faults: _faults_told(log.add, faults))
+                              lambda faults: _faults_told(log, faults))
     read = settings.read()
     # Whatever starts the service again and again meets the faults of the
-    # settings and a refused key each time.
-    _faults_told(log.add_once, read.faults)
+    # settings and a refused key each time. A line says so once, until one
+    # says that it is over: for a key, that the service has started.
+    _faults_told(log, read.faults, starting=True)
     try:
         host_key, agent_key = _client_keys(folder, keys.client_key)
     except _ClientRefused as refused:
-        log.add_once("key_refused", client=refused.client, why=refused.why)
+        log.add_once("key_refused", "started", client=refused.client,
+                     why=refused.why)
         return _ended(str(refused), FAILED)
     database = SqliteDatabase(folder.database, lambda: _memory_key(folder))
     # The hour a day starts is read each time it is needed, since it takes
@@ -154,14 +156,20 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def _faults_told(add: Callable[..., None], faults: Sequence[Fault]) -> None:
+def _faults_told(log: ServiceLog, faults: Sequence[Fault],
+                 starting: bool = False) -> None:
     """Tell of what the settings hold that cannot be used, on standard error
-    and in the service's log, by what adds a line to it."""
+    and in the service's log, or tell the log that there is none left."""
     _faults_said(faults)
-    if faults:
-        add("settings_refused", faults=[
-            {"why": fault.why, "line": fault.line, "setting": fault.setting}
-            for fault in faults])
+    refused, mended = "settings_refused", "settings_mended"
+    told = [{"why": fault.why, "line": fault.line, "setting": fault.setting}
+            for fault in faults]
+    if told and starting:
+        log.add_once(refused, mended, faults=told)
+    elif told:
+        log.add(refused, faults=told)
+    elif log.stands(refused, mended):
+        log.add(mended)
 
 
 def _faults_said(faults: Sequence[Fault]) -> None:

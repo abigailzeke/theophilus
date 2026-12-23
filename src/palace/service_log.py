@@ -33,6 +33,13 @@ class _Line(NamedTuple):
     written: bytes
 
 
+class _Said(NamedTuple):
+    """What the newest line of a kind says."""
+
+    number: int
+    facts: Any
+
+
 class ServiceLog:
     """The log in the file at path, which is made when it is absent."""
 
@@ -45,8 +52,8 @@ class ServiceLog:
         # then ends first.
         self._torn = False
         self._number = 0
-        # The facts of the newest line of each kind.
-        self._newest: dict[str, Any] = {}
+        # By kind, what its newest line says.
+        self._newest: dict[str, _Said] = {}
         try:
             self._open()
         except OSError as error:
@@ -54,16 +61,31 @@ class ServiceLog:
 
     def add(self, kind: str, **facts: Any) -> None:
         """Add a line. Never raises."""
-        self._add(kind, facts, again=True)
+        self._add(kind, facts, None)
 
-    def add_once(self, kind: str, **facts: Any) -> None:
-        """Add a line, unless the newest of its kind says just that already:
-        for what is met again at each of many starts. Never raises."""
-        self._add(kind, facts, again=False)
+    def add_once(self, kind: str, over: str, /, **facts: Any) -> None:
+        """Add a line, unless the newest of its kind stands and says just
+        that already: for what is met again at each of many starts. A line
+        of the kind over tells that what this one tells of is over. Never
+        raises."""
+        self._add(kind, facts, over)
 
-    def _add(self, kind: str, facts: dict[str, Any], again: bool) -> None:
+    def stands(self, kind: str, over: str) -> bool:
+        """Whether there is a line of a kind, and none of the kind over has
+        come since."""
         with self._guard:
-            if not again and self._newest.get(kind) == facts:
+            return self._standing(kind, over) is not None
+
+    def _standing(self, kind: str, over: str) -> _Said | None:
+        said, ended = self._newest.get(kind), self._newest.get(over)
+        return said if said and (ended is None or
+                                 ended.number < said.number) else None
+
+    def _add(self, kind: str, facts: dict[str, Any],
+             over: str | None) -> None:
+        with self._guard:
+            standing = self._standing(kind, over) if over else None
+            if standing and standing.facts == facts:
                 return
             entry = {"number": self._number + 1,
                      "time": _written(self._clock()), "kind": kind,
@@ -77,7 +99,7 @@ class ServiceLog:
                     if file.write(data) == len(data):
                         self._torn = False
                         self._number += 1
-                        self._newest[kind] = facts
+                        self._newest[kind] = _Said(self._number, facts)
             except OSError as error:
                 self._lost(error)
 
@@ -96,8 +118,9 @@ class ServiceLog:
             oldest = self._clock() - timedelta(days=KEPT_DAYS)
             lines = [line for line in lines
                      if line.time >= oldest or line is newest]
-            self._newest = {line.kind: line.facts for line in
-                            sorted(lines, key=lambda line: line.number)}
+            self._newest = {line.kind: _Said(line.number, line.facts)
+                            for line in sorted(lines, key=lambda line:
+                                               line.number)}
         kept = b"".join(line.written + b"\n" for line in lines)
         self._torn = bool(held) and not held.endswith(b"\n")
         if kept != held:

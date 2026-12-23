@@ -119,9 +119,10 @@ _SETTINGS = {
 
 class SettingsReader:
     """Reads the settings from the environment's variables and the file at
-    path. The settings it gives carry their faults. told is given those of
-    the file each time that it has changed since the first read and has
-    any."""
+    path. The settings it gives carry their faults. told is given those
+    that are left each time that the file has changed since the first read,
+    when it has any or a change took one away: none at all, once all is
+    mended."""
 
     def __init__(self, path: Path, environ: Mapping[str, str],
                  told: Callable[[tuple[Fault, ...]], None] =
@@ -145,11 +146,12 @@ class SettingsReader:
                            for name, each in _SETTINGS.items()}
                 values, faults = self._from_file(running)
                 variables = self._from_variables(values)
-                first, self._seen = self._running is None, seen
+                before, self._seen = self._running, seen
                 self._running = Settings(
                     **values, faults=(*faults, *variables))
-                if faults and not first:
-                    self._told(tuple(faults))
+                if before and (faults or
+                               before.faults != self._running.faults):
+                    self._told(self._running.faults)
             return self._running
 
     def _state(self) -> Any:

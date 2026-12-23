@@ -161,9 +161,11 @@ def test_a_slip_in_the_file_leaves_what_is_running_and_is_told_once(
         assert [each.why for each in found.faults] == [why]
     [[fault]] = running.told
     assert (fault.why, fault.line) == (why, line)
-    mended = running.change({"day_start_hour": 8})
-    assert (mended.day_start_hour, mended.port) == (8, 8643)
-    assert mended.faults == () and len(running.told) == 1
+    # That none is left is told once too.
+    for hour in (8, 9):
+        mended = running.change({"day_start_hour": hour})
+        assert (mended.day_start_hour, mended.port) == (hour, 8643)
+        assert mended.faults == () and running.told[1:] == [()]
 
 
 def test_a_file_that_can_no_longer_be_read_leaves_what_is_running(running):
@@ -178,17 +180,20 @@ def test_a_file_that_can_no_longer_be_read_leaves_what_is_running(running):
 
 
 def test_the_faults_of_the_first_read_come_with_the_settings_alone(tmp_path):
-    """What starts the service has them from there. What is told is what a
-    change brings, and never a variable, which does not change."""
+    """What starts the service has them from there. What is told is what is
+    left after a change that brings a fault or takes one away, a variable's
+    among it, which stays."""
     running = Running(tmp_path / "settings.json", PALACE_PORT="eighty")
     found = running.change({"day_start_hour": 24})
     assert [fault.setting for fault in found.faults] == \
         ["day_start_hour", "port"]
     assert running.told == []
-    running.change({"day_start_hour": 5})
-    assert running.told == []
+    for hour in (5, 6):
+        running.change({"day_start_hour": hour})
+        assert [[fault.setting for fault in told]
+                for told in running.told] == [["port"]]
     assert [fault.why for fault in running.change("{").faults] == \
         ["damaged", "does_not_fit"]
     assert [[fault.why for fault in told] for told in running.told] == \
-        [["damaged"]]
+        [["does_not_fit"], ["damaged", "does_not_fit"]]
     assert {type(fault) for told in running.told for fault in told} == {Fault}

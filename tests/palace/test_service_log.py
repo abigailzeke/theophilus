@@ -121,24 +121,49 @@ def test_what_is_met_at_each_of_many_starts_is_written_once(path):
     for _ in range(3):
         log = _log(path)
         for _ in range(2):
-            log.add_once("settings_refused", why="damaged")
-            log.add_once("key_refused", why="missing")
-        log.add("started")
+            log.add_once("settings_refused", "mended", why="damaged")
+            log.add_once("key_refused", "started", why="missing")
+        log.add("other")
     first = [(1, "settings_refused", "damaged"), (2, "key_refused", "missing"),
-             (3, "started", None)]
-    assert _told(path) == [*first, (4, "started", None), (5, "started", None)]
+             (3, "other", None)]
+    assert _told(path) == [*first, (4, "other", None), (5, "other", None)]
     for why in ("not_a_key", "missing", "missing"):
-        _log(path).add_once("key_refused", why=why)
+        _log(path).add_once("key_refused", "started", why=why)
     assert _told(path)[5:] == [(6, "key_refused", "not_a_key"),
                                (7, "key_refused", "missing")]
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_what_was_over_and_comes_back_is_written_again(path, again):
+    """By the line that says it was over, whether the log was opened again
+    since or not."""
+    log = _log(path)
+
+    def stands():
+        return log.stands("key_refused", "started")
+
+    log.add("started")
+    assert not stands()
+    for _ in range(2):
+        for _ in range(3):
+            log = _log(path) if again else log
+            log.add_once("key_refused", "started", why="missing")
+            assert stands()
+        log.add("started")
+        log = _log(path) if again else log
+        assert not stands()
+    assert _told(path) == [
+        (1, "started", None), (2, "key_refused", "missing"),
+        (3, "started", None), (4, "key_refused", "missing"),
+        (5, "started", None)]
 
 
 def test_what_is_still_met_once_its_line_was_dropped_is_written_again(path):
     """So that the file always says why."""
     for day in (0, 91, 91):
         log = _log(path, day)
-        log.add_once("settings_refused", why="damaged")
-        log.add_once("key_refused", why="missing")
+        log.add_once("settings_refused", "mended", why="damaged")
+        log.add_once("key_refused", "started", why="missing")
     assert _told(path) == [(3, "settings_refused", "damaged"),
                            (4, "key_refused", "missing")]
 

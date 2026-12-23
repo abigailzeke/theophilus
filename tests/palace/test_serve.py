@@ -336,6 +336,50 @@ def test_a_start_that_fails_again_and_again_adds_no_line_to_the_log(service):
     assert service.log()[4:] == ["started"]
 
 
+def test_what_was_mended_and_comes_back_is_in_the_log_again(service):
+    """So that the end of the log is why the service does not start. That a
+    key is right again is told by its start, and of the settings by a line of
+    their own."""
+    service.start()
+    service.end()
+    settings = service.folder / "settings.json"
+    key = service.folder / "clients" / "host.key"
+    held = key.read_text()
+    for _ in range(2):
+        before = len(service.lines())
+        settings.write_text("{")
+        key.write_text("short")
+        for _ in range(2):
+            assert service.run("serve").returncode == 1
+        settings.unlink()
+        key.write_text(held)
+        for _ in range(2):
+            service.start()
+            assert service.end() == (0, "")
+        added = service.lines()[before:]
+        assert [line["kind"] for line in added] == [
+            "settings_refused", "key_refused", "settings_mended", "started",
+            "stopped", "started", "stopped"]
+        assert added[2]["facts"] == {}
+
+
+def test_a_file_mended_while_the_service_runs_is_told_of_in_the_log(service):
+    service.folder.mkdir(mode=0o700)
+    path = service.folder / "settings.json"
+    path.write_text("{")
+    service.start()
+    path.write_text("{}")
+    for _ in range(2):
+        service.agent.call("search_text", words="harbour")
+    service.end()
+    # And the same slip is then another one.
+    path.write_text("{")
+    service.start()
+    assert service.log() == ["settings_refused", "started",
+                             "settings_mended", "stopped",
+                             "settings_refused", "started"]
+
+
 def test_check_tells_of_a_slip_in_the_settings_beside_its_answer(service):
     service.folder.mkdir(mode=0o700)
     (service.folder / "settings.json").write_text('{"hour": 3}')
