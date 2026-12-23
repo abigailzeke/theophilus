@@ -13,10 +13,10 @@ By its mark and its lead the App draws a panel small, by the one thing in
 it worth a glance, for a tool it has never heard of as for any other. The
 mark is one of MARKS and says what the panel is about, never a picture or a
 product: the App has an icon for each, and draws one it does not know as
-"tool". Each may be carried by the definitions of the sources beside it: the
-mark of what the agent asks by the server's own alone, so that no other panel
-is drawn as that one. The lead is one of LEADS and says what of the first item of a list
-is drawn large:
+"tool". Each mark may be carried by the definitions of the sources beside it
+there: that of what the agent asks by the server's own alone, so that no
+other panel is drawn as that one. The lead is one of LEADS and says what of
+the first item of a list is drawn large:
 
   title    the item's title
   time     when it is

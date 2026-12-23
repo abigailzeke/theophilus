@@ -99,8 +99,9 @@ def changed_at(output: Output) -> str:
 
 
 def changed_exactly_at(output: Output) -> str:
-    """The same time to the nanosecond, as its folder holds it: what tells
-    a file from one made before it at its path, within one second too."""
+    """The same as changed_at to the nanosecond, as the file's folder holds
+    it: what tells a file from one made before it at its path, within one
+    second too."""
     time, plus, offset = changed_at(output).partition("+")
     return f"{time}.{output.changed % 10 ** 9:09d}{plus}{offset}"
 

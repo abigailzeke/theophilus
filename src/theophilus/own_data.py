@@ -4,9 +4,9 @@ as those of the generic one.
 
   queue    the open items of the work queue, in the order asked, each as a
            question: its number, what it asks of the user, the answer the
-           agent recommends and why; the file it is about and its name, and
-           where it is a picture, that, with when it was last changed; and
-           when it was asked
+           agent recommends and why; the file it is about, its name and,
+           where it is one, its picture, with when that was last changed;
+           and when it was asked
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
