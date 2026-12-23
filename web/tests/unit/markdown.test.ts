@@ -24,6 +24,13 @@ function tiles(text: string, sure?: number): string[][] {
   return replyTiles(text, sure === undefined, sure).map((tile) => [...element(tile).children].map(kind))
 }
 
+// Each item of a reply's lists as the blocks it holds, each by its kind and
+// its words, and any words that stand in no block as `bare`.
+function items(text: string): string[][] {
+  const words = (node: Node) => node.textContent!.replace(/\s+/g, ' ').trim()
+  return [...rendered(text).querySelectorAll('li')].map((item) => [...item.childNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE || words(node)).map((node) => `${node instanceof Element ? kind(node) : 'bare'}: ${words(node)}`))
+}
+
 function attributes(box: HTMLElement): string[] {
   return [...box.querySelectorAll('*')].flatMap((element) => [...element.attributes].map((attribute) => attribute.name.toLowerCase()))
 }
@@ -124,7 +131,7 @@ describe('a reply’s formatting, a messenger’s', () => {
     expect(bold).toEqual(['<p><strong>Friday</strong></p>\n'])
     for (const heading of HEADINGS) expect(replyTiles(heading, true), heading).toEqual(bold)
     expect(replyTiles('> ## Friday\n>\n> At 8:15.', true)).toEqual(replyTiles('> **Friday**\n>\n> At 8:15.', true))
-    expect([...rendered('- ## Friday\n- Saturday').querySelectorAll('li')].map((item) => item.innerHTML.trim())).toEqual(['<p><strong>Friday</strong></p>', 'Saturday'])
+    expect(items('- ## Friday\n- Saturday')).toEqual([['bold: Friday'], ['div: Saturday']])
     expect(replyTiles('### The `9:10` to *Siena*, at [the site](https://example.com/a)', true)).toEqual(replyTiles('**The `9:10` to *Siena*, at [the site](https://example.com/a)**', true))
     expect(rendered('# <script>window.ran = true</script>').querySelector('script')).toBeNull()
   })
@@ -139,11 +146,33 @@ describe('a reply’s formatting, a messenger’s', () => {
     expect(replyTiles('- Open daily.\n\n  ---\n\n  From 8:15.', true)).toEqual(replyTiles('- Open daily.\n\n  From 8:15.', true))
   })
 
+  it('keeps apart what a rule stands between in a list written with no blank line: under an item’s words, between two items, and as an item’s only content', () => {
+    const apart = [['div: Open daily.', 'div: From 8:15.']]
+    for (const rule of ['***', '___', '***\n  ***']) expect(items(`- Open daily.\n  ${rule}\n  From 8:15.`), rule).toEqual(apart)
+    expect(items('1. Open daily.\n   ***\n   From 8:15.')).toEqual(apart)
+    expect(items('> - Open daily.\n>   ***\n>   From 8:15.')).toEqual(apart)
+    expect(items('- Open daily.\n  ***\n- From 8:15.')).toEqual([['div: Open daily.'], ['div: From 8:15.']])
+    expect(items('- Open daily.\n- ***\n- From 8:15.')).toEqual([['div: Open daily.'], [], ['div: From 8:15.']])
+    expect(items('- ***\n  From 8:15.')).toEqual([['div: From 8:15.']])
+    expect(items('- ***')).toEqual([[]])
+    expect(tiles('- Open daily.\n***\n- From 8:15.')).toEqual([['ul'], ['ul']])
+  })
+
+  it('draws each block of an item as an element, its words in a box where no blank line stands between the items, and as a paragraph where one does', () => {
+    expect(items('- One\n\n- Two')).toEqual([['p: One'], ['p: Two']])
+    expect(items('- Bring:\n  1. Water\n- Said:\n  > Open daily.\n- Run:\n  ```\n  make\n  ```\n  twice.')).toEqual([
+      ['div: Bring:', 'ol: Water'],
+      ['div: Water'],
+      ['div: Said:', 'blockquote: Open daily.'],
+      ['div: Run:', 'pre: make', 'div: twice.'],
+    ])
+  })
+
   it('draws every other mark as a document does: bold, italics, strikethrough, code, lists, quotations, links and line breaks', () => {
     const text = [
       'The **Duomo**, *early*, ~~at 9:30~~ at `8:15`,  \nand [the site](https://example.com/a).',
-      '- One\n- Two\n  1. Two and a half',
-      '3. Three\n4. Four',
+      '- One\n\n- Two\n\n  1. Two and a half\n\n  2. Nearly three',
+      '3. Three\n\n4. Four',
       '> Open daily.\n>\n> > From 8:15.',
       '```sh\nmake test\n```',
       '    make\n',
@@ -153,10 +182,11 @@ describe('a reply’s formatting, a messenger’s', () => {
     for (const mark of ['strong', 'em', 's', 'p > code', 'br', 'a', 'ul > li > ol', 'ol[start="3"]', 'blockquote > blockquote', 'pre > code']) expect(box.querySelector(mark), mark).not.toBeNull()
   })
 
-  it('leaves a document its headings, each at its level, and its rules', () => {
+  it('leaves a document its headings, each at its level, its rules, and its items’ words bare', () => {
     const text = '# Plan\n\n## Friday\n\n---\n\n###### Notes'
     expect([...drawn(text).children].map(kind)).toEqual(['h1', 'h2', 'hr', 'h6'])
     expect([...rendered(text).children].map(kind)).toEqual(['bold', 'bold', 'bold'])
+    expect(drawn('- One\n- Two').querySelector('li > *')).toBeNull()
   })
 })
 

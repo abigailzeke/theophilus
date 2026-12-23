@@ -143,8 +143,15 @@ const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
 
 // A reply is drawn with a messenger's formatting, which has no heading and
 // no rule: a heading of any level is a paragraph in bold, and a rule is
-// nothing, so that what it stands between stands as two paragraphs do. A
-// document keeps both.
+// nothing. In a list written with no blank line between its items,
+// markdown-it hides an item's paragraphs and draws their words bare: here
+// they stand in a box, so that every block of a reply is an element, two
+// that a rule stood between never run together, and the room between any
+// two is the same with a rule as without, for whoever draws them to give
+// (ReplyText.vue). A document keeps its headings, its rules and its bare
+// words.
+md.renderer.rules.paragraph_open = (tokens, index) => (tokens[index].hidden ? '<div>' : '<p>')
+md.renderer.rules.paragraph_close = (tokens, index) => (tokens[index].hidden ? '</div>\n' : '</p>\n')
 md.renderer.rules.heading_open = () => '<p><strong>'
 md.renderer.rules.heading_close = () => '</strong></p>\n'
 md.renderer.rules.hr = () => ''
