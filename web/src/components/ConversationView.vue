@@ -468,7 +468,11 @@ onBeforeUnmount(() => {
     @drop="dropped"
   >
     <!-- The column: at its foot while the conversation is short, so that
-         the newest message sits just above the box. -->
+         the newest message sits just above the box. On a phone it begins 8
+         further down than on a tablet, which repays the 8 the top's row
+         gave up when it came down from 52, the name over two lines, to a
+         control's target: what the conversation begins with stands where it
+         stood. No token is that 8. -->
     <div
       class="mx-auto mt-auto flex w-full max-w-column flex-col gap-1 pt-6 pr-[max(--spacing(4),env(safe-area-inset-right))] pb-2 pl-[max(--spacing(4),env(safe-area-inset-left))] md:pr-[max(--spacing(6),env(safe-area-inset-right))] md:pl-[max(--spacing(6),env(safe-area-inset-left))] md:pt-4 md:pointer-fine:pt-6"
     >
