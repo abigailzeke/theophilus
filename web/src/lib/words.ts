@@ -1304,8 +1304,8 @@ export const W = {
     sessionHeading: 'Session',
     sessionSays: 'How full this session’s context is.',
     contextResets: 'Updating memory resets the context.',
-    // The week's usage, under the context, only while the server reports
-    // one: under the box, its ring says "Week".
+    // The week's usage, under the context, where the provider reports it:
+    // under the box, its ring says "Week".
     usage: 'Weekly usage',
     youHeading: 'You',
     youSays: 'Your name, how the App looks, and what the agent may do without asking.',
@@ -1559,7 +1559,8 @@ export const W = {
     usage: 'Week',
     // The week's ring as a screen reader names it: "Week" is drawn.
     usageName: 'Weekly usage',
-    // Heard in place of its share while there is no reading to show.
+    // Heard in place of its share, and of the share of the week's bar in
+    // Settings, while there is no reading to show.
     usageNone: 'No reading yet',
     updated: 'Memory updated',
     notYet: 'Memory not updated yet',

@@ -1,8 +1,8 @@
 // Settings in four sections, Agent, Session, You and Log, each
 // with its heading and its line; the index that moves to each; "New
-// session" nowhere in Settings, and the account's usage only while the
-// server reports one; the choice of appearance in You; and Models' two
-// roles, word for word.
+// session" nowhere in Settings, and the account's usage wherever the
+// provider reports one, empty while there is no reading; the choice of
+// appearance in You; and Models' two roles, word for word.
 
 import { createApp, h, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -146,7 +146,7 @@ describe('Settings, in four sections', () => {
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
   })
 
-  it('holds no New session and no question before it, and the account’s usage only while the server reports one, as the week’s bar in Session', async () => {
+  it('holds no New session and no question before it, and the account’s usage wherever the provider reports one, as the week’s bar in Session, empty while there is no reading', async () => {
     // Settings takes nothing given in its place, as New session once was;
     // nor does it hold "Update now", which took New session's place at the
     // top of the conversation, or the question it asks.
@@ -168,21 +168,25 @@ describe('Settings, in four sections', () => {
         // An account usage: its heading, its bars and when each resets.
         // The shell warning's "your account" is no usage.
         usage: all.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g),
-        week: week && [text(week.querySelector('[data-testid=meter-bar-label]')), text(week.querySelector('[data-testid=meter-bar-says]')), week.querySelector('[role=meter]')?.getAttribute('aria-valuenow')],
+        week: week && [text(week.querySelector('[data-testid=meter-bar-label]')), text(week.querySelector('[data-testid=meter-bar-says]')), week.querySelector('[role=meter]')?.getAttribute('aria-valuenow'), week.querySelector('[data-testid=meter-bar-fill]')?.getAttribute('width')],
       }
       app.unmount()
       return found
     }
-    held.fake!.store.state.usage = null
+    const { state } = held.fake!.store
+    Object.assign(state, { reportsUsage: false, usage: null })
     const none = await shown()
-    held.fake!.store.state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
+    state.reportsUsage = true
+    const notYet = await shown()
+    state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() }
     const reported = await shown()
-    held.fake!.store.state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() - 1000).toISOString() }
+    state.usage = { window: 604800, used: 0.24, resetsAt: new Date(Date.now() - 1000).toISOString() }
     const past = await shown()
-    held.fake!.store.state.usage = null
+    Object.assign(state, { reportsUsage: false, usage: null })
     expect(none).toEqual({ control: null, words: [], usage: null, week: null })
-    expect(reported).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', '24%', '24'] })
-    expect(past).toEqual(none)
+    expect(notYet).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', 'No reading yet', undefined, undefined] })
+    expect(reported).toEqual({ control: null, words: [], usage: ['Weekly'], week: ['Weekly usage', '24%', '24', '24'] })
+    expect(past).toEqual(notYet)
   })
 
   it('draws the context bar empty, with no percentage, before any reply', async () => {

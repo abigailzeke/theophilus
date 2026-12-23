@@ -1,27 +1,31 @@
-// The week's ring under the box, through what may come between two looks at
-// it: the built App against the stub, in headless Chrome, at a phone's
-// size, 390 by 844 points at a scale of 3, and a desktop's, 1280 by 800,
-// each in light and in dark.
+// The week's ring under the box, and its bar in Settings, through what may
+// come between two looks at them: the built App against the stub, in
+// headless Chrome, at a phone's size, 390 by 844 points at a scale of 3, and
+// a desktop's, 1280 by 800, each in light and in dark. In each state
+// Settings is opened from the conversation, and its bar says what the ring
+// does.
 //
 // 1. A provider that reports the account's usage and has not yet: the App
 //    opens with the ring already there, at its first start as the names are
-//    confirmed and at any other, empty, "Week" beside it and no number;
-//    opened with a reading, it is filled to it, and an update of the
+//    confirmed and at any other, empty, "Week" beside it and no number, and
+//    with the bar empty too, a screen reader hearing "No reading yet" of
+//    it; opened with a reading, each is filled to it, and an update of the
 //    memory, which begins a new session, and a reload after it leave it so.
 // 2. A reading whose reset passes while the App is open empties the ring,
-//    within the half minute at which the App reads its clock, and a reload
-//    draws it empty again.
-// 3. A provider that reports no usage: no ring.
+//    within the half minute at which the App reads its clock, and the bar,
+//    and a reload draws both empty again.
+// 3. A provider that reports no usage: no ring, and no bar.
 // 4. A server from before it said whether the provider reports the usage:
-//    the ring with its reading, and none without one.
+//    the ring and the bar with its reading, and neither without one.
 //
 // Each state is measured by audit(), as files-view.mjs measures its own, and
 // the row of the model and the rings stands on one line at each size. That a
 // reply's end fills the ring with no reload is live.mjs's, on a server with
 // a stream of notices, which the stub has not; how the ring looks, and how
-// it is heard, are top-and-box-edges.mjs's and the kit's drive's.
-// USAGE_SHOTS names a folder for a picture of the row in each state. Run
-// after `npm run build`: node e2e/usage.mjs.
+// it is heard, are top-and-box-edges.mjs's and the kit's drive's, and how
+// the bar looks, settings.mjs's and the kit's drive's.
+// USAGE_SHOTS names a folder for a picture of the row in each state, and of
+// the bar's card. Run after `npm run build`: node e2e/usage.mjs.
 
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -49,9 +53,10 @@ const TICK = 35000
 const at = (ms) => new Date(Date.now() + ms).toISOString().replace(/\.\d+Z$/, 'Z')
 const week = (used, left = 3 * DAY) => ({ window: 604800, used, resets_at: at(left) })
 
-const FILLED = (percent) => `Week ${percent}%, filled to ${percent}`
-const EMPTY = 'Week, empty'
-const NONE = 'no ring'
+// What is drawn of the week in each state: the ring, and the bar.
+const FILLED = (percent) => ({ ring: `Week ${percent}%, filled to ${percent}`, bar: `Weekly usage ${percent}%, filled to ${percent}` })
+const EMPTY = { ring: 'Week, empty', bar: 'Weekly usage, empty, heard as "No reading yet"' }
+const NONE = { ring: 'no ring', bar: 'no bar' }
 
 const results = []
 function record(name, ok, detail) {
@@ -70,6 +75,19 @@ function ringDrawn() {
   const [track, arc] = ring.querySelectorAll('circle')
   if (!track || window.e2e.unseen(ring)) return `${words}, not drawn`
   return `${words}, ${arc ? `filled to ${parseFloat(getComputedStyle(arc).strokeDasharray)}` : 'empty'}`
+}
+
+// Runs in the page: the week's bar in Settings as it is drawn, its words,
+// how much of it is filled, and what of it is heard alone; or that there is
+// none.
+function barDrawn() {
+  const bar = document.querySelector('#settings-section-session [data-testid=usage-bar]')
+  if (!bar) return 'no bar'
+  const words = [...bar.querySelectorAll('[data-testid^=meter-bar-]:not(rect)')]
+  const said = (seen) => words.filter((part) => window.e2e.unseen(part) !== seen).map((part) => part.textContent.trim()).join(' ')
+  const [track, fill] = bar.querySelectorAll('rect')
+  if (!track || window.e2e.unseen(bar)) return `${said(true)}, not drawn`
+  return `${said(true)}, ${fill ? `filled to ${fill.getAttribute('width')}` : 'empty'}${said(false) && `, heard as "${said(false)}"`}`
 }
 
 // Runs in the page: whether the row's parts stand on one line.
@@ -115,17 +133,29 @@ async function opened(mode, state, reached) {
       await ready()
     },
     // The ring once it is `meant`, or as it is when that does not come in
-    // `within` ms; then the state's measures, and its picture.
+    // `within` ms; then the state's measures, and its picture; and then the
+    // same of the bar, in Settings, which is left again.
     shows: async (what, meant, within = 5000) => {
       const drawn = async () => page.evaluate(ringDrawn)
       const until = Date.now() + within
-      while ((await drawn()) !== meant && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+      while ((await drawn()) !== meant.ring && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
       const found = await drawn()
       const line = await page.evaluate(onOneLine)
       const audit = await page.evaluate(() => window.e2e.audit())
-      const problems = [found === meant ? null : `it is ${found}`, line ? null : 'the row is on more than one line', ...audit.problems].filter(Boolean)
-      record(`${mode.size}, ${mode.theme}: ${what}: ${meant}`, problems.length === 0, problems.join(' | '))
+      const problems = [found === meant.ring ? null : `it is ${found}`, line ? null : 'the row is on more than one line', ...audit.problems].filter(Boolean)
+      record(`${mode.size}, ${mode.theme}: ${what}: ${meant.ring}`, problems.length === 0, problems.join(' | '))
       if (SHOTS) await (await page.$('[data-testid=composer-card]')).screenshot({ path: path.join(SHOTS, `${what}, ${mode.size}, ${mode.theme}.png`) })
+
+      await page.click('#open-settings')
+      await page.waitForSelector('#settings-section-session [data-testid=context-bar]')
+      await page.$eval('#settings-section-session', (section) => section.scrollIntoView())
+      const bar = await page.evaluate(barDrawn)
+      const inSettings = await page.evaluate(() => window.e2e.audit())
+      const wrong = [bar === meant.bar ? null : `it is ${bar}`, ...inSettings.problems].filter(Boolean)
+      record(`${mode.size}, ${mode.theme}: ${what}, in Settings: ${meant.bar}`, wrong.length === 0, wrong.join(' | '))
+      if (SHOTS) await (await page.$('#settings-section-session')).screenshot({ path: path.join(SHOTS, `${what}, in Settings, ${mode.size}, ${mode.theme}.png`) })
+      await page.click('#back-to-conversation')
+      await ready()
     },
     close: async () => {
       await context.close()
@@ -189,7 +219,7 @@ try {
   })
 
   // 2. The reset passes while the App is open: one wait, on a phone.
-  await journey(MODES[0], { usage: week(0.93, 8000) }, async ({ reload, shows }) => {
+  await journey(MODES[0], { usage: week(0.93, 12000) }, async ({ reload, shows }) => {
     await shows('before its reset', FILLED(93))
     await shows('once its reset has passed', EMPTY, TICK)
     await reload()

@@ -95,6 +95,7 @@ const SCENES = {
   'settings-photo': { before: inesWithPhoto, reach: settingsPhotoShown },
   'settings-session': { before: ines, reach: (context) => settingsAt(context, '#settings-section-session') },
   'settings-no-usage': { before: withoutUsage, reach: (context) => settingsAt(context, '#settings-section-session') },
+  'settings-usage-not-yet': { before: usageNotYet, reach: (context) => settingsAt(context, '#settings-section-session') },
   'settings-you': { before: ines, reach: (context) => settingsAt(context, '#settings-section-you') },
   'settings-shell-on': { before: ines, reach: shellSwitchedOn },
   'settings-save-failed': { before: shellRefused, reach: shellSaveFailed },

@@ -662,13 +662,15 @@ async function elsewhere(chosen) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#open-log')
-    // With no usage from the server, there is none in Settings.
+    // With no reading of the account's usage yet, the week's bar is an
+    // empty track; its sentence, and the context's with no numbers yet, are
+    // for a screen reader alone.
+    assert.deepEqual(await page.$eval('#settings-section-session [data-testid=usage-bar]', barLook, { value: null, filled: 0 }), [], 'with no reading, the week’s bar is an empty track')
     assert.deepEqual(
-      await page.$eval('[data-testid=settings-panel]', (settings) => [settings.textContent.match(/[Ww]eekly|5-hour|[Ff]ive-hour|Fable usage|Your account|Resets/g), settings.querySelector('[data-testid=usage-bar]')]),
-      [null, null],
-      'no account usage while the server reports none',
+      await page.$eval('#settings-section-session [data-testid=usage-bar]', (bar) => [...bar.querySelectorAll('span')].map((words) => [words.textContent, window.e2e.unseen(words)])),
+      [['Weekly usage', false], ['No reading yet', true]],
+      'with no reading, the week’s sentence is kept from the eye',
     )
-    // With no numbers yet, the context's sentence is for a screen reader alone.
     assert.equal(await page.$eval('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', (says) => window.e2e.unseen(says)), true, 'with no numbers, the context’s sentence is kept from the eye')
     await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollTo(0, scroller.scrollHeight))
     await page.click('#open-log')
