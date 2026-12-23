@@ -81,6 +81,27 @@ export interface ListedItem {
   picture: string | null
 }
 
+// What a question asks of the user: an answer, to review a file, or to
+// comment on one.
+const ASKS = ['answer', 'review', 'comment'] as const
+export type Asks = (typeof ASKS)[number]
+
+// A question from the agent, which the user answers in the conversation: its
+// number, by which it is told from the others; what it asks for, and what it
+// asks; the answer the agent suggests, and why; the file it is about, by its
+// path under outputs/, and its picture, by the address of its bytes; and
+// when it was asked, which nothing here draws.
+export interface Question {
+  number: number
+  asks: Asks
+  question: string
+  suggestion: string | null
+  why: string | null
+  file: string | null
+  picture: string | null
+  time: Moment | null
+}
+
 // How something stands, with a second line, where it has one: what is
 // said of a time, and the time.
 export interface StatusBlock {
@@ -94,6 +115,7 @@ export interface StatusBlock {
 export type Block =
   | { kind: 'text'; text: string }
   | { kind: 'list'; items: ListedItem[] }
+  | { kind: 'questions'; items: Question[] }
   | { kind: 'pairs'; pairs: { name: string; value: string | Moment }[] }
   | { kind: 'meter'; label: string; share: number; resetsAt: Moment | null }
   | StatusBlock
@@ -128,6 +150,7 @@ export interface HeldPanel extends ReadPanel {
 type Shaped = Record<string, unknown>
 const object = (given: unknown): Shaped | null => (given !== null && typeof given === 'object' && !Array.isArray(given) ? (given as Shaped) : null)
 const isText = (given: unknown): given is string => typeof given === 'string' && given !== ''
+const isNumber = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 1
 const orNull = (given: unknown): string | null => (isText(given) ? given : null)
 const present = <T>(one: T | null): one is T => one !== null
 // Those of a list's objects that are of their shape, in order.
@@ -138,13 +161,16 @@ const TONES: ReadonlySet<unknown> = new Set<Tone>(['good', 'waiting', 'wrong'])
 // A path under outputs/, such as "trips/map.png": names joined by "/", none
 // of them hidden or a step up, as the server's own rule has it.
 const OUTPUT_PATH = /^(?!\.)[^/]+(?:\/(?!\.)[^/]+)*$/
+const outputPathOf = (given: unknown): string | null => (isText(given) && OUTPUT_PATH.test(given) ? given : null)
 
 // The address of an item's picture, by the one route that serves a file
-// under outputs/, and its version, by when the item says it was last
-// changed, so that a picture the agent has made again is not drawn as it
-// was; or null for anything that is no such path.
-function pictureOf(path: unknown, time: unknown): string | null {
-  if (!isText(path) || !OUTPUT_PATH.test(path)) return null
+// under outputs/, and its version, by the item's time: when a listed file
+// was last changed, so that a picture the agent has made again is not drawn
+// as it was; or when a question was asked, so that one made again for another
+// question is not. Null for anything that is no such path.
+function pictureOf(given: unknown, time: unknown): string | null {
+  const path = outputPathOf(given)
+  if (path === null) return null
   return isText(time) ? pathOf`/api/outputs/${path}?version=${time}` : pathOf`/api/outputs/${path}`
 }
 
@@ -154,6 +180,17 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
   list: (given) => {
     const items = shapedOf(given.items, ({ title, note, detail, time, picture }) => (isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, time) } : null))
     return items.length ? { kind: 'list', items } : null
+  },
+  questions: (given) => {
+    const items = shapedOf(given.items, ({ number, asks, question, suggestion, why, file, picture, time }) =>
+      isNumber(number) && isText(question)
+        ? { number, asks: ASKS.find((each) => each === asks) ?? 'answer', question, suggestion: orNull(suggestion), why: orNull(why), file: outputPathOf(file), picture: pictureOf(picture, time), time: momentOf(time) }
+        : null,
+    )
+    // One number is one question's alone.
+    const numbers = items.map(({ number }) => number)
+    const each = items.filter(({ number }, at) => numbers.indexOf(number) === at)
+    return each.length ? { kind: 'questions', items: each } : null
   },
   pairs: (given) => {
     const pairs = shapedOf(given.pairs, ({ name, value, time }) => {

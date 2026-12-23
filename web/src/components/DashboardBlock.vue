@@ -1,16 +1,17 @@
 <script setup lang="ts">
 // DashboardBlock: one block of an opened panel, given to the kit's part for
 // its kind, whole and in words: its times by this device's clock and
-// calendar from `now`, and its share in percent. It knows the block, and
-// not whose it is.
+// calendar from `now`, its share in percent, and what is suggested in a
+// question as `agent`'s, the agent's name, or "" where it is not known. It
+// knows the block, and not whose it is.
 import { computed } from 'vue'
-import { BlockList, BlockMeter, BlockPairs, BlockStatus, BlockText, type BlockItem } from '@/components/ui/block'
+import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
-import type { Block, ListedItem } from '../lib/dashboard'
+import type { Block, ListedItem, Question } from '../lib/dashboard'
 import { momentWords, type Moment } from '../lib/moments'
-import { W, isolated } from '../lib/words'
+import { W, endsSentence, isolated } from '../lib/words'
 
-const props = defineProps<{ block: Block; now: Date }>()
+const props = defineProps<{ block: Block; now: Date; agent: string }>()
 
 const when = (moment: Moment) => momentWords(moment, props.now, W.dashboard)
 
@@ -30,6 +31,16 @@ const rows = computed<{ of: Block, items: BlockItem[] }>((before) => {
   return before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items }
 })
 
+// A question in words, with the name alone of the file it is about.
+function asked({ number, asks, question, suggestion, why, file, picture }: Question): BlockQuestion {
+  const suggested = suggestion === null ? null : { by: W.dashboard.suggests(props.agent), words: suggestion, stop: endsSentence(suggestion) ? '' : '.', why }
+  return { number, asks, says: W.dashboard.asks[asks], question, suggestion: suggested, file: file && file.slice(file.lastIndexOf('/') + 1), picture }
+}
+
+// Worked out from the block and the name alone, so that these too are the
+// same as time passes.
+const questions = computed<BlockQuestion[]>(() => (props.block.kind === 'questions' ? props.block.items.map(asked) : []))
+
 // A status's second line: a row of what is said of a time and the time; or,
 // where it has only one of them, that one as a line.
 const second = (note: string | null, time: Moment | null) =>
@@ -42,6 +53,8 @@ const drawn = computed(() => {
       return { part: BlockText, with: { text: block.text } }
     case 'list':
       return { part: BlockList, with: { items: rows.value.items } }
+    case 'questions':
+      return { part: BlockQuestions, with: { items: questions.value } }
     case 'pairs':
       return { part: BlockPairs, with: { pairs: block.pairs.map(({ name, value }) => ({ name, value: typeof value === 'string' ? value : when(value) })) } }
     case 'meter':

@@ -49,6 +49,11 @@ export function isolated(name: string): string {
   return `\u2068${name}\u2069`
 }
 
+// Whether words end a sentence by themselves, as a question does, in any
+// script, inside a quotation or a bracket too, and isolated or not: they are
+// then given no stop.
+export const endsSentence = (words: string): boolean => /[\p{Sentence_Terminal}…][\p{Pe}\p{Pf}"']*\u2069?$/u.test(words)
+
 // A file's size, in the binary units a file's limit is set in, as the
 // photo's limit of 1 MB is said: bytes under a kilobyte, whole kilobytes
 // under a megabyte, and megabytes to one decimal place, none when whole.
@@ -1312,6 +1317,12 @@ export const W = {
     at: (day: string, time: string) => `${day} at ${time}`,
     // A row's facts, in one line.
     between: ' · ',
+    // What the agent asks: how many questions wait for the user; what each
+    // asks for, as a screen reader hears it where a mark is drawn; and whose
+    // the answer suggested under one is.
+    forYou: (count: number) => `${figure(count)} for you`,
+    asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment on:' },
+    suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
     // The words that join a panel's own in the sentence a screen reader
     // hears of it at a glance (lib/glance.ts). They say nothing of what the
     // panel is about, so that they fit any tool's.
