@@ -191,8 +191,8 @@ export interface StreamHandlers {
   // Called on any bytes received: the response headers or any chunk,
   // keep-alive comments included.
   heard?: () => void
-  // Called when the stream begins, once the server has accepted the
-  // message.
+  // Called when the stream begins, which for a message is once the server
+  // has recorded it, before the reply begins.
   started?: () => void
   text?: (piece: string) => void
   // Called with each file the agent presents in the turn, as it does,

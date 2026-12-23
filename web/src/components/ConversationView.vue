@@ -414,7 +414,7 @@ const last = computed(() => {
     : entry.type === 'user'
       ? `${entry.text.length}:${entry.status}:${entry.failure?.sentence ?? ''}`
       : entry.type === 'agent'
-        ? `${entry.text.length}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}`
+        ? `${entry.text.length}:${entry.sure ?? ''}:${entry.files?.length ?? 0}:${entry.streaming}:${pace.drawn(entry.about?.id)}`
         : entry.key
   // Includes the newest earlier message and its session's state. Older
   // pages are inserted above, so they change neither and never move the
