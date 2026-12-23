@@ -11,6 +11,7 @@ name is made up."""
 
 import json
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from urllib.parse import quote
@@ -19,9 +20,9 @@ import pytest
 
 from clocks import FRIDAY, running_from
 from files_support import png
-from first_words_support import WordsRefused
+from first_words_support import WordsRefused, first_words_ended
 from log_support import eventually
-from test_claude_code import FakeRunner, changed
+from test_claude_code import FakeRunner, changed, recorded
 from test_claude_code_usage import week_of
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries, named
@@ -491,6 +492,123 @@ def test_after_a_restart_the_context_is_read_back_from_the_log(tmp_path,
     assert panels(again)["context"]["blocks"] == A_REPLY
     assert context(again) == A_REPLY
     assert runner.starts == []
+
+
+def test_after_an_update_and_a_restart_the_context_has_no_reading(tmp_path,
+                                                                  started):
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          memory_runner=no_memory_run())
+    answered(theophilus)
+    updated(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, memory_runner=no_memory_run())
+    # The log still holds the reply's numbers, and nothing cleared them here.
+    assert [entry.fields["context_tokens"] for entry in named(
+        again, "chat_turn", "provider.submit")] == [23995]
+    assert panels(again)["context"]["blocks"] == NO_READING
+    assert context(again) == NO_READING
+
+
+def test_the_first_words_numbers_are_the_contexts_before_any_reply(tmp_path,
+                                                                   started):
+    runner = FakeRunner(recorded("message-resume-not-found"), a_run())
+    theophilus = started(placed(tmp_path), held=running_from(FRIDAY),
+                         runner=runner)
+    assert request(theophilus, "PUT", "/api/names",
+                   {"agent": "Lark", "user": "Ana Lima"})[0] == 200
+    assert first_words_ended(theophilus)
+    status, body = request(theophilus, "GET", "/api/messages")
+    assert [message["sender"] for message in body["messages"]] == ["agent"]
+    assert context(theophilus) == A_REPLY
+
+
+def test_during_a_reply_the_context_is_the_reply_before_its(tmp_path,
+                                                            started):
+    def change(event):
+        if event["type"] == "result":
+            for model in event["modelUsage"].values():
+                model["contextWindow"] = 200000
+    theophilus, runner = begun(tmp_path, started, a_run(),
+                               changed("message-usage", change))
+    answered(theophilus)
+    start, go = runner.start, threading.Event()
+
+    def held(*given):
+        run = start(*given)
+        run.gate = go
+        return run
+    runner.start = held
+    sending = threading.Thread(target=sent, args=(theophilus, "m-2"))
+    sending.start()
+    try:
+        # Its message is recorded, and its run has begun and says nothing.
+        assert eventually(lambda: len(runner.starts) == 2)
+        status, body = request(theophilus, "GET", "/api/messages")
+        assert (body["answering"], body["messages"][0]["id"]) == \
+            ("m-2", "m-2")
+        assert context(theophilus) == A_REPLY
+    finally:
+        go.set()
+        sending.join(20)
+    assert context(theophilus) == read_as(23995, 200000, 0.119975)
+
+
+def reading_back(monkeypatch, readers):
+    """Holds each reading of the log for the numbers until go is set.
+    Returns a wait for `readers` of them to have begun, which gives whether
+    they have, and go."""
+    read, go = SqliteLog.read_message, threading.Event()
+    reading = threading.Semaphore(0)
+
+    def held(self, *args, **kwargs):
+        reading.release()
+        go.wait(10)
+        return read(self, *args, **kwargs)
+    monkeypatch.setattr(SqliteLog, "read_message", held)
+    return lambda: all(reading.acquire(timeout=10)
+                       for _ in range(readers)), go
+
+
+def test_two_that_read_the_log_back_at_once_are_given_the_same(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started)
+    both, go = reading_back(monkeypatch, 2)
+    given = []
+    readers = [threading.Thread(target=lambda: given.append(
+        panels(again)["context"]["blocks"])) for _ in range(2)]
+    for reader in readers:
+        reader.start()
+    began = both()
+    go.set()
+    for reader in readers:
+        reader.join(20)
+    assert began and given == [A_REPLY, A_REPLY]
+    # What they read back is held, and the log is read for it no more.
+    monkeypatch.setattr(SqliteLog, "read_message", None)
+    assert context(again) == A_REPLY
+
+
+def test_an_update_while_the_log_is_read_back_leaves_no_reading(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, memory_runner=no_memory_run())
+    one, go = reading_back(monkeypatch, 1)
+    given = []
+    reader = threading.Thread(target=lambda: given.append(
+        panels(again)["context"]["blocks"]))
+    reader.start()
+    began = one()
+    updated(again)
+    go.set()
+    reader.join(20)
+    # The panel had the session open, and the update came before the log.
+    assert began and given == [NO_READING]
+    assert context(again) == NO_READING
 
 
 def test_with_a_log_that_cannot_be_read_the_context_waits_for_one_that_can(
