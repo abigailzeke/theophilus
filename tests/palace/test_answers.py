@@ -15,7 +15,7 @@ import pytest
 from palace.core.memory import Memory
 from palace.inbound.mcp_server import McpServer
 from palace.outbound.sqlite import SqliteDatabase
-from palace.ports.db import StorageUnavailable
+from palace.ports.db import OutOfTime, StorageUnavailable
 from support import (
     AGENT_KEY,
     CAPABILITIES,
@@ -557,10 +557,10 @@ def test_a_stop_waits_for_the_call_under_way():
     begun, end = threading.Event(), threading.Event()
 
     class Slow:
-        def reading(self):
+        def reading(self, seconds, gone):
             begun.set()
             end.wait(5)
-            raise StorageUnavailable("it is slow")
+            raise StorageUnavailable("failed", "it is slow")
 
     server = McpServer(Memory(Slow(), lambda: 4), host_key=HOST_KEY,
                        agent_key=AGENT_KEY, address="127.0.0.1", port=0,
@@ -578,11 +578,50 @@ def test_a_stop_waits_for_the_call_under_way():
     assert "it is slow" in answers[0].failure
 
 
+# A caller that goes.
+
+@pytest.mark.parametrize("leaves", [False, True])
+def test_a_read_is_told_whether_its_caller_has_gone(leaves):
+    """And a caller that waits, or that sends more than its request, has
+    not."""
+    asked, told = threading.Event(), []
+
+    class Watching:
+        def reading(self, seconds, gone):
+            told.append(gone())
+            asked.set()
+            until = time.monotonic() + 1
+            while time.monotonic() < until and not gone():
+                time.sleep(0.01)
+            told.append(gone())
+            raise OutOfTime
+
+    server = McpServer(Memory(Watching(), lambda: 4), host_key=HOST_KEY,
+                       agent_key=AGENT_KEY, address="127.0.0.1", port=0,
+                       release="0")
+    server.start()
+    body = json.dumps(SEARCH).encode()
+    head = HEAD.replace("100\r\n\r\n", f"{len(body)}\r\n") % server.port
+    names = (f"Mcp-Method: tools/call\r\nMcp-Name: search_text\r\n"
+             f"MCP-Protocol-Version: {REVISION}\r\n\r\n")
+    caller = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+    caller.sendall(head.encode() + names.encode() + body)
+    assert asked.wait(5)
+    if leaves:
+        caller.close()
+    else:
+        caller.sendall(b"more")
+        assert b"took too long" in caller.recv(65536)
+        caller.close()
+    server.stop()
+    assert told == [False, leaves]
+
+
 # A fault of the server's own.
 
 def test_a_fault_is_told_without_a_word_of_the_request(serve, capfd):
     class Broken:
-        def reading(self):
+        def reading(self, seconds, gone):
             raise KeyError("harbour")
 
     server = serve(Memory(Broken(), lambda: 4))

@@ -144,6 +144,15 @@ def said(key, text, *, sender="user", name="Ines", attachments=None,
         {**given, "attachments": attachments}
 
 
+# A text that takes long to search, and words that make a search of it take
+# longer: each is one phrase to the index, "a a a a a a a a", and another to
+# whoever compares them.
+LONG_TEXT = "a " * 500_000
+SLOW_WORDS = " ".join("-".join(
+    "\xe1" if place & 1 << bit else "a" for bit in range(8))
+    for place in range(50))
+
+
 def record(memory, *texts, **shared):
     """Record each text as a message, and return their IDs."""
     return [memory.record_message(**said(f"{text[:150]}#{place}", text,

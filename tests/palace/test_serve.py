@@ -214,10 +214,12 @@ def test_the_endpoint_answers_within_a_second_while_the_memory_opens(
                     assert client.ask(method).status == 200
                     assert time.monotonic() - began < 1
             began = time.monotonic()
-            told = service.host.call("record_message", **given).failure
+            told = json.loads(service.host.call(
+                "record_message", **given).failure)
             assert time.monotonic() - began < 1
-            assert json.loads(told)["kind"] == "storage_unavailable"
-            assert "still being opened" in told
+            assert (told["kind"], told["reason"]) == (
+                "storage_unavailable", "opening")
+            assert set(told) == {"kind", "message", "reason"}
             time.sleep(0.1)
         assert service.log() == []
         holding.execute("ROLLBACK")
@@ -242,7 +244,8 @@ def test_a_memory_whose_key_is_gone_is_given_no_other(service):
     service.start()
     told = json.loads(service.host.call(
         "record_message", **said("k2", "a")).failure)
-    assert told["kind"] == "storage_unavailable"
+    assert (told["kind"], told["reason"]) == ("storage_unavailable",
+                                              "key_missing")
     assert "key of the memory is missing" in told["message"]
     assert service.agent.send(message("tools/list")).status == 200
     assert service.lines()[-1]["facts"]["memory_opened"] is False

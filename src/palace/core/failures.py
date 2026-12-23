@@ -7,16 +7,20 @@ next. No message holds a value it was given."""
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"
 UNKNOWN_MESSAGE = "unknown_message"
+OUT_OF_TIME = "out_of_time"
 STORAGE_UNAVAILABLE = "storage_unavailable"
 
 
 class Failure(Exception):
-    """A function did nothing, for a reason of one of the kinds above."""
+    """A function did nothing, for a reason of one of the kinds above.
+    reason, in one word, says more of a STORAGE_UNAVAILABLE."""
 
-    def __init__(self, kind: str, message: str) -> None:
+    def __init__(self, kind: str, message: str,
+                 reason: str | None = None) -> None:
         super().__init__(message)
         self.kind = kind
         self.message = message
+        self.reason = reason
 
 
 def invalid(message: str) -> Failure:

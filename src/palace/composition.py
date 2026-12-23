@@ -31,7 +31,7 @@ from palace.inbound.mcp_check import answers
 from palace.inbound.mcp_server import PATH, McpServer
 from palace.names import CODE, PRODUCT, release
 from palace.outbound.sqlite import SqliteDatabase
-from palace.ports.db import StorageUnavailable
+from palace.ports.db import KEY_MISSING, KEY_REFUSED, StorageUnavailable
 from palace.service_log import ServiceLog
 from palace.settings import Settings, SettingsReader
 
@@ -134,7 +134,9 @@ def _memory_key(folder: Folder) -> str:
     try:
         return keys.memory_key(folder.memory_key, folder.database)
     except keys.KeyRefused as refused:
-        raise StorageUnavailable(refused.reason) from refused
+        raise StorageUnavailable(
+            KEY_REFUSED if folder.memory_key.exists() else KEY_MISSING,
+            refused.reason) from refused
 
 
 def _opened(database: SqliteDatabase) -> bool:

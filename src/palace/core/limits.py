@@ -11,7 +11,8 @@ ATTACHMENTS = 10
 ATTACHMENT_NAME = 255
 MEDIA_TYPE = 100
 
-# The words of a search, in characters.
+# The words of a search, in characters, and the parts that punctuation
+# divides one word into.
 WORDS = 1_000
 WORD_PARTS = 8
 

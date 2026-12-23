@@ -2,10 +2,14 @@
 
 Each takes its tool's arguments, already held to the tool's schema, by their
 names, and returns the tool's result, or raises Failure. What a schema
-cannot say of an argument is checked here."""
+cannot say of an argument is checked here.
+
+A function that reads is also given gone, which says whether its caller has
+gone, and is ended when it has. It reads for at most READING seconds, and
+is OUT_OF_TIME after them."""
 
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from typing import Any
 
 from palace.core import limits
@@ -13,6 +17,7 @@ from palace.core.cursors import LONGEST, cursor_of, places_of
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
+    OUT_OF_TIME,
     STORAGE_UNAVAILABLE,
     UNKNOWN_MESSAGE,
     Failure,
@@ -20,16 +25,23 @@ from palace.core.failures import (
 )
 from palace.core.ids import MESSAGE, number_of, shown_id
 from palace.core.json_text import size
-from palace.core.times import given_day, given_time, shown_time
+from palace.core.times import (
+    day_ends,
+    day_of,
+    day_starts,
+    given_day,
+    given_time,
+    shown_time,
+)
 from palace.core.words import words as words_of
 from palace.ports.db import (
     Attachment,
     Database,
-    Found,
+    Gone,
     Message,
     NewMessage,
+    OutOfTime,
     StorageUnavailable,
-    Unit,
 )
 
 # The kinds of record a search covers.
@@ -38,6 +50,11 @@ KINDS = (MESSAGE,)
 # What follows a failure of the storage, for the model that reads it.
 _GO_ON = (" Go on without it, tell the user that the memory cannot be read "
           "at present, and try again later.")
+
+
+def _waiting() -> bool:
+    """A caller that never goes."""
+    return False
 
 
 class Memory:
@@ -65,7 +82,7 @@ class Memory:
         given = NewMessage(key, moment, sender, name, text, tuple(
             Attachment(each["name"], each["media_type"])
             for each in attachments))
-        with _stored(self._database.writing) as unit:
+        with _stored(), self._database.writing() as unit:
             held = unit.message_of_key(key)
             if held is None:
                 number, created = unit.add_message(given), True
@@ -77,36 +94,63 @@ class Memory:
         return {"message_id": shown_id(MESSAGE, number), "created": created}
 
     def search_text(self, words: str, kinds: Sequence[str] = KINDS,
-                    cursor: str | None = None, **days: str
-                    ) -> dict[str, Any]:
-        """A page of the records that hold any of the words. days may hold
-        from and to, the first and the last day looked at."""
-        first, last = (given_day(days[name], name) if name in days else None
-                       for name in ("from", "to"))
+                    first_day: str | None = None,
+                    last_day: str | None = None, cursor: str | None = None,
+                    *, gone: Gone = _waiting) -> dict[str, Any]:
+        """A page of the records that hold any of the words, of those from
+        first_day to last_day, both included."""
+        first, last = (
+            None if day is None else given_day(day, f"The {which} day")
+            for day, which in ((first_day, "first"), (last_day, "last")))
         if first and last and first > last:
-            raise invalid("from is a day after to. Give the earlier of the "
-                          "two as from.")
-        search = [words, sorted(kinds), days.get("from"), days.get("to")]
+            raise invalid("The first day is after the last. Give the "
+                          "earlier of the two as the first.")
+        search = [words, sorted(kinds), first_day, last_day]
         looked_for = words_of(words)
-        before = None if cursor is None else places_of(search, cursor)
+        before = None if cursor is None else places_of(search, kinds, cursor)
         if not looked_for:
             return {"rows": [], "next": None}
-        with _stored(self._database.reading, _GO_ON) as unit:
+        hour = self._day_start_hour()
+        with _stored(_GO_ON), self._database.reading(limits.READING,
+                                                     gone) as unit:
             newest, given = before[MESSAGE] if before else (
                 unit.newest_message(), 0)
             found = unit.search_messages(
                 looked_for, newest=newest, skip=given, most=limits.PAGE + 1,
-                first=first, last=last,
-                day_start_hour=self._day_start_hour())
-            rows = _fitting(
-                (_match(unit, each, looked_for)
-                 for each in found[:limits.PAGE]),
-                limits.RESULT - LONGEST - size({"rows": [], "next": None}))
+                since=day_starts(first, hour) if first else None,
+                before=day_ends(last, hour) if last else None)
+        # Nothing is held up while the parts to give are looked for.
+        rows = _fitting(
+            self._matches(found[:limits.PAGE], looked_for, hour, gone),
+            limits.RESULT - LONGEST - size({"rows": [], "next": None}))
         more = len(rows) < len(found)
         return {"rows": rows, "next": cursor_of(
             search, {MESSAGE: (newest, given + len(rows))}) if more else None}
 
-    def read_message(self, id: str, part: int = 1) -> dict[str, Any]:
+    def _matches(self, found: Sequence[Message], words: Sequence[str],
+                 hour: int, gone: Gone) -> list[dict[str, Any]]:
+        """The row of each match: the message's text, or when it is long
+        the part of it round the words found."""
+        long = [message.text for message in found
+                if len(message.text) > limits.MATCH]
+        with _stored(_GO_ON):
+            places = iter(self._database.places(
+                long, words, limits.MATCH, limits.READING, gone)
+                if long else ())
+        rows = []
+        for message in found:
+            text, start, end = message.text, 0, len(message.text)
+            if end > limits.MATCH:
+                start, end = excerpt(text, next(places), limits.MATCH)
+            rows.append({
+                "id": shown_id(MESSAGE, message.number),
+                "day": day_of(message.time, hour).isoformat(),
+                "said_by": message.sender, "text": text[start:end],
+                "cut": end - start < len(text), "stale": False})
+        return rows
+
+    def read_message(self, id: str, part: int = 1, *,
+                     gone: Gone = _waiting) -> dict[str, Any]:
         """One message of the log, its text whole or, when it is long, one
         part of it. The parts put together in order are the text."""
         number = number_of(MESSAGE, id)
@@ -114,7 +158,8 @@ class Memory:
             raise invalid(f"id is the ID of a message, such as "
                           f"{shown_id(MESSAGE, 345)}, as search_text gives "
                           f"it. Take one from its results.")
-        with _stored(self._database.reading, _GO_ON) as unit:
+        with _stored(_GO_ON), self._database.reading(limits.READING,
+                                                     gone) as unit:
             message = unit.message(number)
         if message is None:
             raise Failure(UNKNOWN_MESSAGE, "There is no message with this "
@@ -132,16 +177,19 @@ class Memory:
 
 
 @contextmanager
-def _stored(unit: Callable[[], AbstractContextManager[Unit]],
-            then: str = "") -> Iterator[Unit]:
-    """A unit of the database, whose failure is the memory's own, with what
-    to do then."""
+def _stored(then: str = "") -> Iterator[None]:
+    """Give a failure of the database as the memory's own, with what to do
+    then."""
     try:
-        with unit() as opened:
-            yield opened
+        yield
+    except OutOfTime as error:
+        raise Failure(OUT_OF_TIME, "The search took too long, and was "
+                                   "stopped. Give fewer words, or words that "
+                                   "fewer messages hold.") from error
     except StorageUnavailable as error:
         raise Failure(STORAGE_UNAVAILABLE,
-                      f"The memory is unavailable: {error}.{then}") from error
+                      f"The memory is unavailable: {error}.{then}",
+                      error.reason) from error
 
 
 def _one_line(text: str, name: str) -> None:
@@ -154,22 +202,8 @@ def _content(message: NewMessage) -> tuple:
     return message.sender, message.text, message.attachments
 
 
-def _match(unit: Unit, found: Found, words: Sequence[str]) -> dict[str, Any]:
-    """The row of a match: the message's text, or the part of it round the
-    words found."""
-    message, text = found.message, found.message.text
-    start, end = 0, len(text)
-    if end > limits.MATCH:
-        start, end = excerpt(text, unit.places(text, words, limits.MATCH),
-                             limits.MATCH)
-    return {"id": shown_id(MESSAGE, message.number),
-            "day": found.day.isoformat(), "said_by": message.sender,
-            "text": text[start:end],
-            "cut": end - start < len(text), "stale": False}
-
-
-def _fitting(rows: Iterator[dict[str, Any]], room: int
-             ) -> list[dict[str, Any]]:
+def _fitting(rows: Sequence[dict[str, Any]],
+             room: int) -> list[dict[str, Any]]:
     """The rows, up to the one that would take more than room is left."""
     kept: list[dict[str, Any]] = []
     for row in rows:

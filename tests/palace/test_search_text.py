@@ -4,14 +4,16 @@ looks in, and its pages."""
 import base64
 import json
 import re
+import threading
+import time
 
 import pytest
 
-from palace.core import limits
+from palace.core import cursors, limits
 from palace.core.cursors import LONGEST
 from palace.core.failures import Failure
 from palace.core.memory import Memory
-from support import record, said
+from support import LONG_TEXT, SLOW_WORDS, record, said
 
 
 def _texts(page):
@@ -204,20 +206,24 @@ def test_the_days_are_both_included_and_begin_at_their_hour(database):
                       memory.search_text("harbour", **asked)["rows"])
 
     assert days() == [("1", "06"), ("2", "07"), ("3", "07"), ("4", "08")]
-    assert days(**{"from": "2026-12-07", "to": "2026-12-07"}) == \
+    assert days(first_day="2026-12-07", last_day="2026-12-07") == \
         [("2", "07"), ("3", "07")]
-    assert days(**{"from": "2026-12-07"}) == \
+    assert days(first_day="2026-12-07") == \
         [("2", "07"), ("3", "07"), ("4", "08")]
-    assert days(to="2026-12-06") == [("1", "06")]
+    assert days(last_day="2026-12-06") == [("1", "06")]
     # The hour holds from the moment it changes.
     hour[0] = 0
     assert days() == [("1", "07"), ("2", "07"), ("3", "08"), ("4", "08")]
-    assert days(to="2026-12-07") == [("1", "07"), ("2", "07")]
+    assert days(last_day="2026-12-07") == [("1", "07"), ("2", "07")]
 
 
-def test_the_first_day_there_can_be_has_a_day_before_it(memory):
+def test_the_first_day_there_is_and_the_last_can_be_looked_in(memory):
     record(memory, "harbour", time="0001-01-02T03:00:00Z")
-    assert memory.search_text("harbour")["rows"][0]["day"] == "0001-01-01"
+    record(memory, "a boat", time="9999-12-31T23:59:59.999Z")
+    for words, day in (("harbour", "0001-01-01"), ("boat", "9999-12-31")):
+        [row] = memory.search_text(words, first_day=day,
+                                   last_day=day)["rows"]
+        assert row["day"] == day
 
 
 # The pages.
@@ -272,11 +278,11 @@ def test_a_page_ends_before_the_row_that_would_pass_the_limit(memory,
 
 def test_a_cursor_goes_on_with_its_own_search_alone(memory):
     record(memory, *["harbour boat"] * 31)
-    asked = {"words": "harbour", "from": "2026-12-01"}
+    asked = {"words": "harbour", "first_day": "2026-12-01"}
     cursor = memory.search_text(**asked)["next"]
     assert len(memory.search_text(**asked, cursor=cursor)["rows"]) == 1
-    for other in ({"words": "boat"}, {"from": "2026-12-02"},
-                  {"to": "2026-12-30"}):
+    for other in ({"words": "boat"}, {"first_day": "2026-12-02"},
+                  {"last_day": "2026-12-30"}):
         with pytest.raises(Failure, match="cursor"):
             memory.search_text(**{**asked, **other}, cursor=cursor)
 
@@ -293,6 +299,105 @@ def test_a_damaged_cursor_is_an_invalid_argument(memory):
         with pytest.raises(Failure) as failure:
             memory.search_text("harbour", cursor=each)
         assert failure.value.kind == "invalid_argument"
+
+
+@pytest.mark.parametrize("held", [
+    [["episode", 1, 1]], [], [["message", 1, 1], ["episode", 1, 1]],
+    [["message", -1, 0]], [["message", 1, 2 ** 63]], [["message", 1]],
+    [[["message"], 1, 1]], {"message": [1, 1]}, 5])
+def test_a_forged_cursor_is_an_invalid_argument(memory, held):
+    """Its digest is no secret, so what it holds is checked as well."""
+    record(memory, "harbour")
+    written = json.dumps(held, separators=(",", ":"))
+    digest = cursors._digest(["harbour", ["message"], None, None], written)
+    forged = base64.urlsafe_b64encode(digest + written.encode()).decode()
+    with pytest.raises(Failure) as failure:
+        memory.search_text("harbour", cursor=forged)
+    assert failure.value.kind == "invalid_argument"
+
+
+# The time it takes.
+
+def test_a_read_that_takes_too_long_is_ended(memory, monkeypatch):
+    record(memory, *[LONG_TEXT] * 4, "nothing")
+    monkeypatch.setattr(limits, "READING", 0.2)
+    began = time.monotonic()
+    with pytest.raises(Failure, match="took too long") as failure:
+        memory.search_text(SLOW_WORDS)
+    assert failure.value.kind == "out_of_time"
+    assert time.monotonic() - began < 1
+    # And the next is answered.
+    assert _texts(memory.search_text("nothing")) == ["nothing"]
+
+
+def test_so_is_looking_for_the_parts_to_give(memory, monkeypatch):
+    record(memory, *["harbour " + LONG_TEXT[:900_000]] * 30)
+    assert len(memory.search_text("harbour")["rows"]) == 30
+    monkeypatch.setattr(limits, "READING", 0.1)
+    began = time.monotonic()
+    with pytest.raises(Failure, match="took too long"):
+        memory.search_text("harbour")
+    assert time.monotonic() - began < 0.5
+
+
+def test_a_read_has_three_seconds():
+    assert limits.READING == 3
+
+
+def test_a_read_ends_once_its_caller_has_gone(memory):
+    record(memory, *[LONG_TEXT] * 4)
+    gone = threading.Event()
+    threading.Timer(0.2, gone.set).start()
+    began = time.monotonic()
+    with pytest.raises(Failure) as failure:
+        memory.search_text(SLOW_WORDS, gone=gone.is_set)
+    assert failure.value.kind == "out_of_time"
+    assert 0.1 < time.monotonic() - began < 1
+
+
+def test_a_message_is_recorded_behind_a_long_search(memory, monkeypatch):
+    """It waits for no longer than a read may take."""
+    record(memory, *[LONG_TEXT] * 4)
+    monkeypatch.setattr(limits, "READING", 0.5)
+    ended = []
+
+    def search():
+        try:
+            memory.search_text(SLOW_WORDS)
+        except Failure as failure:
+            ended.append(failure.kind)
+
+    searching = threading.Thread(target=search)
+    searching.start()
+    time.sleep(0.1)
+    began = time.monotonic()
+    assert memory.record_message(**said("k", "Meanwhile"))["created"]
+    assert 0.2 < time.monotonic() - began < 1
+    searching.join()
+    assert ended == ["out_of_time"]
+
+
+def test_nothing_waits_while_the_parts_to_give_are_looked_for(
+        memory, database, monkeypatch):
+    record(memory, "harbour " * 200)
+    looking, go_on, pages = threading.Event(), threading.Event(), []
+    places = database.places
+
+    def slow(*given):
+        looking.set()
+        assert go_on.wait(5)
+        return places(*given)
+
+    monkeypatch.setattr(database, "places", slow)
+    searching = threading.Thread(
+        target=lambda: pages.append(memory.search_text("harbour")))
+    searching.start()
+    assert looking.wait(5)
+    assert memory.record_message(**said("k", "Meanwhile"))["created"]
+    assert memory.read_message("message:2")["message"]["text"] == "Meanwhile"
+    go_on.set()
+    searching.join()
+    assert pages[0]["rows"][0]["cut"] is True
 
 
 def test_a_cursor_holds_nothing_of_what_was_searched_for(memory):

@@ -1,5 +1,10 @@
-"""A time as it is given and returned: RFC 3339 with its UTC offset, which
-decides the local day. It is kept to the millisecond."""
+"""Times and days.
+
+A time is given and returned in RFC 3339 with its UTC offset, and is kept to
+the millisecond. The offset gives its local time, which decides its day: a
+day runs from the hour it starts to the same hour of the next, so that
+02:30 is of the day before when a day starts at four. That rule is here, in
+day_of and day_starts, and nowhere else."""
 
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -45,8 +50,26 @@ def shown_time(moment: datetime) -> str:
     return moment.isoformat(timespec="milliseconds")
 
 
+def day_of(moment: datetime, start_hour: int) -> date:
+    """The day a time belongs to."""
+    return (moment.replace(tzinfo=None) - timedelta(hours=start_hour)).date()
+
+
+def day_starts(day: date, start_hour: int) -> datetime:
+    """The local time at which a day starts, with no offset."""
+    return datetime(day.year, day.month, day.day, start_hour)
+
+
+def day_ends(day: date, start_hour: int) -> datetime | None:
+    """The local time at which the next day starts, or None after the last
+    day there is."""
+    return None if day == date.max else \
+        day_starts(day + timedelta(days=1), start_hour)
+
+
 def given_day(text: str, name: str) -> date:
-    """The day a text gives, as 2026-12-07, of a day that exists."""
+    """The day a text gives, as 2026-12-07, of a day that exists. name is
+    what it is called, for the failure that a text of another form is."""
     try:
         if not _DAY.fullmatch(text):
             raise ValueError

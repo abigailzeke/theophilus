@@ -10,32 +10,33 @@ import os
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from palace.outbound.sqlite import driver, schema
-from palace.outbound.sqlite.search import Places, expression
+from palace.outbound.sqlite import driver, schema, search
 from palace.ports.db import (
+    NO_ACCESS,
+    OPENING,
+    STOPPING,
     Attachment,
     Database,
-    Found,
+    Gone,
     Message,
     NewMessage,
     StorageUnavailable,
     Unit,
 )
 
-_OPENING = "it is still being opened"
-_CLOSED = "the service is stopping"
+_OPENING = (OPENING, "it is still being opened")
+_CLOSED = (STOPPING, "the service is stopping")
 
 _COLUMNS = ("messages.id, messages.key, messages.time, messages.utc_offset, "
             "messages.sender, messages.name, messages.text, "
             "messages.attachments")
 
-# The day a message belongs to: the date its own clock showed, taken back by
-# the hour a day starts.
-_DAY = ("date(messages.time, printf('%+d minutes', "
-        "messages.utc_offset - 60 * :day_start_hour))")
+# What a message's own clock showed, in the form _local gives.
+_LOCAL = ("strftime('%Y-%m-%dT%H:%M:%f', messages.time, "
+          "messages.utc_offset || ' minutes')")
 
 
 class SqliteDatabase(Database):
@@ -48,16 +49,16 @@ class SqliteDatabase(Database):
         self._guard = threading.Lock()
         self._connection: driver.Connection | None = None
         self._why = _OPENING
-        self._places = Places()
 
     def open(self) -> None:
         """Open the file, made and built when it is absent. Raises
-        StorageUnavailable when it cannot, which every unit then does too,
-        with the file left as it was."""
+        StorageUnavailable when it cannot, whatever the driver met, which
+        every unit then does too, with the file left as it was. It can then
+        be opened again."""
         try:
             self._connection = self._opened()
         except StorageUnavailable as error:
-            self._why = str(error)
+            self._why = (error.reason, str(error))
             raise
 
     def close(self) -> None:
@@ -68,7 +69,6 @@ class SqliteDatabase(Database):
             if connection is not None:
                 with suppress(driver.Error):
                     connection.close()
-        self._places.close()
 
     @contextmanager
     def writing(self) -> Iterator[Unit]:
@@ -76,21 +76,26 @@ class SqliteDatabase(Database):
             yield unit
 
     @contextmanager
-    def reading(self) -> Iterator[Unit]:
-        with self._unit("BEGIN DEFERRED") as unit:
+    def reading(self, seconds: float, gone: Gone) -> Iterator[Unit]:
+        with self._unit("BEGIN DEFERRED") as unit, driver.translated(), \
+                driver.ended_after(unit.connection, seconds, gone):
             yield unit
 
+    def places(self, texts: Sequence[str], words: Sequence[str], most: int,
+               seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
+        return search.places(texts, words, most, seconds, gone)
+
     @contextmanager
-    def _unit(self, begin: str) -> Iterator[Unit]:
+    def _unit(self, begin: str) -> Iterator["SqliteUnit"]:
         if self._connection is None:
-            raise StorageUnavailable(self._why)
+            raise StorageUnavailable(*self._why)
         with self._guard, driver.translated():
             connection = self._connection
             if connection is None:
-                raise StorageUnavailable(self._why)
+                raise StorageUnavailable(*self._why)
             connection.execute(begin)
             try:
-                yield SqliteUnit(connection, self._places)
+                yield SqliteUnit(connection)
                 connection.execute("COMMIT")
             except BaseException:
                 with suppress(driver.Error):
@@ -103,7 +108,7 @@ class SqliteDatabase(Database):
         release's. It is first read on a connection that cannot write, so
         that a file which is refused stays as it was."""
         key = self._key()
-        with driver.translated():
+        with driver.translated(any_error=True):
             _made(self._path)
             reading = driver.connect(self._path, key, reading=True)
             try:
@@ -124,10 +129,9 @@ class SqliteDatabase(Database):
 class SqliteUnit(Unit):
     """One transaction on the connection."""
 
-    def __init__(self, connection: driver.Connection,
-                 places: Places) -> None:
+    def __init__(self, connection: driver.Connection) -> None:
+        self.connection = connection
         self._execute = connection.execute
-        self._places = places
 
     def add_message(self, message: NewMessage) -> int:
         offset = message.time.utcoffset() or timedelta()
@@ -154,32 +158,26 @@ class SqliteUnit(Unit):
             "SELECT coalesce(max(id), 0) FROM messages").fetchone()[0]
 
     def search_messages(self, words: Sequence[str], *, newest: int,
-                        skip: int, most: int, day_start_hour: int,
-                        first: date | None = None,
-                        last: date | None = None) -> list[Found]:
+                        skip: int, most: int,
+                        since: datetime | None = None,
+                        before: datetime | None = None) -> list[Message]:
         # The rows are ranked by their numbers alone, and only those given
         # are read whole.
         rows = self._execute(
-            f"""SELECT {_COLUMNS}, {_DAY} FROM (
+            f"""SELECT {_COLUMNS} FROM (
                 SELECT messages.id AS found, bm25(messages_text) AS score
                 FROM messages_text
                 JOIN messages ON messages.id = messages_text.rowid
                 WHERE messages_text MATCH :words AND messages.id <= :newest
-                    AND (:first IS NULL OR {_DAY} >= :first)
-                    AND (:last IS NULL OR {_DAY} <= :last)
+                    AND (:since IS NULL OR {_LOCAL} >= :since)
+                    AND (:before IS NULL OR {_LOCAL} < :before)
                 ORDER BY score, found DESC LIMIT :most OFFSET :skip)
             JOIN messages ON messages.id = found
             ORDER BY score, found DESC""",
-            {"words": expression(words), "newest": newest, "skip": skip,
-             "most": most, "day_start_hour": day_start_hour,
-             "first": first and first.isoformat(),
-             "last": last and last.isoformat()}).fetchall()
-        return [Found(_read(row[:-1]), date.fromisoformat(row[-1]))
-                for row in rows]
-
-    def places(self, text: str, words: Sequence[str],
-               most: int) -> list[tuple[int, int]]:
-        return self._places.places(text, words, most)
+            {"words": search.expression(words), "newest": newest,
+             "skip": skip, "most": most, "since": _local(since),
+             "before": _local(before)}).fetchall()
+        return [_read(row) for row in rows]
 
     def _message(self, where: str, value: str | int) -> Message | None:
         row = self._execute(f"SELECT {_COLUMNS} FROM messages WHERE {where}",
@@ -198,6 +196,12 @@ def _read(row: tuple) -> Message:
               for each in json.loads(attachments)), number)
 
 
+def _local(moment: datetime | None) -> str | None:
+    """A local time in the form _LOCAL has, which sorts as text."""
+    return None if moment is None else \
+        moment.isoformat(timespec="milliseconds")
+
+
 def _made(path: Path) -> None:
     """Make an empty file for its owner alone, when it is absent. SQLite
     gives the two files of its log the same permissions."""
@@ -207,7 +211,8 @@ def _made(path: Path) -> None:
         pass
     except OSError as error:
         raise StorageUnavailable(
-            f"its file cannot be made ({error.strerror})") from error
+            NO_ACCESS, f"its file cannot be made ({error.strerror})"
+        ) from error
 
 
 def _configure(connection: driver.Connection) -> None:
@@ -216,7 +221,8 @@ def _configure(connection: driver.Connection) -> None:
     # drive's own cache.
     if connection.execute(
             "PRAGMA journal_mode = WAL").fetchall() != [("wal",)]:
-        raise StorageUnavailable("its file cannot keep a write-ahead log")
+        raise StorageUnavailable(
+            NO_ACCESS, "its file cannot keep a write-ahead log")
     connection.execute("PRAGMA synchronous = FULL")
     connection.execute("PRAGMA fullfsync = ON")
     connection.execute("PRAGMA checkpoint_fullfsync = ON")

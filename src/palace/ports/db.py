@@ -1,21 +1,55 @@
 """The db port: what the core asks of the database, and what it is given.
 
 Database gives a unit of work, a transaction that writes or one that only
-reads, and every operation is a unit's. A write is on disk once its unit has
-ended. The core counts and names records, and the adapter knows how they are
-stored, searched and encrypted."""
+reads, and every operation on what is stored is a unit's. A write is on disk
+once its unit has ended. The core counts and names records and knows what a
+day is, and the adapter knows how records are stored, searched and
+encrypted."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from typing import Protocol
+
+# Why the database could not be read or written, each in one word that a
+# host can act on.
+OPENING = "opening"
+STOPPING = "stopping"
+KEY_MISSING = "key_missing"
+KEY_REFUSED = "key_refused"
+# The key does not open the file, or the file is damaged: which of the two
+# cannot be told.
+KEY_OR_FILE = "key_or_file"
+OTHER_VERSION = "other_version"
+OTHER_PROGRAM = "other_program"
+IN_USE = "in_use"
+NO_ACCESS = "no_access"
+DISK_FULL = "disk_full"
+FAILED = "failed"
+
+REASONS = (OPENING, STOPPING, KEY_MISSING, KEY_REFUSED, KEY_OR_FILE,
+           OTHER_VERSION, OTHER_PROGRAM, IN_USE, NO_ACCESS, DISK_FULL,
+           FAILED)
 
 
 class StorageUnavailable(Exception):
-    """The database could not be read or written. Its message says why, as
-    the end of a sentence, with no path, no key and nothing that is
-    stored."""
+    """The database could not be read or written. reason is one of REASONS,
+    and the message says it as the end of a sentence, with no path, no key
+    and nothing that is stored."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class OutOfTime(Exception):
+    """A read was ended before it was done: it had taken the time it was
+    given, or its caller had gone."""
+
+
+# Whether the caller of a read has gone, so that nobody waits for it.
+Gone = Callable[[], bool]
 
 
 @dataclass(frozen=True)
@@ -47,14 +81,6 @@ class Message(NewMessage):
     number: int
 
 
-@dataclass(frozen=True)
-class Found:
-    """A message that a search found, with the day it belongs to."""
-
-    message: Message
-    day: date
-
-
 class Unit(Protocol):
     """One transaction."""
 
@@ -76,24 +102,17 @@ class Unit(Protocol):
         ...
 
     def search_messages(self, words: Sequence[str], *, newest: int,
-                        skip: int, most: int, day_start_hour: int,
-                        first: date | None = None,
-                        last: date | None = None) -> list[Found]:
+                        skip: int, most: int,
+                        since: datetime | None = None,
+                        before: datetime | None = None) -> list[Message]:
         """The messages that hold any of the words, the best match by BM25
         first and the newest first among equals, of those numbered up to
-        newest and said on a day from first to last, both included. Skips
-        the first skip of them, and gives at most `most`.
+        newest. Skips the first skip of them, and gives at most `most`.
 
-        A word may hold punctuation, and its parts are then found side by
-        side. A day starts at day_start_hour, by each message's own local
-        time."""
-        ...
-
-    def places(self, text: str, words: Sequence[str],
-               most: int) -> list[tuple[int, int]]:
-        """Where the words stand in the part of text, of at most `most`
-        characters, that a search for them ranks first: the start and the
-        end of each, in order. None is found when no part holds one."""
+        since and before bound each message's own local time, and are given
+        without an offset: a message is at or after the one, and before the
+        other. A word may hold punctuation, and its parts are then found
+        side by side."""
         ...
 
 
@@ -105,7 +124,19 @@ class Database(Protocol):
         back when it raises. Raises StorageUnavailable."""
         ...
 
-    def reading(self) -> AbstractContextManager[Unit]:
-        """A unit that only reads, and sees one state of the database.
+    def reading(self, seconds: float,
+                gone: Gone) -> AbstractContextManager[Unit]:
+        """A unit that only reads, and sees one state of the database. It is
+        given so many seconds from when it begins, and ends with OutOfTime
+        once they have passed, or soon after gone says that nobody waits.
         Raises StorageUnavailable."""
+        ...
+
+    def places(self, texts: Sequence[str], words: Sequence[str], most: int,
+               seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
+        """For each text, where the words stand in the part of it, of at
+        most `most` characters, that a search for them ranks first: the
+        start and the end of each, in order, or none when no part holds one.
+        It needs no unit and holds nothing up, and has so many seconds for
+        all the texts, as reading has."""
         ...

@@ -2,12 +2,13 @@
 the client is told of it, and the memory's function it calls.
 
 The tools of a release are those built in it. A tool's arguments are held to
-its schema before its function is called, by the schema that is listed. A
-failure is told to a host as an object with its kind, and to an agent as a
+its schema before its function is called, by the schema that is listed, and
+those whose names are the wire's own are given to it by its names. A failure
+is told to a host as an object with its kind, and to an agent as a
 sentence."""
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from palace.core import limits
@@ -40,6 +41,8 @@ class Tool:
     result: dict[str, Any]
     call: Callable[..., dict[str, Any]]
     reads: bool = False
+    # What the function calls an argument that the wire calls otherwise.
+    names: Mapping[str, str] = field(default_factory=dict)
 
     def listed(self) -> dict[str, Any]:
         """The tool as tools/list gives it. No tool of this release removes
@@ -132,8 +135,11 @@ TOOLS = (
                           "text": {"type": "string"},
                           "cut": {"type": "boolean"},
                           "stale": {"type": "boolean"}})},
-             "next": {"type": ["string", "null"]}}),
-         Memory.search_text, reads=True),
+             "next": {"type": ["string", "null"], "description":
+                      "The cursor of the page after this one, or null when "
+                      "there are no more matches."}}),
+         Memory.search_text, reads=True,
+         names={"from": "first_day", "to": "last_day"}),
     Tool("read_message", AGENT,
          "Gives one message of the conversation whole, by the ID that "
          "search_text gives it: when it was sent, by whom, and its text "
@@ -158,11 +164,12 @@ TOOLS = (
 )
 
 
-def call(tool: Tool, memory: Memory,
-         arguments: Any = None) -> dict[str, Any]:
+def call(tool: Tool, memory: Memory, arguments: Any,
+         gone: Callable[[], bool]) -> dict[str, Any]:
     """Call a tool, and return its result as the protocol gives it: the
     result as structuredContent and as the same JSON in one block of text,
-    or the failure as one block of text."""
+    or the failure as one block of text. gone says whether the caller has
+    gone, which ends a tool that reads and never one that writes."""
     try:
         given = {} if arguments is None else arguments
         wrong = fault(given, tool.arguments) if isinstance(given, dict) \
@@ -170,10 +177,13 @@ def call(tool: Tool, memory: Memory,
         if wrong:
             raise invalid(f"{wrong} Correct that, and call {tool.name} "
                           f"again." if tool.key == AGENT else wrong)
-        held = tool.call(memory, **given)
+        held = tool.call(memory, **{tool.names.get(name, name): value
+                                    for name, value in given.items()},
+                         **({"gone": gone} if tool.reads else {}))
     except Failure as failure:
         told = failure.message if tool.key == AGENT else written(
-            {"kind": failure.kind, "message": failure.message})
+            {"kind": failure.kind, "message": failure.message,
+             **({"reason": failure.reason} if failure.reason else {})})
         return {"content": [{"type": "text", "text": told}], "isError": True}
     return {"content": [{"type": "text", "text": written(held)}],
             "structuredContent": held, "isError": False}

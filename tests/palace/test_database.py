@@ -15,7 +15,7 @@ import pytest
 from palace.core.failures import Failure
 from palace.core.memory import Memory
 from palace.outbound.sqlite import SqliteDatabase, driver, schema
-from palace.ports.db import NewMessage, StorageUnavailable
+from palace.ports.db import REASONS, NewMessage, StorageUnavailable
 from support import MEMORY_KEY, record, said
 
 OTHER_KEY = "d4" * 32
@@ -82,6 +82,8 @@ def test_a_write_is_synced_as_it_is_committed(connection):
     assert held("journal_mode") == "wal"
     assert held("synchronous") == 2
     assert held("fullfsync") == 1
+    assert held("checkpoint_fullfsync") == 1
+    assert held("foreign_keys") == 1
     assert held("temp_store") == 2
 
 
@@ -150,12 +152,16 @@ def test_a_file_that_does_not_open_is_left_as_it_was(tmp_path, wrong, log):
     after.pop("memory.db-shm", None), before.pop("memory.db-shm", None)
     assert after == before
     # And it says why, to every call from then on.
-    assert {"newer": "newer release", "older": "does not open",
-            "another": "another program"}.get(wrong, "key does not open") \
-        in str(told.value)
+    reason, words = {
+        "newer": ("other_version", "newer release"),
+        "older": ("other_version", "does not open"),
+        "another": ("other_program", "another program")}.get(
+            wrong, ("key_or_file", "key does not open"))
+    assert told.value.reason == reason and words in str(told.value)
     with pytest.raises(Failure) as failure:
         Memory(database, lambda: 4).record_message(**said("k", "a"))
     assert failure.value.kind == "storage_unavailable"
+    assert failure.value.reason == reason
     assert str(told.value) in failure.value.message
     database.close()
 
@@ -173,22 +179,73 @@ def test_a_file_that_is_damaged_further_in_says_so_as_it_is_read(tmp_path):
         with pytest.raises(Failure) as failure:
             Memory(database, lambda: 4).search_text("harbour")
         assert failure.value.kind == "storage_unavailable"
+        # The word that a wrong key has too, since the two are not told
+        # apart.
+        assert failure.value.reason == "key_or_file"
         assert failure.value.message.endswith("try again later.")
     finally:
         database.close()
+
+
+def test_an_error_there_is_no_word_for_still_leaves_an_answer(tmp_path,
+                                                              monkeypatch):
+    """Met as the file is opened. As a call is carried out it is a fault of
+    the code, and is raised as it is."""
+    error = driver.Error("harbour")
+    error.sqlite_errorcode, error.sqlite_errorname = 1, "SQLITE_ERROR"
+
+    def broken(connection):
+        raise error
+
+    database = _database(tmp_path)
+    monkeypatch.setattr(schema, "is_empty", broken)
+    with pytest.raises(StorageUnavailable, match="SQLITE_ERROR") as told:
+        database.open()
+    assert told.value.reason == "failed" and "harbour" not in str(told.value)
+    monkeypatch.undo()
+    # It can be opened again.
+    database.open()
+    with pytest.raises(driver.Error):
+        with database.reading(3, lambda: False) as unit:
+            unit.connection.execute("SELECT nothing")
+    database.close()
+
+
+def test_a_file_that_another_process_holds_is_told_from_one_that_fails(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0.1)
+    holding = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    holding.execute("BEGIN EXCLUSIVE")
+    database = _database(tmp_path)
+    with pytest.raises(StorageUnavailable) as told:
+        database.open()
+    assert told.value.reason == "in_use"
+    holding.execute("ROLLBACK")
+    holding.close()
+    database.open()
+    database.close()
+
+
+def test_every_reason_is_one_of_a_fixed_set():
+    given = {why for why, _ in driver._WHY.values()} | {
+        "opening", "stopping", "key_missing", "key_refused",
+        "other_version", "other_program"}
+    assert given == set(REASONS)
 
 
 def test_before_it_is_open_and_after_it_is_closed_every_call_says_so(
         tmp_path):
     database = _database(tmp_path)
     memory = Memory(database, lambda: 4)
-    with pytest.raises(Failure, match="still being opened"):
+    with pytest.raises(Failure, match="still being opened") as failure:
         memory.search_text("a")
+    assert failure.value.reason == "opening"
     database.open()
     memory.search_text("a")
     database.close()
-    with pytest.raises(Failure, match="stopping"):
+    with pytest.raises(Failure, match="stopping") as failure:
         memory.record_message(**said("k", "a"))
+    assert failure.value.reason == "stopping"
 
 
 def test_a_full_disk_refuses_the_write_and_goes_on_reading(tmp_path,
@@ -199,6 +256,7 @@ def test_a_full_disk_refuses_the_write_and_goes_on_reading(tmp_path,
     with pytest.raises(Failure) as failure:
         memory.record_message(**said("large", "a boat " * 100_000))
     assert failure.value.kind == "storage_unavailable"
+    assert failure.value.reason == "disk_full"
     assert "disk is full" in failure.value.message
     assert len(memory.search_text("harbour")["rows"]) == 1
     assert memory.search_text("boat")["rows"] == []
@@ -261,7 +319,7 @@ def test_the_index_is_written_in_the_transaction_of_its_row(memory,
                 "k", datetime.now(timezone.utc), "user", "Ines", "harbour",
                 ()))
             assert unit.search_messages(["harbour"], newest=9, skip=0,
-                                        most=9, day_start_hour=4)
+                                        most=9)
             raise RuntimeError
     assert memory.search_text("harbour")["rows"] == []
     assert memory.record_message(**said("k", "boat"))["message_id"] == \

@@ -16,16 +16,23 @@ sending is dropped for LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once, and the next waits its turn in the
-system's queue. A request has DEADLINE seconds to arrive whole, from when
-its connection is taken. The rate is counted over the second before each
-request, by key: one that would be more than RATE in it is refused, and is
-not itself counted.
+system's queue. The head of a request has HEAD_DEADLINE seconds to arrive
+and HEAD bytes to take, so that whoever has no key does not hold a place for
+long. Once its key has passed, the request has DEADLINE seconds in all, from
+when its connection was taken. The rate is counted over the second before
+each request, by key: one that would be more than RATE in it is refused, and
+is not itself counted.
+
+While a tool reads for a caller, the connection is looked at now and then,
+and the read is ended once the caller has closed it. A tool that writes is
+carried out whatever the caller does.
 
 Nothing a request holds is ever written to standard error, where an
 unexpected fault is told by its class and its place in the code."""
 
 import hmac
 import io
+import select
 import socket
 import socketserver
 import sys
@@ -33,7 +40,7 @@ import threading
 import time
 import traceback
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler
 from pathlib import PurePath
 from typing import Any
@@ -130,7 +137,8 @@ class McpServer:
                 if hmac.compare_digest(key, given)]
         return same[0] if same else None
 
-    def answer(self, message: Message, key: str) -> dict[str, Any]:
+    def answer(self, message: Message, key: str,
+               gone: Callable[[], bool]) -> dict[str, Any]:
         """The result of a request that passed every check before its
         method."""
         if message.method == mcp.DISCOVER:
@@ -146,7 +154,7 @@ class McpServer:
                               if tool.key == key], **_KEPT}
         if message.method == mcp.CALL_TOOL:
             return call(_tool(message.params["name"], key), self.memory,
-                        message.params.get("arguments"))
+                        message.params.get("arguments"), gone)
         raise mcp.no_method()
 
 
@@ -319,13 +327,24 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _result(self, message: Message, key: str) -> dict[str, Any]:
         try:
-            return self.mcp_server.answer(message, key)
+            return self.mcp_server.answer(message, key, self._gone)
         except Refusal:
             raise
         except Exception as error:
             tell(error)
             raise Refusal(500, mcp.INTERNAL_ERROR,
                           "The server met a fault of its own.") from None
+
+    def _gone(self) -> bool:
+        """Whether the caller has closed its side of the connection, looked
+        at without waiting and without taking what it may have sent."""
+        try:
+            watched = select.poll()
+            watched.register(self.connection, select.POLLIN)
+            return bool(watched.poll(0)) and \
+                not self.connection.recv(1, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return True
 
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose

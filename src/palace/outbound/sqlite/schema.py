@@ -22,7 +22,11 @@ messages_text is its full-text index, which keeps no copy of the text, and
 is written by a trigger in the transaction of the row."""
 
 from palace.outbound.sqlite.driver import Connection
-from palace.ports.db import StorageUnavailable
+from palace.ports.db import (
+    OTHER_PROGRAM,
+    OTHER_VERSION,
+    StorageUnavailable,
+)
 
 # "PALC", in the header of every file of this service.
 APPLICATION_ID = 0x50414C43
@@ -71,12 +75,15 @@ def is_empty(connection: Connection) -> bool:
             "SELECT count(*) FROM sqlite_master").fetchone()[0]:
         return True
     if owner != APPLICATION_ID:
-        raise StorageUnavailable("its file is another program's")
+        raise StorageUnavailable(OTHER_PROGRAM,
+                                 "its file is another program's")
     if version > VERSION:
-        raise StorageUnavailable("its file was written by a newer release")
+        raise StorageUnavailable(OTHER_VERSION,
+                                 "its file was written by a newer release")
     if version < VERSION:
-        raise StorageUnavailable("its file is of a version this release "
-                                 "does not open")
+        raise StorageUnavailable(OTHER_VERSION,
+                                 "its file is of a version this release does "
+                                 "not open")
     return False
 
 
