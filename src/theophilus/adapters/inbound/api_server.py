@@ -1206,8 +1206,8 @@ class _Handler(BaseHTTPRequestHandler):
 
         Takes {"order": [<panel ID>, ...]}, each ID once, which is kept
         until the user makes another. The panels it names come first, in its
-        order, and every other follows in the default order, so that none
-        named is the default order whole. Announces "panels" and returns
+        order, and every other follows in the default order. None named is
+        the default order whole, whatever was kept before. Announces "panels" and returns
         what GET /api/dashboard returns. Refusals keep nothing, and are
         those of PUT /api/dashboard/<id>: 400 "bad_request" for a body of
         another shape or an ID twice; 404 "unknown_panel" for an ID that no

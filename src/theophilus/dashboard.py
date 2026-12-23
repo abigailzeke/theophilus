@@ -132,20 +132,24 @@ class Dashboard:
         with one that is not, nothing is kept. Raises what Choices.arrange
         does.
 
-        An ID of the order before that no panel has now is kept in its
-        place, after the one it followed: whoever arranges the panels has
-        no such ID to give, and its panel may be back, as one of the
-        account's connectors is once a run names it."""
+        No ID is the default order whole, with nothing kept of the order
+        before. With any, an ID of the order before that no panel has now is
+        kept in its place, after the one it followed, or after the last of
+        order where that one is left out: whoever arranges the panels has no
+        such ID to give, and its panel may be back, as one of the account's
+        connectors is once a run names it."""
         chosen = self._choices.read()
         listed = {definition.id for definition, _ in
                   self._listed(chosen.shown)}
         if not listed.issuperset(order):
             return False
         kept, at = list(order), 0
-        for id in chosen.order:
+        for id in chosen.order if kept else ():
             if id in kept:
                 at = kept.index(id) + 1
-            elif id not in listed:
+            elif id in listed:
+                at = len(kept)
+            else:
                 kept.insert(at, id)
                 at += 1
         self._choices.arrange(kept)

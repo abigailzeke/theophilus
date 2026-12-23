@@ -243,6 +243,21 @@ def test_a_connectors_place_waits_for_the_run_that_names_it_again(tmp_path,
                                        "queue"]
 
 
+def test_a_connector_away_as_the_order_is_reset_comes_back_to_its_default(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    default = list(panels(theophilus))
+    arrange(theophilus, "files", BOARD)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, a_run())
+    assert arrange(again) == [id for id in default if id not in (MAIL, BOARD)]
+    status, stream = request(again, "POST", "/api/messages",
+                             {"id": "m-2", "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert list(panels(again)) == default
+
+
 def test_a_connection_removed_is_gone_at_once_and_the_connectors_off(
         tmp_path, started):
     theophilus, _ = begun(tmp_path, started, a_run())

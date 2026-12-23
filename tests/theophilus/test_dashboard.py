@@ -2,9 +2,12 @@
 definitions, tools, choices and sources that are all made here. Every name
 is made up."""
 
+import threading
+
 import pytest
 
 from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard_file import DashboardFile
 from theophilus.panel_blocks import Fitted, NotFilled
 from theophilus.panel_definitions import definitions_of
 from theophilus.tool_registry import (
@@ -259,15 +262,79 @@ def test_an_id_no_panel_has_is_passed_over_and_has_its_place_again(world):
      ["gone:a", "weather", "events"]),
     (["events", "gone:a", "gone:b", "weather"], ["events", "weather"],
      ["events", "gone:a", "gone:b", "weather"]),
-    # One that a panel has, and the new order leaves out, has none.
+    # One that a panel has, and the new order leaves out, has none, and
+    # what followed it goes after the last panel named, never first.
     (["events", "weather", "gone:a"], ["events"], ["events", "gone:a"]),
-    (["events", "gone:a"], [], ["gone:a"])])
+    (["events", "gone:a", "gone:b"], ["weather", "connection:fares"],
+     ["weather", "connection:fares", "gone:a", "gone:b"]),
+    (["events", "gone:a", "weather", "gone:b"],
+     ["weather", "connection:fares"],
+     ["weather", "gone:b", "connection:fares", "gone:a"])])
 def test_the_place_of_a_panel_that_is_away_outlives_another_order(
         world, before, order, after):
     # Whoever arranges the panels meanwhile has no ID of it to give.
     world.kept.order = tuple(before)
     assert world.dashboard.arrange(order) is True
     assert world.kept.order == tuple(after)
+
+
+@pytest.mark.parametrize("before", [
+    ["events", "connection:trains"], ["connection:trains", "events"],
+    ["connection:trains"]])
+def test_an_empty_order_is_the_default_one_with_a_panel_away_as_well(world,
+                                                                     before):
+    world.kept.order = tuple(before)
+    assert world.dashboard.arrange([]) is True
+    assert world.kept.order == ()
+    # What is away comes back where the default has it, and not first.
+    world.tools = [FARES, TRAINS]
+    assert world.ids() == ["weather", "events", FARES.id, TRAINS.id]
+
+
+def test_a_panel_back_since_an_app_read_the_order_is_left_out_by_it(world):
+    # The App has not heard that it is back, so its order names it not, and
+    # nothing tells that from an order that leaves it out.
+    world.kept.order = ("events", TRAINS.id, "weather")
+    given = [panel for panel in world.ids() if panel != FARES.id]
+    assert given == ["events", "weather"]
+    world.tools = [FARES, TRAINS]
+    assert world.dashboard.arrange(given[::-1]) is True
+    assert world.kept.order == ("weather", "events")
+    assert world.ids() == ["weather", "events", FARES.id, TRAINS.id]
+
+
+class Together(DashboardFile):
+    """The real file, whose readers wait until two of them have read."""
+
+    def __init__(self, folder):
+        super().__init__(folder)
+        self.both = threading.Barrier(2)
+
+    def read(self):
+        chosen = super().read()
+        self.both.wait(5)
+        return chosen
+
+
+def test_of_two_orders_given_at_once_one_holds_whole_and_no_place_is_lost(
+        world, tmp_path):
+    kept = DashboardFile(tmp_path)
+    kept.show("weather", False)
+    kept.arrange(["events", "gone:a", "weather", FARES.id])
+    world.dashboard._choices = Together(tmp_path)
+    orders = (["weather", FARES.id, "events"], [FARES.id, "events", "weather"])
+    done = []
+    makers = [threading.Thread(target=lambda order=order: done.append(
+        world.dashboard.arrange(order))) for order in orders]
+    for maker in makers:
+        maker.start()
+    for maker in makers:
+        maker.join()
+    assert done == [True, True]
+    chosen = kept.read()
+    assert chosen.order in (("weather", FARES.id, "events", "gone:a"),
+                            (FARES.id, "events", "gone:a", "weather"))
+    assert chosen.shown == {"weather": False}
 
 
 def test_a_panel_that_cannot_be_filled_says_why_and_stops_no_other(world):
