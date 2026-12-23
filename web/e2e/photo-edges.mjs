@@ -206,9 +206,15 @@ async function main() {
         await sleep(200)
         found = await page.evaluate(() => window.e2e.audit())
         check(`${width} ${theme}: Settings with a photo measures`, !found.problems.length, found)
-        const sizes = await page.$$eval('[data-testid=photo-control] button', (each) => each.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)] }))
-        check(`${width} ${theme}: the photo's controls in Settings`, sizes.every(([, w, h]) => w >= 44 && h >= 44), sizes)
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-settings-${width}-${theme}.png`) })
+        await page.click('#back-to-conversation')
+        await page.waitForSelector('#open-agent')
+        await openAgent(page)
+        found = await page.evaluate(() => window.e2e.audit())
+        check(`${width} ${theme}: the agent's dialog with a photo measures`, !found.problems.length, found)
+        const sizes = await page.$$eval('[data-testid=photo-control] button', (each) => each.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.trim(), Math.round(r.width), Math.round(r.height), Math.round(r.left), Math.round(r.top)] }))
+        check(`${width} ${theme}: the photo's controls in the dialog`, sizes.length === 2 && sizes.every(([, w, h]) => w >= 44 && h >= 44), sizes)
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `photo-edges-dialog-${width}-${theme}.png`) })
       } finally {
         await context.close()
       }
@@ -335,7 +341,7 @@ async function main() {
 // sentence when a picture cannot be read; the product's name in the
 // text's colour, with the card a desktop draws round the form, or in flow
 // above the column a phone keeps, on its side as well; and the photo's
-// pills in Settings, in line with the agent's name.
+// pills in the agent's dialog, about the middle of his name.
 async function looks(drawn) {
   const modes = [
     ['phone', { width: 390, height: 844 }, false],
@@ -396,10 +402,9 @@ async function looks(drawn) {
         await expect('Continue held while the names are saved: dashed, empty, its words grey', 'held')
         await page.evaluate(() => window.__release())
         await page.waitForSelector('#composer-text')
-        // The photo's pills in Settings.
-        await page.click('#open-settings')
-        await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
-        await expect('in Settings: Change photo and Remove photo outline pills 44 tall, in line with the agent\'s name, 8 under it', 'settings')
+        // The photo's pills in the agent's dialog.
+        await openAgent(page)
+        await expect('in the agent\'s dialog: Change photo and Remove photo outline pills 44 tall, side by side about the name\'s middle, 12 under it', 'dialog')
       } finally {
         await context.close()
         await server.stop()
@@ -544,13 +549,14 @@ function looksOf(what) {
     const style = getComputedStyle(document.activeElement)
     want(`${document.activeElement.id || document.activeElement.textContent.trim()}'s ring`, `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} ${style.outlineOffset}`, `solid 3px ${colour('ring')} 2px`)
   }
-  if (what === 'settings') {
-    const pills = [...document.querySelectorAll('[data-testid=profile] [data-testid=photo-control] button')]
+  if (what === 'dialog') {
+    const pills = [...document.querySelectorAll('[data-testid=agent-dialog] [data-testid=photo-control] button')]
     want('the pills', pills.map((button) => button.textContent.trim()).join(', '), 'Change photo, Remove photo')
-    for (const button of pills) pill(button, 'outline', `Settings' ${button.textContent.trim()}`)
-    const name = one('[data-testid=profile] dl')
-    near('the pills\' left, against the name\'s', box(pills[0]).left, box(name).left)
-    near('the pills under the name', box(pills[0]).top, box(name).bottom + 8)
+    for (const button of pills) pill(button, 'outline', `the dialog's ${button.textContent.trim()}`)
+    const name = one('[data-testid=agent-name]')
+    near('the pills\' middle, against the name\'s', (box(pills[0]).left + box(pills[1]).right) / 2, box(name).left + box(name).width / 2)
+    near('the pills side by side', box(pills[1]).top, box(pills[0]).top)
+    near('the pills under the name', box(pills[0]).top, box(name).bottom + 12)
   }
   return problems
 }
@@ -759,6 +765,14 @@ async function firstStart(page) {
   await page.$eval('#name-agent', (input) => { input.value = '' })
   await page.type('#name-agent', 'Rowan')
   await page.type('#name-user', 'Ines')
+}
+
+// Opens the agent's dialog from the portrait at the top, its photo loaded
+// and its entrance over.
+async function openAgent(page) {
+  await page.click('#open-agent')
+  await waitLoaded(page, '[data-testid=agent-dialog][open] [data-testid=portrait-photo]')
+  await sleep(300)
 }
 
 async function buttons(page, within) {

@@ -88,6 +88,10 @@ answered by one line of JSON:
                 anybody to read it. Answers {"outputs": <how many>}.
   output_gone   Given a path under OUTPUTS, removes the file there, as the
                 agent or the user may. Answers {"gone": <whether it was>}.
+  profile       Given Markdown, or null: what the memory keeps of the agent
+                from then on, as a memory update writes it, which GET
+                /api/agent-profile gives. Answers {"profile": <whether
+                there is one>}.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
@@ -462,6 +466,10 @@ def main():
         provider.landing.set()
         return {"land": True}
 
+    def profile(given):
+        memory_fake.profile = given
+        return {"profile": given is not None}
+
     def reads(id):
         # An ID of another form names no file, and is never looked up.
         held = memory.attachment(id) if is_id(id) else None
@@ -486,6 +494,7 @@ def main():
         "land": land,
         "outputs": lambda given: outputs(given, workspace),
         "output_gone": lambda given: output_gone(given, workspace),
+        "profile": profile,
     }
     server = ApiServer(
         chat=chat,

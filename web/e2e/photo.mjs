@@ -9,8 +9,9 @@
 // the server keeps is checked: a JPEG of the round frame's square,
 // at most 768 pixels a side, holding nothing of the file chosen.
 // The frame shows it at the first start, at the top of the conversation, at its
-// opening and in Settings. In Settings the photo is changed for a second
-// picture, in the App's words, side by side, and a second device
+// opening, in Settings, where nothing changes it, and in the agent's dialog.
+// In the dialog the photo is changed for a second picture, in the App's
+// words, side by side, every portrait then showing it, and a second device
 // opened then shows the new one at once; a third, whose every request for
 // the photo fails, keeps the initial standing, and tries once more at its
 // next refresh; a photo set by hand is shown by the second, kept in view
@@ -47,6 +48,7 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
 const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const THEMES = ['light', 'dark']
+const DIALOG = '[data-testid=agent-dialog]'
 
 // What the chosen file carries that the photo kept must not: its Exif
 // segment's name, its camera, its date, and its latitude, 43° 46′ 1″ north,
@@ -370,16 +372,26 @@ async function run(theme, pictures) {
     }
     await screen(page, '02-conversation', 'the conversation, with the photo')
 
-    // Settings: the photo, and its controls, reached by the keyboard and
-    // named for a screen reader.
+    // Settings: the photo beside the name, and no control of it.
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant], [data-testid=settings-panel] [data-testid=settings-says]')
     await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
-    // The App's words, one under the other on a phone, as Settings draws
-    // them beside the portrait.
-    assert.deepEqual(await buttons(page, '[data-testid=profile]'), ['Change photo', 'Remove photo'])
-    const boxes = await page.$$eval('[data-testid=profile] [data-testid=photo-control] button', (each) => each.map((button) => button.getBoundingClientRect()).map((box) => [Math.round(box.top), Math.round(box.left)]))
-    assert.ok(boxes[1][0] > boxes[0][0] && boxes[1][1] === boxes[0][1], `one under the other: ${JSON.stringify(boxes)}`)
+    assert.deepEqual(await buttons(page, '[data-testid=profile]'), [])
+    assert.equal(await page.$('[data-testid=settings-panel] :is([data-testid=photo-control], input[type=file])'), null, 'nothing in Settings changes the photo')
+    await screen(page, '03-settings', 'Settings, with the photo')
+    await page.click('#back-to-conversation')
+
+    // The agent's dialog: the photo, and its controls, reached by the
+    // keyboard and named for a screen reader.
+    await page.waitForSelector('#open-agent')
+    await page.tap('#open-agent')
+    await page.waitForSelector(`${DIALOG}[open]`)
+    await waitLoaded(page, `${DIALOG} [data-testid=portrait-photo]`)
+    await page.waitForSelector('[data-testid=bio-none]')
+    // The App's words, side by side on a phone, about the portrait's middle.
+    assert.deepEqual(await buttons(page, `${DIALOG} [data-testid=photo-control]`), ['Change photo', 'Remove photo'])
+    const boxes = await page.$$eval(`${DIALOG} [data-testid=photo-control] button`, (each) => each.map((button) => button.getBoundingClientRect()).map((box) => [Math.round(box.top), Math.round(box.left)]))
+    assert.ok(boxes[1][0] === boxes[0][0] && boxes[1][1] > boxes[0][1], `side by side: ${JSON.stringify(boxes)}`)
     const tree = await page.accessibility.snapshot()
     const named = []
     const walk = (node) => {
@@ -388,17 +400,17 @@ async function run(theme, pictures) {
     }
     walk(tree)
     assert.ok(named.includes('Change photo') && named.includes('Remove photo'), `named for a screen reader: ${named.join(', ')}`)
-    await page.focus('#back-to-conversation')
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'agent-name', 'the dialog opens with the focus on the name')
     const reached = []
     for (let press = 0; press < 6 && !reached.includes('Remove photo'); press += 1) {
       await page.keyboard.press('Tab')
       reached.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))
     }
     assert.deepEqual(reached.slice(0, 2), ['Change photo', 'Remove photo'], 'reached by the keyboard, in order, the file’s own field never in the way')
-    await screen(page, '03-settings', 'Settings, with the photo')
+    await screen(page, '04-dialog', 'the agent’s dialog, with the photo')
 
-    // The photo changed in Settings, by the keyboard.
-    await page.focus('[data-testid=profile] [data-testid=photo-choose]')
+    // The photo changed in the dialog, by the keyboard.
+    await page.focus(`${DIALOG} [data-testid=photo-choose]`)
     await page.waitForFunction(() => document.activeElement?.dataset.testid === 'photo-choose')
     // waitForFileChooser() asks Chrome to hand it the chooser by a command
     // of its own, and does not wait for it: an Enter sent at once can reach
@@ -409,11 +421,16 @@ async function run(theme, pictures) {
     await page.keyboard.press('Enter')
     const chooser = await handed
     await chooser.accept([pictures.moon.file])
-    await page.waitForFunction((before) => document.querySelector('[data-testid=profile] [data-testid=portrait-photo]')?.src.endsWith(before) === false, {}, first)
-    await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
+    await page.waitForFunction((where, before) => document.querySelector(where)?.src.endsWith(before) === false, {}, `${DIALOG} [data-testid=portrait-photo]`, first)
+    await waitLoaded(page, `${DIALOG} [data-testid=portrait-photo]`)
     const second = (await names()).photo
     assert.notEqual(second, first)
-    assert.equal(await page.$eval('[data-testid=profile] [data-testid=portrait-photo]', (img) => new URL(img.src).search), `?v=${second}`)
+    assert.equal(await page.$eval(`${DIALOG} [data-testid=portrait-photo]`, (img) => new URL(img.src).search), `?v=${second}`)
+    // Every other portrait shows it at once, behind the dialog.
+    for (const where of ['[data-testid=top]', '[data-testid=opening]']) {
+      await waitLoaded(page, `${where} [data-testid=portrait-photo]`)
+      assert.equal(await page.$eval(`${where} [data-testid=portrait-photo]`, (img) => new URL(img.src).search), `?v=${second}`)
+    }
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Change photo', 'the focus stays on the control')
     assert.equal(await page.$eval('[data-testid=photo-control] [role=status]', (status) => status.textContent), 'Photo updated.')
     const changed = await readFile(server.kept)
@@ -421,7 +438,7 @@ async function run(theme, pictures) {
       assert.ok(pictures.moon.bytes.includes(original), `the file chosen holds ${original.toString('hex')}`)
       assert.ok(!changed.includes(original), `the changed photo holds nothing of the file chosen: ${original.toString('hex')}`)
     }
-    await screen(page, '04-settings-changed', 'Settings, the photo changed')
+    await screen(page, '05-dialog-changed', 'the agent’s dialog, the photo changed')
 
     // Another phone, opened now, shows the new photo at once. Its stream of
     // notices is never answered, as when it has lost the stream, so that a
@@ -495,13 +512,13 @@ async function run(theme, pictures) {
 
     // The first phone removes the photo: its arch shows the initial, and
     // the focus goes to the control that chooses another.
-    await page.click('[data-testid=profile] [data-testid=photo-remove]')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=profile] [data-testid=portrait-photo]'))
-    assert.deepEqual(await buttons(page, '[data-testid=profile]'), ['Add photo'])
+    await page.click(`${DIALOG} [data-testid=photo-remove]`)
+    await page.waitForFunction(() => !document.querySelector('[data-testid=portrait-photo]'))
+    assert.deepEqual(await buttons(page, `${DIALOG} [data-testid=photo-control]`), ['Add photo'])
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Add photo')
-    assert.equal(await page.$eval('[data-testid=profile] [data-testid=portrait-initial]', (initial) => initial.textContent), 'R')
+    assert.equal(await page.$eval(`${DIALOG} [data-testid=portrait-initial]`, (initial) => initial.textContent), 'R')
     assert.equal((await names()).photo, null)
-    await screen(page, '05-settings-removed', 'Settings, the photo removed')
+    await screen(page, '06-dialog-removed', 'the agent’s dialog, the photo removed')
 
     // The second phone, waking, shows the initial again.
     await other.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
