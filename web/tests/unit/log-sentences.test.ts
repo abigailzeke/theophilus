@@ -185,18 +185,39 @@ describe('a sentence for every entry of the design', () => {
   it('says of the dashboard which panel, by its ID, and never what it holds', () => {
     expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: true }, 'ok')).toBe('The API server showed the dashboard panel usage.')
     expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'connection:fares', on: false }, 'ok')).toBe('The API server hid the dashboard panel connection:fares.')
-    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: false, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Hiding the dashboard panel usage for the API server failed: ChoiceRefused.')
-    expect(says('dashboard', 'dashboard.read', { caller: 'api_server', reason: 'not_choices' }, 'ok')).toBe('The API server could not read which dashboard panels to show, so the default ones are shown: not_choices.')
+    expect(says('dashboard', 'dashboard.show', { caller: 'api_server', panel: 'usage', on: false, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not hide the dashboard panel usage: the dashboard’s file was saved by a newer version of Theophilus.')
+    expect(says('dashboard', 'dashboard.read', { caller: 'api_server', reason: 'not_choices' }, 'ok')).toBe('The API server could not read the saved dashboard choices (the dashboard’s file is damaged), so the default panels and order are shown.')
     expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 0 }, 'ok')).toBe('Filled the dashboard panel files.')
     expect(says('dashboard', 'panel_filled', { panel: 'files', dropped: 1 }, 'ok')).toBe('Filled the dashboard panel files, leaving out 1 item that did not fit.')
-    expect(says('dashboard', 'panel_filled', { panel: 'memory', reason: 'memory_unavailable' }, 'NotFilled')).toBe('Could not fill the dashboard panel memory: memory_unavailable.')
+    expect(says('dashboard', 'panel_filled', { panel: 'memory', reason: 'memory_unavailable' }, 'NotFilled')).toBe('Could not fill the dashboard panel memory: the memory is unavailable.')
     expect(says('dashboard', 'user_settings.read', {}, 'ok')).toBe('Read the settings.')
     expect(says('user_settings', 'user_settings.read', { caller: 'dashboard' }, 'ok')).toBe('The Dashboard read the settings.')
   })
 
   it('says of the dashboard that its panels’ order was changed, or was not', () => {
     expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4 }, 'ok')).toBe('The API server changed the order of the dashboard panels.')
-    expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Changing the order of the dashboard panels for the API server failed: ChoiceRefused.')
+    expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Could not change the order of the dashboard panels: the dashboard’s file was saved by a newer version of Theophilus.')
+  })
+
+  it('says of the dashboard why, in words, for each reason the server gives, and by the reason or the outcome itself for any other', () => {
+    const reasons = {
+      cannot_read: 'the dashboard’s file cannot be read',
+      not_a_file: 'the dashboard’s file is not a regular file',
+      too_large: 'the dashboard’s file is too large',
+      not_choices: 'the dashboard’s file is damaged',
+      newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+      memory_unavailable: 'the memory is unavailable',
+      queue_unread: 'the work queue cannot be read',
+      constructor: 'constructor',
+    }
+    for (const [reason, words] of Object.entries(reasons)) {
+      expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: true, reason }, 'ChoiceRefused')).toBe(`Could not show the dashboard panel usage: ${words}.`)
+      expect(says('dashboard', 'dashboard.arrange', { count: 4, reason }, 'ChoiceRefused')).toBe(`Could not change the order of the dashboard panels: ${words}.`)
+      expect(says('dashboard', 'dashboard.read', { reason }, 'ok')).toBe(`Could not read the saved dashboard choices (${words}), so the default panels and order are shown.`)
+      expect(says('dashboard', 'panel_filled', { panel: 'usage', reason }, 'NotFilled')).toBe(`Could not fill the dashboard panel usage: ${words}.`)
+    }
+    expect(says('dashboard', 'dashboard.show', { panel: 'usage', on: false }, 'OSError')).toBe('Could not hide the dashboard panel usage: OSError.')
+    expect(says('dashboard', 'panel_filled', { panel: 'usage' }, 'KeyError')).toBe('Could not fill the dashboard panel usage: KeyError.')
   })
 
   it('says of the work queue which item, by its number, and what was done, or why it was not', () => {

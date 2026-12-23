@@ -272,10 +272,26 @@ const QUEUE_REFUSED: Record<string, string> = {
   not_a_queue: 'its file is damaged',
   newer_version: 'its file was saved by a newer version of Theophilus',
 }
-const queueRefused = (f: Facts): Said => {
+// Why, from a table of an entry's reasons: in its words, or as the entry
+// gives it.
+const why = (f: Facts, reasons: Record<string, string>) => {
   const reason = f.text('reason')
-  return [t(': '), reason !== null && Object.hasOwn(QUEUE_REFUSED, reason) ? t(QUEUE_REFUSED[reason]) : raw(reason ?? f.outcome ?? ''), t('.')]
+  return reason !== null && Object.hasOwn(reasons, reason) ? t(reasons[reason]) : raw(reason ?? f.outcome ?? '')
 }
+const queueRefused = (f: Facts): Said => [t(': '), why(f, QUEUE_REFUSED), t('.')]
+
+// Why the dashboard's choices could not be read or changed, or a panel of
+// it could not be filled.
+const DASHBOARD_REFUSED: Record<string, string> = {
+  cannot_read: 'the dashboard’s file cannot be read',
+  not_a_file: 'the dashboard’s file is not a regular file',
+  too_large: 'the dashboard’s file is too large',
+  not_choices: 'the dashboard’s file is damaged',
+  newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+  memory_unavailable: 'the memory is unavailable',
+  queue_unread: 'the work queue cannot be read',
+}
+const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
 
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
@@ -317,7 +333,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
   dashboard: {
     panel_filled: (f) => {
       const dropped = f.count('dropped')
-      if (f.outcome !== null) return [t('Could not fill the dashboard panel'), ...panelOf(f), t(': '), raw(f.text('reason') ?? f.outcome), t('.')]
+      if (f.outcome !== null) return [t('Could not fill the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)]
       return [t('Filled the dashboard panel'), ...panelOf(f), ...(dropped ? [t(`, leaving out ${counted(dropped, 'item', 'items')} that did not fit`)] : []), t('.')]
     },
   },
@@ -836,17 +852,18 @@ const CALLS: Record<string, Call> = {
       return [t(on === true ? 'Showed the dashboard panel' : on === false ? 'Hid the dashboard panel' : 'Changed the dashboard panel'), ...panelOf(f)]
     },
     doing: (f) => [t(f.flag('on') === false ? 'Hiding the dashboard panel' : 'Showing the dashboard panel'), ...panelOf(f)],
+    failed: (f) => [t(f.flag('on') === false ? 'Could not hide the dashboard panel' : 'Could not show the dashboard panel'), ...panelOf(f), ...dashboardRefused(f)],
   },
   // Recorded only where the choices kept could not be read, and count as
   // none made.
   'dashboard.read': {
-    done: (f) => {
-      const reason = f.text('reason')
-      return [t('Could not read which dashboard panels to show, so the default ones are shown'), ...(reason !== null ? [t(': '), s(reason)] : [])]
-    },
-    doing: () => [t('Reading which dashboard panels to show')],
+    done: (f) => [t('Could not read the saved dashboard choices'), ...(f.text('reason') !== null ? [t(' ('), why(f, DASHBOARD_REFUSED), t(')')] : []), t(', so the default panels and order are shown')],
+    doing: () => [t('Reading the saved dashboard choices')],
   },
-  'dashboard.arrange': plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
+  'dashboard.arrange': {
+    ...plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
+    failed: (f) => [t('Could not change the order of the dashboard panels'), ...dashboardRefused(f)],
+  },
   // An item by its number alone. An item added has a reason where the queue
   // before it could not be read and was set aside.
   'work_queue.add': {
