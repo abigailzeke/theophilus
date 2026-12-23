@@ -235,6 +235,11 @@ describe('what is sure of a reply while it arrives', () => {
 const drawn = (text: string) => element(documentHtml(text))
 
 describe('a document’s Markdown, in the reader', () => {
+  it('draws each heading at the level it is written at, under its name', () => {
+    const levels = [...drawn('# One\n\n## Two\n\n##### Five').querySelectorAll('[id]')].map((heading) => [heading.tagName, heading.id.slice(HEADING_ID.length)])
+    expect(levels).toEqual([['H1', 'one'], ['H2', 'two'], ['H5', 'five']])
+  })
+
   it('draws a relative link as its words, and no link, its words’ own marks kept', () => {
     const box = drawn('See [the notes](./notes.md), [**the plan**](plan/week.md?v=2#friday) and [the list][list].\n\n[list]: ../list.txt')
     expect(box.querySelector('a')).toBeNull()
