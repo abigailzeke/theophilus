@@ -330,10 +330,15 @@ def test_a_start_that_fails_again_and_again_adds_no_line_to_the_log(service):
         assert "day_start_hour is not" in slip and str(key) in refused
     assert service.log() == ["started", "stopped", "settings_refused",
                              "key_refused"]
+    # Another slip has a line of its own, and the key no second one.
+    (service.folder / "settings.json").write_text("{")
+    for _ in range(2):
+        assert service.run("serve").returncode == 1
+    assert service.log()[4:] == ["settings_refused"]
     # The slip that is still there is not told again by a start that goes on.
     key.write_text(held)
     service.start()
-    assert service.log()[4:] == ["started"]
+    assert service.log()[5:] == ["started"]
 
 
 def test_what_was_mended_and_comes_back_is_in_the_log_again(service):
