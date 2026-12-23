@@ -9,8 +9,10 @@
 // The code is found and not listed: each file under src that imports the
 // dashboard, the glance or the marks, and each component those draw with.
 // It is read as the compilers read it, a component's template among it, so
-// that no comment counts and no string is passed over: every name and every
-// literal of it, a name in capitals by the words it is made of. The one
+// that no comment counts and no string is passed over but the path of an
+// import, which is no branch on a panel though a module may have the name of
+// one, as lib/context.ts has: every name and every literal of it, a name in
+// capitals by the words it is made of. The one
 // place where the words of the marks stand, which are also the IDs of
 // panels, is the table of lib/panel-mark.ts, which nothing else may take a
 // word out of.
@@ -120,6 +122,17 @@ describe('the code every panel is drawn from', () => {
     ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
   ])('would be found out by %s', (_, file, source, said) => {
     expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
+  })
+
+  // Two of these files take a share's words from lib/context.ts.
+  it.each(['src/lib/glance.ts', 'src/components/DashboardBlock.vue'])('may import from a module that has a panel’s name, as %s does, and a branch on that name is found out in it', (file) => {
+    const taken = /^import \{ shareReading \} from '\.\.?\/(?:lib\/)?context'$/m
+    expect([NAMES.includes('context'), taken.test(SRC.get(file))]).toEqual([true, true])
+    const withLine = (line) => saidOfOne(new Map(SRC).set(file, SRC.get(file).replace(taken, (found) => `${found}\n${line}`)))
+    expect(withLine('')).toEqual([])
+    for (const line of ["const isOwn = (id: string) => id === 'context'", 'const isOwn = (title: string) => title === "Context"', 'const own: Record<string, number> = { context: 1 }']) {
+      expect(withLine(line)).toEqual([expect.stringMatching(new RegExp(`^${file}: context$`, 'i'))])
+    }
   })
 
   it('may name one in a comment, and a component drawn with is read as well', () => {
