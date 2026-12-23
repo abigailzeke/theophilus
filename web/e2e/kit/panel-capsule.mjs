@@ -142,7 +142,11 @@ function closedLook(root, { over, main, tone, start, kept }) {
   const found = drawn(style.backgroundColor)
   if ([r, g, b, strength * 255].some((value, at) => Math.abs(value - found[at]) > 3) || !(strength > 0.5)) problems.push(`its ground ${style.backgroundColor}, where it is ${[r, g, b]} at ${strength}`)
   if ([capsule, ...capsule.querySelectorAll('*')].some((each) => getComputedStyle(each).backdropFilter !== 'none' || getComputedStyle(each).filter !== 'none')) problems.push('it blurs something')
-  if (style.boxShadow !== themed('box-shadow', '--shadow-fill') && style.boxShadow === 'none') problems.push('it has no edge')
+  // The theme's shadow-fill, which Tailwind writes into its class by the
+  // elevation it is drawn through, after the shadows of nothing it sets
+  // before one.
+  const edge = themed('box-shadow', '--elevation-fill')
+  if (!style.boxShadow.endsWith(`, ${edge}`) || !window.kit.shadowed(edge)) problems.push(`its edge ${style.boxShadow}, where it is ${edge}`)
   if (style.borderTopLeftRadius !== themed('border-top-left-radius', '--radius-panel') || Math.abs(box.height - 52) > 0.5) problems.push(`${box.height} tall, its corner ${style.borderTopLeftRadius}`)
   const line = (element, words, size, weight, ink) => {
     const look = getComputedStyle(element)
