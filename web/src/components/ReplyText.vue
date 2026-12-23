@@ -26,10 +26,10 @@ const tiles = computed(() => {
 
 // A's rhythm for a reply's Markdown inside a tile: the tile's own size and
 // leading; its blocks a column 8 apart, their own margins none, and a
-// list's items 4 apart; headings in A's weight and sizes; code in a sunken
-// pill with no backticks; and wells at A's corner.
+// list's items 4 apart; code in a sunken pill with no backticks; and wells
+// at A's corner.
 const PROSE =
-  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-headings:my-0 prose-headings:font-semibold prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-table:my-0 prose-a:font-normal prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
+  'prose prose-tile flex max-w-none flex-col gap-2 text-base prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-1 prose-pre:my-0 prose-pre:rounded-well prose-blockquote:my-0 prose-table:my-0 prose-a:font-normal prose-code:rounded-xs prose-code:bg-sunken prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none'
 </script>
 
 <template>

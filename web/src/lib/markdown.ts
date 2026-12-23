@@ -141,6 +141,14 @@ const ALIGN: Record<string, string> = { left: 'text-left', center: 'text-center'
 // https or mailto one.
 const md = withRules((url) => LINK.test(url.trim()), 'reply-table')
 
+// A reply is drawn with a messenger's formatting, which has no heading and
+// no rule: a heading of any level is a paragraph in bold, and a rule is
+// nothing, so that what it stands between stands as two paragraphs do. A
+// document keeps both.
+md.renderer.rules.heading_open = () => '<p><strong>'
+md.renderer.rules.heading_close = () => '</strong></p>\n'
+md.renderer.rules.hr = () => ''
+
 // A reply cut into the tiles it is drawn in, as an instant messenger draws
 // a run of messages, each tile as its HTML. The cut is at the reply's
 // top-level blocks:
