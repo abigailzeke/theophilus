@@ -6,7 +6,8 @@
 // and held as well, over black and over white, read from pixels with the
 // words and the marks taken off; so do those of each control under the
 // pointer, where the device has one, and of each while it is pressed, the
-// one filled with amber keeping its fill; and the circle of an initial holds
+// one filled with amber keeping its fill, while one held lights for neither;
+// and the circle of an initial holds
 // 3 to 1 against the glass it lies on. A control in one draws nothing of its own
 // at rest, and focused it is filled with the page's ground, on which its
 // ring holds 3 to 1 over black and over white. The scroll edge lets no
@@ -81,6 +82,23 @@ export default async function glass(kit) {
       say(each, ' under the pointer, the least', least.slice(0, 1))
     }
   }
+
+  // One held is no brighter under the pointer, nor for a press.
+  const waiting = await page.$(`${state('glass-controls')} [aria-disabled=true]`)
+  const faceOf = () => waiting.evaluate((button) => getComputedStyle(button, '::before').backgroundColor)
+  await page.$eval(state('glass-controls'), (element) => element.scrollIntoView({ block: 'center' }))
+  const faces = { rest: await faceOf() }
+  const place = await waiting.boundingBox()
+  await page.mouse.move(place.x + place.width / 2, place.y + place.height / 2)
+  await settle()
+  faces.over = await faceOf()
+  await page.mouse.down()
+  await settle()
+  faces.pressed = await faceOf()
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+  await settle()
+  check('glass-controls: a held control draws nothing of its own under the pointer, nor pressed, as at rest', Object.values(faces).every((face) => face === 'rgba(0, 0, 0, 0)'), JSON.stringify(faces))
 
   // Each control while it is pressed, and let go of where it presses
   // nothing: what a press draws is laid over the glass too, but on a fill
