@@ -28,6 +28,9 @@
 //    photo's controls, as with none, and Close closes it.
 // 6. The photo's picker, dismissed, closes nothing. The photo itself is
 //    changed in the dialog by e2e/photo.mjs, whose server keeps one.
+// 7. Two taps on the portrait, or two clicks, as near each other as a
+//    double tap's, leave the dialog open, though the second falls on the
+//    dimmed page, with reduced motion too; and a tap there later closes it.
 //
 // Each state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points
@@ -67,6 +70,18 @@ const DIALOG = '[data-testid=agent-dialog]'
 const PICTURE = path.join(HERE, '../public/icon-192.png')
 // Past the dialog's entrance, over the theme's slow time.
 const SETTLED = 350
+// The time after the dialog is shown in which a press on the dimmed page
+// closes nothing, and past it, in milliseconds.
+const INERT = 400
+const PAST = 500
+// The double taps tried: how far apart the two are, in milliseconds, and
+// the motion the system asks for.
+const DOUBLE_TAPS = [
+  { gap: 60, motion: 'no-preference' },
+  { gap: 120, motion: 'no-preference' },
+  { gap: 250, motion: 'no-preference' },
+  { gap: 250, motion: 'reduce' },
+]
 // The App's words this drive reads, as lib/words.ts writes them.
 const WORDS = {
   open: 'Agent profile',
@@ -472,6 +487,43 @@ const dismissed = (server, mode) => over(server, mode, async (app, where) => {
   record(`${where}: the photo's picker, dismissed, leaves the dialog open and the photo as it was`, (await isOpen()) && (await page.$(`${DIALOG} [data-testid=portrait-photo]`)) === null, `open ${await isOpen()}`)
 })
 
+// 7. The portrait, tapped twice.
+const twice = (server, mode) => over(server, mode, async (app, where) => {
+  const { page, isOpen, pressScrim } = app
+  const portrait = await (await page.$('#open-agent')).boundingBox()
+  const at = [portrait.x + portrait.width / 2, portrait.y + portrait.height / 2]
+  const tap = () => (mode.viewport.hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at))
+  // Each press, by whether it began on the dialog's own dimmed page, and
+  // when; and when the first was let go, before which no dialog was shown.
+  await page.evaluate((selector) => {
+    const hear = (event) => window.__taps.push({ type: event.type, onScrim: event.target.matches(selector), at: event.timeStamp })
+    for (const type of ['pointerdown', 'click']) window.addEventListener(type, hear, true)
+  }, DIALOG)
+  for (const { gap, motion } of DOUBLE_TAPS) {
+    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode.theme }, { name: 'prefers-reduced-motion', value: motion }])
+    // Tried again where the machine was late with the second, so that it
+    // fell on the portrait before the dialog was drawn, or past the time.
+    let second = null
+    for (let tries = 0; tries < 5 && !(second?.onScrim && second.after < INERT); tries += 1) {
+      if (await isOpen()) await page.keyboard.press('Escape')
+      await sleep(SETTLED)
+      await page.evaluate(() => (window.__taps = []))
+      await tap()
+      await sleep(gap)
+      await tap()
+      await sleep(PAST)
+      second = await page.evaluate(() => {
+        const [, down] = window.__taps.filter(({ type }) => type === 'pointerdown')
+        return { onScrim: down.onScrim, after: down.at - window.__taps.find(({ type }) => type === 'click').at }
+      })
+    }
+    const open = await isOpen()
+    await pressScrim()
+    const closed = !(await isOpen())
+    record(`${where}: two ${mode.viewport.hasTouch ? 'taps' : 'clicks'} on the portrait, ${gap} ms apart${motion === 'reduce' ? ', with reduced motion' : ''}, leave the dialog open, and one on the dimmed page later closes it`, second.onScrim && second.after < INERT && open && closed, JSON.stringify({ second, open, closed }))
+  }
+})
+
 // Runs in the page, on the open dialog: what of it is not as it is meant to
 // be, with its name.
 function dialogHolds(dialog) {
@@ -497,7 +549,7 @@ function dialogHolds(dialog) {
 }
 
 // Each journey, which either server can make happen.
-const JOURNEYS = [{ run: walk }, { run: opened }, { run: askedOver }, { run: outside }, { run: changing }, { run: dismissed }]
+const JOURNEYS = [{ run: walk }, { run: opened }, { run: askedOver }, { run: outside }, { run: changing }, { run: dismissed }, { run: twice }]
 
 // The run, once every step above is defined.
 try {
