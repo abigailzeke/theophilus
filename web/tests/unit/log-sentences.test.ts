@@ -471,6 +471,7 @@ describe('a request, by its outcome', () => {
     expect(says('tool_server', 'request', { rpc: 'tools/call', tool: 'search_memory', status: 400 }, 'refused')).toBe('Rejected an MCP request tools/call for search_memory: 400.')
     // It names no agent, since a call may be a subagent's.
     expect(says('tool_server', 'request', { rpc: 'tools/call', tool: 'queue_item', status: 200, result: 'from_subagent' }, 'ok')).toBe('Answered an MCP request tools/call for queue_item: 200 (from_subagent).')
+    expect(says('tool_server', 'call_let_go')).toBe('Released a tool call because Theophilus stopped.')
     expect(says('api_server', 'request', { method: 'GET', route: '/x', status: 200 }, 'odd')).toBe('Answered the App’s request GET /x: 200. Outcome: odd.')
   })
 })

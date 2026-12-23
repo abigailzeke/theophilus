@@ -441,7 +441,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
         ...requestEnd(f),
       ]
     },
-    call_let_go: () => [t('Released a tool call of the agent’s because Theophilus stopped.')],
+    call_let_go: () => [t('Released a tool call because Theophilus stopped.')],
     request_failed: (f) => [t('Could not handle a request'), ...error(f), t('.')],
     file_presented: (f) => {
       const path = f.text('path')
