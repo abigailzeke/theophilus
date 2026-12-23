@@ -2,9 +2,9 @@
 // height, which the frame holds in --top-height, on itself, from what a
 // ResizeObserver reports of the top's border box. jsdom lays nothing out,
 // so this holds the classes each scroller is given, in the conversation,
-// Settings, the log and the reader, and the height the frame keeps; the
-// drives e2e/under-the-top.mjs and e2e/reader.mjs hold what a browser
-// draws of them.
+// Settings, the log, the reader and the Files view, and the height the
+// frame keeps; the drives e2e/under-the-top.mjs, e2e/reader.mjs and
+// e2e/files-view.mjs hold what a browser draws of them.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -99,7 +99,7 @@ function wearers(root: Element) {
 }
 
 describe('the frame', () => {
-  it('passes the scroller of the conversation, of Settings, of the log and of the reader under the top, and no other part of the App', async () => {
+  it('passes the scroller of the conversation, of Settings, of the log, of the reader and of the Files view under the top, and no other part of the App', async () => {
     const { root, mounted } = await app()
     const conversation = wearers(root)
     ;(root.querySelector('#open-settings') as HTMLButtonElement).click()
@@ -115,12 +115,19 @@ describe('the frame', () => {
     ;(root.querySelector('[data-testid=file-document]') as HTMLAnchorElement).click()
     await flush()
     const reader = { ...wearers(root), drawn: root.querySelector('[data-testid=reader-document] h1')?.textContent ?? null }
+    ;(root.querySelector('#back-to-conversation') as HTMLButtonElement).click()
+    await flush()
+    held.fake!.world.outputs[''] = { files: [{ ...PLAN, folder: '', changed: '2026-12-13T21:15:00+08:00', refused: null, direction: 'presented' }], before: null }
+    ;(root.querySelector('#open-files') as HTMLButtonElement).click()
+    await flush()
+    const files = { ...wearers(root), drawn: root.querySelector('[data-testid=file-row-name]')?.textContent ?? null }
     mounted.unmount()
-    expect({ conversation, settings, log, reader }).toEqual({
+    expect({ conversation, settings, log, reader, files }).toEqual({
       conversation: { who: ['conversation-view'], whole: true },
       settings: { who: ['settings-page'], whole: true },
       log: { who: ['log-screen'], whole: true },
       reader: { who: ['reader-view'], whole: true, drawn: 'The week' },
+      files: { who: ['files-view'], whole: true, drawn: 'plan.md' },
     })
   })
 

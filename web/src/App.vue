@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // App: the App's single page. A view is a state, never a path: the names
-// form, the conversation, Settings, the log (whole or for one message), or
+// form, the conversation, Settings, the log (whole or for one message),
 // the reader (ReaderView), which draws a Markdown or text file of the
-// conversation whole.
+// conversation whole, or the Files view (FilesView), which lists the files
+// the agent has written under outputs/ in the Workspace.
 // - The conversation's top is ConversationTop: the agent, the memory line
-//   with "Update now", and a gear that opens Settings, which also holds
-//   the context usage and the log.
+//   with "Update now", a folder that opens the Files view, and a gear that
+//   opens Settings, which also holds the context usage and the log.
 // - The model and the context are shown in the MessageComposer row, by
 //   ConversationFacts.
 // - The log goes back to where it was opened from: Settings or the
@@ -23,6 +24,13 @@
 //   the file. Nothing here holds a reading's bytes or text: the top asks
 //   only where the control stands, and the control reads the bytes at the
 //   press.
+// - The Files view holds its list (lib/outputs.ts), read as it opens and
+//   again at each notice that the files may have changed, through the
+//   API's reads alone. A file of it opens as a card's does, in the viewer
+//   or the reader, or by a share or a new tab; from the reader, the way
+//   back, and Escape, return to the view where it stood, with the focus on
+//   the file's row; and from the view itself, to the conversation, with
+//   the focus on the folder control, the list let go.
 // - Files dropped anywhere outside the conversation and the box are
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
@@ -37,7 +45,7 @@ import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { store } from './app'
+import { api, store } from './app'
 import type { Answer } from './lib/api'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
 import type { AttachedFile } from './lib/files'
@@ -48,9 +56,11 @@ import { createFrameReader, takesText } from './lib/viewport'
 import { useTabClearOfTop } from './lib/clear-of-top'
 import { refuseStrayDrops } from './lib/drop'
 import { createReader, shareStands } from './lib/reader'
+import { createOutputs, type RowStanding } from './lib/outputs'
 import ConversationFacts from './components/ConversationFacts.vue'
 import ConversationTop from './components/ConversationTop.vue'
 import ConversationView from './components/ConversationView.vue'
+import FilesView from './components/FilesView.vue'
 import LogScreen from './components/LogScreen.vue'
 import MessageComposer from './components/MessageComposer.vue'
 import NamesForm from './components/NamesForm.vue'
@@ -66,7 +76,7 @@ import UpdateQuestion from './components/UpdateQuestion.vue'
 const POLL = 3000
 
 const state = store.state
-const view = ref<'conversation' | 'settings' | 'log' | 'reader'>('conversation')
+const view = ref<'conversation' | 'settings' | 'log' | 'reader' | 'files'>('conversation')
 // The message whose log is shown, or null for the whole log.
 const about = ref<About | null>(null)
 // The view the log was opened from; going back returns to it.
@@ -100,11 +110,32 @@ function openSettings() {
 // they were: at its Log section, with the focus on "View log".
 const settingsPanel = ref<InstanceType<typeof SettingsPanel> | null>(null)
 
-// The reader, and where the card it was opened from stood.
+// The reader, and where the card it was opened from stood, or the row of
+// the Files view.
 const reader = createReader()
 let cardStood: CardStanding | null = null
+let rowStood: RowStanding | null = null
+const readerFrom = ref<'conversation' | 'files'>('conversation')
 function openReader(file: AttachedFile, card: HTMLElement) {
   cardStood = conversation.value?.standingOf(card) ?? null
+  readerFrom.value = 'conversation'
+  reader.open(file)
+  view.value = 'reader'
+}
+
+// The Files view's list, read through the API alone.
+const outputs = createOutputs(
+  (before) => api.outputs(before),
+  (path) => api.deleteOutput(path),
+)
+const filesView = ref<InstanceType<typeof FilesView> | null>(null)
+function openFiles() {
+  outputs.open()
+  view.value = 'files'
+}
+function readFromFiles(file: AttachedFile, link: HTMLElement) {
+  rowStood = filesView.value?.standingOf(link) ?? null
+  readerFrom.value = 'files'
   reader.open(file)
   view.value = 'reader'
 }
@@ -113,6 +144,23 @@ function openReader(file: AttachedFile, card: HTMLElement) {
 const topShares = computed(() => reader.state.file !== null && shareStands(reader.reading.value, reader.state.sharing) === 'top')
 
 function back() {
+  if (view.value === 'reader' && readerFrom.value === 'files') {
+    const stood = rowStood
+    rowStood = null
+    reader.close()
+    view.value = 'files'
+    void nextTick(() => {
+      holdTopHeight()
+      if (stood) filesView.value?.backToRow(stood)
+    })
+    return
+  }
+  if (view.value === 'files') {
+    outputs.close()
+    view.value = 'conversation'
+    focusOn('open-files')
+    return
+  }
   if (view.value === 'reader') {
     const stood = cardStood
     cardStood = null
@@ -141,8 +189,25 @@ function back() {
     })
 }
 // From a log opened in Settings, back goes to Settings, and its label
-// says so.
+// says so; and from a file opened out of the Files view, back goes to it.
 const backToSettings = computed(() => view.value === 'log' && logFrom.value === 'settings')
+const backToFiles = computed(() => view.value === 'reader' && readerFrom.value === 'files')
+// The way back's name and its words, by where it goes.
+const backNamed = computed(() => {
+  if (backToSettings.value) return undefined
+  if (backToFiles.value) return W.outputs.backToFiles
+  if (view.value === 'log') return W.log.back
+  if (view.value === 'reader') return W.reader.back
+  if (view.value === 'files') return W.outputs.back
+  return W.settings.back
+})
+const backWords = computed(() => {
+  if (backToSettings.value) return W.settings.title
+  if (backToFiles.value) return W.outputs.backToFilesShort
+  if (view.value === 'reader') return W.reader.backShort
+  if (view.value === 'files') return W.outputs.backShort
+  return W.settings.backShort
+})
 const now = ref(performance.now())
 const shown = computed(() => state.requests[0] ?? null)
 const agent = computed(() => state.names?.agent ?? '')
@@ -283,10 +348,11 @@ useResizeObserver(
 // What Tab brings into a view stands clear of the top, in a browser that
 // does not honour the scroll padding for it too.
 useTabClearOfTop(shell, header)
-// Escape in the reader is its way back, but in a dialog over it, which
-// takes Escape for its own.
+// Escape in the reader and in the Files view is its way back, but in a
+// dialog over it, which takes Escape for its own, and where a part of the
+// view took it first, as a question before a deletion does.
 useEventListener(document, 'keydown', (event: KeyboardEvent) => {
-  if (event.key !== 'Escape' || view.value !== 'reader' || event.defaultPrevented || event.isComposing) return
+  if (event.key !== 'Escape' || (view.value !== 'reader' && view.value !== 'files') || event.defaultPrevented || event.isComposing) return
   if (event.target instanceof Element && event.target.closest('dialog')) return
   event.preventDefault()
   back()
@@ -361,7 +427,7 @@ onBeforeUnmount(() => {
              with no line. -->
         <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background to-background/60 mask-b-from-[calc(100%-var(--spacing-top-fade))] backdrop-blur-lg backdrop-saturate-140" />
         <template v-if="view === 'conversation'">
-          <ConversationTop @open-settings="openSettings" @update="askUpdate" />
+          <ConversationTop @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
           <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
             <CircleAlertIcon />
             <AlertDescription>{{ state.banner }}</AlertDescription>
@@ -375,10 +441,10 @@ onBeforeUnmount(() => {
             id="back-to-conversation"
             variant="ghost"
             class="gap-1 pr-4 pl-2 text-base font-semibold"
-            :aria-label="backToSettings ? undefined : view === 'log' ? W.log.back : view === 'reader' ? W.reader.back : W.settings.back"
+            :aria-label="backNamed"
             @click="back"
           >
-            <ChevronLeftIcon class="size-icon" />{{ backToSettings ? W.settings.title : view === 'reader' ? W.reader.backShort : W.settings.backShort }}
+            <ChevronLeftIcon class="size-icon" />{{ backWords }}
           </Button>
           <ReaderShare v-if="view === 'reader' && topShares" data-testid="reader-share" :reader="reader" />
         </div>
@@ -396,6 +462,15 @@ onBeforeUnmount(() => {
       />
       <LogScreen v-else-if="view === 'log'" :class="UNDER_TOP" :about="about" @whole="openLog(null)" />
       <ReaderView v-else-if="view === 'reader'" :class="UNDER_TOP" :reader="reader" />
+      <FilesView
+        v-else-if="view === 'files'"
+        ref="filesView"
+        :class="UNDER_TOP"
+        :list="outputs"
+        :noticed="state.outputsNoticed"
+        @view="(file) => (viewing = file)"
+        @read="readFromFiles"
+      />
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
       <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">

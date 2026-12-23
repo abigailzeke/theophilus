@@ -6,6 +6,7 @@
 //   next is, counted on this device and kept current while the page is
 //   open; on a wide screen the two stand on one line;
 // - "Update now", a round button with a circular arrow, named by its text;
+// - the folder button, named Files, which opens the Files view;
 // - the gear button, named Settings.
 // A sentence saying an update could not be made is a band below the row.
 // The model and context are shown in MessageComposer, by
@@ -23,7 +24,7 @@
 // written on any device. From half the context, "Update now" is amber like
 // the context's ring. The memory line then asks for an update in place of
 // when the next is due, except while an update is running.
-import { CircleAlertIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
+import { CircleAlertIcon, FolderIcon, RotateCwIcon, SettingsIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -35,7 +36,7 @@ import { memoryLine, updateHeld, updating, type MemoryLine } from '../lib/top'
 import { W } from '../lib/words'
 import AgentPortrait from './AgentPortrait.vue'
 
-const emit = defineEmits<{ openSettings: []; update: [] }>()
+const emit = defineEmits<{ openSettings: []; openFiles: []; update: [] }>()
 
 const state = store.state
 const agent = computed(() => state.names?.agent ?? '')
@@ -100,6 +101,9 @@ function update() {
       >
         <RotateCwIcon />
         <span class="sr-only">{{ W.top.updateNow }}</span>
+      </Button>
+      <Button id="open-files" variant="outline" size="round" :aria-label="W.header.openFiles" @click="emit('openFiles')">
+        <FolderIcon />
       </Button>
       <Button id="open-settings" variant="outline" size="round" :aria-label="W.header.openSettings" @click="emit('openSettings')">
         <SettingsIcon />
