@@ -207,12 +207,12 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 
 ## Coming soon
 
+- **Dashboard.** A screen of the App with a panel for each connected tool the user selects, showing that tool's current data.
 - **Voice.** Messages dictated by voice, and replies read aloud.
 - **Memory.** A revised consolidation that keeps each profile current and concise.
 - **API providers.** A model provider reached with an API key, as an alternative to Claude Code.
 - **iPhone app.** The App in a native shell on iPhone.
 - **Schedules and notifications.** Prompts that run at a set time, and messages the agent sends first.
-- **Dashboard.** A screen of the App with a panel for each connected tool the user selects, showing that tool's current data.
 - **Incognito chat.** A conversation that is not recorded in the memory.
 - **Hardened Docker deployment.** The memory kept out of the agent's reach, device pairing for the App, and backup and restore of the memory.
 
