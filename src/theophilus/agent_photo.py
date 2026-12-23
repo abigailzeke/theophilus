@@ -4,9 +4,9 @@ its own bytes.
 
 The photo is one file of Theophilus's own, FILE_NAME in the directory it
 is given, the Settings file's: apart from the Workspace and from the
-memory, which knows nothing of it. It is written whole and atomically (a
-new file beside it, synced, moved over it), readable by its owner only,
-and replaced whole by the next. The agent is told nothing of it.
+memory, which knows nothing of it. It is written whole and atomically
+(theophilus.whole_file), readable by its owner only, and replaced whole by
+the next. The agent is told nothing of it.
 
 Only a small picture is kept, whoever sent it: the App prepares one, and
 nothing the App says of it is trusted. A picture is a JPEG, a PNG or a
@@ -51,17 +51,16 @@ the same readers with limits of its own.
         the extended format (VP8X) at the canvas's size, with no
         animation"""
 
-import contextlib
-import fnmatch
 import hashlib
 import os
 import stat
-import tempfile
 import threading
 import zlib
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+
+from theophilus.whole_file import sync_folder, write_whole
 
 # The photo's file, in the directory it is kept in.
 FILE_NAME = "agent-photo"
@@ -191,11 +190,6 @@ def picture_of(data: bytes, limit: int = LIMIT, side: int = SIDE) -> Picture:
     return Picture(kind, width, height)
 
 
-# The name prefix of a save's new file, until it is moved over the photo.
-_PREFIX = f".{FILE_NAME}."
-_SUFFIX = ".new"
-
-
 class AgentPhoto:
     """The agent's photo, FILE_NAME in directory: read, saved whole over
     the one before, and removed.
@@ -296,22 +290,7 @@ class AgentPhoto:
         picture = picture_of(data)
         data = bytes(data)
         with self._lock:
-            directory = self.path.parent
-            _remove_leftovers(directory)
-            descriptor, temporary = tempfile.mkstemp(
-                prefix=_PREFIX, suffix=_SUFFIX, dir=directory)
-            try:
-                os.fchmod(descriptor, 0o600)
-                with os.fdopen(descriptor, "wb") as file:
-                    file.write(data)
-                    file.flush()
-                    os.fsync(file.fileno())
-                os.replace(temporary, self.path)
-            except BaseException:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(temporary)
-                raise
-            _sync_directory(directory)
+            write_whole(self.path, data)
         return Photo(data, picture, version_of(data))
 
     def remove(self) -> bool:
@@ -321,7 +300,7 @@ class AgentPhoto:
                 os.unlink(self.path)
             except FileNotFoundError:
                 return False
-            _sync_directory(self.path.parent)
+            sync_folder(self.path.parent)
         return True
 
 
@@ -329,27 +308,6 @@ def _entry_of(found: os.stat_result) -> tuple[int, int, int, int, int, int]:
     """Return a file's entry, as a reading tells it apart from another."""
     return (found.st_dev, found.st_ino, found.st_mode, found.st_size,
             found.st_mtime_ns, found.st_ctime_ns)
-
-
-def _remove_leftovers(directory: Path) -> None:
-    """Remove the new files that cut-off saves left in directory: each a
-    file or a link named as a save names its own. A folder so named is
-    left."""
-    for name in os.listdir(directory):
-        if fnmatch.fnmatchcase(name, f"{_PREFIX}*{_SUFFIX}"):
-            with contextlib.suppress(OSError):
-                if not os.path.isdir(directory / name) or \
-                        os.path.islink(directory / name):
-                    os.unlink(directory / name)
-
-
-def _sync_directory(directory: Path) -> None:
-    """Flush the directory's entries, as just changed, to disk."""
-    descriptor = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
 
 
 # The readers. Each takes the whole file, returns its width and height, and

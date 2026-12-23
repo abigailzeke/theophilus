@@ -1,8 +1,8 @@
 """Claude Code's names for tools, and its rule for an MCP server's name.
 
 The Claude Code adapter, Guardrails, the log's recording, User settings,
-Connections and the composition root read tools by these names. A second
-provider replaces this module."""
+Connections, the tool registry's sources and the composition root read
+tools by these names. A second provider replaces this module."""
 
 import re
 

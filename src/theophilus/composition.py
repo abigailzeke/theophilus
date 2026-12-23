@@ -80,6 +80,17 @@ What the parts share:
   until the Chat turn closes the turn's files, once the reply is written.
   The Tool server's tools the agent calls unasked, UNASKED, are given to
   Guardrails and to the Chat turn's provider from that one constant.
+- The dashboard: the panels' definitions, the tool registry, the server's
+  own data and the user's choices, joined by Dashboard, which the API
+  server reads. The registry's sources are the Tool server's table without
+  the permission tool, which is not the agent's; the user's connections;
+  the servers seen; and the Chat turn's built-in tools. The Tool server's
+  table comes before the servers seen, so that the agent's tools of it are
+  the table's, whatever a run lists. The own data is read through proxies
+  of the dashboard's own, so the log has what it reads under "dashboard".
+  What fills a panel is bound to its sources here, each by its word in a
+  definition, and no source is the provider's: no run is started for a
+  panel.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
@@ -172,14 +183,25 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 # The parts it wires.
-from theophilus import __version__
+from theophilus import (
+    __version__,
+    own_data,
+    panel_definitions,
+    tool_registry,
+    tool_sources,
+)
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import Scheduler, next_start
 from theophilus.adapters.inbound.worker import Worker
 from theophilus.adapters.outbound.claude_code import (
+    FROM_ACCOUNT,
+    FROM_SERVER_LIST,
+    FROM_TOOL_SERVER,
+    TOOLS,
     ChildProcessRunner,
     ClaudeCodeProvider,
     Run,
@@ -202,10 +224,14 @@ from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.agent_photo import AgentPhoto
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
+from theophilus.conversation import memory_update
+from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.guardrails import Guardrails
 from theophilus.http_guard import LOOPBACK
 from theophilus.notices import NoticeBoard
+from theophilus.outputs import Outputs
 from theophilus.ports.log import Log
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import SERVERS
@@ -464,7 +490,7 @@ class Theophilus:
                                               "user_settings")
                        for caller in ("chat_turn", "first_words",
                                       "api_server", "naming", "provider",
-                                      "theophilus")}
+                                      "dashboard", "theophilus")}
         settings_of["guardrails"] = recorder.proxy(settings, "guardrails",
                                                    "user_settings")
         self.settings = settings_of["theophilus"]
@@ -485,7 +511,8 @@ class Theophilus:
         memory_of = {caller: recorder.proxy(memory, caller, "memory")
                      for caller in ("chat_turn", "first_words", "naming",
                                     "wrap_up", "memory_task", "worker",
-                                    "scheduler", "api_server", "theophilus")}
+                                    "scheduler", "api_server", "dashboard",
+                                    "theophilus")}
         memory_of["tool_server"] = recorder.proxy(memory, "tool_server",
                                                   "memory", stamp="current")
         self.memory = memory_of["theophilus"]
@@ -493,12 +520,13 @@ class Theophilus:
 
         # A message's files, in the Workspace, behind a proxy for each
         # caller: the API server, which stores and serves them, the
-        # Scheduler, which forgets them, and the Tool server, which presents
-        # the agent's.
+        # Scheduler, which forgets them, the Tool server, which presents
+        # the agent's, and the dashboard, which lists the newest under
+        # outputs/.
         files = WorkspaceFiles(configuration.workspace)
         self._files_of = {caller: recorder.proxy(files, caller, "files")
                           for caller in ("api_server", "scheduler",
-                                         "tool_server")}
+                                         "tool_server", "dashboard")}
         # The file board: each file the agent presents, published by the
         # Tool server and watched by the stream of the reply it goes with.
         self.board = FileBoard()
@@ -623,6 +651,7 @@ class Theophilus:
             settings_of["api_server"],
             found=None if offer is None else ClaudeCodeServers(offer).read,
             deployment=configuration.connectors)
+        self.dashboard = self._dashboard(settings_of["dashboard"])
         self._theophilus_names = _names_of(settings_of["theophilus"])
         self.worker = Worker(
             recorder.memory_task(partial(
@@ -684,7 +713,7 @@ class Theophilus:
             # day starts, and the next start of a day, reckoned as the
             # Scheduler reckons it.
             day_start_hour=api.day_start_hour,
-            next_day_start=lambda hour: next_start(self._clock(), hour),
+            next_day_start=self._next_day_start,
             first_words=self.first_words, agent_photo=self.agent_photo,
             model_choices=self._model_choices,
             chosen_models=_models_of(self._api_settings),
@@ -701,6 +730,7 @@ class Theophilus:
             self.memory_provider.reports_usage,
             mcp_servers=self.servers_seen.read,
             connections=self.connections,
+            dashboard=self.dashboard,
             seconds=self._seconds,
             app_files=built_app(self.app_files), log=self.log,
             last_reply=self.recorder.last_reply,
@@ -791,6 +821,68 @@ class Theophilus:
             name = None
         self.recorder.record("theophilus", "stopping",
                              fields={"signal": name})
+
+    def _dashboard(self, settings: Any) -> Dashboard:
+        """Wire the dashboard: the registry over its sources, the server's
+        own data, and the user's choices, in a file beside the Settings
+        file, behind a recording proxy.
+
+        settings is a User settings, read for whether the account's
+        connectors are on."""
+        memory = self._memory_of["dashboard"]
+        recorder = self.recorder
+        kinds = {FROM_TOOL_SERVER: tool_registry.OWN,
+                 FROM_SERVER_LIST: tool_registry.CONNECTION,
+                 FROM_ACCOUNT: tool_registry.ACCOUNT}
+
+        def off() -> tuple[str, ...]:
+            """The kinds of tool that are turned off now."""
+            return () if connectors_on(
+                settings, self.configuration.connectors) \
+                else (tool_registry.ACCOUNT,)
+
+        def servers_seen() -> tuple[tool_registry.Entry, ...]:
+            seen = self.servers_seen.read()
+            return () if seen is None else \
+                tool_sources.last_run(seen[1], kinds, off())
+
+        registry = tool_registry.ToolRegistry((
+            lambda: tool_sources.own(
+                name for name in self.tools.table
+                if name != PERMISSION_TOOL),
+            lambda: tool_sources.connections(
+                server["name"] for server in self.connections.servers()),
+            servers_seen,
+            lambda: tool_sources.built_in(TOOLS)))
+        data = own_data.OwnData(
+            update=partial(memory_update, SimpleNamespace(
+                open_session=memory.open_session,
+                read_messages=memory.read_messages,
+                consolidation_state=memory.consolidation_state,
+                consolidation_begun=memory.consolidation_begun,
+                consolidation_requested_by=memory.consolidation_requested_by,
+                failed_consolidations=memory.failed_consolidations,
+                day_start_hour=memory.day_start_hour,
+                next_day_start=self._next_day_start)),
+            usage=self.usage.read,
+            newest=Outputs(self._files_of["dashboard"]).newest)
+        sources = {
+            panel_definitions.OWN:
+                lambda definition, tool: data.read(definition.id),
+            panel_definitions.TOOL:
+                lambda definition, tool: own_data.tool_blocks(tool)}
+        return Dashboard(
+            panel_definitions.shipped(), registry=registry.read,
+            unseen=lambda id: tool_sources.unseen(id, off()),
+            choices=recorder.proxy(
+                DashboardFile(self.configuration.settings_dir), "api_server",
+                "dashboard"),
+            fill=recorder.filling(partial(fill, sources)))
+
+    def _next_day_start(self, hour: int) -> datetime:
+        """The next start of a day after now, for the hour a day starts, as
+        the Scheduler reckons it."""
+        return next_start(self._clock(), hour)
 
     def _new_session(self) -> str | None:
         """The App's "Update now", called with the turn held.

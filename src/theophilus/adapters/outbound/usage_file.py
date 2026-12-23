@@ -2,7 +2,7 @@
 file of its own, usage.json, in the directory it is given.
 
 The file is JSON with a version number, readable by its owner only, and
-written whole and atomically:
+written whole and atomically (theophilus.whole_file):
 
   {"version": 1, "window", "used", "resets_at"}
 
@@ -18,15 +18,17 @@ UsageUnavailable, with why under reason, and the next save replaces it:
   other_version  it is at another version, as a later release may write
   not_written    a usage could not be written"""
 
+import contextlib
 import json
 import stat
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from theophilus.ports.provider import Usage
 from theophilus.ports.usage_store import UsageUnavailable
-from theophilus.whole_file import write_whole
+from theophilus.whole_file import NotFlushed, write_whole
 
 # The file's name, in the directory it is kept in.
 FILE_NAME = "usage.json"
@@ -39,10 +41,12 @@ KEYS = frozenset({"version", "window", "used", "resets_at"})
 
 
 class UsageFile:
-    """The Usage store port, with the usage in FILE_NAME in directory."""
+    """The Usage store port, with the usage in FILE_NAME in directory.
+    Usages are written one at a time."""
 
     def __init__(self, directory: Path) -> None:
         self.path = Path(directory) / FILE_NAME
+        self._lock = threading.Lock()
 
     def read(self) -> Usage | None:
         try:
@@ -76,9 +80,12 @@ class UsageFile:
                 "used": usage.used,
                 "resets_at": usage.resets_at.astimezone(
                     timezone.utc).isoformat()}
+        text = json.dumps(data, indent=2, allow_nan=False) + "\n"
         try:
-            write_whole(self.path,
-                        json.dumps(data, indent=2, allow_nan=False) + "\n")
+            # A usage in its place is kept, and is no failure where only its
+            # folder could not be flushed after it.
+            with self._lock, contextlib.suppress(NotFlushed):
+                write_whole(self.path, text.encode("utf-8"))
         except OSError as error:
             raise self._unavailable(f"cannot be written ({error.strerror})",
                                     "not_written") from error

@@ -10,7 +10,8 @@ nanosecond, by which the App puts a page read again over what it holds.
 Its ID, output_id of its path, is what the App tells one file of the list
 from another by, and what orders files changed at one instant; no route
 takes it. Outputs.open opens one by its path for its bytes to be served,
-as a message's file is.
+as a message's file is. Outputs.newest gives the first of the same order as
+the port lists them, with nothing opened.
 
 Whether a file can be opened is decided by the rules a file presented is
 held to (theophilus.file_types): its name, its size, and what its bytes
@@ -28,6 +29,7 @@ import hashlib
 import re
 import threading
 from collections import OrderedDict
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from typing import Any
@@ -85,6 +87,13 @@ def cursor_of(output: Output) -> str:
     return f"{output.changed}.{output_id(output.path)}"
 
 
+def changed_at(output: Output) -> str:
+    """When a file under OUTPUTS was last changed, to the second, in ISO
+    8601 with its offset, in UTC."""
+    return datetime.fromtimestamp(output.changed // 10 ** 9,
+                                  timezone.utc).isoformat()
+
+
 class Outputs:
     """The files under OUTPUTS, read through files, the Files port. It may
     be called from any thread."""
@@ -107,9 +116,7 @@ class Outputs:
         is left out. Raises UnknownPage for a cursor not of the form a page
         gives."""
         after = None if before is None else _place(before)
-        listed = sorted(((_place(cursor_of(each)), each)
-                         for each in self._files.outputs()),
-                        key=lambda pair: pair[0])
+        listed = _in_order(self._files.outputs())
         if after is not None:
             listed = [pair for pair in listed if pair[0] > after]
         page = [output for _, output in listed[:OUTPUTS_PAGE]]
@@ -117,6 +124,13 @@ class Outputs:
         return {"files": [each for each in shown if each is not None],
                 "before": cursor_of(page[-1]) if len(listed) > len(page)
                 else None}
+
+    def newest(self, most: int) -> tuple[Output, ...]:
+        """Return the first files of page's order, at most most, each as the
+        port lists it. None is opened, so one that cannot be is among them.
+        """
+        return tuple(output for _, output in
+                     _in_order(self._files.outputs(most))[:most])
 
     def open(self, path: str) -> tuple[Opened, Found, str] | str:
         """Open the file under OUTPUTS at path, relative to the Workspace,
@@ -167,8 +181,7 @@ class Outputs:
                     height=found.height if found else None,
                     direction="presented"),
                 "folder": "/".join(path.parent.relative_to(OUTPUTS).parts),
-                "changed": datetime.fromtimestamp(
-                    output.changed // 10 ** 9, timezone.utc).isoformat(),
+                "changed": changed_at(output),
                 "cursor": cursor_of(output),
                 "refused": refused}
 
@@ -220,6 +233,13 @@ class Outputs:
             return None
         self._verdicts.move_to_end(path)
         return known
+
+
+def _in_order(outputs: Iterable[Output]
+              ) -> list[tuple[tuple[int, str], Output]]:
+    """Files under OUTPUTS, each with its place, the newest first."""
+    return sorted(((_place(cursor_of(each)), each) for each in outputs),
+                  key=lambda pair: pair[0])
 
 
 def _refused(path: str, size: int) -> str | None:

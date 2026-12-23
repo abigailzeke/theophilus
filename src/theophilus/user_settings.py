@@ -50,10 +50,9 @@ grants.
   not saved twice.
 
 The file is JSON with a version number, readable by its owner only, and
-written whole and atomically: a new file beside it, synced, is moved over
-it. A missing file reads as settings with no names. A file that cannot be
-read as settings raises SettingsUnreadable, which names the file, and is
-never written over."""
+written whole and atomically (theophilus.whole_file). A missing file reads
+as settings with no names. A file that cannot be read as settings raises
+SettingsUnreadable, which names the file, and is never written over."""
 
 import json
 import re
@@ -385,8 +384,8 @@ class UserSettings:
             data[MODELS] = dict(settings.models)
         if settings.connectors is not None:
             data[CONNECTORS] = settings.connectors
-        write_whole(self.path,
-                    json.dumps(data, indent=2, allow_nan=False) + "\n")
+        text = json.dumps(data, indent=2, allow_nan=False) + "\n"
+        write_whole(self.path, text.encode("utf-8"))
 
 
 def _settings(data: Any, path: Path) -> Settings:

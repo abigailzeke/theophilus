@@ -1,0 +1,294 @@
+"""The dashboard's routes, over real HTTP: GET /api/dashboard, which gives
+the panels as the Dashboard joins them, and PUT /api/dashboard/<id>, which
+shows or hides one, each refusal by its own case; both held to the checks
+of every other route, and neither with a word of a panel in the log. The
+Dashboard is the real one, over the definitions that ship, tools made up
+here, and a file of its own."""
+
+import json
+import os
+import re
+from functools import partial
+from urllib.parse import quote
+
+import pytest
+
+from fakes import FakeLog
+from log_support import eventually, requests_logged
+from test_api_server import World
+from theophilus.adapters.inbound.api_server import (
+    DASHBOARD,
+    NOTICE_HEADER,
+    NOTICED_READS,
+    PANEL,
+    ROUTES,
+)
+from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard_file import FILE_NAME, DashboardFile
+from theophilus.notices import NoticeBoard
+from theophilus.panel_blocks import NotFilled
+from theophilus.panel_definitions import shipped
+from theophilus.ports.log import refused
+from theophilus.recording import Recorder
+from theophilus.tool_registry import ACCOUNT, CONNECTED, Entry
+from theophilus.tool_sources import unseen
+from theophilus.user_settings import SettingsUnreadable
+
+MAIL = "account:claude.ai Example Mail"
+# A word of a panel, which no log entry may hold.
+WORD = "Zanzibar"
+LINE = {"kind": "text", "text": f"{WORD} at nine."}
+
+
+class Panels(World):
+    """The API server with a real Dashboard, whose file is in folder."""
+
+    def __init__(self, folder):
+        self.log = FakeLog()
+        self.folder = folder
+        self.tools = [Entry(MAIL, ACCOUNT, "Example Mail", CONNECTED)]
+        recorder = Recorder(self.log)
+        super().__init__([], log=self.log, notices=NoticeBoard(first=0),
+                         dashboard=Dashboard(
+            shipped(), registry=lambda: self.tools, unseen=unseen,
+            choices=recorder.proxy(DashboardFile(folder), "api_server",
+                                   "dashboard"),
+            fill=recorder.filling(partial(fill, {
+                "own": lambda definition, tool: self.own(definition),
+                "tool": lambda definition, tool: []}))))
+
+    def own(self, definition):
+        return [LINE] if definition.id != "memory" else []
+
+    def panels(self):
+        status, _, body = self.request("GET", "/api/dashboard")
+        assert status == 200, body
+        return body["panels"]
+
+    def show(self, panel, shown, **given):
+        return self.request("PUT", f"/api/dashboard/{quote(panel, safe='')}",
+                            {"shown": shown}, **given)
+
+    def logged(self, name):
+        return [entry for entry in self.log.entries
+                if (entry.component, entry.name) == ("dashboard", name)]
+
+
+@pytest.fixture
+def world(tmp_path):
+    made = Panels(tmp_path)
+    yield made
+    made.server.stop()
+    assert made.log.refused == []
+
+
+def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
+        world):
+    assert ROUTES[DASHBOARD] == ("GET",) and ROUTES[PANEL] == ("PUT",)
+    assert DASHBOARD in NOTICED_READS
+    world.server.notices.announce("panels")
+    _, headers, _ = world.request("GET", "/api/dashboard")
+    assert headers[NOTICE_HEADER] == "1"
+    assert headers["Content-Type"] == "application/json"
+    assert headers["Cache-Control"] == "no-store"
+
+
+def test_every_panel_is_given_the_hidden_among_them(world):
+    assert world.panels() == [
+        {"id": "memory", "title": "Memory", "tool": None, "state": None,
+         "shown": True, "blocks": [], "failure": None},
+        {"id": "usage", "title": "Usage", "tool": None, "state": None,
+         "shown": True, "blocks": [LINE], "failure": None},
+        {"id": "files", "title": "Recent files", "tool": None, "state": None,
+         "shown": True, "blocks": [LINE], "failure": None},
+        {"id": MAIL, "title": "Example Mail", "tool": MAIL,
+         "state": "connected", "shown": False, "blocks": [],
+         "failure": None}]
+
+
+def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):
+    status, _, body = world.show(MAIL, True)
+    assert status == 200 and body == {"panels": world.panels()}
+    assert [panel["shown"] for panel in body["panels"]] == [True] * 4
+    status, _, body = world.show("usage", False)
+    assert [(panel["shown"], panel["blocks"]) for panel in body["panels"]
+            ][1] == (False, [])
+    kept = json.loads((world.folder / FILE_NAME).read_text())
+    assert kept["shown"] == {MAIL: True, "usage": False}
+
+
+@pytest.mark.parametrize("body", [
+    None, True, [], {}, {"shown": 1}, {"shown": None}, {"shown": "true"},
+    {"on": True}, {"shown": True, "id": "memory"}])
+def test_a_body_of_another_shape_is_refused_and_nothing_kept(world, body):
+    status, _, data = world.request("PUT", "/api/dashboard/memory",
+                                    raw=json.dumps(body).encode())
+    assert (status, data) == (400, {
+        "error": "bad_request", "message": "The body is a JSON object with "
+                                           "exactly shown, which is true or "
+                                           "false."})
+    assert not (world.folder / FILE_NAME).exists()
+    assert world.server.notices.number() == 0
+
+
+@pytest.mark.parametrize("path", [
+    f"/api/dashboard/{WORD}", "/api/dashboard/", "/api/dashboard/%FF",
+    "/api/dashboard/memory%00", "/api/dashboard/Memory",
+    f"/api/dashboard/account%3Aclaude.ai%20{WORD}"])
+def test_an_id_no_panel_has_is_refused_kept_nowhere_and_not_logged(world,
+                                                                   path):
+    status, _, data = world.request("PUT", path, {"shown": True})
+    assert (status, data) == (404, {"error": "unknown_panel",
+                                    "message": "No panel has that ID now."})
+    assert not (world.folder / FILE_NAME).exists()
+    assert world.server.notices.number() == 0
+    assert requests_logged(world.log) == ["PUT /api/dashboard/<id> 404"]
+    assert WORD not in repr(world.log.entries)
+
+
+@pytest.mark.parametrize("method, path, allowed", [
+    ("PUT", "/api/dashboard", "GET"), ("HEAD", "/api/dashboard", "GET"),
+    ("POST", "/api/dashboard", "GET"), ("GET", "/api/dashboard/memory", "PUT"),
+    ("DELETE", "/api/dashboard/memory", "PUT")])
+def test_each_route_takes_its_own_method_alone(world, method, path, allowed):
+    status, headers, _ = world.request(method, path)
+    assert (status, headers["Allow"]) == (405, allowed)
+
+
+def test_both_are_held_to_the_host_and_the_write_to_the_origin(world):
+    elsewhere = {"Host": "elsewhere.example"}
+    assert world.request("GET", "/api/dashboard", headers=elsewhere)[0] == 421
+    assert world.show("memory", False, headers=elsewhere)[0] == 421
+    assert world.show("memory", False, headers={
+        "Origin": "https://attacker.example"})[0] == 403
+    assert not (world.folder / FILE_NAME).exists()
+
+
+def test_a_settings_file_that_cannot_be_read_is_said_as_everywhere(world):
+    def broken():
+        raise SettingsUnreadable(world.folder / "settings.json", "is broken")
+    world.server.dashboard._registry = broken
+    status, _, data = world.request("GET", "/api/dashboard")
+    assert (status, data["error"]) == (500, "settings_unreadable")
+
+
+def test_a_choice_that_cannot_be_kept_fails_and_announces_nothing(world):
+    (world.folder / FILE_NAME).mkdir()
+    status, _, data = world.show("memory", False)
+    assert (status, data["error"]) == (500, "failed")
+    assert str(world.folder) not in data["message"]
+    assert world.server.notices.number() == 0
+
+
+def test_a_file_that_cannot_be_read_once_is_kept_and_says_failed(
+        world, monkeypatch):
+    world.show("usage", False)
+    kept = (world.folder / FILE_NAME).read_bytes()
+    number = world.server.notices.number()
+    opening = os.open
+
+    def failing(path, flags, *given, **named):
+        if path == world.folder / FILE_NAME:
+            raise OSError(5, "Input/output error")
+        return opening(path, flags, *given, **named)
+    monkeypatch.setattr(os, "open", failing)
+    status, _, data = world.show("memory", False)
+    monkeypatch.undo()
+    assert (status, data) == (500, {"error": "failed",
+                                    "message": "Something went wrong."})
+    assert (world.folder / FILE_NAME).read_bytes() == kept
+    assert world.server.notices.number() == number
+
+
+def test_a_file_of_a_newer_version_is_kept_and_the_choice_refused(world):
+    newer = b'{"version": 2, "shown": {"usage": false}, "interval": 15}'
+    (world.folder / FILE_NAME).write_bytes(newer)
+    assert [panel["shown"] for panel in world.panels()][:3] == [True] * 3
+    status, _, data = world.show("memory", False)
+    assert (status, data) == (409, {
+        "error": "newer_version",
+        "message": "These choices were saved by a newer version of "
+                   "Theophilus, and this version cannot change them."})
+    assert (world.folder / FILE_NAME).read_bytes() == newer
+    assert world.server.notices.number() == 0
+    [entry] = world.logged("dashboard.show")
+    assert (entry.level, entry.outcome, entry.fields["reason"]) == (
+        "warning", "ChoiceRefused", "newer_version")
+
+
+# The log.
+
+
+def test_a_choice_is_logged_by_the_panels_id_and_what_was_chosen(world):
+    world.show(MAIL, True)
+    [entry] = world.logged("dashboard.show")
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "info", "ok", {"caller": "api_server", "panel": MAIL, "on": True})
+    assert requests_logged(world.log) == ["PUT /api/dashboard/<id> 200"]
+    # A file that was read, or is missing, leaves no entry of its reading.
+    assert world.logged("dashboard.read") == []
+
+
+def test_a_file_that_counts_as_no_choice_is_logged_with_why(world):
+    (world.folder / FILE_NAME).write_text(f'{{"{WORD}": 1}}')
+    assert [panel["shown"] for panel in world.panels()] == [
+        True, True, True, False]
+    [entry] = world.logged("dashboard.read")
+    assert (entry.level, dict(entry.fields)) == (
+        "warning", {"caller": "api_server", "reason": "not_choices"})
+
+
+def test_each_panel_filled_is_logged_and_never_a_word_of_it(world):
+    assert WORD in json.dumps(world.panels())
+    eventually(lambda: requests_logged(world.log))
+    filled = world.logged("panel_filled")
+    assert [(entry.level, entry.outcome, dict(entry.fields))
+            for entry in filled] == [
+        ("debug", "ok", {"panel": panel, "dropped": 0})
+        for panel in ("memory", "usage", "files")]
+    assert all(entry.duration_ms is not None for entry in filled)
+    assert WORD not in repr(world.log.entries)
+
+
+def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
+    def own(definition):
+        if definition.id == "memory":
+            raise RuntimeError(f"{WORD} is not here")
+        return [LINE, {"kind": "text", "text": f"{WORD}\n"}, WORD]
+    world.own = own
+    first, second, *_ = world.panels()
+    assert (first["blocks"], first["failure"]) == ([], "failed")
+    assert (second["blocks"], second["failure"]) == ([LINE], None)
+    memory, usage, _ = world.logged("panel_filled")
+    assert (memory.level, memory.outcome, memory.fields["panel"]) == (
+        "error", "RuntimeError", "memory")
+    # Where it failed, as any other unexpected failure is logged: by each
+    # frame's file, line and function, the last the one that raised.
+    assert set(memory.fields) == {"panel", "trace"}
+    assert re.fullmatch(r"(?:[\w.]+:\d+ in [\w<>]+\n?)+",
+                        memory.fields["trace"])
+    assert memory.fields["trace"].splitlines()[-1].startswith(
+        "test_api_server_dashboard.py:")
+    assert (usage.level, usage.outcome, dict(usage.fields)) == (
+        "warning", "ok", {"panel": "usage", "dropped": 2})
+    assert WORD not in repr(world.log.entries)
+
+
+def test_a_panel_whose_failure_is_expected_is_logged_with_no_trace(world):
+    def own(definition):
+        raise NotFilled("memory_unavailable")
+    world.own = own
+    assert world.panels()[0]["failure"] == "memory_unavailable"
+    entry = world.logged("panel_filled")[0]
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "warning", "NotFilled", {"panel": "memory",
+                                 "reason": "memory_unavailable"})
+
+
+def test_a_panels_id_longer_than_a_name_is_cut_in_the_log(world):
+    id = f"account:claude.ai {'x' * 300}"
+    world.tools = [Entry(id, ACCOUNT, "x" * 300, CONNECTED)]
+    assert world.show(id, True)[0] == 200
+    [entry] = world.logged("dashboard.show")
+    assert len(entry.fields["panel"]) <= 200 and refused(entry) is None
+    assert world.panels()[-1]["id"] == id

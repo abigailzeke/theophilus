@@ -1,0 +1,151 @@
+"""The server's own data for the dashboard: a read model of what the
+server knows by itself, as the blocks of its three panels, and of a tool,
+as those of the generic one.
+
+  memory  how the memory's latest update stands, when the memory was last
+          updated and when it next is, as conversation.memory_update
+          gives them
+  usage   the share of the account's usage window that is spent, as the
+          latest run reported it
+  files   the newest files under outputs/, each by its name and when it
+          was last changed
+
+Each is read when it is asked for, through what the class is given, and
+nothing of it is kept. Where the server has nothing yet, a panel says so:
+the memory's says that it has not been updated, with its next update; the
+usage's and the files' hold one line of text. A file whose name leaves
+nothing to read is left out. No model is called. Data
+that cannot be read raises NotFilled for a memory that is unavailable, and
+whatever else was raised as it is."""
+
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import PurePosixPath
+from typing import Any
+
+from theophilus.outputs import changed_at
+from theophilus.panel_blocks import (
+    GOOD,
+    LIST,
+    METER,
+    PAIRS,
+    STATUS,
+    TEXT,
+    WAITING,
+    WRONG,
+    NotFilled,
+    one_line,
+)
+from theophilus.ports.files import Output
+from theophilus.ports.memory import MemoryUnavailable
+from theophilus.ports.provider import Usage
+from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.tool_registry import Entry
+
+# The panels, by their definitions' IDs.
+MEMORY = "memory"
+USAGE = "usage"
+FILES = "files"
+
+# The most files of the files' panel, and the most characters, its dot
+# among them, that the end of a file's name is taken for its extension by.
+FILES_SHOWN = 5
+EXTENSION_LENGTH = 16
+
+# The window of the usage that has a name of its own, in seconds.
+WEEK_SECONDS = 7 * 24 * 60 * 60
+
+# How the memory's latest update stands, by the state memory_update gives:
+# a tone, and the words a user reads.
+STANDINGS = {None: (WAITING, "Not updated yet"),
+             "pending": (WAITING, "Updating"),
+             "done": (GOOD, "Updated"),
+             "failed": (WRONG, "Update failed")}
+
+# The other words a user reads.
+LAST_UPDATE = "Last update"
+NEXT_UPDATE = "Next update"
+WEEK = "Week"
+OTHER_WINDOW = "Current period"
+NO_USAGE = "No usage reported yet."
+NO_FILES = "No files yet."
+TOOLS = "Tools"
+
+# Why a panel could not be filled, for a memory that is unavailable.
+MEMORY_UNAVAILABLE = "memory_unavailable"
+
+# What fills a panel: its blocks, each a JSON object.
+Blocks = list[dict[str, Any]]
+
+
+class OwnData:
+    """The server's own panels, read through what it is given.
+
+    update: returns how the memory's latest update stands, as
+        conversation.memory_update does.
+    usage: returns the account's latest Usage, or None.
+    newest: given how many, returns the newest files under outputs/, the
+        newest first."""
+
+    def __init__(self, *, update: Callable[[], Mapping[str, Any]],
+                 usage: Callable[[], Usage | None],
+                 newest: Callable[[int], Sequence[Output]]) -> None:
+        self._update = update
+        self._usage = usage
+        self._newest = newest
+        self._panels: Mapping[str, Callable[[], Blocks]] = {
+            MEMORY: self._memory, USAGE: self._used, FILES: self._files}
+
+    def read(self, panel: str) -> Blocks:
+        """Return the blocks of the panel whose ID is panel, read now."""
+        return self._panels[panel]()
+
+    def _memory(self) -> Blocks:
+        try:
+            update = self._update()
+        except (MemoryUnavailable, MemoryKeyUnavailable) as error:
+            raise NotFilled(MEMORY_UNAVAILABLE) from error
+        tone, text = STANDINGS[update["latest"]]
+        times = ((LAST_UPDATE, update["updated_at"]),
+                 (NEXT_UPDATE, update["next_update_at"]))
+        return [{"kind": STATUS, "tone": tone, "text": text},
+                {"kind": PAIRS, "pairs": [{"name": name, "time": time}
+                                          for name, time in times
+                                          if time is not None]}]
+
+    def _used(self) -> Blocks:
+        usage = self._usage()
+        if usage is None:
+            return [{"kind": TEXT, "text": NO_USAGE}]
+        return [{"kind": METER,
+                 "label": WEEK if usage.window == WEEK_SECONDS
+                 else OTHER_WINDOW,
+                 "share": usage.used,
+                 "resets_at": usage.resets_at.isoformat(
+                     timespec="seconds")}]
+
+    def _files(self) -> Blocks:
+        newest = self._newest(FILES_SHOWN)
+        if not newest:
+            return [{"kind": TEXT, "text": NO_FILES}]
+        named = [(_name_shown(output), output) for output in newest]
+        return [{"kind": LIST, "items": [
+            {"title": name, "time": changed_at(output)}
+            for name, output in named if name]}]
+
+
+def _name_shown(output: Output) -> str:
+    """A file's name as one line, with its extension where it is cut; or ""
+    for a name that leaves nothing to read, as one of spaces alone."""
+    path = PurePosixPath(output.path)
+    extension = len(path.suffix)
+    return one_line(path.name,
+                    extension if extension <= EXTENSION_LENGTH else 0)
+
+
+def tool_blocks(tool: Entry | None) -> Blocks:
+    """The blocks of the generic panel: how many tools a registered tool
+    offers, or none where that is not known. Its state is the panel's."""
+    if tool is None or tool.tools is None:
+        return []
+    return [{"kind": PAIRS, "pairs": [
+        {"name": TOOLS, "value": f"{len(tool.tools):,}"}]}]

@@ -48,7 +48,8 @@ class Models(World):
             files=WorkspaceFiles(directory / "workspace"),
             record_attachment=lambda attachment:
             self.memory.record_attachment(attachment),
-            attachment=lambda id: self.memory.attachment(id), **server)
+            attachment=lambda id: self.memory.attachment(id),
+            dashboard=OnePanel(), **server)
         holder["connections"] = Connections(
             self.settings, found=lambda: {
                 "board": {"type": "http", "url": "https://b.example/mcp"}})
@@ -76,6 +77,16 @@ class Models(World):
         sending.join(5)
         unwatch(drain=2)
         return status
+
+
+class OnePanel:
+    """The dashboard, with one panel, "memory"."""
+
+    def read(self):
+        return {"panels": []}
+
+    def show(self, panel, shown):
+        return panel == "memory"
 
 
 class _Later:
@@ -184,6 +195,11 @@ WRITES = {
         lambda w: w.output("plan.md"),
         lambda w: w.http("DELETE", "/api/outputs/plan.md")[0],
         200, ["outputs"]),
+    # A panel shown or hidden: the dashboard, on every App, is read again.
+    ("PUT", "/api/dashboard/<id>"): (
+        None, lambda w: w.http("PUT", "/api/dashboard/memory",
+                               {"shown": False})[0],
+        200, ["panels"]),
     # A file no message names yet is in no read of the App's.
     ("POST", "/api/files"): (
         None, lambda w: w.http("POST", "/api/files", raw=b"Plan.",

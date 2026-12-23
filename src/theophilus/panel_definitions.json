@@ -1,0 +1,41 @@
+{
+  "panels": [
+    {
+      "id": "memory",
+      "title": "Memory",
+      "source": "own",
+      "shown": true,
+      "blocks": {
+        "status": ["tone", "text"],
+        "pairs": ["name", "time"]
+      }
+    },
+    {
+      "id": "usage",
+      "title": "Usage",
+      "source": "own",
+      "shown": true,
+      "blocks": {
+        "meter": ["label", "share", "resets_at"],
+        "text": ["text"]
+      }
+    },
+    {
+      "id": "files",
+      "title": "Recent files",
+      "source": "own",
+      "shown": true,
+      "blocks": {
+        "list": ["title", "time"],
+        "text": ["text"]
+      }
+    }
+  ],
+  "tool": {
+    "source": "tool",
+    "shown": false,
+    "blocks": {
+      "pairs": ["name", "value"]
+    }
+  }
+}

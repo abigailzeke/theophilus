@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fakes import FakeUsageStore
+from test_whole_file import folders_fail
 from theophilus.adapters.outbound.usage_file import FILE_NAME, UsageFile
 from theophilus.composition import _LatestUsage
 from theophilus.ports.provider import Usage
@@ -163,6 +164,17 @@ def test_a_save_that_fails_says_so_and_leaves_the_file_as_it_was(
     monkeypatch.undo()
     assert raised.value.reason == "not_written"
     assert store.read() == WEEK
+    assert os.listdir(tmp_path) == [FILE_NAME]
+
+
+def test_a_save_whose_folder_alone_is_not_flushed_has_kept_the_usage(
+        tmp_path, monkeypatch):
+    store = UsageFile(tmp_path)
+    store.save(WEEK)
+    folders_fail(monkeypatch)
+    later = Usage(604800, 0.52, RESETS)
+    store.save(later)
+    assert store.read() == later
     assert os.listdir(tmp_path) == [FILE_NAME]
 
 

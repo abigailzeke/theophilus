@@ -1,0 +1,153 @@
+"""The dashboard: its panels, each as the App reads one, joined from the
+panel definitions, the tool registry, what the user has chosen, and what
+fills each panel's source.
+
+The panels are, in order: each one defined; then one for every other
+registered tool, by the generic definition, in the registry's order; then
+one for each tool the user has chosen to show that no source of the
+registry names now, though it may name it again, as one of the account's
+connectors after a restart. A panel is shown as the user chose, or as its
+definition has it.
+
+Only a panel that is shown is filled, each time the dashboard is read, and
+nothing of it is kept. One that cannot be filled holds no block and says
+why in a word, and the others are filled all the same.
+
+This module joins, and knows none of what it joins from the inside: how a
+tool is found, where a panel's data comes from, or how a choice is kept.
+fill is handed to the class with its sources bound, so that a source added
+later changes nothing here."""
+
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Protocol
+
+from theophilus.panel_blocks import Fitted, NotFilled, fitted
+from theophilus.panel_definitions import Definition, Definitions
+from theophilus.tool_registry import NOT_SEEN, Entry
+
+# Why a panel could not be filled, for a failure that gives no word.
+FAILED = "failed"
+
+# What fills the panels of one source: given a panel's definition, and its
+# tool's entry or None, returns its blocks, or raises.
+Source = Callable[[Definition, Entry | None], object]
+
+
+class ChoiceRefused(Exception):
+    """A choice that its keeper does not write, since that would lose
+    others it cannot read. reason is a word for why, and the message names
+    nothing of what is kept."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Choices(Protocol):
+    """Where the user's choices are kept."""
+
+    def read(self) -> Any:
+        """Return what the user has chosen: an object whose shown holds
+        whether each panel is shown, by its ID, for those chosen."""
+        ...
+
+    def show(self, panel: str, shown: bool) -> None:
+        """Keep whether the panel whose ID is panel is shown. Raises
+        ChoiceRefused, or OSError, with every choice kept as it was."""
+        ...
+
+
+def fill(sources: Mapping[str, Source], definition: Definition,
+         tool: Entry | None) -> Fitted:
+    """Fill the panel of definition from its source, one of sources by its
+    name, and return the blocks that fit the definition."""
+    return fitted(sources[definition.source](definition, tool),
+                  definition.blocks)
+
+
+class Dashboard:
+    """The dashboard's panels.
+
+    definitions: the panels defined, and the generic definition.
+    registry: returns every registered tool's entry.
+    unseen: given the ID of a tool the registry does not hold now, returns
+        the entry of one it may hold again, with its state, or None.
+    choices: keeps which panels the user has chosen to show or to hide.
+    fill: fills a panel, given its definition and its tool's entry or None:
+        fill, above, with its sources bound."""
+
+    def __init__(self, definitions: Definitions, *,
+                 registry: Callable[[], Iterable[Entry]],
+                 unseen: Callable[[str], Entry | None],
+                 choices: Choices,
+                 fill: Callable[[Definition, Entry | None], Fitted]) -> None:
+        self._definitions = definitions
+        self._registry = registry
+        self._unseen = unseen
+        self._choices = choices
+        self._fill = fill
+
+    def read(self) -> dict[str, Any]:
+        """Return {"panels": [...]}, every panel in order, shown or hidden,
+        each {"id", "title", "tool", "state", "shown", "blocks",
+        "failure"}.
+
+        tool is the ID of the tool it shows, or None; state that tool's, one
+        of the registry's, NOT_SEEN for a tool that neither the registry
+        nor unseen knows, and None for a panel that shows no tool. blocks
+        are those that fit, and [] for a panel that is hidden, that has
+        nothing to say or that could not be filled; failure is None, or a
+        word for why it could not."""
+        chosen = self._choices.read().shown
+        return {"panels": [self._panel(definition, tool, chosen)
+                           for definition, tool in self._listed(chosen)]}
+
+    def show(self, panel: str, shown: bool) -> bool:
+        """Show or hide the panel whose ID is panel, as the user's choice.
+        Returns whether there is such a panel now; with none, nothing is
+        kept. Raises what Choices.show does."""
+        if not any(definition.id == panel for definition, _ in
+                   self._listed(self._choices.read().shown)):
+            return False
+        self._choices.show(panel, shown)
+        return True
+
+    def _listed(self, chosen: Mapping[str, bool]
+                ) -> list[tuple[Definition, Entry | None]]:
+        """Every panel's definition, in order, with its tool's entry."""
+        held = {entry.id: entry for entry in self._registry()}
+
+        def entry_of(id: str | None) -> Entry | None:
+            return None if id is None else held.get(id) or self._unseen(id)
+
+        defined = self._definitions.panels
+        named = {definition.tool for definition in defined}
+        tools = [entry for entry in held.values() if entry.id not in named]
+        tools += [entry for id, shown in chosen.items()
+                  if shown and id not in held and id not in named
+                  and (entry := entry_of(id)) is not None]
+        return [*((definition, entry_of(definition.tool))
+                  for definition in defined),
+                *((self._definitions.of_tool(entry.id, entry.title), entry)
+                  for entry in tools)]
+
+    def _panel(self, definition: Definition, tool: Entry | None,
+               chosen: Mapping[str, bool]) -> dict[str, Any]:
+        shown = chosen.get(definition.id, definition.shown)
+        blocks, failure = self._filled(definition, tool) if shown \
+            else ([], None)
+        return {"id": definition.id, "title": definition.title,
+                "tool": definition.tool,
+                "state": None if definition.tool is None else
+                NOT_SEEN if tool is None else tool.state,
+                "shown": shown, "blocks": blocks, "failure": failure}
+
+    def _filled(self, definition: Definition, tool: Entry | None
+                ) -> tuple[list[dict[str, Any]], str | None]:
+        """Return a panel's blocks and no failure, or none and why."""
+        try:
+            return list(self._fill(definition, tool).blocks), None
+        except NotFilled as error:
+            return [], error.reason
+        except Exception:
+            return [], FAILED

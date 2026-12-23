@@ -1,7 +1,8 @@
 """Small fakes of the API server's parts, for a test that builds a server
 and has no use for some of them. Each holds nothing and changes nothing:
 no permission request waits, no photo is kept, no connection is listed,
-no session's wrap-up has begun, and First words records nothing."""
+the dashboard has no panel, no session's wrap-up has begun, and First
+words records nothing."""
 
 import threading
 import time
@@ -95,6 +96,16 @@ class NoConnections:
         pass
 
 
+class NoDashboard:
+    """The dashboard, with no panel."""
+
+    def read(self) -> dict[str, Any]:
+        return {"panels": []}
+
+    def show(self, panel: str, shown: bool) -> bool:
+        return False
+
+
 def parts(**given: Any) -> dict[str, Any]:
     """Every part an ApiServer requires beside chat, naming, names,
     default_agent_name, open_session, read_messages and port, each a small
@@ -122,6 +133,7 @@ def parts(**given: Any) -> dict[str, Any]:
         "reports_usage": True,
         "mcp_servers": lambda: None,
         "connections": NoConnections(),
+        "dashboard": NoDashboard(),
         "seconds": time.monotonic,
         "log": FakeLog(),
         "last_reply": lambda session, messages: None,

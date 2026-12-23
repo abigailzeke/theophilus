@@ -42,6 +42,8 @@ gives its request and response.
   GET    /api/outputs                       the files under outputs/
   GET    /api/outputs/<path>                one of them
   DELETE /api/outputs/<path>                deletes one
+  GET    /api/dashboard                     the dashboard's panels
+  PUT    /api/dashboard/<id>                shows or hides one
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
@@ -56,7 +58,6 @@ import stat
 import sys
 import threading
 import time
-import traceback
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from functools import partial
@@ -80,6 +81,7 @@ from theophilus.conversation import (
     memory_update,
     unsaved,
 )
+from theophilus.dashboard import ChoiceRefused, Dashboard
 from theophilus.file_board import FileBoard
 from theophilus.file_types import Checking, FileRefused, is_name
 from theophilus.first_words_runner import FirstWordsRunner, Writing
@@ -117,6 +119,7 @@ from theophilus.ports.log import (
     Log,
     LogUnavailable,
     bounded,
+    trace_of,
 )
 from theophilus.ports.files import (
     GONE,
@@ -200,6 +203,14 @@ FOUND_CONNECTIONS = "/api/found-connections"
 ACCOUNT_CONNECTORS = "/api/account-connectors"
 NOTICES = "/api/notices"
 MEMORY = "/api/memory"
+DASHBOARD = "/api/dashboard"
+PANEL = "/api/dashboard/<id>"
+
+# Message for each reason of a ChoiceRefused, whose status is 409.
+TOLD_CHOICE = {
+    "newer_version": "These choices were saved by a newer version of "
+                     "Theophilus, and this version cannot change them.",
+}
 
 # HTTP status for each ConnectionRefused kind; any other kind is 400.
 CONNECTION_STATUS = {"name_taken": 409, "not_offered": 404}
@@ -213,7 +224,8 @@ OWN_SITE = frozenset({"same-origin", "none"})
 # The GET routes whose 200 carries NOTICE_HEADER; and how often, in
 # seconds, a notice stream checks whether its caller has gone.
 NOTICED_READS = frozenset({NAMES, MESSAGES, USAGE, PERMISSIONS,
-                           UNSAVED_SESSIONS, MEMORY, MODELS, MCP_SERVERS})
+                           UNSAVED_SESSIONS, MEMORY, MODELS, MCP_SERVERS,
+                           DASHBOARD})
 NOTICE_POLL = 1.0
 
 # Seconds: the longest a message waits for first words being written,
@@ -370,7 +382,8 @@ WITH_ID = ((re.compile(r"/api/permissions/([^/]*)"), PERMISSION),
            (re.compile(r"/api/connections/([^/]*)"), CONNECTION),
            (re.compile(r"/api/log/messages/([^/]*)"), LOG_MESSAGE),
            (re.compile(r"/api/files/([^/]*)"), FILE),
-           (re.compile(r"/api/outputs/([^/]*)"), OUTPUT_ROUTE))
+           (re.compile(r"/api/outputs/([^/]*)"), OUTPUT_ROUTE),
+           (re.compile(r"/api/dashboard/([^/]*)"), PANEL))
 
 # Longest session ID, as the memory takes it. A NUL is never allowed.
 SESSION_ID_LENGTH = 200
@@ -513,9 +526,6 @@ KINDS = (
     (ConversationIdTaken, "id_taken"),
 )
 
-# Most characters of a failure's trace kept in its log entry.
-TRACE_CUT = 4000
-
 # Stands for a body of JSON null, so that None can mean "refused".
 NULL = object()
 
@@ -576,6 +586,8 @@ class ApiServer:
         or None if unknown.
     connections: Connections, whose reads and changes the connection
         routes carry.
+    dashboard: the Dashboard, whose panels the dashboard's routes give, and
+        show or hide.
     seconds: a monotonic clock, for the pause after First words fails.
     log: the Log port. Every request except the log routes' own is
         recorded in it, and the log routes read it.
@@ -636,6 +648,7 @@ class ApiServer:
                  mcp_servers: Callable[[], tuple[datetime, tuple[
                      dict[str, Any], ...], bool | None] | None],
                  connections: Connections,
+                 dashboard: Dashboard,
                  seconds: Callable[[], float],
                  log: Log,
                  last_reply: Callable[[str, list[Message]], tuple[
@@ -686,6 +699,7 @@ class ApiServer:
         self.reports_usage = reports_usage
         self.mcp_servers = mcp_servers
         self.connections = connections
+        self.dashboard = dashboard
         self.seconds = seconds
         self.app_files = None if app_files is None else Path(app_files)
         self.log = log
@@ -917,7 +931,7 @@ class _Handler(BaseHTTPRequestHandler):
                refused, or a file a message cannot name
           403  Origin refused
           404  no such route; "unknown_session" for a refused retry; no
-               such file
+               such file; no such panel
           405  method not taken by the route
           408  body did not arrive in time
           409  a message is being answered; an answer refused
@@ -1113,7 +1127,7 @@ class _Handler(BaseHTTPRequestHandler):
         shape is 400 "bad_request"."""
         connections = api.connections
         if path == CONNECTION:
-            name = _connection_name(ident or "")
+            name = _decoded(ident or "")
             if name is None or not connections.remove(name):
                 return self._refuse(404, "unknown_connection",
                                     "No connection has that name now.")
@@ -1155,6 +1169,38 @@ class _Handler(BaseHTTPRequestHandler):
                         if refused.field is not None else {})})
         api.announce(noticed.SETTINGS)
         self._json(200, _connections(api))
+
+    def _show_panel(self, api: ApiServer, ident: str) -> None:
+        """PUT /api/dashboard/<id>: show or hide one panel of the dashboard,
+        its ID one segment, percent-encoded as UTF-8.
+
+        Takes {"shown": true or false}, the user's choice, which is kept
+        until the user makes another. Announces "panels" and returns what
+        GET /api/dashboard returns. Refusals keep nothing: 400
+        "bad_request" for a body of another shape; 404 "unknown_panel" for
+        an ID that no panel of the dashboard has at that moment; and 409
+        "newer_version" while the choices kept are a newer version's. So
+        does 500 "failed", for choices that cannot be read or written."""
+        body = self._body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or set(body) != {"shown"} or \
+                not isinstance(body["shown"], bool):
+            return self._refuse(400, "bad_request", "The body is a JSON "
+                                "object with exactly shown, which is true or "
+                                "false.")
+        panel = _decoded(ident)
+        try:
+            found = panel is not None and api.dashboard.show(panel,
+                                                             body["shown"])
+        except ChoiceRefused as refused:
+            return self._refuse(409, refused.reason,
+                                TOLD_CHOICE[refused.reason])
+        if not found:
+            return self._refuse(404, "unknown_panel",
+                                "No panel has that ID now.")
+        api.announce(noticed.PANELS)
+        self._json(200, _dashboard(api))
 
     def _choose_model(self, api: ApiServer) -> None:
         """PUT /api/models: set a role's model.
@@ -2202,6 +2248,10 @@ HANDLERS: dict[tuple[str, str], Route] = {
         handler._change_connections(api, FOUND_CONNECTIONS, ident),
     (ACCOUNT_CONNECTORS, "PUT"): lambda handler, api, ident:
         handler._change_connections(api, ACCOUNT_CONNECTORS, ident),
+    (DASHBOARD, "GET"): lambda handler, api, ident:
+        handler._json(200, _dashboard(api)),
+    (PANEL, "PUT"): lambda handler, api, ident:
+        handler._show_panel(api, ident),
     (LOG, "GET"): lambda handler, api, ident:
         handler._read_log(partial(handler._log_page, api)),
     (LOG, "HEAD"): lambda handler, api, ident:
@@ -2669,9 +2719,39 @@ def _connections(api: ApiServer) -> dict[str, Any]:
             "found": connections.found()}
 
 
-def _connection_name(ident: str) -> str | None:
-    """Percent-decode a route's server name as UTF-8, or return None when
-    no server can have it."""
+def _dashboard(api: ApiServer) -> dict[str, Any]:
+    """GET /api/dashboard: the dashboard's panels, in the order they are
+    shown, those that are hidden among them.
+
+    Returns {"panels": [{"id", "title", "tool", "state", "shown", "blocks",
+    "failure"}, ...]}, as theophilus.dashboard joins them:
+
+      id       the panel's own, by which PUT /api/dashboard/<id> takes it; a
+               panel that shows a tool and has no definition of its own has
+               the tool's
+      title    what a user reads as its name, one line
+      tool     the ID of the tool it shows, which begins with the tool's
+               kind, or null
+      state    that tool's: "connected", "needs sign-in", "failed",
+               "pending", "disabled" or "not seen"; null for a panel that
+               shows no tool
+      shown    whether it is shown, by the user's choice or by default
+      blocks   what it holds, each of a kind of theophilus.panel_blocks and
+               of plain text alone, read now; [] for a panel that is hidden,
+               that has nothing to say, or that could not be filled
+      failure  null, or why it could not be filled: "memory_unavailable" or
+               "failed"
+
+    No model is called for it, and nothing of a panel is logged but its ID.
+    An open App reads it again on the "panels" notice, and on those of what
+    the panels show: "settings", "servers", "session", "memory",
+    "reply_ended" and "outputs"."""
+    return api.dashboard.read()
+
+
+def _decoded(ident: str) -> str | None:
+    """Percent-decode a route's ID as UTF-8: a server's name, or a panel's
+    ID. Returns None when neither can have it."""
     try:
         name = unquote(ident, errors="strict")
     except UnicodeDecodeError:
@@ -2939,15 +3019,10 @@ def _record(api: ApiServer, name: str, level: str,
 
 
 def _failed(api: ApiServer, error: BaseException) -> None:
-    """Record an unexpected failure: its class, and its frames, each as
-    file:line in function, with no source line, no locals and no message."""
-    frames = "\n".join(
-        f"{os.path.basename(frame.filename)}:{frame.lineno} in {frame.name}"
-        for frame in traceback.extract_tb(error.__traceback__))
-    if len(frames) > TRACE_CUT:
-        frames = frames[-TRACE_CUT:]
+    """Record an unexpected failure: its class, and where it happened, as
+    trace_of gives it."""
     _record(api, "failed", "error",
-            {"error": _class(error), "trace": frames or None})
+            {"error": _class(error), "trace": trace_of(error)})
 
 
 def _class(error: BaseException | None) -> str:

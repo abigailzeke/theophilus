@@ -20,6 +20,7 @@ one source: the reads.
   servers      the MCP servers a message's run named as it started, kept
                as the latest seen
   outputs      a file under outputs/ deleted from the App
+  panels       a panel of the dashboard shown or hidden
 
 A change is announced where it is made, after it is made, so a read begun
 after its notice arrives holds the change. announce never raises and
@@ -38,10 +39,11 @@ SETTINGS = "settings"
 MEMORY = "memory"
 SERVERS = "servers"
 OUTPUTS = "outputs"
+PANELS = "panels"
 
 # Every kind of notice, in the order above.
 KINDS = (MESSAGE, REPLY_BEGUN, REPLY_ENDED, PERMISSION, SESSION, NAMES,
-         SETTINGS, MEMORY, SERVERS, OUTPUTS)
+         SETTINGS, MEMORY, SERVERS, OUTPUTS, PANELS)
 
 
 @runtime_checkable
