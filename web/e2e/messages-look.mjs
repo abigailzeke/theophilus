@@ -92,9 +92,10 @@ export function tilesLook() {
 // tiles beginning where the column's room begins, the edge her messages
 // stand against on the other side; its three dots where a tile's words
 // begin, past the tile's edge and its padding, and the words of its time,
-// at rest or in its menu, 4 in, as hers are 4 in from her edge; no tile wider than a reply
-// reaches, 90% of that room, as A draws a reply's row; and a tile whose
-// paragraph its width breaks onto a second line reaching it.
+// at rest or in its menu, 4 in, as hers are 4 in from her edge; no tile
+// wider than a reply reaches, 90% of that room, as A draws a reply's row;
+// and a tile whose paragraph its width breaks onto a second line reaching
+// it.
 export function repliesLook() {
   const step = parseFloat(window.e2e.themed('width', '--spacing'))
   const problems = []

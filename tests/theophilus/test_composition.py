@@ -254,7 +254,7 @@ def test_with_no_names_saved_the_start_names_no_party(tmp_path):
     assert log == [("recover_tasks",)]
 
 
-def test_a_feature_the_settings_file_turns_on_reaches_the_app_at_its_next_start(
+def test_a_feature_the_settings_file_turns_on_reaches_the_app_as_it_starts(
         tmp_path, started):
     config = placed(tmp_path)
     config.settings_dir.mkdir(mode=0o700)

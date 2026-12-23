@@ -77,7 +77,7 @@ def test_a_flag_of_another_shape_turns_no_other_off(tmp_path):
     assert settings.read().features_on == (PACED_BUBBLES,)
 
 
-def test_the_app_is_told_with_the_names_which_are_on_and_nothing_when_none_is():
+def test_the_app_is_told_with_the_names_which_are_on_and_none_when_none_is():
     on = []
     world = World(FakeProvider([]), features=lambda: tuple(on))
     try:

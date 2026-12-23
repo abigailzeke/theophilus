@@ -9,21 +9,21 @@
 //   Code's stand-in, started as real.mjs starts it, by startReal().
 //
 // A server is begun with { messages, earlier, files, takingIn, outputs,
-// features }: the open session's messages, oldest first, and the earlier sessions' messages,
-// newest first, each session wrapped up by the user and its update done,
-// but, `takingIn`, the newest, wrapped up by the schedule and its update
-// still running, as while the memory takes it in; each message as GET
-// /api/messages gives one, its files as it gives them; and `files`, by
-// each file's ID, the path its bytes lie at, or null for a file whose bytes
-// are gone. A file's type, name and direction are its object's alone, and
-// begin() refuses, before either server starts, a file of a message with no
-// path given and a path given for a file no message holds; and `outputs`,
-// the files under outputs/ in the Workspace, each {path, at, changed}, its
-// path there, where its bytes lie, and when it was last changed, in
-// milliseconds since 1970, and `unreadable` for one the server cannot read,
-// which GET /api/outputs lists; and `features`, the feature flags of the
-// settings file, each by its name, true or false, none by default. The names
-// are NAMES, confirmed. Begun, each gives, alike:
+// features }: the open session's messages, oldest first, and the earlier
+// sessions' messages, newest first, each session wrapped up by the user and
+// its update done, but, `takingIn`, the newest, wrapped up by the schedule
+// and its update still running, as while the memory takes it in; each
+// message as GET /api/messages gives one, its files as it gives them; and
+// `files`, by each file's ID, the path its bytes lie at, or null for a file
+// whose bytes are gone. A file's type, name and direction are its object's
+// alone, and begin() refuses, before either server starts, a file of a
+// message with no path given and a path given for a file no message holds;
+// and `outputs`, the files under outputs/ in the Workspace, each {path, at,
+// changed}, its path there, where its bytes lie, and when it was last
+// changed, in milliseconds since 1970, and `unreadable` for one the server
+// cannot read, which GET /api/outputs lists; and `features`, the feature
+// flags of the settings file, each by its name, true or false, none by
+// default. The names are NAMES, confirmed. Begun, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is
 //   forgotten, as the server forgets one after 24 hours, resolving to
