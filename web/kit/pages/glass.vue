@@ -59,7 +59,7 @@ const NAMED = 'min-w-0 shrink justify-start gap-1.25 pr-3 pl-1 text-left font-no
             <div data-testid="under" :class="UNDER" />
             <Glass>
               <Button size="round" aria-label="Settings"><SettingsIcon /></Button>
-              <Button size="round" aria-label="Update" class="text-warning-fill-foreground before:bg-warning-fill hover:text-warning-fill-foreground hover:before:bg-warning-fill focus-visible:text-warning"><RotateCwIcon /></Button>
+              <Button size="round" aria-label="Update" class="text-warning-fill-foreground before:bg-warning-fill hover:text-warning-fill-foreground hover:before:bg-warning-fill focus-visible:text-warning active:text-warning-fill-foreground active:before:bg-warning-fill"><RotateCwIcon /></Button>
               <Button size="round" aria-label="Update, held" aria-disabled="true"><RotateCwIcon /></Button>
               <ShareControl href="/kit-share.txt" opens="share" aria-label="Share notes.txt" />
             </Glass>

@@ -5,8 +5,9 @@
 // Its words hold 4.5 to 1, and a control's mark 3 to 1, on a fill of amber
 // and held as well, over black and over white, read from pixels with the
 // words and the marks taken off; so do those of each control under the
-// pointer, where the device has one; and the circle of an initial holds 3 to
-// 1 against the glass it lies on. A control in one draws nothing of its own
+// pointer, where the device has one, and of each while it is pressed, the
+// one filled with amber keeping its fill; and the circle of an initial holds
+// 3 to 1 against the glass it lies on. A control in one draws nothing of its own
 // at rest, and focused it is filled with the page's ground, on which its
 // ring holds 3 to 1 over black and over white. The scroll edge lets no
 // letter of what passes be read, but in its last 9 points. glassLook is
@@ -79,6 +80,32 @@ export default async function glass(kit) {
       const least = hovered.flatMap((one) => one.least).sort((one, other) => one.ratio / one.held - other.ratio / other.held)
       say(each, ' under the pointer, the least', least.slice(0, 1))
     }
+  }
+
+  // Each control while it is pressed, and let go of where it presses
+  // nothing: what a press draws is laid over the glass too, but on a fill
+  // of amber, which stays.
+  for (const each of STATES) {
+    const controls = `${state(each)} [data-slot=glass] > [data-slot=button]`
+    const held = await page.$$(controls)
+    const pressed = []
+    for (const control of held) {
+      const fill = () => control.evaluate((button) => getComputedStyle(button, '::before').backgroundColor)
+      await page.$eval(state(each), (element) => element.scrollIntoView({ block: 'center' }))
+      const amber = await page.evaluate(() => window.e2e.colour('warning-fill'))
+      const filled = (await fill()) === amber
+      const box = await control.boundingBox()
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      await settle()
+      const active = await control.evaluate((button) => button.matches(':active'))
+      pressed.push({ ...(await short(each)), active, kept: !filled || (await fill()) === amber, filled })
+      await page.mouse.move(0, 0)
+      await page.mouse.up()
+      await settle()
+    }
+    check(`${each}: with each control pressed in turn, over black and over white, its words hold 4.5 to 1 and its marks 3 to 1, and a fill of amber stays`,
+      pressed.length > 0 && pressed.every((one) => one.active && one.read > 0 && one.short.length === 0 && one.kept) && (each !== 'glass-controls' || pressed.some((one) => one.filled)), pressed.flatMap((one) => [...one.short, ...(one.kept ? [] : ['the amber went']), ...(one.active ? [] : ['not pressed'])]).join(' | '))
   }
 
   // Words of more letters than their place holds are cut, and the glass is

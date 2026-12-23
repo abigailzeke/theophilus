@@ -300,6 +300,9 @@ async function walk(theme, viewport, name) {
     assert.equal(amber.themed, true, `the ring is in the theme's amber and Update now filled with it: ${JSON.stringify(amber)}`)
     await looks(tab, 'amber')
     await screen('04-half-full', 'the context half full')
+    // Pressed, by the pointer and then by the keyboard, it keeps its amber
+    // and its mark on it.
+    await pressed(tab)
 
     // 4. Update now asks first; Cancel leaves everything as it was.
     await tab.click('#update-now')
@@ -821,6 +824,36 @@ function amberMeasure() {
   const face = getComputedStyle(document.querySelector('#update-now'), '::before')
   const themed = fill === window.e2e.colour('warning') && face.backgroundColor === window.e2e.colour('warning-fill')
   return { bar: ratio(parse(fill), parse(track)), update: ratio(parse(update.color), parse(face.backgroundColor)), themed, fill, icon: update.color, face: face.backgroundColor }
+}
+
+// Update now from half the context while it is pressed: by the pointer, and
+// by Space with the keyboard's focus on it: its face filled with the
+// warning's amber and its mark in the ink of that fill, as at rest. Each
+// press is let go of where it presses nothing.
+async function pressed(tab) {
+  const read = async () => {
+    const { update, face, icon } = await tab.evaluate(amberMeasure)
+    return { ratio: Math.round(update * 100) / 100, face, icon, ...(await tab.$eval('#update-now', (button) => ({ active: button.matches(':active'), wanted: [window.e2e.colour('warning-fill'), window.e2e.colour('warning-fill-foreground')] }))) }
+  }
+  const found = {}
+  const box = await (await tab.$('#update-now')).boundingBox()
+  await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await tab.mouse.down()
+  await sleep(300)
+  found.pointer = await read()
+  await tab.mouse.move(1, 1)
+  await tab.mouse.up()
+  await tab.focus('#update-now')
+  await tab.keyboard.down('Space')
+  await sleep(300)
+  found.keyboard = await read()
+  await tab.evaluate(() => document.activeElement.blur())
+  await tab.keyboard.up('Space')
+  await sleep(300)
+  for (const [by, { active, ratio, face, icon, wanted }] of Object.entries(found)) {
+    assert.ok(active && face === wanted[0] && icon === wanted[1] && ratio >= 4.5, `Update now from half the context, pressed by the ${by}, keeps its amber and its mark on it: ${JSON.stringify(found[by])}`)
+  }
+  assert.equal(await tab.$('#update-question'), null, 'a press let go of elsewhere asks nothing')
 }
 
 // The looks of the top and the foot a user would notice gone, read from

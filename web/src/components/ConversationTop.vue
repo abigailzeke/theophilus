@@ -99,7 +99,7 @@ function update() {
         v-if="something && !working"
         id="update-now"
         size="round"
-        :class="half && !held && 'text-warning-fill-foreground before:bg-warning-fill hover:text-warning-fill-foreground hover:before:bg-warning-fill focus-visible:text-warning'"
+        :class="half && !held && 'text-warning-fill-foreground before:bg-warning-fill hover:text-warning-fill-foreground hover:before:bg-warning-fill focus-visible:text-warning active:text-warning-fill-foreground active:before:bg-warning-fill'"
         :title="W.top.updateNow"
         :aria-disabled="held ? 'true' : undefined"
         aria-controls="update-question"
