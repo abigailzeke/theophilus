@@ -169,7 +169,8 @@ def test_it_outlasts_a_restart_in_its_owners_file_beside_the_settings(world):
 
 
 def test_the_open_items_are_told_at_the_first_message_of_each_session(world):
-    line = f"Open in the work queue: item 1 (answer): {DINNER['question']}"
+    told = ("Added by Theophilus, not written by the user. Waiting in the "
+            f"work queue:\nItem 1, to answer: {DINNER['question']}")
     world.message(("queue_item", DINNER), ("queue_item", MAP),
                   ("settle_item", {"item": 2, "outcome": "Printed."}))
     world.message(text="And then?")
@@ -182,12 +183,23 @@ def test_the_open_items_are_told_at_the_first_message_of_each_session(world):
     world.message(text="Thank you.")
     *_, tried, begun, later = world.inputs()
     assert (tried, begun, later) == (
-        "Good evening.", f"Good evening.\n\n{line}", "Thank you.")
+        "Good evening.", f"Good evening.\n\n{told}", "Thank you.")
     # It is no message of the user's: the memory holds what was typed.
     kept = world.theophilus.memory.read_messages(20)
     assert "Good evening." in {message.text for message in kept}
     assert not any("work queue" in message.text or "Zanzibar" in message.text
                    for message in kept)
+
+
+def test_no_open_item_is_told_while_the_queues_panel_is_hidden(world):
+    world.message(("queue_item", DINNER))
+    for shown in (False, True):
+        show(world.theophilus, "queue", shown)
+        assert request(world.theophilus, "POST", "/api/new-session",
+                       {})[0] == 200
+        world.message(text="Good evening.")
+        # The words alone while it is hidden, and more once it is shown.
+        assert (world.inputs()[-1] != "Good evening.") is shown
 
 
 def test_a_broken_queue_keeps_no_message_from_being_answered(world):

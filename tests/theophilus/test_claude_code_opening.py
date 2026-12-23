@@ -14,8 +14,9 @@ from test_claude_code_files import PIER
 from theophilus.adapters.outbound.claude_code import as_message, opened
 from theophilus.ports.provider import CallFailed, Submission, Unavailable
 
-OPENING = ("Open in the work queue: item 2 (review): Is this map ready to "
-           "print?\nOpen in the work queue: item 3 (answer): Which night?")
+OPENING = ("Added by Theophilus, not written by the user. Waiting in the "
+           "work queue:\nItem 2, to review: Is this map ready to print?\n"
+           "Item 3, to answer: Which night?")
 FIRST = replace(LATER, opening=OPENING)
 MISSING = "message-resume-not-found"
 

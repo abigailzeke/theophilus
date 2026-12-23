@@ -450,23 +450,39 @@ def test_a_full_disk_loses_no_word_of_a_queue_that_is_broken(world,
 # What the agent is told of it as a conversation of its own begins.
 
 
-def test_each_open_item_is_told_in_one_line(world):
-    assert opening(world.queue.unsettled) == ""
+def told(world):
+    return opening(world.queue.unsettled, lambda: world.shown)
+
+
+def test_each_open_item_is_told_in_one_line_under_who_added_them(world):
+    assert told(world) == ""
     world.added(**DINNER)
     world.added(**PRINT)
     world.added(kind="answer", question="Is {id} a word?")
+    world.added(kind="comment", question="What is missing?", file=MAP)
     world.call("settle_item", item=1, outcome="Done.")
-    assert opening(world.queue.unsettled) == (
-        "Open in the work queue: item 2 (review): Is this map ready to "
-        "print?\n"
-        "Open in the work queue: item 3 (answer): Is {id} a word?")
+    assert told(world) == (
+        "Added by Theophilus, not written by the user. Waiting in the work "
+        "queue:\n"
+        "Item 2, to review: Is this map ready to print?\n"
+        "Item 3, to answer: Is {id} a word?\n"
+        "Item 4, to comment on: What is missing?")
+
+
+def test_while_the_panel_is_hidden_no_open_item_is_told(world):
+    world.added(**DINNER)
+    world.shown = False
+    assert told(world) == ""
+    world.shown = True
+    assert told(world).endswith(
+        "\nItem 1, to answer: Which night suits dinner with Nina?")
 
 
 def test_a_queue_that_cannot_be_read_is_told_as_nothing(world):
     world.queue.path.write_bytes(b"broken")
     with pytest.raises(QueueUnread):
         world.queue.unsettled()
-    assert opening(world.queue.unsettled) == ""
+    assert told(world) == ""
 
 
 # The log.

@@ -10,9 +10,10 @@ called with, and every word the Model reads of the queue.
 The first and the last change the queue, and do so only while a message is
 being answered. While the queue's panel is hidden the user would not see an
 item, so queue_item is refused with words that send the agent to the
-conversation; the other two go on as they are. An item is about a file only
-where the user can open it: one under OUTPUTS that theophilus.outputs opens.
-Each change is announced through the Notices port once it is made.
+conversation, and opening tells nothing; the other two tools go on as they
+are. An item is about a file only where the user can open it: one under
+OUTPUTS that theophilus.outputs opens. Each change is announced through the
+Notices port once it is made.
 
 An answer is never a permission, and queue_item's description says so: a
 permission is asked of Guardrails, which reads nothing of the queue.
@@ -171,9 +172,13 @@ WHAT_IT_IS = {
 FIELDS = ("kind", "question", "recommendation", "why", "file", "outcome")
 IN_SHORT = ("item", "kind", "question")
 
-# The line the agent is told of each open item, as a conversation of its
-# own begins.
-OPENING_LINE = "Open in the work queue: item {id} ({kind}): {question}"
+# What the agent is told of the open items, as a conversation of its own
+# begins: who wrote the lines, since they stand under the user's words, and
+# a line for each item, with what it asks for, by its kind.
+OPENING = ("Added by Theophilus, not written by the user. Waiting in the "
+           "work queue:")
+OPENING_LINE = "Item {id}, {asks}: {question}"
+ASKS = {ANSWER: "to answer", REVIEW: "to review", COMMENT: "to comment on"}
 
 
 @dataclass(frozen=True)
@@ -290,17 +295,22 @@ class QueueTools:
         return found
 
 
-def opening(unsettled: Callable[[], Iterable[Item]]) -> str:
+def opening(unsettled: Callable[[], Iterable[Item]],
+            shown: Callable[[], bool]) -> str:
     """What the agent is told of the queue as a conversation of its own
-    begins: a line for each item unsettled returns, by its number, its kind
-    and its question. "" with none, and for a queue that cannot be read,
-    which keeps no message from being answered."""
+    begins: OPENING, and a line for each item unsettled returns, by its
+    number, its kind and its question. "" with none; while the queue's panel
+    is hidden, as shown says; and for a queue that cannot be read, which
+    keeps no message from being answered."""
+    if not shown():
+        return ""
     try:
-        return "\n".join(OPENING_LINE.format(
-            id=item.id, kind=item.kind, question=item.question)
-            for item in unsettled())
+        lines = [OPENING_LINE.format(id=item.id, asks=ASKS[item.kind],
+                                     question=item.question)
+                 for item in unsettled()]
     except QueueUnread:
         return ""
+    return "\n".join([OPENING, *lines]) if lines else ""
 
 
 def _checked(tool: str, given: Mapping[str, Any]) -> None:

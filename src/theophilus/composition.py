@@ -93,8 +93,8 @@ What the parts share:
   tools for it change it while the API server is answering a message, and
   are told by the dashboard whether its panel is shown; the dashboard,
   whose panel shows it; and the Chat turn, which gives the provider the
-  open items to open a conversation with. The tools announce each change
-  to the notice board.
+  open items to open a conversation with, while that panel is shown. The
+  tools announce each change to the notice board.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
@@ -626,10 +626,13 @@ class Theophilus:
         self._queue_of = {caller: recorder.proxy(queue, caller, "work_queue")
                           for caller in ("chat_turn", "tool_server",
                                          "dashboard")}
+
+        def queue_shown() -> bool:
+            return self.dashboard.shown(own_data.QUEUE)
+
         self.queue_tools = queue_tools.QueueTools(
             self._queue_of["tool_server"],
-            turn=lambda: self.api.answering,
-            shown=lambda: self.dashboard.shown(own_data.QUEUE),
+            turn=lambda: self.api.answering, shown=queue_shown,
             files=self._files_of["tool_server"],
             notices=recorder.proxy(self.notices, "tool_server", "notices"),
             clock=clock)
@@ -641,7 +644,8 @@ class Theophilus:
                     notices=notices_of["chat_turn"],
                     written=self.board.close,
                     opening=partial(queue_tools.opening, self._queue_of[
-                        "chat_turn"].unsettled)), self.guardrails))
+                        "chat_turn"].unsettled, queue_shown)),
+            self.guardrails))
         self.first_words = recorder.first_words(partial(
             first_words, memory=memory_of["first_words"],
             provider=self.first_words_provider,
