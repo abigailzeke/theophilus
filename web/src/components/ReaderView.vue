@@ -6,7 +6,7 @@
 // top holds the way back and, where lib/reader.ts says, the share control
 // (ReaderShare).
 //
-// Markdown is drawn by the renderer the replies use (lib/markdown.ts,
+// Markdown is drawn by the documents' own renderer (lib/markdown.ts,
 // documentHtml()), in the typography of a reply's tile set for a page:
 // A's colours (prose-tile), its headings in A's weight and the theme's
 // sizes, and its code in wells of the muted fill, which reads on the

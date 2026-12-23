@@ -35,8 +35,8 @@ The path of one message:
   - `prompts/`: one template per model step.
   - `store/port.py`: `Store` and `Unit`; `store/sqlite/`: `SqliteStore`, over `palace.db`, with SQLCipher and FTS5.
 - `web/`: the App, in Vue and TypeScript, built by Vite into `src/theophilus/app_files/`.
-  - `src/components/ReplyText.vue`, with `src/lib/markdown.ts`: a reply, cut into tiles and drawn with a messenger's formatting: a heading of any level is a line in bold, and a rule only the space between two paragraphs. A table that arrives is still drawn as one.
-  - `src/components/ReaderView.vue`, with `src/lib/reader.ts`: the reader, a view of the frame of its own, which draws a Markdown or text file of at most 64 KiB, Markdown as a document, its headings and rules kept, by a renderer of its own in `src/lib/markdown.ts`, under the same rules of safety as a reply's.
+  - `src/components/ReplyText.vue`, with `src/lib/markdown.ts`: a reply, cut into tiles and drawn with a messenger's formatting: a heading of any level is a line in bold, and a rule only the space between the two blocks it stands between. A table that arrives is still drawn as one.
+  - `src/components/ReaderView.vue`, with `src/lib/reader.ts`: the reader, a view of the frame of its own, which draws a Markdown or text file of at most 64 KiB, Markdown as a document, its headings and rules kept, by the documents' own renderer in `src/lib/markdown.ts`, under the same rules of safety as a reply's.
   - `src/components/FilesView.vue` and `FileRow.vue`, with `src/lib/outputs.ts`: the Files view, a view of the frame of its own, which lists the files under `outputs/` and deletes one after asking, knowing of the App only the two calls of the API that read a page and delete a file; a file of it carries the address of its bytes, as a card's does, and opens by `src/lib/open.ts`'s `pressed()`, as a card of the conversation does.
 - `deploy/mac/`: `install.py`, `remove.py`, their shared `deployment.py`, and `consents.py`, which asks macOS for privacy consents.
 - `deploy/docker/`: `Dockerfile`, `compose.yaml` and `Dockerfile.dockerignore`.
