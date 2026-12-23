@@ -3,7 +3,9 @@ of its five panels holds, what each says when the server has nothing yet,
 and what the generic panel says of a tool. Every block is held to its
 panel's definition as it ships. Every file and time is made up."""
 
+import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +19,7 @@ from theophilus.own_data import (
     FILES_SHOWN,
     LIST_PICTURE_BYTES,
     LIST_PICTURE_SIDE,
+    UPDATE_RESETS,
     OwnData,
     tool_blocks,
 )
@@ -33,6 +36,9 @@ from theophilus.tool_registry import (
     Tool,
 )
 from theophilus.work_queue import Asked, QueueUnread, WorkQueue
+
+# The App's words.
+WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
 
 AT_FOUR = datetime(2026, 12, 13, 4, 0,
                    tzinfo=timezone(timedelta(hours=8)))
@@ -236,6 +242,14 @@ def test_the_context_is_its_share_then_what_it_is_made_of(own):
              "time": "2026-12-14T04:00:00+08:00"}]}, RESET]
     # The time is the one the memory's own panel gives.
     assert read(own, "memory")[0]["time"] == "2026-12-14T04:00:00+08:00"
+
+
+def test_the_app_says_the_same_of_an_update_in_settings():
+    # The App's words are a module of its own, in TypeScript, and the
+    # server's are here: nothing holds the two alike but this.
+    words = WORDS.read_text(encoding="utf-8")
+    assert re.findall(r"^ *contextResets: '([^']*)',$", words, re.M) == \
+        [UPDATE_RESETS]
 
 
 @pytest.mark.parametrize("numbers", [
