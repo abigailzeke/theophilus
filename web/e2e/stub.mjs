@@ -118,7 +118,8 @@
 // The files under outputs/, as GET /api/outputs lists them (api_server.py,
 // _outputs; theophilus/outputs.py): state.outputs holds each, which a test
 // sets, {path, at, changed}, its path under outputs/, where its bytes lie
-// on disk, and when it was last changed, in milliseconds since 1970. The
+// on disk, and when it was last changed, in milliseconds since 1970, and
+// `unreadable`, for one listed as a file the server cannot read. The
 // route gives them newest first, then by ID, fifty to a page, each by the
 // ID the server gives one, the first 16 hexadecimal digits of the SHA-256
 // of its path in the Workspace, its type found from its bytes as an
@@ -848,7 +849,7 @@ export function createStub({ root, fixtures }) {
   // A file under outputs/, as the server lists one: its object, with its
   // folder, when it changed and its refusal, and the file the stub serves;
   // or null where its bytes are gone.
-  async function shownOutput({ path: where, at, changed }) {
+  async function shownOutput({ path: where, at, changed, unreadable }) {
     const name = where.split('/').pop()
     const id = outputId(where)
     let data
@@ -858,7 +859,7 @@ export function createStub({ root, fixtures }) {
       return null
     }
     const named = [...name].length <= 255 && !/[\p{Cc}/\\]/u.test(name)
-    const found = !named ? { refused: 'bad_name' } : data.length > FILE_MOST ? { refused: 'too_large' } : typeOf(data, name)
+    const found = !named ? { refused: 'bad_name' } : data.length > FILE_MOST ? { refused: 'too_large' } : unreadable ? { refused: 'not_read' } : typeOf(data, name)
     const shown = {
       id,
       name,
@@ -933,6 +934,7 @@ export function createStub({ root, fixtures }) {
     if (at < 0) return
     const output = await shownOutput(state.outputs[at])
     if (!output) return outputGone(res)
+    if (output.refused === 'not_read') return refuse(res, 500, 'not_read', 'The server cannot read this file.')
     if (output.refused) return refuse(res, ...refused(output.refused))
     return fileSent(req, res, output.file)
   }

@@ -15,10 +15,16 @@ import pytest
 from fakes import FakeFiles
 from files_support import CSV, MARKDOWN, PDF, png
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
-from theophilus.file_types import MOST_BYTES, FileRefused, Found
+from theophilus.file_types import MOST_BYTES, Found
 from theophilus import outputs
 from theophilus.outputs import OUTPUTS_PAGE, Outputs, UnknownPage, output_id
-from theophilus.ports.files import GONE, NOT_A_FILE, OUTPUTS, Output
+from theophilus.ports.files import (
+    GONE,
+    NOT_A_FILE,
+    NOT_READ,
+    OUTPUTS,
+    Output,
+)
 
 AT = datetime(2026, 12, 12, 9, 30, tzinfo=timezone.utc)
 
@@ -180,9 +186,7 @@ def test_a_file_over_the_limit_is_refused_by_its_size_unread(files):
 
 def test_a_file_over_the_limit_is_refused_as_it_is_opened(files):
     put(files, "film.txt", b"x" * (MOST_BYTES + 1))
-    with pytest.raises(FileRefused) as refused:
-        Outputs(files).open(f"{OUTPUTS}/film.txt")
-    assert refused.value.kind == "too_large"
+    assert Outputs(files).open(f"{OUTPUTS}/film.txt") == "too_large"
 
 
 def test_a_name_no_file_may_have_is_refused_unread(files):
@@ -199,6 +203,41 @@ def test_a_file_gone_between_its_listing_and_its_reading_is_left_out(files):
         reading(path)
     assert [each["name"] for each in Outputs(files).page()["files"]] == \
         ["plan.md"]
+
+
+def test_a_file_that_cannot_be_read_is_listed_and_says_so(files):
+    put(files, "plan.md", MARKDOWN, 1)
+    put(files, "locked.md", MARKDOWN, 2)
+    files.unreadable.add(f"{OUTPUTS}/locked.md")
+    made = Outputs(files)
+    locked, plan = made.page()["files"]
+    assert (locked["name"], locked["refused"], locked["media_type"],
+            locked["bytes"]) == ("locked.md", NOT_READ, None, len(MARKDOWN))
+    assert plan["refused"] is None
+    assert made.open(f"{OUTPUTS}/locked.md") == NOT_READ
+    # Not kept: it may be read once it can be, unchanged.
+    files.unreadable.clear()
+    assert [each["refused"] for each in made.page()["files"]] == [None, None]
+
+
+def test_a_file_whose_reading_fails_is_one_that_cannot_be_read(files):
+    # Opened, and its disk failing under it.
+    put(files, "plan.md", MARKDOWN)
+    opening, streams = files.open_output, []
+
+    def failing(path):
+        opened = opening(path)
+
+        def read(size=-1):
+            raise OSError("the disk")
+        opened.stream.read = read
+        streams.append(opened.stream)
+        return opened
+    files.open_output = failing
+    made = Outputs(files)
+    assert [each["refused"] for each in made.page()["files"]] == [NOT_READ]
+    assert made.open(f"{OUTPUTS}/plan.md") == NOT_READ
+    assert [stream.closed for stream in streams] == [True, True]
 
 
 def test_only_the_files_of_the_page_are_read_each_once(files):
@@ -259,9 +298,8 @@ def test_a_version_of_a_file_is_read_once_however_often_it_is_asked_for(
     assert made.page() == first and opened == []
     # Opened to be served, and refused: nothing is read for it.
     made.open(f"{OUTPUTS}/plan.md")[0].stream.close()
-    with pytest.raises(FileRefused) as refused:
-        made.open(f"{OUTPUTS}/itinerary.docx")
-    assert refused.value.kind == "unsupported_type" and read == {}
+    assert made.open(f"{OUTPUTS}/itinerary.docx") == "unsupported_type"
+    assert read == {}
 
 
 def test_a_file_opened_first_is_listed_unread(files):
@@ -334,9 +372,8 @@ def test_a_listed_file_refused_by_its_bytes_is_closed_as_it_is_refused(
         streams.append(opened.stream)
         return opened
     files.open_output = kept
-    with pytest.raises(FileRefused) as refused:
-        Outputs(files).open(f"{OUTPUTS}/itinerary.docx")
-    assert refused.value.kind == "unsupported_type"
+    assert Outputs(files).open(f"{OUTPUTS}/itinerary.docx") == \
+        "unsupported_type"
     assert [stream.closed for stream in streams] == [True]
 
 

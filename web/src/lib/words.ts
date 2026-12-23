@@ -1046,6 +1046,7 @@ export const W = {
       unreadable: 'This image cannot be read, so it cannot be opened here.',
       too_many_pixels: 'This image has more than 4,096 pixels on a side, so it cannot be opened here.',
       bad_name: 'Its name holds a character the server does not take, so it cannot be opened here.',
+      not_read: 'The server cannot read this file, so it cannot be opened here.',
     } as Record<string, string>,
     refusedOther: 'This file cannot be opened here.',
     // Deleting a file: its control's name; the question it asks, with

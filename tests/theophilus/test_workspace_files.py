@@ -19,6 +19,7 @@ from theophilus.ports.files import (
     GONE,
     ID_DIGITS,
     NOT_A_FILE,
+    NOT_READ,
     OUTPUTS,
     REMOVED,
     UPLOADS,
@@ -618,12 +619,20 @@ def test_a_file_under_outputs_is_opened_with_its_size_and_its_time(
     assert read(opened) == b"# Plan"
 
 
-def test_a_file_under_outputs_that_cannot_be_opened_raises(files, workspace):
-    (workspace / OUTPUTS).mkdir()
-    (workspace / OUTPUTS / "plan.md").write_text("# Plan")
+def test_a_file_under_outputs_that_cannot_be_read_is_listed_and_says_so(
+        files, workspace):
+    (workspace / OUTPUTS / "week").mkdir(parents=True)
+    for path in ("plan.md", "week/plan.md"):
+        (workspace / OUTPUTS / path).write_text("# Plan")
     os.chmod(workspace / OUTPUTS / "plan.md", 0)
-    with pytest.raises(PermissionError):
-        files.open_output(f"{OUTPUTS}/plan.md")
+    assert [each.path for each in files.outputs()] == \
+        [f"{OUTPUTS}/plan.md", f"{OUTPUTS}/week/plan.md"]
+    assert files.open_output(f"{OUTPUTS}/plan.md") == NOT_READ
+    os.chmod(workspace / OUTPUTS / "week", 0)
+    try:
+        assert files.open_output(f"{OUTPUTS}/week/plan.md") == NOT_READ
+    finally:
+        os.chmod(workspace / OUTPUTS / "week", 0o700)
 
 
 def test_a_link_put_in_a_files_place_as_it_is_opened_is_not_followed(

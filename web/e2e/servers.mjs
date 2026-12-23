@@ -20,7 +20,8 @@
 // path given and a path given for a file no message holds; and `outputs`,
 // the files under outputs/ in the Workspace, each {path, at, changed}, its
 // path there, where its bytes lie, and when it was last changed, in
-// milliseconds since 1970, which GET /api/outputs lists. The names are
+// milliseconds since 1970, and `unreadable` for one the server cannot read,
+// which GET /api/outputs lists. The names are
 // NAMES, confirmed. Begun, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is

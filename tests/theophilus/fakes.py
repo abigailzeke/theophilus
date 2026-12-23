@@ -16,6 +16,7 @@ from typing import Any, Literal
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
+    NOT_READ,
     OUTPUTS,
     REMOVED,
     UPLOADS,
@@ -1041,8 +1042,8 @@ class FakeFiles:
     names a file the fake holds, as it was given; resolve gives it back,
     and open gives its bytes. remove removes one under uploads/ alone;
     outputs lists each under outputs/, by the same spelling, open_output
-    opens one there and remove_output removes one, a path some file lies
-    under being a folder.
+    opens one there, but those of unreadable, and remove_output removes one,
+    a path some file lies under being a folder.
     Whether a file lies under uploads/ is decided by its path's spelling,
     sent's alone: the one place the port's rule is a spelling, since the
     fake has no file system to ask what a folder is, and its paths are the
@@ -1055,6 +1056,7 @@ class FakeFiles:
         self.files: dict[str, tuple[bytes, datetime]] = {}
         self.unfinished: list[str] = []
         self.removed: list[str] = []
+        self.unreadable: set[str] = set()
         self.clock: Callable[[], datetime] = lambda: CHANGED_AT
 
     def put(self, path: str, data: bytes = b"",
@@ -1109,7 +1111,8 @@ class FakeFiles:
                      if is_output(path))
 
     def open_output(self, path: str) -> Opened | str:
-        return self._no_output(path) or self.open(path)
+        return self._no_output(path) or (
+            NOT_READ if path in self.unreadable else self.open(path))
 
     def remove_output(self, path: str) -> str:
         why = self._no_output(path)

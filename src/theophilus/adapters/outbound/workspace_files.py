@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
+    NOT_READ,
     OUTPUTS,
     REMOVED,
     UPLOADS,
@@ -145,22 +146,18 @@ class WorkspaceFiles:
         return tuple(listed)
 
     def open_output(self, path: str) -> Opened | str:
-        found = self._output(path)
-        if isinstance(found, str):
-            return found
-
         def held() -> os.stat_result | None:
             again = self._output(path)
             return None if isinstance(again, str) else again[1]
         try:
-            return _opened(found[0], held) or GONE
+            found = self._output(path)
+            return found if isinstance(found, str) else \
+                _opened(found[0], held) or GONE
         except (FileNotFoundError, NotADirectoryError):
             return GONE
         except OSError as failed:
-            if failed.errno == errno.ELOOP:
-                # A link, put in its place since it was found.
-                return NOT_A_FILE
-            raise
+            # A link, put in its place since it was found, is not followed.
+            return NOT_A_FILE if failed.errno == errno.ELOOP else NOT_READ
 
     def remove_output(self, path: str) -> str:
         found = self._output(path)

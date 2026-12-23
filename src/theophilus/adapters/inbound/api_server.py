@@ -122,6 +122,7 @@ from theophilus.ports.log import (
 from theophilus.ports.files import (
     GONE,
     NOT_A_FILE,
+    NOT_READ,
     OUTPUTS,
     REMOVED,
     Files,
@@ -311,11 +312,12 @@ TOLD_FILE = {"not_found": "No file has that ID.",
 # The files under outputs/, as the App lists them, a page at a time, and
 # the message for a cursor not of the form a page gives; and the route that
 # serves and deletes one by its path there, with the status and the message
-# of each refusal of its own.
+# of each refusal: a file's own, and those of the path and of what is there.
 OUTPUTS_ROUTE = "/api/outputs"
 TOLD_OUTPUTS_CURSOR = "This page of files is not one the server gave."
 OUTPUT_ROUTE = "/api/outputs/<path>"
 OUTPUT_REFUSED = {
+    **FILE_REFUSED,
     "bad_request": (400, "This is not the path of a file under outputs/: one "
                          "segment, percent-encoded as UTF-8, its parts "
                          "joined by /, none of them empty or beginning with "
@@ -323,7 +325,7 @@ OUTPUT_REFUSED = {
     NOT_A_FILE: (400, "Only a file under outputs/ is served or deleted, "
                       "never a folder or a link."),
     GONE: (410, "This file is no longer there."),
-    "not_read": (500, "The server cannot read this file."),
+    NOT_READ: (500, "The server cannot read this file."),
     "not_removed": (500, "The file could not be removed."),
 }
 # The most characters of a deleted file's path its log entry is cut to
@@ -2093,13 +2095,7 @@ class _Handler(BaseHTTPRequestHandler):
         path = _output_path(ident)
         if path is None:
             return self._refuse_output("bad_request")
-        try:
-            found = api.outputs.open(path)
-        except FileRefused as refused:
-            status, told = FILE_REFUSED[refused.kind]
-            return self._refuse(status, refused.kind, told)
-        except OSError:
-            return self._refuse_output("not_read")
+        found = api.outputs.open(path)
         if isinstance(found, str):
             return self._refuse_output(found)
         opened, kind, name = found

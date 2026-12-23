@@ -52,11 +52,12 @@ UPLOADS = "uploads"
 OUTPUTS = "outputs"
 
 # What came of opening or removing a file under OUTPUTS: it was removed;
-# nothing was there; or what was there is no file that may be opened or
-# removed so.
+# nothing was there; what was there is no file that may be opened or removed
+# so; or it is there and cannot be read.
 REMOVED = "removed"
 GONE = "gone"
 NOT_A_FILE = "not_a_file"
+NOT_READ = "not_read"
 
 # A file's ID: so many hexadecimal digits, which new_id makes at random.
 ID_DIGITS = 16
@@ -173,13 +174,13 @@ class Files(Protocol):
 
     def open_output(self, path: str) -> Opened | str:
         """Open the file under OUTPUTS at path, relative to the Workspace,
-        for reading; or return GONE when nothing is there, and NOT_A_FILE,
-        opening nothing, when path is not one is_output takes, or what is
-        there is a folder, a link, anything else that is not a regular
-        file, or a file whose real path does not lie under the Workspace's
-        real path followed by /OUTPUTS/. The file opened is the one found
-        so: a link put in its place meanwhile is never followed. Raises
-        OSError when the file is there and cannot be opened."""
+        for reading; or return GONE when nothing is there; NOT_A_FILE, when
+        path is not one is_output takes, or what is there is a folder, a
+        link, anything else that is not a regular file, or a file whose
+        real path does not lie under the Workspace's real path followed by
+        /OUTPUTS/; and NOT_READ when it is there and cannot be opened. The
+        file opened is the one found so: a link put in its place meanwhile
+        is never followed."""
         ...
 
     def remove_output(self, path: str) -> str:

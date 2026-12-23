@@ -10,7 +10,8 @@
 // alone, and JOURNEYS says why.
 //
 // 1. A dozen files of every kind, some in folders, written under outputs/
-//    over five days. The folder control in the conversation's top, named
+//    over five days, and three hidden ones beside them, which are in no
+//    list. The folder control in the conversation's top, named
 //    Files, beside Settings, opens the view, a fifth view of the frame,
 //    with its title focused and the way back in its top: each file a row
 //    of a card under the day it was last changed on, newest first, its
@@ -27,6 +28,8 @@
 //    row; a PDF to the share sheet on a phone and a new tab on a desktop.
 //    The way back from the view, and on a desktop Escape, returns to the
 //    conversation with the focus on the folder control.
+// 1b. A file the server has no right to read, listed all the same, no link,
+//    and said to be one the server cannot read; and deleted as any other.
 // 2. More files than a page holds, reached by the control at the list's
 //    foot.
 // 3. On the stub alone: the view while the list arrives, held; the list
@@ -119,6 +122,7 @@ const WORDS = {
   folder: (folder) => `In ${I(folder)}`,
   unsupported: 'Only images, PDFs and text files can be opened here.',
   unreadable: 'This image cannot be read, so it cannot be opened here.',
+  notRead: 'The server cannot read this file, so it cannot be opened here.',
   delete: (name) => `Delete ${I(name)}`,
   ask: (name) => `Delete ${I(name)}?`,
   says: 'It is removed from the Workspace and cannot be restored.',
@@ -226,6 +230,9 @@ const DOZEN = [
   ['notes/ideas.txt', 'ideas.txt', 60 * 120],
   ['budget.csv', 'budget.csv', 60 * 120 + 15],
 ]
+// Files whose name, or a folder's, begins with a dot, which are never
+// listed.
+const HIDDEN = [['.DS_Store', 'itinerary.docx', 1], ['Florence/.draft.md', 'plan.md', 2], ['.cache/plan.md', 'plan.md', 4]]
 const nameOf = (where) => where.split('/').pop()
 
 // The files under outputs/ a journey begins with, each a copy of its
@@ -620,7 +627,7 @@ async function backToRow(app, id, how) {
 async function walk(server, mode, samples) {
   const where = whereOf(server, mode)
   const phone = mode.size === 'phone'
-  const app = await open(server, mode, { outputs: await outputsOf(samples) })
+  const app = await open(server, mode, { outputs: await outputsOf(samples, [...DOZEN, ...HIDDEN]) })
   const { page, context, served } = app
   try {
     // The top, and its control.
@@ -759,6 +766,37 @@ async function walk(server, mode, samples) {
     }
   } catch (error) {
     record(`${where}: the Files view, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// 1b. A file the server cannot read, beside one it can.
+async function unread(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const listed = await outputsOf(samples, [['plan.md', 'plan.md', 3], ['Florence/bookings.md', 'day-1.md', 9], ['map.png', 'map.png', 20]])
+  listed[1].unreadable = true
+  const app = await open(server, mode, { outputs: listed })
+  const { page } = app
+  try {
+    await app.files()
+    const held = await page.evaluate(viewHolds)
+    const row = held.rows[1]
+    record(`${where}: a file the server cannot read is listed with its size and its time, no link, saying that the server cannot read it`,
+      held.rows.length === 3 && row.name === 'bookings.md' && row.link === null && row.refused === WORDS.notRead && row.facts.startsWith('File · '), JSON.stringify(held.rows))
+    const look = await page.evaluate(rowsLook)
+    record(`${where}: and its row is drawn as the others are`, look.length === 0, look.join(' | '))
+    await audited(app, mode, 'the Files view with a file the server cannot read')
+    await page.evaluate(() => document.activeElement?.blur())
+    await shoot(app, mode, 'files-not-read')
+    await app.press(`${FILES} #file-${idOf('Florence/bookings.md')}-delete`)
+    await page.waitForSelector(`${FILES} [data-testid=file-ask]`)
+    await sleep(SETTLED)
+    await app.press(`${FILES} [data-testid=file-confirm]`)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=file-row]').length === 2, { timeout: 15000 })
+    record(`${where}: and it is deleted as any other file is`, !(await app.listed()).includes('Florence/bookings.md'), '')
+  } catch (error) {
+    record(`${where}: a file the server cannot read, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
   } finally {
     await app.close()
   }
@@ -1262,6 +1300,7 @@ async function oneSecond(server, mode, samples) {
 // real server cannot make happen, why: it runs on the stub alone.
 const JOURNEYS = [
   { run: walk },
+  { run: unread, sizes: ['phone'] },
   { run: paging, sizes: ['phone'] },
   { run: states, stubAlone: 'the stub holds a read while the list arrives for as long as the drive asks, and a read refused with a 500 or dropped is a fault' },
   { run: goneSince },

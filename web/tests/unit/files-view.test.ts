@@ -140,6 +140,11 @@ describe('the Files view', () => {
     })
   })
 
+  it.each(['unsupported_type', 'too_large', 'unreadable', 'too_many_pixels', 'bad_name', 'not_read'])('says why a file refused as %s cannot be opened, in words of its own', async (kind) => {
+    const { root } = await viewed({ '': ok({ files: [given('locked.md', 1, { refused: kind })], before: null }) })
+    expect({ link: root.querySelector('[data-testid=file-link]'), said: said(root, 'file-row-refused') }).toEqual({ link: null, said: W.outputs.refused[kind] ?? 'none of its own' })
+  })
+
   it('asks the App to open Markdown in the reader and a picture in the viewer, from the link that asked', async () => {
     const { root, opened } = await viewed({ '': ok({ files: [given('plan.md', 1), given('hill.png', 2, { type: 'image/png' })], before: null }) })
     for (const link of root.querySelectorAll('[data-testid=file-link]')) press(link)

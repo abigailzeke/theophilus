@@ -255,6 +255,19 @@ def test_a_listed_file_the_rules_refuse_is_refused_as_an_upload_is(
     assert (got, body["error"]) == (status, kind)
 
 
+def test_a_file_the_server_cannot_read_is_listed_and_refused_as_that(world):
+    written(world, "plan.md", MARKDOWN)
+    os.chmod(world.workspace / OUTPUTS / "plan.md", 0)
+    _, _, body = world.request("GET", "/api/outputs")
+    assert [(each["name"], each["refused"], each["media_type"])
+            for each in body["files"]] == [("plan.md", "not_read", None)]
+    status, _, body = world.request("GET", "/api/outputs/plan.md")
+    assert (status, body) == (500, {
+        "error": "not_read", "message": "The server cannot read this file."})
+    # It may still be deleted, which needs its folder alone.
+    assert deleted(world, "plan.md")[0] == 200
+
+
 def test_a_file_gone_since_it_was_listed_is_gone(world):
     written(world, "plan.md", MARKDOWN)
     (world.workspace / OUTPUTS / "plan.md").rename(

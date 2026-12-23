@@ -79,12 +79,13 @@ answered by one line of JSON:
                 presented every one, or null until then>}.
   land          Lets a reply held after its files be written. Answers
                 {"land": true}.
-  outputs       Given a list of {"path", "at", "changed"}: each file
-                written under OUTPUTS at its path there, as the agent's
-                Write leaves one, from the bytes at "at", and last changed
-                at "changed", in milliseconds since 1970, so that GET
-                /api/outputs lists it from the Workspace alone. Answers
-                {"outputs": <how many>}.
+  outputs       Given a list of {"path", "at", "changed", "unreadable"}:
+                each file written under OUTPUTS at its path there, as the
+                agent's Write leaves one, from the bytes at "at", and last
+                changed at "changed", in milliseconds since 1970, so that
+                GET /api/outputs lists it from the Workspace alone; and,
+                where "unreadable" is given and true, with no right for
+                anybody to read it. Answers {"outputs": <how many>}.
   output_gone   Given a path under OUTPUTS, removes the file there, as the
                 agent or the user may. Answers {"gone": <whether it was>}.
 
@@ -360,6 +361,8 @@ def outputs(given, workspace):
         shutil.copyfile(each["at"], where)
         changed = each["changed"] * 10 ** 6
         os.utime(where, ns=(changed, changed))
+        if each.get("unreadable"):
+            where.chmod(0)
     return {"outputs": len(given)}
 
 
