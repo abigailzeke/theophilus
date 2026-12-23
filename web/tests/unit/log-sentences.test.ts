@@ -7,6 +7,7 @@ import { plain } from '../../src/lib/grants'
 import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/log'
 import { W } from '../../src/lib/words'
 import server from '../../../src/theophilus/ports/log.py?raw'
+import recording from '../../../src/theophilus/recording.py?raw'
 
 function entry(component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null): LogEntry {
   return {
@@ -103,8 +104,14 @@ const LISTED: Array<[string, string]> = [
   ['dashboard', 'panel_filled'],
   ['dashboard', 'dashboard.show'],
   ['dashboard', 'dashboard.read'],
+  ['dashboard', 'dashboard.arrange'],
   ['dashboard', 'user_settings.read'],
   ['dashboard', 'memory.open_session'],
+  ['work_queue', 'work_queue.add'],
+  ['work_queue', 'work_queue.change'],
+  ['work_queue', 'work_queue.settle'],
+  ['work_queue', 'work_queue.unsettled'],
+  ['work_queue', 'work_queue.settled'],
   ['scheduler', 'at_start'],
   ['scheduler', 'at_day_start'],
   ['scheduler', 'waited_for_turn'],
@@ -185,6 +192,35 @@ describe('a sentence for every entry of the design', () => {
     expect(says('dashboard', 'panel_filled', { panel: 'memory', reason: 'memory_unavailable' }, 'NotFilled')).toBe('Could not fill the dashboard panel memory: memory_unavailable.')
     expect(says('dashboard', 'user_settings.read', {}, 'ok')).toBe('Read the settings.')
     expect(says('user_settings', 'user_settings.read', { caller: 'dashboard' }, 'ok')).toBe('The Dashboard read the settings.')
+  })
+
+  it('says of the dashboard that its panels’ order was changed, or was not', () => {
+    expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4 }, 'ok')).toBe('The API server changed the order of the dashboard panels.')
+    expect(says('dashboard', 'dashboard.arrange', { caller: 'api_server', count: 4, reason: 'newer_version' }, 'ChoiceRefused')).toBe('Changing the order of the dashboard panels for the API server failed: ChoiceRefused.')
+  })
+
+  it('says of the work queue which item, by its number, and what was done, or why it was not', () => {
+    const agent = { caller: 'tool_server' }
+    expect(says('work_queue', 'work_queue.add', { ...agent, item: 14 }, 'ok')).toBe('The Tool server added item 14 to the work queue.')
+    expect(says('work_queue', 'work_queue.add', { ...agent, item: 1, reason: 'not_a_queue' }, 'ok')).toBe('The Tool server added item 1 to a new work queue and kept the file of the one before, which could not be read.')
+    expect(says('work_queue', 'work_queue.change', { ...agent, item: 14 }, 'ok')).toBe('The Tool server changed item 14 of the work queue.')
+    expect(says('work_queue', 'work_queue.settle', { ...agent, item: 14 }, 'ok')).toBe('The Tool server settled item 14 of the work queue.')
+    expect(says('work_queue', 'work_queue.add', { ...agent, reason: 'full' }, 'QueueRefused')).toBe('Could not add an item to the work queue: it holds as many open items as it can.')
+    expect(says('work_queue', 'work_queue.change', { ...agent, item: 9, reason: 'no_item' }, 'QueueRefused')).toBe('Could not change item 9 of the work queue: no open item has that number.')
+    expect(says('work_queue', 'work_queue.change', { ...agent, item: 14, reason: 'has_answer' }, 'QueueRefused')).toBe('Could not change item 14 of the work queue: you have already answered it.')
+    expect(says('work_queue', 'work_queue.settle', { ...agent, item: 9, reason: 'no_item' }, 'QueueRefused')).toBe('Could not settle item 9 of the work queue: no open item has that number.')
+    expect(says('work_queue', 'work_queue.unsettled', { caller: 'dashboard', reason: 'newer_version' }, 'QueueUnread')).toBe('Could not read the open items of the work queue: its file was saved by a newer version of Theophilus.')
+    expect(says('work_queue', 'work_queue.settled', { ...agent, reason: 'constructor' }, 'QueueUnread')).toBe('Could not read the settled items of the work queue: constructor.')
+    expect(says('work_queue', 'work_queue.add', agent, 'OSError')).toBe('Could not add an item to the work queue: OSError.')
+  })
+
+  // What the server's own tables of the two name, so that an entry added to
+  // either there has a sentence here.
+  it.each([['DashboardFile', 'dashboard'], ['WorkQueue', 'work_queue']])('has a sentence for each call of the server’s %s that is logged', (interface_, part) => {
+    const table = recording.slice(recording.indexOf(`Table(${interface_}, "${part}"`))
+    const names = [...table.slice(0, table.indexOf('}, own=True)')).matchAll(/^ {4}"(\w+)": Member\(/gm)].map(([, name]) => `${part}.${name}`)
+    expect(names.length).toBeGreaterThan(1)
+    expect(names.filter((name) => says(part, name).startsWith(UNKNOWN))).toEqual([])
   })
 
   it('has a component of its own for every component of the server’s log, which the filter offers in one part', () => {

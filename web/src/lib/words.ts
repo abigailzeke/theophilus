@@ -258,6 +258,25 @@ const panelOf = (f: Facts): Said => {
   return panel !== null ? [t(' '), s(panel)] : []
 }
 
+// An item of the work queue, by its number, which is all the log keeps of
+// one; and why a change of the queue, or a read of it, came to nothing, by
+// the entry's reason, or else by its outcome.
+const itemOf = (f: Facts) => (f.count('item') !== null ? `item ${f.count('item')}` : 'an item')
+const QUEUE_REFUSED: Record<string, string> = {
+  full: 'it holds as many open items as it can',
+  no_item: 'no open item has that number',
+  has_answer: 'you have already answered it',
+  cannot_read: 'its file cannot be read',
+  not_a_file: 'its file is not a regular file',
+  too_large: 'its file is too large',
+  not_a_queue: 'its file is damaged',
+  newer_version: 'its file was saved by a newer version of Theophilus',
+}
+const queueRefused = (f: Facts): Said => {
+  const reason = f.text('reason')
+  return [t(': '), reason !== null && Object.hasOwn(QUEUE_REFUSED, reason) ? t(QUEUE_REFUSED[reason]) : raw(reason ?? f.outcome ?? ''), t('.')]
+}
+
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
@@ -826,6 +845,36 @@ const CALLS: Record<string, Call> = {
       return [t('Could not read which dashboard panels to show, so the default ones are shown'), ...(reason !== null ? [t(': '), s(reason)] : [])]
     },
     doing: () => [t('Reading which dashboard panels to show')],
+  },
+  'dashboard.arrange': plainCall('Changed the order of the dashboard panels', 'Changing the order of the dashboard panels'),
+  // An item by its number alone. An item added has a reason where the queue
+  // before it could not be read and was set aside.
+  'work_queue.add': {
+    done: (f) => {
+      if (f.text('reason') === null) return [t(`Added ${itemOf(f)} to the work queue`)]
+      return [t(`Added ${itemOf(f)} to a new work queue and kept the file of the one before, which could not be read`)]
+    },
+    doing: () => [t('Adding an item to the work queue')],
+    failed: (f) => [t('Could not add an item to the work queue'), ...queueRefused(f)],
+  },
+  'work_queue.change': {
+    done: (f) => [t(`Changed ${itemOf(f)} of the work queue`)],
+    doing: (f) => [t(`Changing ${itemOf(f)} of the work queue`)],
+    failed: (f) => [t(`Could not change ${itemOf(f)} of the work queue`), ...queueRefused(f)],
+  },
+  'work_queue.settle': {
+    done: (f) => [t(`Settled ${itemOf(f)} of the work queue`)],
+    doing: (f) => [t(`Settling ${itemOf(f)} of the work queue`)],
+    failed: (f) => [t(`Could not settle ${itemOf(f)} of the work queue`), ...queueRefused(f)],
+  },
+  // Recorded only where the queue could not be read.
+  'work_queue.unsettled': {
+    ...plainCall('Read the open items of the work queue', 'Reading the open items of the work queue'),
+    failed: (f) => [t('Could not read the open items of the work queue'), ...queueRefused(f)],
+  },
+  'work_queue.settled': {
+    ...plainCall('Read the settled items of the work queue', 'Reading the settled items of the work queue'),
+    failed: (f) => [t('Could not read the settled items of the work queue'), ...queueRefused(f)],
   },
   'user_settings.set_every_shell_command': {
     done: (f) => {
@@ -1515,6 +1564,7 @@ export const W = {
       tool_server: 'Tool server',
       requests: 'App requests',
       dashboard: 'Dashboard',
+      work_queue: 'Work queue',
       settings: 'Settings',
       theophilus: 'Theophilus',
       log: 'Log',
@@ -1558,6 +1608,7 @@ export const W = {
       user_settings: 'User settings',
       agent_photo: 'Agent photo',
       dashboard: 'Dashboard',
+      work_queue: 'Work queue',
       memory: 'Memory',
       provider: 'Agent runtime',
       agent: 'Agent',
