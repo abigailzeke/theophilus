@@ -19,6 +19,7 @@ from log_support import requests_logged
 from test_api_server import AT
 from test_api_server_files import Files
 from theophilus.adapters.inbound.api_server import PDF_POLICY, PHOTO_POLICY
+from theophilus.adapters.outbound import workspace_files
 from theophilus.outputs import OUTPUTS_PAGE, output_id
 from theophilus.ports.files import OUTPUTS, UPLOADS
 from theophilus.ports.memory import Attachment
@@ -422,6 +423,19 @@ def test_a_path_written_with_its_slashes_is_no_route(world):
         status, _, body = world.request(method, "/api/outputs/week/plan.md")
         assert (status, body["error"]) == (404, "not_found"), method
     assert (world.workspace / OUTPUTS / "week" / "plan.md").exists()
+
+
+def test_a_file_removed_from_a_folder_that_cannot_be_synced_is_deleted(
+        world, monkeypatch):
+    written(world, "week/plan.md", MARKDOWN)
+
+    def unsynced(folder):
+        raise PermissionError(folder)
+    monkeypatch.setattr(workspace_files, "_sync", unsynced)
+    status, _, body = deleted(world, "week/plan.md")
+    assert (status, body) == (200, {"deleted": "week/plan.md"})
+    assert not (world.workspace / OUTPUTS / "week" / "plan.md").exists()
+    assert len(world.log.named("api_server", "output_deleted")) == 1
 
 
 def test_a_file_that_cannot_be_removed_says_so(world):

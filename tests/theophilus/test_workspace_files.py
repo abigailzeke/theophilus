@@ -712,6 +712,21 @@ def test_a_path_that_names_no_place_under_outputs_opens_and_removes_nothing(
     assert sorted(str(each) for each in workspace.rglob("*")) == before
 
 
+def test_a_file_removed_is_reported_so_where_its_folder_cannot_be_synced(
+        files, workspace, monkeypatch):
+    # Its folder removed once it is empty, or one that cannot be opened.
+    (workspace / OUTPUTS / "week").mkdir(parents=True)
+    (workspace / OUTPUTS / "week" / "plan.md").write_text("# Plan")
+    unlink = os.unlink
+
+    def emptied(path):
+        unlink(path)
+        os.rmdir(os.path.dirname(path))
+    monkeypatch.setattr(os, "unlink", emptied)
+    assert files.remove_output(f"{OUTPUTS}/week/plan.md") == REMOVED
+    assert not (workspace / OUTPUTS / "week").exists()
+
+
 def test_a_file_that_cannot_be_removed_raises(files, workspace):
     (workspace / OUTPUTS).mkdir()
     (workspace / OUTPUTS / "plan.md").write_text("# Plan")

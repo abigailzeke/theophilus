@@ -170,7 +170,10 @@ class WorkspaceFiles:
             os.unlink(found[0])
         except FileNotFoundError:
             return GONE
-        _sync(os.path.dirname(found[0]))
+        # It is gone by now, whatever comes of flushing its folder, which
+        # may itself be gone.
+        with contextlib.suppress(OSError):
+            _sync(os.path.dirname(found[0]))
         return REMOVED
 
     def clear_unfinished(self) -> int:
