@@ -12,6 +12,7 @@ passes laid out by enumerating each pixel, which macOS decodes whole."""
 import http.client
 import json
 import os
+import random
 import struct
 import threading
 import time
@@ -159,12 +160,13 @@ def test_a_bomb_is_refused_once_it_passes_the_header_and_never_held():
 
 
 class Counting:
-    """zlib, with every inflater counting what it gives, and the most it
-    gives at once."""
+    """zlib, with every inflater counting what it gives, the most it gives
+    at once, and the most it is handed at once."""
 
     def __init__(self):
         self.given = 0
         self.most = 0
+        self.fed = 0
         self.crc32 = zlib.crc32
         self.error = zlib.error
 
@@ -174,6 +176,7 @@ class Counting:
 
         class Inflater:
             def decompress(self, data, most=0):
+                counting.fed = max(counting.fed, len(data))
                 out = inner.decompress(data, most)
                 counting.given += len(out)
                 counting.most = max(counting.most, len(out))
@@ -199,6 +202,38 @@ def test_inflating_stops_once_past_the_header_and_holds_a_step_at_once(
         picture_of(png(width, height, bomb, depth=depth, colour=colour))
     assert allowed < counting.given <= allowed + agent_photo._INFLATE_STEP
     assert counting.most <= agent_photo._INFLATE_STEP
+
+
+def test_image_data_whose_bulk_comes_last_is_handed_over_in_pieces(
+        monkeypatch):
+    # A blank top and a detailed bottom. What an inflater has not taken yet
+    # it gives back as a new copy at each step, so that a whole stream
+    # handed to it at once is copied as many times as there are steps.
+    from theophilus import agent_photo
+    blank = b"\0" * 4097 * 4000
+    detail = b"".join(b"\0" + random.Random(row).randbytes(4096)
+                      for row in range(96))
+    counting = Counting()
+    monkeypatch.setattr(agent_photo, "zlib", counting)
+    found = picture_of(png(4096, 4096, zlib.compress(blank + detail)))
+    assert (found.width, found.height) == (4096, 4096)
+    assert counting.given == len(blank) + len(detail)
+    assert counting.fed <= agent_photo._INFLATE_STEP < len(detail)
+
+
+@pytest.mark.parametrize("after", [0, 1, 7])
+def test_a_stream_is_told_whole_wherever_its_pieces_part(monkeypatch, after):
+    # With a piece of a few bytes, the end, what follows it and what is
+    # missing of it each fall at every place in one.
+    from theophilus import agent_photo
+    data = zlib.compress(b"\0\x80\x80" * 2)
+    for step in range(1, len(data) + 2):
+        monkeypatch.setattr(agent_photo, "_INFLATE_STEP", step)
+        assert picture_of(png(2, 2, data)).width == 2
+        for wrong in (data + b"\0" * (after + 1), data[:-(after + 1)],
+                      data + data):
+            with pytest.raises(PhotoRefused):
+                picture_of(png(2, 2, wrong))
 
 
 def test_a_picture_too_large_is_refused_for_its_size_without_inflating():

@@ -409,7 +409,8 @@ _ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
 # The chunks of an animated PNG.
 _PNG_ANIMATION = frozenset({b"acTL", b"fcTL", b"fdAT"})
 
-# Bytes of image data inflated at a time: the most of it held at once.
+# Bytes of image data handed to the inflater at a time, and inflated at a
+# time: the most of it held at once.
 _INFLATE_STEP = 64 * 1024
 
 
@@ -501,23 +502,29 @@ def _inflates_to(stream: bytes, size: int) -> None:
 
     It is inflated _INFLATE_STEP bytes at a time, each counted and
     discarded, and stops as soon as it passes size. So no stream holds
-    more than a step at once, or makes more work than its header allows."""
+    more than a step at once, or makes more work than its header allows.
+    It is handed over as many at a time too: what the inflater has not
+    taken yet it gives back as a new copy at each step, so that a stream
+    handed over whole would be copied, near whole, for each step of it that
+    a blank picture's top inflates to."""
     inflater = zlib.decompressobj()
-    total = 0
-    pending = stream
+    total = given = 0
     try:
-        while not inflater.eof:
-            out = inflater.decompress(pending, _INFLATE_STEP)
-            total += len(out)
-            if total > size:
-                raise _Broken("more image data than its header gives")
-            pending = inflater.unconsumed_tail
-            if not pending and len(out) < _INFLATE_STEP:
-                break
+        while not inflater.eof and given < len(stream):
+            pending = stream[given:given + _INFLATE_STEP]
+            given += len(pending)
+            while not inflater.eof:
+                out = inflater.decompress(pending, _INFLATE_STEP)
+                total += len(out)
+                if total > size:
+                    raise _Broken("more image data than its header gives")
+                pending = inflater.unconsumed_tail
+                if not pending and len(out) < _INFLATE_STEP:
+                    break
     except zlib.error:
         raise _Broken("image data that is not a zlib stream") from None
     if not inflater.eof or inflater.unused_data or \
-            inflater.unconsumed_tail or total != size:
+            inflater.unconsumed_tail or given < len(stream) or total != size:
         raise _Broken("image data that is not exactly its header's rows")
 
 
