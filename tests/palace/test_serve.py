@@ -313,6 +313,29 @@ def test_a_clients_key_that_cannot_be_used_ends_the_start(service, client,
     assert service.run("check").returncode == 0
 
 
+def test_a_start_that_fails_again_and_again_adds_no_line_to_the_log(service):
+    """A client's key that is refused beside a slip in the settings: each
+    has its line once, though the other is written between, and each start
+    tells of both."""
+    service.start()
+    service.end()
+    (service.folder / "settings.json").write_text('{"day_start_hour": 24}')
+    key = service.folder / "clients" / "agent.key"
+    held = key.read_text()
+    key.write_text("short")
+    for _ in range(3):
+        ended = service.run("serve")
+        assert ended.returncode == 1
+        [slip, refused] = ended.stderr.splitlines()
+        assert "day_start_hour is not" in slip and str(key) in refused
+    assert service.log() == ["started", "stopped", "settings_refused",
+                             "key_refused"]
+    # The slip that is still there is not told again by a start that goes on.
+    key.write_text(held)
+    service.start()
+    assert service.log()[4:] == ["started"]
+
+
 def test_a_port_that_is_taken_ends_the_start(service):
     with socket.create_server(("127.0.0.1", 0)) as listening:
         port = listening.getsockname()[1]

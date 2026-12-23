@@ -69,8 +69,9 @@ def test_the_newest_line_is_kept_however_old_and_its_number_goes_on(path):
     assert _numbers(path) == [3, 4]
 
 
-@pytest.mark.parametrize("cut", ['{"number":3,"ti', '{"number":3}', "{}",
-                                 "[" * 100_000])
+@pytest.mark.parametrize("cut", [
+    '{"number":3,"ti', '{"number":3}', "{}", "[" * 100_000,
+    '{"number":3,"time":"2026-12-24T02:30:00Z","kind":[],"facts":{}}'])
 def test_a_line_that_was_cut_off_is_passed_over(path, cut):
     log = _log(path)
     log.add("a"), log.add("b")
@@ -109,20 +110,37 @@ def test_a_line_after_one_cut_off_while_it_runs_starts_a_line(path,
         [(1, "a"), (2, "b")]
 
 
+def _told(path):
+    return [(line["number"], line["kind"], line["facts"].get("why"))
+            for line in _lines(path)]
+
+
 def test_what_is_met_at_each_of_many_starts_is_written_once(path):
-    """Until something else is written, or the facts are others."""
+    """However many such things there are, and whatever other lines come
+    between: until the newest line of its own kind says something else."""
     for _ in range(3):
-        _log(path).add_once("key_refused", client="host", why="missing")
-    assert _numbers(path) == [1]
-    log = _log(path)
-    log.add_once("key_refused", client="agent", why="missing")
-    log.add_once("key_refused", client="agent", why="missing")
-    log.add("started")
-    log.add_once("key_refused", client="agent", why="missing")
-    assert [(line["number"], line["kind"], line["facts"].get("client"))
-            for line in _lines(path)] == [
-        (1, "key_refused", "host"), (2, "key_refused", "agent"),
-        (3, "started", None), (4, "key_refused", "agent")]
+        log = _log(path)
+        for _ in range(2):
+            log.add_once("settings_refused", why="damaged")
+            log.add_once("key_refused", why="missing")
+        log.add("started")
+    first = [(1, "settings_refused", "damaged"), (2, "key_refused", "missing"),
+             (3, "started", None)]
+    assert _told(path) == [*first, (4, "started", None), (5, "started", None)]
+    for why in ("not_a_key", "missing", "missing"):
+        _log(path).add_once("key_refused", why=why)
+    assert _told(path)[5:] == [(6, "key_refused", "not_a_key"),
+                               (7, "key_refused", "missing")]
+
+
+def test_what_is_still_met_once_its_line_was_dropped_is_written_again(path):
+    """So that the file always says why."""
+    for day in (0, 91, 91):
+        log = _log(path, day)
+        log.add_once("settings_refused", why="damaged")
+        log.add_once("key_refused", why="missing")
+    assert _told(path) == [(3, "settings_refused", "damaged"),
+                           (4, "key_refused", "missing")]
 
 
 def test_a_log_that_cannot_be_written_stops_nothing(tmp_path, capfd):

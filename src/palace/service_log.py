@@ -28,7 +28,8 @@ KEPT_DAYS = 90
 class _Line(NamedTuple):
     number: int
     time: datetime
-    said: tuple[Any, Any]
+    kind: str
+    facts: Any
     written: bytes
 
 
@@ -44,8 +45,8 @@ class ServiceLog:
         # then ends first.
         self._torn = False
         self._number = 0
-        # The kind and the facts of the newest line.
-        self._newest: tuple[Any, Any] | None = None
+        # The facts of the newest line of each kind.
+        self._newest: dict[str, Any] = {}
         try:
             self._open()
         except OSError as error:
@@ -56,13 +57,13 @@ class ServiceLog:
         self._add(kind, facts, again=True)
 
     def add_once(self, kind: str, **facts: Any) -> None:
-        """Add a line, unless the newest says just that already: for what
-        is met again at each of many starts. Never raises."""
+        """Add a line, unless the newest of its kind says just that already:
+        for what is met again at each of many starts. Never raises."""
         self._add(kind, facts, again=False)
 
     def _add(self, kind: str, facts: dict[str, Any], again: bool) -> None:
         with self._guard:
-            if not again and self._newest == (kind, facts):
+            if not again and self._newest.get(kind) == facts:
                 return
             entry = {"number": self._number + 1,
                      "time": _written(self._clock()), "kind": kind,
@@ -76,7 +77,7 @@ class ServiceLog:
                     if file.write(data) == len(data):
                         self._torn = False
                         self._number += 1
-                        self._newest = (kind, facts)
+                        self._newest[kind] = facts
             except OSError as error:
                 self._lost(error)
 
@@ -91,10 +92,12 @@ class ServiceLog:
                  if (line := _line(each)) is not None]
         if lines:
             newest = max(lines, key=lambda line: line.number)
-            self._number, self._newest = newest.number, newest.said
+            self._number = newest.number
             oldest = self._clock() - timedelta(days=KEPT_DAYS)
             lines = [line for line in lines
                      if line.time >= oldest or line is newest]
+            self._newest = {line.kind: line.facts for line in
+                            sorted(lines, key=lambda line: line.number)}
         kept = b"".join(line.written + b"\n" for line in lines)
         self._torn = bool(held) and not held.endswith(b"\n")
         if kept != held:
@@ -111,9 +114,11 @@ def _line(written: bytes) -> _Line | None:
     try:
         entry = json.loads(written)
         number, time = entry["number"], datetime.fromisoformat(entry["time"])
-        if type(number) is not int or time.tzinfo is None:
+        kind = entry["kind"]
+        if type(number) is not int or time.tzinfo is None or \
+                type(kind) is not str:
             return None
-        return _Line(number, time, (entry["kind"], entry["facts"]), written)
+        return _Line(number, time, kind, entry["facts"], written)
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
 

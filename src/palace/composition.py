@@ -110,12 +110,14 @@ def check(folder: Folder, environ: Mapping[str, str]) -> int:
 def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     log = ServiceLog(folder.log)
     settings = SettingsReader(folder.settings, environ,
-                              lambda faults: _faults_told(log, faults))
+                              lambda faults: _faults_told(log.add, faults))
     read = settings.read()
+    # Whatever starts the service again and again meets the faults of the
+    # settings and a refused key each time.
+    _faults_told(log.add_once, read.faults)
     try:
         host_key, agent_key = _client_keys(folder, keys.client_key)
     except _ClientRefused as refused:
-        # Whatever starts the service again and again meets this each time.
         log.add_once("key_refused", client=refused.client, why=refused.why)
         return _ended(str(refused), FAILED)
     database = SqliteDatabase(folder.database, lambda: _memory_key(folder))
@@ -145,14 +147,19 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def _faults_told(log: ServiceLog, faults: Sequence[Fault]) -> None:
-    """Tell of what the settings hold that cannot be used, in the service's
-    log and on standard error."""
+def _faults_told(add: Callable[..., None], faults: Sequence[Fault]) -> None:
+    """Tell of what the settings hold that cannot be used, on standard error
+    and in the service's log, by what adds a line to it."""
+    _faults_said(faults)
+    if faults:
+        add("settings_refused", faults=[
+            {"why": fault.why, "line": fault.line, "setting": fault.setting}
+            for fault in faults])
+
+
+def _faults_said(faults: Sequence[Fault]) -> None:
     for fault in faults:
         _say(fault.said)
-    log.add("settings_refused", faults=[
-        {"why": fault.why, "line": fault.line, "setting": fault.setting}
-        for fault in faults])
 
 
 def _address_told(read: Settings) -> None:

@@ -24,7 +24,8 @@ def read(tmp_path):
 
 
 class Running:
-    """A file that changes under one reader, and the faults it has told."""
+    """A file that changes under one reader, and the faults it has told of
+    those changes."""
 
     def __init__(self, path, **variables):
         self.path = path
@@ -176,12 +177,18 @@ def test_a_file_that_can_no_longer_be_read_leaves_what_is_running(running):
     assert running.reader.read().faults == ()
 
 
-def test_a_fault_of_a_variable_is_told_at_the_start_alone(tmp_path):
+def test_the_faults_of_the_first_read_come_with_the_settings_alone(tmp_path):
+    """What starts the service has them from there. What is told is what a
+    change brings, and never a variable, which does not change."""
     running = Running(tmp_path / "settings.json", PALACE_PORT="eighty")
-    running.reader.read()
-    assert [fault.setting for [fault] in running.told] == ["port"]
+    found = running.change({"day_start_hour": 24})
+    assert [fault.setting for fault in found.faults] == \
+        ["day_start_hour", "port"]
+    assert running.told == []
     running.change({"day_start_hour": 5})
-    running.change("{")
+    assert running.told == []
+    assert [fault.why for fault in running.change("{").faults] == \
+        ["damaged", "does_not_fit"]
     assert [[fault.why for fault in told] for told in running.told] == \
-        [["does_not_fit"], ["damaged"]]
+        [["damaged"]]
     assert {type(fault) for told in running.told for fault in told} == {Fault}
