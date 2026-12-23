@@ -76,7 +76,7 @@ def test_any_other_tool_has_the_generic_panel_hidden_by_default():
     assert (made.id, made.tool, made.title) == \
         ("connection:fares", "connection:fares", "fares")
     assert (made.source, made.shown) == (TOOL, False)
-    assert made.blocks == {"pairs": {"name", "value"}}
+    assert made.blocks == {"text": {"text"}}
 
 
 @pytest.mark.parametrize("name, shown", [

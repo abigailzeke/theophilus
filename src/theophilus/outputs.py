@@ -11,19 +11,20 @@ Its ID, output_id of its path, is what the App tells one file of the list
 from another by, and what orders files changed at one instant; no route
 takes it. Outputs.open opens one by its path for its bytes to be served,
 as a message's file is. Outputs.newest gives the first of the same order as
-the port lists them, with nothing opened.
+the port lists them, with nothing opened, and Outputs.is_picture says
+whether one of them is a picture that opens.
 
 Whether a file can be opened is decided by the rules a file presented is
 held to (theophilus.file_types): its name, its size, and what its bytes
 are. One that cannot be is listed with the kind of its refusal, a word of
 those rules, or the port's NOT_READ for one the server cannot read. Only
-the files of a page are read, and only as far as their type needs: a PDF
-to its head, any other file whole. What a file's bytes are is then kept in
-the process, by its path, its size and when it was changed, so that one
-version of a file is read for it once, however often it is listed or
-served: for at most VERDICTS_KEPT files, the one asked for longest ago let
-go of first. Nothing else is kept, and nothing is read but through the
-port."""
+the files of a page, and those is_picture is asked about, are read, and
+only as far as their type needs: a PDF to its head, any other file whole.
+What a file's bytes are is then kept in the process, by its path, its size
+and when it was changed, so that one version of a file is read for it once,
+however often it is listed or served: for at most VERDICTS_KEPT files, the
+one asked for longest ago let go of first. Nothing else is kept, and
+nothing is read but through the port."""
 
 import hashlib
 import re
@@ -131,6 +132,13 @@ class Outputs:
         """
         return tuple(output for _, output in
                      _in_order(self._files.outputs(most))[:most])
+
+    def is_picture(self, output: Output) -> bool:
+        """Whether a file newest gave is a picture that can be opened, by
+        what its bytes are, read for it once as for a page. False for one
+        no longer there."""
+        told = self._listed(output)
+        return isinstance(told, Found) and told.width is not None
 
     def open(self, path: str) -> tuple[Opened, Found, str] | str:
         """Open the file under OUTPUTS at path, relative to the Workspace,

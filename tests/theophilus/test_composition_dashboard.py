@@ -10,11 +10,13 @@ of a server reaches an answer or the log. Every name is made up."""
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPConnection
 from urllib.parse import quote
 
 import pytest
 
 from clocks import FRIDAY, running_from
+from files_support import png
 from first_words_support import WordsRefused
 from log_support import eventually
 from test_claude_code import FakeRunner, changed
@@ -126,11 +128,10 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
     assert [given[id]["blocks"] for id in ("queue", "memory", "usage",
                                            "files")] == [
         [{"kind": "text", "text": "Nothing to answer."}],
-        [{"kind": "status", "tone": "waiting", "text": "Not updated yet"},
-         {"kind": "pairs", "pairs": [
-             {"name": "Next update",
-              "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
-                       ).isoformat(timespec="seconds")}]}],
+        [{"kind": "status", "tone": "waiting", "text": "Not updated yet",
+          "note": "Next update",
+          "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
+                   ).isoformat(timespec="seconds")}],
         [{"kind": "text", "text": "No usage reported yet."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
@@ -169,13 +170,11 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
 
 
 @pytest.mark.parametrize("panel, blocks", [
-    (MAIL, [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "2"}]}]),
+    (MAIL, [{"kind": "text", "text": "2 tools"}]),
     # Its tools are the agent's five, from its own table: this run lists the
     # permission tool too, which no recorded run of Claude Code does.
-    ("own:theophilus",
-     [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "5"}]}]),
-    ("built-in:Read",
-     [{"kind": "pairs", "pairs": [{"name": "Tools", "value": "1"}]}]),
+    ("own:theophilus", [{"kind": "text", "text": "5 tools"}]),
+    ("built-in:Read", [{"kind": "text", "text": "1 tool"}]),
     # What a connector that needs a sign-in offers is not known.
     (BOARD, [])])
 def test_a_tools_panel_shown_says_how_many_tools_it_offers(
@@ -259,6 +258,25 @@ def test_connectors_turned_off_read_disabled_after_a_run_without_them(
     assert BOARD not in given
     assert (given[MAIL]["title"], given[MAIL]["state"]) == \
         ("Example Mail", "disabled")
+
+
+def test_a_picture_is_named_by_the_path_its_own_route_takes(tmp_path,
+                                                            started):
+    theophilus, _ = begun(tmp_path, started)
+    output(theophilus, "plan.md")
+    folder = theophilus.configuration.workspace / "outputs" / "trips"
+    folder.mkdir()
+    (folder / "map 1.png").write_bytes(png())
+    [block] = panels(theophilus)["files"]["blocks"]
+    [picture] = [item["picture"] for item in block["items"]
+                 if "picture" in item]
+    assert picture == "trips/map 1.png"
+    connection = HTTPConnection(*theophilus.api.address, timeout=20)
+    connection.request("GET", f"/api/outputs/{quote(picture, safe='')}")
+    answer = connection.getresponse()
+    assert (answer.status, answer.getheader("Content-Type"),
+            answer.read()) == (200, "image/png", png())
+    connection.close()
 
 
 def test_an_unavailable_memory_fails_its_own_panel_alone(tmp_path, started):

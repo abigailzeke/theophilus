@@ -19,7 +19,7 @@
       "source": "own",
       "shown": true,
       "blocks": {
-        "status": ["tone", "text"],
+        "status": ["tone", "text", "note", "time"],
         "pairs": ["name", "time"]
       }
     },
@@ -52,7 +52,7 @@
     "source": "tool",
     "shown": false,
     "blocks": {
-      "pairs": ["name", "value"]
+      "text": ["text"]
     }
   }
 }

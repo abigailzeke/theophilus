@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fakes import FakeFiles
-from files_support import CSV, MARKDOWN, PDF, png
+from files_support import CSV, MARKDOWN, PDF, png, png_of
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.file_types import MOST_BYTES, PICTURE_BYTES, Found
 from theophilus import outputs
@@ -441,6 +441,33 @@ def test_the_newest_of_one_instant_are_in_the_pages_order(files):
 
 def test_there_are_no_newest_files_with_no_outputs(files):
     assert Outputs(files).newest(5) == ()
+
+
+def test_a_picture_is_told_by_its_bytes_read_once_for_each_version(files):
+    put(files, "pier.md", png(9, 11), minutes=9)
+    put(files, "plan.png", MARKDOWN, minutes=8)
+    put(files, "tickets.pdf", PDF, minutes=7)
+    put(files, "large.png", png_of(PICTURE_BYTES + 1), minutes=6)
+    put(files, "broken.png", png(9, 11)[:-20], minutes=5)
+    put(files, "archive.zip", b"PK\x03\x04", minutes=4)
+    made, opened = Outputs(files), opened_of(files)
+    newest = made.newest(6)
+    for _ in range(2):
+        assert [each.path.rpartition("/")[2] for each in newest
+                if made.is_picture(each)] == ["pier.md"]
+        assert len(opened) == 6
+    # Another version of it is another file.
+    put(files, "pier.md", MARKDOWN, minutes=10)
+    assert made.is_picture(made.newest(1)[0]) is False
+    assert len(opened) == 7
+
+
+def test_a_file_gone_since_it_was_listed_is_no_picture(files):
+    put(files, "pier.png", png(9, 11))
+    made = Outputs(files)
+    newest, = made.newest(1)
+    files.remove_output(newest.path)
+    assert made.is_picture(newest) is False
 
 
 def test_when_a_file_changed_is_said_to_the_second_in_utc():

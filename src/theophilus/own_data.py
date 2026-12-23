@@ -5,21 +5,24 @@ as those of the generic one.
   queue   the open items of the work queue, in the order asked, each by what
           is asked, the answer the agent recommends, what is to be done with
           it and the file it is about, and when it was asked
-  memory  how the memory's latest update stands, when the memory was last
-          updated and when it next is, as conversation.memory_update
-          gives them
+  memory  how the memory's latest update stands and when it next is, and
+          then when the memory was last updated, as
+          conversation.memory_update gives them
   usage   the share of the account's usage window that is spent, as the
           latest run reported it
-  files   the newest files under outputs/, each by its name and when it
-          was last changed
+  files   the newest files under outputs/, each by its name, when it was
+          last changed, and its picture where it is one
 
-Each is read when it is asked for, through what the class is given, and
-nothing of it is kept. Where the server has nothing yet, a panel says so:
-the memory's says that it has not been updated, with its next update; each
-of the others holds one line of text. A file whose name leaves nothing to
-read is left out. No model is called. Data that cannot be read raises
-NotFilled for a memory that is unavailable and for a queue that is unread,
-and whatever else was raised as it is."""
+The first block of a panel is the one a glance at it shows, and each gives
+its blocks in that order. Each is read when it is asked for, through what
+the class is given, and nothing of it is kept. Where the server has nothing
+yet, a panel says so: the memory's says that it has not been updated, with
+its next update; each of the others holds one line of text. A file whose
+name leaves nothing to read is left out, and one that is no picture, that
+cannot be opened, or whose path no block takes is listed without a picture.
+No model is called. Data that cannot be read raises NotFilled for a memory
+that is unavailable and for a queue that is unread, and whatever else was
+raised as it is."""
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
@@ -36,9 +39,10 @@ from theophilus.panel_blocks import (
     WAITING,
     WRONG,
     NotFilled,
+    is_path,
     one_line,
 )
-from theophilus.ports.files import Output
+from theophilus.ports.files import OUTPUTS, Output
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.ports.provider import Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
@@ -83,7 +87,8 @@ WEEK = "Week"
 OTHER_WINDOW = "Current period"
 NO_USAGE = "No usage reported yet."
 NO_FILES = "No files yet."
-TOOLS = "Tools"
+ONE_TOOL = "1 tool"
+TOOLS = "{:,} tools"
 
 # Why a panel could not be filled, for a memory that is unavailable and for
 # a work queue that cannot be read.
@@ -103,16 +108,20 @@ class OwnData:
         conversation.memory_update does.
     usage: returns the account's latest Usage, or None.
     newest: given how many, returns the newest files under outputs/, the
-        newest first."""
+        newest first.
+    is_picture: given one of those, returns whether it is a picture that
+        can be opened."""
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
                  usage: Callable[[], Usage | None],
-                 newest: Callable[[int], Sequence[Output]]) -> None:
+                 newest: Callable[[int], Sequence[Output]],
+                 is_picture: Callable[[Output], bool]) -> None:
         self._queue = queue
         self._update = update
         self._usage = usage
         self._newest = newest
+        self._is_picture = is_picture
         self._panels: Mapping[str, Callable[[], Blocks]] = {
             QUEUE: self._asked, MEMORY: self._memory, USAGE: self._used,
             FILES: self._files}
@@ -140,12 +149,14 @@ class OwnData:
         except (MemoryUnavailable, MemoryKeyUnavailable) as error:
             raise NotFilled(MEMORY_UNAVAILABLE) from error
         tone, text = STANDINGS[update["latest"]]
-        times = ((LAST_UPDATE, update["updated_at"]),
-                 (NEXT_UPDATE, update["next_update_at"]))
-        return [{"kind": STATUS, "tone": tone, "text": text},
-                {"kind": PAIRS, "pairs": [{"name": name, "time": time}
-                                          for name, time in times
-                                          if time is not None]}]
+        last, upcoming = update["updated_at"], update["next_update_at"]
+        blocks: Blocks = [{"kind": STATUS, "tone": tone, "text": text}]
+        if upcoming is not None:
+            blocks[0].update(note=NEXT_UPDATE, time=upcoming)
+        if last is not None:
+            blocks.append({"kind": PAIRS, "pairs": [
+                {"name": LAST_UPDATE, "time": last}]})
+        return blocks
 
     def _used(self) -> Blocks:
         usage = self._usage()
@@ -164,8 +175,16 @@ class OwnData:
             return [{"kind": TEXT, "text": NO_FILES}]
         named = [(_name_shown(output.path), output) for output in newest]
         return [{"kind": LIST, "items": [
-            {"title": name, "time": changed_at(output)}
+            {"title": name, "time": changed_at(output),
+             **self._picture(output)}
             for name, output in named if name]}]
+
+    def _picture(self, output: Output) -> dict[str, str]:
+        """The picture of a file, by its path under outputs/, or nothing for
+        a file that has none to show."""
+        path = output.path.removeprefix(f"{OUTPUTS}/")
+        return {"picture": path} \
+            if is_path(path) and self._is_picture(output) else {}
 
 
 def _name_shown(path: str, before: str = "") -> str:
@@ -180,8 +199,10 @@ def _name_shown(path: str, before: str = "") -> str:
 
 def tool_blocks(tool: Entry | None) -> Blocks:
     """The blocks of the generic panel: how many tools a registered tool
-    offers, or none where that is not known. Its state is the panel's."""
+    offers, as a line that stands under its state, which is the panel's; or
+    none where that is not known."""
     if tool is None or tool.tools is None:
         return []
-    return [{"kind": PAIRS, "pairs": [
-        {"name": TOOLS, "value": f"{len(tool.tools):,}"}]}]
+    count = len(tool.tools)
+    return [{"kind": TEXT, "text": ONE_TOOL if count == 1
+             else TOOLS.format(count)}]
