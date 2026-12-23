@@ -9,10 +9,12 @@ import threading
 
 import pytest
 
+from theophilus.dashboard import ChoiceRefused
 from theophilus.dashboard_file import (
     CANNOT_READ,
     FILE_NAME,
     LIMIT,
+    NEWER_VERSION,
     NOT_A_FILE,
     NOT_CHOICES,
     TOO_LARGE,
@@ -106,7 +108,8 @@ def test_a_member_this_version_does_not_know_is_kept_by_a_write(kept):
 
 @pytest.mark.parametrize("text", [
     b"", b"{", b"[]", b"null", b"\xff\xfe", b"[" * 200_000,
-    b'{"shown": {}}', b'{"version": 2, "shown": {}}', b'{"version": 1}',
+    b'{"shown": {}}', b'{"version": 0, "shown": {}}', b'{"version": 1}',
+    b'{"version": "2", "shown": {}}', b'{"version": true}',
     b'{"version": 1, "shown": []}', b'{"version": 1, "shown": {"a": 1}}',
     b'{"version": 1, "shown": {"a": null}}'],
     ids=lambda text: text[:40].decode("latin-1"))
@@ -147,3 +150,37 @@ def test_a_file_that_cannot_be_opened_counts_as_none(kept):
     kept.show("memory", False)
     os.chmod(kept.path, 0)
     assert kept.read() == Chosen({}, CANNOT_READ)
+
+
+# A file that is whole and cannot be read here is never written over.
+
+
+def test_a_read_that_fails_once_erases_no_choice(kept, monkeypatch):
+    kept.show("memory", False)
+    kept.show("usage", False)
+    opening = os.open
+
+    def too_many(path, flags, *given, **named):
+        if path == kept.path:
+            raise OSError(24, "Too many open files")
+        return opening(path, flags, *given, **named)
+    monkeypatch.setattr(os, "open", too_many)
+    assert kept.read() == Chosen({}, CANNOT_READ)
+    with pytest.raises(OSError, match="Too many open files"):
+        kept.show("files", False)
+    monkeypatch.undo()
+    assert kept.read() == Chosen({"memory": False, "usage": False})
+
+
+@pytest.mark.parametrize("text", [
+    b'{"version": 2, "shown": {"memory": false}, "interval": 15}',
+    b'{"version": 3, "panels": ["of another shape"]}'],
+    ids=["one member more", "another shape"])
+def test_a_file_of_a_newer_version_is_no_choice_here_and_is_kept(kept, text):
+    kept.path.write_bytes(text)
+    assert kept.read() == Chosen({}, NEWER_VERSION)
+    with pytest.raises(ChoiceRefused) as refused:
+        kept.show("memory", True)
+    assert refused.value.reason == NEWER_VERSION
+    assert kept.path.read_bytes() == text
+    assert os.listdir(kept.path.parent) == [FILE_NAME]

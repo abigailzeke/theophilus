@@ -82,7 +82,7 @@ from theophilus.conversation import (
     memory_update,
     unsaved,
 )
-from theophilus.dashboard import Dashboard
+from theophilus.dashboard import ChoiceRefused, Dashboard
 from theophilus.file_board import FileBoard
 from theophilus.file_types import Checking, FileRefused, is_name
 from theophilus.first_words_runner import FirstWordsRunner, Writing
@@ -205,6 +205,12 @@ NOTICES = "/api/notices"
 MEMORY = "/api/memory"
 DASHBOARD = "/api/dashboard"
 PANEL = "/api/dashboard/<id>"
+
+# Message for each reason of a ChoiceRefused, whose status is 409.
+TOLD_CHOICE = {
+    "newer_version": "These choices were saved by a newer version of "
+                     "Theophilus, and this version cannot change them.",
+}
 
 # HTTP status for each ConnectionRefused kind; any other kind is 400.
 CONNECTION_STATUS = {"name_taken": 409, "not_offered": 404}
@@ -1171,8 +1177,10 @@ class _Handler(BaseHTTPRequestHandler):
         Takes {"shown": true or false}, the user's choice, which is kept
         until the user makes another. Announces "panels" and returns what
         GET /api/dashboard returns. Refusals keep nothing: 400
-        "bad_request" for a body of another shape, and 404 "unknown_panel"
-        for an ID that no panel of the dashboard has at that moment."""
+        "bad_request" for a body of another shape; 404 "unknown_panel" for
+        an ID that no panel of the dashboard has at that moment; and 409
+        "newer_version" while the choices kept are a newer version's. So
+        does 500 "failed", for choices that cannot be read or written."""
         body = self._body()
         if body is None:
             return
@@ -1182,7 +1190,13 @@ class _Handler(BaseHTTPRequestHandler):
                                 "object with exactly shown, which is true or "
                                 "false.")
         panel = _decoded(ident)
-        if panel is None or not api.dashboard.show(panel, body["shown"]):
+        try:
+            found = panel is not None and api.dashboard.show(panel,
+                                                             body["shown"])
+        except ChoiceRefused as refused:
+            return self._refuse(409, refused.reason,
+                                TOLD_CHOICE[refused.reason])
+        if not found:
             return self._refuse(404, "unknown_panel",
                                 "No panel has that ID now.")
         api.announce(noticed.PANELS)

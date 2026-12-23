@@ -11,9 +11,13 @@ its panel's default, and one whose panel is gone stays, and shows nothing.
 Any other member of the object is kept as it is by a write.
 
 A file that cannot be read counts as no choice made, with the reason, and
-never raises: a link, a folder or anything else that is no regular file,
-one over LIMIT bytes, one that cannot be opened, and one that does not
-hold what this module writes. The next choice is written in its place."""
+reading never raises. What the next choice does with it depends on what
+it is. A broken one is replaced: a link or anything else that is no
+regular file, one over LIMIT bytes, and one that does not hold what this
+module writes, as one cut short, empty or of another shape. One that may
+hold choices that are only out of reach is kept, and the choice is not
+made: one the system cannot read now, and one of a newer version, whose
+choices this module cannot tell."""
 
 import contextlib
 import errno
@@ -25,6 +29,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from theophilus.dashboard import ChoiceRefused
 
 # The file's name, in the directory it is kept in, and the version of its
 # shape that this module reads and writes.
@@ -39,10 +45,12 @@ NOT_A_FILE = "not_a_file"
 TOO_LARGE = "too_large"
 CANNOT_READ = "cannot_read"
 NOT_CHOICES = "not_choices"
+NEWER_VERSION = "newer_version"
 
 
 class _Unread(Exception):
-    """The file cannot be read as choices. reason is a word above."""
+    """The file holds nothing this module reads as choices. reason is a
+    word above."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -72,33 +80,43 @@ class DashboardFile:
             return Chosen(self._data().get("shown", {}))
         except _Unread as unread:
             return Chosen(reason=unread.reason)
+        except OSError:
+            return Chosen(reason=CANNOT_READ)
 
     def show(self, panel: str, shown: bool) -> None:
         """Keep whether the panel whose ID is panel is shown, as the user's
-        choice. Raises OSError when the file cannot be written, with what
-        was there left as it was."""
+        choice. Raises OSError when the file cannot be read or written, and
+        ChoiceRefused when it is of a newer version, each with what was
+        there left as it was."""
         with self._lock:
             try:
                 data = self._data()
-            except _Unread:
+            except _Unread as unread:
+                if unread.reason == NEWER_VERSION:
+                    raise ChoiceRefused(NEWER_VERSION) from None
                 data = {}
             self._write({**data, "version": VERSION, "shown": {
                 **data.get("shown", {}), panel: shown}})
 
     def _data(self) -> dict[str, Any]:
         """Return the object the file holds, or an empty one when it is
-        missing."""
+        missing. Raises OSError when the system cannot read it."""
         try:
             data = json.loads(self._bytes().decode("utf-8"))
         except FileNotFoundError:
             return {}
         except OSError as error:
-            raise _Unread(NOT_A_FILE if error.errno == errno.ELOOP
-                          else CANNOT_READ) from None
+            if error.errno == errno.ELOOP:
+                raise _Unread(NOT_A_FILE) from None
+            raise
         except (ValueError, RecursionError):
             raise _Unread(NOT_CHOICES) from None
-        if not isinstance(data, dict) or data.get("version") != VERSION or \
-                not isinstance(data.get("shown"), dict) or \
+        version = data.get("version") if isinstance(data, dict) else None
+        if type(version) is not int:
+            raise _Unread(NOT_CHOICES)
+        if version > VERSION:
+            raise _Unread(NEWER_VERSION)
+        if version != VERSION or not isinstance(data.get("shown"), dict) or \
                 not all(isinstance(shown, bool)
                         for shown in data["shown"].values()):
             raise _Unread(NOT_CHOICES)

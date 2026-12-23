@@ -6,6 +6,7 @@ Dashboard is the real one, over the definitions that ship, tools made up
 here, and a file of its own."""
 
 import json
+import os
 from functools import partial
 from urllib.parse import quote
 
@@ -175,6 +176,42 @@ def test_a_choice_that_cannot_be_kept_fails_and_announces_nothing(world):
     assert (status, data["error"]) == (500, "failed")
     assert str(world.folder) not in data["message"]
     assert world.server.notices.number() == 0
+
+
+def test_a_file_that_cannot_be_read_once_is_kept_and_says_failed(
+        world, monkeypatch):
+    world.show("usage", False)
+    kept = (world.folder / FILE_NAME).read_bytes()
+    number = world.server.notices.number()
+    opening = os.open
+
+    def failing(path, flags, *given, **named):
+        if path == world.folder / FILE_NAME:
+            raise OSError(5, "Input/output error")
+        return opening(path, flags, *given, **named)
+    monkeypatch.setattr(os, "open", failing)
+    status, _, data = world.show("memory", False)
+    monkeypatch.undo()
+    assert (status, data) == (500, {"error": "failed",
+                                    "message": "Something went wrong."})
+    assert (world.folder / FILE_NAME).read_bytes() == kept
+    assert world.server.notices.number() == number
+
+
+def test_a_file_of_a_newer_version_is_kept_and_the_choice_refused(world):
+    newer = b'{"version": 2, "shown": {"usage": false}, "interval": 15}'
+    (world.folder / FILE_NAME).write_bytes(newer)
+    assert [panel["shown"] for panel in world.panels()][:3] == [True] * 3
+    status, _, data = world.show("memory", False)
+    assert (status, data) == (409, {
+        "error": "newer_version",
+        "message": "These choices were saved by a newer version of "
+                   "Theophilus, and this version cannot change them."})
+    assert (world.folder / FILE_NAME).read_bytes() == newer
+    assert world.server.notices.number() == 0
+    [entry] = world.logged("dashboard.show")
+    assert (entry.level, entry.outcome, entry.fields["reason"]) == (
+        "warning", "ChoiceRefused", "newer_version")
 
 
 # The log.

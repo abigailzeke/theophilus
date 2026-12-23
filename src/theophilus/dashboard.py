@@ -33,6 +33,16 @@ FAILED = "failed"
 Source = Callable[[Definition, Entry | None], object]
 
 
+class ChoiceRefused(Exception):
+    """A choice that its keeper does not write, since that would lose
+    others it cannot read. reason is a word for why, and the message names
+    nothing of what is kept."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class Choices(Protocol):
     """Where the user's choices are kept."""
 
@@ -42,7 +52,8 @@ class Choices(Protocol):
         ...
 
     def show(self, panel: str, shown: bool) -> None:
-        """Keep whether the panel whose ID is panel is shown."""
+        """Keep whether the panel whose ID is panel is shown. Raises
+        ChoiceRefused, or OSError, with every choice kept as it was."""
         ...
 
 
@@ -94,7 +105,7 @@ class Dashboard:
     def show(self, panel: str, shown: bool) -> bool:
         """Show or hide the panel whose ID is panel, as the user's choice.
         Returns whether there is such a panel now; with none, nothing is
-        kept."""
+        kept. Raises what Choices.show does."""
         if not any(definition.id == panel for definition, _ in
                    self._listed(self._choices.read().shown)):
             return False

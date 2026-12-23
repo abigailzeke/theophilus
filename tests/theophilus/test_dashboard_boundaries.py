@@ -1,8 +1,8 @@
 """What each part of the dashboard may know of the others, read from the
 source as test_boundaries.py reads the rest: the registry and the blocks
 know no other module, a definition knows the blocks alone, the file knows
-nothing, and the join knows the three interfaces it joins and none of what
-is behind them."""
+the interface it is reached by, and the join knows the three interfaces it
+joins and none of what is behind them."""
 
 import pytest
 
@@ -17,7 +17,7 @@ MAY_KNOW = {
     REGISTRY: set(),
     BLOCKS: set(),
     DEFINITIONS: {BLOCKS},
-    "theophilus.dashboard_file": set(),
+    "theophilus.dashboard_file": {"theophilus.dashboard"},
     "theophilus.tool_sources": {REGISTRY, "theophilus.claude_code_tools"},
     "theophilus.own_data": {
         BLOCKS, REGISTRY, "theophilus.outputs", "theophilus.ports.files",
