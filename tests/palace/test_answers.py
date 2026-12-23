@@ -13,6 +13,7 @@ import time
 import pytest
 
 from palace.core.memory import Memory
+from palace.inbound import mcp_server
 from palace.inbound.mcp_server import McpServer
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import OutOfTime, StorageUnavailable
@@ -121,59 +122,92 @@ def test_a_body_over_eight_mebibytes_is_refused(agent):
     assert answer.status == 413
 
 
-def _raw(port, *pieces, wait=0.0):
-    """Send the pieces, a wait before each but the first, and return the
-    status line that comes back, or nothing."""
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as caller:
-        for place, piece in enumerate(pieces):
-            time.sleep(wait if place else 0)
-            try:
-                caller.sendall(piece)
-            except OSError:
-                break
-        try:
-            return caller.recv(65536).partition(b"\r\n")[0]
-        except ConnectionResetError:
-            return b""
-
-
 HEAD = (f"POST /mcp HTTP/1.1\r\nHost: localhost:%d\r\nAuthorization: Bearer "
         f"{AGENT_KEY}\r\nContent-Type: application/json\r\n"
         f"Content-Length: 100\r\n\r\n")
 
 
-@pytest.mark.parametrize("arrived", [3, 40, None])
-def test_a_request_not_whole_in_time_is_ended(memory, serve, arrived):
-    """One that stops in its first line, in its head and in its body."""
-    server = serve(memory, deadline=0.4, linger=0.1)
-    head = (HEAD % server.port).encode()
-    began = time.monotonic()
-    line = _raw(server.port, head[:arrived])
-    assert line == b"HTTP/1.1 408 Request Timeout"
-    assert 0.3 < time.monotonic() - began < 2
-
-
-def test_a_request_that_trickles_is_ended_at_the_same_deadline(memory,
-                                                               serve):
-    server = serve(memory, deadline=0.5, linger=0.1)
+def _ended(server, *sent, piece=b" "):
+    """Send what is given, and then a piece every tenth of a second until
+    the server says something or ends the connection. Returns what it said,
+    and how many seconds it took to end it."""
     began = time.monotonic()
     with socket.create_connection(("127.0.0.1", server.port)) as caller:
-        caller.sendall((HEAD % server.port).encode())
+        for each in sent:
+            caller.sendall(each)
         while not select.select([caller], [], [], 0.1)[0]:
-            caller.sendall(b" ")
-            assert time.monotonic() - began < 2
-        assert caller.recv(65536).startswith(b"HTTP/1.1 408 ")
-    assert 0.4 < time.monotonic() - began < 1
+            assert time.monotonic() - began < 5
+            if piece:
+                caller.sendall(piece)
+        said = b""
+        while more := caller.recv(65536):
+            said += more
+    return said, time.monotonic() - began
+
+
+@pytest.mark.parametrize("piece", [b"", b"a"])
+@pytest.mark.parametrize("arrived", [3, 40])
+def test_a_head_not_whole_in_its_time_is_ended(memory, serve, arrived,
+                                               piece):
+    """One that stops in its first line or among its headers, and one that
+    trickles on: each is closed as soon as it has been told."""
+    server = serve(memory, head_deadline=0.5, deadline=3, linger=3)
+    said, seconds = _ended(server, (HEAD % server.port).encode()[:arrived],
+                           piece=piece)
+    assert said.startswith(b"HTTP/1.1 408 Request Timeout\r\n")
+    assert 0.4 < seconds < 1
+
+
+@pytest.mark.parametrize("piece", [b"", b" "])
+def test_a_body_is_given_longer_once_the_key_has_passed(memory, serve,
+                                                        piece):
+    server = serve(memory, head_deadline=0.2, deadline=0.8, linger=3)
+    head = (HEAD % server.port).encode()
+    said, seconds = _ended(server, head, piece=piece)
+    assert said.startswith(b"HTTP/1.1 408 ")
+    assert 0.7 < seconds < 1.5
+    # With no key it is not waited for at all.
+    said, seconds = _ended(server, head.replace(b"Bearer", b"Basic"),
+                           b" " * 100, piece=b"")
+    assert said.startswith(b"HTTP/1.1 401 ")
+
+
+def test_the_place_of_a_late_caller_is_free_as_soon_as_it_is_told(memory,
+                                                                  serve):
+    """Though it keeps its own side of the connection open."""
+    server = serve(memory, connections=1, head_deadline=0.3, linger=3)
+    with socket.create_connection(("127.0.0.1", server.port)) as late:
+        late.sendall(b"POST /mcp HTTP/1.1\r\nHost: ")
+        began = time.monotonic()
+        assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
+        assert 0.2 < time.monotonic() - began < 1
 
 
 def test_a_connection_that_sends_nothing_is_closed_without_a_word(memory,
                                                                   serve):
-    server = serve(memory, deadline=0.2)
-    assert _raw(server.port) == b""
+    server = serve(memory, head_deadline=0.2)
+    said, seconds = _ended(server, piece=b"")
+    assert said == b"" and seconds < 1
+
+
+def test_the_times_a_request_is_given():
+    """Two seconds for its head, and ten in all with a key."""
+    assert (mcp_server.HEAD_DEADLINE, mcp_server.DEADLINE) == (2, 10)
+
+
+@pytest.mark.parametrize("sent, status", [
+    ({"path": "/" + "a" * 16_384}, 414), ({"x_more": "a" * 16_384}, 431),
+    ({f"x_{place}": "a" * 1_000 for place in range(17)}, 431),
+    ({"x_more": "a" * 15_000}, 200)])
+def test_a_head_over_sixteen_kibibytes_in_all_is_refused(agent, sent,
+                                                         status):
+    answer = agent.send(DISCOVER, **sent)
+    assert answer.status == status
+    assert answer.code == (None if status == 200 else -32600)
 
 
 @pytest.mark.parametrize("line, status", [
-    (b"POST /" + b"a" * 70_000 + b" HTTP/1.1", 414), (b"nothing", 400),
+    (b"POST /" + b"a" * 20_000 + b" HTTP/1.1", 414), (b"nothing", 400),
     (b"POST /mcp HTTP/9.0", 505)])
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, line, status):
@@ -189,16 +223,22 @@ def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
 
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
                                                                 serve):
-    server = serve(memory)
+    """By a clock of the test's own, so that no machine is too slow."""
+    now = [100.0]
+    server = serve(memory, clock=lambda: now[0])
     agent, host = (Client(server.port, key) for key in (AGENT_KEY, HOST_KEY))
-    began = time.monotonic()
-    statuses = [agent.send(DISCOVER).status for _ in range(60)]
-    if time.monotonic() - began > 0.9:
-        pytest.skip("this machine did not send sixty requests in a second")
-    assert statuses == [200] * 50 + [429] * 10
+
+    def statuses(count):
+        return [agent.send(DISCOVER).status for _ in range(count)]
+
+    assert statuses(20) == [200] * 20
+    now[0] += 0.5
+    assert statuses(35) == [200] * 30 + [429] * 5
     assert host.send(DISCOVER).status == 200
-    time.sleep(1.05)
-    assert agent.send(DISCOVER).status == 200
+    # The first twenty are over a second old, and the thirty are not.
+    now[0] += 0.5
+    assert statuses(21) == [200] * 20 + [429]
+    assert agent.send(DISCOVER).headers["Retry-After"] == "1"
 
 
 # The message.
@@ -400,15 +440,23 @@ def test_the_list_has_one_page(agent):
 
 # The order of the checks.
 
-# Each check with a change to a good request that fails it, in order, and
-# what then answers.
+# Each check, in order, with what answers a request that fails it: the
+# status, the JSON-RPC code, and words of the message, by which two checks of
+# one status are told apart.
 ORDER = [
-    ("path", 404, None), ("host", 403, None), ("origin", 403, None),
-    ("method", 405, None), ("key", 401, None), ("type", 415, None),
-    ("length", 411, None), ("size", 413, None), ("json", 400, -32700),
-    ("headers", 400, -32020), ("_meta", 400, -32602),
-    ("version", 400, -32022), ("rpc method", 404, -32601),
-    ("tool", 200, -32602)]
+    ("path", 404, -32600, "endpoint is /mcp"), ("host", 403, -32600, "Host"),
+    ("origin", 403, -32600, "Origin"), ("method", 405, -32600, "POST"),
+    ("key", 401, -32600, "key"), ("rate", 429, -32600, "too many"),
+    ("type", 415, -32600, "application/json"),
+    ("length", 411, -32600, "with its length"),
+    ("size", 413, -32600, "at most"), ("arrival", 408, -32600, "in time"),
+    ("json", 400, -32700, "not JSON"), ("message", 400, -32600, "not one"),
+    ("headers", 400, -32020, "Mcp-Method"),
+    ("_meta", 400, -32602, "in its _meta"),
+    ("version", 400, -32022, "alone."),
+    ("rpc method", 404, -32601, "no such method"),
+    ("tool", 200, -32602, "no such tool"),
+    ("arguments", 200, None, "words is a string")]
 
 
 def _wrong(names):
@@ -426,6 +474,8 @@ def _wrong(names):
         changed["authorization"] = "Bearer no"
     if "type" in names:
         changed["content_type"] = "text/plain"
+    if "arrival" in names:
+        changed["content_length"] = "5000"
     if "size" in names:
         changed["content_length"] = str(9 * 1024 * 1024)
     if "length" in names:
@@ -440,36 +490,26 @@ def _wrong(names):
         del meta[CAPABILITIES]
     if "headers" in names:
         changed["mcp_method"] = "tools/other"
-    sent = message(method, {"name": name, "arguments": {"words": "a"}},
-                   meta=meta)
-    body = b"{" if "json" in names else None
+    sent = message(method, {"name": name, "arguments": {
+        "words": 5 if "arguments" in names else "a"}}, meta=meta)
+    body = b"{" if "json" in names else b"[]" if "message" in names else None
     return sent, {**changed, "body": body}
 
 
 @pytest.mark.parametrize("place", range(len(ORDER)))
-def test_the_first_check_that_fails_answers(agent, place):
+def test_the_first_check_that_fails_answers(memory, serve, place):
     """A request that fails a check and every check after it is answered by
     that one."""
-    name, status, code = ORDER[place]
-    sent, changed = _wrong([each[0] for each in ORDER[place:]])
-    answer = agent.send(sent, **changed)
-    assert answer.status == status, name
-    if code is not None:
-        assert answer.code == code, name
-
-
-def test_the_rate_is_counted_after_the_key_and_before_the_body(memory,
-                                                               serve):
-    server = serve(memory, rate=1)
-    agent = Client(server.port, AGENT_KEY)
-    assert agent.send(DISCOVER, content_type="text/plain").status == 415
-    assert agent.send(DISCOVER, content_type="text/plain").status == 429
-    assert agent.send(DISCOVER, authorization=None).status == 401
-
-
-def test_a_tool_is_known_before_its_arguments_are_looked_at(agent):
-    assert agent.call("none", words=5).code == -32602
-    assert "words" in agent.call("search_text", words=5).failure
+    name, status, code, words = ORDER[place]
+    names = [each[0] for each in ORDER[place:]]
+    server = serve(memory, rate=0 if "rate" in names else 50, deadline=0.3,
+                   linger=0.3)
+    sent, changed = _wrong(names)
+    answer = Client(server.port, AGENT_KEY).send(sent, **changed)
+    assert (answer.status, answer.code) == (status, code), name
+    told = answer.failure if code is None else \
+        answer.json["error"]["message"]
+    assert words in told, name
 
 
 def test_the_arguments_are_looked_at_before_the_memory_is(tmp_path, serve):
@@ -521,7 +561,7 @@ def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
 
 def test_a_connection_over_the_most_at_once_waits_its_turn(memory, serve):
     """And is answered once there is a place, before its own deadline."""
-    server = serve(memory, connections=2, deadline=3)
+    server = serve(memory, connections=2, head_deadline=3)
     slow = [socket.create_connection(("127.0.0.1", server.port))
             for _ in range(2)]
     time.sleep(0.1)
@@ -531,6 +571,20 @@ def test_a_connection_over_the_most_at_once_waits_its_turn(memory, serve):
     assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
     assert 0.3 < time.monotonic() - began < 2
     ending.join()
+
+
+def test_sixty_four_silent_connections_shut_nobody_out(memory, serve):
+    """At the real limits: a caller with a key is answered within the five
+    seconds that Claude Code gives its first call."""
+    server = serve(memory)
+    silent = [socket.create_connection(("127.0.0.1", server.port))
+              for _ in range(mcp_server.CONNECTIONS)]
+    time.sleep(0.1)
+    began = time.monotonic()
+    assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
+    assert 1 < time.monotonic() - began < 3
+    for each in silent:
+        each.close()
 
 
 def test_a_stop_waits_for_nobody_who_sends_nothing(memory):

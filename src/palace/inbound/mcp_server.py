@@ -55,16 +55,23 @@ from palace.names import CODE, PRODUCT
 
 PATH = "/mcp"
 
-# The largest body, in bytes: 8 MiB, which holds the longest message with
-# every character of it escaped.
+# The largest body, in bytes: 8 MiB. It holds the longest message written as
+# UTF-8 with nothing escaped that JSON does not require, whatever its
+# characters are. A million emoji written as escapes take some 12 MB, and
+# are too many.
 BODY = 8 * 1024 * 1024
+
+# The largest head, in bytes: its first line and its headers.
+HEAD = 16 * 1024
 
 # Requests a second for one key.
 RATE = 50
 
-# Seconds: for a request to arrive whole and for each write of its answer;
-# for what a refused caller is still sending to be dropped; and for the
-# calls under way to end at a stop.
+# Seconds: for the head of a request to arrive; for a request with a key to
+# arrive whole, and for each write of its answer; for what a refused caller
+# is still sending to be dropped; and for the calls under way to end at a
+# stop.
+HEAD_DEADLINE = 2.0
 DEADLINE = 10.0
 LINGER = 2.0
 STOP_WAIT = 5.0
@@ -78,9 +85,6 @@ _KEPT = {"ttlMs": 3_600_000, "cacheScope": "private"}
 _LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 
 _JSON = "application/json"
-
-# The longest first line of a request, in bytes.
-_LINE = 65536
 
 # How often a wait for a free place looks for a stop, in seconds.
 _LOOK = 0.1
@@ -96,14 +100,17 @@ class McpServer:
 
     def __init__(self, memory: Memory, *, host_key: str, agent_key: str,
                  address: str, port: int, release: str,
-                 hosts: Iterable[str] = (), deadline: float = DEADLINE,
-                 linger: float = LINGER, rate: int = RATE,
-                 connections: int = CONNECTIONS) -> None:
+                 hosts: Iterable[str] = (),
+                 head_deadline: float = HEAD_DEADLINE,
+                 deadline: float = DEADLINE, linger: float = LINGER,
+                 rate: int = RATE, connections: int = CONNECTIONS,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.memory = memory
         self.keys = {HOST: host_key.encode("ascii"),
                      AGENT: agent_key.encode("ascii")}
-        self.rates = {key: _Rate(rate) for key in self.keys}
+        self.rates = {key: _Rate(rate, clock) for key in self.keys}
         self.itself = {"name": CODE, "title": PRODUCT, "version": release}
+        self.head_deadline = head_deadline
         self.deadline = deadline
         self.linger = linger
         self._server = _Server(address, port, connections, self)
@@ -140,7 +147,7 @@ class McpServer:
     def answer(self, message: Message, key: str,
                gone: Callable[[], bool]) -> dict[str, Any]:
         """The result of a request that passed every check before its
-        method."""
+        method. gone says whether its caller has gone."""
         if message.method == mcp.DISCOVER:
             told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
             return {"supportedVersions": [mcp.REVISION],
@@ -171,15 +178,16 @@ def _tool(name: str, key: str) -> Tool:
 class _Rate:
     """The requests of one key in the last second."""
 
-    def __init__(self, most: int) -> None:
+    def __init__(self, most: int, clock: Callable[[], float]) -> None:
         self._most = most
+        self._clock = clock
         self._taken: deque[float] = deque()
         self._guard = threading.Lock()
 
     def takes(self) -> bool:
         """Count a request, and return whether it is within the rate."""
         with self._guard:
-            now = time.monotonic()
+            now = self._clock()
             while self._taken and now - self._taken[0] >= 1:
                 self._taken.popleft()
             if len(self._taken) >= self._most:
@@ -283,10 +291,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.command, self.requestline = "", ""
         self.request_version = self.protocol_version
         super().setup()
+        self.taken = time.monotonic()
         self.arriving = _Arriving(
-            self.connection, time.monotonic() + self.mcp_server.deadline)
+            self.connection, self.taken + self.mcp_server.head_deadline)
         self.rfile.close()
-        self.rfile = io.BufferedReader(self.arriving)
+        self.rfile = _Request(io.BufferedReader(self.arriving))
 
     def handle(self) -> None:
         try:
@@ -294,7 +303,9 @@ class _Handler(BaseHTTPRequestHandler):
                 message, key = self._request()
             except TimeoutError:
                 if self.arriving.begun:
-                    self._refuse(Refusal(408, mcp.INVALID_REQUEST,
+                    # It is closed at once: a caller that is this late is
+                    # waited for no longer.
+                    self._answer(Refusal(408, mcp.INVALID_REQUEST,
                                          "The request did not arrive whole "
                                          "in time."))
                 return
@@ -312,13 +323,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _request(self) -> tuple[Message, str]:
         """The request, once it has passed every check before its method,
         and whose key it carries."""
-        self.raw_requestline = self.rfile.readline(_LINE + 1)
-        if len(self.raw_requestline) > _LINE:
-            raise Refusal(414, mcp.INVALID_REQUEST,
-                          "The request's first line is too long.")
+        self.raw_requestline = self.rfile.readline()
         if not self.raw_requestline or not self.parse_request():
             raise _Unread
         key = self._sender()
+        self.arriving.deadline = self.taken + self.mcp_server.deadline
         message = mcp.read(self._body())
         self.id = message.id
         mcp.check(message, {name: self.headers.get_all(name) or []
@@ -425,10 +434,13 @@ class _Handler(BaseHTTPRequestHandler):
         self._refuse(Refusal(int(code), mcp.INVALID_REQUEST, f"{said}."))
 
     def _refuse(self, refusal: Refusal) -> None:
-        self._send(refusal.status, mcp.error(refusal, self.id),
-                   refusal.headers)
+        self._answer(refusal)
         if not self.whole:
             self._drop()
+
+    def _answer(self, refusal: Refusal) -> None:
+        self._send(refusal.status, mcp.error(refusal, self.id),
+                   refusal.headers)
 
     def _send(self, status: int, answer: dict[str, Any] | None,
               headers: dict[str, str] | None = None) -> None:
@@ -470,7 +482,7 @@ class _Arriving(io.RawIOBase):
 
     def __init__(self, connection: socket.socket, deadline: float) -> None:
         self._connection = connection
-        self._deadline = deadline
+        self.deadline = deadline
         # Whether anything has arrived.
         self.begun = False
 
@@ -478,13 +490,46 @@ class _Arriving(io.RawIOBase):
         return True
 
     def readinto(self, buffer: Any) -> int:
-        left = self._deadline - time.monotonic()
+        left = self.deadline - time.monotonic()
         if left <= 0:
             raise TimeoutError
         self._connection.settimeout(left)
         count = self._connection.recv_into(buffer)
         self.begun = self.begun or count > 0
         return count
+
+
+class _Request:
+    """What a request is read from: its head line by line, as the standard
+    library asks for it, HEAD bytes in all, and then its body."""
+
+    def __init__(self, arriving: io.BufferedReader) -> None:
+        self._arriving = arriving
+        self._lines = 0
+        self._left = HEAD
+
+    def readline(self, most: int = -1) -> bytes:
+        """The next line of the head. Raises Refusal when the head is over
+        its size with it."""
+        line = self._arriving.readline(self._left + 1)
+        self._lines += 1
+        self._left -= len(line)
+        if self._left < 0:
+            raise Refusal(414 if self._lines == 1 else 431,
+                          mcp.INVALID_REQUEST,
+                          f"The request's first line and headers take at "
+                          f"most {HEAD:,} bytes.")
+        return line
+
+    def read(self, count: int) -> bytes:
+        return self._arriving.read(count)
+
+    def close(self) -> None:
+        self._arriving.close()
+
+    @property
+    def closed(self) -> bool:
+        return self._arriving.closed
 
 
 def _path(target: str) -> str | None:
