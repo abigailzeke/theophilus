@@ -1,52 +1,33 @@
 // The end-to-end test of the agent's dialog: the built App, against each
 // server of servers.mjs, the stub and then the real server, in headless
 // Chrome, at a phone's size, 390 by 844 points at a scale of 3, and at a
-// desktop's, 1280 by 800, each in light and in dark. The agent and what the
-// memory keeps of him are made here for the purpose: nobody's profile. Each
-// journey runs against every server that can make it happen; one that needs
-// the stub's script runs on the stub alone, and JOURNEYS says why.
+// desktop's, 1280 by 800, each in light and in dark. The agent is made here
+// for the purpose.
 //
 // 1. The portrait at the top of the conversation is a button, named for
 //    what it opens, 44 points round the portrait of 40, which stands where
 //    it stood, at the top's own padding and 12 from the name. A tap, or a
 //    click, opens the dialog, and so does Enter with the focus on it. The
 //    dialog is named by the agent, the focus on his name; it holds, from
-//    its top, his portrait, a circle of 112, his name, the controls of his
-//    photo and his bio under its heading, which nothing in the dialog can
-//    change. The bio is drawn as the reader draws Markdown: the profile's
-//    headings under "Bio", its statements in a list, an absolute link in a
-//    new tab, and raw HTML as its text. Tab and Shift+Tab walk the dialog
+//    its top, his portrait, a circle of 112, his name and the controls of
+//    his photo, and nothing below them. Tab and Shift+Tab walk the dialog
 //    and never what is behind it. Its close control closes it, and so does
 //    Escape; the focus is then on the portrait, and the conversation
-//    behind stands where it stood. The bio is read each time it opens, so
-//    that one the memory has written since is the one shown.
-// 2. With no profile yet, one sentence says when there is one.
-// 3. The dialog is as tall as what it holds, and opens whole. A press asks
-//    for the bio, and the dialog opens once the answer is in, with a bio or
-//    with none, as tall in its first frame as a second later, no line of
-//    loading ever seen and no empty room under the bio. Where the drive
-//    holds the read, it opens 400 ms after the press with that line, and its
-//    height changes once, as the bio arrives. A second press while the first
-//    waits reads nothing more and opens nothing more.
-// 4. A bio of the most a profile holds by default, 16,000 characters,
-//    scrolls inside the dialog, which stands 16 within the window, its close
-//    control where it was; past its end the conversation behind has not
-//    moved.
-// 5. A permission request that comes while the dialog is open comes over
+//    behind stands where it stood.
+// 2. The dialog opens once at a press, as tall in its first frame as a
+//    second later, and no taller than what it holds.
+// 3. A permission request that comes while the dialog is open comes over
 //    it. Escape, again and again, answers nothing and closes neither. It is
 //    answered there; the dialog is then as it was, the focus in it.
-// 6. A press on the dimmed page closes the dialog, and reaches nothing
+// 4. A press on the dimmed page closes the dialog, and reaches nothing
 //    behind it; one that begins or ends in the dialog, as a selection
-//    dragged out of the bio does, closes nothing.
-// 7. While a photo is on its way, its answer held by the drive, nothing
+//    dragged out of the name does, closes nothing.
+// 5. While a photo is on its way, its answer held by the drive, nothing
 //    closes the dialog, and its close control is drawn as held; refused, the
-//    photo's control says so; set, Close closes the dialog.
-// 8. On the stub alone: the bio while it is read; not read, with the
-//    server's answer dropped, the memory unavailable and a failure, each in
-//    its sentence, with Retry, which reads it again, the last two opening
-//    whole too; and the photo's picker, dismissed, which closes nothing. The
-//    photo itself is changed in the dialog by e2e/photo.mjs, whose server
-//    keeps one.
+//    photo's control says so; set, the dialog holds nothing below his
+//    photo's controls, as with none, and Close closes it.
+// 6. The photo's picker, dismissed, closes nothing. The photo itself is
+//    changed in the dialog by e2e/photo.mjs, whose server keeps one.
 //
 // Each state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points
@@ -66,6 +47,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { FREE, QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { rowsOf } from './pixels.mjs'
 import { SERVERS, runJourneys, whereOf } from './servers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -85,44 +67,12 @@ const DIALOG = '[data-testid=agent-dialog]'
 const PICTURE = path.join(HERE, '../public/icon-192.png')
 // Past the dialog's entrance, over the theme's slow time.
 const SETTLED = 350
-// The longest a press waits for the bio before the dialog opens without it
-// (lib/bio.ts, OPENS_WITHIN), and what this drive allows past it.
-const WAITS = 400
-const LATE = 200
-// The dialog's margins in the window, above it and below it.
-const MARGINS = 32
-
 // The App's words this drive reads, as lib/words.ts writes them.
 const WORDS = {
   open: 'Agent profile',
   close: 'Close',
-  bio: 'Bio',
-  loading: 'Loading…',
-  none: 'No bio. Memory updates write it from what you say about \u2068Rowan\u2069.',
-  failed: 'Could not load the bio.',
-  memory: 'Could not load the bio. The memory is unavailable.',
-  unreachable: 'Could not load the bio. The server is not responding.',
   photoFailed: 'Could not change the photo.',
 }
-
-// What the memory keeps of Rowan, in the form it writes a profile: three
-// parts, each a list of statements, or a line for one that holds none.
-const profileOf = (facts, state) => `## Facts\n\n${facts.map((line) => `- ${line}`).join('\n')}\n\n## State\n\n${state.map((line) => `- ${line}`).join('\n')}\n\n## Essence\n\nNothing recorded.`
-const PROFILE = profileOf(
-  ['Rowan has kept Ines’s diary since October 2026.', 'Rowan is named after the rowan tree at the gate of Ines’s first house, as on [its page](https://example.com/rowan).', 'Rowan writes <b>short</b> letters.'],
-  ['As of 14 December 2026, Rowan is planning five days in Florence for Ines, from 2 to 6 March 2027.'],
-)
-const LATER = PROFILE.replace('Rowan writes <b>short</b> letters.', 'Rowan keeps the accounts too.')
-// The most a profile of the agent holds by default (Mind Palace,
-// agent_profile_tokens, at four characters a token).
-const MOST = 16000
-const LONGEST = (() => {
-  const facts = []
-  for (let at = 1; profileOf([...facts, `Rowan helped Ines choose book ${at} of her winter list, and keeps the list in the order she means to read it.`], ['Rowan is well.']).length <= MOST; at += 1) {
-    facts.push(`Rowan helped Ines choose book ${at} of her winter list, and keeps the list in the order she means to read it.`)
-  }
-  return profileOf(facts, ['Rowan is well.'])
-})()
 
 await mkdir(SHOTS, { recursive: true })
 const chrome = await launchChrome('theophilus-agent')
@@ -145,12 +95,11 @@ function conversation() {
   }))
 }
 
-// The App, open on `server` in `mode`, over the conversation, the memory
-// keeping `profile` of the agent, with the ways a step presses, opens the
-// dialog and reads where the focus is.
-async function open(server, { size, viewport, theme }, profile) {
+// The App, open on `server` in `mode`, over the conversation, with the ways
+// a step presses, opens the dialog and reads where the focus is.
+async function open(server, { size, viewport, theme }) {
   const messages = conversation()
-  const served = await server.begin({ messages, profile })
+  const served = await server.begin({ messages })
   let context
   try {
     context = await chrome.browser.createBrowserContext()
@@ -162,14 +111,12 @@ async function open(server, { size, viewport, theme }, profile) {
     await page.goto(served.url, { waitUntil: 'load' })
     await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, messages.length)
     await sleep(SETTLED)
-    const press = async (selector, times = 1) => {
+    const press = async (selector) => {
       const element = await page.waitForSelector(selector)
       const box = await element.boundingBox()
       const at = [box.x + box.width / 2, box.y + box.height / 2]
-      for (let time = 0; time < times; time += 1) {
-        if (viewport.hasTouch) await page.touchscreen.tap(...at)
-        else await page.mouse.click(...at)
-      }
+      if (viewport.hasTouch) await page.touchscreen.tap(...at)
+      else await page.mouse.click(...at)
       if (!viewport.hasTouch) await page.mouse.move(0, 0)
       await sleep(SETTLED)
     }
@@ -183,15 +130,15 @@ async function open(server, { size, viewport, theme }, profile) {
         await opens()
         await sleep(SETTLED)
       },
-      // How the dialog opens at a press on the portrait, or at `times` of
-      // them one after another, read in each frame from the first press
-      // until a second after it opened (openingWatched).
-      opening: async (times = 1) => {
+      // How the dialog opens at a press on the portrait, read in each frame
+      // from the press until a second after it opened: how many times it
+      // opened, and each height it had, in order.
+      opening: async () => {
         await page.evaluate(watchOpening, DIALOG)
-        await press('#open-agent', times)
+        await press('#open-agent')
         await opens()
         await sleep(1000)
-        return openingWatched(page)
+        return page.evaluate(() => window.__opening)
       },
       isOpen: () => page.$eval(DIALOG, (dialog) => dialog.open),
       // Where the focus is: a part of the dialog, or what is behind it.
@@ -204,12 +151,6 @@ async function open(server, { size, viewport, theme }, profile) {
       }, DIALOG),
       says: (testid) => page.evaluate((testid) => document.querySelector(`[data-testid=${testid}]`)?.textContent.replace(/\s+/g, ' ').trim() ?? null, testid),
       scrolled: () => page.$eval(CONVERSATION, (view) => view.scrollTop),
-      // The room under the bio in the open dialog, less its body's own.
-      emptyRoom: () => page.$eval(DIALOG, (dialog) => {
-        const body = dialog.querySelector('[data-testid=agent-body]')
-        const bio = dialog.querySelector('[data-testid=bio-text], [data-testid=bio-none], [data-testid=bio-failed]')
-        return Math.round(body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - bio.getBoundingClientRect().bottom)
-      }),
       // A press on the dimmed page, at the window's side, half way down.
       pressScrim: async () => {
         const [x, y] = [6, viewport.height / 2]
@@ -242,48 +183,58 @@ async function audited(app, where, state) {
 }
 
 // Runs in the page, before a press on the portrait: reads the dialog in each
-// frame from then on, as openingWatched() gives it.
+// frame from then on.
 function watchOpening(selector) {
   const dialog = document.querySelector(selector)
-  const seen = { presses: 0, pressed: null, opened: null, opens: 0, heights: [], loading: false }
+  const seen = { opens: 0, heights: [] }
   window.__opening = seen
-  document.querySelector('#open-agent').addEventListener('click', () => {
-    seen.presses += 1
-    seen.pressed ??= performance.now()
-  })
   let wasOpen = dialog.open
   const step = () => {
     if (window.__opening !== seen) return
     if (dialog.open) {
       if (!wasOpen) seen.opens += 1
-      seen.opened ??= performance.now()
       // Rounded, since the entrance's own move leaves a height a hair's
       // breadth either side of itself.
       const height = Math.round(dialog.getBoundingClientRect().height * 100) / 100
       if (seen.heights.at(-1) !== height) seen.heights.push(height)
-      seen.loading ||= dialog.querySelector('[data-testid=bio-loading]') !== null
     }
     wasOpen = dialog.open
     requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
 }
-// What has been watched so far: how many presses the portrait took, how long
-// after the first of them the dialog was open, in milliseconds, how many
-// times it opened, each height it had, in order, and whether its line of
-// loading was seen.
-const openingWatched = (page) => page.evaluate(() => {
-  const { presses, pressed, opened, opens, heights, loading } = window.__opening
-  return { presses, after: Math.round(opened - pressed), opens, heights, loading }
-})
-// Whether a dialog so watched opened whole: once, before the wait was over,
-// at one height, which is less than the window leaves it, with no line of
-// loading.
-const openedWhole = (seen, { viewport }) => seen.opens === 1 && seen.after < WAITS && seen.heights.length === 1 && seen.heights[0] < viewport.height - MARGINS && !seen.loading
+
+// What the open dialog holds below the controls of the agent's photo, by
+// its parts and by its pixels: nothing but its body's own room, in its own
+// fill.
+async function belowTheControls(page) {
+  const { problems, clip, fill } = await page.$eval(DIALOG, (dialog) => {
+    const problems = []
+    const body = dialog.querySelector('[data-testid=agent-body]')
+    const held = [...body.children].map((part) => part.dataset.testid)
+    if (held.join() !== 'agent-portrait,agent-name,photo-control') problems.push(`its body holds ${held.join(', ')}`)
+    const own = dialog.getBoundingClientRect()
+    const foot = body.querySelector('[data-testid=photo-control]').getBoundingClientRect().bottom
+    const room = own.bottom - foot - parseFloat(getComputedStyle(body).paddingBottom)
+    if (Math.abs(room) > 0.5) problems.push(`${room} of room below its controls, less its body's own`)
+    // Clear of the round corners at the dialog's foot.
+    const corner = parseFloat(getComputedStyle(dialog).borderBottomLeftRadius)
+    const paint = new OffscreenCanvas(1, 1).getContext('2d')
+    paint.fillStyle = getComputedStyle(dialog).backgroundColor
+    paint.fillRect(0, 0, 1, 1)
+    return { problems, clip: { x: own.left + corner, y: foot + 1, width: own.width - 2 * corner, height: own.bottom - foot - 2 }, fill: [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+  })
+  // Within the window as it stands: taken beyond it, a picture sizes the
+  // window anew, and moves the conversation behind.
+  const rows = await page.evaluate(rowsOf, await page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: false }))
+  const drawn = rows.filter((row) => row.some((channel, at) => Math.abs(channel - fill[at]) > 0.5)).length
+  if (drawn) problems.push(`${drawn} of ${rows.length} rows of pixels below its controls are not its fill`)
+  return problems
+}
 
 // Runs a journey's steps over the App as open() opens it, and closes it.
-async function over(server, mode, profile, steps) {
-  const app = await open(server, mode, profile)
+async function over(server, mode, steps) {
+  const app = await open(server, mode)
   try {
     await steps(app, whereOf(server, mode))
   } finally {
@@ -292,8 +243,8 @@ async function over(server, mode, profile, steps) {
 }
 
 // 1. The portrait, the dialog, its walk and both ways of closing it.
-const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
-  const { page, served, press, openDialog, isOpen, focus, says, scrolled } = app
+const walk = (server, mode) => over(server, mode, async (app, where) => {
+  const { page, press, openDialog, isOpen, focus, scrolled } = app
   const place = await page.evaluate(() => {
     const button = document.querySelector('#open-agent')
     const box = (element) => element.getBoundingClientRect()
@@ -315,14 +266,13 @@ const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) =>
 
   const stood = await scrolled()
   await openDialog()
-  await page.waitForSelector('[data-testid=bio-text]')
   const held = await page.$eval(DIALOG, dialogHolds)
-  record(`${where}: a ${mode.viewport.hasTouch ? 'tap' : 'click'} opens the dialog, named by the agent, the focus on his name; his portrait, his name, his photo's control and his bio stand in it in order, and nothing in it changes the bio`,
+  record(`${where}: a ${mode.viewport.hasTouch ? 'tap' : 'click'} opens the dialog, named by the agent, the focus on his name; his portrait, his name and his photo's control stand in it in order`,
     held.problems.length === 0 && (await focus()) === 'the name', JSON.stringify({ ...held, focus: await focus() }))
-  const bio = await page.$eval('[data-testid=agent-bio]', bioLook)
-  record(`${where}: the bio is drawn as the reader draws Markdown, the profile's headings under "Bio", a link in a new tab and raw HTML as its text`, bio.length === 0, bio.join(' | '))
-  await audited(app, where, 'the dialog with a bio')
-  await shoot(app, server, mode, 'with a bio')
+  const below = await belowTheControls(page)
+  record(`${where}: the dialog draws nothing below his photo's control but its own ground`, below.length === 0, below.join(' | '))
+  await audited(app, where, 'the dialog')
+  await shoot(app, server, mode, 'with no photo')
 
   // The walk of the focus, both ways, past both ends.
   const walked = { on: [], back: [] }
@@ -336,16 +286,15 @@ const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) =>
     await page.keyboard.up('Shift')
     walked.back.push(await focus())
   }
-  const stops = ['Add photo', 'its page', WORDS.close]
+  const stops = ['Add photo', WORDS.close]
   record(`${where}: Tab walks the dialog in its order and Shift+Tab back, every control of it reached, and never what is behind`,
-    walked.on.slice(0, 2).join() === stops.slice(0, 2).join() && [walked.on, walked.back].every((way) => stops.every((stop) => way.includes(stop)) && way.every((at) => !at.startsWith('behind'))), JSON.stringify(walked))
+    walked.on[0] === stops[0] && [walked.on, walked.back].every((way) => stops.every((stop) => way.includes(stop)) && way.every((at) => !at.startsWith('behind'))), JSON.stringify(walked))
 
   await press('[data-testid=agent-close]')
   record(`${where}: its close control closes it, the focus on the portrait, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
 
   // By the keyboard, from the control after it: Enter opens it, and Escape
-  // closes it. What the memory has written meanwhile is what it shows.
-  await served.profileWritten(LATER)
+  // closes it.
   await page.focus('#open-files')
   for (let at = 0; at < 3 && (await focus()) !== WORDS.open; at += 1) {
     await page.keyboard.down('Shift')
@@ -365,115 +314,25 @@ const walk = (server, mode) => over(server, mode, PROFILE, async (app, where) =>
   await shoot(app, server, mode, 'the portrait focused')
   record(`${where}: the portrait, reached by the keyboard, draws the kit's ring, 2 off the portrait and 1 clear of the bubble round the name`, ring.on === 'open-agent' && ring.colour && ring.width === '3px' && ring.style === 'solid' && ring.off === 2 && ring.clear === 1, JSON.stringify(ring))
   await page.keyboard.press('Enter')
-  await page.waitForFunction(() => document.querySelector('[data-testid=bio-text]')?.textContent.includes('the accounts too'), { timeout: 5000 }).catch(() => {})
   await sleep(SETTLED)
-  const again = { open: await isOpen(), focus: await focus(), fresh: (await says('bio-text'))?.includes('Rowan keeps the accounts too.'), stale: (await says('bio-text'))?.includes('short') }
-  record(`${where}: Enter on it opens the dialog, and the bio is read afresh`, again.open && again.focus === 'the name' && again.fresh && !again.stale, JSON.stringify(again))
+  const again = { open: await isOpen(), focus: await focus() }
+  record(`${where}: Enter on it opens the dialog, the focus on his name`, again.open && again.focus === 'the name', JSON.stringify(again))
   await page.keyboard.press('Escape')
   await sleep(SETTLED)
   record(`${where}: Escape closes it, the focus on the portrait, and the conversation behind where it stood`, !(await isOpen()) && (await focus()) === WORDS.open && (await scrolled()) === stood, JSON.stringify({ open: await isOpen(), focus: await focus(), stood, now: await scrolled() }))
 })
 
-// 2. No profile yet.
-const none = (server, mode) => over(server, mode, null, async (app, where) => {
-  await app.openDialog()
-  await app.page.waitForSelector('[data-testid=bio-none]')
-  const said = await app.page.$eval('[data-testid=agent-bio]', (bio) => ({ words: bio.querySelector('[data-testid=bio-outcome]').textContent.trim(), role: bio.querySelector('[data-testid=bio-outcome]').getAttribute('role'), drawn: bio.querySelector('[data-testid=bio-text], [data-testid=bio-failed]') === null }))
-  record(`${where}: with no profile yet, one sentence says when there is one, in a status`, said.words === WORDS.none && said.role === 'status' && said.drawn, JSON.stringify(said))
-  await audited(app, where, 'the dialog with no bio yet')
-  await shoot(app, server, mode, 'with no bio yet')
+// 2. The dialog as tall as what it holds, from its first frame.
+const opened = (server, mode) => over(server, mode, async (app, where) => {
+  const seen = await app.opening()
+  const below = await belowTheControls(app.page)
+  record(`${where}: the dialog opens once at a press, as tall in its first frame as a second later and no taller than what it holds`, seen.opens === 1 && seen.heights.length === 1 && below.length === 0, JSON.stringify({ ...seen, below }))
 })
 
-// 3. The dialog as tall as what it holds, and opened whole.
-const opened = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
-  const { page, served, opening, emptyRoom, isOpen } = app
-  const closeIt = async () => {
-    await page.keyboard.press('Escape')
-    await sleep(SETTLED)
-  }
-  for (const [what, profile, shown] of [['with a bio', PROFILE, 'bio-text'], ['with none', null, 'bio-none']]) {
-    await served.profileWritten(profile)
-    const seen = await opening()
-    const room = (await page.$(`[data-testid=${shown}]`)) && (await emptyRoom())
-    record(`${where}: ${what}, the dialog opens once the answer is in, as tall in its first frame as a second later and no taller than what it holds, with no line of loading`, openedWhole(seen, mode) && room === 0, JSON.stringify({ ...seen, room }))
-    await closeIt()
-  }
-
-  // The bio's read held by the drive.
-  await served.profileWritten(PROFILE)
-  const reads = []
-  let holding = true
-  await page.setRequestInterception(true)
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname !== '/api/agent-profile') return void request.continue()
-    reads.push(request)
-    if (!holding) void request.continue()
-  })
-  const waited = await opening()
-  const says = await app.says('bio-outcome')
-  await reads[0].continue()
-  await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
-  await sleep(SETTLED)
-  const filled = await openingWatched(page)
-  record(`${where}: with no answer in, the dialog opens ${WAITS} ms after the press, saying that it loads, and its height changes once, as the bio arrives`,
-    waited.opens === 1 && waited.after >= WAITS - 1 && waited.after <= WAITS + LATE && waited.heights.length === 1 && says === WORDS.loading && filled.heights.length === 2 && (await emptyRoom()) === 0, JSON.stringify({ waited, says, filled }))
-  await closeIt()
-
-  // Two presses, one after the other, while the first waits.
-  reads.length = 0
-  const twice = await opening(2)
-  holding = false
-  for (const read of reads) await read.continue()
-  await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
-  await closeIt()
-  await sleep(WAITS + LATE)
-  const after = { ...(await openingWatched(page)), reads: reads.length, open: await isOpen() }
-  record(`${where}: a second press while the first waits reads nothing more and opens nothing more, and the dialog, closed, stays closed`, twice.presses === 2 && after.reads === 1 && after.opens === 1 && !after.open, JSON.stringify({ twice, after }))
-})
-
-// 4. The longest bio, scrolled.
-const long = (server, mode) => over(server, mode, LONGEST, async (app, where) => {
-  const { page, openDialog, scrolled } = app
-  const stood = await scrolled()
-  await openDialog()
-  await page.waitForSelector('[data-testid=bio-text]')
-  await sleep(SETTLED)
-  const at = () => page.$eval(DIALOG, (dialog) => {
-    const box = dialog.getBoundingClientRect()
-    const body = dialog.querySelector('[data-testid=agent-body]')
-    return { sides: [box.left, window.innerWidth - box.right, box.top, window.innerHeight - box.bottom].map(Math.round), scrolled: Math.round(body.scrollTop), most: body.scrollHeight - body.clientHeight, close: dialog.querySelector('[data-testid=agent-close]').getBoundingClientRect().top }
-  })
-  const start = await at()
-  await page.keyboard.press('PageDown')
-  await page.waitForFunction(() => document.querySelector('[data-testid=agent-body]').scrollTop > 0, { timeout: 3000 }).catch(() => {})
-  await sleep(SETTLED)
-  const middle = await at()
-  await shoot(app, server, mode, 'with the longest bio, scrolled')
-  await audited(app, where, 'the longest bio scrolled')
-  await page.keyboard.press('End')
-  await page.waitForFunction(() => {
-    const body = document.querySelector('[data-testid=agent-body]')
-    return body.scrollTop >= body.scrollHeight - body.clientHeight - 1
-  }, { timeout: 5000 }).catch(() => {})
-  await page.mouse.move(mode.viewport.width / 2, mode.viewport.height / 2)
-  await page.mouse.wheel({ deltaY: 600 })
-  await sleep(SETTLED)
-  await page.mouse.wheel({ deltaY: -600 })
-  await sleep(SETTLED)
-  await page.mouse.move(4, mode.viewport.height / 2)
-  await page.mouse.wheel({ deltaY: -600 })
-  await sleep(SETTLED)
-  const end = await at()
-  const sides = mode.size === 'phone' ? [16, 16, 16, 16] : [368, 368, 16, 16]
-  record(`${where}: the longest bio scrolls inside the dialog, by the keys and by the wheel, which stands 16 within the window, its close control where it was, and the conversation behind has not moved`,
-    start.scrolled === 0 && middle.scrolled > 0 && end.scrolled > middle.scrolled && end.scrolled < end.most && start.sides.join() === sides.join() && end.sides.join() === sides.join() && end.close === start.close && (await scrolled()) === stood, JSON.stringify({ start, middle, end, stood, now: await scrolled() }))
-})
-
-// 5. A permission request over the dialog.
-const askedOver = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
+// 3. A permission request over the dialog.
+const askedOver = (server, mode) => over(server, mode, async (app, where) => {
   const { page, served, press, openDialog, isOpen, focus } = app
   await openDialog()
-  await page.waitForSelector('[data-testid=bio-text]')
   await page.focus('[data-testid=photo-choose]')
   const answered = await served.asking()
   await page.waitForSelector('[data-testid=request-dialog][open]', { timeout: 15000 })
@@ -503,17 +362,15 @@ const askedOver = (server, mode) => over(server, mode, PROFILE, async (app, wher
   record(`${where}: a permission request comes over the open dialog and is answered there, and the dialog is then as it was, the focus where it was in it`, hit && under && (await isOpen()) && (await focus()) === 'Add photo', JSON.stringify({ hit, under, open: await isOpen(), focus: await focus() }))
 })
 
-// 6. The dimmed page round the dialog.
-const outside = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
+// 4. The dimmed page round the dialog.
+const outside = (server, mode) => over(server, mode, async (app, where) => {
   const { page, openDialog, isOpen, focus, pressScrim, scrolled } = app
   const stood = await scrolled()
   await openDialog()
-  await page.waitForSelector('[data-testid=bio-text]')
-  await sleep(SETTLED)
   const side = [6, mode.viewport.height / 2]
-  const line = await page.$eval('[data-testid=bio-text] li', (item) => {
-    const box = item.getBoundingClientRect()
-    return [box.left + 60, box.top + 12]
+  const name = await page.$eval('[data-testid=agent-name] bdi', (words) => {
+    const box = words.getBoundingClientRect()
+    return [box.left + box.width / 2, box.top + box.height / 2]
   })
   const drag = async (from, to) => {
     await page.mouse.move(...from)
@@ -522,11 +379,11 @@ const outside = (server, mode) => over(server, mode, PROFILE, async (app, where)
     await page.mouse.up()
     await sleep(SETTLED)
   }
-  await drag(line, side)
+  await drag(name, side)
   const out = { open: await isOpen(), selected: await page.evaluate(() => String(window.getSelection()).trim().length > 0) }
-  record(`${where}: a selection dragged out of the bio onto the dimmed page closes nothing`, out.open && out.selected, JSON.stringify(out))
+  record(`${where}: a selection dragged out of the name onto the dimmed page closes nothing`, out.open && out.selected, JSON.stringify(out))
   if (!out.open) await openDialog()
-  await drag(side, line)
+  await drag(side, name)
   record(`${where}: a press begun on the dimmed page and ended in the dialog closes nothing`, await isOpen())
   if (!(await isOpen())) await openDialog()
   await pressScrim()
@@ -543,8 +400,8 @@ const outside = (server, mode) => over(server, mode, PROFILE, async (app, where)
   record(`${where}: nor does that press reach what is behind it`, !(await isOpen()) && (await page.$('[data-testid=settings-panel]')) === null, `open ${await isOpen()}`)
 })
 
-// 7. The photo on its way, set, and refused by the server at the end.
-const changing = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
+// 5. The photo on its way, refused by the server, and set.
+const changing = (server, mode) => over(server, mode, async (app, where) => {
   const { page, openDialog, isOpen, says, pressScrim } = app
   const picture = await readFile(PICTURE)
   await page.setRequestInterception(true)
@@ -569,7 +426,6 @@ const changing = (server, mode) => over(server, mode, PROFILE, async (app, where
     if (!sent) throw new Error('the photo was not sent')
   }
   await openDialog()
-  await page.waitForSelector('[data-testid=bio-text]')
   await begin()
   const tried = {}
   for (const [how, tries] of [['Close', pressClose], ['Escape', async () => {
@@ -594,80 +450,26 @@ const changing = (server, mode) => over(server, mode, PROFILE, async (app, where
   await begin()
   await sent.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ photo: 'c'.repeat(32) }) })
   await page.waitForFunction(() => document.querySelector('[data-testid=photo-control] [role=status]')?.textContent === 'Photo updated.', { timeout: 5000 })
+  await page.waitForFunction((selector) => document.querySelector(selector).querySelector('[data-testid=portrait-photo]')?.naturalWidth > 0, { timeout: 5000 }, DIALOG)
   await sleep(SETTLED)
+  const below = await belowTheControls(page)
+  record(`${where}: with a photo too, the dialog draws nothing below its controls but its own ground`, below.length === 0, below.join(' | '))
+  await audited(app, where, 'the dialog with a photo')
+  await shoot(app, server, mode, 'with a photo')
   await pressClose()
   record(`${where}: once the photo is set, Close closes the dialog`, !(await isOpen()), `open ${await isOpen()}, said ${await says('photo-control')}`)
 })
 
-// 8. What the stub's script makes happen.
-const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
-  const { page, served, press, openDialog, opening, isOpen, focus, says } = app
-  const { stub } = served
-  let answer
-  const held = new Promise((resolve) => (answer = resolve))
-  stub.readProfile(async (read) => {
-    await held
-    read.answer()
-  })
+// 6. The picker of the photo's file, dismissed.
+const dismissed = (server, mode) => over(server, mode, async (app, where) => {
+  const { page, press, openDialog, isOpen } = app
   await openDialog()
-  const loading = await page.$eval('[data-testid=bio-outcome]', (outcome) => ({ words: outcome.textContent.trim(), role: outcome.getAttribute('role'), spins: outcome.querySelector('[data-slot=spinner]') !== null, bio: document.querySelector('[data-testid=bio-text]') !== null }))
-  await audited(app, where, 'the bio while it is read')
-  await shoot(app, server, mode, 'while the bio is read')
-  answer()
-  await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
-  record(`${where}: while the bio is read it says so beside the spinner, in a status, and it is then drawn in its place`, loading.words === WORDS.loading && loading.role === 'status' && loading.spins && !loading.bio && (await says('bio-outcome')) === '', JSON.stringify(loading))
-
-  // The picker of the photo's file, dismissed.
   const picker = page.waitForFileChooser()
   await page.evaluate(() => undefined)
   await press('[data-testid=photo-choose]')
   await (await picker).cancel()
   await sleep(SETTLED)
   record(`${where}: the photo's picker, dismissed, leaves the dialog open and the photo as it was`, (await isOpen()) && (await page.$(`${DIALOG} [data-testid=portrait-photo]`)) === null, `open ${await isOpen()}`)
-
-  // Not read, by why; and read again.
-  const closeIt = async () => {
-    await page.keyboard.press('Escape')
-    await sleep(SETTLED)
-  }
-  // Chrome asks again by itself for a read dropped on a connection it had
-  // used before, so every read is dropped until the band is shown, and
-  // those left over answer.
-  let dropping = false
-  const failures = [
-    ['the memory unavailable', WORDS.memory, () => {
-      stub.state.memoryDown = true
-      refuse(503, '/api/agent-profile')
-    }],
-    ['a failure of the server', WORDS.failed, () => {
-      stub.readProfile((read) => read.fail())
-      refuse(500, '/api/agent-profile')
-    }],
-    ['the answer dropped', WORDS.unreachable, () => {
-      dropping = true
-      for (let read = 0; read < 12; read += 1) stub.readProfile((read) => (dropping ? read.drop() : read.answer()))
-      refuse('net::ERR_EMPTY_RESPONSE', '/api/agent-profile')
-    }],
-  ]
-  for (const [why, words, fails] of failures) {
-    await closeIt()
-    fails()
-    // Answered at once, the dialog opens whole; a dropped read may be asked
-    // again by Chrome for longer than the press waits.
-    const seen = await opening()
-    await page.waitForSelector('[data-testid=bio-failed]', { timeout: 5000 })
-    const whole = dropping || (openedWhole(seen, mode) && (await app.emptyRoom()) === 0)
-    stub.state.memoryDown = false
-    dropping = false
-    const band = await page.$eval('[data-testid=bio-failed]', (alert) => ({ words: alert.querySelector('[data-slot=alert-description]').textContent.trim(), role: alert.getAttribute('role'), retry: alert.querySelector('button').textContent.trim(), fill: getComputedStyle(alert).backgroundColor === window.e2e.colour('destructive-subtle') }))
-    if (why === 'the memory unavailable') {
-      await audited(app, where, 'the bio not read')
-      await shoot(app, server, mode, 'the bio not read')
-    }
-    await press('[data-testid=bio-failed] button')
-    await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 }).catch(() => {})
-    record(`${where}: the bio not read, ${why}: ${why === 'the answer dropped' ? '' : 'the dialog opens whole, '}an alert says so, and Retry reads it, the focus on its heading`, band.words === words && band.role === 'alert' && band.retry === 'Retry' && band.fill && whole && (await page.$('[data-testid=bio-text]')) !== null && (await focus()) === WORDS.bio, JSON.stringify({ ...band, seen, focus: await focus() }))
-  }
 })
 
 // Runs in the page, on the open dialog: what of it is not as it is meant to
@@ -676,7 +478,7 @@ function dialogHolds(dialog) {
   const problems = []
   const name = document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent.trim()
   if (name !== 'Rowan' || !dialog.matches(':modal')) problems.push(`named "${name}"`)
-  const parts = ['agent-close', 'agent-portrait', 'agent-name', 'photo-control', 'agent-bio'].map((testid) => dialog.querySelector(`[data-testid=${testid}]`))
+  const parts = ['agent-close', 'agent-portrait', 'agent-name', 'photo-control'].map((testid) => dialog.querySelector(`[data-testid=${testid}]`))
   const boxes = parts.map((part) => part?.getBoundingClientRect())
   if (boxes.some((box) => !box?.width)) problems.push('a part is not drawn')
   else {
@@ -691,41 +493,11 @@ function dialogHolds(dialog) {
   // scrolls, so that none of it lies past the dialog's foot.
   const body = dialog.querySelector('[data-testid=agent-body]')
   for (const hidden of dialog.querySelectorAll('[data-testid=photo-control] :is(input, [role=status])')) if (hidden.offsetParent !== body) problems.push(`${hidden.tagName} is placed in ${hidden.offsetParent?.tagName}`)
-  if (dialog.querySelector('[data-testid=agent-bio] :is(input, textarea, button, [contenteditable])')) problems.push('a control in the bio')
   return { name, problems }
 }
 
-// Runs in the page, on the bio: what of it is not drawn as the reader
-// draws a document, under its heading.
-function bioLook(bio) {
-  const problems = []
-  const expect = (what, found, wanted) => {
-    if (found !== wanted) problems.push(`${what}: ${found}, for ${wanted}`)
-  }
-  const look = (element) => `${element.tagName} ${getComputedStyle(element).fontSize} ${getComputedStyle(element).fontWeight}`
-  expect('its headings', [...bio.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((each) => `${each.textContent.trim()} ${look(each)}`).join(', '), 'Bio H3 18px 600, Facts H4 16px 600, State H4 16px 600, Essence H4 16px 600')
-  const lines = [...bio.querySelectorAll('ul > li')]
-  expect('its statements', lines.length, 4)
-  expect('a statement', `${getComputedStyle(lines[0]).fontSize} ${getComputedStyle(lines[0]).color} ${getComputedStyle(lines[0].parentElement).listStyleType}`, `16px ${window.e2e.colour('popover-foreground')} disc`)
-  expect('a mark', getComputedStyle(lines[0], '::marker').color, window.e2e.colour('muted-foreground'))
-  const link = bio.querySelector('a')
-  expect('its link', [link?.getAttribute('href'), link?.target, link?.rel].join(' '), 'https://example.com/rowan _blank noopener noreferrer')
-  expect('its raw HTML', `${lines[2].textContent} ${lines[2].childElementCount}`, 'Rowan writes <b>short</b> letters. 0')
-  return problems
-}
-
-// Each journey, and, for one the real server cannot make happen, why: it
-// runs on the stub alone.
-const JOURNEYS = [
-  { run: walk },
-  { run: none },
-  { run: opened },
-  { run: long },
-  { run: askedOver },
-  { run: outside },
-  { run: changing },
-  { run: scripted, stubAlone: 'the stub holds, drops or fails a read of the profile when the drive asks, and each is a fault on the real server' },
-]
+// Each journey, which either server can make happen.
+const JOURNEYS = [{ run: walk }, { run: opened }, { run: askedOver }, { run: outside }, { run: changing }, { run: dismissed }]
 
 // The run, once every step above is defined.
 try {

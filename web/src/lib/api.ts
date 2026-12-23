@@ -12,10 +12,10 @@
 // body that is not JSON resolves to one of these; nothing throws.
 //
 // The types here are the server's wire shapes. Most bodies are passed on
-// as they come. The models, the memory update times, the agent's profile,
-// the account's usage, the connections, the latest run's servers, the
-// files under outputs/ and the log are typed as unknown and shaped by
-// their own modules, and a message's files by lib/files.ts.
+// as they come. The models, the memory update times, the account's usage,
+// the connections, the latest run's servers, the files under outputs/ and
+// the log are typed as unknown and shaped by their own modules, and a
+// message's files by lib/files.ts.
 
 import { readEventStream } from './events'
 import { fileOf, type AttachedFile } from './files'
@@ -246,9 +246,6 @@ export interface Api {
   // When the memory was last updated, the hour a day starts, and the next
   // start of a day. Untrusted JSON, shaped by lib/top.ts.
   memory(): Promise<Result<unknown>>
-  // The profile the memory keeps of the agent, Markdown, or none. Untrusted
-  // JSON, shaped by lib/bio.ts.
-  agentProfile(): Promise<Result<unknown>>
   // Whether the provider reports the account's usage, and how much of its
   // window is spent, as it last reported it, or none. Untrusted JSON,
   // shaped by lib/store.ts.
@@ -333,7 +330,6 @@ export function createApi(fetcher: Fetch, request: () => XMLHttpRequest = () => 
     models: () => call('GET', '/api/models'),
     setModel: (role, model) => call('PUT', '/api/models', { role, model }),
     memory: () => call('GET', '/api/memory'),
-    agentProfile: () => call('GET', '/api/agent-profile'),
     usage: () => call('GET', '/api/usage'),
     connections: () => call('GET', '/api/connections'),
     addConnection: (server) => call('POST', '/api/connections', server),

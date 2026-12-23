@@ -387,7 +387,6 @@ async function run(theme, pictures) {
     await page.tap('#open-agent')
     await page.waitForSelector(`${DIALOG}[open]`)
     await waitLoaded(page, `${DIALOG} [data-testid=portrait-photo]`)
-    await page.waitForSelector('[data-testid=bio-none]')
     // The App's words, side by side on a phone, about the portrait's middle.
     assert.deepEqual(await buttons(page, `${DIALOG} [data-testid=photo-control]`), ['Change photo', 'Remove photo'])
     const boxes = await page.$$eval(`${DIALOG} [data-testid=photo-control] button`, (each) => each.map((button) => button.getBoundingClientRect()).map((box) => [Math.round(box.top), Math.round(box.left)]))
