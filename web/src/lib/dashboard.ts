@@ -1,19 +1,27 @@
-// The dashboard, as the App holds it while it is on the screen
-// (DashboardView, CustomiseView): every panel, shown or hidden, read from
-// GET /api/dashboard and drawn from its blocks. The body is untrusted, so
-// panelsOf() shapes it, and a panel, a block, an item or a pair not of its
-// shape is passed over. Every string of one is drawn as text alone.
+// The dashboard, as the App holds it while a view of it is on the screen:
+// every panel, shown or hidden, read from GET /api/dashboard and drawn from
+// its blocks. The body is untrusted, so panelsOf() shapes it, and a panel, a
+// block, an item or a pair not of its shape is passed over. Every string of
+// one is drawn as text alone.
 //
 // No panel is known here by its name. What tells one from another is what
-// it is given with: the tool it shows, or none for the server's own data;
-// that tool's state; and its blocks, by their kind.
+// it is given with: a word for what it is about, its mark; which field of a
+// list is drawn large, its lead; the tool it shows, or none for the
+// server's own data; that tool's state; and its blocks, by their kind. A
+// server that sends no mark or no lead is of a version before them, and its
+// panels are drawn all the same.
 //
-// createDashboard() holds the panels for the two views, through two
-// functions given it, one that reads the dashboard and one that shows or
-// hides a panel, and nothing else of the App:
-// - open() reads the dashboard afresh, as the view opens, and says so while
-//   it reads (`reading`), or that it could not (`failed`, by the kind in
-//   `failure`), which retry() reads again;
+// createDashboard() holds the panels for every view of them at once,
+// through three functions given it, one that reads the dashboard, one that
+// shows or hides a panel and one that puts the panels in an order, and
+// nothing else of the App:
+// - open() holds the dashboard for the view that calls it, and returns the
+//   function that lets go of it. The first to open it has it read afresh,
+//   and says so while it is read (`reading`), or that it could not be
+//   (`failed`, by the kind in `failure`), which retry() reads again. A view
+//   that opens it while another holds it has the panels there are, which
+//   are read again behind them. Once none holds it, every panel is let go
+//   of, and any read in flight; nothing is read while nothing is held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
 //   they are shown until the answer comes; one that fails changes nothing.
 //   Given a panel's ID, as its own control asks, that panel is `refreshing`
@@ -21,38 +29,61 @@
 //   server gives every panel in one answer, so each is as fresh as the one
 //   asked for;
 // - choose() shows or hides a panel. While the server answers, the panel
-//   is `saving`, and a choice it did not keep says why (`notSaved`). The
-//   choices go to the server one at a time, in the order they were made,
-//   since each answer is the whole dashboard;
+//   is `saving`, and a choice it did not keep says why (`notSaved`);
+// - arrange() puts the panels in the order of the IDs given. While the
+//   server answers, the dashboard is `arranging`, its panels in the order
+//   they were, and an order it did not keep says why (`notArranged`);
 // - lapsed() says whether a share shown is of a window that has started
-//   again since it was read, which no notice tells;
-// - close() lets go of every panel, and of any read in flight. Nothing is
-//   read while nothing is held.
+//   again since it was read, which no notice tells.
+//
+// The choices and the orders go to the server one at a time, in turn,
+// since each answer is the whole dashboard. A second choice of a panel that
+// is saving, or a second order while one is arranging, is none: what would
+// ask for it is held meanwhile.
 //
 // Each panel says when what it shows was read (`at`). Where a later answer
 // says that a panel could not be filled, what it showed stays, with its
 // time and the kind of failure.
 //
 // The dashboard is read once at a time. A read asked for while one is out,
-// or before whose answer a choice was kept, is made once that one has
-// answered, since what it reads may be older; and an answer applies only to
-// the dashboard it was asked of.
+// or before whose answer a choice or an order was answered, is made once
+// that one has, since what it reads may be older; and an answer applies
+// only to the dashboard it was asked of.
 
 import { reactive } from 'vue'
 import type { Result } from './api'
 import { momentOf, type Moment } from './moments'
+import { markOf, type Mark } from './panel-mark'
+import { pathOf } from './paths'
 import { W } from './words'
 
 // How something stands: well; on its way, or not known yet; wanting
 // something of the user, which only a tool's state says; or wrong.
 export type Tone = 'good' | 'waiting' | 'wanting' | 'wrong'
 
-// An item of a list. A block's item may also hold when it ends, which
-// nothing here draws.
+// Which field of a list's first item is drawn large: its title; its time;
+// its title again, as whoever wrote, with the note for what they wrote
+// about; or its picture.
+const LEADS = ['title', 'time', 'who', 'picture'] as const
+export type ListLead = (typeof LEADS)[number]
+
+// An item of a list, its picture by the address of its bytes. A block's
+// item may also hold when it ends, which nothing here draws.
 export interface ListedItem {
   title: string
   note: string | null
   detail: string | null
+  time: Moment | null
+  picture: string | null
+}
+
+// How something stands, with a second line, where it has one: what is
+// said of a time, and the time.
+export interface StatusBlock {
+  kind: 'status'
+  tone: Tone
+  text: string
+  note: string | null
   time: Moment | null
 }
 
@@ -60,15 +91,18 @@ export type Block =
   | { kind: 'text'; text: string }
   | { kind: 'list'; items: ListedItem[] }
   | { kind: 'pairs'; pairs: { name: string; value: string | Moment }[] }
-  | { kind: 'meter'; label: string; share: number; resetsAt: Moment }
-  | { kind: 'status'; tone: Tone; text: string }
+  | { kind: 'meter'; label: string; share: number; resetsAt: Moment | null }
+  | StatusBlock
 
-// A panel as the server gives one: its ID and title; the ID of the tool it
-// shows and that tool's state, or null for each; whether it is shown; its
-// blocks; and why it could not be filled, or null.
+// A panel as the server gives one: its ID and title; its mark, and the lead
+// of its list; the ID of the tool it shows and that tool's state, or null
+// for each; whether it is shown; its blocks; and why it could not be
+// filled, or null.
 export interface Panel {
   id: string
   title: string
+  mark: Mark
+  lead: ListLead
   tool: string | null
   state: string | null
   shown: boolean
@@ -93,11 +127,24 @@ const shapedOf = <T>(given: unknown, shape: (one: Shaped) => T | null): T[] => (
 
 const TONES: ReadonlySet<unknown> = new Set<Tone>(['good', 'waiting', 'wrong'])
 
+// A path under outputs/, such as "trips/map.png": names joined by "/", none
+// of them hidden or a step up, as the server's own rule has it.
+const OUTPUT_PATH = /^(?!\.)[^/]+(?:\/(?!\.)[^/]+)*$/
+
+// The address of an item's picture, by the one route that serves a file
+// under outputs/, and its version, by when the item says it was last
+// changed, so that a picture the agent has made again is not drawn as it
+// was; or null for anything that is no such path.
+function pictureOf(path: unknown, time: unknown): string | null {
+  if (!isText(path) || !OUTPUT_PATH.test(path)) return null
+  return isText(time) ? pathOf`/api/outputs/${path}?version=${time}` : pathOf`/api/outputs/${path}`
+}
+
 // Each kind of block, shaped from an object of that kind, or null.
 const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
   text: ({ text }) => (isText(text) ? { kind: 'text', text } : null),
   list: (given) => {
-    const items = shapedOf(given.items, ({ title, note, detail, time }) => (isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time) } : null))
+    const items = shapedOf(given.items, ({ title, note, detail, time, picture }) => (isText(title) ? { title, note: orNull(note), detail: orNull(detail), time: momentOf(time), picture: pictureOf(picture, time) } : null))
     return items.length ? { kind: 'list', items } : null
   },
   pairs: (given) => {
@@ -107,21 +154,18 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     })
     return pairs.length ? { kind: 'pairs', pairs } : null
   },
-  meter: ({ label, share, resets_at: resets }) => {
-    const resetsAt = momentOf(resets)
-    return isText(label) && typeof share === 'number' && share >= 0 && share <= 1 && resetsAt ? { kind: 'meter', label, share, resetsAt } : null
-  },
-  status: ({ tone, text }) => (TONES.has(tone) && isText(text) ? { kind: 'status', tone: tone as Tone, text } : null),
+  meter: ({ label, share, resets_at: resets }) => (isText(label) && typeof share === 'number' && share >= 0 && share <= 1 ? { kind: 'meter', label, share, resetsAt: momentOf(resets) } : null),
+  status: ({ tone, text, note, time }) => (TONES.has(tone) && isText(text) ? { kind: 'status', tone: tone as Tone, text, note: orNull(note), time: momentOf(time) } : null),
 }
 
 const blockOf = (given: Shaped): Block | null => (typeof given.kind === 'string' && Object.hasOwn(BLOCKS, given.kind) ? BLOCKS[given.kind as Block['kind']](given) : null)
 
-function panelOf({ id, title, tool, state, shown, blocks, failure }: Shaped): Panel | null {
+function panelOf({ id, title, mark, lead, tool, state, shown, blocks, failure }: Shaped): Panel | null {
   if (!isText(id) || !isText(title) || typeof shown !== 'boolean') return null
-  return { id, title, tool: orNull(tool), state: orNull(state), shown, blocks: shapedOf(blocks, blockOf), failure: orNull(failure) }
+  return { id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', tool: orNull(tool), state: orNull(state), shown, blocks: shapedOf(blocks, blockOf), failure: orNull(failure) }
 }
 
-// Shapes the answer of either route: its panels, once each by their ID, in
+// Shapes the answer of each route: its panels, once each by their ID, in
 // its order; or null when the body is not a dashboard.
 export function panelsOf(given: unknown): Panel[] | null {
   const body = object(given)
@@ -135,8 +179,9 @@ export function panelsOf(given: unknown): Panel[] | null {
 // Settings says it in, and, for one no reply has reported, that it has not
 // been checked. A state the App has no words for is said as the server
 // gives it.
+const CONNECTED = 'connected'
 const STATES: Record<string, { tone: Tone; text: string }> = {
-  'connected': { tone: 'good', text: W.connections.connected },
+  [CONNECTED]: { tone: 'good', text: W.connections.connected },
   'needs sign-in': { tone: 'wanting', text: W.connections.needsAuth },
   'failed': { tone: 'wrong', text: W.connections.failed },
   'pending': { tone: 'waiting', text: W.connections.pending },
@@ -144,11 +189,27 @@ const STATES: Record<string, { tone: Tone; text: string }> = {
   'not seen': { tone: 'waiting', text: W.dashboard.notSeen },
 }
 
-// What a panel draws: its tool's state first, where it shows a tool, then
-// its blocks.
-export function drawnBlocks({ state, blocks }: Panel): Block[] {
-  if (state === null) return blocks
-  return [{ kind: 'status', ...(Object.hasOwn(STATES, state) ? STATES[state] : { tone: 'waiting' as const, text: state }) }, ...blocks]
+// The line of a panel that holds one line of text and nothing else, or
+// null.
+export function onlyLine({ blocks: [first, ...rest] }: Panel): string | null {
+  return first?.kind === 'text' && !rest.length ? first.text : null
+}
+
+// The state of a panel's tool, where it comes before what the panel holds:
+// any state but connected, which is news; and connected where the panel
+// has no more to say than a line. Null for any other, and for a panel of
+// the server's own.
+export function stateFirst(panel: Panel): StatusBlock | null {
+  const { tool, state } = panel
+  if (tool === null || state === null || (state === CONNECTED && onlyLine(panel) === null)) return null
+  return { kind: 'status', ...(Object.hasOwn(STATES, state) ? STATES[state] : { tone: 'waiting' as const, text: state }), note: null, time: null }
+}
+
+// What an opened panel draws: its tool's state, where that comes first,
+// then its blocks.
+export function drawnBlocks(panel: Panel): Block[] {
+  const state = stateFirst(panel)
+  return state ? [state, ...panel.blocks] : panel.blocks
 }
 
 // The kinds of failure that are the App's own: no answer, and an answer
@@ -156,7 +217,7 @@ export function drawnBlocks({ state, blocks }: Panel): Block[] {
 const UNREACHABLE = 'unreachable'
 const FAILED = 'failed'
 
-// The answer of either route: its panels, or the kind of its failure.
+// The answer of each route: its panels, or the kind of its failure.
 function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string } {
   if (!result.ok) return { kind: result.kind === 'unreachable' ? UNREACHABLE : result.error }
   const panels = panelsOf(result.data)
@@ -170,28 +231,31 @@ export type DashboardPhase = 'reading' | 'failed' | 'shown'
 
 export type ReadDashboard = () => Promise<Result<unknown>>
 export type ShowPanel = (id: string, shown: boolean) => Promise<Result<unknown>>
+export type ArrangePanels = (order: readonly string[]) => Promise<Result<unknown>>
 
-export function createDashboard(read: ReadDashboard, show: ShowPanel, now: () => Date = () => new Date()) {
-  const held = reactive({ phase: 'reading' as DashboardPhase, failure: null as string | null, panels: [] as HeldPanel[] })
-  // The number of the dashboard held, which open() and close() begin again;
-  // whether one is held; whether it is being read, and whether it is to be
-  // read once more after that; how many choices the server has answered;
-  // and the choices still to be sent, in order.
+const nothingHeld = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, panels: [] as HeldPanel[], arranging: false, notArranged: null as string | null })
+
+export function createDashboard(read: ReadDashboard, show: ShowPanel, order: ArrangePanels, now: () => Date = () => new Date()) {
+  const held = reactive(nothingHeld())
+  // How many views hold the dashboard; the number of the one held, which
+  // begins again as the first view opens it and as the last lets go;
+  // whether it is being read, and whether it is to be read once more after
+  // that; how many choices and orders the server has answered; and those
+  // still to be sent, in turn.
+  let views = 0
   let dashboard = 0
-  let isHeld = false
   let isReading = false
   let isDue = false
-  let choices = 0
+  let answered = 0
   let sending: Promise<void> = Promise.resolve()
 
   const panelOfId = (id: string) => held.panels.find((panel) => panel.id === id)
 
-  function begin(isOpened: boolean) {
+  function begin() {
     dashboard += 1
-    isHeld = isOpened
     isReading = false
     isDue = false
-    Object.assign(held, { phase: 'reading', failure: null, panels: [] })
+    Object.assign(held, nothingHeld())
   }
 
   function take(panels: Panel[]) {
@@ -209,13 +273,13 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, now: () =>
 
   async function readNow() {
     const mine = dashboard
-    const before = choices
+    const before = answered
     isReading = true
     isDue = false
     const answer = answerOf(await read())
     if (mine !== dashboard) return
     isReading = false
-    if (before !== choices) isDue = true
+    if (before !== answered) isDue = true
     else if ('panels' in answer) take(answer.panels)
     if (isDue) return void readNow()
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
@@ -226,50 +290,77 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, now: () =>
   }
 
   function refresh(id?: string) {
-    if (!isHeld) return
+    if (!views) return
     const panel = id === undefined ? undefined : panelOfId(id)
     if (panel) Object.assign(panel, { refreshing: true, failure: null })
     if (isReading) isDue = true
     else void readNow()
   }
 
-  async function send(id: string, shown: boolean, mine: number) {
-    const answer = answerOf(await show(id, shown))
-    choices += 1
-    if (mine !== dashboard) return
-    if ('panels' in answer) take(answer.panels)
-    const panel = panelOfId(id)
-    if (panel) Object.assign(panel, { saving: false, notSaved: 'kind' in answer ? answer.kind : null })
-    // What the server holds after a choice it did not say it kept.
-    if ('kind' in answer) refresh()
+  function retry() {
+    if (held.phase !== 'failed') return
+    Object.assign(held, { phase: 'reading', failure: null })
+    refresh()
+  }
+
+  // Sends a choice or an order once every one before it has been answered,
+  // and takes its answer. `said` hears why it was not kept, or null.
+  function send(ask: () => Promise<Result<unknown>>, said: (kind: string | null) => void): Promise<void> {
+    const mine = dashboard
+    sending = sending.then(async () => {
+      const answer = answerOf(await ask())
+      answered += 1
+      if (mine !== dashboard) return
+      if ('panels' in answer) take(answer.panels)
+      said('kind' in answer ? answer.kind : null)
+      // What the server holds after one it did not say it kept.
+      if ('kind' in answer) refresh()
+    })
+    return sending
   }
 
   return {
     state: held,
-    open() {
-      begin(true)
-      void readNow()
+    open(): () => void {
+      views += 1
+      if (views === 1) {
+        begin()
+        void readNow()
+      } else if (held.phase === 'failed') retry()
+      else refresh()
+      // Lets go once, however often it is called.
+      let holds = true
+      return () => {
+        if (!holds) return
+        holds = false
+        views -= 1
+        if (!views) begin()
+      }
     },
-    retry() {
-      if (held.phase !== 'failed') return
-      Object.assign(held, { phase: 'reading', failure: null })
-      refresh()
-    },
+    retry,
     refresh,
     choose(id: string, shown: boolean): Promise<void> {
       const panel = panelOfId(id)
-      if (panel && !panel.saving) {
-        Object.assign(panel, { saving: true, notSaved: null })
-        const mine = dashboard
-        sending = sending.then(() => send(id, shown, mine))
-      }
-      return sending
+      if (!panel || panel.saving) return sending
+      Object.assign(panel, { saving: true, notSaved: null })
+      return send(
+        () => show(id, shown),
+        (notSaved) => {
+          const chosen = panelOfId(id)
+          if (chosen) Object.assign(chosen, { saving: false, notSaved })
+        },
+      )
+    },
+    arrange(ids: readonly string[]): Promise<void> {
+      if (held.phase !== 'shown' || held.arranging) return sending
+      Object.assign(held, { arranging: true, notArranged: null })
+      return send(
+        () => order(ids),
+        (notArranged) => Object.assign(held, { arranging: false, notArranged }),
+      )
     },
     lapsed: (at: Date): boolean =>
-      held.panels.some((panel) => panel.at !== null && panel.blocks.some((block) => block.kind === 'meter' && block.resetsAt.date > panel.at! && block.resetsAt.date <= at)),
-    close() {
-      begin(false)
-    },
+      held.panels.some((panel) => panel.at !== null && panel.blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > panel.at! && block.resetsAt.date <= at)),
   }
 }
 

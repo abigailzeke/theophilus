@@ -2,10 +2,12 @@
 // takes and passes over of an untrusted answer; opening it, a failure and
 // trying again; a panel refreshed at its own control and by a notice, what
 // it showed kept, with its time, where it could not be; a panel shown and
-// hidden, one choice at a time; and nothing read or kept once it is closed.
+// hidden, and the panels put in an order, one change at a time; the one
+// dashboard held by two views, whichever opens and closes first; and
+// nothing read or kept once neither holds it.
 
 import { describe, expect, it } from 'vitest'
-import type { Result } from '../../src/lib/api'
+import { createApi, type Result } from '../../src/lib/api'
 import { createDashboard, drawnBlocks, panelsOf, sentenceFor, type Panel } from '../../src/lib/dashboard'
 import { settle } from './fake'
 
@@ -15,15 +17,17 @@ const ok = (...panels: Record<string, unknown>[]): Result<unknown> => ({ ok: tru
 const refused = (error: string, status = 500): Result<unknown> => ({ ok: false, kind: 'refused', status, error, message: '' })
 const UNREACHABLE: Result<unknown> = { ok: false, kind: 'unreachable' }
 
-// A dashboard whose reads and choices each wait for the answer the test
-// gives them, in the order they were made, by a clock the test sets.
+// A dashboard whose reads, and whose choices and orders, each wait for the
+// answer the test gives them, in the order they were made, by a clock the
+// test sets.
 function made() {
   const reads: ((answer: Result<unknown>) => void)[] = []
-  const choices: { id: string; shown: boolean; answer: (answer: Result<unknown>) => void }[] = []
+  const choices: { id: string; shown?: boolean; answer: (answer: Result<unknown>) => void }[] = []
   const clock = { now: new Date('2026-12-23T12:00:00Z') }
   const dashboard = createDashboard(
     () => new Promise((resolve) => reads.push(resolve)),
     (id, shown) => new Promise((answer) => choices.push({ id, shown, answer })),
+    (order) => new Promise((answer) => choices.push({ id: order.join(' '), answer })),
     () => clock.now,
   )
   return {
@@ -44,10 +48,11 @@ function made() {
 }
 async function opened(...panels: Record<string, unknown>[]) {
   const one = made()
-  one.dashboard.open()
+  const close = one.dashboard.open()
   await one.read(ok(...panels))
-  return one
+  return { ...one, close }
 }
+const ids = (panels: Panel[]) => panels.map(({ id }) => id)
 const texts = (panels: Panel[]) => panels.map(({ blocks }) => blocks.map((block) => (block.kind === 'text' ? block.text : block.kind)))
 
 describe('an answer', () => {
@@ -55,6 +60,8 @@ describe('an answer', () => {
     const [shaped] = panelsOf({
       panels: [
         panel('all', {
+          mark: 'mail',
+          lead: 'who',
           tool: 'account:claude.ai Example Mail',
           state: 'connected',
           blocks: [
@@ -62,22 +69,43 @@ describe('an answer', () => {
             { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25' }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
+            { kind: 'meter', label: 'Context', share: 0.09 },
             { kind: 'status', tone: 'good', text: 'Updated' },
+            { kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time: TIME },
           ],
         }),
       ],
     })!
     const time = { date: new Date(TIME), whole: false }
     expect(shaped).toEqual({
-      id: 'all', title: 'The all', tool: 'account:claude.ai Example Mail', state: 'connected', shown: true, failure: null,
+      id: 'all', title: 'The all', mark: 'mail', lead: 'who', tool: 'account:claude.ai Example Mail', state: 'connected', shown: true, failure: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
-        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true } }] },
+        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null }] },
         { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', value: time }] },
         { kind: 'meter', label: 'Week', share: 0.37, resetsAt: time },
-        { kind: 'status', tone: 'good', text: 'Updated' },
+        { kind: 'meter', label: 'Context', share: 0.09, resetsAt: null },
+        { kind: 'status', tone: 'good', text: 'Updated', note: null, time: null },
+        { kind: 'status', tone: 'good', text: 'Updated', note: 'Next update', time },
       ],
     })
+  })
+
+  it('of a server that sends no mark and no lead, or one this App does not know, is of a tool, led by a list’s title', () => {
+    const of = (given: Record<string, unknown>) => panelsOf({ panels: [panel('one', given)] })!.map(({ mark, lead }) => [mark, lead])[0]
+    expect([of({}), of({ mark: null, lead: null }), of({ mark: 'weather', lead: 'detail' }), of({ mark: 'constructor', lead: 7 })]).toEqual(Array(4).fill(['tool', 'title']))
+    expect(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'].map((mark) => of({ mark })[0])).toEqual(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'])
+    expect(['title', 'time', 'who', 'picture'].map((lead) => of({ lead })[1])).toEqual(['title', 'time', 'who', 'picture'])
+  })
+
+  it('gives an item’s picture the address of the route that serves a file under outputs/, with its time as the version, and one of no such path none', () => {
+    const pictures = (...items: Record<string, unknown>[]) => {
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'list', items: items.map((item) => ({ title: 'It', ...item })) }] })] })![0].blocks
+      return block.kind === 'list' && block.items.map(({ picture }) => picture)
+    }
+    expect(pictures({ picture: 'trips/map.png', time: '2026-12-23T08:10:00+08:00' }, { picture: 'a plan & one?.png' })).toEqual(['/api/outputs/trips%2Fmap.png?version=2026-12-23T08%3A10%3A00%2B08%3A00', '/api/outputs/a%20plan%20%26%20one%3F.png'])
+    const none = ['..', '../map.png', 'trips/../../map.png', '.hidden/map.png', 'trips/.map.png', '/etc/map.png', 'trips//map.png', 'trips/', 'https://example.com/map.png', '\ud800.png', '', 7, null]
+    expect(pictures(...none.map((picture) => ({ picture })))).toEqual(none.map(() => null))
   })
 
   it('passes over a block, an item, a pair and a panel not of its shape, and takes one ID once', () => {
@@ -86,7 +114,7 @@ describe('an answer', () => {
         panel('one', {
           blocks: [
             null, 'text', { kind: 'picture', src: 'x' }, { kind: 'constructor' }, { kind: 'text' }, { kind: 'text', text: '' }, { kind: 'list', items: [] }, { kind: 'list', items: 'plan.md' },
-            { kind: 'pairs', pairs: [{ name: 'Next', time: 'soon' }] }, { kind: 'meter', label: 'Week', share: 2, resets_at: TIME }, { kind: 'meter', label: 'Week', share: 0.5 }, { kind: 'status', tone: 'wanting', text: 'x' },
+            { kind: 'pairs', pairs: [{ name: 'Next', time: 'soon' }] }, { kind: 'meter', label: 'Week', share: 2, resets_at: TIME }, { kind: 'meter', share: 0.5 }, { kind: 'status', tone: 'wanting', text: 'x' }, { kind: 'status', tone: 'good', note: 'x' },
             { kind: 'list', items: [{ note: 'no title' }, { title: 'kept', note: 7, time: 'soon' }] }, { kind: 'text', text: 'kept' },
           ],
         }),
@@ -94,7 +122,7 @@ describe('an answer', () => {
       ],
     })!
     expect(shaped.map(({ id, title }) => [id, title])).toEqual([['one', 'The one'], ['five', 'The five']])
-    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null }] }, { kind: 'text', text: 'kept' }])
+    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null }] }, { kind: 'text', text: 'kept' }])
     expect(shaped[1]).toMatchObject({ blocks: [], failure: null })
   })
 
@@ -106,17 +134,21 @@ describe('an answer', () => {
 describe('what a panel draws', () => {
   const shown = (state: string | null, blocks: unknown[] = []) => drawnBlocks(panelsOf({ panels: [panel('one', { tool: state && 'connection:fares', state, blocks })] })![0])
 
-  it('is its blocks, after its tool’s state where it shows a tool, in words and a tone', () => {
-    expect(shown(null, [{ kind: 'text', text: 'x' }])).toEqual([{ kind: 'text', text: 'x' }])
-    expect(shown('connected', [{ kind: 'text', text: 'x' }])).toEqual([{ kind: 'status', tone: 'good', text: 'Connected' }, { kind: 'text', text: 'x' }])
-    expect(['needs sign-in', 'failed', 'pending', 'disabled', 'not seen', 'constructor'].map((state) => shown(state)[0])).toEqual([
-      { kind: 'status', tone: 'wanting', text: 'Needs sign-in' },
-      { kind: 'status', tone: 'wrong', text: 'Failed' },
-      { kind: 'status', tone: 'waiting', text: 'Still connecting' },
-      { kind: 'status', tone: 'waiting', text: 'Turned off' },
-      { kind: 'status', tone: 'waiting', text: 'Not checked yet' },
-      { kind: 'status', tone: 'waiting', text: 'constructor' },
-    ])
+  const LINE = { kind: 'text', text: '7 tools' }
+  const status = (tone: string, text: string) => ({ kind: 'status', tone, text, note: null, time: null })
+
+  it('is its blocks, after its tool’s state where that is any but connected, in words and a tone', () => {
+    expect(shown(null, [LINE])).toEqual([LINE])
+    expect(['needs sign-in', 'failed', 'pending', 'disabled', 'not seen', 'constructor'].map((state) => shown(state, [LINE, LINE]))).toEqual(
+      [status('wanting', 'Needs sign-in'), status('wrong', 'Failed'), status('waiting', 'Still connecting'), status('waiting', 'Turned off'), status('waiting', 'Not checked yet'), status('waiting', 'constructor')].map((said) => [said, LINE, LINE]),
+    )
+  })
+
+  it('has a connected tool’s state first only where it holds a line of text and nothing else', () => {
+    expect(shown('connected', [LINE])).toEqual([status('good', 'Connected'), LINE])
+    expect(shown('connected', [LINE, LINE])).toEqual([LINE, LINE])
+    expect(shown('connected', [status('good', 'Well')])).toEqual([status('good', 'Well')])
+    expect(shown('connected')).toEqual([])
   })
 
   it('says a failure by its kind, and one it does not know in the other words', () => {
@@ -289,17 +321,171 @@ describe('a share whose window has started again', () => {
   })
 })
 
-describe('a dashboard closed', () => {
+describe('an order of the panels', () => {
+  const [ONE, TWO] = [panel('one'), panel('two')]
+
+  it('is arranging until the server answers, and is then as the server has it', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    expect([one.choices[0].id, one.state.arranging, ids(one.state.panels)]).toEqual(['two one', true, ['one', 'two']])
+    // A second order while one is arranging is none.
+    void one.dashboard.arrange(['one', 'two'])
+    await settle()
+    expect(one.choices.length).toBe(1)
+    await one.chose(ok(TWO, ONE))
+    expect(one.state).toMatchObject({ arranging: false, notArranged: null, panels: [{ id: 'two' }, { id: 'one' }] })
+  })
+
+  it('goes to the server in its turn among the choices', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'])
+    void one.dashboard.choose('two', false)
+    await settle()
+    const sent = [ids(one.choices as never)]
+    await one.chose(ok(panel('one', { shown: false }), TWO))
+    sent.push(ids(one.choices as never))
+    await one.chose(ok(TWO, panel('one', { shown: false })))
+    sent.push(ids(one.choices as never))
+    await one.chose(ok(panel('two', { shown: false }), panel('one', { shown: false })))
+    expect(sent).toEqual([['one'], ['two one'], ['two']])
+    expect([ids(one.state.panels), one.state.arranging, one.state.panels.map(({ shown, saving }) => [shown, saving])]).toEqual([['two', 'one'], false, [[false, false], [false, false]]])
+  })
+
+  it('that was not kept says why, and the dashboard is read again for what the server holds', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    await one.chose(refused('newer_version', 409))
+    expect(one.state).toMatchObject({ arranging: false, notArranged: 'newer_version', phase: 'shown' })
+    await one.read(ok(ONE, TWO))
+    expect([ids(one.state.panels), one.state.notArranged]).toEqual([['one', 'two'], 'newer_version'])
+    void one.dashboard.arrange(['two', 'one'])
+    expect(one.state.notArranged).toBeNull()
+  })
+
+  it('is not undone by a read that was out as it was made', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    await one.chose(ok(TWO, ONE))
+    await one.read(ok(ONE, TWO))
+    expect([ids(one.state.panels), one.asked()]).toEqual([['two', 'one'], 1])
+  })
+
+  it('is asked of the server as the whole order, by one request, as a choice is by one of its own', async () => {
+    const asked: unknown[] = []
+    const api = createApi(async (input, init) => {
+      asked.push([init?.method, input, init?.body && JSON.parse(String(init.body))])
+      return new Response('{"panels": []}', { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    await api.dashboard()
+    await api.showPanel('account:claude.ai Example/Mail', true)
+    await api.arrangePanels(['two', 'one'])
+    expect(asked.map((each) => (each as unknown[]).map((part) => part ?? null))).toEqual([
+      ['GET', '/api/dashboard', null],
+      ['PUT', '/api/dashboard/account%3Aclaude.ai%20Example%2FMail', { shown: true }],
+      ['PUT', '/api/dashboard', { order: ['two', 'one'] }],
+    ])
+  })
+})
+
+// The board and the quick look hold one dashboard. Each case passes from
+// one to the other, both ways round: the second opened before the first
+// lets go, as a view that opens over another is, and the first closed as
+// the second still holds it, or after it has closed.
+describe('one dashboard held by two views', () => {
+  it('keeps the panels it has as a second opens it, and reads again behind them', async () => {
+    const one = await opened(panel('one'))
+    const close = one.dashboard.open()
+    expect([one.state.phase, texts(one.state.panels), one.asked()]).toEqual(['shown', [['What one holds.']], 1])
+    await one.read(ok(panel('one', { blocks: [{ kind: 'text', text: 'Newer.' }] })))
+    expect(texts(one.state.panels)).toEqual([['Newer.']])
+    close()
+    expect(texts(one.state.panels)).toEqual([['Newer.']])
+  })
+
+  it.each([['the first to open', 0], ['the last to open', 1]])('is held still when %s lets go, however often, and let go of when the other does', async (_, first) => {
+    const one = await opened(panel('one'))
+    const closes = [one.close, one.dashboard.open()]
+    await one.read(ok(panel('one')))
+    closes[first]()
+    closes[first]()
+    expect(ids(one.state.panels)).toEqual(['one'])
+    one.dashboard.refresh()
+    expect(one.asked()).toBe(1)
+    await one.read(ok(panel('one'), panel('two')))
+    expect(ids(one.state.panels)).toEqual(['one', 'two'])
+    closes[1 - first]()
+    one.dashboard.refresh()
+    expect([one.state.phase, one.state.panels, one.asked()]).toEqual(['reading', [], 0])
+  })
+
+  it.each([['the first to open', 0], ['the last to open', 1]])('loses no read in flight as %s lets go', async (_, first) => {
+    const one = made()
+    // The first read of all is out as the second opens it.
+    const closes = [one.dashboard.open(), one.dashboard.open()]
+    closes[first]()
+    await one.read(ok(panel('one')))
+    expect([one.state.phase, ids(one.state.panels), one.asked()]).toEqual(['shown', ['one'], 1])
+    await one.read(ok(panel('one'), panel('two')))
+    expect([ids(one.state.panels), one.asked()]).toEqual([['one', 'two'], 0])
+    // And one behind the panels it has, asked for by a panel's own control.
+    one.dashboard.refresh('two')
+    const again = one.dashboard.open()
+    closes[1 - first]()
+    expect(one.state.panels.map(({ refreshing }) => refreshing)).toEqual([false, true])
+    await one.read(ok(panel('one'), panel('two')))
+    await one.read(ok(panel('one'), panel('two', { blocks: [{ kind: 'text', text: 'Newer.' }] })))
+    expect([texts(one.state.panels)[1], one.state.panels[1].refreshing]).toEqual([['Newer.'], false])
+    again()
+    expect(one.state.panels).toEqual([])
+  })
+
+  it.each([['the first to open', 0], ['the last to open', 1]])('loses no choice and no order on its way as %s lets go', async (_, first) => {
+    const one = await opened(panel('one'), panel('two'))
+    void one.dashboard.choose('one', false)
+    void one.dashboard.arrange(['two', 'one'])
+    await settle()
+    const closes = [one.close, one.dashboard.open()]
+    closes[first]()
+    expect([one.state.panels[0].saving, one.state.arranging]).toEqual([true, true])
+    await one.chose(ok(panel('one', { shown: false }), panel('two')))
+    await one.chose(ok(panel('two'), panel('one', { shown: false })))
+    // The read made as the second opened was answered before either.
+    await one.read(ok(panel('one'), panel('two')))
+    expect([one.state.panels.map(({ id, shown, saving }) => [id, shown, saving]), one.state.arranging]).toEqual([[['two', true, false], ['one', false, false]], false])
+  })
+
+  it('is read again, as at its first opening, by a second view opened where the first could not load it', async () => {
+    const one = made()
+    one.dashboard.open()
+    await one.read(UNREACHABLE)
+    one.dashboard.open()
+    expect(one.state).toMatchObject({ phase: 'reading', failure: null })
+    await one.read(ok(panel('one')))
+    expect([one.state.phase, one.asked()]).toEqual(['shown', 0])
+  })
+})
+
+describe('a dashboard held by no view', () => {
   it('holds nothing, reads nothing and passes over what was asked before', async () => {
     const one = await opened(panel('memory'))
     one.dashboard.refresh()
     void one.dashboard.choose('memory', false)
+    void one.dashboard.arrange(['memory'])
     await settle()
-    one.dashboard.close()
+    one.close()
+    expect([one.state.panels, one.state.arranging]).toEqual([[], false])
     await one.read(ok(panel('memory')))
     await one.chose(ok(panel('memory')))
+    await one.chose(ok(panel('memory')))
     one.dashboard.refresh()
-    expect([one.state.panels, one.asked()]).toEqual([[], 0])
+    void one.dashboard.arrange(['memory'])
+    await settle()
+    expect([one.state.panels, one.asked(), one.choices.length]).toEqual([[], 0, 0])
     one.dashboard.open()
     expect([one.state.phase, one.asked()]).toEqual(['reading', 1])
   })

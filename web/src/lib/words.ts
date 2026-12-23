@@ -1143,10 +1143,9 @@ export const W = {
     notAFile: (name: string) => `${isolated(name)} is not a file the App can delete.`,
   },
 
-  // The dashboard: its panels, each with when what it shows was read and
-  // the control that reads it again; the words of a block that the block
-  // does not bring; and how the dashboard, or one panel, stands where it is
-  // not drawn, by the server's word for it or the App's own.
+  // The dashboard: the words of a panel that the panel does not bring; and
+  // how the dashboard, or one panel, stands where it is not drawn, by the
+  // server's word for it or the App's own.
   dashboard: {
     title: 'Dashboard',
     // The way back to the conversation: its name, and its words.
@@ -1158,16 +1157,23 @@ export const W = {
       unreachable: 'Could not load the dashboard. The server is not responding.',
       settings_unreadable: 'Could not load the dashboard. The settings file cannot be read.',
     } as Record<string, string>,
-    empty: 'No panels are shown. Select Customise to choose some.',
+    empty: 'No panels are shown.',
     refresh: (title: string) => `Refresh ${isolated(title)}`,
     refreshing: 'Refreshing…',
-    // How long ago is the top's: "just now", "4 min ago".
-    refreshed: (ago: string) => `Refreshed ${ago}`,
     notRefreshed: 'Could not refresh.',
     notRefreshedFor: {
       unreachable: 'The server is not responding.',
       memory_unavailable: 'The memory is unavailable.',
+      queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
+    } as Record<string, string>,
+    // Why a panel shown or hidden, or the panels' order, was not kept.
+    notSaved: 'Could not save the change.',
+    notSavedFor: {
+      unreachable: 'Could not save the change. The server is not responding.',
+      settings_unreadable: 'Could not save the change. The settings file cannot be read.',
+      newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
+      unknown_panel: 'This panel is no longer available.',
     } as Record<string, string>,
     // A panel that was read and holds nothing.
     nothing: 'Nothing to show.',
@@ -1183,21 +1189,18 @@ export const W = {
     at: (day: string, time: string) => `${day} at ${time}`,
     // A row's facts, in one line.
     between: ' · ',
-    // Which panels are shown, a view of its own: the control that opens
-    // it, which is also its title; the way back from it; its heading and
-    // line; and why a choice was not kept.
-    customise: 'Customise',
-    backToDashboard: 'Back to the dashboard',
-    backToDashboardShort: 'Dashboard',
-    panels: 'Panels',
-    panelsSay: 'The panels shown on the dashboard.',
-    notSaved: 'Could not save the change.',
-    notSavedFor: {
-      unreachable: 'Could not save the change. The server is not responding.',
-      settings_unreadable: 'Could not save the change. The settings file cannot be read.',
-      newer_version: 'The dashboard was saved by a newer version of Theophilus, and this version cannot change it.',
-      unknown_panel: 'This panel is no longer available.',
-    } as Record<string, string>,
+    // The words that join a panel's own in the sentence a screen reader
+    // hears of it at a glance (lib/glance.ts). They say nothing of what the
+    // panel is about, so that they fit any tool's.
+    spoken: {
+      today: 'today',
+      yesterday: 'yesterday',
+      tomorrow: 'tomorrow',
+      of: (name: string, value: string) => `${name}: ${value}`,
+      dated: (name: string, time: string) => `${name}, ${time}`,
+      next: (name: string) => `Next: ${name}`,
+      more: (count: number) => `${figure(count)} more`,
+    },
   },
 
   failure: {

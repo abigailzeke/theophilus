@@ -119,13 +119,15 @@ export function fake() {
     deletions: [] as Array<Result<unknown>>,
     deleted: [] as string[],
     // The dashboard, as GET /api/dashboard gives it, with no panel by
-    // default; the answers to give the next reads and choices in its place,
-    // in order; how many times it was read; and each choice, in order.
+    // default; the answers to give the next reads, and the next choices and
+    // orders, in its place, in turn; how many times it was read; and each
+    // choice and each order, in turn.
     dashboard: { panels: [] } as { panels: Array<Record<string, unknown>> },
     dashboardReads: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
     dashboardWrites: [] as Array<Result<unknown> | Promise<Result<unknown>>>,
     dashboardRead: 0,
     chosen: [] as Array<{ id: string; shown: boolean }>,
+    arranged: [] as string[][],
   }
   const api: Api = {
     names: async () => ({ ok: true, data: { confirmed: true, agent: 'Agent', user: 'User', photo: world.photo } }),
@@ -236,6 +238,14 @@ export function fake() {
       const given = world.dashboardWrites.shift()
       if (given) return given
       for (const each of world.dashboard.panels) if (each.id === id) each.shown = shown
+      return { ok: true, data: structuredClone(world.dashboard) }
+    },
+    arrangePanels: async (order) => {
+      world.arranged.push([...order])
+      const given = world.dashboardWrites.shift()
+      if (given) return given
+      const place = (panel: Record<string, unknown>) => (order.includes(panel.id as string) ? order.indexOf(panel.id as string) : order.length)
+      world.dashboard.panels.sort((one, other) => place(one) - place(other))
       return { ok: true, data: structuredClone(world.dashboard) }
     },
     // The stream of notices, held open until it is stopped. The fake's
