@@ -23,12 +23,16 @@
 // with the focus on its title, so that keyboard and screen reader users
 // start where the screen does.
 //
-// One question at a time asks before a file is deleted (FileRow). Deleted,
-// or found gone, the row leaves the list, and the focus moves to the next
-// row, to the one before where it was the last, or to the sentence of an
-// empty list. Not deleted, the row stays, and its question says why, with
-// a way to try again. Nothing is held for a reply being written.
+// One question at a time asks before a file is deleted (FileRow), with the
+// focus on its Delete as it opens, and back on the row's control as it is
+// put away. While a file is being deleted the focus stays where it is, every
+// row's control is held, and Escape does nothing. Deleted, or found gone,
+// the row leaves the list, and the focus moves to the next row, to the one
+// before where it was the last, or to the sentence of an empty list. Not
+// deleted, the row stays, and its question says why, with the focus on its
+// Retry. Nothing is held for a reply being written.
 import { CircleAlertIcon } from '@lucide/vue'
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -46,11 +50,11 @@ const props = defineProps<{ list: Outputs }>()
 const emit = defineEmits<{ view: [file: AttachedFile]; read: [file: AttachedFile, link: HTMLElement] }>()
 
 const TITLE_ID = 'files-title'
-const EMPTY_ID = 'files-empty'
 
 const state = props.list.state
 const scroller = ref<HTMLElement | null>(null)
 const title = ref<HTMLElement | null>(null)
+const empty = ref<HTMLElement | null>(null)
 
 const shown = computed(() => state.phase === 'shown')
 // Each day is named from today, as it is whenever the list changes.
@@ -80,6 +84,13 @@ function backToRow({ output, top }: RowStanding) {
 }
 defineExpose({ standingOf, backToRow })
 
+// The rows drawn, by their files' IDs, which take the focus.
+const rows = new Map<string, InstanceType<typeof FileRow>>()
+function hold(output: Output, row: unknown) {
+  if (row) rows.set(output.id, row as InstanceType<typeof FileRow>)
+  else rows.delete(output.id)
+}
+
 // Deleting: the one question open, the file being deleted, and why each
 // file was not.
 const asking = ref<string | null>(null)
@@ -93,11 +104,23 @@ const SAID: Record<Exclude<Deletion, 'deleted'>, (name: string) => string> = {
 function ask(output: Output) {
   asking.value = output.id
   delete failures[output.id]
+  void nextTick(() => rows.get(output.id)?.toQuestion())
 }
 function cancel(output: Output) {
-  if (asking.value === output.id) asking.value = null
+  asking.value = null
   delete failures[output.id]
+  void nextTick(() => rows.get(output.id)?.toControl())
 }
+// Escape while a file is being deleted, wherever the focus is but in a
+// dialog over the view, which takes it for its own.
+useEventListener(
+  document,
+  'keydown',
+  (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && deleting.value !== null && !(event.target instanceof Element && event.target.closest('dialog'))) event.preventDefault()
+  },
+  { capture: true },
+)
 async function confirm(output: Output) {
   if (deleting.value !== null) return
   const at = state.outputs.findIndex((each) => each.id === output.id)
@@ -107,13 +130,14 @@ async function confirm(output: Output) {
   deleting.value = null
   if (ended !== 'deleted') {
     failures[output.id] = SAID[ended](output.name)
+    void nextTick(() => rows.get(output.id)?.toQuestion())
     return
   }
-  if (asking.value === output.id) asking.value = null
-  const next = state.outputs[at] ?? state.outputs[at - 1] ?? null
+  asking.value = null
+  const next = state.outputs[at] ?? state.outputs[at - 1]
   void nextTick(() => {
-    const row = next && document.getElementById(next.file ? `file-${next.id}-link` : `file-${next.id}-delete`)
-    ;(row ?? document.getElementById(EMPTY_ID))?.focus({ preventScroll: false })
+    if (next) rows.get(next.id)?.toRow()
+    else empty.value?.focus()
   })
 }
 </script>
@@ -127,7 +151,7 @@ async function confirm(output: Output) {
       <h1 :id="TITLE_ID" ref="title" data-testid="files-title" class="font-heading text-2xl font-semibold md:pointer-fine:text-3xl" tabindex="-1">{{ W.outputs.title }}</h1>
       <div data-testid="files-outcome" role="status">
         <p v-if="state.phase === 'reading'" data-testid="files-loading" class="mt-6 flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{{ W.outputs.loading }}</p>
-        <p v-else-if="shown && !state.outputs.length" :id="EMPTY_ID" data-testid="files-empty" class="mt-6 text-sm text-muted-foreground" tabindex="-1">{{ W.outputs.empty }}</p>
+        <p v-else-if="shown && !state.outputs.length" ref="empty" data-testid="files-empty" class="mt-6 text-sm text-muted-foreground" tabindex="-1">{{ W.outputs.empty }}</p>
       </div>
       <Alert v-if="state.phase === 'failed'" data-testid="files-failed" variant="destructive" role="alert" class="mt-6">
         <CircleAlertIcon />
@@ -142,9 +166,11 @@ async function confirm(output: Output) {
               <FileRow
                 v-for="output in day.outputs"
                 :key="output.id"
+                :ref="(row) => hold(output, row)"
                 :output="output"
                 :asking="asking === output.id"
                 :deleting="deleting === output.id"
+                :held="deleting !== null"
                 :failure="failures[output.id] ?? null"
                 @view="(file) => emit('view', file)"
                 @read="(file, link) => emit('read', file, link)"

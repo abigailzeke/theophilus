@@ -20,13 +20,19 @@
 // own, named by its file, and asks before it deletes, in the manner
 // Settings asks before it removes a connection: the question on a line of
 // its own under the row, on the sunken fill, naming the file and what
-// deleting means, its Delete given the focus, and Cancel, or Escape, or
-// the control again, putting the question away with the focus back on the
-// control. The deleting is the view's (`confirm`); while it runs the
-// question's answers are held, and where it failed the question says why,
-// and its Delete reads again.
+// deleting means, and put away by Cancel, or Escape, or the control again.
+// The deleting is the view's (`confirm`). While it runs (`deleting`) the
+// question's answers are held, and while any file's does (`held`) the
+// control is, each by aria-disabled, so that it keeps the focus it has; and
+// where it failed (`failure`) the question says why, and its Delete reads
+// Retry.
+//
+// The elements' ids are the row's own. The view gives the focus, by what
+// the row exposes: toRow(), to its link, or its control where it has none;
+// toQuestion(), to the question's Delete, the whole question brought into
+// view; and toControl(), to the control.
 import { FileIcon, FileTextIcon, ImageIcon, Trash2Icon } from '@lucide/vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { CardDescription } from '@/components/ui/card'
 import { FieldError } from '@/components/ui/field'
@@ -37,7 +43,7 @@ import type { Output } from '../lib/outputs'
 import { clockTime } from '../lib/when'
 import { W } from '../lib/words'
 
-const props = defineProps<{ output: Output; asking: boolean; deleting: boolean; failure: string | null }>()
+const props = defineProps<{ output: Output; asking: boolean; deleting: boolean; held: boolean; failure: string | null }>()
 const emit = defineEmits<{
   view: [file: AttachedFile, link: HTMLElement]
   read: [file: AttachedFile, link: HTMLElement]
@@ -71,18 +77,19 @@ function open(event: MouseEvent) {
   })
 }
 
-// The question takes the focus on its Delete as it opens, and gives it back
-// to the control as it is put away.
-watch(
-  () => props.asking,
-  (asking, was) => {
-    if (asking === was) return
-    void nextTick(() => document.getElementById(asking ? ids.value.confirm : ids.value.remove)?.focus())
-  },
-)
 function cancel() {
   if (!props.deleting) emit('cancel')
 }
+
+const element = (id: string) => document.getElementById(id)
+defineExpose({
+  toRow: () => (element(ids.value.link) ?? element(ids.value.remove))?.focus(),
+  toQuestion: () => {
+    element(ids.value.confirm)?.focus({ preventScroll: true })
+    element(ids.value.ask)?.scrollIntoView?.({ block: 'nearest' })
+  },
+  toControl: () => element(ids.value.remove)?.focus({ preventScroll: true }),
+})
 </script>
 
 <template>
@@ -125,7 +132,7 @@ function cancel() {
         :aria-label="W.outputs.delete(output.name)"
         :aria-expanded="asking ? 'true' : 'false'"
         :aria-controls="asking ? ids.ask : undefined"
-        :disabled="deleting"
+        :aria-disabled="held ? 'true' : undefined"
         @click="asking ? cancel() : emit('ask')"
       >
         <Trash2Icon aria-hidden="true" />
@@ -148,10 +155,10 @@ function cancel() {
       <CardDescription as="p" data-testid="file-ask-says">{{ W.outputs.deleteSays }}</CardDescription>
       <FieldError v-if="failure" data-testid="file-not-deleted" class="wrap-anywhere">{{ failure }}</FieldError>
       <div class="flex flex-wrap gap-2">
-        <Button :id="ids.confirm" data-testid="file-confirm" type="button" :disabled="deleting" @click="emit('confirm')">
+        <Button :id="ids.confirm" data-testid="file-confirm" type="button" :aria-disabled="deleting ? 'true' : undefined" @click="emit('confirm')">
           {{ deleting ? W.outputs.deleting : failure ? W.tryAgain : W.outputs.deleteYes }}
         </Button>
-        <Button data-testid="file-cancel" variant="outline" type="button" :disabled="deleting" @click="cancel">{{ W.outputs.cancel }}</Button>
+        <Button data-testid="file-cancel" variant="outline" type="button" :aria-disabled="deleting ? 'true' : undefined" @click="cancel">{{ W.outputs.cancel }}</Button>
       </div>
     </div>
   </Item>

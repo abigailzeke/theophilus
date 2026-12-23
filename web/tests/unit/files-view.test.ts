@@ -233,7 +233,7 @@ describe('deleting a file', () => {
     ['no answer', { ok: false, kind: 'unreachable' }, W.outputs.notDeletedUnreachable('b.md')],
     ['a refusal of what is no file', { ok: false, kind: 'refused', status: 400, error: 'not_a_file', message: '' }, W.outputs.notAFile('b.md')],
     ['a file the server could not remove', { ok: false, kind: 'refused', status: 500, error: 'not_removed', message: '' }, W.outputs.notDeleted('b.md')],
-  ])('keeps the row on %s, its question saying why, held while it is tried, and Retry tries again', async (_what, answer, sentence) => {
+  ])('keeps the row on %s, its question saying why with the focus on Retry, which tries again', async (_what, answer, sentence) => {
     let let_: () => void = () => {}
     const held = () => new Promise<Result<unknown>>((resolve) => (let_ = () => resolve(ok({ deleted: 'b.md' }))))
     const { root, deleted } = await viewed({ '': three() }, { deletions: [answer as Result<unknown>, held] })
@@ -242,18 +242,63 @@ describe('deleting a file', () => {
     press(root.querySelector('[data-testid=file-confirm]'))
     await settle()
     const failed = { rows: rows(root), said: said(root, 'file-not-deleted'), alert: root.querySelector('[data-testid=file-not-deleted]')?.getAttribute('role'), retry: said(root, 'file-confirm') }
+    const focused = document.activeElement === root.querySelector('[data-testid=file-confirm]')
     press(root.querySelector('[data-testid=file-confirm]'))
     await settle()
-    const trying = { said: said(root, 'file-confirm'), held: (root.querySelector('[data-testid=file-confirm]') as HTMLButtonElement).disabled && (root.querySelector('[data-testid=file-cancel]') as HTMLButtonElement).disabled && control(root, 'b.md').disabled }
+    const trying = { said: said(root, 'file-confirm'), focused: document.activeElement === root.querySelector('[data-testid=file-confirm]') }
     let_()
     await settle()
     await settle()
-    expect({ failed, trying, rows: rows(root), deleted }).toEqual({
+    expect({ failed, focused, trying, rows: rows(root), deleted }).toEqual({
       failed: { rows: ['a.md', 'b.md', 'c.md'], said: sentence, alert: 'alert', retry: W.tryAgain },
-      trying: { said: W.outputs.deleting, held: true },
+      focused: true,
+      trying: { said: W.outputs.deleting, focused: true },
       rows: ['a.md', 'c.md'],
       deleted: ['b.md', 'b.md'],
     })
+  })
+
+  it('holds every control of a deletion while it runs, by aria-disabled with the focus where it was, and Escape with them, and gives the focus to Retry where it failed', async () => {
+    let answer: (value: Result<unknown>) => void = () => {}
+    const { root, deleted } = await viewed({ '': three() }, { deletions: [() => new Promise((resolve) => (answer = resolve))] })
+    press(control(root, 'b.md'))
+    await settle()
+    press(root.querySelector('[data-testid=file-confirm]'))
+    await settle()
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-testid=file-delete], [data-testid=file-confirm], [data-testid=file-cancel]')]
+    const held = buttons.map((button) => [button.getAttribute('aria-disabled'), button.disabled])
+    // Each pressed meanwhile, and Escape, in the question and outside it.
+    for (const button of buttons) press(button)
+    const escapes = [document.activeElement!, document.body].map((from) => {
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      from.dispatchEvent(escape)
+      return escape.defaultPrevented
+    })
+    await settle()
+    const during = { asking: [...root.querySelectorAll('[data-testid=file-ask]')].map((ask) => ask.closest('[data-testid=file-row]')?.querySelector('[data-testid=file-row-name]')?.textContent), focused: document.activeElement === root.querySelector('[data-testid=file-confirm]') }
+    ;(document.activeElement as HTMLElement).blur()
+    answer({ ok: false, kind: 'unreachable' })
+    await settle()
+    expect({ held, escapes, during, after: { focused: document.activeElement?.textContent?.trim(), held: buttons.map((button) => button.getAttribute('aria-disabled')) }, deleted }).toEqual({
+      held: Array.from({ length: 5 }, () => ['true', false]),
+      escapes: [true, true],
+      during: { asking: ['b.md'], focused: true },
+      after: { focused: W.tryAgain, held: Array.from({ length: 5 }, () => null) },
+      deleted: ['b.md'],
+    })
+  })
+
+  it.each([
+    ['above', 'b.md', 'a.md'],
+    ['below', 'a.md', 'b.md'],
+  ])('asks of a row %s the one asked of with the focus on the new question’s Delete', async (_where, first, then) => {
+    const { root } = await viewed({ '': three() })
+    press(control(root, first))
+    await settle()
+    press(control(root, then))
+    await settle()
+    const ask = root.querySelector('[data-testid=file-ask]')
+    expect({ asking: root.querySelectorAll('[data-testid=file-ask]').length, row: ask?.closest('[data-testid=file-row]')?.querySelector('[data-testid=file-row-name]')?.textContent, focused: ask?.querySelector('[data-testid=file-confirm]') === document.activeElement }).toEqual({ asking: 1, row: then, focused: true })
   })
 
   it('asks one question at a time, and deletes a file by its path under outputs/', async () => {

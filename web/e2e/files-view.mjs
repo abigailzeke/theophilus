@@ -43,9 +43,12 @@
 //    control, and the file stays; Delete takes the row out of the view and
 //    the file out of the Workspace, with the focus on the next row; a file
 //    found already gone is taken out as deleted; and a file is deleted while
-//    a reply is being written, nothing held for it. On the stub alone: a
-//    deletion refused and one dropped keep the row, saying why, with Retry,
-//    which deletes it.
+//    a reply is being written, nothing held for it. One question is asked
+//    at a time, the whole of it in view with the focus on its Delete,
+//    whichever row was asked before. On the stub alone: while a deletion
+//    runs, the focus stays where it was, every control is held and Escape
+//    does nothing; and one refused and one dropped keep the row, saying why,
+//    with the focus on Retry, which deletes it.
 // 6. A card of the conversation for a file deleted in the view opens as a
 //    file the server no longer has, as 0.2.0 draws one.
 // 7. On the real server alone: the list read again on another device as a
@@ -121,6 +124,7 @@ const WORDS = {
   says: 'It is removed from the Workspace and cannot be restored.',
   yes: 'Delete',
   cancel: 'Cancel',
+  deleting: 'Deleting…',
   notDeleted: (name) => `Could not delete ${I(name)}.`,
   unreachable: (name) => `Could not delete ${I(name)}. The server is not responding.`,
   gone: (name) => `${I(name)} is no longer on the server.`,
@@ -1012,7 +1016,52 @@ async function deleting(server, mode, samples) {
   }
 }
 
-// 5b. On the stub alone: a deletion refused, and one dropped, kept, with
+// Runs in the page: whether the question stands whole in what is seen of
+// the view, below the top.
+function askSeen() {
+  const box = document.querySelector('[data-testid=file-ask]').getBoundingClientRect()
+  return { below: Math.round(box.top - window.e2e.topEdge()), above: Math.round(document.querySelector('main[data-testid=files-view]').getBoundingClientRect().bottom - box.bottom) }
+}
+
+// 5a. One question at a time: asked of the last row in view, then of the row
+// above it, then of the one below again, each with the focus on its own
+// Delete and the whole question in view.
+async function oneQuestion(server, mode, samples) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode, { outputs: await outputsOf(samples) })
+  const { page } = app
+  try {
+    await app.files()
+    const names = DOZEN.map(([path]) => nameOf(path))
+    // The last row wholly in view, its question to open past the view's
+    // foot.
+    const last = await page.evaluate(() => {
+      const view = document.querySelector('main[data-testid=files-view]').getBoundingClientRect()
+      return [...document.querySelectorAll('[data-testid=file-row]')].findLastIndex((row) => row.getBoundingClientRect().bottom <= view.bottom)
+    })
+    const asked = []
+    for (const at of [last, last - 1, last]) {
+      await app.press(`${FILES} #file-${idOf(DOZEN[at][0])}-delete`)
+      await page.waitForFunction((name) => document.querySelector('[data-testid=file-ask]')?.closest('[data-testid=file-row]').querySelector('[data-testid=file-row-name]').textContent.trim() === name, { timeout: 5000 }, names[at])
+      await sleep(SETTLED)
+      const { row, focus } = await page.evaluate(askHolds)
+      asked.push({ row, focus, focused: await focusedRow(page), ...(await page.evaluate(askSeen)) })
+    }
+    record(`${where}: asked of a row, of the row above it and of the first again, the one question is under the row asked, whole in view below the top, with the focus on its Delete`,
+      last > 1 && asked.every((each, at) => each.row === names[[last, last - 1, last][at]] && each.focused === each.row && each.focus === 'file-confirm' && each.below >= 0 && each.above >= 0), JSON.stringify({ last, asked }))
+    await app.press(`${FILES} [data-testid=file-cancel]`)
+    await page.waitForFunction(() => !document.querySelector('[data-testid=file-ask]'))
+    await sleep(SETTLED)
+    const focus = await page.evaluate(() => document.activeElement?.dataset.testid)
+    record(`${where}: Cancel gives the focus back to the delete control of the row last asked`, focus === 'file-delete' && (await focusedRow(page)) === names[last], focus)
+  } catch (error) {
+    record(`${where}: one question at a time, the walk`, false, error.stack.split('\n').slice(0, 3).join(' '))
+  } finally {
+    await app.close()
+  }
+}
+
+// 5b. On the stub alone: a deletion held, refused and dropped, kept, with
 // Retry.
 async function deleteFails(server, mode, samples) {
   const where = whereOf(server, mode)
@@ -1021,6 +1070,35 @@ async function deleteFails(server, mode, samples) {
   const plan = `${FILES} #file-${idOf('plan.md')}-delete`
   try {
     await app.files()
+    // A deletion held: the focus where it was, every control held, Escape
+    // doing nothing; then refused, the focus on Retry.
+    await app.press(plan)
+    await page.waitForSelector(`${FILES} [data-testid=file-ask]`)
+    await sleep(SETTLED)
+    let let_ = () => {}
+    served.stub.deleteOutput((deletion) => new Promise((resolve) => (let_ = () => resolve(deletion.fail()))))
+    refuse(500, addressOf('plan.md'))
+    await app.press(`${FILES} [data-testid=file-confirm]`)
+    await page.waitForSelector(`${FILES} [data-testid=file-confirm][aria-disabled=true]`)
+    await sleep(SETTLED)
+    await page.keyboard.press('Escape')
+    await sleep(SETTLED)
+    const held = await page.evaluate(() => ({
+      asking: document.querySelector('[data-testid=file-ask]')?.closest('[data-testid=file-row]').querySelector('[data-testid=file-row-name]').textContent.trim() ?? null,
+      focus: document.activeElement?.dataset.testid ?? null,
+      says: document.querySelector('[data-testid=file-confirm]')?.textContent.trim(),
+      controls: [...document.querySelectorAll('main[data-testid=files-view] :is([data-testid=file-delete], [data-testid=file-confirm], [data-testid=file-cancel])')].map((control) => `${control.getAttribute('aria-disabled')} ${control.disabled}`),
+    }))
+    record(`${where}: while a file is being deleted the focus stays on its Delete, which says so, every row's delete control and both answers are held by aria-disabled, and Escape leaves neither the question nor the view`,
+      held.asking === 'plan.md' && held.focus === 'file-confirm' && held.says === WORDS.deleting && held.controls.length === 5 && held.controls.every((each) => each === 'true false'), JSON.stringify(held))
+    await audited(app, mode, 'the question while its file is being deleted')
+    let_()
+    await page.waitForSelector(`${FILES} [data-testid=file-not-deleted]`, { timeout: 15000 })
+    await sleep(SETTLED)
+    const refusedNow = await page.evaluate(askHolds)
+    record(`${where}: a deletion that failed leaves the focus on Retry`, refusedNow?.focus === 'file-confirm' && refusedNow.answers[0] === WORDS.retry, JSON.stringify(refusedNow))
+    await app.press(`${FILES} [data-testid=file-cancel]`)
+    await page.waitForFunction(() => !document.querySelector('[data-testid=file-ask]'))
     for (const how of ['fail', 'drop']) {
       await app.press(plan)
       await page.waitForSelector(`${FILES} [data-testid=file-ask]`)
@@ -1189,6 +1267,7 @@ const JOURNEYS = [
   { run: goneSince },
   { run: rewritten, sizes: ['phone'] },
   { run: deleting },
+  { run: oneQuestion },
   { run: deleteFails, stubAlone: 'a deletion refused with a 500 or dropped is a fault, which the real server makes only when the file system refuses' },
   { run: cardGone, sizes: ['phone'] },
   { run: fresh, sizes: ['desktop'] },
