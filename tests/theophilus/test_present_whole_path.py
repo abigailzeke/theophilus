@@ -8,7 +8,8 @@ outputs/ is allowed with nothing put to the user, the file is presented,
 the reply's stream carries it as a "file" event before the reply, the
 reply is recorded with it, the conversation's route lists it, its bytes
 are served, and the log keeps the decision and the file presented by its
-path, and nothing of its name or its words."""
+path, and nothing of its name or its words. A call of a subagent's, or one
+that the run did not make, presents nothing."""
 
 import functools
 import http.client
@@ -54,10 +55,14 @@ def tool_call(url, name, arguments, ident=None):
 
 class PresentingRun:
     """The recording, with each tool call done as the recorded run did it,
-    in the run's own Workspace: what each was answered is kept."""
+    in the run's own Workspace, once its line is out: what each was answered
+    is kept. subagent names a subagent that first makes the present call by
+    itself, and shell says that the agent's shell does, with an ID of its
+    own."""
 
-    def __init__(self, args, cwd):
+    def __init__(self, args, cwd, subagent=None, shell=False):
         self.args, self.cwd = args, cwd
+        self.subagent, self.shell = subagent, shell
         self.recording = recorded("message-present-file")
         self.done = []
         self.stopped = threading.Event()
@@ -72,6 +77,23 @@ class PresentingRun:
                 self.recording)).replace(RECORDED_WORKSPACE, self.cwd)):
             if self.stopped.is_set():
                 return
+            for call in tool_calls(event):
+                if call["name"] == "Write":
+                    continue
+                tool = call["name"].removeprefix("mcp__theophilus__")
+                if self.subagent is not None:
+                    yield from lines([{
+                        **event, "parent_tool_use_id": "toolu_made00",
+                        "agent_id": self.subagent, "message": {
+                            **event["message"],
+                            "content": [{**call, "id": "toolu_made01"}]}}])
+                    self.done.append((self.subagent, tool_call(
+                        url, tool, call["input"], "toolu_made01")))
+                if self.shell:
+                    self.done += [("shell", tool_call(
+                        url, tool, call["input"], ident))
+                        for ident in (None, "toolu_made02")]
+            yield from lines([event])
             for call in tool_calls(event):
                 given = call["input"]
                 if call["name"] == "Write":
@@ -88,8 +110,7 @@ class PresentingRun:
                 else:
                     self.done.append((call["name"], tool_call(
                         url, call["name"].removeprefix("mcp__theophilus__"),
-                        given)))
-            yield from lines([event])
+                        given, call["id"])))
 
     def wait(self):
         return self.recording["code"]
@@ -111,12 +132,13 @@ def tool_calls(event):
 class Runner:
     def __init__(self):
         self.runs = []
+        self.besides = {}
 
     def start(self, args, input, cwd):
         if "--resume" in args:
             from test_claude_code import Replay
             return Replay(recorded("message-resume-not-found"))
-        run = PresentingRun(list(args), cwd)
+        run = PresentingRun(list(args), cwd, **self.besides)
         self.runs.append(run)
         return run
 
@@ -186,6 +208,51 @@ def test_a_file_written_under_outputs_is_presented_with_the_reply(started):
     assert (response.status, response.read().decode()) == (200, WORDS)
     assert response.headers["Cache-Control"] == "private, no-cache"
     connection.close()
+
+
+def test_a_subagents_file_is_refused_and_the_agents_own_is_presented(started):
+    theophilus, runner, asked, config = started
+    runner.besides = {"subagent": "agent_made01"}
+    status, stream = request(theophilus, "POST", "/api/messages",
+                             {"id": "m-1", "text": "Note when the boathouse "
+                              "opens."})
+    assert (status, stream[-1][0]) == (200, "reply")
+    [run] = runner.runs
+    assert [name for name, _ in run.done] == [
+        "Write", "agent_made01", "mcp__theophilus__present_file"]
+    assert run.done[1][1] == (
+        "Nothing was presented: only the agent presents a file to the user, "
+        "and a subagent made this call. Give the file's path to the agent in "
+        "your answer.", True)
+    # The same file, presented by the agent: once, and with its reply.
+    assert run.done[2][1][1] is False
+    assert [data["name"] for event, data in stream if event == "file"] == [
+        "kestrel-notes.md"]
+    assert asked == []
+    logged = [kept.entry for kept in theophilus.log.read_message("m-1")]
+    assert sorted(entry.fields["result"] for entry in logged
+                  if entry.fields.get("tool") == "present_file") == [
+        "from_subagent", "presented"]
+    assert [entry.name for entry in logged].count("file_presented") == 1
+
+
+def test_a_file_the_run_did_not_present_is_refused(started):
+    """As one the agent's shell asks for over the loopback port, with no ID
+    or with one the run never gave."""
+    theophilus, runner, _, _ = started
+    theophilus.callers._wait = 0.2
+    runner.besides = {"shell": True}
+    _, stream = request(theophilus, "POST", "/api/messages",
+                        {"id": "m-1", "text": "Note when the boathouse "
+                         "opens."})
+    [run] = runner.runs
+    assert run.done[1:3] == [("shell", (
+        "Nothing was presented: only the agent presents a file to the user, "
+        "and who made this call could not be told. Give the file's path in "
+        "your answer: to the agent if you are a subagent, or else to the "
+        "user.", True))] * 2
+    assert run.done[3][1][1] is False
+    assert [event for event, _ in stream].count("file") == 1
 
 
 def test_the_log_keeps_the_decision_and_the_file_by_its_path_alone(started):

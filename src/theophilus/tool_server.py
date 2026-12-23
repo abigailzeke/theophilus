@@ -11,25 +11,26 @@ It serves a table of tools, each with its handler:
   argument is a string or null; another type is a tool error that names
   the argument, so the Model can correct its call.
 - The present tool, PRESENT_TOOL, when the server is given the Files port,
-  the file board and the turn: the agent's way to show the user a file it
-  made, with the reply being written. It takes path alone, absolute or
-  relative to the Workspace, resolved through the Files port to a regular
-  file inside it. The file's type is decided from its bytes by
-  theophilus.file_types, as a file the user sends is. It is recorded in
-  the memory as a presented attachment of the turn in flight, which the
-  reply carries once recorded, and published to the board, so the stream
-  of that reply sends it as it comes. A path presented again in its turn
-  is answered as presented, and is the attachment first recorded: it is
-  not read, recorded or published again, since the App keeps one card for
-  one ID. So a turn publishes MOST_FILES files at most. Refused, each
-  with a sentence of its own: a call while no message is being answered;
-  a path that names no regular file inside the Workspace; a sent file,
-  under UPLOADS, as the Files port decides it by the folder on disk; a
-  name no file may have; a file over MOST_BYTES, by its size, before it
+  the file board, the turn and whose a call is: the agent's way to show
+  the user a file it made, with the reply being written. It takes path
+  alone, absolute or relative to the Workspace, resolved through the Files
+  port to a regular file inside it. The file's type is decided from its
+  bytes by theophilus.file_types, as a file the user sends is. It is
+  recorded in the memory as a presented attachment of the turn in flight,
+  which the reply carries once recorded, and published to the board, so the
+  stream of that reply sends it as it comes. A path presented again in its
+  turn is answered as presented, and is the attachment first recorded: it
+  is not read, recorded or published again, since the App keeps one card
+  for one ID. So a turn publishes MOST_FILES files at most. Refused, each
+  with a sentence of its own: a call while no message is being answered; a
+  subagent's call, and one whose caller cannot be told, by the call's ID,
+  CALL_ID; a path that names no regular file inside the Workspace; a sent
+  file, under UPLOADS, as the Files port decides it by the folder on disk;
+  a name no file may have; a file over MOST_BYTES, by its size, before it
   is read; an eleventh file in one turn, by MOST_FILES, as a message's
-  files are counted; and a file whose bytes file_types refuses. The count, the
-  record and the publish are made under one lock, so that two calls never
-  make an eleventh file between them, and files are published in the
+  files are counted; and a file whose bytes file_types refuses. The count,
+  the record and the publish are made under one lock, so that two calls
+  never make an eleventh file between them, and files are published in the
   order their rows were made. The lock also covers the size check and the
   read and check of the bytes, which costs nothing with one turn at a
   time: only a second call of the same turn waits, for one file's read.
@@ -44,8 +45,8 @@ It serves a table of tools, each with its handler:
 - The work queue's tools, QUEUE_TOOLS, when the server is given them:
   theophilus.queue_tools holds what each is and does, and the server knows
   of them their entries, and the word and the text a call comes to. It
-  hands each call on with its ID, CALL_ID, by which they tell the agent's
-  own from a subagent's.
+  hands each call on with its ID, by which they tell the agent's own from
+  a subagent's.
 - The permission tool, when the server is given one, under the name the
   composition root gives. It is Claude Code's, not the agent's, and the
   Model is not given it. Claude Code sends it each permission request,
@@ -80,16 +81,17 @@ traceback.
 
 It has no authentication: the agent's shell can reach it, which is why it
 serves only tools that are safe to call unasked: the search reads; the
-present tool shows the user, during a turn, a file already in the
-Workspace, refusing a link, a folder and anything outside; and the work
-queue's change nothing but the queue, during a turn, for a call whose ID the
-turn's run gave as the agent's own, which one from the shell has not. A
-browser cannot reach it. Before anything else is done, a request whose Host
-is missing or not allowed is refused with 421. Allowed are the loopback
-names (127.0.0.1, localhost and [::1]) with the server's port, and the given
-hosts, each a host or a host:port. Then a request that carries an Origin,
-which a browser sends and Claude Code does not, is refused with 403. The
-Host rule is the API server's, from http_guard.
+present tool shows the user, during a turn, a file already in the Workspace,
+refusing a link, a folder and anything outside; and the work queue's change
+nothing but the queue, during a turn. The present tool and those that change
+the queue take only a call whose ID the turn's run gave as the agent's own,
+which one from the shell has not. A browser cannot reach it. Before anything
+else is done, a request whose Host is missing or not allowed is refused with
+421. Allowed are the loopback names (127.0.0.1, localhost and [::1]) with
+the server's port, and the given hosts, each a host or a host:port. Then a
+request that carries an Origin, which a browser sends and Claude Code does
+not, is refused with 403. The Host rule is the API server's, from
+http_guard.
 
 A body is JSON, sent as application/json with its length, of at most
 BODY_LIMIT bytes. Each request is answered on its own thread, and a
@@ -170,7 +172,12 @@ from theophilus.ports.memory import (
     SearchRefused,
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
-from theophilus.queue_tools import QUEUE_TOOLS, QueueTools
+from theophilus.queue_tools import (
+    FROM_SUBAGENT,
+    QUEUE_TOOLS,
+    UNKNOWN_CALLER,
+    QueueTools,
+)
 from theophilus.queue_tools import RESULTS as QUEUE_RESULTS
 
 # The search tool's name on the server. The Model sees it in full as
@@ -313,6 +320,13 @@ PRESENT_RESULTS = {
                    "relative to the Workspace.",
     NO_TURN: "Nothing was presented: no message is being answered. A file "
              "can be presented only while you reply to one.",
+    FROM_SUBAGENT: "Nothing was presented: only the agent presents a file to "
+                   "the user, and a subagent made this call. Give the file's "
+                   "path to the agent in your answer.",
+    UNKNOWN_CALLER: "Nothing was presented: only the agent presents a file "
+                    "to the user, and who made this call could not be told. "
+                    "Give the file's path in your answer: to the agent if "
+                    "you are a subagent, or else to the user.",
     NOT_FOUND: "Nothing was presented: the path is not a regular file "
                "inside the Workspace. Symbolic links, folders and files "
                "outside the Workspace cannot be presented.",
@@ -383,8 +397,11 @@ class ToolServer:
         received, returns what the call waits on. Both or neither.
     files: the Files port, over the Workspace. board: the file board each
         file presented is published to. turn: returns the conversation ID
-        of the user's message being answered, or None while none is. The
-        present tool is served with all three, and with none of them not.
+        of the user's message being answered, or None while none is.
+        agents_own: returns whether the call of an ID is the agent's own:
+        False for a subagent's, and None where it cannot be told, as for no
+        ID. The present tool is served with all four, and with none of them
+        not.
     queue: the work queue's tools; with None, they are not served.
     clock: the time, an aware datetime, at which a file is presented.
     port: 0 lets the system pick one.
@@ -412,15 +429,19 @@ class ToolServer:
                  files: Files | None = None,
                  board: Board | None = None,
                  turn: Callable[[], str | None] | None = None,
+                 agents_own: Callable[[str | None], bool | None] |
+                 None = None,
                  queue: QueueTools | None = None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone()) -> None:
         if (permission_tool is None) != (permissions is None):
             raise ValueError("the permission tool is served with what "
                              "decides its requests, or not at all")
-        if len({files is None, board is None, turn is None}) > 1:
+        if len({files is None, board is None, turn is None,
+                agents_own is None}) > 1:
             raise ValueError("the present tool is served with the files, "
-                             "the board and the turn, or not at all")
+                             "the board, the turn and whose a call is, or "
+                             "not at all")
         if permission_tool is not None and (
                 not isinstance(permission_tool, str) or
                 not permission_tool or permission_tool == SEARCH_TOOL):
@@ -449,6 +470,7 @@ class ToolServer:
         self.files = files
         self.board = board
         self.turn = turn
+        self.agents_own = agents_own
         self.queue = queue
         self.clock = clock
         # Held round a turn's count, its record and its publish, and the
@@ -871,6 +893,9 @@ class _Handler(BaseHTTPRequestHandler):
         turn = tools.turn()
         if turn is None:
             return NO_TURN
+        own = tools.agents_own(self.made)
+        if own is not True:
+            return UNKNOWN_CALLER if own is None else FROM_SUBAGENT
         found = tools.files.resolve(path)
         if found is None:
             return NOT_FOUND

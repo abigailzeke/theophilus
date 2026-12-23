@@ -5,6 +5,7 @@ file presented becomes, the same path twice, and each refusal, with the one
 sentence the Model reads for each, word for word."""
 
 import io
+import itertools
 import os
 import threading
 import time
@@ -46,6 +47,13 @@ SENTENCES = {
                      "relative to the Workspace.",
     "no_turn": "Nothing was presented: no message is being answered. A file "
                "can be presented only while you reply to one.",
+    "from_subagent": "Nothing was presented: only the agent presents a file "
+                     "to the user, and a subagent made this call. Give the "
+                     "file's path to the agent in your answer.",
+    "unknown_caller": "Nothing was presented: only the agent presents a file "
+                      "to the user, and who made this call could not be "
+                      "told. Give the file's path in your answer: to the "
+                      "agent if you are a subagent, or else to the user.",
     "not_found": "Nothing was presented: the path is not a regular file "
                  "inside the Workspace. Symbolic links, folders and files "
                  "outside the Workspace cannot be presented.",
@@ -68,6 +76,13 @@ SENTENCES = {
 }
 
 
+# The IDs of two calls of a run, the agent's own and a subagent's, and whose
+# each is.
+OWN, SUBAGENTS = "toolu_made01", "toolu_made02"
+WHOSE = {OWN: True, SUBAGENTS: False}
+META = {"claudecode/toolUseId": OWN}
+
+
 class Board:
     """A file board that keeps what is published to it."""
 
@@ -80,7 +95,8 @@ class Board:
 
 class World:
     """A Tool server that presents files from a Workspace of the test's,
-    while turn names the message being answered."""
+    while turn names the message being answered. A call is the agent's own
+    unless meta, its _meta, says otherwise."""
 
     def __init__(self, directory):
         self.workspace = directory / "Workspace"
@@ -91,7 +107,7 @@ class World:
         self.log = FakeLog()
         self.served = Server(self.memory, files=WorkspaceFiles(
             self.workspace), board=self.board, turn=lambda: self.turn,
-            clock=lambda: AT, log=self.log)
+            agents_own=WHOSE.get, clock=lambda: AT, log=self.log)
 
     def put(self, relative, data=PLAN):
         path = self.workspace / relative
@@ -99,10 +115,11 @@ class World:
         path.write_bytes(data)
         return path
 
-    def present(self, arguments):
+    def present(self, arguments, meta=META):
         if isinstance(arguments, (str, Path)):
             arguments = {"path": str(arguments)}
-        return self.served.call(arguments, name=PRESENT_TOOL)
+        return self.served.call(arguments, name=PRESENT_TOOL,
+                                **({} if meta is None else {"_meta": meta}))
 
     def held(self):
         return self.memory.turn_attachments(TURN)
@@ -153,14 +170,14 @@ def test_it_is_called_unasked_after_the_search():
     assert UNASKED[:2] == ("search_memory", "present_file")
 
 
-def test_it_is_served_with_the_files_the_board_and_the_turn_or_not_at_all(
-        tmp_path):
-    files = WorkspaceFiles(tmp_path)
-    for given in ({"files": files}, {"board": Board()},
-                  {"turn": lambda: TURN}, {"files": files, "board": Board()},
-                  {"board": Board(), "turn": lambda: TURN}):
-        with pytest.raises(ValueError):
-            ToolServer(FakeMemory(), **given)
+def test_it_is_served_with_all_that_it_needs_or_not_at_all(tmp_path):
+    needs = {"files": WorkspaceFiles(tmp_path), "board": Board(),
+             "turn": lambda: TURN, "agents_own": WHOSE.get}
+    for count in range(1, len(needs)):
+        for given in itertools.combinations(needs, count):
+            with pytest.raises(ValueError):
+                ToolServer(FakeMemory(), **{name: needs[name]
+                                            for name in given})
     alone = ToolServer(FakeMemory())
     try:
         assert list(alone.table) == [SEARCH_TOOL]
@@ -345,10 +362,10 @@ class Large:
 
 def test_a_file_over_twenty_mib_by_its_size_is_never_read(tmp_path):
     served = Server(FakeMemory(), files=Large(), board=Board(),
-                    turn=lambda: TURN)
+                    turn=lambda: TURN, agents_own=WHOSE.get)
     try:
-        assert served.call({"path": "outputs/big.pdf"}, name=PRESENT_TOOL) \
-            == (SENTENCES["too_large"], True)
+        assert served.call({"path": "outputs/big.pdf"}, name=PRESENT_TOOL,
+                           _meta=META) == (SENTENCES["too_large"], True)
     finally:
         served.stop()
 
@@ -395,6 +412,25 @@ def test_an_eleventh_file_in_a_turn_is_refused_and_one_of_the_ten_is_not(
     assert world.present("outputs/note-11.md")[1] is False
 
 
+@pytest.mark.parametrize("meta, kind", [
+    ({"claudecode/toolUseId": SUBAGENTS}, "from_subagent"),
+    (None, "unknown_caller"), ({}, "unknown_caller"),
+    ({"claudecode/toolUseId": "toolu_made03"}, "unknown_caller"),
+    ({"claudecode/toolUseId": [OWN]}, "unknown_caller"),
+    (OWN, "unknown_caller")], ids=repr)
+def test_a_call_that_is_not_the_agents_own_is_refused(world, meta, kind):
+    world.put("outputs/plan.md")
+    for path in ("outputs/plan.md", "outputs/gone.md"):
+        assert world.present(path, meta) == (SENTENCES[kind], True)
+        assert world.log.entries[-1].fields["result"] == kind
+    assert refused(world, kind)
+    assert world.present("outputs/plan.md")[1] is False
+    # With no message being answered, it is told that first.
+    world.turn = None
+    assert world.present("outputs/plan.md", meta) == (SENTENCES["no_turn"],
+                                                      True)
+
+
 class SlowToRecord(FakeMemory):
     """The fake memory, slow to record an attachment, so that two calls
     that were not held apart would both count the files before either
@@ -413,15 +449,16 @@ def test_two_calls_at_once_with_nine_held_make_ten_published_in_order(
         (workspace / "outputs" / f"note-{number}.md").write_bytes(PLAN)
     memory, board = SlowToRecord(), Board()
     served = Server(memory, files=WorkspaceFiles(workspace), board=board,
-                    turn=lambda: TURN)
+                    turn=lambda: TURN, agents_own=WHOSE.get)
     try:
         for number in range(1, 10):
             served.call({"path": f"outputs/note-{number}.md"},
-                        name=PRESENT_TOOL)
+                        name=PRESENT_TOOL, _meta=META)
         said = []
         calls = [threading.Thread(target=lambda number=number: said.append(
             served.call({"path": f"outputs/note-{number}.md"},
-                        name=PRESENT_TOOL))) for number in (10, 11)]
+                        name=PRESENT_TOOL, _meta=META)))
+            for number in (10, 11)]
         for call in calls:
             call.start()
         for call in calls:

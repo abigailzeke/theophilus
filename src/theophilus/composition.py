@@ -72,11 +72,12 @@ What the parts share:
   memory. The Scheduler forgets those no message named in time, at start
   and at the start of each day, and sweeps uploads/ at start, before the
   API server serves.
-- A file the agent presents: the Tool server's present tool reads it
-  through the Files port, records it in the memory for the message the
-  API server is answering, the one it names in "answering", and publishes
-  it to the file board, which the stream of that message's reply watches
-  until the Chat turn closes the turn's files, once the reply is written.
+- A file the agent presents: the Tool server's present tool, at the
+  agent's own call alone, reads it through the Files port, records it in
+  the memory for the message the API server is answering, the one it names
+  in "answering", and publishes it to the file board, which the stream of
+  that message's reply watches until the Chat turn closes the turn's
+  files, once the reply is written.
   The Tool server's tools the agent calls unasked, UNASKED, are given to
   Guardrails and to the Chat turn's provider from that one constant.
 - The dashboard: the panels' definitions, the tool registry, the server's
@@ -100,8 +101,8 @@ What the parts share:
   board.
 - Whose a tool call is: the Chat turn's provider reports each call of a
   message's run by its ID, with the subagent that made it, if one did.
-  Callers is told first, and then the log; and the queue's tools ask it by
-  the ID the call came to the Tool server with.
+  Callers is told first, and then the log; and the present tool and the
+  queue's tools ask it by the ID the call came to the Tool server with.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
@@ -588,8 +589,8 @@ class Theophilus:
             self.guardrails.run_tools(tools)
             self.servers_seen.tools(tools)
 
-        # Whose each tool call of the run is, which the queue's tools ask:
-        # told of each before the log is.
+        # Whose each tool call of the run is, which the present tool and the
+        # queue's tools ask: told of each before the log is.
         self.callers = Callers()
 
         def activity(done: Activity) -> None:
@@ -794,7 +795,8 @@ class Theophilus:
             log=recorder.stamped(), begin=recorder.bound,
             files=self._files_of["tool_server"],
             board=recorder.presenting(self.board),
-            turn=lambda: self.api.answering, queue=self.queue_tools,
+            turn=lambda: self.api.answering,
+            agents_own=self.callers.agents_own, queue=self.queue_tools,
             clock=self._clock)
         self._unwatch = self.guardrails.watch(recorder.watcher)
         self.provider.tool_server = self.tools.url

@@ -112,6 +112,7 @@ from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.adapters.outbound.claude_code import CHOICES
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
+from theophilus.callers import Callers
 from theophilus.conversation import file_shown
 from theophilus.file_board import FileBoard
 from theophilus.file_types import EXTENSIONS
@@ -120,7 +121,7 @@ from theophilus.notices import NoticeBoard
 from theophilus.ports.files import OUTPUTS, UPLOADS, is_id
 from theophilus.ports.memory import Attachment, Message, Parties
 from theophilus.ports.provider import ROLES, Reply, Unavailable
-from theophilus.tool_server import PRESENT_TOOL, ToolServer
+from theophilus.tool_server import CALL_ID, PRESENT_TOOL, ToolServer
 from theophilus.use_cases.chat_turn import chat_turn
 from theophilus.use_cases.first_words import first_words
 from theophilus.use_cases.forgetting import KEPT_FOR, forgetting
@@ -192,12 +193,14 @@ LANDING = 600
 class Provider:
     """Claude Code's stand-in. unreachable is set to fail the next
     submission, and present() gives it the files to present in the next:
-    in workspace, through the Tool server at tools, its URL, and found
-    again by turn_files, which gives the file objects of the files the
-    turn in flight has presented."""
+    in workspace, through the Tool server at tools, its URL, by calls that
+    callers is told are the agent's own, and found again by turn_files,
+    which gives the file objects of the files the turn in flight has
+    presented."""
 
-    def __init__(self, guardrails, workspace):
+    def __init__(self, guardrails, workspace, callers):
         self.guardrails = guardrails
+        self.callers = callers
         self.workspace = workspace
         self.tools = None
         self.turn_files = None
@@ -262,14 +265,18 @@ class Provider:
 
     def _called(self, tool, arguments):
         """Calls a tool of the Tool server, as Claude Code calls one over
-        its HTTP transport, and gives the call's result."""
+        its HTTP transport, by an ID that the run's stream has given as the
+        agent's own, and gives the call's result."""
+        call = f"toolu_{uuid.uuid4().hex}"
+        self.callers.called(call, None)
         url = urlsplit(self.tools)
         connection = http.client.HTTPConnection(url.hostname, url.port,
                                                 timeout=30)
         try:
             connection.request("POST", url.path, body=json.dumps({
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": tool, "arguments": arguments}}),
+                "params": {"name": tool, "arguments": arguments,
+                           "_meta": {CALL_ID: call}}}),
                 headers={"Content-Type": "application/json",
                          "Accept": "application/json, text/event-stream"})
             return json.loads(connection.getresponse().read())["result"]
@@ -388,7 +395,8 @@ def main():
                             turn_limit=600, clock=time.monotonic,
                             now=lambda: datetime.now().astimezone())
     workspace = folder / "workspace"
-    provider = Provider(guardrails, workspace)
+    callers = Callers()
+    provider = Provider(guardrails, workspace, callers)
     names = lambda: settings.read().names
     turn = threading.Lock()
     wrapping = threading.Event()
@@ -438,7 +446,8 @@ def main():
                    names=names)
     files = CountedFiles(workspace)
     tools = ToolServer(memory, files=WorkspaceFiles(workspace), board=board,
-                       turn=lambda: server.answering)
+                       turn=lambda: server.answering,
+                       agents_own=callers.agents_own)
     provider.tools = tools.url
     provider.turn_files = lambda: [
         file_shown(each) for each in memory.turn_attachments(server.answering)]
