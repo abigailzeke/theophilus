@@ -568,11 +568,12 @@ function top(tab) {
 // The top's one row, at every size: the portrait, the name with the
 // memory's line, Update now where it is drawn, and the gear, centred on one
 // line and each inside the window; the row's one gap before the first
-// control, whether Update now is drawn or not; and Update now's target
-// beside the gear's, with none between, as A draws the two faces 8 apart.
+// control, whether Update now is drawn or not; and each control's target
+// beside the next's, Update now's, the folder's and the gear's, with none
+// between, as A draws their faces 8 apart.
 async function oneRow(tab) {
   const { rows, gaps } = await tab.evaluate(() => {
-    const parts = ['[data-testid=top] [data-testid=agent-portrait]', '[data-testid=who-text]', '#update-now', '#open-settings']
+    const parts = ['[data-testid=top] [data-testid=agent-portrait]', '[data-testid=who-text]', '#update-now', '#open-files', '#open-settings']
     const rows = parts.flatMap((where) => {
       const element = document.querySelector(where)
       if (!element) return []
@@ -581,10 +582,9 @@ async function oneRow(tab) {
     })
     const gap = parseFloat(getComputedStyle(document.querySelector('[data-testid=conversation-top]')).columnGap)
     const text = document.querySelector('[data-testid=who-text]').getBoundingClientRect()
-    const update = document.querySelector('#update-now')?.getBoundingClientRect()
-    const gear = document.querySelector('#open-settings').getBoundingClientRect()
-    const before = (update ?? gear).left - text.right
-    const between = update ? gear.left - update.right : 0
+    const controls = ['#update-now', '#open-files', '#open-settings'].map((where) => document.querySelector(where)?.getBoundingClientRect()).filter(Boolean)
+    const before = controls[0].left - text.right
+    const between = Math.max(0, ...controls.slice(1).map((box, at) => Math.abs(box.left - controls[at].right)))
     return { rows, gaps: { gap, before: Math.round(before * 10) / 10, between: Math.round(between * 10) / 10 } }
   })
   const middle = rows[0].middle

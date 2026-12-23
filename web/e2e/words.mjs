@@ -188,8 +188,9 @@ async function run({ name, viewport, theme }) {
       }
     })
     // With a message of the user's to update the memory
-    // from, Update now stands before the gear.
-    assert.deepEqual(top, { buttons: ['update-now', 'open-settings'], name: 'Settings', icon: true, size: [44, 44], arc: false, hairline: true })
+    // from, Update now stands before the folder, and the folder before the
+    // gear.
+    assert.deepEqual(top, { buttons: ['update-now', 'open-files', 'open-settings'], name: 'Settings', icon: true, size: [44, 44], arc: false, hairline: true })
 
     // Send and Update now: a round face of 36 points in a target of 44,
     // named by their words as a screen reader hears them, with the words as

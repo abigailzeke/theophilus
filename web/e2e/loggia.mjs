@@ -165,8 +165,9 @@ async function run(theme) {
     assert.equal(await page.$eval('#open-settings', (button) => button.getAttribute('aria-label')), 'Settings')
     assert.equal(await page.$eval('[data-testid=top] [data-testid=who-name]', (name) => name.textContent.trim()), 'Rowan')
     // With no message of the user's yet to update the memory from, the
-    // top's one control is the gear.
-    assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-settings'])
+    // top's controls are the folder, which opens the Files view, and the
+    // gear.
+    assert.deepEqual(await page.$$eval('[data-testid=top] button', (buttons) => buttons.map((button) => button.id)), ['open-files', 'open-settings'])
     // Before any reply the context's ring, in the box to type in, has no
     // numbers: nothing of it filled, and no measure that could say a
     // percentage, only the sentence.
