@@ -542,6 +542,49 @@ def test_a_file_whose_first_bytes_cannot_be_read_is_no_picture_for_now(
     assert made.is_picture(newest) is True
 
 
+def test_the_file_at_a_path_is_as_it_is_listed_and_nothing_of_it_is_read(
+        files):
+    put(files, "trips/map.png", png(9, 11), minutes=3)
+    made, read = Outputs(files), read_of(files)
+    newest, = made.newest(1)
+    assert made.at(f"{OUTPUTS}/trips/map.png") == newest and read == {}
+    # So what is known of one is known of the other.
+    for _ in range(2):
+        assert made.is_picture(made.at(newest.path)) is True
+        assert made.is_picture(newest) is True
+    assert read == {newest.path: 12 + newest.bytes}
+
+
+def test_there_is_no_file_at_a_path_that_opens_none(files):
+    put(files, "trips/map.png", png(9, 11))
+    put(files, "locked.png", png(9, 11))
+    files.unreadable.add(f"{OUTPUTS}/locked.png")
+    made = Outputs(files)
+    for path in ("gone.png", "trips", "../map.png", ".map.png",
+                 "locked.png"):
+        assert made.at(f"{OUTPUTS}/{path}") is None
+    assert made.at("trips/map.png") is None
+
+
+def test_the_file_at_a_path_is_closed_and_a_link_is_none(tmp_path):
+    (tmp_path / OUTPUTS).mkdir()
+    (tmp_path / OUTPUTS / "map.png").write_bytes(png(9, 11))
+    (tmp_path / OUTPUTS / "link.png").symlink_to("map.png")
+    files, streams = WorkspaceFiles(tmp_path), []
+    opening = files.open_output
+
+    def kept(path):
+        opened = opening(path)
+        if not isinstance(opened, str):
+            streams.append(opened.stream)
+        return opened
+    files.open_output = kept
+    made = Outputs(files)
+    assert made.at(f"{OUTPUTS}/map.png") == made.newest(1)[0]
+    assert made.at(f"{OUTPUTS}/link.png") is None
+    assert [stream.closed for stream in streams] == [True]
+
+
 def test_a_file_gone_since_it_was_listed_is_no_picture(files):
     put(files, "pier.png", png(9, 11))
     made = Outputs(files)
