@@ -19,7 +19,7 @@ const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean; s
 
 const tiles = computed(() => {
   const cut = replyTiles(props.text, !props.arriving, props.sure)
-  // A whole reply with no block to draw, as one of reference definitions
+  // A whole reply with no block to draw, as one that is a horizontal rule
   // alone, keeps one empty tile, as it kept one empty bubble.
   return cut.length || props.arriving ? cut : ['']
 })

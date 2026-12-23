@@ -236,6 +236,28 @@ describe('a reply cut into tiles', () => {
     expect(tiles('***')).toEqual([])
   })
 
+  it('draws no tile for a link’s definition, wherever the reply holds one, and the link it defines as a link', () => {
+    const at = '[1]: https://example.com/a'
+    expect(tiles(`See [the site][1].\n\n---\n\n${at}`)).toEqual([['p']])
+    expect(tiles(`${at}\n\nSee [the site][1].`)).toEqual([['p']])
+    expect(tiles(`See [the site][1].\n\n${at}\n[2]: https://example.com/b\n\nIt opens at 8:15.`)).toEqual([['p'], ['p']])
+    expect(tiles(`---\n\n${at}\n\n---\n\n- [The site][1]`)).toEqual([['ul']])
+    expect(tiles(`## Friday\n\n${at}\n\nSee [the site][1].`)).toEqual([['bold', 'p']])
+    expect(tiles(`See [the site][1].\n\n## More to follow\n\n${at}`)).toEqual([['p', 'bold']])
+    expect(rendered(`See [the site][1].\n\n---\n\n${at}`).querySelector('a')?.getAttribute('href')).toBe('https://example.com/a')
+  })
+
+  it('draws a reply of link definitions alone as it was written, its addresses links, and never as an empty tile', () => {
+    for (const text of ['[1]: https://example.com/a', '[1]: https://example.com/a\n[2]: <https://example.com/b>\n', '---\n\n[1]: https://example.com/a']) {
+      expect(replyTiles(text, true).length, text).toBe(1)
+      expect(rendered(text).textContent, text).toContain('[1]: https://example.com/a')
+    }
+    const both = rendered('[1]: https://example.com/a\n\n[2]: <https://example.com/b> "<b>The</b> site"')
+    expect([...both.children].map((line) => `${kind(line)}: ${line.textContent}`)).toEqual(['p: [1]: https://example.com/a', 'p: [2]: https://example.com/b "<b>The</b> site"'])
+    expect([...both.querySelectorAll('a')].map((link) => [link.getAttribute('href'), link.getAttribute('rel')])).toEqual([['https://example.com/a', 'noopener noreferrer'], ['https://example.com/b', 'noopener noreferrer']])
+    expect(tiles('[1]: https://example.com/a\n', 0)).toEqual([])
+  })
+
   it('draws a heading at the reply’s end, after a rule, as a tile of its own, the rule’s cut kept', () => {
     expect(tiles('Friday is booked.\n\n---\n\n## Saturday')).toEqual([['p'], ['bold']])
     expect(tiles('Friday is booked.\n\n---\n\nSaturday is not.\n\n## Sunday')).toEqual([['p'], ['p', 'bold']])
@@ -268,7 +290,12 @@ describe('a reply cut as it arrives', () => {
     expect(tiles(`${released}\n\nThe Baptistery at 8:15.\n\n`, released.length)).toEqual([['p'], ['bold', 'p']])
   })
 
-  it('takes away no tile it has drawn while a table, an ordered list or a fence arrives', () => {
+  it('takes away no tile it has drawn while a table, an ordered list, a fence or a link’s definition arrives', () => {
+    const defined = '\n\n[1]: https://example.com/a'
+    for (const text of [`See [the site][1].\n\n---${defined}`, `See [the site][1].${defined}\n\nIt opens at 8:15.`, `## Friday${defined}\n\nSee [the site][1].`, `See [the site][1].\n\n## Friday${defined}`]) {
+      expect(never(text), text).toEqual([])
+      expect(replyTiles(text, true).length, text).toBeGreaterThanOrEqual(replyTiles(text).length)
+    }
     expect({
       table: never('Fares:\n\n| Train | Fare |\n|:--|--:|\n| 9:10 | 9.90 |'),
       list: never('Plan:\n\n1. Duomo\n2. Uffizi'),
