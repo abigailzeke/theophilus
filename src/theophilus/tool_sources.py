@@ -14,8 +14,9 @@ in the user's list, or of the Tool server, last_run tells the state and
 the tools and no title, since their own lists say which there are: a
 connection the user has removed is no longer registered, though the latest
 run had it. The account's connectors are known from a run alone, so it
-titles those, and unseen gives the entry of one that no run has named
-since the start."""
+titles those, and unseen gives the entry of one that the latest run did not
+name, or that no run has named since the start. A connector that the user
+has turned off is disabled by either, since no run will have it."""
 
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
@@ -109,14 +110,17 @@ def last_run(servers: Iterable[Mapping[str, Any]],
     return tuple(entries)
 
 
-def unseen(id: str) -> Entry | None:
+def unseen(id: str, off: Collection[str] = ()) -> Entry | None:
     """The entry of a tool that no source names now, by its ID, when it is
     of the kind that is known from a run alone, one of the account's
-    connectors; or None for any other, which is no longer there."""
+    connectors: DISABLED while its kind is among off, the kinds the user
+    has turned off, and else NOT_SEEN. None for any other, which is no
+    longer there."""
     kind, colon, name = id.partition(":")
     if kind != ACCOUNT or not name:
         return None
-    return Entry(id, ACCOUNT, _account_title(name), NOT_SEEN)
+    return Entry(id, ACCOUNT, _account_title(name),
+                 DISABLED if kind in off else NOT_SEEN)
 
 
 def _tools(server: str, names: Iterable[str]) -> tuple[Tool, ...]:

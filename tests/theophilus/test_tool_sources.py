@@ -170,6 +170,14 @@ def test_a_connector_no_run_has_named_yet_is_not_seen():
         "account:claude.ai Example Mail", ACCOUNT, "Example Mail", NOT_SEEN)
 
 
+def test_a_connector_no_run_has_named_is_disabled_while_they_are_off():
+    mail = unseen("account:claude.ai Example Mail", (ACCOUNT,))
+    assert mail.state == DISABLED
+    assert unseen("account:claude.ai Example Mail",
+                  (CONNECTION,)).state == NOT_SEEN
+    assert unseen("connection:fares", (CONNECTION, ACCOUNT)) is None
+
+
 @pytest.mark.parametrize("id", [
     "connection:fares", "built-in:Read", "own:theophilus", "account:",
     "account", "calendar", ""])

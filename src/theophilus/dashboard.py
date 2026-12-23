@@ -70,8 +70,8 @@ class Dashboard:
 
     definitions: the panels defined, and the generic definition.
     registry: returns every registered tool's entry.
-    unseen: given the ID of a tool the registry does not hold, returns the
-        entry of one it may hold again, or None.
+    unseen: given the ID of a tool the registry does not hold now, returns
+        the entry of one it may hold again, with its state, or None.
     choices: keeps which panels the user has chosen to show or to hide.
     fill: fills a panel, given its definition and its tool's entry or None:
         fill, above, with its sources bound."""
@@ -93,8 +93,8 @@ class Dashboard:
         "failure"}.
 
         tool is the ID of the tool it shows, or None; state that tool's, one
-        of the registry's, NOT_SEEN for a tool the registry does not hold,
-        and None for a panel that shows no tool. blocks are those that fit,
+        of the registry's, NOT_SEEN for a tool that neither the registry
+        nor unseen knows, and None for a panel that shows no tool. blocks are those that fit,
         and [] for a panel that is hidden, that has nothing to say or that
         could not be filled; failure is None, or a word for why it could
         not."""
@@ -116,15 +116,17 @@ class Dashboard:
                 ) -> list[tuple[Definition, Entry | None]]:
         """Every panel's definition, in order, with its tool's entry."""
         held = {entry.id: entry for entry in self._registry()}
+
+        def entry_of(id: str | None) -> Entry | None:
+            return None if id is None else held.get(id) or self._unseen(id)
+
         defined = self._definitions.panels
         named = {definition.tool for definition in defined}
         tools = [entry for entry in held.values() if entry.id not in named]
-        for id, shown in chosen.items():
-            if shown and id not in held and id not in named:
-                unseen = self._unseen(id)
-                if unseen is not None:
-                    tools.append(unseen)
-        return [*((definition, held.get(definition.tool))
+        tools += [entry for id, shown in chosen.items()
+                  if shown and id not in held and id not in named
+                  and (entry := entry_of(id)) is not None]
+        return [*((definition, entry_of(definition.tool))
                   for definition in defined),
                 *((self._definitions.of_tool(entry.id, entry.title), entry)
                   for entry in tools)]

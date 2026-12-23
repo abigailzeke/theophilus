@@ -824,13 +824,16 @@ class Theophilus:
                  FROM_SERVER_LIST: tool_registry.CONNECTION,
                  FROM_ACCOUNT: tool_registry.ACCOUNT}
 
+        def off() -> tuple[str, ...]:
+            """The kinds of tool that are turned off now."""
+            return () if connectors_on(
+                settings, self.configuration.connectors) \
+                else (tool_registry.ACCOUNT,)
+
         def servers_seen() -> tuple[tool_registry.Entry, ...]:
             seen = self.servers_seen.read()
-            if seen is None:
-                return ()
-            on = connectors_on(settings, self.configuration.connectors)
-            return tool_sources.last_run(
-                seen[1], kinds, () if on else (tool_registry.ACCOUNT,))
+            return () if seen is None else \
+                tool_sources.last_run(seen[1], kinds, off())
 
         registry = tool_registry.ToolRegistry((
             lambda: tool_sources.own(
@@ -859,7 +862,7 @@ class Theophilus:
                 lambda definition, tool: own_data.tool_blocks(tool)}
         return Dashboard(
             panel_definitions.shipped(), registry=registry.read,
-            unseen=tool_sources.unseen,
+            unseen=lambda id: tool_sources.unseen(id, off()),
             choices=recorder.proxy(
                 DashboardFile(self.configuration.settings_dir), "api_server",
                 "dashboard"),

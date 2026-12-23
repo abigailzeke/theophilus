@@ -45,12 +45,12 @@ RUN_TOOLS = ["Bash", "Read", "mcp__theophilus__approve",
              "mcp__claude_ai_Example_Mail__search_threads"]
 
 
-def a_run():
-    """A message's run that names SERVERS and RUN_TOOLS as it starts, the
+def a_run(servers=SERVERS):
+    """A message's run that names servers and RUN_TOOLS as it starts, the
     permission tool among them, and reports the week's usage."""
     def change(event):
         if event.get("type") == "system" and event.get("subtype") == "init":
-            event.update(mcp_servers=SERVERS, tools=RUN_TOOLS)
+            event.update(mcp_servers=servers, tools=RUN_TOOLS)
         if event["type"] == "rate_limit_event":
             event["rate_limit_info"] = week_of(utilization=0.37,
                                                resetsAt=RESETS)
@@ -222,6 +222,40 @@ def test_a_connection_removed_is_gone_at_once_and_the_connectors_off(
     given = panels(theophilus)
     assert "connection:fares" not in given
     assert {given[MAIL]["state"], given[BOARD]["state"]} == {"disabled"}
+
+
+def connectors(theophilus, on):
+    assert request(theophilus, "PUT", "/api/account-connectors",
+                   {"on": on})[0] == 200
+
+
+def test_connectors_turned_off_read_disabled_after_a_restart(tmp_path,
+                                                             started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    show(theophilus, MAIL, True)
+    connectors(theophilus, False)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started)
+    assert (panels(again)[MAIL]["state"], panels(again)[MAIL]["shown"]) == \
+        ("disabled", True)
+    connectors(again, True)
+    assert panels(again)[MAIL]["state"] == "not seen"
+
+
+def test_connectors_turned_off_read_disabled_after_a_run_without_them(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started, a_run(), a_run(SERVERS[:1]))
+    answered(theophilus)
+    show(theophilus, MAIL, True)
+    connectors(theophilus, False)
+    status, stream = request(theophilus, "POST", "/api/messages",
+                             {"id": "m-2", "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+    given = panels(theophilus)
+    assert BOARD not in given
+    assert (given[MAIL]["title"], given[MAIL]["state"]) == \
+        ("Example Mail", "disabled")
 
 
 def test_an_unavailable_memory_fails_its_own_panel_alone(tmp_path, started):

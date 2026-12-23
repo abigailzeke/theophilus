@@ -11,6 +11,7 @@ from theophilus.tool_registry import (
     ACCOUNT,
     CONNECTED,
     CONNECTION,
+    DISABLED,
     NEEDS_SIGN_IN,
     NOT_SEEN,
     Entry,
@@ -49,12 +50,13 @@ class World:
 
     def __init__(self):
         self.tools = [FARES]
+        self.unseen = NOT_SEEN
         self.kept = Kept()
         self.blocks = {}
         self.filled = []
         self.dashboard = Dashboard(
             DEFINITIONS, registry=lambda: self.tools,
-            unseen=lambda id: Entry(id, ACCOUNT, "Unseen", NOT_SEEN)
+            unseen=lambda id: Entry(id, ACCOUNT, "Unseen", self.unseen)
             if id.startswith("account:") else None,
             choices=self.kept, fill=self.fill)
 
@@ -98,6 +100,11 @@ def test_each_panel_is_given_in_order_the_defined_ones_first(world):
 
 def test_a_defined_panel_whose_tool_has_no_entry_reads_not_seen(world):
     assert world.panel("events")["state"] == "not seen"
+
+
+def test_a_defined_panel_whose_tool_is_turned_off_reads_disabled(world):
+    world.unseen = DISABLED
+    assert world.panel("events")["state"] == "disabled"
 
 
 def test_only_a_panel_that_is_shown_is_filled(world):
