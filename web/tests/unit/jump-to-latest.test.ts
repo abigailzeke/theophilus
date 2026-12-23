@@ -58,11 +58,15 @@ describe('the way back to the latest message', () => {
     expect(seen).toEqual({ tag: 'BUTTON', type: 'button', name: 'Jump to latest', title: 'Jump to latest', arrow: true, stroke: '1.75' })
   })
 
-  it('carries the class of the control\'s edge on its circle, which cn keeps in place of the kit\'s hairline', () => {
-    const { app, button } = mounted()
-    const classes = [...(button()?.classList ?? [])]
+  it('is the one control of a glass of the kit\'s, which comes and goes with it', async () => {
+    const { root, app, showing, button } = mounted()
+    const glass = button()?.parentElement
+    const seen = { slot: glass?.dataset.slot, controls: glass?.childElementCount, variant: button()?.dataset.variant }
+    showing.value = false
+    await nextTick()
+    const left = root.querySelector('[data-slot=glass]:not([class*=animate-out])')
     app.unmount()
-    expect({ edge: classes.includes('before:border-input'), hairline: classes.includes('before:border-border') }).toEqual({ edge: true, hairline: false })
+    expect({ seen, left }).toEqual({ seen: { slot: 'glass', controls: 1, variant: 'glass' }, left: null })
   })
 
   it('emits jump on a press, and leaves the focus on the control before it when it had the focus', async () => {

@@ -6,7 +6,9 @@
 // short conversation, nor while a reply streams in view; it is shown past
 // one screen from the end and not before, and goes once the user is back
 // within it. Its place, centred over the box and above it, its size, and
-// its faces at rest and focused against the theme; its place above the
+// the kit's glass it stands on, at rest and focused, against the theme, its
+// arrow at 3 to 1 at the least over a conversation all black and all white,
+// read from pixels; its place above the
 // box as the box grows and as a phone's keyboard takes the window's foot,
 // and inside a phone's safe areas on its side; the order the keyboard
 // reaches it in, its name, and no announcement. A reply arriving while the user is scrolled up
@@ -26,6 +28,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { QUIET, listen, measure, quiet } from './drive.mjs'
+import { glassLook } from './kit/glass.mjs'
+import { inksBack, inksOff, leastUnder, overColour, ringSeen } from './pixels.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -41,6 +45,7 @@ const MODES = [
   { size: 'desktop', viewport: DESKTOP, theme: 'dark' },
 ]
 const BUTTON = '[data-testid=jump-to-latest-button]'
+const GLASS = '[data-testid=jump-to-latest]'
 const SCROLLER = 'main[data-testid=conversation-view]'
 // The kit's transition, and a little more.
 const SETTLED = 350
@@ -172,12 +177,12 @@ async function press(page, touch) {
   else await page.click(BUTTON)
 }
 
-// Runs in the page: what is not drawn as the brief draws the way back. A
-// target of 44 square, whose face of 36 is the raised surface in a
-// control's edge, the box's, with the card's elevation, round; the arrow at the App's stroke
-// and the icon's size, in the text's colour; centred over the box and
-// over the conversation, its face a small step, 12, above the
-// conversation's foot, and the whole of it above the box.
+// Runs in the page: what is not drawn as the brief draws the way back, but
+// its glass, which glassLook reads. A target of 44 square, the whole of a
+// circle of the kit's glass; the arrow at the App's stroke and the icon's
+// size, in the text's colour; centred over the box and over the
+// conversation, its circle a small step, 8, above the conversation's foot,
+// and the whole of it above the box.
 function latestLook() {
   const { colour, themed } = window.e2e
   const problems = []
@@ -189,14 +194,11 @@ function latestLook() {
   }
   const button = document.querySelector('[data-testid=jump-to-latest-button]')
   const box = button.getBoundingClientRect()
-  const face = getComputedStyle(button, '::before')
+  const glass = button.closest('[data-slot=glass]')
+  const circle = glass?.getBoundingClientRect()
   const spacing = (steps) => steps * parseFloat(themed('width', '--spacing'))
   want('its target', `${box.width} by ${box.height}`, '44 by 44')
-  want('its face', `${face.width} by ${face.height}`, '36px by 36px')
-  want('its face\'s fill', face.backgroundColor, colour('popover'))
-  want('its face\'s edge', `${face.borderTopWidth} ${face.borderTopStyle} ${face.borderTopColor}`, `1px solid ${colour('input')}`)
-  want('its face\'s corner', face.borderTopLeftRadius, themed('border-top-left-radius', '--radius-full'))
-  if (!face.boxShadow.includes(themed('box-shadow', '--elevation-md'))) problems.push(`its face's elevation: ${face.boxShadow}`)
+  want('its circle of glass', circle && [circle.left, circle.top, circle.width, circle.height].join(' '), [box.left, box.top, 44, 44].join(' '))
   const arrow = button.querySelector('svg')
   const drawn = arrow.getBoundingClientRect()
   want('its arrow\'s stroke', arrow.getAttribute('stroke-width'), '1.75')
@@ -207,18 +209,23 @@ function latestLook() {
   const card = document.querySelector('[data-testid=composer-card]').getBoundingClientRect()
   near('its middle from the box\'s', (box.left + box.right) / 2 - (card.left + card.right) / 2, 0)
   near('its middle from the conversation\'s', (box.left + box.right) / 2 - (scroller.left + scroller.right) / 2, 0)
-  near('its face\'s foot above the conversation\'s', scroller.bottom - (box.bottom - spacing(1)), spacing(3))
+  near('its circle\'s foot above the conversation\'s', scroller.bottom - box.bottom, spacing(2))
   if (box.bottom > card.top) problems.push(`its foot at ${box.bottom}, past the box's top at ${card.top}`)
   return problems
 }
 
-// Runs in the page: the ring round the button's face while it has the
-// keyboard's focus.
-function latestRing() {
-  const { colour } = window.e2e
-  const face = getComputedStyle(document.querySelector('[data-testid=jump-to-latest-button]'), '::before')
-  const ring = `${face.outlineWidth} ${face.outlineStyle} ${face.outlineColor} ${face.outlineOffset}`
-  return ring === `3px solid ${colour('ring')} 2px` ? [] : [`its ring: ${ring}`]
+// The arrow over the conversation made one colour, black and then white, at
+// its least contrast with what is drawn beneath it, read from pixels.
+async function arrowHeld(page) {
+  const held = []
+  for (const over of ['black', 'white']) {
+    held.push(await overColour(page, SCROLLER, over, async () => {
+      const [arrow] = await leastUnder(page, await inksOff(page, GLASS))
+      await inksBack(page, GLASS)
+      return { over, ratio: Math.round(arrow.ratio * 100) / 100 }
+    }, GLASS))
+  }
+  return held
 }
 
 // The button's distance above the box's top, and its middle.
@@ -277,7 +284,11 @@ try {
 
         await scrollTo(page, 3 * start.height)
         const look = await page.evaluate(latestLook)
-        record(`${mode}: the way back is a round button of 44, its face the raised surface in a control's edge, its arrow at the App's stroke, centred a small step above the box`, look.length === 0, look.join('; '))
+        look.push(...(await page.$$eval(GLASS, glassLook)))
+        record(`${mode}: the way back is a round button of 44 on a circle of the kit's glass, its arrow at the App's stroke, centred a small step above the box`, look.length === 0, look.join('; '))
+        const arrow = await arrowHeld(page)
+        console.log(`  ${mode}: its arrow, ${arrow.map(({ over, ratio }) => `${ratio} over ${over}`).join(', ')}`)
+        record(`${mode}: over a conversation all black and all white, its arrow holds 3 to 1 against the glass`, arrow.length === 2 && arrow.every(({ ratio }) => ratio >= 3), JSON.stringify(arrow))
 
         const facts = await page.evaluate((selector) => {
           const button = document.querySelector(selector)
@@ -300,9 +311,10 @@ try {
         record(`${mode}: the keyboard reaches the way back after the latest message's control and before the box`, order.lastMessage && order.after === 'composer-text', JSON.stringify(order))
 
         await tabToButton(page)
-        const ring = await page.evaluate(latestRing)
+        const rings = []
+        for (const over of ['black', 'white']) rings.push(await overColour(page, SCROLLER, over, () => ringSeen(page), GLASS))
         const focused = await page.$eval(BUTTON, (button) => button.matches(':focus-visible'))
-        record(`${mode}: the way back, reached by Tab, has the kit's ring round its face`, focused && ring.length === 0, `${focused} ${ring.join('; ')}`)
+        record(`${mode}: the way back, reached by Tab, has the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a conversation all black and all white`, focused && rings.every((ring) => ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), `${focused} ${JSON.stringify(rings)}`)
         await page.$eval(BUTTON, (button) => button.blur())
 
         // It keeps its place above the box as the box grows, and comes back
