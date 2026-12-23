@@ -6,8 +6,8 @@ before they are answered, whatever filled them.
   list       items                        title, and any of note, detail,
                                           time, until and picture
   questions  what the agent asks the      number, asks, question, time, and
-             user, each to be answered    any of suggestion, why, file and
-             in the conversation          picture
+             user, each to be answered    any of suggestion, why, file,
+             in the conversation          file_name and picture
   pairs      pairs of a name and a value  name, and either value or time
   meter      a share of something         label, share, and resets_at where
                                           it starts again by itself
@@ -33,9 +33,10 @@ seven things:
 
 Of a question, number is what tells it from the others, asks what it asks of
 the user, and time when it was asked; suggestion is the answer the agent
-suggests, and why its reason; file is the file it is about, and picture the
-same file, where that is a picture that can be opened. It is there to be
-read: nothing in a panel takes an answer.
+suggests, and why its reason; file is the file it is about, and file_name
+that file's name, to be shown, which stands alone where no block takes the
+file's path; and picture the same file, where that is a picture that can be
+opened. It is there to be read: nothing in a panel takes an answer.
 
 The first block of a panel is the one a glance at it shows. That is a rule
 of the order in which a source gives its blocks, which fitted keeps, and no
@@ -167,8 +168,8 @@ KINDS: Mapping[str, Kind] = {
                frozenset({"title"}), several="items"),
     QUESTIONS: Kind({"number": is_number, "asks": is_asks,
                      "question": is_line, "suggestion": is_line,
-                     "why": is_line, "file": is_path, PICTURE: is_path,
-                     "time": is_time},
+                     "why": is_line, "file": is_path, "file_name": is_line,
+                     PICTURE: is_path, "time": is_time},
                     frozenset({"number", "asks", "question", "time"}),
                     several="items"),
     PAIRS: Kind({"name": is_line, "value": is_line, "time": is_time},

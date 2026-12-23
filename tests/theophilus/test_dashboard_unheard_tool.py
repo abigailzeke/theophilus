@@ -42,14 +42,15 @@ BLOCKS = [
     {"kind": "questions", "items": [
         {"number": 7, "asks": "review", "question": "Is this the pier?",
          "suggestion": "Yes", "why": "It is the only one with a light.",
-         "file": "trips/pier 7.png", "picture": "trips/pier 7.png",
+         "file": "trips/pier 7.png", "file_name": "pier 7.png",
+         "picture": "trips/pier 7.png",
          "time": AT}]},
     {"kind": "text", "text": "No delay is known of."}]
 TAKEN = {"list": ["title", "note", "detail", "time", "until", "picture"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
          "questions": ["number", "asks", "question", "suggestion", "why",
-                       "file", "picture", "time"],
+                       "file", "file_name", "picture", "time"],
          "text": ["text"]}
 
 

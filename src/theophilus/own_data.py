@@ -4,8 +4,8 @@ as those of the generic one.
 
   queue    the open items of the work queue, in the order asked, each as a
            question: its number, what it asks of the user, the answer the
-           agent recommends and why, the file it is about, with its picture
-           where it is one, and when it was asked
+           agent recommends and why, the file it is about and its name,
+           with its picture where it is one, and when it was asked
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
@@ -27,7 +27,7 @@ name leaves nothing to read is left out of the files, and one that is no
 picture, that is gone or cannot be opened, or that is larger than a panel's
 picture may be, is shown without a picture. A path that no block takes is
 never given: its file is listed without a picture, and a question about it
-is asked without its file. No model is called. Data that cannot be read
+has its name alone. No model is called. Data that cannot be read
 raises NotFilled for a memory that is unavailable and for a queue that is
 unread, and whatever else was raised as it is. An unavailable memory fails
 the context's panel as it does its own, since which session is open is the
@@ -243,13 +243,17 @@ class OwnData:
             for name, output in named if name]}]
 
     def _about(self, path: str | None) -> dict[str, str]:
-        """The file a question is about, by its path under outputs/, and its
-        picture; or nothing for a question about none."""
-        shown = None if path is None else _path_shown(path)
-        if shown is None:
+        """The file a question is about: its name, where that leaves
+        something to read; and, where a block takes its path, that path under
+        outputs/, and its picture. Nothing for a question about none."""
+        if path is None:
             return {}
+        name, shown = _name_shown(path), _path_shown(path)
+        named = {"file_name": name} if name else {}
+        if shown is None:
+            return named
         output = self._file_at(path)
-        return {"file": shown,
+        return {"file": shown, **named,
                 **({} if output is None else self._picture(output))}
 
     def _picture(self, output: Output) -> dict[str, str]:

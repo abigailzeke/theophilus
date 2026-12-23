@@ -56,8 +56,8 @@ def test_each_that_ships_says_what_it_is_about_and_what_leads_its_list():
 def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
     first, *others = shipped().panels
     assert first.blocks == {"text": {"text"}, "questions": {
-        "number", "asks", "question", "suggestion", "why", "file", "picture",
-        "time"}}
+        "number", "asks", "question", "suggestion", "why", "file",
+        "file_name", "picture", "time"}}
     # And no other panel's.
     assert not any("questions" in panel.blocks for panel in others)
 

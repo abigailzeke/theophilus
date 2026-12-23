@@ -34,10 +34,13 @@ LIST = {"kind": "list", "items": [
 QUESTIONS = {"kind": "questions", "items": [
     {"number": 2, "asks": "review", "question": "Is this map ready?",
      "suggestion": "Yes, print it", "why": "All four stops are on it.",
-     "file": "trips/map.png", "picture": "trips/map.png", "time": AT},
+     "file": "trips/map.png", "file_name": "map.png",
+     "picture": "trips/map.png", "time": AT},
     {"number": 3, "asks": "answer", "question": "Which night?", "time": AT},
     {"number": 14, "asks": "comment", "question": "What is missing?",
-     "file": "packing list.md", "time": AT}]}
+     "file": "packing list.md", "time": AT},
+    {"number": 15, "asks": "review", "question": "And this?",
+     "file_name": "a name whose path no block takes.png", "time": AT}]}
 PAIRS = {"kind": "pairs", "pairs": [{"name": "Tools", "value": "4"},
                                     {"name": "Next update", "time": AT}]}
 METER = {"kind": "meter", "label": "Week", "share": 0.42, "resets_at": AT}
@@ -55,7 +58,7 @@ def test_there_are_six_kinds_of_block():
         "text": {"text"},
         "list": {"title", "note", "detail", "time", "until", "picture"},
         "questions": {"number", "asks", "question", "suggestion", "why",
-                      "file", "picture", "time"},
+                      "file", "file_name", "picture", "time"},
         "pairs": {"name", "value", "time"},
         "meter": {"label", "share", "resets_at"},
         "status": {"tone", "text", "note", "time"}}
@@ -107,7 +110,9 @@ def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
     {"question": None}, {"question": "Which\nnight?"}, {"question": ""},
     {"suggestion": "x" * 201}, {"why": "two\nlines"}, {"why": 3},
     {"file": "https://example.com/map.png"}, {"file": "../map.png"},
-    {"file": "trips/.map.png"}, {"picture": "/map.png"},
+    {"file": "trips/.map.png"}, {"file_name": "map\n.png"},
+    {"file_name": "map\u202egnp.png"}, {"file_name": " "},
+    {"file_name": "x" * 201}, {"picture": "/map.png"},
     {"picture": "//example.com/map.png"}, {"time": None}, {"time": "soon"},
     {"answer": "Yes"}, {"title": "Is this map ready?"}], ids=repr)
 def test_a_question_that_does_not_fit_is_dropped_whole_and_the_others_kept(
@@ -118,7 +123,8 @@ def test_a_question_that_does_not_fit_is_dropped_whole_and_the_others_kept(
         Fitted(({"kind": "questions", "items": others},), 1)
 
 
-@pytest.mark.parametrize("without", ["suggestion", "why", "file", "picture"])
+@pytest.mark.parametrize("without", ["suggestion", "why", "file",
+                                     "file_name", "picture"])
 def test_a_question_may_be_without_each_field_it_does_not_need(without):
     # And with it null is as without it.
     whole = QUESTIONS["items"][0]

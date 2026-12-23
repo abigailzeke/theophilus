@@ -146,14 +146,16 @@ def test_each_open_item_is_a_question_in_the_order_asked(own, queue):
          "question": "Is this map ready to print?",
          "suggestion": "Yes, print it", "why": None,
          "file": "florence/oltrarno-map.png",
+         "file_name": "oltrarno-map.png",
          "time": "2026-12-13T04:01:00+08:00"},
         {"number": 3, "asks": "comment",
          "question": "What is missing from the packing list?",
          "suggestion": None, "why": None, "file": "packing-list.md",
+         "file_name": "packing-list.md",
          "time": "2026-12-13T04:02:00+08:00"},
         {"number": 4, "asks": "answer",
          "question": "Is the last page right?", "suggestion": None,
-         "why": None, "file": "plan.pdf",
+         "why": None, "file": "plan.pdf", "file_name": "plan.pdf",
          "time": "2026-12-13T04:03:00+08:00"}]
     assert own.read("queue") == [{"kind": "questions", "items": asked}]
     # Each keeps its number as others are settled.
@@ -174,15 +176,18 @@ def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
     assert [item["number"] for item in block["items"]] == [*range(1, 11)]
     assert block["items"][0] == {
         "number": 1, "asks": "comment", "question": line, "suggestion": line,
-        "why": line, "file": path, "picture": path,
+        "why": line, "file": path, "file_name": f"{'z' * 95}.png",
+        "picture": path,
         "time": "2026-12-13T04:00:00+08:00"}
 
 
-@pytest.mark.parametrize("path", [
-    f"{'x' * 197}.png", "two\nlines/map.png", "map.png ", " \n",
-    "map\u202egnp.png"], ids=ascii)
-def test_a_question_whose_files_path_no_block_takes_is_asked_without_it(
-        own, queue, files, path):
+@pytest.mark.parametrize("path, name", [
+    (f"{'x' * 197}.png", f"{'x' * 195}….png"),
+    (f"{'long/' * 40}map.png", "map.png"), ("two\nlines/map.png", "map.png"),
+    ("map.png ", "map.png"), ("map\u202egnp.png", "map gnp.png"),
+    (" \n", None)], ids=ascii)
+def test_a_question_whose_files_path_no_block_takes_has_its_name_alone(
+        own, queue, files, path, name):
     # Each is a file the user can open, so the queue takes it.
     files.put(f"outputs/{path}", png())
     queue.add(Asked("review", "Ready?", file=f"outputs/{path}"), AT_FOUR)
@@ -191,6 +196,7 @@ def test_a_question_whose_files_path_no_block_takes_is_asked_without_it(
     assert block["items"] == [
         {"number": 1, "asks": "review", "question": "Ready?",
          "suggestion": None, "why": None,
+         **({"file_name": name} if name else {}),
          "time": "2026-12-13T04:00:00+08:00"}]
     assert opened == []
 
