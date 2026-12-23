@@ -532,8 +532,8 @@ def test_the_first_check_that_fails_answers(memory, serve, place):
     that one."""
     name, status, code, words = ORDER[place]
     names = [each[0] for each in ORDER[place:]]
-    server = serve(memory, rate=0 if "rate" in names else 50, deadline=0.3,
-                   linger=0.3)
+    server = serve(memory, rate=0 if "rate" in names else 50,
+                   deadline=0.3 if name == "arrival" else 20, linger=0.3)
     sent, changed = _wrong(names)
     answer = Client(server.port, AGENT_KEY).send(sent, **changed)
     assert (answer.status, answer.code) == (status, code), name
@@ -553,9 +553,11 @@ def test_the_arguments_are_looked_at_before_the_memory_is(tmp_path, serve):
 
 # A refusal reaches a caller that is still sending.
 
-def test_a_refusal_before_the_body_reaches_a_caller_still_sending(server):
+def test_a_refusal_before_the_body_reaches_a_caller_still_sending(memory,
+                                                                  serve):
     """The whole of what it sends is taken, and dropped: a connection closed
     on it would fail its sending, and it might never read why."""
+    server = serve(memory, linger=20)
     head = (HEAD.replace("100\r\n", "8000000\r\n") % server.port)
     for _ in range(5):
         with socket.create_connection(("127.0.0.1", server.port),
@@ -643,15 +645,22 @@ def test_the_oldest_whose_key_has_not_passed_is_closed_when_no_place_is_free(
     assert shown.recv(65536).startswith(b"HTTP/1.1 200 ")
     for each in (shown, oldest, newer):
         each.close()
+    # Nothing is kept of a connection that is over.
+    until = time.monotonic() + 20
+    while server._server._under_way:
+        assert time.monotonic() < until
+        time.sleep(0.001)
+    assert not server._server._keyless
 
 
 @pytest.mark.parametrize("change, status", [
     (("Bearer", "Basic"), 401), (("/mcp", "/other"), 404),
     (("Content-Type", "X-More: " + "a" * 17_000 + "\r\nContent-Type"), 431)])
 def test_a_caller_refused_before_its_key_passed_gives_up_its_place(
-        memory, serve, change, status):
-    """It is closed first, and none that is older, though what it is still
-    sending would be dropped for much longer."""
+        memory, serve, monkeypatch, change, status):
+    """It is closed first, at once and before one that is older, though what
+    it is still sending would be dropped for much longer."""
+    monkeypatch.setattr(mcp_server, "GRACE", 20)
     server = serve(memory, connections=2, head_deadline=30, linger=30)
     [older] = _silent(server)
     with socket.create_connection(("127.0.0.1", server.port),
@@ -680,8 +689,8 @@ def test_a_caller_whose_key_had_passed_is_not_closed_for_being_refused(
 
 def test_a_request_whose_connection_was_closed_for_another_is_not_carried_out(
         memory, serve):
-    """Its key arrives as it is closed: its caller, who is told nothing,
-    sends it again."""
+    """Its key passes just as it is closed, and all of it has been read by
+    then: its caller, who is told nothing, sends it again."""
     server = serve(memory, connections=1, head_deadline=30)
     looked, go_on, whose = threading.Event(), threading.Event(), server.whose
 
@@ -693,25 +702,23 @@ def test_a_request_whose_connection_was_closed_for_another_is_not_carried_out(
 
     server.whose = slow
     host, given = Client(server.port, HOST_KEY), said("k", "The harbour")
-    failed = []
-
-    def record():
-        try:
-            host.call("record_message", **given)
-        except (OSError, http.client.HTTPException) as error:
-            failed.append(error)
-
-    closed = threading.Thread(target=record)
-    closed.start()
-    assert looked.wait(20)
+    sent = message("tools/call", {"name": "record_message",
+                                  "arguments": given})
+    body = json.dumps(sent).encode()
+    headers = {**host.headers(sent), "Content-Length": len(body)}
     answers = []
-    other = threading.Thread(target=lambda: answers.append(
-        Client(server.port, AGENT_KEY).call("read_message", id="message:1")))
-    other.start()
-    closed.join(20)
-    assert len(failed) == 1
-    go_on.set()
-    other.join(20)
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=20) as caller:
+        caller.sendall(b"POST /mcp HTTP/1.1\r\n" + "".join(
+            f"{name}: {value}\r\n" for name, value in
+            headers.items()).encode() + b"\r\n" + body)
+        assert looked.wait(20)
+        other = threading.Thread(target=lambda: answers.append(Client(
+            server.port, AGENT_KEY).call("read_message", id="message:1")))
+        other.start()
+        assert caller.recv(65536) == b""
+        go_on.set()
+        other.join(20)
     assert "no message" in answers[0].failure
     assert host.call("record_message", **given).held["created"]
 
@@ -867,7 +874,13 @@ def test_a_read_is_told_whether_its_caller_has_gone(leaves):
         caller.close()
     else:
         caller.sendall(b"more")
-        assert b"took too long" in caller.recv(65536)
+        # The head of an answer and its body arrive one after the other, and
+        # the connection is then reset, since more was sent than was read.
+        said = b""
+        while b"took too long" not in said:
+            more = caller.recv(65536)
+            assert more
+            said += more
         caller.close()
     assert ended.wait(20)
     server.stop()
