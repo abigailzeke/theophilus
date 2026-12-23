@@ -7,24 +7,33 @@
 // 1. A reply that says nothing at first: her message says that it is being
 //    sent until the server has it, and from then on, though the provider
 //    has said nothing, shows its time, with the three dots in a tile where
-//    his reply will stand, and one status; his first words then take the
-//    dots' place, with nothing moved.
-// 2. The same, whose first thing drawn is a card: the dots give it their
-//    place, and none stand beside it.
-// 3. The same, that asks for permission first: no dots stand under the
+//    his reply will stand; his first words then take the dots' place, with
+//    nothing moved; and one status, on the page before her message and
+//    after the reply, says each in turn.
+// 2. The same, whose stream is opened by a keep-alive before her message is
+//    recorded: it is still being sent until then.
+// 3. The same, whose first thing drawn is a card: the dots stand under it
+//    for as long as the reply is written, and its time once it has ended.
+// 4. The same, that asks for permission first: no dots stand under the
 //    request.
-// 4. With the feature on, a reply of three tiles that lands at once: the
-//    first is drawn as it comes, and each after it once it has waited its
-//    time behind the dots, the reply's time under the last alone, the
-//    conversation following its end.
-// 5. The same, as she sends another message: what is held is drawn in the
+// 5. With the feature on, a reply of three tiles that lands at once: the
+//    first is drawn as it comes, and each after it once its time has passed
+//    behind the dots since the one before, the reply's time under the last
+//    alone, the conversation following its end, and the status with it.
+// 6. The same, as she sends another message: what is held is drawn in the
 //    frame her message is, before it.
-// 6. The same reply on another device, as it is read there: whole, at once.
-// 7. The same under reduced motion: whole, at once, its dots still.
-// 8. The same with the feature off: whole, at once.
-// 9. A reply whose stream falls quiet after its first words, as while a
-//    tool runs, in a conversation longer than the view: the words are
-//    drawn, and the dots under them stay in view.
+// 7. The same, as she sends another from another device: what is held is
+//    drawn, and one set of dots stands, for the next reply.
+// 8. The same, as reduced motion is turned on: what is held is drawn.
+// 9. The same in a browser with no Intl.Segmenter: the App opens, and paces
+//    it as in any other.
+// 10. The same reply on another device, as it is read there: whole, at once.
+// 11. The same under reduced motion: whole, at once, its dots still.
+// 12. The same with the feature off, in a browser with no Intl.Segmenter:
+//     whole, at once.
+// 13. A reply whose stream falls quiet after its first words, as while a
+//     tool runs, in a conversation longer than the view: the words are
+//     drawn, and the dots under them stay in view.
 //
 // It writes its pictures to TIMING_SHOTS, or to e2e/shots, the real
 // server's to its folder `real` there. The real server is started with
@@ -73,7 +82,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // The App over a short conversation, against a server of its own, or, given
 // `served`, against one already begun, as another device opens it.
-async function open(server, { size, viewport, theme }, { features = {}, reduced = false, served: begun = null, before = 0 } = {}) {
+async function open(server, { size, viewport, theme }, { features = {}, reduced = false, segmenter = true, served: begun = null, before = 0 } = {}) {
   const t = Date.now()
   const served = begun ?? (await server.begin({
     messages: [
@@ -97,6 +106,7 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }])
     await listen(page, { label: whereOf(server, { size, theme }) })
     await measure(page)
+    if (!segmenter) await page.evaluateOnNewDocument(() => delete Intl.Segmenter)
     await page.goto(served.url, { waitUntil: 'load' })
     await page.waitForSelector('#composer-text')
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-message]').length === 1)
@@ -106,6 +116,12 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
       served,
       server,
       close,
+      // The reply whole on the server, whatever of it is still held here.
+      ended: async () => {
+        for (const started = Date.now(); (await served.read()).messages[0].sender !== 'agent'; await sleep(25)) {
+          if (Date.now() - started > 10000) throw new Error('the server recorded no reply within 10 s')
+        }
+      },
       send: async (words) => {
         await page.$eval('#composer-text', (box) => box.focus())
         await page.keyboard.type(words)
@@ -128,6 +144,13 @@ async function open(server, { size, viewport, theme }, { features = {}, reduced 
 function watchFrames(words) {
   window.__frames = []
   window.__watching = true
+  // Each thing the conversation's status says, from what it says now, for
+  // as long as the element it is now is on the page.
+  const status = document.querySelector('[data-testid=conversation-status]')
+  window.__said = [status.textContent]
+  new MutationObserver(() => {
+    if (status.isConnected && status.textContent !== window.__said.at(-1)) window.__said.push(status.textContent)
+  }).observe(document.body, { childList: true, subtree: true, characterData: true })
   const take = (at) => {
     const view = document.querySelector('main[data-testid=conversation-view]')
     const hers = [...document.querySelectorAll('[data-testid=user-message]')]
@@ -151,6 +174,7 @@ function watchFrames(words) {
       ended: Boolean(his?.querySelector('[data-testid=stamp]')),
       after: mine ? hers.indexOf(mine) < hers.length - 1 : false,
       first: first ? [Math.round(first.left * 10) / 10, Math.round((first.top - mine.getBoundingClientRect().bottom) * 10) / 10] : null,
+      status: status.textContent,
       below: view.scrollHeight - view.scrollTop - view.clientHeight,
     })
     if (window.__watching) requestAnimationFrame(take)
@@ -175,7 +199,13 @@ async function held(app, where, state) {
   const found = await app.page.evaluate(() => window.e2e.audit())
   record(`${where}: ${state}: every word holds 4.5 to 1 against what is behind it, every control is 44 by 44 points at the least, and nothing runs past the window's side`, found.problems.length === 0, found.problems.join(' | '))
 }
-const statuses = (page) => page.$$eval('[data-testid=agent-message] [role=status]', (said) => said.map((each) => [each.textContent, window.e2e.unseen(each), each.closest('[aria-busy=true]') !== null]))
+// Every status of the conversation: its words, and whether it is unseen and
+// in something that is busy; and all that the one it had said, in turn.
+const statuses = (page) => page.$$eval('[data-testid=conversation-view] [role=status]', (each) => each.map((status) => [status.textContent, window.e2e.unseen(status), status.closest('[aria-busy=true]') !== null]))
+const saidBy = (page) => page.evaluate(() => window.__said)
+const SAID = ['', 'Sending…', 'Rowan is replying', '']
+// The reply written and drawn whole.
+const whole = (page) => page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true], [data-testid=typing]'))
 
 // 1. A reply that says nothing at first, then its words.
 async function thinking(server, mode) {
@@ -211,14 +241,48 @@ async function thinking(server, mode) {
     const first = frames.find((frame) => frame.tiles === 1)
     record(`${where}: his first words take the dots' place, and the dots stand after them for the rest`, JSON.stringify(first.first) === JSON.stringify(waiting.at(-1).first) && first.dots && first.below < 2, JSON.stringify({ dots: waiting.at(-1).first, words: first }))
     await turn.land()
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying], [data-testid=typing]'))
+    await whole(page)
+    const all = await saidBy(page)
+    record(`${where}: the one status, on the page from before her message to after the reply, says that it is being sent, then who is replying, then nothing`, JSON.stringify(all) === JSON.stringify(SAID), JSON.stringify(all))
   } finally {
     await app.close()
   }
 }
 
-// 2. A reply whose first thing drawn is a card.
-async function givesWayToACard(server, mode) {
+// 2. A reply whose stream a keep-alive opens before her message is
+// recorded, as while the first words are written.
+async function keptAlive(server, mode) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode)
+  const { page } = app
+  try {
+    const { stub } = app.served
+    stub.state.keepAlive = 100
+    stub.script(async (turn) => {
+      await turn.wait(1000)
+      turn.record()
+      await turn.wait(600)
+      turn.reply('Friday it is.')
+    })
+    await page.evaluate(watchFrames, 'Plan my Friday.')
+    await app.send('Plan my Friday.')
+    await until(page, { ended: true })
+    const frames = (await framesOf(page)).filter((frame) => frame.sent)
+    const sending = frames.filter((frame) => frame.sending !== null)
+    const after = frames.slice(sending.length)
+    const took = after[0].at - frames[0].at
+    record(`${where}: a keep-alive before her message is recorded leaves it "Sending…", with no time and no dots, until it is`,
+      took > 900 && sending.every((frame) => frame.sending === 'Sending…' && !frame.timed && !frame.dots) && after.every((frame) => frame.sending === null && frame.timed) && after[0].dots,
+      JSON.stringify({ took, sending: sending.length, after: after.length }))
+    const all = await saidBy(page)
+    record(`${where}: and the status says so for as long`, JSON.stringify(all) === JSON.stringify(SAID), JSON.stringify(all))
+  } finally {
+    await app.close()
+  }
+}
+
+// 3. A reply whose first thing drawn is a card, and which is that alone.
+async function underACard(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode)
   const { page } = app
@@ -231,21 +295,33 @@ async function givesWayToACard(server, mode) {
     await turn.speak()
     await until(page, { cards: 1 })
     await sleep(SETTLED)
-    const said = await statuses(page)
-    const frames = await framesOf(page)
-    const carded = frames.filter((frame) => frame.cards)
-    record(`${where}: the dots give their place to the card, and stand beside it in no frame, while one status still says who is replying`,
-      frames.some((frame) => frame.dots) && carded.length > 5 && carded.every((frame) => !frame.dots) && said.length === 1, JSON.stringify({ frames: frames.length, carded: carded.length, said }))
-    await held(app, where, 'a card where his dots stood')
-    await app.shoot('dots-give-way-to-a-card')
+    const look = await page.$eval('[data-testid=typing] [data-slot=typing-dots]', dotsLook)
+    const stands = await page.evaluate(repliesLook)
+    const places = await page.evaluate(() => {
+      const his = [...document.querySelectorAll('[data-testid=agent-message]')].at(-1)
+      const [card, dots] = ['[data-testid=file-card]', '[data-testid=typing]'].map((each) => his.querySelector(each).getBoundingClientRect())
+      return { gap: dots.top - card.bottom, left: dots.left - card.left }
+    })
+    record(`${where}: the dots stand under the card, in a tile of his at the column's edge, as far under it as a tile stands under another`,
+      look.length === 0 && stands.length === 0 && Math.abs(places.gap - 4) < 0.5 && Math.abs(places.left) < 0.5, JSON.stringify({ look, stands, places }))
+    await held(app, where, 'his dots under a card')
+    await app.shoot('dots-under-a-card')
     await turn.land()
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await until(page, { ended: true })
+    await sleep(SETTLED)
+    const carded = (await framesOf(page)).filter((frame) => frame.cards)
+    const writing = carded.filter((frame) => !frame.ended)
+    record(`${where}: they stand under it in every frame while the reply is written, with no time, and the time stands in every one after`,
+      writing.length > 5 && writing.every((frame) => frame.dots) && carded.slice(writing.length).every((frame) => frame.ended && !frame.dots), JSON.stringify({ carded: carded.length, writing: writing.length }))
+    record(`${where}: the conversation follows the card, the dots and the time to its end`, carded.at(-1).below < 2 && writing.at(-1).below < 2, JSON.stringify([writing.at(-1), carded.at(-1)]))
+    await held(app, where, 'a card and its time')
+    await app.shoot('a-card-and-its-time')
   } finally {
     await app.close()
   }
 }
 
-// 3. A reply that asks for permission first.
+// 4. A reply that asks for permission first.
 async function givesWayToARequest(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode)
@@ -261,27 +337,28 @@ async function givesWayToARequest(server, mode) {
     await app.send('Run the tests, please.')
     await page.waitForSelector('[data-testid=permission-request]')
     await sleep(SETTLED)
-    const under = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-testid=typing]').length, replying: document.querySelectorAll('[data-testid=replying]').length }))
-    record(`${where}: no dots stand under a permission request, though the reply is still on its way`, under.dots === 0 && under.replying === 1, JSON.stringify(under))
+    const under = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-testid=typing]').length, said: document.querySelector('[data-testid=conversation-status]').textContent }))
+    record(`${where}: no dots stand under a permission request, though the reply is still on its way`, under.dots === 0 && under.said === 'Rowan is replying', JSON.stringify(under))
     await page.waitForSelector(`[data-testid=answer-allow]${FREE}`, { timeout: 5000 })
     await page.click('[data-testid=answer-allow]')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request], [data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=permission-request]'))
+    await whole(page)
   } finally {
     await app.close()
   }
 }
 
-// 4. With the feature on, a reply of three tiles.
-async function paced(server, mode) {
-  const where = whereOf(server, mode)
-  const app = await open(server, mode, { features: PACED })
+// 5 and 9. With the feature on, a reply of three tiles.
+async function paced(server, mode, given = {}) {
+  const where = `${whereOf(server, mode)}${given.segmenter === false ? ', with no Intl.Segmenter' : ''}`
+  const app = await open(server, mode, { features: PACED, ...given })
   const { page } = app
   try {
     await app.served.presenting({ words: REPLY.join('\n\n') })
     await page.evaluate(watchFrames, 'And Friday?')
     await app.send('And Friday?')
     await until(page, { tiles: 1 })
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await app.ended()
     const looked = await page.evaluate(repliesLook)
     await held(app, where, 'his second bubble waiting behind the dots')
     await app.shoot('second-bubble-waiting')
@@ -290,22 +367,27 @@ async function paced(server, mode) {
     const frames = (await framesOf(page)).filter((frame) => frame.sent)
     const [, first, ...rest] = drawnAt(frames)
     const waits = rest.map((at, index) => Math.round(at - [first, ...rest][index]))
-    // The real server's stand-in says a word every 20 ms, so a tile may
-    // come up to half a second after the one before it.
-    record(`${where}: each tile after the first is drawn once it has waited its own time, one at a time`,
-      waits.length === 2 && waits.every((wait, index) => wait > WAITS[index] - 20 && wait < WAITS[index] + 700), `${waits} for ${WAITS}`)
+    // The real server's stand-in says a word every 20 ms, and the time a
+    // tile takes to come is credited to its wait.
+    record(`${where}: each tile after the first is drawn once its own time has passed since the one before, one at a time`,
+      waits.length === 2 && waits.every((wait, index) => wait > WAITS[index] - 20 && wait < WAITS[index] + 200), `${waits} for ${WAITS}`)
     console.log(`  ${where}: his second and third tiles came ${waits.join(' and ')} ms after the one before`)
     const waiting = frames.filter((frame) => frame.tiles && frame.at < rest.at(-1))
     record(`${where}: the dots stand behind every tile drawn but the last, in every frame, and the reply's time under the last alone`,
       looked.length === 0 && waiting.every((frame) => frame.dots && !frame.ended) && frames.at(-1).tiles === 3 && !frames.at(-1).dots && frames.at(-1).ended, JSON.stringify({ looked, last: frames.at(-1) }))
     const left = frames.filter((frame) => frame.tiles && frame.below > 2)
     record(`${where}: the conversation follows each tile to its end as it is drawn`, left.length <= 3, JSON.stringify(left.slice(0, 5)))
+    const lasted = frames.filter((frame) => frame.tiles).every((frame) => frame.status === (frame.ended ? '' : 'Rowan is replying'))
+    const all = await saidBy(page)
+    record(`${where}: the one status lasts until the last tile is drawn`, lasted && JSON.stringify(all) === JSON.stringify(SAID), JSON.stringify(all))
   } finally {
     await app.close()
   }
 }
 
-// 5. She sends another message while some of the reply is held.
+const pacedPlainly = (server, mode) => paced(server, mode, { segmenter: false })
+
+// 6. She sends another message while some of the reply is held.
 async function overtaken(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode, { features: PACED })
@@ -315,7 +397,7 @@ async function overtaken(server, mode) {
     await page.evaluate(watchFrames, 'And Friday?')
     await app.send('And Friday?')
     await until(page, { tiles: 1 })
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await app.ended()
     const turn = await app.served.presenting({ words: 'Booked.', thinking: true })
     await app.send('Book it.')
     await until(page, { after: true })
@@ -325,13 +407,70 @@ async function overtaken(server, mode) {
     record(`${where}: as she sends another message, what is held is drawn in the same frame, before hers`,
       before.tiles < 3 && before.dots && hers.tiles === 3 && !hers.dots && hers.ended, JSON.stringify({ before, hers }))
     await turn.speak()
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying], [data-testid=typing]'))
+    await whole(page)
   } finally {
     await app.close()
   }
 }
 
-// 6. The same reply, as another device reads it, each time its network
+// 7. She sends another message from another device while some of the reply
+// is held here.
+async function overtakenElsewhere(server, mode) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode, { features: PACED })
+  const other = await open(server, mode, { served: app.served }).catch(async (error) => {
+    await app.close()
+    throw error
+  })
+  try {
+    await app.served.presenting({ words: REPLY.join('\n\n') })
+    await app.page.evaluate(watchFrames, 'And Friday?')
+    await app.send('And Friday?')
+    await until(app.page, { tiles: 1 })
+    await app.ended()
+    const turn = await app.served.presenting({ words: 'Booked.', thinking: true })
+    await other.page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await other.send('Book it.')
+    await other.page.waitForSelector('[data-testid=typing]')
+    await app.page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await until(app.page, { after: true })
+    await sleep(SETTLED)
+    const frames = await framesOf(app.page)
+    const before = frames.filter((frame) => !frame.after).at(-1)
+    const hers = frames.filter((frame) => frame.after)
+    const sets = await app.page.$$eval('[data-testid=typing]', (each) => each.length)
+    record(`${where}: as she sends another message from another device, what is held is drawn before hers, and one set of dots stands, for the next reply`,
+      before.tiles < 3 && before.dots && hers.every((frame) => frame.tiles === 3 && !frame.dots && frame.ended) && sets === 1, JSON.stringify({ before, hers: hers[0], sets }))
+    await turn.speak()
+    await whole(other.page)
+  } finally {
+    await other.close()
+    await app.close()
+  }
+}
+
+// 8. Reduced motion turned on while some of the reply is held.
+async function stilled(server, mode) {
+  const where = whereOf(server, mode)
+  const app = await open(server, mode, { features: PACED })
+  const { page } = app
+  try {
+    await app.served.presenting({ words: REPLY.join('\n\n') })
+    await page.evaluate(watchFrames, 'And Friday?')
+    await app.send('And Friday?')
+    await until(page, { tiles: 1 })
+    await app.ended()
+    const at = await page.evaluate(() => performance.now())
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    await until(page, { ended: true })
+    const ended = (await framesOf(page)).find((frame) => frame.ended)
+    record(`${where}: as reduced motion is turned on, what is held is drawn at once`, ended.tiles === 3 && ended.at - at < 400, JSON.stringify({ took: ended.at - at, ended }))
+  } finally {
+    await app.close()
+  }
+}
+
+// 10. The same reply, as another device reads it, each time its network
 // comes back, so that it needs no notice, which the stub does not give.
 async function onAnotherDevice(server, mode) {
   const where = whereOf(server, mode)
@@ -349,7 +488,7 @@ async function onAnotherDevice(server, mode) {
     await until(other.page, { dots: true })
     await turn.speak()
     await until(app.page, { tiles: 1 })
-    await app.page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await app.ended()
     await other.page.evaluate(() => window.dispatchEvent(new Event('online')))
     await until(other.page, { ended: true })
     const here = await app.page.$$eval('[data-testid=typing]', (each) => each.length)
@@ -362,7 +501,7 @@ async function onAnotherDevice(server, mode) {
   }
 }
 
-// 7 and 8. The same reply with nothing to pace it.
+// 11 and 12. The same reply with nothing to pace it.
 const atOnce = (what, given) => {
   const run = async (server, mode) => {
     const where = whereOf(server, mode)
@@ -389,7 +528,7 @@ const atOnce = (what, given) => {
   return run
 }
 
-// 9. A reply whose stream falls quiet after its first words.
+// 13. A reply whose stream falls quiet after its first words.
 async function fallsQuiet(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode, { before: 16 })
@@ -404,7 +543,7 @@ async function fallsQuiet(server, mode) {
     const long = await page.$eval(CONVERSATION, (view) => view.scrollHeight > view.clientHeight + 200)
     record(`${where}: as the stream falls quiet, the words said are drawn and the dots under them are in view`, long && last.dots && last.below < 2, JSON.stringify({ long, last }))
     await turn.land()
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await whole(page)
   } finally {
     await app.close()
   }
@@ -412,13 +551,17 @@ async function fallsQuiet(server, mode) {
 
 const JOURNEYS = [
   { run: thinking },
-  { run: givesWayToACard },
+  { run: keptAlive, sizes: ['desktop'], stubAlone: 'the real server here records a message at once; its own tests hold a keep-alive before that' },
+  { run: underACard },
   { run: givesWayToARequest },
   { run: paced },
+  { run: pacedPlainly, sizes: ['desktop'] },
   { run: overtaken, sizes: ['desktop'] },
+  { run: overtakenElsewhere, sizes: ['desktop'] },
+  { run: stilled, sizes: ['desktop'] },
   { run: onAnotherDevice, sizes: ['desktop'] },
   { run: atOnce('under reduced motion, with the feature on', { features: PACED, reduced: true }), sizes: ['desktop'] },
-  { run: atOnce('with the feature off', {}), sizes: ['desktop'] },
+  { run: atOnce('with the feature off and no Intl.Segmenter', { segmenter: false }), sizes: ['desktop'] },
   { run: fallsQuiet, sizes: ['phone'] },
 ]
 
