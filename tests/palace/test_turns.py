@@ -132,6 +132,7 @@ def test_the_wait_for_a_turn_is_part_of_a_reads_time(database):
     with database.writing():
         error, seconds = _late(read)
         assert isinstance(error, OutOfTime) and 0.2 <= seconds < 10
+        assert error.waited
     # It waits no more, and the turn goes to who asks next.
     with database.reading(60, _waiting) as unit:
         assert unit.newest_message() == 0
@@ -154,6 +155,31 @@ def test_a_read_that_waited_has_what_is_left_of_its_time(database,
     assert 0 < left[0] <= 59.8
 
 
+@pytest.mark.parametrize("held, waited", [(0.3, True), (0, False)])
+def test_a_read_that_is_ended_says_whether_its_wait_took_the_time(
+        database, held, waited):
+    """Its turn may come with next to nothing left of its time, and what
+    ends it then is the wait and not the read."""
+    ended = []
+
+    def read():
+        try:
+            with database.reading(60, _waiting):
+                if not held:
+                    time.sleep(0.3)
+                raise OutOfTime
+        except OutOfTime as error:
+            ended.append(error.waited)
+
+    reading = threading.Thread(target=read, daemon=True)
+    with database.writing():
+        reading.start()
+        _until(lambda: database._turns._reads)
+        time.sleep(held)
+    reading.join(20)
+    assert ended == [waited]
+
+
 def test_a_turn_that_comes_as_the_wait_ends_is_taken_and_handed_on(
         database, monkeypatch):
     class Late(threading.Event):
@@ -174,20 +200,20 @@ def test_a_turn_that_comes_as_the_wait_ends_is_taken_and_handed_on(
     assert asking.ended() == ["read 1", "read 2"]
 
 
-@pytest.mark.parametrize("name, given, told", [
-    ("search_text", "harbour", "Give fewer words"),
-    ("read_message", "message:1", "Ask for it again")])
-def test_each_read_says_what_to_do_when_its_time_ran_out(
-        memory, database, monkeypatch, name, given, told):
-    """One that asked for a message is not told to give fewer words."""
+@pytest.mark.parametrize("name, given, what", [
+    ("search_text", "harbour", "The search could not be made in time"),
+    ("read_message", "message:1", "The message could not be read in time")])
+def test_a_read_whose_time_went_in_waiting_is_told_to_ask_again(
+        memory, database, monkeypatch, name, given, what):
+    """And never to give fewer words, which would not have helped it."""
     record(memory, "The harbour")
     read = getattr(memory, name)
     monkeypatch.setattr(limits, "READING", 0.1)
     with database.writing():
         error, _ = _late(lambda: read(given))
-    assert error.kind == "out_of_time" and told in error.message
-    others = {"Give fewer words", "Ask for it again"} - {told}
-    assert not any(other in error.message for other in others)
+    assert error.kind == "out_of_time" and error.message.startswith(what)
+    assert "at work on something else. Ask for it again" in error.message
+    assert "fewer" not in error.message
     # And is answered once the memory is free.
     monkeypatch.undo()
     assert read(given)

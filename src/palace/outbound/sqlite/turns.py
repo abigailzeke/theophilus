@@ -44,7 +44,7 @@ class Turns:
                 # It may have come since the wait ended, and is then taken.
                 if not come.is_set():
                     waiting.remove(come)
-                    raise OutOfTime
+                    raise OutOfTime(waited=True)
         try:
             yield
         finally:

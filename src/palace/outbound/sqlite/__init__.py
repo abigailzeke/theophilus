@@ -24,6 +24,7 @@ from palace.ports.db import (
     Gone,
     Message,
     NewMessage,
+    OutOfTime,
     StorageUnavailable,
     Unit,
 )
@@ -79,12 +80,17 @@ class SqliteDatabase(Database):
 
     @contextmanager
     def reading(self, seconds: float, gone: Gone) -> Iterator[Unit]:
-        until = time.monotonic() + seconds
+        asked = time.monotonic()
         with self._unit(self._turns.reading(seconds),
-                        "BEGIN DEFERRED") as unit, driver.translated(), \
-                driver.ended_after(unit.connection,
-                                   until - time.monotonic(), gone):
-            yield unit
+                        "BEGIN DEFERRED") as unit:
+            begun = time.monotonic()
+            try:
+                with driver.translated(), driver.ended_after(
+                        unit.connection, asked + seconds - begun, gone):
+                    yield unit
+            except OutOfTime as error:
+                raise OutOfTime(waited=begun - asked >
+                                time.monotonic() - begun) from error
 
     def places(self, texts: Sequence[str], words: Sequence[str], most: int,
                seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:

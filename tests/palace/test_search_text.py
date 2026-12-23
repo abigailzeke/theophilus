@@ -327,6 +327,7 @@ def test_a_read_that_takes_too_long_is_ended(memory, monkeypatch):
         with pytest.raises(Failure, match="took too long") as failure:
             memory.search_text(SLOW_WORDS)
     assert failure.value.kind == "out_of_time"
+    assert "Give fewer words" in failure.value.message
     assert time.monotonic() - began < 8
     # And the next is answered.
     assert _texts(memory.search_text("nothing")) == ["nothing"]

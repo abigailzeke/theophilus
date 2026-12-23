@@ -45,7 +45,13 @@ class StorageUnavailable(Exception):
 
 class OutOfTime(Exception):
     """A read was ended before it was done: the time it was given had
-    passed, or its caller had gone."""
+    passed, or its caller had gone. waited is true when the wait for its
+    turn is what took the time: it had not begun, or had waited for longer
+    than it read."""
+
+    def __init__(self, waited: bool = False) -> None:
+        super().__init__()
+        self.waited = waited
 
 
 # Whether the caller of a read has gone, so that nobody waits for it.

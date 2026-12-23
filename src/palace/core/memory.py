@@ -52,10 +52,14 @@ KINDS = (MESSAGE,)
 _GO_ON = (" Go on without it, tell the user that the memory cannot be read "
           "at present, and try again later.")
 
-# What each function that reads says when its time ran out. A message is
-# found by its number at once, so that only the wait for its turn is long.
+# What each function that reads says when its time ran out. Fewer words help
+# a search that was slow, and not one whose time went in waiting for others.
+# A message is found by its number at once, so that only its wait is long.
 _SEARCH_LATE = ("The search took too long, and was stopped. Give fewer words, "
                 "or words that fewer messages hold.")
+_SEARCH_WAITED = ("The search could not be made in time, because the memory "
+                  "was at work on something else. Ask for it again, with the "
+                  "same words.")
 _MESSAGE_LATE = ("The message could not be read in time, because the memory "
                  "was at work on something else. Ask for it again.")
 
@@ -119,8 +123,8 @@ class Memory:
         if not looked_for:
             return {"rows": [], "next": None}
         hour = self._day_start_hour()
-        with _read(_SEARCH_LATE), self._database.reading(limits.READING,
-                                                         gone) as unit:
+        with _read(_SEARCH_LATE, _SEARCH_WAITED), \
+                self._database.reading(limits.READING, gone) as unit:
             newest, given = before[MESSAGE] if before else (
                 unit.newest_message(), 0)
             found = unit.search_messages(
@@ -197,13 +201,15 @@ def _stored(then: str = "") -> Iterator[None]:
 
 
 @contextmanager
-def _read(late: str) -> Iterator[None]:
-    """The same for a read, which is told late when its time ran out."""
+def _read(late: str, waited: str | None = None) -> Iterator[None]:
+    """The same for a read, which is told late when its time ran out, or
+    waited, where it is given, when that time went in waiting."""
     try:
         with _stored(_GO_ON):
             yield
     except OutOfTime as error:
-        raise Failure(OUT_OF_TIME, late) from error
+        raise Failure(OUT_OF_TIME, waited if waited and error.waited
+                      else late) from error
 
 
 def _one_line(text: str, name: str) -> None:
