@@ -8,14 +8,15 @@
 // pointer, where the device has one, and of each while it is pressed, the
 // one filled with amber keeping its fill, while one held lights for neither;
 // and the circle of an initial holds
-// 3 to 1 against the glass it lies on. A control in one draws nothing of its own
+// 3 to 1 against the glass it lies on. Its edge is seen, a dark line all
+// round and a bright one along the top, over grey and over the page itself. A control in one draws nothing of its own
 // at rest, and focused it is filled with the page's ground, on which its
 // ring holds 3 to 1 over black and over white. The scroll edge lets no
 // letter of what passes be read, but in the theme's top-foot at its foot, of
 // whatever size that is. glassLook is
 // exported, and the drives of the App read its glasses by it.
 
-import { inksBack, inksOff, leastRound, leastUnder, ringSeen, sharpest } from '../pixels.mjs'
+import { edgeDrawn, inksBack, inksOff, leastRound, leastUnder, ringSeen, sharpest } from '../pixels.mjs'
 
 const STATES = ['glass-named', 'glass-named-long', 'glass-controls', 'glass-control', 'glass-words', 'glass-spinner']
 const two = (value) => Math.round(value * 100) / 100
@@ -62,6 +63,18 @@ export default async function glass(kit) {
   const circles = await overBoth('glass-named', async () => [{ ratio: two(await leastRound(page, circle)) }])
   check('glass-named: over black and over white, the circle of an initial holds 3 to 1 against the glass', circles.length === 2 && circles.every(({ ratio }) => ratio >= 3), JSON.stringify(circles))
   console.log(`  ${kit.mode.name}: the circle of an initial, ${circles.map(({ ratio, over }) => `${ratio} over ${over}`).join(', ')}`)
+
+  // The edge, over the page's own ground and over a grey half way between
+  // black and white.
+  const edges = {}
+  for (const [over, colour] of [['the page', 'var(--color-background)'], ['grey', '#808080']]) {
+    await page.$eval(`${state('glass-words')} [data-testid=under]`, (ground, colour) => ground.style.setProperty('background-color', colour), colour)
+    await page.$eval(state('glass-words'), (element) => element.scrollIntoView({ block: 'center' }))
+    edges[over] = await edgeDrawn(page, `${state('glass-words')} [data-slot=glass]`)
+  }
+  await page.$eval(`${state('glass-words')} [data-testid=under]`, (ground) => ground.style.removeProperty('background-color'))
+  check('the edge: a dark line all round, and a bright one along the upper edge, over grey, and one of the two seen as well over the page\'s own ground', edges.grey.dark >= 15 && edges.grey.bright >= 50 && Math.max(edges['the page'].dark, edges['the page'].bright) >= 30, JSON.stringify(edges))
+  console.log(`  ${kit.mode.name}: the edge, in lightness of 255, ${Object.entries(edges).map(([over, { dark, bright }]) => `over ${over} ${dark} darker all round and ${bright} lighter along the top`).join('; ')}`)
 
   // The same where the glass is to hide what passes by its strength alone,
   // as the user asks for less transparency or for more contrast.

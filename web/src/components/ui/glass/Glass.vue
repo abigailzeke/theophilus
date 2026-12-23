@@ -9,12 +9,13 @@ import { GLASS } from '.'
 
 // A capsule of glass for one control, or for a few side by side, over a
 // view that passes beneath it: what passes is seen through it, blurred and
-// tinted, or, where the theme has it solid, hidden by the tint alone, and
-// its edge is a hairline of light. With forced colours, which draw no
-// shadow, its edge is an outline. It is as tall as a control's target, or
-// as what it holds where large text makes that taller, and round at its
-// ends. Over any content, black in light and white in dark among it, the
-// theme's ink holds 4.5 to 1 on it, and a control's mark 3 to 1.
+// tinted, or, where the theme has it solid, hidden by the tint alone. Its
+// edge is a bright line along the top and a fine dark one all round, and,
+// with forced colours, which draw no shadow, an outline. It is as tall as a
+// control's target, or as what it holds where large text makes that taller,
+// and round at its ends. Over any content, black in light and white in dark
+// among it, the theme's ink holds 4.5 to 1 on it, and a control's mark 3 to
+// 1.
 const props = withDefaults(defineProps<PrimitiveProps & {
   class?: HTMLAttributes['class']
 }>(), {

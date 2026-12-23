@@ -120,6 +120,44 @@ export function ratioOf(one, other) {
   return (high + 0.05) / (low + 0.05)
 }
 
+// How the edge of a capsule is drawn, read across the middle of each of its
+// sides, in lightness, of 255: how much darker the darkest point within 1.5
+// outside it is than what lies 3 outside, at the side where that is least;
+// and how much lighter the lightest point within 1.5 inside its upper edge
+// is than what lies 4 inside.
+export async function edgeDrawn(page, selector) {
+  const { left, top, right, bottom } = await page.$eval(selector, (part) => {
+    const box = part.getBoundingClientRect()
+    return { left: box.left + window.scrollX, top: box.top + window.scrollY, right: box.right + window.scrollX, bottom: box.bottom + window.scrollY }
+  })
+  const [x, y] = [(left + right) / 2, (top + bottom) / 2]
+  // Each side's points from 5 inside to 4 outside, a row or a column 1 wide.
+  const sides = [{ x, y: top - 4, width: 1, height: 9 }, { x, y: bottom - 5, width: 1, height: 9 }, { x: left - 4, y, width: 9, height: 1 }, { x: right - 5, y, width: 9, height: 1 }]
+  const read = []
+  for (const clip of sides) {
+    const picture = await page.screenshot({ clip, encoding: 'base64' })
+    read.push(await page.evaluate(async (picture, across) => {
+      const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const g = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+      g.drawImage(image, 0, 0)
+      const count = across ? image.width : image.height
+      return Array.from({ length: count }, (_, at) => {
+        const [r, green, b] = g.getImageData(across ? at : 0, across ? 0 : at, 1, 1).data
+        return 0.2126 * r + 0.7152 * green + 0.0722 * b
+      })
+    }, picture, clip.width > clip.height))
+  }
+  // The points of a side from its edge outwards: the second and the fourth
+  // side are read from the inside out, and the others from the outside in.
+  const scale = read[0].length / 9
+  const outwards = read.map((points, at) => (at % 2 ? points.slice(5 * scale) : points.slice(0, 4 * scale).reverse()))
+  const dark = Math.min(...outwards.map((points) => points[3 * scale] - Math.min(...points.slice(0, Math.ceil(1.5 * scale)))))
+  const inwards = read[0].slice(4 * scale)
+  const bright = Math.max(...inwards.slice(0, Math.ceil(1.5 * scale))) - inwards[4 * scale]
+  return { dark: Math.round(dark), bright: Math.round(bright) }
+}
+
 // The least contrast a round part has with what it lies on: at each of its
 // four sides, the colour drawn 2 inside its edge against the colour drawn 2
 // outside it.

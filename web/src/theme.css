@@ -372,11 +372,14 @@
     --blue-300: #8ab4ff;
   }
 
-  /* The elevations in light, which the shadows above are drawn through. */
+  /* The elevations in light, which the shadows above are drawn through. A
+     capsule of glass has a bright line along its upper edge, a fainter one
+     inside the rest of it, and a fine dark line all round, by which it is
+     seen over a page as pale, or as dark, as itself. */
   :root {
     --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
     --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
-    --elevation-glass: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(16 24 20 / 0.12), 0 2px 10px rgb(16 24 20 / 0.08);
+    --elevation-glass: inset 0 1px 0 rgb(255 255 255), inset 0 0 0 1px rgb(255 255 255 / 0.35), 0 0 0 0.5px rgb(16 24 20 / 0.32), 0 2px 10px rgb(16 24 20 / 0.1);
     --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
     --elevation-lg: 0 12px 32px rgb(16 24 20 / 0.14), 0 2px 8px rgb(16 24 20 / 0.08);
     --elevation-xl: 0 24px 64px rgb(16 24 20 / 0.24), 0 4px 16px rgb(16 24 20 / 0.1);
@@ -434,7 +437,7 @@
 
       --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
       --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
-      --elevation-glass: inset 0 0 0 1px rgb(255 255 255 / 0.09), inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 10px rgb(0 0 0 / 0.35);
+      --elevation-glass: inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 0 0.5px rgb(0 0 0 / 0.85), 0 2px 10px rgb(0 0 0 / 0.35);
       --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
       --elevation-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.4);
       --elevation-xl: 0 24px 64px rgb(0 0 0 / 0.7), 0 4px 16px rgb(0 0 0 / 0.5);
