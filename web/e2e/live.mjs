@@ -221,8 +221,10 @@ try {
     const fromB = b.requests.length
     await send(a.page, 'Plan five days in Florence, slowly.')
     await waitText(b.page, '[data-testid=user-message] [data-testid=message-text]', 'Plan five days in Florence, slowly.', 3000)
-    // The typing indicator, as the Mac shows it before the reply's first word.
-    await waitText(b.page, '[data-testid=replying]', 'Theo is typing', 3000)
+    // The dots, as the Mac shows them before the reply's first word, and
+    // what a screen reader hears of them.
+    await waitText(b.page, '[data-testid=replying]', 'Theo is replying', 3000)
+    await b.page.waitForSelector('[data-testid=agent-message] [data-slot=typing-dots]', { timeout: 3000 })
     await b.page.screenshot({ path: path.join(SHOTS, 'live-01-reply-on-its-way.png') })
     // While the reply streams on the Mac, the phone shows none of its words.
     const partial = []

@@ -6,7 +6,8 @@
 // The stream is framed as the real server frames it
 // (src/theophilus/adapters/inbound/api_server.py, _Events): HTTP/1.0,
 // written on the socket itself, its headers at the first write and not
-// before, so that the first byte waits for the first event or for a
+// before, so that the first byte waits for the message to be recorded,
+// which a comment tells, for the first event before that, or for a
 // keep-alive comment after keepAlive quiet milliseconds; and the
 // connection closed at its end. "Always allow" settles every other request
 // waiting that the grants it saved cover, by "grant". A refusal of a name
@@ -546,9 +547,10 @@ export function createStub({ root, fixtures }) {
       text: body.text,
       files: body.files ?? [],
       // Her message, its words of white space alone, sent with files,
-      // recorded as empty; or refused, as the memory refuses it, before
-      // the stream as a 400 and after its first byte as an error event,
-      // the turn then ended. Returns whether it was recorded.
+      // recorded as empty, and the stream opened, as the server opens it
+      // once the message is recorded; or refused, as the memory refuses it,
+      // before the stream as a 400 and after its first byte as an error
+      // event, the turn then ended. Returns whether it was recorded.
       record: () => {
         if (ended) return false
         const kind = !body.text.trim() && !body.files ? 'message_refused' : (body.files ?? []).some((file, position) => !nameable(file, body.id, position)) ? 'unknown_file' : null
@@ -568,6 +570,7 @@ export function createStub({ root, fixtures }) {
           return false
         }
         record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object))
+        if (!started) write(': recorded\n\n')
         return true
       },
       event(name, data) {

@@ -316,7 +316,7 @@ async function run(variant) {
     await second.page.click('[data-testid=names-form] button[type=submit]')
     await second.page.waitForSelector('#composer-text')
     // Being written, and then failed: nothing of their unfinished paragraph
-    // is drawn, the typing indicator standing for it.
+    // is drawn, the three dots standing for it.
     await second.page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     assert.equal(await second.page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
     assert.deepEqual(await second.page.evaluate(repliesLook), [], `${variant.name}: a reply of its dots alone, where it stands`)

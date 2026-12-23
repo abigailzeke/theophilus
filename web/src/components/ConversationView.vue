@@ -5,11 +5,12 @@
 // view, below the earlier messages (muted, paged by "Show earlier
 // messages"). Between sessions it shows a note on that session's memory
 // update. Also renders day headings, message times, permission and
-// failure notes, and the typing indicator. The agent's portrait and name
-// appear once the start of the conversation is reached. Suggested answers
-// appear under the first agent message; they fill MessageComposer and send
-// nothing. While the user has scrolled far up, the way back to the latest
-// message stands over the conversation's foot (JumpToLatest).
+// failure notes, and the three dots of a reply on its way. The agent's
+// portrait and name appear once the start of the conversation is reached.
+// Suggested answers appear under the first agent message; they fill
+// MessageComposer and send nothing. While the user has scrolled far up, the
+// way back to the latest message stands over the conversation's foot
+// (JumpToLatest).
 //
 // A message's files are drawn with it, in either direction (MessageFiles):
 // hers above her words, and his after his. A picture opens in the viewer,
@@ -89,16 +90,6 @@ const STAMP = 'px-1 text-xs text-muted-foreground tabular-nums'
 const TAPPED_STAMP = '-mb-3 pt-1 pb-3'
 const MENU = 'flex items-center gap-1 pt-1'
 const VIEW_LOG = '-my-3.5 px-3 text-sm focus-visible:relative focus-visible:z-1'
-// The typing indicator's dots: each rises and brightens in turn, and
-// stands still under reduced motion, fading from the first to the last.
-const DOTS = [
-  'motion-reduce:opacity-90',
-  'animation-delay-150 motion-reduce:opacity-60',
-  'animation-delay-300 motion-reduce:opacity-35',
-].map(
-  (each) =>
-    `size-1.5 rounded-full bg-muted-foreground animate-in fade-in-35 slide-in-from-bottom-0.5 animation-duration-600 direction-alternate repeat-infinite fill-mode-backwards ease-standard motion-reduce:animate-none ${each}`,
-)
 
 // A message's time: as shown, to the minute, and as ISO 8601 for its time
 // element.
@@ -246,6 +237,12 @@ function aboutFiles(id: string): AttachedFile[] {
 // Whether a message has words to draw in a tile of their own: a message of
 // files alone has none.
 const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text.trim() !== '' || !entry.files
+
+// Whether the three dots stand for what comes next of a reply that is on
+// its way: one indication at a time, so not beside a file's card, which
+// shows what the agent has made, nor under a permission request, which says
+// what the agent wants to do.
+const awaited = (entry: Extract<Entry, { type: 'agent' }>) => entry.streaming && !entry.files && !state.requests.length
 
 // Files dragged over the conversation are taken, and dropped go to the
 // tray of the box to type in.
@@ -609,18 +606,13 @@ onBeforeUnmount(() => {
             >
               <span class="sr-only"><bdi>{{ agent }}</bdi>: </span>
               <AgentTile v-if="entry.empty" data-testid="empty-reply" first class="self-start font-heading text-muted-foreground italic">{{ W.conversation.emptyReply }}</AgentTile>
-              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" />
+              <ReplyText v-else-if="worded(entry)" :text="entry.text" :arriving="entry.streaming" :sure="sureOf(entry)" :more="awaited(entry)" />
               <MessageFiles v-if="entry.files" :files="entry.files" side="agent" @view="(file) => emit('view', file)" @read="(file, card) => emit('read', file, card)" />
-              <!-- The typing indicator, once for the reply while it arrives,
-                   after its last tile and in none, where its next words will
-                   stand. -->
-              <p v-if="entry.streaming" data-testid="replying" class="flex h-6 items-center pl-3.5" role="status" :aria-label="W.conversation.typing(agent)">
-                <span data-testid="replying-says" class="sr-only">{{ W.conversation.typing(agent) }}</span>
-                <span data-testid="typing" class="inline-flex h-6 items-center gap-1.25 px-1" aria-hidden="true"
-                  ><span v-for="dot in DOTS" :key="dot" data-testid="typing-dot" :class="dot"></span
-                ></span>
-              </p>
             </div>
+            <!-- Said once, from the server's having her message to the
+                 reply's end, whatever comes and goes of the dots, and beside
+                 the words, which are busy while they arrive. -->
+            <p v-if="entry.streaming" data-testid="replying" class="sr-only" role="status">{{ W.conversation.replying(agent) }}</p>
             <button
               v-if="entry.about"
               :id="`more-${entry.key}`"

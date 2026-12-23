@@ -193,11 +193,11 @@ async function walk(theme, viewport, name) {
 
     // 2. The first message, with no suggestions while it is written, and
     // under it, once written, the answers the App suggests. Its first
-    // paragraph, whole, is drawn while the typing indicator still stands
-    // for the rest.
+    // paragraph, whole, is drawn while the three dots still stand for the
+    // rest.
     await tab.waitForFunction(() => {
       const message = document.querySelector('[data-testid=agent-message]')
-      return message?.querySelector('[data-testid=reply-tile]')?.textContent.trim() === 'Good evening, Ines.' && message.querySelector('[data-testid=replying]') !== null
+      return message?.querySelector('[data-testid=reply-tile]')?.textContent.trim() === 'Good evening, Ines.' && message.querySelector('[data-testid=typing]') !== null
     })
     assert.equal(await tab.$('[data-testid=suggested-answers]'), null, 'no suggestion while the first message is being written')
     release()

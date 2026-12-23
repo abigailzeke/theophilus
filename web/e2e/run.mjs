@@ -178,10 +178,13 @@ async function run(variant) {
     // A message and its streamed reply.
     let release
     const gate = new Promise((resolve) => (release = resolve))
-    // As the real server streams it: nothing at all until the first event
-    // or a keep-alive comment, and then the reply in many small pieces.
-    stub.state.keepAlive = 400
+    let take
+    const taken = new Promise((resolve) => (take = resolve))
+    // As the real server streams it: nothing at all until the message is
+    // recorded, then the stream's opening, and then the reply in many small
+    // pieces.
     stub.script(async (turn) => {
+      await taken
       turn.record()
       await turn.wait(1000)
       turn.piece('## Five days in Florence\n\nA plan, a day at a time:\n\n')
@@ -195,6 +198,12 @@ async function run(variant) {
     })
     await send(page, 'Plan five days in Florence for me.')
     await waitText(page, '[data-testid=message-status]', 'Sending…')
+    assert.equal(await page.$('[data-testid=user-message] [data-testid=stamp]'), null, 'a message the server does not yet have shows no time')
+    take()
+    await page.waitForSelector('[data-testid=user-message] [data-testid=stamp]')
+    assert.equal(await page.$('[data-testid=message-status]'), null, 'a message the server has is no longer being sent, though its reply has not begun')
+    await waitText(page, '[data-testid=agent-message] [data-testid=replying]', 'Theo is replying')
+    assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply of its dots alone, where it stands`)
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Five days in Florence')
     assert.ok(await page.$('[data-testid=replying]'), 'the reply is shown as being written while it streams')
     assert.deepEqual(await page.evaluate(repliesLook), [], `${variant.name}: a reply streaming, where it stands`)
@@ -202,7 +211,6 @@ async function run(variant) {
     await shot(page, '02a-streaming')
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The full itinerary')
-    stub.state.keepAlive = 15000
     await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
     await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '18%')
     const reply = await page.$eval('[data-testid=agent-message] [data-testid=message-text] [data-testid=reply-text]', (box) => ({

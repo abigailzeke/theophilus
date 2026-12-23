@@ -3,7 +3,7 @@
 // points at a scale of 2, and at a laptop's, 1280 by 800, in light and in
 // dark. It checks the gear named Settings; the context's ring in the box
 // to type in, empty and at 1% and 60%, in view at all times and at 320
-// points wide; the typing indicator in the agent's place, with its name,
+// points wide; the three dots in the agent's place, and what is said of them,
 // moving and still when less motion is asked for, at the first start too;
 // Settings under its title, below the top, in its four sections; the shell
 // setting's warning and the line under it; a permission request; the
@@ -85,7 +85,7 @@ try {
   }
   await firstStart()
   passed += 1
-  console.log('passed: the typing indicator at the first start, while the first words are on their way')
+  console.log('passed: the three dots at the first start, while the first words are on their way')
   await icons()
   passed += 1
   console.log('passed: the icons iOS Safari and a browser ask for at the root, served, opaque where iOS needs it')
@@ -240,11 +240,10 @@ async function run({ name, viewport, theme }) {
     })
     await screen('01-conversation-no-numbers', 'the conversation, with no numbers')
 
-    // A reply on its way: the typing indicator in the agent's place, with
-    // its name, its three dots moving, each rising in turn by the kit's
-    // animation, enter, and still when less motion is asked.
-    // The stream opens with a keep-alive comment, before any text.
-    stub.state.keepAlive = 200
+    // A reply on its way: the three dots in the agent's place, moving, each
+    // rising in turn by the kit's animation, enter, and still when less
+    // motion is asked; and one status, unseen, that says who is replying.
+    // The stream opens once the message is recorded, before any text.
     let release
     const gate = new Promise((resolve) => (release = resolve))
     stub.script(async (turn) => {
@@ -256,27 +255,26 @@ async function run({ name, viewport, theme }) {
     await send(page, 'When does the Uffizi open?')
     await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     const typing = await page.evaluate(() => {
-      const indicator = document.querySelector('[data-testid=agent-message] [data-testid=replying]')
-      const dots = [...indicator.querySelectorAll('[data-testid=typing-dot]')]
+      const said = [...document.querySelectorAll('[data-testid=agent-message] [role=status]')]
+      const typing = document.querySelector('[data-testid=agent-message] [data-testid=typing]')
+      const dots = [...typing.querySelectorAll('[data-slot=typing-dot]')]
       return {
-        role: indicator.getAttribute('role'),
-        name: indicator.getAttribute('aria-label'),
-        said: indicator.querySelector('[data-testid=replying-says]')?.textContent,
-        saidUnseen: window.e2e.unseen(indicator.querySelector('[data-testid=replying-says]')),
+        said: said.map((each) => each.textContent),
+        saidUnseen: said.every(window.e2e.unseen),
         dots: dots.length,
+        dotsUnheard: typing.getAttribute('aria-hidden') === 'true',
         moving: dots.map((dot) => getComputedStyle(dot).animationName),
-        alone: indicator.closest('[data-testid=agent-message] [data-testid=message-text]')?.textContent.replace(/\s+/g, ' ').trim(),
+        alone: typing.closest('[data-testid=message-text]')?.textContent.replace(/\s+/g, ' ').trim(),
         sentence: document.body.textContent.includes('The reply is being written.'),
       }
     })
     assert.deepEqual(typing, {
-      role: 'status',
-      name: 'Rowan is typing',
-      said: 'Rowan is typing',
+      said: ['Rowan is replying'],
       saidUnseen: true,
       dots: 3,
+      dotsUnheard: true,
       moving: ['enter', 'enter', 'enter'],
-      alone: 'Rowan: Rowan is typing',
+      alone: 'Rowan:',
       sentence: false,
     })
     await screen('02-typing', 'a reply on its way')
@@ -285,7 +283,7 @@ async function run({ name, viewport, theme }) {
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ])
     assert.deepEqual(
-      await page.$$eval('[data-testid=agent-message] [data-testid=typing-dot]', (dots) => dots.map((dot) => getComputedStyle(dot).animationName)),
+      await page.$$eval('[data-testid=agent-message] [data-slot=typing-dot]', (dots) => dots.map((dot) => getComputedStyle(dot).animationName)),
       ['none', 'none', 'none'],
       'the dots stay still when the system asks for less motion',
     )
@@ -294,7 +292,6 @@ async function run({ name, viewport, theme }) {
       { name: 'prefers-reduced-motion', value: 'no-preference' },
     ])
     release()
-    stub.state.keepAlive = 15000
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'The Uffizi opens at 8:15.')
     await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
 
@@ -489,7 +486,7 @@ async function run({ name, viewport, theme }) {
 }
 
 // The first start: the names confirmed, and the agent's first words on
-// their way, shown as the typing indicator in the agent's place.
+// their way, shown as the three dots in the agent's place.
 async function firstStart() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: false, agent: 'Rowan', user: null }
@@ -524,11 +521,11 @@ async function firstStart() {
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
     const typing = await page.evaluate(() => ({
-      name: document.querySelector('[data-testid=agent-message] [data-testid=replying]')?.getAttribute('aria-label'),
-      dots: document.querySelectorAll('[data-testid=agent-message] [data-testid=typing-dot]').length,
+      name: document.querySelector('[data-testid=agent-message] [data-testid=replying]')?.textContent,
+      dots: document.querySelectorAll('[data-testid=agent-message] [data-slot=typing-dot]').length,
       sentence: document.body.textContent.includes('The reply is being written.'),
     }))
-    assert.deepEqual(typing, { name: 'Rowan is typing', dots: 3, sentence: false })
+    assert.deepEqual(typing, { name: 'Rowan is replying', dots: 3, sentence: false })
     await sleep(250)
     await page.screenshot({ path: path.join(SHOTS, '02b-typing-first-words-phone-light.png') })
     release()
