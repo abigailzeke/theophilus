@@ -1,9 +1,9 @@
 // The pace of a reply's bubbles, by itself, on a fake clock: how long a
 // tile waits, by its sentences, in a browser with no segmenter too; each
 // tile after the first held until its own time has passed since the one
-// before it was drawn, one after another, to the reply's limit; which reply
-// is followed, and what lets it go for good, everything held then drawn at
-// once.
+// before it last changed, one after another, to the reply's limit; which
+// reply is followed, and what lets it go for good, everything held then
+// drawn at once.
 
 import { effectScope, nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -137,6 +137,35 @@ describe('a reply followed', () => {
     expect(await seen()).toEqual([3, true])
     expect(await after(1099)).toEqual([3, true])
     expect(await after(1)).toEqual([4, false])
+  })
+
+  it('has a wait counted from when the tile before last grew on screen, so that the one after a long list still has its pause', async () => {
+    const { world, seen, after } = told()
+    world.asked = 'm1'
+    await nextTick()
+    // A list written over two seconds, each line drawn as it comes, and the
+    // tile after it in 300 ms more.
+    let text = 'To pack:\n\n'
+    for (const [line, milliseconds] of [['- the tickets', 1000], ['- a coat', 1000], ['- the guide', 300]] as const) {
+      text += `${line}\n`
+      world.replies.m1 = { tiles: replyTiles(text), whole: false }
+      expect(await after(milliseconds)).toEqual([1, false])
+    }
+    world.replies.m1 = { tiles: replyTiles(`${text}\nShall I add a scarf?`, true), whole: true }
+    // It waits the rest of its 1,100 ms since the list's last line.
+    expect(await seen()).toEqual([1, true])
+    expect(await after(799)).toEqual([1, true])
+    expect(await after(1)).toEqual([2, false])
+  })
+
+  it('has each of two tiles of the same words wait its own time', async () => {
+    const { world, after } = told()
+    world.asked = 'm1'
+    await nextTick()
+    world.replies.m1 = { tiles: ['<p>Yes.</p>', '<p>Yes.</p>', '<p>Yes.</p>'], whole: true }
+    expect(await after(1100)).toEqual([2, true])
+    expect(await after(1099)).toEqual([2, true])
+    expect(await after(1)).toEqual([3, false])
   })
 
   it('has only the time its tiles are held, once they have come, counted toward its 10 s', async () => {
