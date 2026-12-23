@@ -72,12 +72,12 @@ _INT = ("status", "rows", "count", "limit", "parts", "characters", "queued",
         "output_tokens", "cache_read_tokens", "cache_write_tokens",
         "context_tokens", "context_window", "port", "tool_server_port",
         "deleted", "kept", "wait_seconds", "waited_ms", "bytes", "width",
-        "height", "dropped")
+        "height", "dropped", "subagents")
 _BOOL = ("created", "open", "next_page", "stored", "retried", "removed",
          "on", "ran", "wrapped", "resumed", "background", "connectors",
          "app_files", "names_saved", "every_shell_command", "in_time",
          "scheduler_stopped", "worker_stopped", "run_under_setting",
-        "present")
+        "present", "unfinished")
 _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "task_kind", "answer", "by", "reason", "why", "failure", "what",
          "subtype", "terminal_reason", "stop_reason", "decision", "error",
