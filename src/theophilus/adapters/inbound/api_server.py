@@ -38,7 +38,8 @@ gives its request and response.
   PUT    /api/agent-photo                   sets it
   DELETE /api/agent-photo                   removes it
   POST   /api/files                         receives a file for a message
-  GET    /api/files/<id>                    a message's file
+  GET    /api/files/<id>                    a message's file, or one listed
+  GET    /api/outputs                       the files under outputs/
   GET    /api/notices                       the stream of notices
   GET    /…                                 the App's own files"""
 
@@ -104,6 +105,7 @@ from theophilus.http_guard import (
     streamed_body,
 )
 from theophilus.notices import NoticeBoard
+from theophilus.outputs import UnknownCursor, output_served, outputs_page
 from theophilus.ports.log import (
     COMPONENTS,
     LEVELS,
@@ -112,7 +114,7 @@ from theophilus.ports.log import (
     Log,
     LogUnavailable,
 )
-from theophilus.ports.files import Files, is_id, new_id
+from theophilus.ports.files import Files, Opened, is_id, new_id
 from theophilus.ports.memory import (
     Attachment,
     AttachmentRefused,
@@ -290,6 +292,11 @@ FILE_BODY_REFUSED = {
 }
 TOLD_FILE = {"not_found": "No file has that ID.",
              "gone": "This file is no longer kept."}
+
+# The files under outputs/, as the App lists them, a page at a time, and
+# the message for a cursor not of the form a page gives.
+OUTPUTS_ROUTE = "/api/outputs"
+TOLD_OUTPUTS_CURSOR = "This page of files is not one the server gave."
 
 # How a file is served, by its media type: the type it is served as, and
 # its Content-Security-Policy. Every one but a PDF goes under the photo's
@@ -554,8 +561,9 @@ class ApiServer:
     socket_timeout: seconds a request's socket may wait.
     keep_alive: seconds between keep-alive comments on a quiet stream.
     files: the Files port, which keeps a message's files in the
-        Workspace, or None, as for a server that keeps none. With None,
-        both file routes are 404, as an unknown route is.
+        Workspace and lists those under outputs/, or None, as for a server
+        that keeps none. With None, both file routes and GET /api/outputs
+        are 404, as an unknown route is.
     record_attachment, attachment: the memory's, which record a file
         received before its message names it, and read one by its ID.
     clock: the time, an aware datetime, at which a file is received.
@@ -1924,42 +1932,68 @@ class _Handler(BaseHTTPRequestHandler):
             raise
 
     def _send_file(self, api: ApiServer, ident: str) -> None:
-        """GET /api/files/<id>: a message's file, its bytes as they lie.
+        """GET /api/files/<id>: a message's file, its bytes as they lie, or
+        a file under outputs/ by the ID GET /api/outputs lists it by.
 
         Content-Type is the media type recorded, never one from the
-        request: a picture's own, under PHOTO_POLICY; a PDF as
-        application/pdf under PDF_POLICY alone, framed by nothing and not
-        sandboxed, since a sandbox can stop a browser's own viewer; and
-        every text as text/plain; charset=utf-8, under PHOTO_POLICY. Every answer carries X-Content-Type-Options
-        nosniff, Cross-Origin-Resource-Policy same-origin and
-        Referrer-Policy no-referrer, as the photo does, and
+        request, or a listed file's, found from its bytes as it is served:
+        a picture's own, under PHOTO_POLICY; a PDF as application/pdf under
+        PDF_POLICY alone, framed by nothing and not sandboxed, since a
+        sandbox can stop a browser's own viewer; and every text as
+        text/plain; charset=utf-8, under PHOTO_POLICY. Every answer carries
+        X-Content-Type-Options nosniff, Cross-Origin-Resource-Policy
+        same-origin and Referrer-Policy no-referrer, as the photo does, and
         Content-Disposition inline, with the file's name as
         filename*=UTF-8'' in RFC 5987's percent-encoding; a 200, its
         Content-Length. A sent file is SENT_KEPT. A presented one, which
         the agent may change, is PRESENTED_KEPT, with an ETag of its size
         and its modification time in nanoseconds, quoted, and 304 when
-        If-None-Match holds it.
+        If-None-Match holds it; and so is a listed one.
 
-        404 "not_found" for an ID no attachment has; 410 "gone" when its
-        file is missing, or no longer a regular file inside the Workspace.
-        GET alone: any other method is 405, HEAD among them. The log keeps
-        the route by its template, never the ID."""
+        An ID no attachment has names the file under outputs/ that GET
+        /api/outputs lists by it, read through the Files port alone, and
+        held to the rules a listed file is held to (theophilus.outputs):
+        refused by them, it is 400 "bad_name", 413 "too_large", 415
+        "unsupported_type" or 422 "unreadable" or "too_many_pixels", as
+        POST /api/files refuses a file.
+
+        404 "not_found" for an ID no attachment and no listed file has, or
+        not of the form of one, which is never looked up; 410 "gone" when
+        an attachment's file is missing, or no longer a regular file inside
+        the Workspace. GET alone: any other method is 405, HEAD among them.
+        The log keeps the route by its template, never the ID."""
         if api.files is None:
             return self._refuse(404, "not_found", "There is no such route.")
         held = api.attachment(ident) if is_id(ident) else None
-        if held is None:
+        if held is not None:
+            opened = api.files.open(held.path)
+            if opened is None:
+                return self._refuse(410, "gone", TOLD_FILE["gone"])
+            return self._serve_file(opened, held.name, held.media_type,
+                                    sent=held.direction == "sent")
+        try:
+            listed = output_served(api.files, ident) if is_id(ident) \
+                else None
+        except FileRefused as refused:
+            status, told = FILE_REFUSED[refused.kind]
+            return self._refuse(status, refused.kind, told)
+        if listed is None:
             return self._refuse(404, "not_found", TOLD_FILE["not_found"])
-        opened = api.files.open(held.path)
-        if opened is None:
-            return self._refuse(410, "gone", TOLD_FILE["gone"])
+        opened, found, name = listed
+        self._serve_file(opened, name, found.media_type, sent=False)
+
+    def _serve_file(self, opened: Opened, name: str, media_type: str, *,
+                    sent: bool) -> None:
+        """Serve an opened file's bytes, from its stream's start, as
+        _send_file says, and close it."""
         with opened.stream as stream:
-            served, policy = _served_as(held.media_type)
+            served, policy = _served_as(media_type)
             headers = {"Content-Type": served, **PHOTO_HEADERS,
                        "Content-Security-Policy": policy,
                        "Content-Disposition": "inline; filename*=UTF-8''" +
-                       quote(held.name, safe="!")}
+                       quote(name, safe="!")}
             fresh = False
-            if held.direction == "sent":
+            if sent:
                 headers["Cache-Control"] = SENT_KEPT
             else:
                 tag = f'"{opened.bytes}-{opened.changed}"'
@@ -1969,8 +2003,8 @@ class _Handler(BaseHTTPRequestHandler):
                 fresh = asked is not None and _tag_held(asked, tag)
             try:
                 self.send_response(304 if fresh else 200)
-                for name, value in headers.items():
-                    self.send_header(name, value)
+                for header, value in headers.items():
+                    self.send_header(header, value)
                 if not fresh:
                     self.send_header("Content-Length", str(opened.bytes))
                 self.end_headers()
@@ -1984,6 +2018,37 @@ class _Handler(BaseHTTPRequestHandler):
             except OSError:
                 # The caller has gone.
                 pass
+
+    def _outputs(self, api: ApiServer) -> None:
+        """GET /api/outputs: the files under outputs/ in the Workspace, a
+        page at a time, read through the Files port alone: no model, no
+        provider and no memory, and nothing recorded.
+
+        Returns {"files", "before"}: at most OUTPUTS_PAGE files, newest
+        first by when each was last changed, then by ID, each {"id",
+        "name", "media_type", "bytes", "width", "height", "direction",
+        "folder", "changed", "refused"} (theophilus.outputs, output_shown),
+        by whose ID GET /api/files/<id> serves its bytes; and "before",
+        the cursor of the next page, or null when none is left. With
+        ?before=<cursor>, the page after that cursor. A folder outputs/
+        that does not exist yet, or is a link, lists none, and no link
+        under it is followed.
+
+        400 "bad_request" for a cursor not of the form a page gives, or
+        given twice; 404, as an unknown route is, for a server that keeps
+        no files. GET alone."""
+        if api.files is None:
+            return self._refuse(404, "not_found", "There is no such route.")
+        cursors = [value for key, value in parse_qsl(
+            urlsplit(self.path).query, keep_blank_values=True)
+            if key == "before"]
+        if len(cursors) > 1:
+            return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
+        try:
+            page = outputs_page(api.files, cursors[0] if cursors else None)
+        except UnknownCursor:
+            return self._refuse(400, "bad_request", TOLD_OUTPUTS_CURSOR)
+        self._json(200, page)
 
     def log_request(self, code: Any = "-", size: Any = "-") -> None:
         # Requests are recorded by _record instead.
@@ -2070,6 +2135,8 @@ HANDLERS: dict[tuple[str, str], Route] = {
     (FILES, "POST"): lambda handler, api, ident: handler._receive_file(api),
     (FILE, "GET"): lambda handler, api, ident:
         handler._send_file(api, ident),
+    # The files under outputs/, listed from the Workspace alone.
+    (OUTPUTS_ROUTE, "GET"): lambda handler, api, ident: handler._outputs(api),
 }
 
 # The methods each route takes, in order, read from HANDLERS.
