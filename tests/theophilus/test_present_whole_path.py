@@ -33,15 +33,18 @@ WRITTEN = "outputs/kestrel-notes.md"
 WORDS = "# Kestrel\n\nThe boathouse opens at nine.\n"
 
 
-def tool_call(url, name, arguments):
-    """Calls a tool of the Tool server at url, as Claude Code does, and
-    gives its result's text and whether it is an error."""
+def tool_call(url, name, arguments, ident=None):
+    """Calls a tool of the Tool server at url, as Claude Code does, by the
+    call's ID when one is given, and gives its result's text and whether it
+    is an error."""
     found = re.fullmatch(r"http://([0-9.]+):([0-9]+)(/mcp)", url)
     connection = http.client.HTTPConnection(found.group(1),
                                             int(found.group(2)), timeout=20)
     connection.request("POST", "/mcp", body=json.dumps(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-         "params": {"name": name, "arguments": arguments}}).encode(),
+         "params": {"name": name, "arguments": arguments,
+                    **({} if ident is None else {"_meta": {
+                        "claudecode/toolUseId": ident}})}}).encode(),
         headers={"Content-Type": "application/json",
                  "mcp-protocol-version": "2025-11-25"})
     result = json.loads(connection.getresponse().read())["result"]

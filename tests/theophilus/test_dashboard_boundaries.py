@@ -5,8 +5,8 @@ those two, the file knows the interface it is reached by and the writer of a
 whole file, and the join knows the three interfaces it joins and none of
 what is behind them. And what may know of the work queue: the tools that
 change it, the panel that shows it, the log that records it and the root
-that wires them, so that nothing that decides a permission reads an
-item."""
+that wires them, so that nothing that decides a permission reads an item;
+and what tells whose a call is knows no other module either."""
 
 import pytest
 
@@ -14,6 +14,7 @@ from test_boundaries import KNOWN, imports, is_standard
 
 BLOCKS = "theophilus.panel_blocks"
 PLAIN_TEXT = "theophilus.plain_text"
+CALLERS = "theophilus.callers"
 DEFINITIONS = "theophilus.panel_definitions"
 REGISTRY = "theophilus.tool_registry"
 QUEUE = "theophilus.work_queue"
@@ -23,6 +24,7 @@ TOOLS = "theophilus.queue_tools"
 MAY_KNOW = {
     REGISTRY: set(),
     PLAIN_TEXT: set(),
+    CALLERS: set(),
     BLOCKS: {PLAIN_TEXT},
     DEFINITIONS: {BLOCKS, PLAIN_TEXT},
     "theophilus.dashboard_file": {"theophilus.dashboard",

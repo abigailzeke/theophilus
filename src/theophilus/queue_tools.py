@@ -8,7 +8,9 @@ called with, and every word the Model reads of the queue.
   settle_item  takes an item off the queue, with what came of it
 
 The first and the last change the queue, and do so only while a message is
-being answered. While the queue's panel is hidden the user would not see an
+being answered, and only for the agent itself: a subagent's call is refused,
+and so is one whose caller cannot be told, by the call's ID. A subagent may
+read the queue. While the queue's panel is hidden the user would not see an
 item, so queue_item is refused with words that send the agent to the
 conversation, and opening tells nothing; the other two tools go on as they
 are. An item is about a file only where the user can open it: one under
@@ -117,6 +119,8 @@ READ = "read"
 EMPTY = "empty"
 BAD_ARGUMENTS = "bad_arguments"
 NO_TURN = "no_turn"
+FROM_SUBAGENT = "from_subagent"
+UNKNOWN_CALLER = "unknown_caller"
 HIDDEN = "hidden"
 NO_FILE = "no_file"
 UNAVAILABLE = "queue_unavailable"
@@ -132,6 +136,12 @@ TOLD = {
     SETTLED: "Item {item} is settled, and off the work queue.",
     NO_TURN: UNCHANGED + "no message is being answered. It can be changed "
                          "only while you reply to one.",
+    FROM_SUBAGENT: UNCHANGED + "only the agent changes it, and a subagent "
+                               "made this call. Put what you would ask in "
+                               "your answer to the agent.",
+    UNKNOWN_CALLER: UNCHANGED + "only the agent changes it, and who made "
+                                "this call could not be told. Ask in the "
+                                "conversation.",
     HIDDEN: UNCHANGED + "the user has hidden it. Ask in the conversation.",
     FULL: UNCHANGED + f"it holds {MOST_OPEN} open items, the most it can. "
                       f"Settle the ones that are done with {SETTLE_TOOL} "
@@ -205,6 +215,8 @@ class QueueTools:
 
     turn: returns the conversation ID of the user's message being answered,
         or None while none is.
+    agents_own: returns whether the call of an ID is the agent's own: False
+        for a subagent's, and None where it cannot be told, as for no ID.
     shown: returns whether the queue's panel is shown.
     files: the Files port, over the Workspace.
     notices: the Notices port, which hears each change.
@@ -213,26 +225,31 @@ class QueueTools:
     entries = ENTRIES
 
     def __init__(self, queue: WorkQueue, *, turn: Callable[[], str | None],
+                 agents_own: Callable[[str | None], bool | None],
                  shown: Callable[[], bool], files: Files, notices: Notices,
                  clock: Callable[[], datetime]) -> None:
         self._queue = queue
         self._turn = turn
+        self._agents_own = agents_own
         self._shown = shown
         self._files = files
         self._outputs = Outputs(files)
         self._notices = notices
         self._clock = clock
-        self._tools: Mapping[str, Callable[[dict[str, Any]], Said]] = {
+        self._tools: Mapping[
+            str, Callable[[dict[str, Any], str | None], Said]] = {
             QUEUE_TOOL: self._queue_item, READ_TOOL: self._read,
             SETTLE_TOOL: self._settle}
 
-    def call(self, name: str, arguments: Mapping[str, Any]) -> Said:
+    def call(self, name: str, arguments: Mapping[str, Any],
+             call: str | None) -> Said:
         """Call the tool named name, one of QUEUE_TOOLS. An argument that is
-        null is as one left out."""
+        null is as one left out. call is the call's ID, or None for one that
+        came with none."""
         given = {key: value for key, value in arguments.items()
                  if value is not None}
         try:
-            return self._tools[name](given)
+            return self._tools[name](given, call)
         except _Refused as refused:
             return refused.said
         except QueueRefused as refused:
@@ -240,9 +257,9 @@ class QueueTools:
         except (QueueUnread, OSError):
             return Said(UNAVAILABLE, TOLD[UNAVAILABLE])
 
-    def _queue_item(self, given: dict[str, Any]) -> Said:
+    def _queue_item(self, given: dict[str, Any], call: str | None) -> Said:
         _checked(QUEUE_TOOL, given)
-        self._changing()
+        self._changing(call)
         if not self._shown():
             raise _Refused(HIDDEN)
         number = given.pop("item", None)
@@ -256,7 +273,7 @@ class QueueTools:
         return Said(word, f"{before}{TOLD[word].format(item=made.item.id)}\n"
                           f"{_listed(made.unsettled, IN_SHORT)}")
 
-    def _read(self, given: dict[str, Any]) -> Said:
+    def _read(self, given: dict[str, Any], call: str | None) -> Said:
         _checked(READ_TOOL, given)
         most = given.get("settled")
         items = self._queue.unsettled() if most is None \
@@ -265,17 +282,21 @@ class QueueTools:
             return Said(EMPTY, NONE_OPEN if most is None else NONE_SETTLED)
         return Said(READ, _listed(items))
 
-    def _settle(self, given: dict[str, Any]) -> Said:
+    def _settle(self, given: dict[str, Any], call: str | None) -> Said:
         _checked(SETTLE_TOOL, given)
-        self._changing()
+        self._changing(call)
         self._queue.settle(given["item"], given["outcome"], self._clock())
         self._notices.announce(QUEUE)
         return Said(SETTLED, TOLD[SETTLED].format(item=given["item"]))
 
-    def _changing(self) -> None:
-        """Refuse a change while no message is being answered."""
+    def _changing(self, call: str | None) -> None:
+        """Refuse a change while no message is being answered, and one that
+        the agent itself does not make."""
         if self._turn() is None:
             raise _Refused(NO_TURN)
+        own = self._agents_own(call)
+        if own is not True:
+            raise _Refused(UNKNOWN_CALLER if own is None else FROM_SUBAGENT)
 
     def _file(self, given: Mapping[str, Any]) -> str | None:
         """The path, relative to the Workspace, of the file an item is

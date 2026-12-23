@@ -43,7 +43,9 @@ It serves a table of tools, each with its handler:
   spellings of one file's path are two attachments.
 - The work queue's tools, QUEUE_TOOLS, when the server is given them:
   theophilus.queue_tools holds what each is and does, and the server knows
-  of them their entries, and the word and the text a call comes to.
+  of them their entries, and the word and the text a call comes to. It
+  hands each call on with its ID, CALL_ID, by which they tell the agent's
+  own from a subagent's.
 - The permission tool, when the server is given one, under the name the
   composition root gives. It is Claude Code's, not the agent's, and the
   Model is not given it. Claude Code sends it each permission request,
@@ -80,13 +82,14 @@ It has no authentication: the agent's shell can reach it, which is why it
 serves only tools that are safe to call unasked: the search reads; the
 present tool shows the user, during a turn, a file already in the
 Workspace, refusing a link, a folder and anything outside; and the work
-queue's change nothing but the queue, during a turn. A browser cannot
-reach it. Before anything else is done, a request whose Host is missing or
-not allowed is refused with 421. Allowed are the loopback names (127.0.0.1,
-localhost and [::1]) with the server's port, and the given hosts, each a
-host or a host:port. Then a request that carries an Origin, which a browser
-sends and Claude Code does not, is refused with 403. The Host rule is the
-API server's, from http_guard.
+queue's change nothing but the queue, during a turn, for a call whose ID the
+turn's run gave as the agent's own, which one from the shell has not. A
+browser cannot reach it. Before anything else is done, a request whose Host
+is missing or not allowed is refused with 421. Allowed are the loopback
+names (127.0.0.1, localhost and [::1]) with the server's port, and the given
+hosts, each a host or a host:port. Then a request that carries an Origin,
+which a browser sends and Claude Code does not, is refused with 403. The
+Host rule is the API server's, from http_guard.
 
 A body is JSON, sent as application/json with its length, of at most
 BODY_LIMIT bytes. Each request is answered on its own thread, and a
@@ -256,6 +259,11 @@ PERMISSION_SCHEMA = {
 }
 PERMISSION_DESCRIPTION = ("Answers Claude Code's permission requests for "
                           "Theophilus.")
+
+# The member of a call's _meta in which Claude Code gives the call's ID, the
+# same as in its stream. Verified with Claude Code 2.1.357, for a call of the
+# agent's and for a subagent's.
+CALL_ID = "claudecode/toolUseId"
 
 # HTTP and JSON-RPC methods named in the log; any other is logged as "-".
 HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE",
@@ -661,6 +669,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.rpc_method: str | None = None
         self.outcome: str | None = None
         self.tool_name: str | None = None
+        # The ID the call came with, and the one its log entry keeps, a
+        # permission request's.
+        self.made: str | None = None
         self.call_id: str | None = None
         self.failure: str | None = None
         super().setup()
@@ -804,6 +815,9 @@ class _Handler(BaseHTTPRequestHandler):
             return None, (INVALID_PARAMS, f"Unknown tool: this server "
                                           f"serves {served}{alone}.")
         self.tool_name = name
+        meta = params.get("_meta")
+        made = meta.get(CALL_ID) if isinstance(meta, dict) else None
+        self.made = made if isinstance(made, str) else None
         arguments = params.get("arguments")
         if arguments is None:
             arguments = {}
@@ -894,7 +908,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _queue(self, arguments: dict) -> tuple[Any, Any]:
         """Call the work queue's tool of the call's name. Returns what it
         says, a tool error for each refusal."""
-        said = self.server.tools.queue.call(self.tool_name, arguments)
+        said = self.server.tools.queue.call(self.tool_name, arguments,
+                                            self.made)
         self.outcome = said.word
         return _text(said.text, error=said.refused), None
 

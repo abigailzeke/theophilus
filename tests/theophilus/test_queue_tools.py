@@ -45,11 +45,17 @@ PRINT = {"kind": "review", "question": "Is this map ready to print?",
          "file": MAP}
 UNCHANGED = "The work queue was not changed: "
 
+# The IDs of two calls of a run, the agent's own and a subagent's.
+OWN, SUBAGENTS = "toolu_made01", "toolu_made02"
+CHANGES = (("queue_item", PRINT), ("queue_item", {**DINNER, "item": 1}),
+           ("settle_item", {"item": 1, "outcome": "Done."}))
+
 
 class World:
     """A Tool server with the queue's tools alone beside the search, while
-    turn names the message being answered and shown says whether the
-    queue's panel is."""
+    turn names the message being answered, own says of each call's ID
+    whether it is the agent's, and shown says whether the queue's panel
+    is. A call is the agent's own unless meta says otherwise."""
 
     def __init__(self, directory):
         self.workspace = directory / "Workspace"
@@ -60,16 +66,22 @@ class World:
         self.settings.mkdir()
         self.queue = WorkQueue(self.settings)
         self.turn, self.shown = "m-7", True
+        self.own = {OWN: True, SUBAGENTS: False}
         self.at = AT
         self.notices, self.log = FakeNotices(), FakeLog()
         self.tools = QueueTools(
-            self.queue, turn=lambda: self.turn, shown=lambda: self.shown,
-            files=WorkspaceFiles(self.workspace), notices=self.notices,
-            clock=lambda: self.at)
+            self.queue, turn=lambda: self.turn, agents_own=self.own.get,
+            shown=lambda: self.shown, files=WorkspaceFiles(self.workspace),
+            notices=self.notices, clock=lambda: self.at)
         self.served = Server(FakeMemory(), queue=self.tools, log=self.log)
 
     def call(self, name, **arguments):
-        return self.served.call(arguments, name=name)
+        return self.by({"claudecode/toolUseId": OWN}, name, arguments)
+
+    def by(self, meta, name, arguments):
+        """Call a tool with meta as the call's _meta, or with none."""
+        return self.served.call(arguments, name=name,
+                                **({} if meta is None else {"_meta": meta}))
 
     def added(self, **asked):
         """Add an item, and give what the call returned."""
@@ -313,11 +325,38 @@ def test_the_queue_changes_only_while_a_message_is_being_answered(world):
     world.turn = None
     said = (UNCHANGED + "no message is being answered. It can be changed "
             "only while you reply to one.")
-    for name, given in (("queue_item", PRINT),
-                        ("queue_item", {**DINNER, "item": 1}),
-                        ("settle_item", {"item": 1, "outcome": "Done."})):
+    for name, given in CHANGES:
         assert world.unchanged(lambda: world.call(name, **given)) == said
     assert json.loads(world.call("read_queue")[0])[0]["item"] == 1
+
+
+@pytest.mark.parametrize("name, given", CHANGES)
+def test_a_subagents_change_is_refused_and_it_may_read(world, name, given):
+    world.added(**DINNER)
+    meta = {"claudecode/toolUseId": SUBAGENTS}
+    assert world.unchanged(lambda: world.by(meta, name, given)) == (
+        UNCHANGED + "only the agent changes it, and a subagent made this "
+        "call. Put what you would ask in your answer to the agent.")
+    assert world.log.entries[-1].fields["result"] == "from_subagent"
+    text, error = world.by(meta, "read_queue", {})
+    assert not error and json.loads(text)[0]["item"] == 1
+    assert world.call(name, **given)[1] is False
+
+
+@pytest.mark.parametrize("meta", [
+    None, {}, {"progressToken": 2}, "toolu_made01", [OWN],
+    {"claudecode/toolUseId": None}, {"claudecode/toolUseId": 7},
+    {"claudecode/toolUseId": [OWN]}, {"toolUseId": OWN},
+    {"claudecode/toolUseId": "toolu_made03"}], ids=repr)
+@pytest.mark.parametrize("name, given", CHANGES)
+def test_a_change_whose_caller_cannot_be_told_is_refused(world, name, given,
+                                                         meta):
+    world.added(**DINNER)
+    assert world.unchanged(lambda: world.by(meta, name, given)) == (
+        UNCHANGED + "only the agent changes it, and who made this call could "
+        "not be told. Ask in the conversation.")
+    assert world.log.entries[-1].fields["result"] == "unknown_caller"
+    assert world.by(meta, "read_queue", {})[1] is False
 
 
 def test_while_the_panel_is_hidden_he_is_sent_to_the_conversation(world):

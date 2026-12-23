@@ -1,16 +1,18 @@
 """The work queue on the whole path: the composition root on a temporary
 directory, a real memory, and a runner that stands in for Claude Code, whose
 message runs call the queue's tools on the Tool server as Claude Code calls
-them. What the agent asks is in the first panel of the dashboard and is
-announced; it outlasts a memory update and a restart, and is told to the
-agent as each conversation of its own begins; a hidden panel sends the agent
-to the conversation; what an item recommends decides no permission; and no
-word of an item reaches the memory or the log. Every item is made up."""
+them, each call in the run's stream too. What the agent asks is in the first
+panel of the dashboard and is announced; a subagent's call changes nothing;
+it outlasts a memory update and a restart, and is told to the agent as each
+conversation of its own begins; a hidden panel sends the agent to the
+conversation; what an item recommends decides no permission; and no word of
+an item reaches the memory or the log. Every item is made up."""
 
 import json
 import os
 import stat
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -39,10 +41,18 @@ MAP = {"kind": "review", "question": "Is the quillmoss map ready to print?",
        "file": "outputs/oltrarno-map.md"}
 
 
+# The start of the subagent that makes a call, and its ID.
+STARTED_BY, SUBAGENT = "toolu_made00", "agent_made01"
+
+
 class QueueRunner(ModelRunner):
     """ModelRunner, whose next message's run first calls the tools of
     calls, each by its name on the Tool server and its arguments: what each
-    returned is kept in said."""
+    returned is kept in said. The stream gives each call as it is made, or
+    late seconds after: as the agent's own, as a subagent's where a third
+    says SUBAGENT, and not at all where it says None."""
+
+    late = 0
 
     def __init__(self):
         super().__init__()
@@ -66,9 +76,33 @@ class Calling:
         url = json.loads(value(self.args, "--mcp-config"))["mcpServers"][
             "theophilus"]["url"]
         calls, self.runner.calls = self.runner.calls, []
-        self.runner.said = [tool_call(url, name, given)
-                            for name, given in calls]
-        yield from self.run.output()
+        lines = self.run.output()
+        for line in lines:
+            yield line
+            if json.loads(line).get("subtype") == "init":
+                break
+        self.runner.said = []
+        for number, (name, given, *whose) in enumerate(calls, 1):
+            ident = f"toolu_made0{number}"
+            asking = threading.Thread(
+                target=lambda: self.runner.said.append(
+                    tool_call(url, name, given, ident)))
+            if self.runner.late:
+                asking.start()
+                time.sleep(self.runner.late)
+            if whose != [None]:
+                yield json.dumps({
+                    "type": "assistant",
+                    **({"parent_tool_use_id": STARTED_BY,
+                        "agent_id": SUBAGENT} if whose
+                       else {"parent_tool_use_id": None}),
+                    "message": {"content": [{
+                        "type": "tool_use", "id": ident, "input": given,
+                        "name": f"mcp__theophilus__{name}"}]}})
+            if not self.runner.late:
+                asking.start()
+            asking.join(20)
+        yield from lines
 
 
 class World:
@@ -150,6 +184,44 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
     assert error is False
     assert [item["title"] for item in world.asked()] == [MAP["question"]]
     assert kinds(stream).count("queue") == 1
+
+
+def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):
+    done = {"item": 1, "outcome": "Booked for Thursday."}
+    said = world.message(
+        ("queue_item", DINNER), ("queue_item", MAP, SUBAGENT),
+        ("queue_item", {**MAP, "item": 1}, SUBAGENT),
+        ("settle_item", done, SUBAGENT), ("read_queue", {}, SUBAGENT))
+    assert [error for _, error in said] == [False, True, True, True, False]
+    assert all("a subagent made this call" in text for text, _ in said[1:4])
+    assert DINNER["question"] in said[4][0]
+    assert [item["title"] for item in world.asked()] == [DINNER["question"]]
+    # The log says whose each was, and why it came to nothing.
+    logged = [each.entry for each in entries(world.theophilus)]
+    assert [entry.fields.get("subagent") for entry in logged
+            if entry.name == "tool_called"] == [None, *[SUBAGENT] * 4]
+    assert [entry.fields["result"] for entry in logged
+            if entry.component == "tool_server" and entry.name == "request"
+            and entry.fields.get("tool")] == [
+        "queued", *["from_subagent"] * 3, "read"]
+    assert [entry.name for entry in logged
+            if entry.component == "work_queue"] == ["work_queue.add"]
+
+
+def test_a_call_the_run_did_not_make_changes_nothing(world):
+    """As one the agent's shell makes over the loopback port, by the ID of a
+    call of an earlier run, or by none."""
+    world.message(("queue_item", DINNER))
+    world.theophilus.callers._wait = 0.2
+    [(text, error)] = world.message(("queue_item", MAP, None))
+    assert error and "who made this call could not be told" in text
+    assert [item["title"] for item in world.asked()] == [DINNER["question"]]
+
+
+def test_a_call_that_comes_before_its_line_in_the_stream_is_the_agents(world):
+    world.runner.late = 0.3
+    [(_, error)] = world.message(("queue_item", DINNER))
+    assert error is False and len(world.asked()) == 1
 
 
 def test_a_call_with_no_message_being_answered_changes_nothing(world):

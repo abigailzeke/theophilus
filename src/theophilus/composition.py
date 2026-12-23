@@ -92,11 +92,16 @@ What the parts share:
   panel.
 - The work queue: what the agent asks the user, in a file beside the
   Settings file, behind a proxy for each caller: the Tool server, whose
-  tools for it change it while the API server is answering a message, and
-  are told by the dashboard whether its panel is shown; the dashboard,
-  whose panel shows it; and the Chat turn, which gives the provider the
-  open items to open a conversation with, while that panel is shown. The
-  tools announce each change to the notice board.
+  tools for it change it while the API server is answering a message, at
+  the agent's own call alone, and are told by the dashboard whether its
+  panel is shown; the dashboard, whose panel shows it; and the Chat turn,
+  which gives the provider the open items to open a conversation with,
+  while that panel is shown. The tools announce each change to the notice
+  board.
+- Whose a tool call is: the Chat turn's provider reports each call of a
+  message's run by its ID, with the subagent that made it, if one did.
+  Callers is told first, and then the log; and the queue's tools ask it by
+  the ID the call came to the Tool server with.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
@@ -208,6 +213,7 @@ from theophilus.adapters.outbound.claude_code import (
     FROM_SERVER_LIST,
     FROM_TOOL_SERVER,
     TOOLS,
+    Activity,
     ChildProcessRunner,
     ClaudeCodeProvider,
     Run,
@@ -227,6 +233,7 @@ from theophilus.adapters.outbound.sqlite_log import FILE_NAME as LOG_FILE
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.agent_photo import AgentPhoto
+from theophilus.callers import Callers
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
 from theophilus.conversation import memory_update
@@ -581,6 +588,17 @@ class Theophilus:
             self.guardrails.run_tools(tools)
             self.servers_seen.tools(tools)
 
+        # Whose each tool call of the run is, which the queue's tools ask:
+        # told of each before the log is.
+        self.callers = Callers()
+
+        def activity(done: Activity) -> None:
+            if done.kind == "run_started":
+                self.callers.run_started()
+            elif done.kind == "tool_called":
+                self.callers.called(done.call, done.subagent)
+            recorder.activity(done)
+
         chat_provider = ClaudeCodeProvider(
             self.runs,
             mcp_servers=lambda: settings_of["provider"].read().mcp_servers,
@@ -589,7 +607,7 @@ class Theophilus:
             on_servers=self.servers_seen.ran,
             on_subagents=self.subagents.hold,
             every_shell_command=self.guardrails.run_starts,
-            on_activity=recorder.activity, model=configuration.model,
+            on_activity=activity, model=configuration.model,
             chosen_models=chosen, on_model=self.models_used.ran,
             on_usage=self.usage.hold, now=clock,
             timeout=CHAT_TIMEOUT, workspace=str(configuration.workspace),
@@ -638,7 +656,8 @@ class Theophilus:
 
         self.queue_tools = queue_tools.QueueTools(
             self._queue_of["tool_server"],
-            turn=lambda: self.api.answering, shown=queue_shown,
+            turn=lambda: self.api.answering,
+            agents_own=self.callers.agents_own, shown=queue_shown,
             files=self._files_of["tool_server"],
             notices=recorder.proxy(self.notices, "tool_server", "notices"),
             clock=clock)

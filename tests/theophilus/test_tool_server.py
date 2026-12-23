@@ -105,11 +105,11 @@ class Server:
             assert response_headers["Content-Type"] == "application/json"
         return status, data
 
-    def call(self, arguments, name=SEARCH_TOOL):
-        """Calls a tool, and gives the result's text and whether it is an
-        error."""
-        status, data = self.rpc("tools/call", {"name": name,
-                                               "arguments": arguments})
+    def call(self, arguments, name=SEARCH_TOOL, **more):
+        """Calls a tool, with more as further params, and gives the
+        result's text and whether it is an error."""
+        status, data = self.rpc("tools/call", {
+            "name": name, "arguments": arguments, **more})
         assert status == 200 and data["id"] == 1
         [block] = data["result"]["content"]
         assert block["type"] == "text"
