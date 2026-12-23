@@ -71,9 +71,9 @@ def test_it_ships_with_the_package_beside_the_use_cases():
     assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
 
 
-def test_its_two_paragraphs_are_under_157_words_and_52():
+def test_its_two_paragraphs_are_under_157_words_and_47():
     assert len(f"{HEADING}\n\n{CAN}".split()) < 157
-    assert len(WRITES.split()) < 52
+    assert len(WRITES.split()) < 47
 
 
 def test_it_opens_with_a_heading_of_its_own_as_the_memorys_parts_do():
@@ -324,10 +324,9 @@ def test_it_tells_the_agent_to_write_as_in_a_messenger_to_one_person():
     assert re.split(r"(?<=\.)\s+", WRITES) == [
         "You are writing in a messenger, to one person.",
         "Write short messages, with no headings and no tables.",
+        "If the work needs headings, a table or length, put it in a file.",
         "For formatting, use only bold, italics, strikethrough, lists, "
-        "quotes and code, all in Markdown.",
-        f"Put work that needs headings, a table or length in a file under "
-        f"{OUTPUTS}/, and present it with {PRESENT_TOOL}."]
+        "quotes, code and links, in Markdown."]
 
 
 def test_how_the_agent_writes_names_no_product():
