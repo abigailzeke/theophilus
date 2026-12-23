@@ -2,8 +2,8 @@
 // DashboardBlock: one block of an opened panel, given to the kit's part for
 // its kind, whole and in words: its times by this device's clock and
 // calendar from `now`, its share in percent, and what is suggested in a
-// question as `agent`'s, the agent's name, or "" where it is not known. It
-// knows the block, and not whose it is.
+// question, or a reason given alone, as `agent`'s, the agent's name, or ""
+// where it is not known. It knows the block, and not whose it is.
 import { computed } from 'vue'
 import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
@@ -34,7 +34,8 @@ const rows = computed<{ of: Block, items: BlockItem[] }>((before) => {
 // A question in words, with the name of the file it is about.
 function asked({ number, asks, question, suggestion, why, fileName, picture }: Question): BlockQuestion {
   const suggested = suggestion === null ? null : { by: W.dashboard.suggests(props.agent), words: suggestion, stop: endsSentence(suggestion) ? '' : '.', why }
-  return { number, asks, says: W.dashboard.asks[asks], question, suggestion: suggested, file: fileName, picture }
+  const reason = suggestion === null && why !== null ? { by: W.dashboard.says(props.agent), words: why } : null
+  return { number, asks, says: W.dashboard.asks[asks], question, suggestion: suggested, reason, file: fileName, picture }
 }
 
 // Worked out from the block and the name alone, so that these too are the

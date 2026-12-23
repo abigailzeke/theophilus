@@ -1318,11 +1318,12 @@ export const W = {
     // A row's facts, in one line.
     between: ' · ',
     // What the agent asks: how many questions wait for the user; what each
-    // asks for, as a screen reader hears it where a mark is drawn; and whose
-    // the answer suggested under one is.
+    // asks for, as a screen reader hears it where a mark is drawn; whose the
+    // answer suggested under one is; and whose a reason with no answer is.
     forYou: (count: number) => `${figure(count)} for you`,
     asks: { answer: 'To answer:', review: 'To review:', comment: 'To comment on:' },
     suggests: (agent: string) => (agent ? `${isolated(agent)} suggests:` : 'The agent suggests:'),
+    says: (agent: string) => (agent ? `${isolated(agent)} says:` : 'The agent says:'),
     // The words that join a panel's own in the sentence a screen reader
     // hears of it at a glance (lib/glance.ts). They say nothing of what the
     // panel is about, so that they fit any tool's.

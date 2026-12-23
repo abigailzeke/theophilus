@@ -20,6 +20,8 @@ export default async function blockQuestions(kit) {
   }
   const suggested = await page.$eval(state('block-questions-asks'), suggestionLook)
   check('block-questions-asks: whose suggestion it is in grey, the suggestion in the text\'s colour, and its stop and its reason in grey, on one line where there is room', suggested.length === 0, suggested.join(' | '))
+  const alone = await page.$eval(state('block-questions-asks'), reasonLook)
+  check('block-questions-asks: a reason with no suggestion, whose it is and the reason, all of it in grey, on one line where there is room, with the file\'s name under it', alone.length === 0, alone.join(' | '))
   const long = await page.$eval(state('block-questions-long'), longLook)
   check('block-questions-long: a question past three lines is cut at three, and nothing under one is cut', long.length === 0, long.join(' | '))
   const pressed = await page.$$eval(`${kit.section} [data-slot=block-questions] *`, (all) => all.filter((each) => each.tabIndex >= 0 || getComputedStyle(each).cursor === 'pointer').map((each) => each.outerHTML.slice(0, 80)))
@@ -84,6 +86,21 @@ function suggestionLook(root) {
   if (JSON.stringify(found) !== JSON.stringify([grey, ink, grey])) problems.push(`in ${found.join(', ')}`)
   const said = line.textContent.trim()
   if (said !== 'Somebody suggests: A suggestion. Its reason, which is a sentence.') problems.push(said)
+  if (window.innerWidth > 600 && line.getClientRects()[0].height > 20.5) problems.push(`${line.getClientRects()[0].height} tall`)
+  return problems
+}
+
+// Runs in the page, on the same state, whose last question has a reason and
+// no suggestion.
+function reasonLook(root) {
+  const { colour } = window.e2e
+  const [line, file, ...more] = [...root.querySelectorAll('[data-slot=item]')].at(-1).querySelectorAll('[data-slot=item-description]')
+  const problems = more.length || !file ? [`${more.length + 1} lines more`] : []
+  const grey = colour('muted-foreground')
+  const found = [line, ...line.querySelectorAll('bdi')].map((each) => getComputedStyle(each).color)
+  if (JSON.stringify(found) !== JSON.stringify([grey, grey])) problems.push(`in ${found.join(', ')}`)
+  const said = [line, file].map((each) => each?.textContent.trim())
+  if (JSON.stringify(said) !== JSON.stringify(['Somebody says: A reason alone, which is a sentence.', 'a-file.md'])) problems.push(said.join(' | '))
   if (window.innerWidth > 600 && line.getClientRects()[0].height > 20.5) problems.push(`${line.getClientRects()[0].height} tall`)
   return problems
 }

@@ -9,11 +9,11 @@ import BlockPicture from './BlockPicture.vue'
 // split by the hairlines of the kit's list: at its start the mark of what
 // it asks for, which a screen reader hears in words; the question, whole
 // up to three lines; under it whose suggestion follows, that suggestion in
-// the text's colour, and why; and on a line of its own the name of the
-// file it is about. The file's picture stands small at the row's end. The
-// rows are to be read, and nothing in one can be pressed: after all it
-// holds, a row keeps the room of a small icon, for the mark of one that
-// can.
+// the text's colour, and why; or, with a reason and no suggestion, whose
+// that is, and the reason; and on a line of its own the name of the file
+// it is about. The file's picture stands small at the row's end. The rows
+// are to be read, and nothing in one can be pressed: after all it holds, a
+// row keeps the room of a small icon, for the mark of one that can.
 const props = defineProps<{
   items: readonly BlockQuestion[]
   class?: HTMLAttributes['class']
@@ -40,6 +40,9 @@ const props = defineProps<{
           </ItemTitle>
           <ItemDescription v-if="item.suggestion" class="text-pretty">
             {{ item.suggestion.by }} <bdi class="text-foreground">{{ item.suggestion.words }}</bdi>{{ item.suggestion.stop }} <bdi v-if="item.suggestion.why">{{ item.suggestion.why }}</bdi>
+          </ItemDescription>
+          <ItemDescription v-else-if="item.reason" class="text-pretty">
+            {{ item.reason.by }} <bdi>{{ item.reason.words }}</bdi>
           </ItemDescription>
           <ItemDescription v-if="item.file">
             <bdi>{{ item.file }}</bdi>
