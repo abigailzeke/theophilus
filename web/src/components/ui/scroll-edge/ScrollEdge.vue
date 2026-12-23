@@ -9,12 +9,16 @@ import { cn } from '@/lib/utils'
 // points above the foot, below whatever floats there. Each layer blurs what
 // the one before it left, and gives way higher up, so that what passes grows
 // sharp without a step.
+// Where each gives way is a share of the theme's top-foot, the room between
+// what floats there and the foot: the first two are whole down to the foot
+// of what floats, so that no letter is read beside it, and only the last
+// begins to give way above that.
 const props = defineProps<{ class?: HTMLAttributes['class'] }>()
 
 const LAYERS = [
-  'backdrop-blur-[2px] mask-b-from-[calc(100%-4px)] mask-b-to-100%',
-  'backdrop-blur-[4px] mask-b-from-[calc(100%-6px)] mask-b-to-100%',
-  'backdrop-blur-[8px] mask-b-from-[calc(100%-14px)] mask-b-to-[calc(100%-3px)]',
+  'backdrop-blur-[2px] mask-b-from-[calc(100%-var(--spacing-top-foot)*4/9)] mask-b-to-100%',
+  'backdrop-blur-[4px] mask-b-from-[calc(100%-var(--spacing-top-foot)*2/3)] mask-b-to-100%',
+  'backdrop-blur-[8px] mask-b-from-[calc(100%-var(--spacing-top-foot)*14/9)] mask-b-to-[calc(100%-var(--spacing-top-foot)/3)]',
 ]
 </script>
 

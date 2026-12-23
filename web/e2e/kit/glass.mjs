@@ -11,7 +11,8 @@
 // 3 to 1 against the glass it lies on. A control in one draws nothing of its own
 // at rest, and focused it is filled with the page's ground, on which its
 // ring holds 3 to 1 over black and over white. The scroll edge lets no
-// letter of what passes be read, but in its last 9 points. glassLook is
+// letter of what passes be read, but in the theme's top-foot at its foot, of
+// whatever size that is. glassLook is
 // exported, and the drives of the App read its glasses by it.
 
 import { inksBack, inksOff, leastRound, leastUnder, ringSeen, sharpest } from '../pixels.mjs'
@@ -154,22 +155,35 @@ export default async function glass(kit) {
   await page.evaluate(() => document.activeElement?.blur())
 
   // The scroll edge: words moved beneath it, a few points at a time, by a
-  // line's height. Above its last 9 points no letter is a tenth as sharp as
-  // it is below its foot.
+  // line's height. Above the theme's top-foot, its last 9 points, no letter
+  // is a tenth as sharp as it is below its foot, and so where that is given
+  // other sizes, since the edge gives way by shares of it.
   const edge = await page.$eval(state('scroll-edge'), (holder) => {
     holder.scrollIntoView({ block: 'center' })
     const box = holder.querySelector('[data-testid=edge]').getBoundingClientRect()
     return { x: box.left + 24 + window.scrollX, y: box.top + window.scrollY, width: Math.min(box.width - 48, 280), height: box.height }
   })
-  const letters = { edge: 0, below: 0 }
-  for (let up = 0; up < 24; up += 3) {
-    await page.$eval(`${state('scroll-edge')} [data-testid=passing]`, (words, up) => (words.style.marginTop = `${-up}px`), up)
-    letters.edge = Math.max(letters.edge, await sharpest(page, { ...edge, height: edge.height - 9 }))
-    letters.below = Math.max(letters.below, await sharpest(page, { ...edge, y: edge.y + edge.height, height: 48 }))
+  async function lettersOver(foot) {
+    const letters = { foot, edge: 0, below: 0 }
+    for (let up = 0; up < 24; up += 3) {
+      await page.$eval(`${state('scroll-edge')} [data-testid=passing]`, (words, up) => (words.style.marginTop = `${-up}px`), up)
+      letters.edge = Math.max(letters.edge, await sharpest(page, { ...edge, height: edge.height - foot }))
+      letters.below = Math.max(letters.below, await sharpest(page, { ...edge, y: edge.y + edge.height, height: 48 }))
+    }
+    await page.$eval(`${state('scroll-edge')} [data-testid=passing]`, (words) => words.style.removeProperty('margin-top'))
+    return letters
   }
-  await page.$eval(`${state('scroll-edge')} [data-testid=passing]`, (words) => words.style.removeProperty('margin-top'))
-  check('scroll-edge: no letter of what passes beneath it is a tenth as sharp, above its last 9 points, as it is below its foot', letters.below > 100 && letters.edge * 10 <= letters.below, JSON.stringify(letters))
+  const unread = ({ edge, below }) => below > 100 && edge * 10 <= below
+  const letters = await lettersOver(await page.evaluate(() => parseFloat(window.e2e.themed('width', '--spacing-top-foot'))))
+  check('scroll-edge: no letter of what passes beneath it is a tenth as sharp, above its last 9 points, as it is below its foot', letters.foot === 9 && unread(letters), JSON.stringify(letters))
   console.log(`  ${kit.mode.name}: scroll-edge, a letter's sharpness ${letters.edge} above its last 9 points, ${letters.below} below its foot`)
+  const others = []
+  for (const foot of [4, 16]) {
+    await page.evaluate((foot) => document.documentElement.style.setProperty('--spacing-top-foot', `${foot}px`), foot)
+    others.push(await lettersOver(foot))
+  }
+  await page.evaluate(() => document.documentElement.style.removeProperty('--spacing-top-foot'))
+  check('scroll-edge: with a top-foot of 4 and of 16, no letter is a tenth as sharp above it either', others.every(unread), JSON.stringify(others))
 }
 
 // Runs in the page: each of the glasses given, against the theme: its tint
