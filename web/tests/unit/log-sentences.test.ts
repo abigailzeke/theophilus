@@ -8,6 +8,13 @@ import { PARTS, sentenceOf, type LogEntry, type LogValue } from '../../src/lib/l
 import { W } from '../../src/lib/words'
 import server from '../../../src/theophilus/ports/log.py?raw'
 import recording from '../../../src/theophilus/recording.py?raw'
+import apiServer from '../../../src/theophilus/adapters/inbound/api_server.py?raw'
+import scheduler from '../../../src/theophilus/adapters/inbound/scheduler.py?raw'
+import worker from '../../../src/theophilus/adapters/inbound/worker.py?raw'
+import log from '../../../src/theophilus/adapters/outbound/sqlite_log.py?raw'
+import composition from '../../../src/theophilus/composition.py?raw'
+import guardrails from '../../../src/theophilus/guardrails.py?raw'
+import toolServer from '../../../src/theophilus/tool_server.py?raw'
 
 function entry(component: string, name: string, fields: Record<string, LogValue> = {}, outcome: string | null = null): LogEntry {
   return {
@@ -239,13 +246,15 @@ describe('a sentence for every entry of the design', () => {
     expect(says('work_queue', 'work_queue.add', agent, 'OSError')).toBe('Could not add an item to the work queue: OSError.')
   })
 
-  // What the server's own tables of the two name, so that an entry added to
-  // either there has a sentence here.
-  it.each([['DashboardFile', 'dashboard'], ['WorkQueue', 'work_queue']])('has a sentence for each call of the server’s %s that is logged', (interface_, part) => {
-    const table = recording.slice(recording.indexOf(`Table(${interface_}, "${part}"`))
-    const names = [...table.slice(0, table.indexOf('}, own=True)')).matchAll(/^ {4}"(\w+)": Member\(/gm)].map(([, name]) => `${part}.${name}`)
-    expect(names.length).toBeGreaterThan(1)
-    expect(names.filter((name) => says(part, name).startsWith(UNKNOWN))).toEqual([])
+  // What the server's own tables name, so that an entry added to any of them
+  // has a sentence here. A call is an entry of its caller's part, or of the
+  // table's own where the table says so.
+  it('has a sentence for each call of the server’s that is logged, in every one of its tables', () => {
+    const tables = [...recording.matchAll(/^\w+ = Table\(\w+, "(\w+)"([\s\S]*?)^\}(, own=True)?\)/gm)].map(([, part, members, own]) => ({ part, own, names: [...members.matchAll(/^ {4}"(\w+)": Member\(/gm)].map(([, name]) => `${part}.${name}`) }))
+    expect(tables.length).toBe(recording.split(' = Table(').length - 1)
+    expect(tables.map(({ part }) => part)).toEqual(expect.arrayContaining(['memory', 'files', 'dashboard', 'work_queue']))
+    expect(tables.filter(({ names }) => !names.length)).toEqual([])
+    expect(tables.flatMap(({ part, own, names }) => names.filter((name) => says(own ? part : 'api_server', name).startsWith(UNKNOWN)))).toEqual([])
   })
 
   // An entry of no call is in no table: recording.py records it by its part,
@@ -258,6 +267,23 @@ describe('a sentence for every entry of the design', () => {
     expect(recording).toContain('self.record(component, table.entry(name)')
     expect(entries).toContainEqual(['dashboard', 'order_ignored'])
     expect(entries.filter(([part, name]) => says(part, name).startsWith(UNKNOWN))).toEqual([])
+  })
+
+  // The parts that record entries of their own, each by its name alone; and
+  // the composition root, which records Theophilus's.
+  it.each([
+    ['guardrails', guardrails, 5],
+    ['tool_server', toolServer, 3],
+    ['scheduler', scheduler, 9],
+    ['worker', worker, 4],
+    ['api_server', apiServer, 5],
+    ['log', log, 5],
+    ['theophilus', composition, 6],
+  ])('has a sentence for each entry that %s records of its own', (part, source, least) => {
+    const call = part === 'theophilus' ? /\.record\("theophilus", "(\w+)"/g : /(?:\b_?record|_own)\(\s*(?:self\.api, |api, )?"(\w+)",/g
+    const names = [...source.matchAll(call)].map(([, name]) => name)
+    expect(new Set(names).size).toBeGreaterThanOrEqual(least)
+    expect(names.filter((name) => says(part, name).startsWith(UNKNOWN))).toEqual([])
   })
 
   it('has a component of its own for every component of the server’s log, which the filter offers in one part', () => {
@@ -349,6 +375,29 @@ describe('a sentence for every entry of the design', () => {
     expect(says('api_server', 'file_received', { media_type: 'application/pdf', bytes: 1 })).toBe('Received a file from the App: PDF, 1 byte.')
     expect(says('api_server', 'file_received', { media_type: 'application/x-made-up', bytes: 3 })).toBe('Received a file from the App: application/x-made-up, 3 bytes.')
     expect(says('api_server', 'file_received')).toBe('Received a file from the App.')
+  })
+
+  it('says what was done with the files of messages, in the memory and in the Workspace, by whether there was one, how many, and what came of it', () => {
+    const done = (name: string, fields: Record<string, LogValue> = {}) => says('api_server', name, fields, 'ok')
+    expect([done('memory.record_attachment', { created: true }), done('memory.record_attachment', { created: false })]).toEqual(['Recorded a file in the memory.', 'Recorded a file in the memory, already there.'])
+    expect([done('memory.attachment', { present: true }), done('memory.attachment', { present: false }), done('memory.attachment')]).toEqual(['Looked up a file in the memory: found.', 'Looked up a file in the memory: not found.', 'Looked up a file in the memory.'])
+    expect(done('memory.turn_attachments', { count: 2 })).toBe('Read the files presented with the reply: 2.')
+    expect(done('memory.unattached_attachments', { count: 0 })).toBe('Checked the memory for files that no message carries: 0.')
+    expect([done('memory.forget_attachment', { removed: true }), done('memory.forget_attachment', { removed: false })]).toEqual(['Removed a file that no message carries from the memory.', 'Kept a file in the memory, as a message carries it.'])
+    expect([done('files.store'), done('files.sent')]).toEqual(['Stored a file you sent.', 'Checked whether a file is one you sent.'])
+    expect([done('files.resolve', { present: true }), done('files.resolve', { present: false })]).toEqual(['Looked up a file in the Workspace: found.', 'Looked up a file in the Workspace: not found.'])
+    expect([done('files.open', { present: true }), done('files.open', { present: false })]).toEqual(['Opened a file in the Workspace.', 'Could not open a file in the Workspace.'])
+    expect([done('files.remove', { removed: true }), done('files.remove', { removed: false })]).toEqual(['Deleted a file you sent, which no message carries.', 'Found no file you sent to delete.'])
+    expect([done('files.uploads', { count: 3 }), done('files.outputs', { count: 1200 })]).toEqual(['Listed the files you sent: 3.', 'Listed the files in the outputs folder: 1,200.'])
+    expect(done('files.clear_unfinished', { deleted: 1 })).toBe('Deleted what was left of files whose upload was cut off: 1.')
+    expect(['opened', 'gone', 'not_a_file', 'not_read', 'odd'].map((result) => done('files.open_output', { result }))).toEqual([
+      'Opened a file in the outputs folder.',
+      ...['it is no longer there', 'it is not a regular file', 'it cannot be read', 'odd'].map((why) => `Could not open a file in the outputs folder: ${why}.`),
+    ])
+    expect([done('files.remove_output', { result: 'removed' }), done('files.remove_output', { result: 'gone' })]).toEqual(['Deleted a file in the outputs folder.', 'Could not delete a file in the outputs folder: it is no longer there.'])
+    expect(says('api_server', 'files.store', {}, 'FileRefused')).toBe('Storing a file you sent failed: FileRefused.')
+    expect([says('scheduler', 'forgot', { count: 1 }), says('scheduler', 'forgot', { count: 4 })]).toEqual(['Removed 1 file that no message carries.', 'Removed 4 files that no message carries.'])
+    expect(says('scheduler', 'forgetting_failed', { error: 'OSError' })).toBe('Could not remove the files that no message carries: OSError.')
   })
 
   it('says a file deleted from Files by its path in the Workspace, and nothing of it where the entry has none', () => {

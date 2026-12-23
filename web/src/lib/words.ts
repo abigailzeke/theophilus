@@ -472,6 +472,11 @@ const BY_PART: Record<string, Record<string, Say>> = {
     },
     rollup_failed: (f) => [t('Could not request a summary of '), ...period(f), ...error(f), t('.')],
     failed: (f) => [t('The Scheduler timer failed'), ...error(f), t('.')],
+    forgot: (f) => {
+      const count = f.count('count')
+      return [t(count !== null ? `Removed ${counted(count, 'file', 'files')} that no message carries.` : 'Removed the files that no message carries.')]
+    },
+    forgetting_failed: (f) => [t('Could not remove the files that no message carries'), ...error(f), t('.')],
     stopped: () => [t('The Scheduler stopped while waiting for a reply to finish.')],
   },
   // A permission request may be the agent's or a subagent's, and does not
@@ -633,6 +638,20 @@ interface Call {
   doing: Say
   // A sentence of its own for a call that failed.
   failed?: Say
+}
+
+// Whether a file was found, how many there were, and what came of opening
+// or deleting one in the outputs folder, each where the entry says so.
+const foundOne = (f: Facts): Said => {
+  const present = f.flag('present')
+  return present === null ? [] : [t(present ? ': found' : ': not found')]
+}
+const howMany = (f: Facts): Said => (f.count('count') !== null ? [t(`: ${figure(f.count('count') ?? 0)}`)] : [])
+const OUTPUT_REFUSED: Record<string, string> = { gone: 'it is no longer there', not_a_file: 'it is not a regular file', not_read: 'it cannot be read' }
+const outputSaid = (f: Facts, well: string, done: string, not: string): Said => {
+  const result = f.text('result')
+  if (result === null || result === well) return [t(done)]
+  return [t(`${not}: `), Object.hasOwn(OUTPUT_REFUSED, result) ? t(OUTPUT_REFUSED[result]) : s(result)]
 }
 
 const plainCall = (done: string, doing: string): Call => ({ done: () => [t(done)], doing: () => [t(doing)] })
@@ -801,6 +820,27 @@ const CALLS: Record<string, Call> = {
     },
     doing: () => [t('Retrying the memory update of a session')],
   },
+  // A message's files in the memory, by whether there is one and how many.
+  'memory.record_attachment': {
+    done: (f) => [t(f.flag('created') === false ? 'Recorded a file in the memory, already there' : 'Recorded a file in the memory')],
+    doing: () => [t('Recording a file in the memory')],
+  },
+  'memory.attachment': {
+    done: (f) => [t('Looked up a file in the memory'), ...foundOne(f)],
+    doing: () => [t('Looking up a file in the memory')],
+  },
+  'memory.turn_attachments': {
+    done: (f) => [t('Read the files presented with the reply'), ...howMany(f)],
+    doing: () => [t('Reading the files presented with the reply')],
+  },
+  'memory.unattached_attachments': {
+    done: (f) => [t('Checked the memory for files that no message carries'), ...howMany(f)],
+    doing: () => [t('Checking the memory for files that no message carries')],
+  },
+  'memory.forget_attachment': {
+    done: (f) => [t(f.flag('removed') === false ? 'Kept a file in the memory, as a message carries it' : 'Removed a file that no message carries from the memory')],
+    doing: () => [t('Removing a file that no message carries from the memory')],
+  },
   'memory.close': plainCall('Closed the memory', 'Closing the memory'),
   'provider.submit': {
     done: (f) => {
@@ -815,6 +855,42 @@ const CALLS: Record<string, Call> = {
     done: () => [t('Sent a memory task’s prompt to the agent')],
     doing: () => [t('Sending a memory task’s prompt to the agent')],
     failed: providerFailed('Sending a memory task’s prompt to the agent failed'),
+  },
+  // The files in the Workspace, by whether there is one, how many, and what
+  // came of it: never a name or a path.
+  'files.store': plainCall('Stored a file you sent', 'Storing a file you sent'),
+  'files.resolve': {
+    done: (f) => [t('Looked up a file in the Workspace'), ...foundOne(f)],
+    doing: () => [t('Looking up a file in the Workspace')],
+  },
+  'files.open': {
+    done: (f) => [t(f.flag('present') === false ? 'Could not open a file in the Workspace' : 'Opened a file in the Workspace')],
+    doing: () => [t('Opening a file in the Workspace')],
+  },
+  'files.sent': plainCall('Checked whether a file is one you sent', 'Checking whether a file is one you sent'),
+  'files.remove': {
+    done: (f) => [t(f.flag('removed') === false ? 'Found no file you sent to delete' : 'Deleted a file you sent, which no message carries')],
+    doing: () => [t('Deleting a file you sent, which no message carries')],
+  },
+  'files.uploads': {
+    done: (f) => [t('Listed the files you sent'), ...howMany(f)],
+    doing: () => [t('Listing the files you sent')],
+  },
+  'files.clear_unfinished': {
+    done: (f) => [t('Deleted what was left of files whose upload was cut off'), ...(f.count('deleted') !== null ? [t(`: ${figure(f.count('deleted') ?? 0)}`)] : [])],
+    doing: () => [t('Deleting what was left of files whose upload was cut off')],
+  },
+  'files.outputs': {
+    done: (f) => [t('Listed the files in the outputs folder'), ...howMany(f)],
+    doing: () => [t('Listing the files in the outputs folder')],
+  },
+  'files.open_output': {
+    done: (f) => outputSaid(f, 'opened', 'Opened a file in the outputs folder', 'Could not open a file in the outputs folder'),
+    doing: () => [t('Opening a file in the outputs folder')],
+  },
+  'files.remove_output': {
+    done: (f) => outputSaid(f, 'removed', 'Deleted a file in the outputs folder', 'Could not delete a file in the outputs folder'),
+    doing: () => [t('Deleting a file in the outputs folder')],
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
   'user_settings.read': plainCall('Read the settings', 'Reading the settings'),
