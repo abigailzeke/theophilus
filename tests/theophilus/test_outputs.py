@@ -458,8 +458,64 @@ def test_a_picture_is_told_by_its_bytes_read_once_for_each_version(files):
         assert len(opened) == 6
     # Another version of it is another file.
     put(files, "pier.md", MARKDOWN, minutes=10)
-    assert made.is_picture(made.newest(1)[0]) is False
+    for _ in range(2):
+        assert made.is_picture(made.newest(1)[0]) is False
     assert len(opened) == 7
+
+
+def test_only_what_begins_as_a_picture_is_read_past_its_first_bytes(files):
+    picture = png(9, 11, b"x" * outputs.PIECE * 2)
+    put(files, "map.png", picture, minutes=4)
+    put(files, "long.csv", b"day,km\n" * 100_000, minutes=3)
+    put(files, "tickets.pdf", PDF + b"\x00" * outputs.PIECE * 3, minutes=2)
+    put(files, "archive.zip", b"PK\x03\x04" * 5000, minutes=1)
+    put(files, "short.md", b"Pier", minutes=0)
+    made, read = Outputs(files), read_of(files)
+    newest = made.newest(5)
+    for _ in range(2):  # And once for each version.
+        assert [made.is_picture(each) for each in newest] == [
+            True, False, False, False, False]
+        assert read == {f"{OUTPUTS}/map.png": 12 + len(picture),
+                        f"{OUTPUTS}/long.csv": 12,
+                        f"{OUTPUTS}/tickets.pdf": 12,
+                        f"{OUTPUTS}/archive.zip": 12,
+                        f"{OUTPUTS}/short.md": 4}
+
+
+def test_a_file_known_by_its_first_bytes_is_still_told_whole_for_a_page(
+        files):
+    put(files, "plan.md", MARKDOWN)
+    made = Outputs(files)
+    newest, = made.newest(1)
+    assert made.is_picture(newest) is False
+    shown, = made.page()["files"]
+    assert (shown["media_type"], shown["refused"]) == ("text/markdown", None)
+    # And what a page knows of it is not forgotten for the first bytes.
+    opened = opened_of(files)
+    assert made.is_picture(newest) is False
+    assert made.page()["files"] == [shown] and opened == []
+
+
+def test_a_file_whose_first_bytes_cannot_be_read_is_no_picture_for_now(
+        files):
+    put(files, "map.png", png())
+    opening, streams = files.open_output, []
+
+    def failing(path):
+        opened = opening(path)
+
+        def read(size=-1):
+            raise OSError("the disk")
+        opened.stream.read = read
+        streams.append(opened.stream)
+        return opened
+    files.open_output = failing
+    made = Outputs(files)
+    newest, = made.newest(1)
+    assert made.is_picture(newest) is False
+    assert [stream.closed for stream in streams] == [True]
+    files.open_output = opening
+    assert made.is_picture(newest) is True
 
 
 def test_a_file_gone_since_it_was_listed_is_no_picture(files):

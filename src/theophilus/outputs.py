@@ -18,13 +18,14 @@ Whether a file can be opened is decided by the rules a file presented is
 held to (theophilus.file_types): its name, its size, and what its bytes
 are. One that cannot be is listed with the kind of its refusal, a word of
 those rules, or the port's NOT_READ for one the server cannot read. Only
-the files of a page, and those is_picture is asked about, are read, and
-only as far as their type needs: a PDF to its head, any other file whole.
-What a file's bytes are is then kept in the process, by its path, its size
-and when it was changed, so that one version of a file is read for it once,
-however often it is listed or served: for at most VERDICTS_KEPT files, the
-one asked for longest ago let go of first. Nothing else is kept, and
-nothing is read but through the port."""
+the files of a page are read, and only as far as their type needs: a PDF
+to its head, any other file whole. One that is_picture is asked about is
+read whole only where its first bytes are a picture's. What a file's bytes
+are is then kept in the process, by its path, its size and when it was
+changed, so that one version of a file is read for it once, however often
+it is listed or served: for at most VERDICTS_KEPT files, the one asked for
+longest ago let go of first. Nothing else is kept, and nothing is read but
+through the port."""
 
 import hashlib
 import re
@@ -39,6 +40,7 @@ from theophilus import file_types
 from theophilus.file_types import (
     FileRefused,
     Found,
+    begins_as_picture,
     file_object,
     found_in,
     is_name,
@@ -102,11 +104,13 @@ class Outputs:
     def __init__(self, files: Files) -> None:
         self._files = files
         # What each file's bytes are, by its path, with the version of it
-        # they were read of: its size and when it was changed. The lock is
-        # held while a file is read, one at a time, so that two callers
-        # never read one version twice.
+        # they were read of: its size and when it was changed. None where
+        # no more is known of a version than that it begins as no picture.
+        # The lock is held while a file is read, one at a time, so that two
+        # callers never read one version twice.
         self._verdicts: OrderedDict[str, tuple[tuple[int, int],
-                                               Found | str]] = OrderedDict()
+                                               Found | str | None]] = \
+            OrderedDict()
         self._reading = threading.Lock()
 
     def page(self, before: str | None = None) -> dict[str, Any]:
@@ -135,9 +139,22 @@ class Outputs:
 
     def is_picture(self, output: Output) -> bool:
         """Whether a file newest gave is a picture that can be opened, by
-        what its bytes are, read for it once as for a page. False for one
+        what its bytes are. One whose first bytes are no picture's is read
+        no further, and any other whole, each version once. False for one
         no longer there."""
-        told = self._listed(output)
+        path, version = output.path, (output.bytes, output.changed)
+        if _refused(path, output.bytes) is not None:
+            return False
+        with self._reading:
+            told = self._known(path, version)
+            if told is None and self._verdicts.get(path) == (version, None):
+                return False
+        if told is None:
+            opened = self._files.open_output(path)
+            if isinstance(opened, str):
+                return False
+            with opened.stream:
+                told = self._picture_in(path, opened)
         return isinstance(told, Found) and told.width is not None
 
     def open(self, path: str) -> tuple[Opened, Found, str] | str:
@@ -210,6 +227,22 @@ class Outputs:
         with opened.stream:
             return self._found(output.path, opened)
 
+    def _picture_in(self, path: str, opened: Opened) -> Found | str | None:
+        """What an opened file's bytes are, as _found gives it, or None,
+        which is kept, where the first of them are no picture's."""
+        version = (opened.bytes, opened.changed)
+        try:
+            begins = begins_as_picture(opened.stream)
+            opened.stream.seek(0)
+        except OSError:
+            return NOT_READ
+        if begins:
+            return self._found(path, opened)
+        with self._reading:
+            if self._known(path, version) is None:
+                self._keep(path, version, None)
+        return None
+
     def _found(self, path: str, opened: Opened) -> Found | str:
         """What an opened file's bytes are, or the kind they are refused by,
         read from its stream only where its version is not known yet;
@@ -226,11 +259,18 @@ class Outputs:
                 known = refused.kind
             except OSError:
                 return NOT_READ
-            self._verdicts[path] = version, known
-            self._verdicts.move_to_end(path)
-            if len(self._verdicts) > VERDICTS_KEPT:
-                self._verdicts.popitem(last=False)
+            self._keep(path, version, known)
         return known
+
+    def _keep(self, path: str, version: tuple[int, int],
+              known: Found | str | None) -> None:
+        """Keep what a version of the file at path is, with the lock held,
+        and let go of the one asked for longest ago where there are too
+        many."""
+        self._verdicts[path] = version, known
+        self._verdicts.move_to_end(path)
+        if len(self._verdicts) > VERDICTS_KEPT:
+            self._verdicts.popitem(last=False)
 
     def _known(self, path: str, version: tuple[int, int]) \
             -> Found | str | None:
