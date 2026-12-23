@@ -250,6 +250,27 @@ describe('what is held, with the feature on', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('is held on as the conversation is read again, with a message that failed before drawn below it', async () => {
+    const fake = await conversation(ON)
+    fake.world.steps.push(() => ({ kind: 'unreachable' }))
+    fake.store.send('And the train?')
+    await drawnNow()
+    const turn = await ask()
+    await turn.end(reply(WHOLE))
+    expect(his().tiles).toEqual([FIRST])
+    const [failed, mine] = fake.store.state.pending
+    expect(failed.status).toBe('failed')
+    const time = new Date().toISOString()
+    fake.world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: WHOLE, time }, { id: mine.id, sender: 'user', text: mine.text, time }] }
+    await fake.store.readMessages()
+    await drawnNow()
+    const hers = [...root.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].map((each) => each.textContent?.replace('You: ', ''))
+    expect(hers).toEqual(['Plan my Friday.', 'And the train?'])
+    expect(his()).toEqual({ tiles: [FIRST], dots: 1, timed: false, busy: 'true' })
+    await pass(1600)
+    expect(his().tiles).toEqual([FIRST, SECOND])
+  })
+
   it('is drawn at once as reduced motion is turned on', async () => {
     const change = media(() => false)
     await conversation(ON)

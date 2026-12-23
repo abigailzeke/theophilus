@@ -251,7 +251,9 @@ const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text
 const visibility = useDocumentVisibility()
 const motion = usePreferredReducedMotion()
 const replyTo = (id: string) => entries.value.find((entry): entry is Reply => entry.type === 'agent' && entry.about?.id === id)
-const lastSent = computed(() => entries.value.filter((entry) => entry.type === 'user').at(-1)?.about?.id)
+// Her last message, passing over any that failed: one the server never had
+// is drawn below the server's own, whenever it was sent.
+const lastSent = computed(() => entries.value.filter((entry) => entry.type === 'user').filter((entry) => entry.status !== 'failed').at(-1)?.about?.id)
 const pace = usePace({
   asked: () => state.pending.find((each) => each.status === 'sending' || each.status === 'streaming')?.id ?? null,
   free: (id) =>
