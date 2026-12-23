@@ -280,16 +280,16 @@ const why = (f: Facts, reasons: Record<string, string>) => {
 }
 const queueRefused = (f: Facts): Said => [t(': '), why(f, QUEUE_REFUSED), t('.')]
 
-// Why the dashboard's choices could not be read or changed, or a panel of
-// it could not be filled.
+// Why a panel of the dashboard could not be filled; and why its choices
+// could not be read or changed.
 const DASHBOARD_REFUSED: Record<string, string> = {
+  memory_unavailable: 'the memory is unavailable',
+  queue_unread: 'the work queue cannot be read',
   cannot_read: 'the dashboard’s file cannot be read',
   not_a_file: 'the dashboard’s file is not a regular file',
   too_large: 'the dashboard’s file is too large',
   not_choices: 'the dashboard’s file is damaged',
   newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
-  memory_unavailable: 'the memory is unavailable',
-  queue_unread: 'the work queue cannot be read',
 }
 const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
 
