@@ -89,15 +89,16 @@ class Dashboard:
 
     def read(self) -> dict[str, Any]:
         """Return {"panels": [...]}, every panel in order, shown or hidden,
-        each {"id", "title", "tool", "state", "shown", "blocks",
-        "failure"}.
+        each {"id", "title", "mark", "lead", "tool", "state", "shown",
+        "failure", "blocks"}.
 
+        mark and lead are the definition's, passed on and not read here.
         tool is the ID of the tool it shows, or None; state that tool's, one
         of the registry's, NOT_SEEN for a tool that neither the registry
-        nor unseen knows, and None for a panel that shows no tool. blocks
-        are those that fit, and [] for a panel that is hidden, that has
-        nothing to say or that could not be filled; failure is None, or a
-        word for why it could not."""
+        nor unseen knows, and None for a panel that shows no tool. failure
+        is None, or a word for why it could not be filled; blocks are those
+        that fit, and [] for a panel that is hidden, that has nothing to say
+        or that could not be filled."""
         chosen = self._choices.read().shown
         return {"panels": [self._panel(definition, tool, chosen)
                            for definition, tool in self._listed(chosen)]}
@@ -145,10 +146,11 @@ class Dashboard:
         blocks, failure = self._filled(definition, tool) if shown \
             else ([], None)
         return {"id": definition.id, "title": definition.title,
+                "mark": definition.mark, "lead": definition.lead,
                 "tool": definition.tool,
                 "state": None if definition.tool is None else
                 NOT_SEEN if tool is None else tool.state,
-                "shown": shown, "blocks": blocks, "failure": failure}
+                "shown": shown, "failure": failure, "blocks": blocks}
 
     def _filled(self, definition: Definition, tool: Entry | None
                 ) -> tuple[list[dict[str, Any]], str | None]:

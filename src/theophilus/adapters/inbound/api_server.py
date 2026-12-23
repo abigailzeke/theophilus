@@ -2720,24 +2720,30 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     """GET /api/dashboard: the dashboard's panels, in the order they are
     shown, those that are hidden among them.
 
-    Returns {"panels": [{"id", "title", "tool", "state", "shown", "blocks",
-    "failure"}, ...]}, as theophilus.dashboard joins them:
+    Returns {"panels": [{"id", "title", "mark", "lead", "tool", "state",
+    "shown", "failure", "blocks"}, ...]}, as theophilus.dashboard joins them:
 
       id       the panel's own, by which PUT /api/dashboard/<id> takes it; a
                panel that shows a tool and has no definition of its own has
                the tool's
       title    what a user reads as its name, one line
+      mark     what it is about, one of theophilus.panel_definitions's MARKS,
+               for the App's icon of it: "tool" for every tool with no
+               definition of its own
+      lead     what of the first item of its list is drawn large, one of the
+               same module's LEADS; null for a panel that never holds one
       tool     the ID of the tool it shows, which begins with the tool's
                kind, or null
       state    that tool's: "connected", "needs sign-in", "failed",
                "pending", "disabled" or "not seen"; null for a panel that
                shows no tool
       shown    whether it is shown, by the user's choice or by default
-      blocks   what it holds, each of a kind of theophilus.panel_blocks and
-               of plain text alone, read now; [] for a panel that is hidden,
-               that has nothing to say, or that could not be filled
       failure  null, or why it could not be filled: "memory_unavailable",
                "queue_unread" or "failed"
+      blocks   what it holds, each of a kind of theophilus.panel_blocks and
+               of plain text alone, read now, the first the one a glance at
+               the panel shows; [] for a panel that is hidden, that has
+               nothing to say, or that could not be filled
 
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what

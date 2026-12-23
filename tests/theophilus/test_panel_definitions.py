@@ -1,7 +1,7 @@
 """The dashboard's panel definitions (theophilus.panel_definitions): those
 that ship, as data in the package; the form of one, and what it refuses;
-and that the form takes a definition the provider would fill, of which none
-ships."""
+what its mark and its lead may be; and that the form takes a definition the
+provider would fill, of which none ships."""
 
 import json
 from importlib import resources
@@ -11,6 +11,8 @@ import pytest
 from theophilus.panel_blocks import is_line
 from theophilus.panel_definitions import (
     DEFINITIONS,
+    LEADS,
+    MARKS,
     OWN,
     PROVIDER,
     TOOL,
@@ -21,8 +23,9 @@ from theophilus.panel_definitions import (
 )
 
 # A panel as the provider would fill one: made up, and shipped nowhere.
-EVENTS = {"id": "events", "title": "Events", "source": "provider",
-          "shown": False, "tool": "account:claude.ai Example Diary",
+EVENTS = {"id": "events", "title": "Events", "mark": "calendar",
+          "source": "provider", "shown": False, "lead": "time",
+          "tool": "account:claude.ai Example Diary",
           "blocks": {"list": ["title", "note", "time", "until"]},
           "asks": {"instruction": "Give the next five events.",
                    "tools": ["list_events"], "drops_passed": True}}
@@ -36,6 +39,24 @@ def test_four_panels_ship_shown_and_filled_by_the_server_itself():
         ("memory", "Memory", OWN, True, None),
         ("usage", "Usage", OWN, True, None),
         ("files", "Recent files", OWN, True, None)]
+
+
+def test_each_that_ships_says_what_it_is_about_and_what_leads_its_list():
+    definitions = shipped()
+    assert [(panel.id, panel.mark, panel.lead)
+            for panel in definitions.panels] == [
+        ("queue", "queue", "title"), ("memory", "memory", None),
+        ("usage", "usage", None), ("files", "files", "picture")]
+    made = definitions.of_tool("connection:fares", "fares")
+    assert (made.mark, made.lead) == ("tool", None)
+
+
+def test_the_marks_and_the_leads_are_these():
+    # The App has an icon for each mark, and draws each lead its own way.
+    assert MARKS == ("queue", "memory", "usage", "files", "calendar", "mail",
+                     "tool")
+    assert LEADS == {"title": "title", "time": "time", "who": "note",
+                     "picture": "picture"}
 
 
 def test_no_definition_the_provider_fills_ships():
@@ -73,6 +94,7 @@ def test_the_form_takes_a_panel_the_provider_fills_as_it_is():
     made = definition_of(EVENTS)
     assert (made.source, made.shown, made.tool) == \
         (PROVIDER, False, "account:claude.ai Example Diary")
+    assert (made.mark, made.lead) == ("calendar", "time")
     assert made.blocks == {"list": {"title", "note", "time", "until"}}
     # What its source is asked for is kept, and not read.
     assert made.asks == EVENTS["asks"]
@@ -94,16 +116,85 @@ def test_a_panel_the_provider_fills_is_refused_when_shown_by_default():
     {"blocks": {"pairs": ["name"]}}, {"blocks": {"list": [["title"]]}}],
     ids=repr)
 def test_a_definition_of_another_form_is_refused(changed):
-    with pytest.raises(DefinitionRefused):
-        definition_of({**EVENTS, **changed})
+    # Of a list alone is a lead needed, so none of these is refused by it.
+    lead = "title" if "list" in changed.get("blocks", ["list"]) else None
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**EVENTS, "lead": lead, **changed})
+    assert "lead" not in str(raised.value) or "extra" in changed
 
 
-@pytest.mark.parametrize("missing", ["id", "title", "source", "shown",
-                                     "blocks"])
+@pytest.mark.parametrize("missing", ["id", "title", "mark", "source",
+                                     "shown", "blocks"])
 def test_a_definition_without_a_member_it_needs_is_refused(missing):
-    with pytest.raises(DefinitionRefused):
+    with pytest.raises(DefinitionRefused, match="a definition holds"):
         definition_of({key: value for key, value in EVENTS.items()
                        if key != missing})
+
+
+# What it says it is, and what leads.
+
+
+@pytest.mark.parametrize("mark", MARKS)
+def test_a_definition_takes_each_mark(mark):
+    assert definition_of({**EVENTS, "mark": mark}).mark == mark
+
+
+@pytest.mark.parametrize("mark", [None, "", "gmail", "Mail", "events", 3,
+                                  ["mail"], "https://example.com/a.png"],
+                         ids=repr)
+def test_a_mark_of_another_word_is_refused_with_the_words_there_are(mark):
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**EVENTS, "mark": mark})
+    assert str(raised.value) == (
+        "events: its mark is one of queue, memory, usage, files, calendar, "
+        "mail, tool")
+
+
+# A panel the server fills by itself, whose list takes every field.
+ROWS = {"id": "rows", "title": "Rows", "mark": "files", "source": "own",
+        "shown": True, "lead": "title", "blocks": {"list": [
+            "title", "note", "detail", "time", "until", "picture"]}}
+
+
+@pytest.mark.parametrize("lead, needs", LEADS.items())
+def test_a_lead_needs_its_field_among_those_the_list_takes(lead, needs):
+    assert definition_of({**ROWS, "lead": lead}).lead == lead
+    if needs == "title":  # Every item has one.
+        return
+    without = [field for field in ROWS["blocks"]["list"] if field != needs]
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**ROWS, "lead": lead, "blocks": {"list": without}})
+    assert str(raised.value) == \
+        f"rows: the lead {lead} needs the list's {needs}"
+
+
+@pytest.mark.parametrize("given", [{}, {"lead": None}, {"lead": "note"},
+                                   {"lead": "Title"}, {"lead": ["title"]}],
+                         ids=repr)
+def test_a_definition_that_may_hold_a_list_says_what_leads_it(given):
+    without = {key: value for key, value in ROWS.items() if key != "lead"}
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**without, **given})
+    assert str(raised.value) == (
+        "rows: a definition that may hold a list has a lead, one of title, "
+        "time, who, picture")
+
+
+def test_a_lead_is_refused_where_there_is_no_list():
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**ROWS, "blocks": {"text": ["text"]}})
+    assert str(raised.value) == \
+        "rows: lead is of a definition that may hold a list"
+
+
+@pytest.mark.parametrize("lead", ["title", "picture"])
+def test_a_panel_the_provider_fills_takes_no_picture(lead):
+    # What fills it can be a stranger's mail.
+    with pytest.raises(DefinitionRefused) as raised:
+        definition_of({**ROWS, "source": "provider", "shown": False,
+                       "lead": lead})
+    assert str(raised.value) == \
+        "rows: a panel the provider fills takes no picture"
 
 
 def test_a_tool_and_what_is_asked_may_be_left_out():
@@ -127,9 +218,22 @@ def altered(change):
     lambda data: data["panels"].append(data["panels"][0]),
     lambda data: data["panels"].extend([EVENTS, {**EVENTS, "id": "other"}]),
     lambda data: data["tool"].update(id="tool"),
-    lambda data: data.update(tool=None)],
+    lambda data: data.update(tool=None),
+    lambda data: data["tool"].pop("mark"),
+    lambda data: data["tool"].update(mark="fares"),
+    lambda data: data["tool"].update(lead="title"),
+    lambda data: data["tool"].update(blocks={"list": ["title"]})],
     ids=["no generic", "no panels", "extra", "no list", "one id twice",
-         "one tool twice", "generic with an id", "generic of null"])
+         "one tool twice", "generic with an id", "generic of null",
+         "generic with no mark", "generic of another mark",
+         "generic with a lead and no list",
+         "generic with a list and no lead"])
 def test_definitions_of_another_form_are_refused(change):
     with pytest.raises(DefinitionRefused):
         definitions_of(altered(change))
+
+
+def test_the_generic_panel_may_hold_a_list_with_a_lead_as_any_other():
+    made = definitions_of(altered(lambda data: data["tool"].update(
+        blocks={"list": ["title", "time"]}, lead="time")))
+    assert made.of_tool("connection:fares", "fares").lead == "time"

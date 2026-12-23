@@ -24,11 +24,14 @@ DIARY = Entry("account:claude.ai Example Diary", ACCOUNT, "Example Diary",
 
 DEFINITIONS = definitions_of({
     "panels": [
-        {"id": "weather", "title": "Weather", "source": "own", "shown": True,
-         "blocks": {"text": ["text"]}},
-        {"id": "events", "title": "Events", "source": "provider",
-         "shown": False, "tool": DIARY.id, "blocks": {"text": ["text"]}}],
-    "tool": {"source": "tool", "shown": False, "blocks": {"text": ["text"]}}})
+        {"id": "weather", "title": "Weather", "mark": "usage",
+         "source": "own", "shown": True, "blocks": {"text": ["text"]}},
+        {"id": "events", "title": "Events", "mark": "calendar",
+         "source": "provider", "shown": False, "tool": DIARY.id,
+         "blocks": {"text": ["text"], "list": ["title", "time"]},
+         "lead": "time"}],
+    "tool": {"mark": "tool", "source": "tool", "shown": False,
+             "blocks": {"text": ["text"]}}})
 
 
 class Kept:
@@ -88,14 +91,15 @@ def world():
 def test_each_panel_is_given_in_order_the_defined_ones_first(world):
     world.tools = [FARES, DIARY]
     assert world.dashboard.read() == {"panels": [
-        {"id": "weather", "title": "Weather", "tool": None, "state": None,
-         "shown": True, "blocks": [LINE], "failure": None},
-        {"id": "events", "title": "Events", "tool": DIARY.id,
-         "state": "needs sign-in", "shown": False, "blocks": [],
-         "failure": None},
-        {"id": FARES.id, "title": "fares", "tool": FARES.id,
-         "state": "connected", "shown": False, "blocks": [],
-         "failure": None}]}
+        {"id": "weather", "title": "Weather", "mark": "usage", "lead": None,
+         "tool": None, "state": None, "shown": True, "failure": None,
+         "blocks": [LINE]},
+        {"id": "events", "title": "Events", "mark": "calendar",
+         "lead": "time", "tool": DIARY.id, "state": "needs sign-in",
+         "shown": False, "failure": None, "blocks": []},
+        {"id": FARES.id, "title": "fares", "mark": "tool", "lead": None,
+         "tool": FARES.id, "state": "connected", "shown": False,
+         "failure": None, "blocks": []}]}
 
 
 def test_a_defined_panel_whose_tool_has_no_entry_reads_not_seen(world):
@@ -143,9 +147,9 @@ def test_a_panel_the_provider_fills_needs_only_a_source_of_its_own(world):
     world.tools = [DIARY]
     assert world.dashboard.show("events", True)
     assert world.panel("events") == {
-        "id": "events", "title": "Events", "tool": DIARY.id,
-        "state": "needs sign-in", "shown": True, "blocks": [LINE],
-        "failure": None}
+        "id": "events", "title": "Events", "mark": "calendar",
+        "lead": "time", "tool": DIARY.id, "state": "needs sign-in",
+        "shown": True, "failure": None, "blocks": [LINE]}
 
 
 @pytest.mark.parametrize("panel", ["", "Weather", "connection:trains",
@@ -160,8 +164,9 @@ def test_a_shown_tool_that_may_come_back_is_listed_not_seen(world):
     id = "account:claude.ai Example Mail"
     world.kept.shown[id] = True
     assert world.panels()[-1] == {
-        "id": id, "title": "Unseen", "tool": id, "state": "not seen",
-        "shown": True, "blocks": [LINE], "failure": None}
+        "id": id, "title": "Unseen", "mark": "tool", "lead": None,
+        "tool": id, "state": "not seen", "shown": True, "failure": None,
+        "blocks": [LINE]}
     # It can be hidden, and is then in no list until a source names it.
     assert world.dashboard.show(id, False) is True
     assert id not in [panel["id"] for panel in world.panels()]

@@ -2,17 +2,34 @@
 reading of those that ship with the package, in DEFINITIONS, which is data
 and holds no code.
 
-A definition says what a panel is, once: its ID, its title, the source
-that fills it, whether it is shown until the user has chosen, the blocks
-it may hold, each kind with the fields taken of it, and the ID of the tool
-it shows, where it shows one. It knows the blocks (theophilus.panel_blocks)
-and nothing of where a source finds its data. The sources:
+A definition says what a panel is, once: its ID, its title, its mark, the
+source that fills it, whether it is shown until the user has chosen, the
+blocks it may hold, each kind with the fields taken of it, what leads its
+list, where it may hold one, and the ID of the tool it shows, where it
+shows one. It knows the blocks (theophilus.panel_blocks) and nothing of
+where a source finds its data.
+
+By its mark and its lead the App draws a panel small, by the one thing in
+it worth a glance, for a tool it has never heard of as for any other. The
+mark is one of MARKS and says what the panel is about, never a picture or a
+product: the App has an icon for each, and draws one it does not know as
+"tool". The lead is one of LEADS and says what of the first item of a list
+is drawn large:
+
+  title    the item's title
+  time     when it is
+  who      the title, which is whoever wrote, with the note, which is what
+           they wrote about
+  picture  the file's picture
+
+Each needs a field of the item, which the definition takes. The sources:
 
   own       the server's own data, read as the dashboard is
   tool      what is known of the panel's tool
   provider  a fetch through the provider, which is off until the user
             switches it on: such a panel is never shown by default, and a
-            definition that says otherwise is refused
+            definition that says otherwise is refused. What fills it can
+            be a stranger's words, so it takes no picture of a file
 
 A definition whose source is the provider may also hold "asks", an object
 of whatever its source is to be asked for. It is kept as given and not
@@ -33,7 +50,13 @@ from dataclasses import dataclass, replace
 from importlib import resources
 from typing import Any
 
-from theophilus.panel_blocks import KINDS, is_line, one_line
+from theophilus.panel_blocks import (
+    KINDS,
+    LIST,
+    PICTURE,
+    is_line,
+    one_line,
+)
 
 # The file of the definitions, beside this module.
 DEFINITIONS = "panel_definitions.json"
@@ -44,11 +67,21 @@ TOOL = "tool"
 PROVIDER = "provider"
 SOURCES = (OWN, TOOL, PROVIDER)
 
+# What a panel is about, for the App's icon of it.
+MARKS = ("queue", "memory", "usage", "files", "calendar", "mail", "tool")
+
+# What of a list's first item is drawn large, each with the field of an
+# item that it needs.
+LEADS = {"title": "title", "time": "time", "who": "note",
+         "picture": "picture"}
+
 # The members of a definition, the generic's and any other's: those it
-# has, and those it may have.
-_GENERIC = frozenset({"source", "shown", "blocks"})
+# has, and those it may have. A lead is needed where it may hold a list,
+# and refused where it may not.
+_GENERIC = frozenset({"mark", "source", "shown", "blocks"})
+_GENERIC_OPTIONAL = frozenset({"lead"})
 _NEEDED = _GENERIC | {"id", "title"}
-_OPTIONAL = frozenset({"tool", "asks"})
+_OPTIONAL = _GENERIC_OPTIONAL | {"tool", "asks"}
 
 
 class DefinitionRefused(ValueError):
@@ -57,14 +90,17 @@ class DefinitionRefused(ValueError):
 
 @dataclass(frozen=True)
 class Definition:
-    """One panel's definition. blocks holds the kinds of block it may hold,
-    each with the fields taken of it; tool, the ID of the tool it shows, or
-    None; and asks, what its source is asked for, or None."""
+    """One panel's definition. mark is one of MARKS; blocks holds the kinds
+    of block it may hold, each with the fields taken of it; lead, one of
+    LEADS, or None for one that may hold no list; tool, the ID of the tool
+    it shows, or None; and asks, what its source is asked for, or None."""
     id: str
     title: str
+    mark: str
     source: str
     shown: bool
     blocks: Mapping[str, frozenset[str]]
+    lead: str | None = None
     tool: str | None = None
     asks: Mapping[str, Any] | None = None
 
@@ -104,9 +140,11 @@ def definitions_of(data: Any) -> Definitions:
             raise DefinitionRefused("two definitions have one ID, or show "
                                     "one tool")
     generic = data["tool"]
-    if not isinstance(generic, dict) or set(generic) != _GENERIC:
-        raise DefinitionRefused("the generic definition holds "
-                                f"{', '.join(sorted(_GENERIC))} alone")
+    if not isinstance(generic, dict) or not _GENERIC <= set(generic) or \
+            not set(generic) <= _GENERIC | _GENERIC_OPTIONAL:
+        raise DefinitionRefused(
+            f"the generic definition holds {', '.join(sorted(_GENERIC))}, "
+            f"and may hold {', '.join(sorted(_GENERIC_OPTIONAL))}")
     # Its ID and its title are each tool's own.
     return Definitions(panels, definition_of({**generic, "id": "tool",
                                               "title": "Tool"}))
@@ -118,11 +156,14 @@ def definition_of(data: Any) -> Definition:
             not set(data) <= _NEEDED | _OPTIONAL:
         raise DefinitionRefused(
             f"a definition holds {', '.join(sorted(_NEEDED))}, and may hold "
-            f"{' and '.join(sorted(_OPTIONAL))}")
+            f"{', '.join(sorted(_OPTIONAL))}")
     id, source, shown = data["id"], data["source"], data["shown"]
     if not is_line(id) or not is_line(data["title"]):
         raise DefinitionRefused("a definition's ID and title are each one "
                                 "line")
+    if data["mark"] not in MARKS:
+        raise DefinitionRefused(f"{id}: its mark is one of "
+                                f"{', '.join(MARKS)}")
     if source not in SOURCES:
         raise DefinitionRefused(f"{id}: its source is one of "
                                 f"{', '.join(SOURCES)}")
@@ -138,8 +179,32 @@ def definition_of(data: Any) -> Definition:
                              not isinstance(asks, dict)):
         raise DefinitionRefused(f"{id}: asks is an object, of a definition "
                                 f"whose source is {PROVIDER}")
-    return Definition(id, data["title"], source, shown,
-                      _blocks(id, data["blocks"]), tool, asks)
+    blocks = _blocks(id, data["blocks"])
+    if source == PROVIDER and any(PICTURE in taken
+                                  for taken in blocks.values()):
+        raise DefinitionRefused(f"{id}: a panel the provider fills takes no "
+                                f"{PICTURE}")
+    return Definition(id, data["title"], data["mark"], source, shown, blocks,
+                      _lead(id, data.get("lead"), blocks), tool, asks)
+
+
+def _lead(id: str, given: Any,
+          blocks: Mapping[str, frozenset[str]]) -> str | None:
+    """Return what leads the list a definition may hold, one of LEADS whose
+    field its items take, or None for a definition that may hold no list."""
+    items = blocks.get(LIST)
+    if items is None:
+        if given is not None:
+            raise DefinitionRefused(f"{id}: lead is of a definition that may "
+                                    f"hold a {LIST}")
+        return None
+    if not isinstance(given, str) or given not in LEADS:
+        raise DefinitionRefused(f"{id}: a definition that may hold a {LIST} "
+                                f"has a lead, one of {', '.join(LEADS)}")
+    if LEADS[given] not in items:
+        raise DefinitionRefused(f"{id}: the lead {given} needs the "
+                                f"{LIST}'s {LEADS[given]}")
+    return given
 
 
 def _blocks(id: str, given: Any) -> dict[str, frozenset[str]]:

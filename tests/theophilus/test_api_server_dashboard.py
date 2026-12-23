@@ -95,17 +95,21 @@ def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
 
 def test_every_panel_is_given_the_hidden_among_them(world):
     assert world.panels() == [
-        {"id": "queue", "title": "Work queue", "tool": None, "state": None,
-         "shown": True, "blocks": [LINE], "failure": None},
-        {"id": "memory", "title": "Memory", "tool": None, "state": None,
-         "shown": True, "blocks": [], "failure": None},
-        {"id": "usage", "title": "Usage", "tool": None, "state": None,
-         "shown": True, "blocks": [LINE], "failure": None},
-        {"id": "files", "title": "Recent files", "tool": None, "state": None,
-         "shown": True, "blocks": [LINE], "failure": None},
-        {"id": MAIL, "title": "Example Mail", "tool": MAIL,
-         "state": "connected", "shown": False, "blocks": [],
-         "failure": None}]
+        {"id": "queue", "title": "Work queue", "mark": "queue",
+         "lead": "title", "tool": None, "state": None, "shown": True,
+         "failure": None, "blocks": [LINE]},
+        {"id": "memory", "title": "Memory", "mark": "memory", "lead": None,
+         "tool": None, "state": None, "shown": True, "failure": None,
+         "blocks": []},
+        {"id": "usage", "title": "Usage", "mark": "usage", "lead": None,
+         "tool": None, "state": None, "shown": True, "failure": None,
+         "blocks": [LINE]},
+        {"id": "files", "title": "Recent files", "mark": "files",
+         "lead": "picture", "tool": None, "state": None, "shown": True,
+         "failure": None, "blocks": [LINE]},
+        {"id": MAIL, "title": "Example Mail", "mark": "tool", "lead": None,
+         "tool": MAIL, "state": "connected", "shown": False,
+         "failure": None, "blocks": []}]
 
 
 def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):

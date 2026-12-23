@@ -50,6 +50,9 @@ PAIRS = "pairs"
 METER = "meter"
 STATUS = "status"
 
+# The field of a list's item that is a file's picture.
+PICTURE = "picture"
+
 # How something stands, as a status says it.
 GOOD = "good"
 WAITING = "waiting"
@@ -158,7 +161,7 @@ class Kind:
 KINDS: Mapping[str, Kind] = {
     TEXT: Kind({"text": is_line}, frozenset({"text"})),
     LIST: Kind({"title": is_line, "note": is_line, "detail": is_line,
-                "time": is_time, "until": is_time, "picture": is_path},
+                "time": is_time, "until": is_time, PICTURE: is_path},
                frozenset({"title"}), several="items"),
     PAIRS: Kind({"name": is_line, "value": is_line, "time": is_time},
                 frozenset({"name"}), frozenset({"value", "time"}),
