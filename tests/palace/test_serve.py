@@ -375,13 +375,17 @@ def test_the_settings_file_is_read_and_a_fault_in_it_is_told(service):
     path.write_text('{"day_start_hour": 3,\n "port": "Zelda" }')
     for _ in range(3):
         assert day() == "2026-12-07"
+    # The user changes the file, and the slip is still in it.
+    path.write_text('{"day_start_hour": 3,\n "port": "Zelda again" }')
+    assert day() == "2026-12-07"
     code, errors = service.end()
     assert code == 0 and '"hour" is no setting' in errors
-    assert errors.count("line 2: port is not a whole number") == 1
+    assert errors.count("line 2: port is not a whole number") == 2
     # The log says so too, and holds nothing of what the file says.
     assert [line["facts"]["faults"] for line in service.lines()
             if line["kind"] == "settings_refused"] == [
         [{"why": "unknown_name", "line": 1, "setting": None}],
+        [{"why": "does_not_fit", "line": 2, "setting": "port"}],
         [{"why": "does_not_fit", "line": 2, "setting": "port"}]]
     assert "Zelda" not in (service.folder / "log.jsonl").read_text()
 
