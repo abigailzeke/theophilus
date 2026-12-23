@@ -21,7 +21,7 @@ import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '@/app'
 
-const SIZES = ['top', 'settings', 'opening', 'names', 'request'] as const
+const SIZES = ['top', 'settings', 'opening', 'names', 'dialog', 'request'] as const
 // A photo's version, as the names carry one.
 const PHOTO = 'a'.repeat(32)
 // A photo's version that failed to load, as a portrait notes it in the

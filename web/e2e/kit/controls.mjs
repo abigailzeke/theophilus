@@ -23,7 +23,7 @@
 // the window, and no chosen segment's fill crosses the pill's curved edge.
 
 // The buttons that take a press, by state.
-const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-small', 'button-tall', 'button-tall-outline']
+const BUTTONS = ['button-default', 'button-outline', 'button-ghost', 'button-round', 'button-round-outline', 'button-round-small', 'button-figure', 'button-tall', 'button-tall-outline']
 
 // Each held control: its state, what it is in that state, and how it is
 // drawn held, an edge dashed, a face muted or dashed, or a track dashed.
@@ -216,6 +216,22 @@ export default async function controls(kit) {
   // at 24 in its middle, and its icon at 14.
   const smallRound = await page.$eval(`${state('button-round-small')} button`, smallRoundLook)
   check('button-round-small: a target of 44 whose face is the round outline\'s, the card under the theme\'s edge, 24 across in its middle, its icon 14', smallRound.length === 0, smallRound.join(' | '))
+
+  // The button round a figure: the target of 44, with nothing of its own
+  // drawn at rest and the figure of 40 in its middle, its ring 2 off the
+  // figure, as a round button's is off its face.
+  await page.evaluate(() => document.activeElement?.blur())
+  await settle()
+  const figure = await page.$eval(`${state('button-figure')} button`, figureLook)
+  check('button-figure: a round target of 44 that draws no fill, no edge and no shadow at rest, its figure in its middle', figure.length === 0, figure.join(' | '))
+  await tabTo(`${state('button-figure')} button`)
+  await settle()
+  const about = await page.evaluate(() => {
+    const box = document.activeElement.getBoundingClientRect()
+    const held = document.activeElement.firstElementChild.getBoundingClientRect()
+    return { ring: held.left - box.left + window.kit.focusRing().offset }
+  })
+  check("button-figure: its ring stands 2 off its figure, as a round button's stands off its face", about.ring === 2, JSON.stringify(about))
 
   // The share control: each a link to a new tab, of its look, taken by a
   // press and by Enter, which the page's own listener stops, as the App
@@ -832,6 +848,22 @@ async function chosenSegment(page, radios) {
     chosen: each.find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent.trim() ?? null,
     focused: each.find((radio) => radio === document.activeElement)?.textContent.trim() ?? null,
   }))
+}
+
+// Runs in the page, on the button round a figure: what it draws of its
+// own, and where its figure stands in it.
+function figureLook(button) {
+  const problems = []
+  const style = getComputedStyle(button)
+  const box = button.getBoundingClientRect()
+  const held = button.firstElementChild.getBoundingClientRect()
+  if (box.width !== 44 || box.height !== 44) problems.push(`${box.width} by ${box.height}`)
+  if (style.borderTopWidth !== '0px') problems.push(`an edge of ${style.borderTopWidth}`)
+  if (window.kit.parse(style.backgroundColor).a !== 0) problems.push(`filled ${style.backgroundColor}`)
+  if (window.kit.shadowed(style.boxShadow)) problems.push(`shadowed ${style.boxShadow}`)
+  if (getComputedStyle(button, '::before').content !== 'none') problems.push('a face of its own')
+  if (held.left - box.left !== 2 || box.right - held.right !== 2 || held.top - box.top !== 2 || box.bottom - held.bottom !== 2) problems.push('its figure is not in its middle')
+  return problems
 }
 
 // Runs in the page, on the small round button: what is not drawn as its
