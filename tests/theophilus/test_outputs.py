@@ -412,3 +412,27 @@ def test_the_adapter_serves_what_it_lists_and_follows_no_link(tmp_path):
     with opened.stream as stream:
         assert stream.read() == MARKDOWN
     assert Outputs(adapter).open(f"{OUTPUTS}/secret.md") == NOT_A_FILE
+
+
+def test_the_newest_files_are_the_first_of_the_pages_order_unopened(files):
+    for at in range(7):
+        put(files, f"week/day-{at}.md", MARKDOWN, minutes=at)
+    put(files, "tie-a.md", MARKDOWN, minutes=6)
+    # One that cannot be opened is listed too, and nothing is opened.
+    put(files, "archive.zip", b"PK\x03\x04", minutes=8)
+    listed = [each["name"] for each in Outputs(files).page()["files"]]
+    opened = opened_of(files)
+    newest = Outputs(files).newest(4)
+    assert [output.path.rpartition("/")[2] for output in newest] == listed[:4]
+    assert newest[0].path == f"{OUTPUTS}/archive.zip"
+    assert Outputs(files).newest(99)[-1].path == f"{OUTPUTS}/week/day-0.md"
+    assert opened == []
+
+
+def test_there_are_no_newest_files_with_no_outputs(files):
+    assert Outputs(files).newest(5) == ()
+
+
+def test_when_a_file_changed_is_said_to_the_second_in_utc():
+    output = Output(f"{OUTPUTS}/plan.md", 4, nanoseconds(0) + 999_999_999)
+    assert outputs.changed_at(output) == "2026-12-12T09:30:00+00:00"
