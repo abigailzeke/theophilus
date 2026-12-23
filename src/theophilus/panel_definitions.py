@@ -33,7 +33,8 @@ from dataclasses import dataclass, replace
 from importlib import resources
 from typing import Any
 
-from theophilus.panel_blocks import KINDS, is_line, one_line
+from theophilus.panel_blocks import KINDS
+from theophilus.plain_text import is_line, one_line
 
 # The file of the definitions, beside this module.
 DEFINITIONS = "panel_definitions.json"

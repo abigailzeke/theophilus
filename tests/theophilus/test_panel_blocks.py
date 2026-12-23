@@ -8,16 +8,13 @@ import pytest
 
 from theophilus.panel_blocks import (
     KINDS,
-    LINE_LENGTH,
     MOST_BLOCKS,
     MOST_ITEMS,
     TONES,
     Fitted,
     fitted,
-    is_line,
     is_share,
     is_time,
-    one_line,
 )
 
 # Every kind, with every field it has.
@@ -141,29 +138,6 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
 # The fields.
 
 
-@pytest.mark.parametrize("text, fits", [
-    ("Ferry", True), ("x" * LINE_LENGTH, True), ("Café — 9 € 🛳️", True),
-    ("<b>Ferry</b> [x](https://example.com)", True),
-    ("", False), (" ", False), (" Ferry", False), ("Ferry ", False),
-    ("x" * (LINE_LENGTH + 1), False), ("two\nlines", False),
-    ("a\ttab", False), ("a\x00nul", False), ("a\u2028b", False),
-    ("half \ud83d", False), ("a\x85b", False), (None, False), (3, False),
-    # A joiner makes one emoji of three, and is plain.
-    ("A family \U0001f468\u200d\U0001f469\u200d\U0001f467", True)])
-def test_a_line_is_one_trimmed_line_of_at_most_200_characters(text, fits):
-    assert LINE_LENGTH == 200
-    assert is_line(text) is fits
-
-
-@pytest.mark.parametrize("mark", [
-    "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067",
-    "\u2068", "\u2069"], ids=ascii)
-def test_a_mark_that_turns_the_direction_of_text_is_in_no_line(mark):
-    # "plan" + mark + "gnp.md" would be drawn as a picture's name.
-    assert is_line(f"plan{mark}gnp.md") is False
-    assert one_line(f"plan{mark}gnp.md") == "plan gnp.md"
-
-
 @pytest.mark.parametrize("time, fits", [
     (AT, True), ("2026-12-23T09:30+00:00", True), ("2026-12-23", True),
     ("2026-12-23T09:30:00Z", True), ("2026-12-23T09:30:00.250-03:30", True),
@@ -184,21 +158,3 @@ def test_a_time_has_its_offset_or_is_a_date_alone(time, fits):
     ids=lambda given: repr(given)[:24])
 def test_a_share_is_a_number_from_0_to_1(share, fits):
     assert is_share(share) is fits
-
-
-@pytest.mark.parametrize("text, line", [
-    ("plan.md", "plan.md"), ("  two\nlines\t here ", "two lines here"),
-    ("half \ud83d.md", "half .md"), ("a\u2029b", "a b"), ("\n", ""),
-    ("x" * LINE_LENGTH, "x" * LINE_LENGTH),
-    ("x" * (LINE_LENGTH + 1), "x" * (LINE_LENGTH - 1) + "…")])
-def test_a_text_is_made_a_line(text, line):
-    assert one_line(text) == line
-    assert is_line(line) or not line
-
-
-@pytest.mark.parametrize("text, keep, line", [
-    ("x" * 300 + ".md", 3, "x" * 196 + "….md"),
-    ("x" * 196 + "    " + "y" * 90 + ".md", 3, "x" * 196 + "….md"),
-    ("x" * 300, 0, "x" * 199 + "…"), ("plan.md", 3, "plan.md")])
-def test_what_is_cut_keeps_as_much_of_its_end_as_is_asked(text, keep, line):
-    assert one_line(text, keep) == line and is_line(line)

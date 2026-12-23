@@ -10,14 +10,14 @@ announced as "subagents", after it is held, and an announcement that fails
 never fails the holding.
 
 A subagent's title and step are the Model's own words. Each is made one
-line of plain text, at most as long as a panel's line, as it is held; and
-nothing of either is announced or logged."""
+line of plain text (theophilus.plain_text) as it is held; and nothing of
+either is announced or logged."""
 
 import threading
 from collections.abc import Sequence
 from dataclasses import replace
 
-from theophilus.panel_blocks import one_line
+from theophilus.plain_text import one_line
 from theophilus.ports.notices import SUBAGENTS, Notices
 from theophilus.ports.provider import Subagent
 

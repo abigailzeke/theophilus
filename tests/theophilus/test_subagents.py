@@ -10,7 +10,7 @@ import pytest
 
 from fakes import FakeNotices
 from test_boundaries import KNOWN, imports, is_standard
-from theophilus.panel_blocks import LINE_LENGTH, is_line
+from theophilus.plain_text import LINE_LENGTH, is_line
 from theophilus.ports.notices import KINDS, SUBAGENTS
 from theophilus.ports.provider import DONE, STOPPED, WORKING, Subagent
 from theophilus.subagents import LatestSubagents
@@ -95,4 +95,4 @@ def test_it_knows_the_two_ports_and_what_a_line_of_plain_text_is():
         name, KNOWN[name].read_text(encoding="utf-8"))
         if not is_standard(module)}
     assert known == {"theophilus.ports.notices", "theophilus.ports.provider",
-                     "theophilus.panel_blocks"}
+                     "theophilus.plain_text"}

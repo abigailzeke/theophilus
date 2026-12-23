@@ -33,8 +33,8 @@ from theophilus.panel_blocks import (
     WAITING,
     WRONG,
     NotFilled,
-    one_line,
 )
+from theophilus.plain_text import one_line
 from theophilus.ports.files import Output
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.ports.provider import Usage

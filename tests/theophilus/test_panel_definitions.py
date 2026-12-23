@@ -8,7 +8,7 @@ from importlib import resources
 
 import pytest
 
-from theophilus.panel_blocks import is_line
+from theophilus.plain_text import is_line
 from theophilus.panel_definitions import (
     DEFINITIONS,
     OWN,
