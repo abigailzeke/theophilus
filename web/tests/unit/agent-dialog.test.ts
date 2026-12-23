@@ -1,8 +1,9 @@
 // The agent's dialog in the App, as jsdom sees it: opened by the agent's
-// portrait at the top of the conversation, a button named for it; its
-// portrait, its name, which names it, the controls of its photo and its
-// bio, in order; the bio read each time it opens, and never before, drawn
-// under its heading as the reader draws Markdown, the profile's own
+// portrait at the top of the conversation, a button named for it, once the
+// bio is answered, or 400 ms after the press, and over the conversation
+// alone; its portrait, its name, which names it, the controls of its photo
+// and its bio, in order; the bio read at each press, and never before,
+// drawn under its heading as the reader draws Markdown, the profile's own
 // headings under that one; each state of the reading in its own sentence,
 // and Retry, which reads it again and gives the focus to the heading; a
 // photo changed here in every portrait at once; and, once it closes, the
@@ -12,6 +13,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
+import { OPENS_WITHIN } from '../../src/lib/bio'
 import { isolated, W } from '../../src/lib/words'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
@@ -30,6 +32,11 @@ const flush = async () => {
     await nextTick()
   }
   await new Promise((resolve) => setTimeout(resolve, 2))
+}
+// Past the longest a press waits for the bio.
+const pastTheWait = async () => {
+  await new Promise((resolve) => setTimeout(resolve, OPENS_WITHIN + 20))
+  await flush()
 }
 
 const PROFILE = '## Facts\n\n- Rowan keeps Ines’s diary.\n- Rowan writes <b>short</b> letters.\n\n## State\n\nNothing recorded.'
@@ -81,7 +88,13 @@ async function app() {
     await flush()
   }
   const says = (testid: string) => find(testid)?.textContent?.replace(/\s+/g, ' ').trim() ?? null
-  return { root, made, find, portrait, open, says, dialog: find('agent-dialog') as HTMLDialogElement }
+  // The next answer of the bio, held until the test gives it.
+  const holdAnswer = () => {
+    let answer: (result: Result<unknown>) => void = () => {}
+    made.world.profileAnswers.push(new Promise((resolve) => (answer = resolve)))
+    return (result: Result<unknown>) => answer(result)
+  }
+  return { root, made, find, portrait, open, says, holdAnswer, dialog: find('agent-dialog') as HTMLDialogElement }
 }
 
 describe('the agent’s dialog', () => {
@@ -122,11 +135,71 @@ describe('the agent’s dialog', () => {
     expect([made.world.profilesRead, says('bio-text')]).toEqual([2, 'Facts Rowan keeps the accounts.'])
   })
 
-  it('says that it loads, and with no profile yet says so and what writes one, each in the container that stays, a status', async () => {
-    const { made, open, find, says } = await app()
-    let answer: (result: Result<unknown>) => void = () => {}
-    made.world.profileAnswers.push(new Promise((resolve) => (answer = resolve)))
+  it('opens once the bio is answered, whole, whether with a profile, with none or with a failure', async () => {
+    const { open, find, dialog, holdAnswer } = await app()
+    const seen: string[] = []
+    const answers: Array<Result<unknown>> = [{ ok: true, data: { profile: PROFILE } }, { ok: true, data: { profile: null } }, { ok: false, kind: 'unreachable' }]
+    for (const result of answers) {
+      const answer = holdAnswer()
+      await open()
+      const before = dialog.open
+      let loaded = false
+      const watch = new MutationObserver(() => (loaded ||= find('bio-loading') !== null))
+      watch.observe(dialog, { childList: true, subtree: true })
+      answer(result)
+      await flush()
+      watch.disconnect()
+      seen.push([before, dialog.open, loaded, ['bio-text', 'bio-none', 'bio-failed'].find((testid) => find(testid))].join(' '))
+      dialog.close()
+      await flush()
+    }
+    expect(seen).toEqual(['false true false bio-text', 'false true false bio-none', 'false true false bio-failed'])
+  })
+
+  it('asks once and opens once for two presses while the first waits', async () => {
+    const { made, portrait, open, dialog, holdAnswer } = await app()
+    const answer = holdAnswer()
     await open()
+    portrait().click()
+    answer({ ok: true, data: { profile: PROFILE } })
+    await flush()
+    const opened = [dialog.open, made.world.profilesRead]
+    dialog.close()
+    await pastTheWait()
+    expect([opened, dialog.open, made.world.profilesRead]).toEqual([[true, 1], false, 1])
+  })
+
+  it('does not open over what has come since the press, another view or a permission request', async () => {
+    const { made, root, open, dialog, holdAnswer } = await app()
+    const after: boolean[] = []
+    const profile: Result<unknown> = { ok: true, data: { profile: PROFILE } }
+    let answer = holdAnswer()
+    await open()
+    made.store.state.requests.push({ request: { id: 'r1', tool: 'Bash', input: { command: 'npm test' }, grants: [], seconds_left: 570 }, deadline: 1e9, answering: false, sentence: null, offered: false, after: null } as unknown as (typeof made.store.state.requests)[number])
+    await flush()
+    answer(profile)
+    await flush()
+    after.push(dialog.open)
+    made.store.state.requests.splice(0)
+    await flush()
+    after.push(dialog.open)
+    answer = holdAnswer()
+    await open()
+    ;(root.querySelector('#open-settings') as HTMLButtonElement).click()
+    await flush()
+    answer(profile)
+    await flush()
+    after.push(dialog.open)
+    expect(after).toEqual([false, false, false])
+  })
+
+  it('opens 400 ms after the press where no answer is in, saying that it loads, and with no profile yet then says so and what writes one, each in the container that stays, a status', async () => {
+    const { open, find, says, holdAnswer, dialog } = await app()
+    const answer = holdAnswer()
+    await open()
+    expect(dialog.open).toBe(false)
+    await pastTheWait()
+    expect(dialog.open).toBe(true)
     const outcome = find('bio-outcome')
     const loading = [outcome?.getAttribute('role'), says('bio-outcome'), find('bio-text')]
     answer({ ok: true, data: { profile: null } })

@@ -2,12 +2,13 @@
 // its text, none where the memory keeps none, and a failure by why, for
 // every answer the route can give and for a body not of its shape; and one
 // reading of it, which says that it reads until its answer comes, each
-// time it is asked. And the log's words for the memory's read of it, which
-// say only whether there is one.
+// time it is asked, says when what shows it may open, and passes over an
+// answer it no longer waits for. And the log's words for the memory's read
+// of it, which say only whether there is one.
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
-import { bioOf, createBio } from '../../src/lib/bio'
+import { bioOf, createBio, OPENS_WITHIN } from '../../src/lib/bio'
 import { plain } from '../../src/lib/grants'
 import { sentenceOf } from '../../src/lib/log'
 
@@ -31,19 +32,86 @@ describe('an answer of the agent’s profile', () => {
   })
 })
 
+// A bio whose every answer the test gives, by `answers`, in order.
+function held() {
+  const answers: Array<(result: Result<unknown>) => void> = []
+  return { ...createBio(() => new Promise((resolve) => answers.push(resolve))), answers }
+}
+const found: Result<unknown> = { ok: true, data: { profile: PROFILE } }
+
 describe('a reading of the bio', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('says that it reads until its answer comes, at the first and at each after', async () => {
-    const answers: Array<(result: Result<unknown>) => void> = []
-    const { bio, read } = createBio(() => new Promise((resolve) => answers.push(resolve)))
-    const states = [bio.value.state]
-    for (const result of [refused(500, 'failed'), { ok: true, data: { profile: PROFILE } }] as Array<Result<unknown>>) {
-      const reading = read()
-      states.push(bio.value.state)
+    const { reading, read, answers } = held()
+    const states = [reading.value.state]
+    for (const result of [refused(500, 'failed'), found]) {
+      const answered = read()
+      states.push(reading.value.state)
       answers.shift()!(result)
-      await reading
-      states.push(bio.value.state)
+      await answered
+      states.push(reading.value.state)
     }
     expect(states).toEqual(['reading', 'reading', 'failed', 'reading', 'drawn'])
+  })
+
+  it('may be opened once its answer is in, whatever it is', async () => {
+    vi.useFakeTimers()
+    const states: string[] = []
+    for (const result of [found, { ok: true, data: { profile: null } } as Result<unknown>, refused(500, 'failed')]) {
+      const { reading, open, answers } = held()
+      let opened = false
+      void open().then(() => (opened = true))
+      await vi.advanceTimersByTimeAsync(OPENS_WITHIN - 1)
+      const before = opened
+      answers[0]!(result)
+      await vi.advanceTimersByTimeAsync(0)
+      states.push(`${before} ${opened} ${reading.value.state}`)
+    }
+    expect(states).toEqual(['false true drawn', 'false true none', 'false true failed'])
+  })
+
+  it('may be opened 400 ms after it was asked where no answer is in, and takes the answer when it comes', async () => {
+    vi.useFakeTimers()
+    const { reading, open, answers } = held()
+    let opened = false
+    void open().then(() => (opened = true))
+    await vi.advanceTimersByTimeAsync(399)
+    const before = opened
+    await vi.advanceTimersByTimeAsync(1)
+    const states = [reading.value.state]
+    answers[0]!(found)
+    await vi.advanceTimersByTimeAsync(0)
+    states.push(reading.value.state)
+    expect({ before, opened, states }).toEqual({ before: false, opened: true, states: ['reading', 'drawn'] })
+  })
+
+  it('reads once for however many times it is asked to open before it may, and again after', async () => {
+    const { open, answers } = held()
+    const first = open()
+    const second = open()
+    answers[0]!(found)
+    await Promise.all([first, second])
+    const once = answers.length
+    void open()
+    expect([once, answers.length]).toEqual([1, 2])
+  })
+
+  it('passes over the answer of a reading let go, and of one that another has followed', async () => {
+    const { reading, open, close, answers } = held()
+    const first = open()
+    close()
+    answers[0]!(found)
+    await first
+    const states = [reading.value.state]
+    void open()
+    close()
+    const third = open()
+    answers[1]!(found)
+    answers[2]!({ ok: true, data: { profile: null } })
+    await third
+    states.push(reading.value.state)
+    expect(states).toEqual(['reading', 'none'])
   })
 })
 

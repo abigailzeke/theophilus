@@ -21,26 +21,32 @@
 //    behind stands where it stood. The bio is read each time it opens, so
 //    that one the memory has written since is the one shown.
 // 2. With no profile yet, one sentence says when there is one.
-// 3. A bio of the most a profile holds by default, 16,000 characters,
-//    scrolls inside the dialog, which stands 16 within a phone's window and
-//    is 544 by 736 on a desktop, its close control where it was; past its
-//    end the conversation behind has not moved.
-// 4. A permission request that comes while the dialog is open comes over
+// 3. The dialog is as tall as what it holds, and opens whole. A press asks
+//    for the bio, and the dialog opens once the answer is in, with a bio or
+//    with none, as tall in its first frame as a second later, no line of
+//    loading ever seen and no empty room under the bio. Where the drive
+//    holds the read, it opens 400 ms after the press with that line, and its
+//    height changes once, as the bio arrives. A second press while the first
+//    waits reads nothing more and opens nothing more.
+// 4. A bio of the most a profile holds by default, 16,000 characters,
+//    scrolls inside the dialog, which stands 16 within the window, its close
+//    control where it was; past its end the conversation behind has not
+//    moved.
+// 5. A permission request that comes while the dialog is open comes over
 //    it. Escape, again and again, answers nothing and closes neither. It is
 //    answered there; the dialog is then as it was, the focus in it.
-// 5. A press on the dimmed page closes the dialog, and reaches nothing
+// 6. A press on the dimmed page closes the dialog, and reaches nothing
 //    behind it; one that begins or ends in the dialog, as a selection
 //    dragged out of the bio does, closes nothing.
-// 6. While a photo is on its way, its answer held by the drive, nothing
+// 7. While a photo is on its way, its answer held by the drive, nothing
 //    closes the dialog, and its close control is drawn as held; refused, the
 //    photo's control says so; set, Close closes the dialog.
-// 7. On the stub alone: the bio while it is read; not read, with the
+// 8. On the stub alone: the bio while it is read; not read, with the
 //    server's answer dropped, the memory unavailable and a failure, each in
-//    its sentence, with Retry, which reads it again; and the photo's
-//    picker, dismissed, which closes nothing; and the dialog's box, the
-//    same while the bio is read, not read, with none, the shortest and the
-//    longest. The photo itself is changed in the dialog by e2e/photo.mjs,
-//    whose server keeps one.
+//    its sentence, with Retry, which reads it again, the last two opening
+//    whole too; and the photo's picker, dismissed, which closes nothing. The
+//    photo itself is changed in the dialog by e2e/photo.mjs, whose server
+//    keeps one.
 //
 // Each state is measured by audit(): the contrast of every word against
 // what is behind it, 4.5 to 1 at the least, every control 44 by 44 points
@@ -79,6 +85,12 @@ const DIALOG = '[data-testid=agent-dialog]'
 const PICTURE = path.join(HERE, '../public/icon-192.png')
 // Past the dialog's entrance, over the theme's slow time.
 const SETTLED = 350
+// The longest a press waits for the bio before the dialog opens without it
+// (lib/bio.ts, OPENS_WITHIN), and what this drive allows past it.
+const WAITS = 400
+const LATE = 200
+// The dialog's margins in the window, above it and below it.
+const MARGINS = 32
 
 // The App's words this drive reads, as lib/words.ts writes them.
 const WORDS = {
@@ -150,23 +162,36 @@ async function open(server, { size, viewport, theme }, profile) {
     await page.goto(served.url, { waitUntil: 'load' })
     await page.waitForFunction((count) => document.querySelectorAll('[data-testid=user-message], [data-testid=agent-message]').length >= count, {}, messages.length)
     await sleep(SETTLED)
-    const press = async (selector) => {
+    const press = async (selector, times = 1) => {
       const element = await page.waitForSelector(selector)
       const box = await element.boundingBox()
-      if (viewport.hasTouch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
-      else {
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-        await page.mouse.move(0, 0)
+      const at = [box.x + box.width / 2, box.y + box.height / 2]
+      for (let time = 0; time < times; time += 1) {
+        if (viewport.hasTouch) await page.touchscreen.tap(...at)
+        else await page.mouse.click(...at)
       }
+      if (!viewport.hasTouch) await page.mouse.move(0, 0)
       await sleep(SETTLED)
     }
+    const opens = () => page.waitForSelector(`${DIALOG}[open]`, { timeout: 3000 })
     return {
       page,
       served,
       press,
       openDialog: async () => {
         await press('#open-agent')
-        await page.waitForSelector(`${DIALOG}[open]`, { timeout: 3000 })
+        await opens()
+        await sleep(SETTLED)
+      },
+      // How the dialog opens at a press on the portrait, or at `times` of
+      // them one after another, read in each frame from the first press
+      // until a second after it opened (openingWatched).
+      opening: async (times = 1) => {
+        await page.evaluate(watchOpening, DIALOG)
+        await press('#open-agent', times)
+        await opens()
+        await sleep(1000)
+        return openingWatched(page)
       },
       isOpen: () => page.$eval(DIALOG, (dialog) => dialog.open),
       // Where the focus is: a part of the dialog, or what is behind it.
@@ -179,11 +204,11 @@ async function open(server, { size, viewport, theme }, profile) {
       }, DIALOG),
       says: (testid) => page.evaluate((testid) => document.querySelector(`[data-testid=${testid}]`)?.textContent.replace(/\s+/g, ' ').trim() ?? null, testid),
       scrolled: () => page.$eval(CONVERSATION, (view) => view.scrollTop),
-      // The open dialog's box on the screen, and whether its body scrolls.
-      box: () => page.$eval(DIALOG, (dialog) => {
-        const box = dialog.getBoundingClientRect()
+      // The room under the bio in the open dialog, less its body's own.
+      emptyRoom: () => page.$eval(DIALOG, (dialog) => {
         const body = dialog.querySelector('[data-testid=agent-body]')
-        return { at: [box.left, box.top, box.width, box.height].map(Math.round).join(), scrolls: body.scrollHeight > body.clientHeight }
+        const bio = dialog.querySelector('[data-testid=bio-text], [data-testid=bio-none], [data-testid=bio-failed]')
+        return Math.round(body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - bio.getBoundingClientRect().bottom)
       }),
       // A press on the dimmed page, at the window's side, half way down.
       pressScrim: async () => {
@@ -215,6 +240,46 @@ async function audited(app, where, state) {
   const found = await app.page.evaluate(() => window.e2e.audit())
   record(`${where}: ${state}, every word 4.5 to 1, every control 44 by 44 and nothing past the side`, found.problems.length === 0, found.problems.join(' | '))
 }
+
+// Runs in the page, before a press on the portrait: reads the dialog in each
+// frame from then on, as openingWatched() gives it.
+function watchOpening(selector) {
+  const dialog = document.querySelector(selector)
+  const seen = { presses: 0, pressed: null, opened: null, opens: 0, heights: [], loading: false }
+  window.__opening = seen
+  document.querySelector('#open-agent').addEventListener('click', () => {
+    seen.presses += 1
+    seen.pressed ??= performance.now()
+  })
+  let wasOpen = dialog.open
+  const step = () => {
+    if (window.__opening !== seen) return
+    if (dialog.open) {
+      if (!wasOpen) seen.opens += 1
+      seen.opened ??= performance.now()
+      // Rounded, since the entrance's own move leaves a height a hair's
+      // breadth either side of itself.
+      const height = Math.round(dialog.getBoundingClientRect().height * 100) / 100
+      if (seen.heights.at(-1) !== height) seen.heights.push(height)
+      seen.loading ||= dialog.querySelector('[data-testid=bio-loading]') !== null
+    }
+    wasOpen = dialog.open
+    requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+// What has been watched so far: how many presses the portrait took, how long
+// after the first of them the dialog was open, in milliseconds, how many
+// times it opened, each height it had, in order, and whether its line of
+// loading was seen.
+const openingWatched = (page) => page.evaluate(() => {
+  const { presses, pressed, opened, opens, heights, loading } = window.__opening
+  return { presses, after: Math.round(opened - pressed), opens, heights, loading }
+})
+// Whether a dialog so watched opened whole: once, before the wait was over,
+// at one height, which is less than the window leaves it, with no line of
+// loading.
+const openedWhole = (seen, { viewport }) => seen.opens === 1 && seen.after < WAITS && seen.heights.length === 1 && seen.heights[0] < viewport.height - MARGINS && !seen.loading
 
 // Runs a journey's steps over the App as open() opens it, and closes it.
 async function over(server, mode, profile, steps) {
@@ -319,7 +384,54 @@ const none = (server, mode) => over(server, mode, null, async (app, where) => {
   await shoot(app, server, mode, 'with no bio yet')
 })
 
-// 3. The longest bio, scrolled.
+// 3. The dialog as tall as what it holds, and opened whole.
+const opened = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
+  const { page, served, opening, emptyRoom, isOpen } = app
+  const closeIt = async () => {
+    await page.keyboard.press('Escape')
+    await sleep(SETTLED)
+  }
+  for (const [what, profile, shown] of [['with a bio', PROFILE, 'bio-text'], ['with none', null, 'bio-none']]) {
+    await served.profileWritten(profile)
+    const seen = await opening()
+    const room = (await page.$(`[data-testid=${shown}]`)) && (await emptyRoom())
+    record(`${where}: ${what}, the dialog opens once the answer is in, as tall in its first frame as a second later and no taller than what it holds, with no line of loading`, openedWhole(seen, mode) && room === 0, JSON.stringify({ ...seen, room }))
+    await closeIt()
+  }
+
+  // The bio's read held by the drive.
+  await served.profileWritten(PROFILE)
+  const reads = []
+  let holding = true
+  await page.setRequestInterception(true)
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname !== '/api/agent-profile') return void request.continue()
+    reads.push(request)
+    if (!holding) void request.continue()
+  })
+  const waited = await opening()
+  const says = await app.says('bio-outcome')
+  await reads[0].continue()
+  await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
+  await sleep(SETTLED)
+  const filled = await openingWatched(page)
+  record(`${where}: with no answer in, the dialog opens ${WAITS} ms after the press, saying that it loads, and its height changes once, as the bio arrives`,
+    waited.opens === 1 && waited.after >= WAITS - 1 && waited.after <= WAITS + LATE && waited.heights.length === 1 && says === WORDS.loading && filled.heights.length === 2 && (await emptyRoom()) === 0, JSON.stringify({ waited, says, filled }))
+  await closeIt()
+
+  // Two presses, one after the other, while the first waits.
+  reads.length = 0
+  const twice = await opening(2)
+  holding = false
+  for (const read of reads) await read.continue()
+  await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
+  await closeIt()
+  await sleep(WAITS + LATE)
+  const after = { ...(await openingWatched(page)), reads: reads.length, open: await isOpen() }
+  record(`${where}: a second press while the first waits reads nothing more and opens nothing more, and the dialog, closed, stays closed`, twice.presses === 2 && after.reads === 1 && after.opens === 1 && !after.open, JSON.stringify({ twice, after }))
+})
+
+// 4. The longest bio, scrolled.
 const long = (server, mode) => over(server, mode, LONGEST, async (app, where) => {
   const { page, openDialog, scrolled } = app
   const stood = await scrolled()
@@ -352,13 +464,12 @@ const long = (server, mode) => over(server, mode, LONGEST, async (app, where) =>
   await page.mouse.wheel({ deltaY: -600 })
   await sleep(SETTLED)
   const end = await at()
-  // On a desktop 544 wide and 736 tall, in the middle of the window.
-  const sides = mode.size === 'phone' ? [16, 16, 16, 16] : [368, 368, 32, 32]
-  record(`${where}: the longest bio scrolls inside the dialog, by the keys and by the wheel, which stands ${mode.size === 'phone' ? '16 within the window' : '544 by 736 in its middle'}, its close control where it was, and the conversation behind has not moved`,
+  const sides = mode.size === 'phone' ? [16, 16, 16, 16] : [368, 368, 16, 16]
+  record(`${where}: the longest bio scrolls inside the dialog, by the keys and by the wheel, which stands 16 within the window, its close control where it was, and the conversation behind has not moved`,
     start.scrolled === 0 && middle.scrolled > 0 && end.scrolled > middle.scrolled && end.scrolled < end.most && start.sides.join() === sides.join() && end.sides.join() === sides.join() && end.close === start.close && (await scrolled()) === stood, JSON.stringify({ start, middle, end, stood, now: await scrolled() }))
 })
 
-// 4. A permission request over the dialog.
+// 5. A permission request over the dialog.
 const askedOver = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
   const { page, served, press, openDialog, isOpen, focus } = app
   await openDialog()
@@ -392,7 +503,7 @@ const askedOver = (server, mode) => over(server, mode, PROFILE, async (app, wher
   record(`${where}: a permission request comes over the open dialog and is answered there, and the dialog is then as it was, the focus where it was in it`, hit && under && (await isOpen()) && (await focus()) === 'Add photo', JSON.stringify({ hit, under, open: await isOpen(), focus: await focus() }))
 })
 
-// 5. The dimmed page round the dialog.
+// 6. The dimmed page round the dialog.
 const outside = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
   const { page, openDialog, isOpen, focus, pressScrim, scrolled } = app
   const stood = await scrolled()
@@ -432,7 +543,7 @@ const outside = (server, mode) => over(server, mode, PROFILE, async (app, where)
   record(`${where}: nor does that press reach what is behind it`, !(await isOpen()) && (await page.$('[data-testid=settings-panel]')) === null, `open ${await isOpen()}`)
 })
 
-// 6. The photo on its way, set, and refused by the server at the end.
+// 7. The photo on its way, set, and refused by the server at the end.
 const changing = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
   const { page, openDialog, isOpen, says, pressScrim } = app
   const picture = await readFile(PICTURE)
@@ -488,9 +599,9 @@ const changing = (server, mode) => over(server, mode, PROFILE, async (app, where
   record(`${where}: once the photo is set, Close closes the dialog`, !(await isOpen()), `open ${await isOpen()}, said ${await says('photo-control')}`)
 })
 
-// 7. What the stub's script makes happen.
+// 8. What the stub's script makes happen.
 const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where) => {
-  const { page, served, press, openDialog, isOpen, focus, says } = app
+  const { page, served, press, openDialog, opening, isOpen, focus, says } = app
   const { stub } = served
   let answer
   const held = new Promise((resolve) => (answer = resolve))
@@ -500,13 +611,11 @@ const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where
   })
   await openDialog()
   const loading = await page.$eval('[data-testid=bio-outcome]', (outcome) => ({ words: outcome.textContent.trim(), role: outcome.getAttribute('role'), spins: outcome.querySelector('[data-slot=spinner]') !== null, bio: document.querySelector('[data-testid=bio-text]') !== null }))
-  const boxes = { 'while it is read': await app.box() }
   await audited(app, where, 'the bio while it is read')
   await shoot(app, server, mode, 'while the bio is read')
   answer()
   await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 })
   record(`${where}: while the bio is read it says so beside the spinner, in a status, and it is then drawn in its place`, loading.words === WORDS.loading && loading.role === 'status' && loading.spins && !loading.bio && (await says('bio-outcome')) === '', JSON.stringify(loading))
-  boxes['with a bio'] = await app.box()
 
   // The picker of the photo's file, dismissed.
   const picker = page.waitForFileChooser()
@@ -543,32 +652,22 @@ const scripted = (server, mode) => over(server, mode, PROFILE, async (app, where
   for (const [why, words, fails] of failures) {
     await closeIt()
     fails()
-    await openDialog()
+    // Answered at once, the dialog opens whole; a dropped read may be asked
+    // again by Chrome for longer than the press waits.
+    const seen = await opening()
     await page.waitForSelector('[data-testid=bio-failed]', { timeout: 5000 })
+    const whole = dropping || (openedWhole(seen, mode) && (await app.emptyRoom()) === 0)
     stub.state.memoryDown = false
     dropping = false
     const band = await page.$eval('[data-testid=bio-failed]', (alert) => ({ words: alert.querySelector('[data-slot=alert-description]').textContent.trim(), role: alert.getAttribute('role'), retry: alert.querySelector('button').textContent.trim(), fill: getComputedStyle(alert).backgroundColor === window.e2e.colour('destructive-subtle') }))
     if (why === 'the memory unavailable') {
-      boxes['not read'] = await app.box()
       await audited(app, where, 'the bio not read')
       await shoot(app, server, mode, 'the bio not read')
     }
     await press('[data-testid=bio-failed] button')
     await page.waitForSelector('[data-testid=bio-text]', { timeout: 5000 }).catch(() => {})
-    record(`${where}: the bio not read, ${why}: an alert says so, and Retry reads it, the focus on its heading`, band.words === words && band.role === 'alert' && band.retry === 'Retry' && band.fill && (await page.$('[data-testid=bio-text]')) !== null && (await focus()) === WORDS.bio, JSON.stringify({ ...band, focus: await focus() }))
+    record(`${where}: the bio not read, ${why}: ${why === 'the answer dropped' ? '' : 'the dialog opens whole, '}an alert says so, and Retry reads it, the focus on its heading`, band.words === words && band.role === 'alert' && band.retry === 'Retry' && band.fill && whole && (await page.$('[data-testid=bio-text]')) !== null && (await focus()) === WORDS.bio, JSON.stringify({ ...band, seen, focus: await focus() }))
   }
-
-  // The dialog's box, whatever its bio.
-  for (const [what, profile, shown] of [['with none', null, 'bio-none'], ['with the shortest', profileOf(['Rowan is well.'], ['Rowan is well.']), 'bio-text'], ['with the longest', LONGEST, 'bio-text']]) {
-    await closeIt()
-    stub.state.profile = profile
-    await openDialog()
-    await page.waitForSelector(`[data-testid=${shown}]`, { timeout: 5000 })
-    await sleep(SETTLED)
-    boxes[what] = await app.box()
-  }
-  record(`${where}: the dialog stands where it stood and is as tall as it was as its bio arrives, whatever the bio, and scrolls no empty room`,
-    new Set(Object.values(boxes).map((box) => box.at)).size === 1 && !boxes['with none'].scrolls && !boxes['while it is read'].scrolls, JSON.stringify(boxes))
 })
 
 // Runs in the page, on the open dialog: what of it is not as it is meant to
@@ -620,6 +719,7 @@ function bioLook(bio) {
 const JOURNEYS = [
   { run: walk },
   { run: none },
+  { run: opened },
   { run: long },
   { run: askedOver },
   { run: outside },

@@ -18,7 +18,9 @@
 // - A picture of the conversation opens full screen in PictureViewer,
 //   over the App, until it is closed.
 // - The agent's portrait at the top opens AgentDialog, the agent's photo
-//   and bio, over the conversation, until it is closed.
+//   and bio, over the conversation, until it is closed. The bio is held
+//   here (lib/bio.ts), read at the press through the API's read alone, and
+//   says when the dialog opens.
 // - The reader opens from a document's card, and its top holds the way
 //   back and, where the reading says (lib/reader.ts), the share control
 //   (ReaderShare). The way back, and Escape, return to the conversation
@@ -50,6 +52,7 @@ import { Bubble } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
 import { api, store } from './app'
 import type { Answer } from './lib/api'
+import { createBio } from './lib/bio'
 import type { CardStanding, OpenedFrom } from './lib/conversation'
 import type { AttachedFile } from './lib/files'
 import type { About } from './lib/log'
@@ -273,12 +276,23 @@ watch(
 // The picture open in the viewer, or null.
 const viewing = ref<AttachedFile | null>(null)
 
-// Whether the agent's dialog is open. Once it closes, the focus is on the
-// portrait that opened it, in a browser too where a tap focuses nothing for
-// it to be given back to.
+// The agent's bio, and whether the agent's dialog is open, once the bio's
+// reading says that it may be. It opens over the conversation alone: where
+// another view, a picture or a permission request has come between the press
+// and then, it does not, and covers none of them. Once it closes, the bio is
+// let go, and the focus is on the portrait that opened it, in a browser too
+// where a tap focuses nothing for it to be given back to.
+const bio = createBio(() => api.agentProfile())
 const agentShown = ref(false)
+async function openAgent() {
+  await bio.open()
+  if (view.value === 'conversation' && !viewing.value && !shown.value) agentShown.value = true
+  else bio.close()
+}
 watch(agentShown, (open) => {
-  if (!open) focusOn('open-agent')
+  if (open) return
+  bio.close()
+  focusOn('open-agent')
 })
 
 // Puts a suggested answer in MessageComposer.
@@ -444,7 +458,7 @@ onBeforeUnmount(() => {
              soften what passes under them. -->
         <div data-testid="top-ground" class="absolute inset-0 -z-1 bg-linear-to-b from-background from-1% via-background/top-ground to-transparent" />
         <template v-if="view === 'conversation'">
-          <ConversationTop @open-agent="agentShown = true" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
+          <ConversationTop @open-agent="openAgent" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
           <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 mr-2 w-auto md:mx-auto md:w-full md:max-w-column">
             <CircleAlertIcon />
             <AlertDescription>{{ state.banner }}</AlertDescription>
@@ -520,7 +534,7 @@ onBeforeUnmount(() => {
 
       <PermissionDialog :shown="shown" :more="state.requests.length - 1" :agent="agent" :now="now" @answer="answer" />
       <PictureViewer :file="viewing" @close="viewing = null" />
-      <AgentDialog v-model:open="agentShown" />
+      <AgentDialog v-model:open="agentShown" :bio="bio" />
     </template>
   </div>
 </template>
