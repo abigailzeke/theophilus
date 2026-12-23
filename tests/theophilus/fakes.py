@@ -170,7 +170,8 @@ class FakeMemory:
     once the parties are named; before then, a party takes the entity that
     holds its name. build_context gives context to each session, kept at
     its first call. agent_profile gives profile, once the parties are
-    named. record_message records a message once: a message whose
+    named, or None for one left empty. record_message records a message
+    once: a message whose
     conversation ID it holds, with the same sender, text and job, comes
     back as it was held, with created False, in whatever session; with
     another sender, text or job, it is refused with ConversationIdTaken. It
@@ -299,7 +300,7 @@ class FakeMemory:
 
     def agent_profile(self) -> str | None:
         self._check_open()
-        return None if self.parties is None else self.profile
+        return None if self.parties is None else self.profile or None
 
     def record_message(self, message: Message) -> Recorded:
         self._check_open()

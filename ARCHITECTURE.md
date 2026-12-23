@@ -57,7 +57,7 @@ The path of one message:
 
 **A session's context.** `build_context` builds seven parts in code: the agent's profile, the relationship of the agent and the user, the user's profile, the entity index, the summaries of the five days before yesterday, the rows of yesterday and today, and the recent messages, each within a limit in tokens. The first four are stable, so a prompt cache can reuse them. The context is stored at a session's first call and given back unchanged.
 
-**The agent's profile.** `agent_profile` gives the profile of the agent's entity as it is kept, Markdown, and nothing of the user's profile or of their relationship's. It gives none until an UPDATE has written it, which only what the user states of the agent queues. The Memory port passes it on, `GET /api/agent-profile` serves it, and nothing but a memory task writes it.
+**The agent's profile.** `agent_profile` gives the profile of the agent's entity as it is kept, Markdown, and nothing of the user's profile or of their relationship's. It gives none until an UPDATE has written it, which only what the user states of the agent queues, and none again once a correction leaves nothing in it standing. The Memory port passes it on, `GET /api/agent-profile` serves it, and nothing but a memory task writes it.
 
 **A search.** `retrieve` reads by one key: `entity`, `date`, `words` (stemmed full-text search) or `of`, which opens a row given earlier one level finer, down to an episode's message. Rows come coarse before fine, at most 30 a page, never superseded. The agent has it as `search_memory`.
 
