@@ -133,6 +133,48 @@ export function repliesLook() {
   return problems
 }
 
+// A reply's formatting, a messenger's: no reply holds a heading or a rule;
+// each heading a reply was written with, its words given in `headings`, is
+// a line of its own in the reply's bold, in every other respect as the
+// words of its paragraphs are, and 8 from the block after it, as any two
+// blocks of a tile stand; and two tiles stand 4 apart, whether a rule or a
+// paragraph cut them.
+export function formattingLook(headings) {
+  const step = parseFloat(window.e2e.themed('width', '--spacing'))
+  const problems = []
+  const near = (what, found, wanted) => {
+    if (Math.abs(found - wanted) > 0.5) problems.push(`${what}: ${found.toFixed(2)}, where A gives ${wanted}`)
+  }
+  const apart = (above, below) => below.getBoundingClientRect().top - above.getBoundingClientRect().bottom
+  const face = (element) => {
+    const style = getComputedStyle(element)
+    return JSON.stringify([style.fontFamily, style.fontSize, style.lineHeight, style.letterSpacing, style.fontStyle, style.color])
+  }
+  const replies = [...document.querySelectorAll('[data-testid=reply-text]')]
+  for (const each of replies.flatMap((reply) => [...reply.querySelectorAll('h1, h2, h3, h4, h5, h6, hr')])) problems.push(`a ${each.localName} in a reply: "${each.textContent.trim()}"`)
+  for (const words of headings) {
+    const line = replies.flatMap((reply) => [...reply.querySelectorAll('p')]).find((each) => each.textContent.trim() === words)
+    const bold = line?.querySelector('strong')
+    const reply = line?.closest('[data-testid=reply-text]')
+    const plain = reply && [...reply.querySelectorAll('p')].find((each) => !each.querySelector('strong') && !each.closest('blockquote'))
+    const other = reply?.querySelector('li strong')
+    if (!bold || bold.textContent.trim() !== words || !plain || !other) {
+      problems.push(`"${words}" is no line in bold, or its reply has no plain paragraph and no other bold to hold it to`)
+      continue
+    }
+    if (face(bold) !== face(plain)) problems.push(`"${words}" in ${face(bold)}, where the words round it are in ${face(plain)}`)
+    const [weight, wanted, normal] = [bold, other, plain].map((each) => getComputedStyle(each).fontWeight)
+    if (weight !== wanted || weight === normal) problems.push(`"${words}" in the weight ${weight}, where the reply's bold is ${wanted} and its words ${normal}`)
+    if (line.nextElementSibling) near(`"${words}", the room under it`, apart(line, line.nextElementSibling), 2 * step)
+    if (line.previousElementSibling) near(`"${words}", the room above it`, apart(line.previousElementSibling, line), 2 * step)
+  }
+  for (const reply of replies) {
+    const tiles = [...reply.querySelectorAll('[data-testid=reply-tile]')]
+    tiles.slice(1).forEach((tile, index) => near(`the room above a reply's tile ${index + 2}`, apart(tiles[index], tile), step))
+  }
+  return problems
+}
+
 // The day's headings and the times, as A draws them: a heading centred in
 // the App's small grey words, its day in the text's colour and weight; a
 // time in the small grey words, its figures of one width.

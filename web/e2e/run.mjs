@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { launchChrome } from './chrome.mjs'
 import { createStub } from './stub.mjs'
 import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
-import { faceLook, failureLook, noteLook, repliesLook } from './messages-look.mjs'
+import { faceLook, failureLook, formattingLook, noteLook, repliesLook } from './messages-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -49,6 +49,16 @@ const REPLY = [
   '```',
   `curl -s "${LONG_URL}?with=a-very-long-line-of-code-that-must-scroll-inside-its-own-box"`,
   '```',
+  '',
+  '#### Before you leave',
+  '',
+  '> Open daily from 8:15.',
+  '>',
+  '> ---',
+  '>',
+  '> Closed on 1 May.',
+  '',
+  '---',
   '',
   `The full itinerary: ${LONG_URL}`,
   '',
@@ -219,6 +229,13 @@ async function run(variant) {
       assert.equal(target, '_blank')
       assert.equal(rel, 'noopener noreferrer')
     }
+    // Its two headings are lines in bold, and its two rules nothing, one
+    // of them the room between two of its tiles; and a screen reader is
+    // given the headings as text, with no heading and no separator.
+    assert.deepEqual(await page.evaluate(formattingLook, ['Five days in Florence', 'Before you leave']), [], `${variant.name}: a reply's formatting`)
+    const announced = await rolesIn(page, '[data-testid=agent-message]')
+    assert.deepEqual(announced.filter(({ role }) => role === 'heading' || role === 'separator'), [], `${variant.name}: a reply announces no heading and no separator`)
+    for (const words of ['Five days in Florence', 'Before you leave']) assert.ok(announced.some(({ role, name }) => role === 'StaticText' && name === words), `${variant.name}: "${words}" is heard as text`)
     await check(page, 'a reply')
     await shot(page, '02-reply')
 
@@ -683,6 +700,19 @@ async function waitText(page, selector, text, timeout = 10000) {
     const found = await page.$$eval(selector, (elements) => elements.map((element) => element.textContent.replace(/\s+/g, ' ').trim())).catch(() => [])
     throw new Error(`waited for “${text}” in ${selector}, and found ${JSON.stringify(found)}`, { cause: error })
   }
+}
+
+// Every part of what the selector finds as the browser gives it to a screen
+// reader, by its role and its name.
+async function rolesIn(page, selector) {
+  const root = await page.$(selector)
+  const found = []
+  const walk = (node) => {
+    found.push({ role: node.role, name: node.name ?? '' })
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(await page.accessibility.snapshot({ root, interestingOnly: false }))
+  return found
 }
 
 // The labels of the buttons in the row of answers, in order.
