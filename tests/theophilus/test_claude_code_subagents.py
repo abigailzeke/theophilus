@@ -1,15 +1,18 @@
 """The subagents of a message's run, as the Claude Code adapter reads them:
-the agent may start them and waits for them; the list of them is handed to
-on_subagents whole each time anything of it changes, and whatever still
-works when the run ends is stopped; and a run of more than one turn is told
-to start once, counted whole, and said to be unfinished when it is.
+the agent may start them and waits for them, and none of them starts
+another; the list of them is handed to on_subagents whole each time
+anything of it changes, and whatever still works when the run ends is
+stopped; and a run of more than one turn is told to start once, counted
+whole, and said to be unfinished when it is.
 
 The recordings are runs of Claude Code 2.1.357, scrubbed as
 test_recordings.py checks, with thinking and the pieces of a tool's input
 left out:
 
+- message-subagent-one-level: one, asked to start one of its own, which had
+  no tool to and did the work itself; the run of the adapter as it is.
 - message-subagents: two started together, each waited for, the second
-  starting one of its own; the run of the adapter as it is.
+  starting one of its own, from before the adapter kept them from it.
 - message-subagents-background: two in the background, as Claude Code
   starts them when it is not told to wait, so a run of three turns with
   three results. No run of the adapter's is of this form.
@@ -50,6 +53,9 @@ from theophilus.ports.provider import (
 )
 from theophilus.recording import Recorder
 
+RECORDED = ("message-subagent-one-level", "message-subagents",
+            "message-subagents-background", "message-subagents-stopped",
+            "message-subagent-cut")
 MESSAGE = Submission("proof-session-9", "", "Start two subagents.")
 AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -132,21 +138,49 @@ def last(heard):
 def test_the_agent_may_start_subagents_and_is_told_to_wait_for_them():
     assert TOOLS[-1] == "Agent"
     assert SUBAGENTS_ENV == {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-                             "CLAUDE_CODE_FORK_SUBAGENT": "0"}
+                             "CLAUDE_CODE_FORK_SUBAGENT": "0",
+                             "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}
     assert OWN_WEB_FETCH == {"permissions": {"deny": ["Agent(web-fetch)"]}}
 
 
 def test_the_recorded_run_was_given_what_the_adapter_gives():
-    runner = FakeRunner(recorded("message-subagents"))
+    recording = recorded("message-subagent-one-level")
+    runner = FakeRunner(recording)
     provider(runner, tool_server=None, permission_tool=None).submit(MESSAGE)
     [(args, _, _)] = runner.starts
-    given, was = [json.loads(each[each.index("--settings") + 1]) for each in (
-        args, recorded("message-subagents")["args"])]
-    assert args[args.index("--tools") + 1] == recorded("message-subagents")[
-        "args"][recorded("message-subagents")["args"].index("--tools") + 1]
+    given, was = [json.loads(each[each.index("--settings") + 1])
+                  for each in (args, recording["args"])]
+    assert args[args.index("--tools") + 1] == recording["args"][
+        recording["args"].index("--tools") + 1]
     # The recorded run's user had chosen the subagents' model.
     assert {**given, "env": None} == {**was, "env": None}
     assert given["env"].items() <= was["env"].items()
+
+
+def test_a_subagent_asked_to_start_another_has_no_tool_to():
+    recording = recorded("message-subagent-one-level")
+    assert "start a subagent of its own" in recording["input"]
+    assert [event["spawn_depth"] for event in events(recording)
+            if event.get("subtype") == "task_started"] == [1]
+    # Without the setting, one asked the same started it.
+    assert [event["spawn_depth"] for event in events(recorded(
+        "message-subagents")) if event.get("subtype") == "task_started"] == [
+        1, 1, 2]
+    reply, heard = run(recording)
+    assert "it had no tool that starts a subagent" in reply.text
+    [one] = heard.lists[-1]
+    assert (one.state, one.step, one.parent) == (
+        DONE, "Running Print kestrel", None)
+
+
+def test_with_the_deny_rule_the_agent_has_its_own_webfetch():
+    [rule] = OWN_WEB_FETCH["permissions"]["deny"]
+    has = {name: "WebFetch" in event["tools"] for name in RECORDED
+           for event in events(recorded(name))
+           if event.get("subtype") == "init"}
+    ruled = {name: rule in json.dumps(recorded(name)["args"])
+             for name in RECORDED}
+    assert has == ruled and set(has.values()) == {True, False}
 
 
 def test_with_background_tasks_off_one_message_is_one_turn_and_one_reply():

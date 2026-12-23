@@ -115,7 +115,8 @@ def test_a_messages_run_under_the_setting_word_for_word():
          "autoCompactEnabled": False, "disableClaudeAiConnectors": True,
          "permissions": {"deny": ["Agent(web-fetch)"]},
          "env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-                 "CLAUDE_CODE_FORK_SUBAGENT": "0"}})
+                 "CLAUDE_CODE_FORK_SUBAGENT": "0",
+                 "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}})
 
 
 def test_a_memory_prompt_word_for_word():

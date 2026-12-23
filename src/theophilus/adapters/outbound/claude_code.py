@@ -288,8 +288,18 @@ TOOLS = (READ, WRITE, EDIT, GLOB, GREP, BASH, WEB_SEARCH, WEB_FETCH,
 #   conversation's model whatever the user chose for the subagents
 #   (SUBAGENT_MODEL). Verified with Claude Code 2.1.357: asked for one, a
 #   run made it, and with "0" was answered "Agent type 'fork' not found".
+# - CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH "1": a subagent cannot start
+#   another, since Claude Code withholds Agent from it
+#   (code.claude.com/docs/en/sub-agents, "Let subagents spawn their own
+#   subagents"; Claude Code 2.1.217 or later). The stream gives the calls of
+#   a subagent the agent started, and of one started by a subagent only its
+#   steps, so what that one did could not be logged. Verified with Claude
+#   Code 2.1.357: asked to start another, a subagent did
+#   (recordings/message-subagents.json), and with "1" had no tool to and did
+#   the work itself (recordings/message-subagent-one-level.json).
 SUBAGENTS_ENV = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-                 "CLAUDE_CODE_FORK_SUBAGENT": "0"}
+                 "CLAUDE_CODE_FORK_SUBAGENT": "0",
+                 "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}
 
 # The agent reads a web page with its own WebFetch. Under a claude.ai
 # sign-in, a run that has Agent loses WebFetch from its tools, and a
