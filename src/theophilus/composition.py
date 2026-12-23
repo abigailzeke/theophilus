@@ -84,9 +84,10 @@ What the parts share:
   the servers seen; and the Chat turn's built-in tools. The Tool server's
   table comes before the servers seen, so that the agent's tools of it are
   the table's, whatever a run lists. The own data is read through proxies
-  of the dashboard's own, so the log has what it reads under "dashboard". What fills a panel is
-  bound to its sources here, each by its word in a definition, and no
-  source is the provider's: no run is started for a panel.
+  of the dashboard's own, so the log has what it reads under "dashboard".
+  What fills a panel is bound to its sources here, each by its word in a
+  definition, and no source is the provider's: no run is started for a
+  panel.
 - The Workspace's outputs/: Guardrails is given the Workspace, and allows
   a Write or an Edit under its outputs/ unasked. Nothing here makes the
   folder: the agent's first Write there does, as Claude Code's Write makes
