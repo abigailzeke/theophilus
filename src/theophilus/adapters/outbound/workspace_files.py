@@ -10,7 +10,10 @@ temporary file in the day's folder, UNFINISHED by its name, syncs it,
 links it to its name, which fails when a file already holds that name,
 removes it and syncs the folder. Each folder it makes is readable,
 writable and searchable by its owner only. A file is removed, a
-temporary one among them, only by remove's own rule.
+temporary one among them, only by remove's own rule. The files under
+OUTPUTS are walked as those under UPLOADS are, with no link followed, and
+each is listed only when its real path, read as it is listed, lies under
+the Workspace's real path followed by /OUTPUTS/.
 
 A known limit: a folder swapped for a link between the resolving and the
 removing of a file under it, or between the checking of the day's folder
@@ -27,7 +30,15 @@ from collections.abc import Iterable
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from theophilus.ports.files import UPLOADS, Opened, Stored, is_id
+from theophilus.ports.files import (
+    OUTPUTS,
+    UPLOADS,
+    Opened,
+    Output,
+    Stored,
+    is_id,
+    output_id,
+)
 
 # The name of a store's temporary file, until it is moved to its own.
 UNFINISHED = ".*.part"
@@ -120,6 +131,23 @@ class WorkspaceFiles:
             found.st_mtime, timezone.utc))
             for relative, found in self._listed())
 
+    def outputs(self) -> tuple[Output, ...]:
+        root = self._root()
+        # The allowance's own rule: under the Workspace's real path
+        # followed by /OUTPUTS/, read now.
+        under = os.path.join(root, OUTPUTS, "")
+        listed = []
+        for relative, held in self._walked(OUTPUTS):
+            try:
+                real = os.path.realpath(os.path.join(root, relative),
+                                        strict=True)
+            except (OSError, ValueError):
+                continue
+            if real.startswith(under):
+                listed.append(Output(output_id(relative), relative,
+                                     held.st_size, held.st_mtime_ns))
+        return tuple(listed)
+
     def clear_unfinished(self) -> int:
         # Each by remove's own rule, so that a folder swapped for a link
         # once listed costs nothing outside UPLOADS.
@@ -166,21 +194,27 @@ class WorkspaceFiles:
         except OSError:
             return False
 
-    def _uploads(self) -> str | None:
-        """UPLOADS's path, when it is a folder of the Workspace's own: a
-        folder, and not a link, in the Workspace's real path, so its real
-        path is the one it has in the Workspace."""
-        top = os.path.join(self._root(), UPLOADS)
+    def _own(self, name: str) -> str | None:
+        """The path of the Workspace's folder of that name, when it is a
+        folder of the Workspace's own: a folder, and not a link, in the
+        Workspace's real path, so its real path is the one it has in the
+        Workspace."""
+        top = os.path.join(self._root(), name)
         try:
             return top if stat.S_ISDIR(os.lstat(top).st_mode) else None
         except OSError:
             return None
 
     def _listed(self) -> list[tuple[str, os.stat_result]]:
-        """Each regular file under UPLOADS, by its path relative to the
-        Workspace, with what its folder holds of it, in the order of their
-        paths. No link is followed."""
-        top = self._uploads()
+        """Each regular file under UPLOADS, as _walked gives them."""
+        return self._walked(UPLOADS)
+
+    def _walked(self, name: str) -> list[tuple[str, os.stat_result]]:
+        """Each regular file under the Workspace's own folder of that name,
+        by its path relative to the Workspace, with what its folder holds
+        of it, in the order of their paths: none when it is not a folder of
+        the Workspace's own. No link is followed."""
+        top = self._own(name)
         if top is None:
             return []
         root = self._root()

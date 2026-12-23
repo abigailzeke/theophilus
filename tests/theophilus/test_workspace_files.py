@@ -2,8 +2,9 @@
 stored whole, atomically and readable by its owner alone, under
 uploads/<day>/<id>.<extension>; a path resolved by its real path, a link,
 a folder and anything outside refused; a file opened, removed and listed;
-and what a store cut off left, cleared. The fake of the port is held to
-the same members."""
+the files under outputs/ listed, each by the ID of its path, with no link
+followed out of it; and what a store cut off left, cleared. The fake of
+the port is held to the same members."""
 
 import inspect
 import os
@@ -16,12 +17,15 @@ from fakes import FakeFiles
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.ports.files import (
     ID_DIGITS,
+    OUTPUTS,
     UPLOADS,
     Files,
     Opened,
+    Output,
     Stored,
     is_id,
     new_id,
+    output_id,
 )
 
 ID = "0123456789abcdef"
@@ -51,7 +55,7 @@ def test_the_adapter_and_the_fake_are_the_port():
     for made in (WorkspaceFiles("/nowhere"), FakeFiles()):
         assert isinstance(made, Files)
         for name in ("store", "resolve", "open", "sent", "remove",
-                     "uploads", "clear_unfinished"):
+                     "uploads", "outputs", "clear_unfinished"):
             assert inspect.signature(getattr(type(made), name)) == \
                 inspect.signature(getattr(Files, name)), name
 
@@ -454,3 +458,98 @@ def test_what_a_store_cut_off_left_is_cleared_and_nothing_else(files,
     assert files.clear_unfinished() == 2
     assert sorted(os.listdir(folder)) == [f"{ID}.txt", "notes.part"]
     assert (workspace / kept).read_bytes() == b"kept"
+
+
+# The files under outputs/.
+
+
+def test_a_files_id_under_outputs_is_of_its_path_and_the_form_of_new_ids():
+    first = output_id(f"{OUTPUTS}/plan.md")
+    assert is_id(first) and first == output_id(f"{OUTPUTS}/plan.md")
+    assert len({first, output_id(f"{OUTPUTS}/Plan.md"),
+                output_id(f"{OUTPUTS}/week/plan.md")}) == 3
+
+
+def test_the_files_under_outputs_are_listed_at_any_depth_by_their_paths(
+        files, workspace):
+    (workspace / OUTPUTS / "week" / "days").mkdir(parents=True)
+    (workspace / OUTPUTS / "plan.md").write_bytes(b"# Plan\n")
+    (workspace / OUTPUTS / "week" / "days" / "monday.txt").write_bytes(b"4")
+    (workspace / OUTPUTS / "week" / "empty").mkdir()
+    (workspace / "notes.md").write_bytes(b"not under outputs")
+    os.utime(workspace / OUTPUTS / "plan.md", ns=(1, 1_765_500_000_123))
+    assert files.outputs() == (
+        Output(output_id(f"{OUTPUTS}/plan.md"), f"{OUTPUTS}/plan.md", 7,
+               1_765_500_000_123),
+        Output(output_id(f"{OUTPUTS}/week/days/monday.txt"),
+               f"{OUTPUTS}/week/days/monday.txt", 1,
+               os.lstat(workspace / OUTPUTS / "week" / "days" /
+                        "monday.txt").st_mtime_ns))
+
+
+def test_none_are_listed_with_no_outputs_yet(files, workspace):
+    (workspace / OUTPUTS).write_bytes(b"a file, not a folder")
+    assert files.outputs() == ()
+    os.unlink(workspace / OUTPUTS)
+    assert files.outputs() == ()
+
+
+def test_an_outputs_that_is_a_link_lists_none(files, workspace, tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "secret.md").write_text("the key")
+    (workspace / OUTPUTS).symlink_to(tmp_path / "elsewhere")
+    assert files.outputs() == ()
+
+
+def test_no_link_under_outputs_is_followed_out_of_it(files, workspace,
+                                                    tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "secret.md").write_text("the key")
+    (workspace / OUTPUTS).mkdir()
+    (workspace / OUTPUTS / "plan.md").write_text("# Plan")
+    (workspace / OUTPUTS / "linked").symlink_to(tmp_path / "elsewhere")
+    (workspace / OUTPUTS / "secret.md").symlink_to(
+        tmp_path / "elsewhere" / "secret.md")
+    (workspace / OUTPUTS / "again.md").symlink_to(workspace / OUTPUTS /
+                                                  "plan.md")
+    assert [each.path for each in files.outputs()] == [f"{OUTPUTS}/plan.md"]
+
+
+def test_a_workspace_reached_through_a_link_lists_its_outputs(tmp_path):
+    real = tmp_path / "real"
+    (real / OUTPUTS).mkdir(parents=True)
+    (real / OUTPUTS / "plan.md").write_text("# Plan")
+    (tmp_path / "through").symlink_to(real)
+    assert [each.path for each in WorkspaceFiles(tmp_path / "through")
+            .outputs()] == [f"{OUTPUTS}/plan.md"]
+
+
+def test_a_file_whose_real_path_leaves_outputs_as_listed_is_left_out(
+        files, workspace, tmp_path, monkeypatch):
+    # A folder swapped for a link once walked: the real path, read as each
+    # file is listed, decides.
+    (workspace / OUTPUTS / "week").mkdir(parents=True)
+    (workspace / OUTPUTS / "week" / "plan.md").write_text("# Plan")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "plan.md").write_text("the key")
+    walked = files._walked
+
+    def swapped(name):
+        found = walked(name)
+        os.rename(workspace / OUTPUTS / "week", workspace / OUTPUTS / "was")
+        (workspace / OUTPUTS / "week").symlink_to(tmp_path / "elsewhere")
+        return found
+    monkeypatch.setattr(files, "_walked", swapped)
+    assert files.outputs() == ()
+
+
+def test_the_fake_lists_the_files_under_outputs_by_their_spelling():
+    fake = FakeFiles()
+    fake.put(f"{OUTPUTS}/week/plan.md", b"# Plan",
+             changed=datetime(2026, 12, 12, tzinfo=timezone.utc))
+    fake.put(f"{UPLOADS}/2026-12-12/{ID}.txt", b"sent")
+    fake.put("outputs.md", b"beside it")
+    assert fake.outputs() == (Output(
+        output_id(f"{OUTPUTS}/week/plan.md"), f"{OUTPUTS}/week/plan.md", 6,
+        int(datetime(2026, 12, 12, tzinfo=timezone.utc).timestamp()) *
+        10 ** 9),)

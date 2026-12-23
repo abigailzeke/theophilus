@@ -13,8 +13,9 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from theophilus.ports.files import UPLOADS, Opened, Stored
+from theophilus.ports.files import OUTPUTS, UPLOADS, Opened, Output, Stored
 from theophilus.ports.files import is_id as is_file_id
+from theophilus.ports.files import output_id
 from theophilus.ports.log import LEVELS, Entry, Kept, Page, refused
 from theophilus.ports.memory import (
     Attachment,
@@ -1029,7 +1030,8 @@ class FakeFiles:
     nothing when reading its pieces raises or a file holds its name; put
     keeps any other file a test arranges, under uploads/ or not. A path
     names a file the fake holds, as it was given; resolve gives it back,
-    and open gives its bytes. remove removes one under uploads/ alone.
+    and open gives its bytes. remove removes one under uploads/ alone, and
+    outputs lists each under outputs/, by the same spelling.
     Whether a file lies under uploads/ is decided by its path's spelling,
     sent's alone: the one place the port's rule is a spelling, since the
     fake has no file system to ask what a folder is, and its paths are the
@@ -1088,6 +1090,12 @@ class FakeFiles:
         return tuple(Stored(path, changed)
                      for path, (_, changed) in sorted(self.files.items())
                      if self.sent(path))
+
+    def outputs(self) -> tuple[Output, ...]:
+        return tuple(Output(output_id(path), path, len(data),
+                            int(changed.timestamp()) * 10 ** 9)
+                     for path, (data, changed) in sorted(self.files.items())
+                     if path.startswith(f"{OUTPUTS}/"))
 
     def clear_unfinished(self) -> int:
         cleared = len(self.unfinished)

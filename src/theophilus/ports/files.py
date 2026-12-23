@@ -24,11 +24,19 @@ by how a path spells it, since a file system that ignores case or folds
 Unicode takes more than one spelling of the same folder. An UPLOADS that
 is a link is no folder of the Workspace's own, and holds no sent file.
 
+The files under OUTPUTS are listed, each by an ID of its path, output_id,
+which has the form of new_id's and is the same for the same path from one
+start to the next. A file is listed only when its real path lies under the
+Workspace's real path followed by /OUTPUTS/, the rule by which a write
+there is allowed unasked; an OUTPUTS that is a link, like an UPLOADS that
+is one, is no folder of the Workspace's own, and holds none.
+
 A store cut off, by a crash among other causes, can leave its temporary
 file behind; clear_unfinished removes every one, and is called at start,
 before any file is stored. The port reads no file's content but to give
 it, and keeps nothing of it."""
 
+import hashlib
 import re
 import secrets
 from collections.abc import Iterable
@@ -57,11 +65,19 @@ def is_id(value: object) -> bool:
     return isinstance(value, str) and _ID.fullmatch(value) is not None
 
 
+def output_id(path: str) -> str:
+    """The ID of the file under OUTPUTS at path, relative to the Workspace:
+    the first ID_DIGITS hexadecimal digits of the SHA-256 of the path, so
+    that it has the form of new_id's, and is the same for the same path."""
+    return hashlib.sha256(path.encode("utf-8", "surrogateescape")) \
+        .hexdigest()[:ID_DIGITS]
+
+
 @dataclass(frozen=True)
 class Opened:
-    """A file opened for reading: its bytes, as a stream its caller reads
-    and closes; its size, in bytes; and when it was last changed, in
-    nanoseconds since 1970, as its folder holds it."""
+    """A file opened for reading: its bytes, as a stream its caller reads,
+    may seek back to its start, and closes; its size, in bytes; and when it
+    was last changed, in nanoseconds since 1970, as its folder holds it."""
     stream: BinaryIO
     bytes: int
     changed: int
@@ -73,6 +89,17 @@ class Stored:
     it was last changed, an aware datetime."""
     path: str
     changed: datetime
+
+
+@dataclass(frozen=True)
+class Output:
+    """A file under OUTPUTS: its ID, output_id of its path; its path,
+    relative to the Workspace; its size, in bytes; and when it was last
+    changed, in nanoseconds since 1970, as its folder holds it."""
+    id: str
+    path: str
+    bytes: int
+    changed: int
 
 
 @runtime_checkable
@@ -121,6 +148,14 @@ class Files(Protocol):
         """Return every regular file under UPLOADS, in the order of their
         paths: none when UPLOADS is missing, a link, or not a folder of the
         Workspace's own. A link under it is never followed."""
+        ...
+
+    def outputs(self) -> tuple[Output, ...]:
+        """Return every regular file under OUTPUTS, at any depth, in the
+        order of their paths: none when OUTPUTS is missing, a link, or not
+        a folder of the Workspace's own. A link under it is never followed,
+        and a file whose real path does not lie under the Workspace's real
+        path followed by /OUTPUTS/ is never listed."""
         ...
 
     def clear_unfinished(self) -> int:
