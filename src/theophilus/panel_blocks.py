@@ -4,14 +4,16 @@ before they are answered, whatever filled them.
 
   text    a line of text                 text
   list    items                          title, and any of note, detail,
-                                         time and until
+                                         time, until and picture
   pairs   pairs of a name and a value    name, and either value or time
-  meter   a share of something           label, share, resets_at
-  status  how something stands           tone, text
+  meter   a share of something           label, share, and resets_at where
+                                         it starts again by itself
+  status  how something stands           tone, text, and any of note and
+                                         time, its second line
 
 A block is a JSON object of its kind, under "kind", and its fields; a list
 holds its items under "items" and a pairs its pairs under "pairs", each an
-object of its own fields. A field is one of four things:
+object of its own fields. A field is one of five things:
 
   a line   plain text: one line of 1 to LINE_LENGTH characters with no
            space round it, and no control character, line separator, mark
@@ -19,6 +21,15 @@ object of its own fields. A field is one of four things:
   a time   ISO 8601 with its offset, or a date alone for a whole day
   a share  a number from 0 to 1
   a tone   one of TONES
+  a path   the path of a file under the Workspace's outputs/, without that
+           folder's name: a line whose parts, joined by "/", are none of
+           them empty and none beginning with a dot. It is no address: the
+           App makes one of it by its own route, so that nothing in a panel
+           leads anywhere else
+
+The first block of a panel is the one a glance at it shows. That is a rule
+of the order in which a source gives its blocks, which fitted keeps, and no
+field says it.
 
 A list or a pairs holds at most MOST_ITEMS, and a panel at most
 MOST_BLOCKS. fitted keeps what fits and drops the rest whole: a block, an
@@ -112,6 +123,14 @@ def is_tone(value: object) -> bool:
     return isinstance(value, str) and value in TONES
 
 
+def is_path(value: object) -> bool:
+    """Whether value is the path of a file under outputs/, without that
+    folder's name."""
+    return isinstance(value, str) and is_line(value) and \
+        not any(not part or part.startswith(".")
+                for part in value.split("/"))
+
+
 def one_line(text: str, keep: int = 0) -> str:
     """Return text as a field may hold it: its white space, and each
     character no line holds, made one space, none left round it, and cut,
@@ -139,14 +158,15 @@ class Kind:
 KINDS: Mapping[str, Kind] = {
     TEXT: Kind({"text": is_line}, frozenset({"text"})),
     LIST: Kind({"title": is_line, "note": is_line, "detail": is_line,
-                "time": is_time, "until": is_time},
+                "time": is_time, "until": is_time, "picture": is_path},
                frozenset({"title"}), several="items"),
     PAIRS: Kind({"name": is_line, "value": is_line, "time": is_time},
                 frozenset({"name"}), frozenset({"value", "time"}),
                 several="pairs"),
     METER: Kind({"label": is_line, "share": is_share, "resets_at": is_time},
-                frozenset({"label", "share", "resets_at"})),
-    STATUS: Kind({"tone": is_tone, "text": is_line},
+                frozenset({"label", "share"})),
+    STATUS: Kind({"tone": is_tone, "text": is_line, "note": is_line,
+                  "time": is_time},
                  frozenset({"tone", "text"})),
 }
 

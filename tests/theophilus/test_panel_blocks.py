@@ -15,6 +15,7 @@ from theophilus.panel_blocks import (
     Fitted,
     fitted,
     is_line,
+    is_path,
     is_share,
     is_time,
     one_line,
@@ -27,12 +28,14 @@ AT = "2026-12-23T09:30:00+08:00"
 TEXT = {"kind": "text", "text": "No unread mail needs an answer."}
 LIST = {"kind": "list", "items": [
     {"title": "Ferry to Naxos", "note": "Pier 7", "detail": "Seat 12",
-     "time": AT, "until": "2026-12-23T13:00:00+08:00"},
+     "time": AT, "until": "2026-12-23T13:00:00+08:00",
+     "picture": "trips/naxos/pier 7.jpg"},
     {"title": "Museum day", "time": "2026-12-24"}]}
 PAIRS = {"kind": "pairs", "pairs": [{"name": "Tools", "value": "4"},
                                     {"name": "Next update", "time": AT}]}
 METER = {"kind": "meter", "label": "Week", "share": 0.42, "resets_at": AT}
-STATUS = {"kind": "status", "tone": "good", "text": "Updated"}
+STATUS = {"kind": "status", "tone": "good", "text": "Updated",
+          "note": "Next update", "time": AT}
 EACH = [TEXT, LIST, PAIRS, METER, STATUS]
 
 
@@ -43,10 +46,10 @@ def items(*given):
 def test_there_are_five_kinds_of_block():
     assert ALL == {
         "text": {"text"},
-        "list": {"title", "note", "detail", "time", "until"},
+        "list": {"title", "note", "detail", "time", "until", "picture"},
         "pairs": {"name", "value", "time"},
         "meter": {"label", "share", "resets_at"},
-        "status": {"tone", "text"}}
+        "status": {"tone", "text", "note", "time"}}
     assert TONES == ("good", "waiting", "wrong")
 
 
@@ -67,8 +70,11 @@ def test_what_is_no_list_of_blocks_is_dropped_whole(given):
     {"kind": "list"}, {"kind": "list", "items": "one"},
     {**LIST, "heading": "Today"}, {"kind": "pairs", "items": []},
     {**METER, "share": 1.01}, {**METER, "share": "0.4"},
-    {**METER, "resets_at": None}, {"kind": "meter", "label": "Week"},
-    {**STATUS, "tone": "red"}, {"kind": "status", "tone": "good"}])
+    {**METER, "resets_at": "Sunday"}, {"kind": "meter", "label": "Week"},
+    {"kind": "meter", "share": 0.4, "resets_at": AT},
+    {**STATUS, "tone": "red"}, {"kind": "status", "tone": "good"},
+    {**STATUS, "note": "two\nlines"}, {**STATUS, "time": "at four"},
+    {"kind": "status", "note": "Next update", "time": AT}])
 def test_a_block_of_another_shape_is_dropped_and_the_others_kept(block):
     assert fitted([TEXT, block, STATUS], ALL) == Fitted((TEXT, STATUS), 1)
 
@@ -77,7 +83,8 @@ def test_a_block_of_another_shape_is_dropped_and_the_others_kept(block):
     None, "Ferry", {}, {"note": "No title"}, {"title": ""},
     {"title": "Ferry", "time": "at nine"}, {"title": "Ferry", "until": 3},
     {"title": "Ferry", "note": "Pier\n7"},
-    {"title": "Ferry", "link": "https://example.com"}])
+    {"title": "Ferry", "link": "https://example.com"},
+    {"title": "Ferry", "picture": "https://example.com/pier.png"}])
 def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
         item):
     kept = {"title": "Museum day"}
@@ -93,6 +100,23 @@ def test_a_pair_has_a_name_and_either_a_value_or_a_time(pair):
     given = {"kind": "pairs", "pairs": [pair, kept]}
     assert fitted([given], ALL) == \
         Fitted(({"kind": "pairs", "pairs": [kept]},), 1)
+
+
+def test_a_meter_that_never_starts_again_has_no_reset():
+    meter = {"kind": "meter", "label": "Context", "share": 0.42}
+    assert fitted([meter], ALL) == Fitted((meter,), 0)
+    assert fitted([{**meter, "resets_at": None}], ALL) == Fitted((meter,), 0)
+
+
+@pytest.mark.parametrize("second", [
+    {}, {"note": "Next update"}, {"time": AT},
+    {"note": "Next update", "time": AT}], ids=lambda second: "+".join(second))
+def test_a_status_has_each_part_of_its_second_line_or_not(second):
+    status = {"kind": "status", "tone": "good", "text": "Updated", **second}
+    assert fitted([status], ALL) == Fitted((status,), 0)
+    # In the order of the table, whatever the source's.
+    [kept] = fitted([dict(reversed(status.items()))], ALL).blocks
+    assert list(kept) == ["kind", "tone", "text", *second]
 
 
 def test_a_number_too_large_for_a_float_drops_its_block_alone():
@@ -184,6 +208,21 @@ def test_a_time_has_its_offset_or_is_a_date_alone(time, fits):
     ids=lambda given: repr(given)[:24])
 def test_a_share_is_a_number_from_0_to_1(share, fits):
     assert is_share(share) is fits
+
+
+@pytest.mark.parametrize("path, fits", [
+    ("map.png", True), ("trips/map.png", True), ("a b/ü.md/x..png", True),
+    ("x" * LINE_LENGTH, True), ("x" * (LINE_LENGTH + 1), False),
+    ("", False), ("/map.png", False), ("trips/", False),
+    ("trips//map.png", False), ("https://example.com/map.png", False),
+    ("//example.com/map.png", False), (".", False), ("../map.png", False),
+    ("trips/../map.png", False), (".hidden/map.png", False),
+    ("trips/.map.png", False), ("two\nlines.png", False),
+    ("map.png ", False), ("map\u202egnp.md", False), (None, False),
+    (["trips", "map.png"], False)], ids=lambda given: ascii(given)[:32])
+def test_a_path_is_a_line_with_no_part_empty_or_beginning_with_a_dot(path,
+                                                                     fits):
+    assert is_path(path) is fits
 
 
 @pytest.mark.parametrize("text, line", [
