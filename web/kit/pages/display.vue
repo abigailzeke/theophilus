@@ -2,7 +2,7 @@
 // The kit's display parts, each under a heading of its name, and each
 // state of a part in an element named data-testid="kit-<part>-<state>".
 // Its words are placeholders, never the App's.
-import { CheckIcon, CircleAlertIcon, ClockIcon, InfoIcon, TriangleAlertIcon } from '@lucide/vue'
+import { CheckIcon, CircleAlertIcon, ClockIcon, FileTextIcon, InfoIcon, Trash2Icon, TriangleAlertIcon } from '@lucide/vue'
 import AgentPortrait from '@/components/AgentPortrait.vue'
 import AppSeal from '@/components/AppSeal.vue'
 import LogText from '@/components/LogText'
@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleChevron, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemText, ItemTitle } from '@/components/ui/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemText, ItemTitle } from '@/components/ui/item'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { store } from '@/app'
@@ -259,6 +259,26 @@ const LONG = 'word '.repeat(801)
               </Item>
             </ItemGroup>
           </CardContent>
+        </Card>
+      </div>
+      <!-- Rows that are each a link, from the row's start to its action,
+           in a card of no padding of its own, as a list of files is. -->
+      <div data-testid="kit-item-row-link" class="max-w-column">
+        <Card>
+          <ItemGroup as="ol">
+            <Item v-for="row in ['first', 'second']" :key="row" align="center" class="gap-x-1 py-0 pr-2">
+              <ItemLink :href="`#kit-row-${row}`" class="py-3 pr-2 pl-4">
+                <FileTextIcon class="size-icon shrink-0 text-muted-foreground" aria-hidden="true" />
+                <ItemContent>
+                  <ItemTitle>{{ row === 'first' ? 'A row that is a link' : 'Another row, whose line goes on until it wraps onto a second line on a phone' }}</ItemTitle>
+                  <ItemDescription>A line about where it leads.</ItemDescription>
+                </ItemContent>
+              </ItemLink>
+              <ItemActions>
+                <Button variant="outline" size="round" :aria-label="`An action of the ${row} row`"><Trash2Icon aria-hidden="true" /></Button>
+              </ItemActions>
+            </Item>
+          </ItemGroup>
         </Card>
       </div>
     </section>

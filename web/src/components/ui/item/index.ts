@@ -8,6 +8,7 @@ export { default as ItemDescription } from './ItemDescription.vue'
 export { default as ItemFooter } from './ItemFooter.vue'
 export { default as ItemGroup } from './ItemGroup.vue'
 export { default as ItemHeader } from './ItemHeader.vue'
+export { default as ItemLink } from './ItemLink.vue'
 export { default as ItemText } from './ItemText.vue'
 export { default as ItemTitle } from './ItemTitle.vue'
 

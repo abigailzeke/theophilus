@@ -208,6 +208,24 @@ export default async function display(kit) {
   check("item-link: its link underlined in the link's green, under the pointer too, its box 44 tall in its line of 20",
     [atRest, pointed].every((each) => each.colour === green && each.underlined && each.box === 44 && each.line === 20), JSON.stringify({ atRest, pointed, green }))
 
+  // A row that is a link: from the row's start to its action, at least the
+  // least target tall, its words in the text's colour and not underlined,
+  // the card's corner; and focused by the keyboard, the theme's ring drawn
+  // inside the row, so that the card's edge leaves it whole.
+  const rowLinks = await page.$eval(state('item-row-link'), rowLinkLook)
+  check('item-row-link: each row a link from its start to its action, at least 44 tall, its words in the text\'s colour and not underlined, with the card\'s corner',
+    rowLinks.length === 0, rowLinks.join(' | '))
+  await tabTo(`${state('item-row-link')} [data-slot=item-link]`)
+  await settle()
+  const ring = await page.$eval(`${state('item-row-link')} [data-slot=item-link]`, (link) => {
+    const style = getComputedStyle(link)
+    return { focused: document.activeElement === link, style: style.outlineStyle, width: style.outlineWidth, colour: style.outlineColor, offset: style.outlineOffset, ring: window.kit.token('ring') }
+  })
+  check("item-row-link: focused by the keyboard, it draws the theme's ring of 3 inside its edge, 3 in from it",
+    ring.focused && ring.style === 'solid' && ring.width === '3px' && ring.colour === ring.ring && ring.offset === '-3px', JSON.stringify(ring))
+  await shoot(state('item-row-link'), 'kit-item-row-link-focused')
+  await page.evaluate(() => document.activeElement?.blur())
+
   for (const [size, width] of Object.entries(PORTRAITS)) {
     for (const photo of [false, true]) {
       const each = `portrait-${size}${photo ? '-photo' : ''}`
@@ -541,6 +559,32 @@ function itemLook(state, meant) {
   for (const line of group.querySelectorAll('[data-slot=item-description]')) {
     const style = getComputedStyle(line)
     if (style.fontSize !== meant.theme.line || style.color !== kit.token('muted-foreground')) problems.push(`a line ${style.fontSize} in ${style.color}`)
+  }
+  return problems
+}
+
+// Runs in the page, on the state of rows that are links: what is not drawn
+// as a row's own link is.
+function rowLinkLook(state) {
+  const kit = window.kit
+  const problems = []
+  for (const [at, row] of [...state.querySelectorAll('[data-slot=item]')].entries()) {
+    const link = row.querySelector(':scope > [data-slot=item-link]')
+    const actions = row.querySelector(':scope > [data-slot=item-actions]')
+    if (!link || link.localName !== 'a') {
+      problems.push(`row ${at + 1} has no link of its own`)
+      continue
+    }
+    const [box, own, beside] = [link.getBoundingClientRect(), row.getBoundingClientRect(), actions.getBoundingClientRect()]
+    const style = getComputedStyle(link)
+    if (Math.abs(box.left - own.left) > 0.5) problems.push(`row ${at + 1}'s link starts ${box.left - own.left} in`)
+    if (box.right > beside.left + 0.5) problems.push(`row ${at + 1}'s link runs under its action`)
+    if (Math.abs(box.top - own.top) > 0.5 || Math.abs(box.bottom - own.bottom) > 0.5) problems.push(`row ${at + 1}'s link ${box.top}–${box.bottom} of the row's ${own.top}–${own.bottom}`)
+    if (box.height < 44 - 0.5) problems.push(`row ${at + 1}'s link ${box.height} tall`)
+    if (style.color !== kit.token('foreground')) problems.push(`row ${at + 1}'s words in ${style.color}`)
+    if (style.textDecorationLine !== 'none') problems.push(`row ${at + 1}'s words ${style.textDecorationLine}`)
+    const card = getComputedStyle(state.querySelector('[data-slot=card]')).borderTopLeftRadius
+    if (style.borderTopLeftRadius !== card) problems.push(`row ${at + 1}'s corner ${style.borderTopLeftRadius}, the card's ${card}`)
   }
   return problems
 }
