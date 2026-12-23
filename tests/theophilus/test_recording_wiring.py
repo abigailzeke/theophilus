@@ -157,6 +157,8 @@ def test_every_function_given_to_the_inbound_adapters_is_recorded(
                   worker.recover_tasks):
         assert recorded(given), given
     assert isinstance(api.files, Recorded)
+    assert isinstance(api.dashboard._choices, Recorded)
+    assert recorded(api.dashboard._fill)
     assert recorded(theophilus.tools.permissions)
     assert isinstance(theophilus.tools.memory, Recorded)
     assert isinstance(theophilus.guardrails.settings, Recorded)
