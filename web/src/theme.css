@@ -264,11 +264,17 @@
   /* The App's own lines in the conversation, a note and the suggested
      answers: 30rem at the most, and never past the column. */
   --container-note: min(100%, 30rem);
-  /* The least room the agent's place at the top has for the memory line's
-     two halves beside the portrait: the widest line that counts in hours
-     fits it. One that counts in minutes or in months can be wider, and in a
-     place too narrow for it still loses its second half whole. */
+  /* The least room the agent's place at the top has, with the portrait in
+     it, for what the memory's line says: for its two halves where both
+     count in hours or days; for the two where one counts in minutes or in
+     months, or gives an hour of the day; for the two where the first names
+     the memory, "Memory update due", and they count in hours; and for that
+     first half alone. A line wider than its place all the same still loses
+     its second half whole. */
   --container-both-times: 13.75rem;
+  --container-both-wide: 14.5625rem;
+  --container-both-named: 15.25rem;
+  --container-named: 10.875rem;
 
   --radius-*: initial;
   --radius-xs: 4px;

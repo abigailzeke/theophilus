@@ -369,7 +369,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     const box = (root.querySelector('[data-testid=composer]') as HTMLElement | null)?.style.display
     const question = root.querySelector('#update-question')
     app.unmount()
-    expect(working).toBe(W.top.updating)
+    expect(working).toBe(W.top.running)
     expect(newSession).toHaveBeenCalledTimes(1)
     expect(question).toBeNull()
     expect(box).not.toBe('none')

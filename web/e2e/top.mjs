@@ -10,9 +10,9 @@
 // line in the one and the controls in the other, on a device
 // that has loaded no earlier message, and from half of the context, with
 // Update now filled with amber, with the model and the context in the box to
-// type in; the memory's line at its widest in each state that has two
-// halves, whole at 402 points, and its first half alone, never cut, where
-// there is no room for both; the two glasses' outer edges in line with his
+// type in; the memory's line at its widest in each state, at the widths of
+// four phones, each half that is drawn whole, and its first half alone,
+// never cut, where there is no room for both; the two glasses' outer edges in line with his
 // messages' and hers, at every width of a phone's; "Update
 // now", hidden until there is something to update, held while a reply is
 // being written, asking first, with the model and the context in view
@@ -58,8 +58,9 @@ const GREETING = 'Good evening, Ines.\n\n'
 const FIRST = `${GREETING}I’m Rowan, and I’m at your service. I keep everything you tell me, so each day I begin where we left off. Hand me a task, a trip to plan, a document to draft, something to find, and I’ll see to it once you allow it. How would you like me to speak to you, and how far should I go before I check with you?`
 const LONG_AGENT = 'Bartholomew Fitzwilliam-Hughes'
 const LONG_MODEL = 'Claude Sonnet 5.5 1M'
-// The memory's line from half the context, as it is heard.
-const HALF = 'Update memory to keep replies accurate'
+// The memory's line from half the context, as it is heard, and drawn
+// wherever it has room.
+const HALF = 'Memory update due'
 
 // A time as the server writes it, and the next update's, three hours and a
 // half from now, which stays "in 3h" for the length of a walk.
@@ -293,8 +294,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=context-ring] [data-testid=meter-ring-says]', '60%')
     await tab.waitForSelector('[data-testid=conversation-top][data-state=half]')
     const half = await top(tab)
-    assert.deepEqual([half.last, half.next], ['Update due', null])
-    assert.equal(half.heard, `Agent profile: Rowan ${HALF}`)
+    assert.deepEqual([half.last, half.next, half.heard], [HALF, null, `Agent profile: Rowan ${HALF}`])
     await sleep(300)
     const amber = await tab.evaluate(amberMeasure)
     assert.ok(amber.bar >= 3, `the amber ring against its track is ${amber.bar.toFixed(2)} to 1`)
@@ -362,7 +362,7 @@ async function walk(theme, viewport, name) {
     await waitText(tab, '[data-testid=top] [data-testid=memory-last]', 'Updating memory…')
     // While it works, from half the context too, it says so alone, never
     // that an update is due, and there is no Update now.
-    assert.deepEqual([(await top(tab)).last, (await top(tab)).next], ['Updating…', null])
+    assert.deepEqual([(await top(tab)).last, (await top(tab)).next], ['Updating memory…', null])
     await oneRow(tab)
     await spinner(tab, true)
     await screen('06-updating', 'updating memory')
@@ -371,7 +371,7 @@ async function walk(theme, viewport, name) {
     // The memory's own read says it is still working: the top says so,
     // and never that the memory was updated just now.
     await sleep(300)
-    assert.equal((await top(tab)).last, 'Updating…')
+    assert.equal((await top(tab)).last, 'Updating memory…')
     assert.equal((await top(tab)).update, null)
     const pending = await plaque(tab)
     assert.match(pending.stamp ?? '', /^\d\d:\d\d$/, 'its time stands under it')
@@ -497,8 +497,8 @@ async function narrow(theme) {
     assert.ok(measured.firstTop >= measured.topBottom, 'the top covers no message')
     assert.equal(measured.topHeight, 61, 'the top is as tall here as at every width')
     const said = await top(tab)
-    assert.deepEqual([said.last, said.next], ['Update due', null], 'the line\'s first half alone')
-    assert.equal(said.heard, `Agent profile: ${LONG_AGENT} ${HALF} · last updated 6 hours ago`, 'a screen reader hears both halves still')
+    assert.deepEqual([said.last, said.next], ['Update due', null], 'the line\'s first half alone, without the memory\'s name, for which it has no room')
+    assert.equal(said.heard, `Agent profile: ${LONG_AGENT} ${HALF} · last updated 6 hours ago`, 'a screen reader hears both halves still, the memory named')
     await tab.screenshot({ path: path.join(SHOTS, `top-10-narrow-${theme}.png`) })
     return `320 points, ${theme}: a name of thirty characters cut, a model of twenty whole, the half-full line's first half alone, the top ${measured.topHeight} points high and covering no message; lowest contrast ${found.lowest.toFixed(2)}`
   } finally {
@@ -508,8 +508,8 @@ async function narrow(theme) {
 }
 
 // Every time the memory's line can give, in its short form: behind, as how
-// long ago the last update was, with how many milliseconds that is; and
-// ahead, as when the next is due, or an hour of the day where the server
+// long ago the last update was, with how many milliseconds that is; ahead,
+// as when the next is due; and as an hour of the day, where the server
 // gives that alone.
 function times() {
   const counts = [['m', MINUTE, 59], ['h', HOUR, 23], ['d', DAY, 6], ['w', 7 * DAY, 4], ['mo', 30 * DAY, 12], ['y', 365 * DAY, 99]]
@@ -519,26 +519,32 @@ function times() {
   return {
     ago: [{ said: 'just now', apart: 0 }, ...counts.map((each) => ({ ...each, said: `${each.said} ago` }))],
     // The next start of a day is never more than a day away.
-    ahead: [...counts.filter((each) => each.apart < DAY).map((each) => ({ ...each, said: `in ${each.said}` })), ...Array.from({ length: 24 }, (_, hour) => ({ said: `${String(hour).padStart(2, '0')}:00`, hour }))],
+    ahead: counts.filter((each) => each.apart < DAY).map((each) => ({ ...each, said: `in ${each.said}` })),
+    hours: Array.from({ length: 24 }, (_, hour) => ({ said: `at ${String(hour).padStart(2, '0')}:00`, hour })),
   }
 }
 
-// The memory's line at 402 points at the widest that the times can make it,
-// in each state that has two halves, with Update now beside it: both halves
-// stand whole in one line, inside the agent's glass, which stands clear of
-// the controls'. The widest time of each kind is found in the page, in the
-// face its line is drawn in, so that it is the widest here whatever the face.
+// Each state's line at the widest that the times can make it, at the widths
+// of three phones and at 320 points, with Update now beside it and without:
+// what of it is drawn stands whole in one line, never cut, inside the
+// agent's glass, which stands clear of the controls'; the second half leaves
+// whole where it has no room, and at 320 points, with Update now, the
+// memory's name after it; the glass closes round what is left; and both are drawn where the table here says so. The widest time of each
+// kind is found in the page, in the face its line is drawn in, so that it is
+// the widest here whatever the face. It prints the table, with how much
+// wider each line could be before its place would be too narrow for it.
 async function widestLine() {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   stub.state.session = 'open'
-  stub.state.messages = [{ id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }]
+  const hers = { id: 'u1', sender: 'user', text: 'Good morning.', time: new Date().toISOString() }
+  stub.state.messages = [hers]
   stub.state.memory = { latest: 'done', updated_at: seconds(Date.now() - 6 * HOUR), day_start_hour: 4, next_update_at: inThreeHours() }
   await stub.start()
-  const { page: tab, close } = await page({ ...PHONE, width: 402 }, 'light', stub)
+  const { page: tab, close } = await page(PHONE, 'light', stub)
   try {
     await tab.waitForSelector('#update-now')
-    const widest = await tab.evaluate(({ ago, ahead }) => {
+    const widest = await tab.evaluate(({ ago, ahead, hours }) => {
       const line = document.querySelector('[data-testid=memory-line]')
       const widthOf = (said) => {
         const probe = line.cloneNode()
@@ -550,35 +556,58 @@ async function widestLine() {
         return width
       }
       const most = (each) => each.reduce((wide, one) => (widthOf(one.said) > widthOf(wide.said) ? one : wide))
-      return { ago: most(ago), ahead: most(ahead) }
+      return { ago: most(ago), ahead: most(ahead), hour: most(hours) }
     }, times())
-    const now = Date.now()
-    const behind = seconds(now - widest.ago.apart)
-    // An hour of the day alone, where that is the widest of what is ahead.
-    const next = widest.ahead.apart ? { day_start_hour: 4, next_update_at: seconds(now + widest.ahead.apart) } : { day_start_hour: widest.ahead.hour, next_update_at: null }
+    // Each state: its memory, the context's tokens of a hundred thousand,
+    // its two halves as they are drawn, and where both are, by the width and
+    // whether Update now is beside them.
+    const { ago, ahead, hour } = widest
+    const counted = { day_start_hour: 4, ahead: ahead.apart }
     const states = [
-      ['done', { latest: 'done', updated_at: behind }, 10000, [`Updated ${widest.ago.said}`, `next ${widest.ahead.said}`]],
-      ['failed', { latest: 'failed', updated_at: behind }, 10000, ['Update failed', `next ${widest.ahead.said}`]],
-      ['never', { latest: null, updated_at: null }, 10000, ['Not updated yet', `first ${widest.ahead.said}`]],
-      ['due', { latest: 'done', updated_at: behind }, 60000, ['Update due', `last ${widest.ago.said}`]],
+      ['updated', { latest: 'done', ago: ago.apart, ...counted }, 10000, [`Updated ${ago.said}`, `next ${ahead.said}`], { shown: [402], hidden: [375, 390, 402] }],
+      ['updated in hours', { latest: 'done', ago: 23.5 * HOUR, day_start_hour: 4, ahead: 23.5 * HOUR }, 10000, ['Updated 23h ago', 'next in 23h'], { shown: [390, 402], hidden: [375, 390, 402] }],
+      ['never updated', { latest: null, ago: null, ...counted }, 10000, ['Not updated yet', `first ${ahead.said}`], { shown: [402], hidden: [375, 390, 402] }],
+      ['no next time', { latest: 'done', ago: ago.apart, day_start_hour: hour.hour, ahead: null }, 10000, [`Updated ${ago.said}`, `next ${hour.said}`], { shown: [], hidden: [375, 390, 402] }],
+      ['no next time, in hours', { latest: 'done', ago: 23.5 * HOUR, day_start_hour: hour.hour, ahead: null }, 10000, ['Updated 23h ago', `next ${hour.said}`], { shown: [402], hidden: [375, 390, 402] }],
+      ['failed', { latest: 'failed', ago: ago.apart, ...counted }, 10000, ['Memory update failed', `next ${ahead.said}`], { shown: [], hidden: [375, 390, 402] }],
+      ['updating', { latest: 'pending', ago: ago.apart, ...counted }, 10000, ['Updating memory…', null], { shown: [], hidden: [] }],
+      ['from half the context', { latest: 'done', ago: ago.apart, ...counted }, 60000, [HALF, `last ${ago.said}`], { shown: [], hidden: [375, 390, 402] }],
     ]
-    const rooms = []
-    for (const [state, memory, tokens, words] of states) {
-      stub.state.memory = { ...memory, ...next }
-      stub.state.context = { tokens, window: 100000 }
-      await tab.reload({ waitUntil: 'networkidle0' })
-      await tab.waitForSelector('#update-now')
-      await waitText(tab, '[data-testid=memory-last]', words[0])
-      const said = await top(tab)
-      assert.deepEqual([said.last, said.next], words, `${state}, at 402 points: the two halves, each drawn whole`)
-      const drawn = await tab.evaluate(lineDrawn)
-      assert.ok(drawn.whole && drawn.clear >= 4 && drawn.after >= 7.5, `${state}, at 402 points, “${words.join(' · ')}”: on one line, inside the glass, clear of the controls': ${JSON.stringify(drawn)}`)
-      await oneRow(tab)
-      if (state === 'done') await tab.screenshot({ path: path.join(SHOTS, 'top-13-widest-line-phone-light.png') })
-      rooms.push(`“${words.join(' · ')}” with ${drawn.spare} to spare`)
+    const table = []
+    for (const [state, memory, tokens, words, both] of states) {
+      const said = words.filter(Boolean).join(' · ')
+      for (const shown of ['shown', 'hidden']) {
+        stub.state.messages = [shown === 'shown' ? hers : { ...hers, id: 'first_words', sender: 'agent' }]
+        // The clock is read for each state, as near its reading as can be: a
+        // time in minutes stands half a minute from the next.
+        const now = Date.now()
+        const at = (apart) => (apart === null ? null : seconds(now + apart))
+        stub.state.memory = { latest: memory.latest, updated_at: at(memory.ago === null ? null : -memory.ago), day_start_hour: memory.day_start_hour, next_update_at: at(memory.ahead) }
+        stub.state.context = { tokens, window: 100000 }
+        await tab.reload({ waitUntil: 'networkidle0' })
+        await tab.waitForSelector('[data-testid=memory-line]')
+        assert.equal((await tab.$('#update-now')) !== null, shown === 'shown' && state !== 'updating', `${state}: Update now, ${shown}`)
+        for (const width of [320, 375, 390, 402]) {
+          await tab.setViewport({ ...PHONE, width })
+          await sleep(100)
+          const where = `${state}, “${said}”, at ${width} points with Update now ${shown}`
+          const drawn = await tab.evaluate(lineDrawn)
+          const seen = await top(tab)
+          const first = width === 320 && shown === 'shown' ? words[0].replace('Memory update', 'Update') : words[0]
+          assert.deepEqual([seen.last, seen.next], [first, both[shown].includes(width) ? words[1] : null], `${where}: the halves drawn`)
+          assert.ok(drawn.whole && drawn.clear >= 4 && drawn.after >= 7.5, `${where}: on one line, inside the glass, clear of the controls': ${JSON.stringify(drawn)}`)
+          // The glass closes round its words, but where months and an hour of
+          // the day stand together, the one line wider than the theme allows.
+          assert.ok(drawn.after <= 12.5 || (state === 'no next time' && shown === 'shown' && width === 402), `${where}: the glass closed round its words: ${JSON.stringify(drawn)}`)
+          await oneRow(tab)
+          table.push(`${where}: ${words[1] === null ? 'its one half' : seen.next ? 'both halves' : 'the first half alone'}, ${drawn.spare} to spare, ${drawn.after} from its words to the glass's end`)
+          if (state === 'updated' && shown === 'shown' && width === 402) await tab.screenshot({ path: path.join(SHOTS, 'top-13-widest-line-phone-light.png') })
+        }
+      }
     }
+    for (const line of table) console.log(`  ${line}`)
     assert.deepEqual(heard, [])
-    return `the memory's line at its widest at 402 points, whole in each state of two halves: ${rooms.join(', ')}`
+    return 'each state\'s line at its widest at 320, 375, 390 and 402 points, with Update now and without: each half that is drawn whole, and the glass closed round what is drawn'
   } finally {
     await close()
     await stub.stop()
@@ -660,20 +689,20 @@ async function sides() {
 }
 
 // Runs in the page: how the memory's line is drawn: whether what of it is
-// seen stands whole on its one line; the room from the end of its words to
+// seen, less a half that fell below it, stands whole on its one line; the room from the end of its words to
 // the end of the agent's glass; the room from there to the controls' glass;
 // and how much wider the words could be before the last of them would leave.
 function lineDrawn() {
   const line = document.querySelector('[data-testid=memory-line]')
   const box = line.getBoundingClientRect()
-  const halves = [...line.children].filter((half) => !window.e2e.unseen(half)).map((half) => half.getBoundingClientRect())
+  const halves = [...line.children].filter((half) => !window.e2e.unseen(half)).map((half) => half.getBoundingClientRect()).filter((half) => half.top < box.bottom)
   const agent = document.querySelector('#open-agent').closest('[data-slot=glass]').getBoundingClientRect()
   const controls = document.querySelector('#open-files').closest('[data-slot=glass]').getBoundingClientRect()
   const place = document.querySelector('#open-agent').closest('[data-slot=glass]').parentElement.getBoundingClientRect()
   const end = halves.at(-1).right
   const tenth = (value) => Math.round(value * 10) / 10
   return {
-    whole: halves.every((half) => Math.abs(half.top - box.top) < 0.5 && Math.abs(half.height - box.height) < 0.5 && half.right <= box.right + 0.01),
+    whole: [...line.children].every((half) => half.scrollWidth <= half.clientWidth || window.e2e.unseen(half)) && halves.every((half) => Math.abs(half.top - box.top) < 0.5 && Math.abs(half.height - box.height) < 0.5 && half.right <= box.right + 0.01),
     after: tenth(agent.right - end),
     clear: tenth(controls.left - agent.right),
     spare: tenth(place.right - end - 8),
@@ -741,12 +770,16 @@ async function top(tab) {
   const node = await tab.accessibility.snapshot({ root: await tab.$('#open-agent'), interestingOnly: false })
   const seen = await tab.evaluate(() => {
     const text = (where) => window.e2e.said(document.querySelector(where)).eye || null
+    // A second half that has no room falls below the line, which cuts it off.
+    const line = document.querySelector('[data-testid=memory-line]')
+    const second = document.querySelector('[data-testid=memory-next]')
+    const fell = Boolean(second) && second.getBoundingClientRect().top >= line.getBoundingClientRect().bottom
     return {
       name: text('[data-testid=who-name]'),
       model: document.querySelector('[data-testid=model-menu-trigger] bdi')?.textContent ?? null,
       context: text('[data-testid=context-ring] [data-testid=meter-ring-label]'),
       last: text('[data-testid=memory-last]'),
-      next: text('[data-testid=memory-next]'),
+      next: fell ? null : text('[data-testid=memory-next]'),
       update: document.querySelector('#update-now')?.textContent.trim() ?? null,
     }
   })
@@ -1018,7 +1051,8 @@ async function spinner(tab, turning) {
     const drawn = svg.getBoundingClientRect()
     const middle = { x: drawn.left + drawn.width / 2, y: drawn.top + drawn.height / 2 }
     const range = document.createRange()
-    range.selectNodeContents(svg.parentElement.querySelector('[aria-hidden=true]:not(svg)'))
+    range.setStartAfter(svg)
+    range.setEndAfter(svg.parentElement.lastChild)
     const words = range.getClientRects()[0]
     return {
       name: getComputedStyle(svg).animationName,

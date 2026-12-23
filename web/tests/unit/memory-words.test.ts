@@ -202,7 +202,7 @@ describe('the App’s words of a session’s end', () => {
   // in their own blocks.
   it('say updating while it happens', () => {
     expect(W.top.updateNow).toBe('Update now')
-    expect(W.top.updating).toBe('Updating memory…')
+    expect(W.top.running).toBe('Updating memory…')
     expect(W.update.says('').join('')).toBe('Everything so far goes into the memory, and context usage resets.')
     expect(W.failure.wrapping_up).toBe('Updating memory. This message is sent again shortly.')
   })

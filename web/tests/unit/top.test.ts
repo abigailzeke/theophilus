@@ -73,7 +73,7 @@ describe('the memory’s line', () => {
 
   it('says an update still working as working, alone, and never as done, nor that another is due then', () => {
     const working = { ...updated(SIX_AGO), latest: 'pending' as const }
-    const said = { first: forms('Updating…', 'Updating memory…'), second: null }
+    const said = { first: forms('Updating memory…'), second: null }
     expect(memoryLine(working, NOW)).toEqual(said)
     expect(memoryLine(working, NOW, { half: true })).toEqual(said)
     // Asked for on this device, before the read says so.
@@ -82,16 +82,16 @@ describe('the memory’s line', () => {
 
   it('says a failed update as failed, with when the next is due and not when the last was, from half the context too', () => {
     const failed = { ...updated(SIX_AGO), latest: 'failed' as const }
-    const said = { first: forms('Update failed', 'Memory update failed'), second: forms('next in 18h', 'next update in 18 hours') }
+    const said = { first: forms('Update failed', 'Memory update failed'), second: forms('next in 18h', 'next update in 18 hours'), named: true }
     expect(memoryLine(failed, NOW)).toEqual(said)
     expect(memoryLine(failed, NOW, { half: true })).toEqual(said)
   })
 
-  it('says from half the context that an update is due, asking for it of a screen reader, with when the last was where there was one', () => {
-    const due = forms('Update due', 'Update memory to keep replies accurate')
-    expect(memoryLine(updated(SIX_AGO), NOW, { half: true })).toEqual({ first: due, second: forms('last 6h ago', 'last updated 6 hours ago') })
-    expect(memoryLine(updated(null), NOW, { half: true })).toEqual({ first: due, second: null })
-    expect(memoryLine(never, NOW, { half: true })).toEqual({ first: due, second: null })
+  it('says from half the context that a memory update is due, with when the last was where there was one', () => {
+    const due = forms('Update due', 'Memory update due')
+    expect(memoryLine(updated(SIX_AGO), NOW, { half: true })).toEqual({ first: due, second: forms('last 6h ago', 'last updated 6 hours ago'), named: true })
+    expect(memoryLine(updated(null), NOW, { half: true })).toEqual({ first: due, second: null, named: true })
+    expect(memoryLine(never, NOW, { half: true })).toEqual({ first: due, second: null, named: true })
   })
 
   it('counts the next update ahead of this device’s clock, a day on once it has passed, and gives the hour where the server gave no time', () => {
@@ -103,9 +103,9 @@ describe('the memory’s line', () => {
     expect(at('2026-12-14T04:00:01+08:00')).toBe('in 23h')
     expect(at('2026-12-15T05:00:00+08:00')).toBe('in 23h')
     const unknown: MemoryUpdates = { latest: 'done', updatedAt: SIX_AGO, hour: 6, next: null }
-    expect(nextWords(unknown, NOW)).toEqual(forms('06:00', 'at 06:00'))
-    expect(memoryLine(unknown, NOW).second).toEqual(forms('next 06:00', 'next update at 06:00'))
-    expect(memoryLine({ ...unknown, latest: null, updatedAt: null }, NOW).second).toEqual(forms('first 06:00', 'first update at 06:00'))
+    expect(nextWords(unknown, NOW)).toEqual(forms('at 06:00'))
+    expect(memoryLine(unknown, NOW).second).toEqual(forms('next at 06:00', 'next update at 06:00'))
+    expect(memoryLine({ ...unknown, latest: null, updatedAt: null }, NOW).second).toEqual(forms('first at 06:00', 'first update at 06:00'))
   })
 })
 
@@ -294,7 +294,7 @@ describe('the top, drawn', () => {
     ])
     expect(other).toEqual([
       ['Updated just now', 'Memory updated just now', 1],
-      ['next 04:00', 'next update at 04:00', 1],
+      ['next at 04:00', 'next update at 04:00', 1],
     ])
   })
 
@@ -304,7 +304,7 @@ describe('the top, drawn', () => {
     })
     const seen = ['memory-last', 'memory-next'].map((part) => eye(root.querySelector(`[data-testid=${part}]`)))
     app.unmount()
-    expect(seen).toEqual(['Not updated yet', 'first 04:00'])
+    expect(seen).toEqual(['Not updated yet', 'first at 04:00'])
   })
 
   it('hides Update now until the conversation holds a message of the user’s since the memory was updated', async () => {
@@ -345,12 +345,12 @@ describe('the top, drawn', () => {
     await flush()
     const refused = text(root, '[data-testid=memory-sentence]')
     app.unmount()
-    expect(during).toEqual(['Updating…', 'Updating memory…'])
+    expect(during).toEqual(['Updating memory…', 'Updating memory…'])
     expect(status).toBe('Updating memory…')
     expect(refused).toBe('Could not update memory.')
   })
 
-  it('marks the top as half from half the context, and says that an update is due, asking for it of a screen reader', async () => {
+  it('marks the top as half from half the context, and says that a memory update is due, named to the eye too where its place has room', async () => {
     const below = await top((made) => {
       made.store.state.context = { tokens: 49400, window: 100000 }
     })
@@ -360,11 +360,21 @@ describe('the top, drawn', () => {
       made.store.state.context = { tokens: 50000, window: 100000 }
     })
     const line = root.querySelector('[data-testid=memory-last]')
-    const now = [root.querySelector('[data-testid=conversation-top][data-state=half]') !== null, eye(line), heard(line)]
+    // The long form is drawn in the short one's place where that has room:
+    // each by a class, which jsdom does not lay out.
+    const drawn = [...(line?.children ?? [])].map((form) => [form.textContent, form.className.split(' ').filter((name) => name.startsWith('@named/'))])
+    const now = [root.querySelector('[data-testid=conversation-top][data-state=half]') !== null, heard(line), drawn]
     app.unmount()
     expect(was[0]).toBeNull()
     expect(was[1]).toMatch(/^next in/)
-    expect(now).toEqual([true, 'Update due', 'Update memory to keep replies accurate'])
+    expect(now).toEqual([
+      true,
+      'Memory update due',
+      [
+        ['Update due', ['@named/agent:hidden']],
+        ['Memory update due', ['@named/agent:not-sr-only', '@named/agent:select-auto']],
+      ],
+    ])
   })
 })
 

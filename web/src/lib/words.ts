@@ -1567,18 +1567,21 @@ export const W = {
     updated: { short: 'Updated', long: 'Memory updated' },
     updatedWhen: { short: (when: string) => `Updated ${when}`, long: (when: string) => `Memory updated ${when}` },
     notYet: { short: 'Not updated yet', long: 'Memory not updated yet' },
+    // While an update runs, alone, and as it is announced.
+    running: 'Updating memory…',
+    // The two that report a fault or ask for something name the memory to
+    // the eye as well: the long form is drawn wherever it has room, and the
+    // short one in the narrowest window alone.
     failed: { short: 'Update failed', long: 'Memory update failed' },
-    running: { short: 'Updating…', long: 'Updating memory…' },
     // From half the context, in place of the first half.
-    due: { short: 'Update due', long: 'Update memory to keep replies accurate' },
+    due: { short: 'Update due', long: 'Memory update due' },
     // The second half: when the next update is due, or the first, "in 3h",
-    // or "04:00" where the server gives the hour alone; or, once an
+    // or "at 04:00" where the server gives the hour alone; or, once an
     // update is due, when the last was.
     next: { short: (when: string) => `next ${when}`, long: (when: string) => `next update ${when}` },
     first: { short: (when: string) => `first ${when}`, long: (when: string) => `first update ${when}` },
     last: { short: (when: string) => `last ${when}`, long: (when: string) => `last updated ${when}` },
-    atHour: { short: (time: string) => time, long: (time: string) => `at ${time}` },
-    updating: 'Updating memory…',
+    atHour: (time: string) => `at ${time}`,
     updateNow: 'Update now',
   },
 

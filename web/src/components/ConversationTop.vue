@@ -61,6 +61,18 @@ const line = computed<MemoryLine | null>(() => {
   if (state.memory) return memoryLine(state.memory, now.value, { working: working.value, half: half.value })
   return working.value ? UPDATING : null
 })
+// A first half that names the memory is drawn by its long form where the
+// agent's place has the room the theme says it needs, and the second half
+// after the first where that place has the room for the two: the most where
+// the first names the memory, less where a time in either is a wide one, in
+// minutes or months, "44m", or an hour of the day, and the least where both
+// count in hours or days.
+const NAMED = { short: '@named/agent:hidden', long: '@named/agent:not-sr-only @named/agent:select-auto' }
+const both = computed(() => {
+  if (line.value?.named) return '@both-named/agent:not-sr-only'
+  const drawn = `${line.value?.first.short} ${line.value?.second?.short}`
+  return /\dm|\d:/.test(drawn) ? '@both-wide/agent:not-sr-only' : '@both-times/agent:not-sr-only'
+})
 
 // Something to update: a user message since the memory was last updated,
 // which can only be in the open session.
@@ -99,8 +111,8 @@ function update() {
                  agent's place is too narrow for both. The first is cut with
                  an ellipsis only where large text leaves it no room. -->
             <span v-if="line" data-testid="memory-line" class="flex h-4 flex-wrap overflow-hidden text-xs tracking-tight after:w-1 after:content-['']">
-              <span data-testid="memory-last" class="max-w-full truncate"><Spinner v-if="working" class="mr-1 inline align-text-bottom" /><TwoForms v-bind="line.first" /></span>
-              <span v-if="line.second" data-testid="memory-next" class="sr-only before:mx-0.75 before:content-['·'] @both-times/agent:not-sr-only"><TwoForms v-bind="line.second" /></span>
+              <span data-testid="memory-last" class="max-w-full truncate"><Spinner v-if="working" class="mr-1 inline align-text-bottom" /><TwoForms v-bind="line.first" :whole="line.named && NAMED" /></span>
+              <span v-if="line.second" data-testid="memory-next" class="sr-only before:mx-0.75 before:content-['·']" :class="both"><TwoForms v-bind="line.second" /></span>
             </span>
           </span>
         </Button>
@@ -127,7 +139,7 @@ function update() {
         <SettingsIcon />
       </Button>
     </Glass>
-    <p class="sr-only" role="status">{{ working ? W.top.updating : '' }}</p>
+    <p class="sr-only" role="status">{{ working ? W.top.running : '' }}</p>
     <div v-if="state.newSessionSentence" class="basis-full">
       <Alert data-testid="memory-sentence" variant="destructive" role="alert" class="mt-2 md:mx-auto md:w-full md:max-w-column">
         <CircleAlertIcon />

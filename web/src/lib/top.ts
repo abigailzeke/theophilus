@@ -45,10 +45,7 @@ export function memoryOf(given: unknown): MemoryUpdates | null {
 // a day at a time. Without one, the server's hour as a time of day.
 export function nextWords(memory: MemoryUpdates, now: Date): Forms {
   const given = timeOf(memory.next)
-  if (!given) {
-    const hour = `${String(memory.hour).padStart(2, '0')}:00`
-    return { short: W.top.atHour.short(hour), long: W.top.atHour.long(hour) }
-  }
+  if (!given) return alike(W.top.atHour(`${String(memory.hour).padStart(2, '0')}:00`))
   let next = given.getTime()
   if (next <= now.getTime()) next += Math.ceil((now.getTime() - next + 1) / DAY) * DAY
   return relativeTime(new Date(next), now, 'ahead')
@@ -56,10 +53,12 @@ export function nextWords(memory: MemoryUpdates, now: Date): Forms {
 
 // The memory line's two halves, each short and long: how the memory
 // stands, and what is said after it, when there is anything. The first
-// stands alone where there is no room for both.
+// stands alone where there is no room for both. `named`: the first names
+// the memory to the eye too, by its long form, wherever that has room.
 export interface MemoryLine {
   first: Forms
   second: Forms | null
+  named?: true
 }
 
 // Builds the memory line from the latest update's state:
@@ -75,16 +74,19 @@ export function memoryLine(memory: MemoryUpdates, now: Date, given: { working?: 
   const { working = false, half = false } = given
   if (working || memory.latest === 'pending') return UPDATING
   const when = nextWords(memory, now)
-  if (memory.latest === 'failed') return { first: W.top.failed, second: said(W.top.next, when) }
+  if (memory.latest === 'failed') return { first: W.top.failed, second: said(W.top.next, when), named: true }
   const at = timeOf(memory.updatedAt)
   const ago = at ? relativeTime(at, now, 'behind') : null
-  if (half) return { first: W.top.due, second: ago && said(W.top.last, ago) }
+  if (half) return { first: W.top.due, second: ago && said(W.top.last, ago), named: true }
   if (memory.latest === null) return { first: W.top.notYet, second: said(W.top.first, when) }
   return { first: ago ? said(W.top.updatedWhen, ago) : W.top.updated, second: said(W.top.next, when) }
 }
 
+// Words that are drawn as they are heard.
+const alike = (words: string): Forms => ({ short: words, long: words })
+
 // The line while an update runs.
-export const UPDATING: MemoryLine = { first: W.top.running, second: null }
+export const UPDATING: MemoryLine = { first: alike(W.top.running), second: null }
 
 // A sentence with a time in it, each in its short form and in its long.
 const said = (say: { short: (when: string) => string; long: (when: string) => string }, when: Forms): Forms => ({ short: say.short(when.short), long: say.long(when.long) })

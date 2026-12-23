@@ -241,7 +241,7 @@ describe('"Update now", in the App', () => {
     const doneNow = top()
     made.store.state.server = []
     mounted.unmount()
-    expect(working).toEqual({ calls: 1, line: 'Updating…', control: null })
+    expect(working).toEqual({ calls: 1, line: 'Updating memory…', control: null })
     expect(stillWorking.control).toBeNull()
     expect(doneNow.line).toBe('Updated just now')
     expect(doneNow.control).not.toBeNull()
