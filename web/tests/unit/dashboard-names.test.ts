@@ -13,13 +13,15 @@
 // literal of it, a name in capitals by the words it is made of. The one
 // place where the words of the marks stand, which are also the IDs of
 // panels, is the table of lib/panel-mark.ts, which nothing else may take a
-// word out of.
+// word out of, but for the table of their icons in PanelMark.vue, which is
+// held to have a row for each mark and for nothing else.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
+import { MARKS } from '../../src/lib/panel-mark'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SERVER = path.resolve(ROOT, '../src/theophilus')
@@ -36,6 +38,9 @@ const KINDS = registry.match(/^KINDS = \(([^)]*)\)/m)[1].split(',').map((name) =
 const DASHBOARD = 'src/lib/dashboard.ts'
 const TABLE = 'src/lib/panel-mark.ts'
 const ROOTS = [DASHBOARD, 'src/lib/glance.ts', TABLE]
+const ICONS = 'src/components/PanelMark.vue'
+// The table of icons, its rows apart.
+const ROWS = /^(const ICONS: Record<Mark, Component> = \{)([^}]*)\}/m
 
 // A file as the compilers have it: its script, and its template's.
 function codeOf(file, source) {
@@ -84,7 +89,7 @@ const FORBIDDEN = [...new Set(NAMES.map(wordsOf))]
 // each by its file and the name or the literal.
 function saidOfOne(files) {
   const table = files.get(TABLE)
-  const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []'))
+  const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []')).set(ICONS, files.get(ICONS).replace(ROWS, '$1}'))
   return drawnFrom(cut).flatMap(([file, { names, literals }]) => {
     const said = [path.basename(file).replace(/\.\w+$/, ''), ...names, ...literals].filter((text) => FORBIDDEN.some((name) => wordsOf(text).includes(name)))
     const ofATool = literals.filter((text) => KINDS.some((kind) => text.toLowerCase().startsWith(`${kind}:`)))
@@ -101,8 +106,13 @@ describe('the code every panel is drawn from', () => {
 
   it('is found by what it imports: the three it all comes from, what takes from them, and the components those draw with', () => {
     const found = drawnFrom(SRC).map(([file]) => file)
-    expect(found).toEqual(expect.arrayContaining([...ROOTS, 'src/components/DashboardBlock.vue', ...filesOf('src/components/ui/block')]))
+    expect(found).toEqual(expect.arrayContaining([...ROOTS, 'src/components/DashboardBlock.vue', ICONS, ...filesOf('src/components/ui/block')]))
     expect(found).not.toContain('src/lib/words.ts')
+  })
+
+  it('has a row of the table of icons for each mark, and none for anything else', () => {
+    const rows = ROWS.exec(SRC.get(ICONS))[2].trim().split(/,\s*/).filter(Boolean)
+    expect(rows.map((row) => /^(\w+): \w+$/.exec(row)?.[1])).toEqual([...MARKS])
   })
 
   // Each a file nobody has written yet, or a line in one that is here.
@@ -117,6 +127,7 @@ describe('the code every panel is drawn from', () => {
     ['the beginning of a tool’s ID', 'src/components/Tile.vue', tile('const mail = (name: string) => props.id === `connection:${name}`'), 'connection:'],
     ['a word taken out of the table', 'src/components/Tile.vue', `<script setup lang="ts">\nimport { MARKS } from '../lib/panel-mark'\nconst own = MARKS[1]\n</script>`, 'MARKS'],
     ['a constant beside the table', TABLE, `${SRC.get(TABLE)}\nexport const ${NAMES[2].toUpperCase()} = MARKS[1]\n`, NAMES[2].toUpperCase()],
+    ['a mark asked for by its word beside the icons', ICONS, SRC.get(ICONS).replace('const props =', `const isOwn = (mark: Mark) => mark === '${NAMES[2]}'\nconst props =`), NAMES[2]],
     ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
   ])('would be found out by %s', (_, file, source, said) => {
     expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)
