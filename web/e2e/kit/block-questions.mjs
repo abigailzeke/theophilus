@@ -1,0 +1,98 @@
+// The kit's block of questions, kit/pages/block-questions.vue, driven by
+// e2e/kit.mjs in each of its modes: its rows' room and their hairlines, by
+// block-look.mjs; a row's mark, its words and what stands at its end; a
+// question cut at three lines, and what is under it whole; that nothing in
+// it takes the keyboard; and the list as Chrome's accessibility tree has it.
+import { fileURLToPath } from 'node:url'
+import { blocksLook, wordsLook } from './block-look.mjs'
+
+export const fixtures = {
+  files: {
+    '/api/outputs/block-picture.svg': { type: 'image/svg+xml', path: fileURLToPath(new URL('./block-picture.svg', import.meta.url)) },
+  },
+}
+
+export default async function blockQuestions(kit) {
+  const { page, check, state } = kit
+  for (const each of ['asks', 'bare', 'pictures', 'long'].map((name) => `block-questions-${name}`)) {
+    const problems = [...await page.$eval(state(each), blocksLook), ...await page.$eval(state(each), wordsLook), ...await page.$eval(state(each), rowsLook)]
+    check(`${each}: each row the card's width and 44 tall at the least, padded 12 by 16 and split from the next by a hairline: its mark 20 square in grey at its start, its question 12 after it and what is under that 2 below, and at its end its picture, 40 square, and the room of 16 kept after it`, problems.length === 0, problems.join(' | '))
+  }
+  const suggested = await page.$eval(state('block-questions-asks'), suggestionLook)
+  check('block-questions-asks: whose suggestion it is in grey, the suggestion in the text\'s colour, and its stop and its reason in grey, on one line where there is room', suggested.length === 0, suggested.join(' | '))
+  const long = await page.$eval(state('block-questions-long'), longLook)
+  check('block-questions-long: a question past three lines is cut at three, and nothing under one is cut', long.length === 0, long.join(' | '))
+  const pressed = await page.$$eval(`${kit.section} [data-slot=block-questions] *`, (all) => all.filter((each) => each.tabIndex >= 0 || getComputedStyle(each).cursor === 'pointer').map((each) => each.outerHTML.slice(0, 80)))
+  check('nothing in a question takes the keyboard or the look of a control', pressed.length === 0, pressed.join(' | '))
+  const list = await page.accessibility.snapshot({ root: await page.$(`${state('block-questions-pictures')} [data-slot=block-questions]`), interestingOnly: false })
+  const rows = (list?.children ?? []).filter((child) => child.role === 'listitem').map(wordsOf)
+  const heard = ['To review: A question? Somebody suggests: A suggestion. Its reason, which is a sentence.', 'To review: A question? a-picture.png', 'To comment on: A question? a-file.md']
+  check('block-questions-pictures: a list of three, each heard as what it asks for, its question and what is under that, with no picture and no mark', list?.role === 'list' && JSON.stringify(rows) === JSON.stringify(heard) && !/"role":"(image|img|graphics-[a-z]+)"/i.test(JSON.stringify(list)), JSON.stringify({ role: list?.role, rows }))
+}
+
+// The words of a part of the accessibility tree, in their order.
+function wordsOf(node) {
+  const words = (each) => (each.role === 'StaticText' ? [each.name.trim()] : (each.children ?? []).flatMap(words))
+  return words(node).filter(Boolean).join(' ').replace(/ \./g, '.').replace(/\s+/g, ' ')
+}
+
+// Runs in the page, on a state of the block: each row's parts, by the boxes
+// drawn.
+function rowsLook(root) {
+  const { colour, themed } = window.e2e
+  const problems = []
+  const near = (found, meant) => Math.abs(found - meant) <= 0.5
+  for (const [at, row] of [...root.querySelectorAll('[data-slot=item-link]')].entries()) {
+    const said = (what) => problems.push(`row ${at + 1}: ${what}`)
+    const box = row.getBoundingClientRect()
+    if (box.height < 43.5) said(`${box.height} tall`)
+    const [mark, content, picture, room] = ['block-asks', 'item-content', 'block-picture', 'block-room'].map((slot) => row.querySelector(`[data-slot=${slot}]`))
+    const [marked, words] = [mark.getBoundingClientRect(), content.getBoundingClientRect()]
+    if (!near(marked.left, box.left + 16) || !near(marked.top, box.top + 12) || !near(marked.width, 20) || !near(marked.height, 20) || getComputedStyle(mark).color !== colour('muted-foreground')) said(`its mark ${marked.width} by ${marked.height} from ${marked.left - box.left}, ${marked.top - box.top} in ${getComputedStyle(mark).color}`)
+    if (!near(words.left, marked.right + 12) || !near(words.top, box.top + 12)) said(`its words from ${words.left - marked.right} after its mark, ${words.top - box.top} down`)
+    const kept = room.getBoundingClientRect()
+    if (!near(kept.width, 16) || !near(kept.right, box.right - 16)) said(`its room ${kept.width} to ${box.right - kept.right} from its end`)
+    const before = picture ? picture.getBoundingClientRect() : words
+    if (!near(kept.left, before.right + 12)) said(`its room ${kept.left - before.right} after what is before it`)
+    if (picture) {
+      const style = getComputedStyle(picture)
+      if (!near(before.width, 40) || !near(before.height, 40) || !near(before.top, box.top + 12) || !near(before.left, words.right + 12)) said(`its picture ${before.width} by ${before.height} from ${before.left - words.right} after its words, ${before.top - box.top} down`)
+      if (style.borderRadius !== themed('border-radius', '--radius-sm') || style.overflow !== 'hidden' || style.backgroundColor !== colour('muted')) said(`its picture's place ${style.borderRadius} ${style.overflow} ${style.backgroundColor}`)
+    }
+    const [question, under, ...more] = [...content.children].filter((line) => getComputedStyle(line).position !== 'absolute')
+    if (question.dataset.slot !== 'item-title' || (under && under.dataset.slot !== 'item-description') || more.length) said(`it holds ${[...content.children].map((line) => line.dataset.slot ?? line.localName).join(' ')}`)
+    if (!near(question.getBoundingClientRect().left, words.left)) said(`its question from ${question.getBoundingClientRect().left - words.left}`)
+    if (under && !near(under.getBoundingClientRect().top - question.getBoundingClientRect().bottom, 2)) said(`what is under its question ${under.getBoundingClientRect().top - question.getBoundingClientRect().bottom} below`)
+  }
+  return problems
+}
+
+// Runs in the page, on the state whose first question has a suggestion and
+// a reason.
+function suggestionLook(root) {
+  const { colour } = window.e2e
+  const problems = []
+  const [line] = root.querySelectorAll('[data-slot=item-description]')
+  const [words, why] = line.querySelectorAll('bdi')
+  const [ink, grey] = [colour('foreground'), colour('muted-foreground')]
+  const found = [line, words, why].map((each) => getComputedStyle(each).color)
+  if (JSON.stringify(found) !== JSON.stringify([grey, ink, grey])) problems.push(`in ${found.join(', ')}`)
+  const said = line.textContent.trim()
+  if (said !== 'Somebody suggests: A suggestion. Its reason, which is a sentence.') problems.push(said)
+  if (window.innerWidth > 600 && line.getClientRects()[0].height > 20.5) problems.push(`${line.getClientRects()[0].height} tall`)
+  return problems
+}
+
+// Runs in the page, on the state whose lines are each as long as a line may
+// be: a question's lines and whether it is cut, and what is under it whole.
+function longLook(root) {
+  const problems = []
+  const lines = (element) => element.getBoundingClientRect().height / 20
+  for (const [at, title] of [...root.querySelectorAll('[data-slot=item-title]')].slice(0, 2).entries()) {
+    const isCut = title.scrollHeight > title.clientHeight + 1
+    // On a laptop its card is wide enough for the words of the first.
+    if (window.innerWidth < 600 ? !isCut || Math.abs(lines(title) - 3) > 0.05 : lines(title) > 3.05) problems.push(`question ${at + 1} has ${lines(title)} lines, ${isCut ? 'cut' : 'whole'}`)
+  }
+  for (const [at, under] of [...root.querySelectorAll('[data-slot=item-description]')].entries()) if (under.scrollHeight > under.clientHeight + 1 || getComputedStyle(under).webkitLineClamp !== 'none') problems.push(`what is under question ${at + 1} is cut`)
+  return problems
+}

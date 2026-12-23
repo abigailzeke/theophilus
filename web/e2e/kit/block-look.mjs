@@ -4,8 +4,8 @@
 
 // The blocks of a card, or of what holds one: each a group of the card as
 // wide as it is, padded 12 above and below its words and 16 beside them,
-// and closed by the card's hairline but for the last. Those of a list are
-// its rows, and those of a meter and of a status the thing itself and what
+// and closed by the card's hairline but for the last. Those of a list and of
+// questions are its rows, and those of a meter and of a status the thing itself and what
 // stands under it. Each block's own room is read from what holds its words.
 export function blocksLook(root) {
   const { colour } = window.e2e
@@ -14,6 +14,7 @@ export function blocksLook(root) {
   const inner = card.getBoundingClientRect()
   const blocks = [...card.children]
   const parted = ['block-meter', 'block-status']
+  const inRows = ['block-list', 'block-questions']
   if (!blocks.length || blocks.some((block) => !/^block-/.test(block.dataset.slot ?? ''))) problems.push(`the card holds ${blocks.map((block) => block.dataset.slot ?? block.localName).join(', ') || 'nothing'}`)
   const lines = (group) => [...group.children].forEach((each, at, all) => {
     const style = getComputedStyle(each)
@@ -24,8 +25,8 @@ export function blocksLook(root) {
   for (const block of blocks) {
     const box = block.getBoundingClientRect()
     if (Math.abs(box.left - inner.left - 1) > 0.5 || Math.abs(inner.right - 1 - box.right) > 0.5) problems.push(`${block.dataset.slot} from ${box.left} to ${box.right}, in a card from ${inner.left} to ${inner.right}`)
-    if (['block-list', ...parted].includes(block.dataset.slot)) lines(block)
-    const rooms = block.dataset.slot === 'block-list' ? [...block.querySelectorAll('[data-slot=item-link]')] : parted.includes(block.dataset.slot) ? [...block.children] : [block]
+    if ([...inRows, ...parted].includes(block.dataset.slot)) lines(block)
+    const rooms = inRows.includes(block.dataset.slot) ? [...block.querySelectorAll('[data-slot=item-link]')] : parted.includes(block.dataset.slot) ? [...block.children] : [block]
     for (const room of rooms) {
       const style = getComputedStyle(room)
       const padded = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(' ')
@@ -36,7 +37,7 @@ export function blocksLook(root) {
 }
 
 // The words of a card's blocks: a title in the control's size and semibold,
-// a note, a value and a line of text in the text's colour, facts and names
+// as a question is, a note, a value and a line of text in the text's colour, facts and names
 // in grey, each of these in the small size.
 export function wordsLook(root) {
   const { colour, themed } = window.e2e
@@ -53,6 +54,8 @@ export function wordsLook(root) {
   want('[data-slot=block-list] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
   want('[data-slot=block-list] [data-slot=item-text]', { size: small, weight: '400', colour: colour('foreground') })
   want('[data-slot=block-list] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
+  want('[data-slot=block-questions] [data-slot=item-title]', { size: themed('font-size', '--text-control'), weight: '600', colour: colour('foreground') })
+  want('[data-slot=block-questions] [data-slot=item-description]', { size: small, weight: '400', colour: colour('muted-foreground') })
   want('[data-slot=block-pairs] dt', { size: small, weight: '400', colour: colour('muted-foreground') })
   want('[data-slot=block-pairs] dd', { size: small, weight: '400', colour: colour('foreground') })
   want('[data-slot=block-status] > dl:first-child dt', { size: small, weight: '400', colour: colour('muted-foreground') })
