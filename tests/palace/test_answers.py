@@ -219,8 +219,10 @@ def test_a_connection_that_sends_nothing_is_closed_without_a_word(memory,
 
 
 def test_the_times_a_request_is_given():
-    """Two seconds for its head, and ten in all with a key."""
-    assert (mcp_server.HEAD_DEADLINE, mcp_server.DEADLINE) == (2, 10)
+    """Two seconds for its head, of which it is closed for no other in the
+    first tenth, and ten in all with a key."""
+    assert (mcp_server.HEAD_DEADLINE, mcp_server.GRACE,
+            mcp_server.DEADLINE) == (2, 0.1, 10)
 
 
 @pytest.mark.parametrize("sent, status", [
@@ -587,30 +589,165 @@ def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
 
 # The connections.
 
-def test_a_connection_over_the_most_at_once_waits_its_turn(memory, serve):
-    """And is answered once there is a place, before its own deadline."""
-    server = serve(memory, connections=2, head_deadline=3)
-    slow = [socket.create_connection(("127.0.0.1", server.port))
-            for _ in range(2)]
-    time.sleep(0.1)
-    ending = threading.Timer(0.5, lambda: [each.close() for each in slow])
-    ending.start()
-    began = time.monotonic()
+def test_a_caller_waits_where_the_key_of_every_connection_has_passed(
+        memory, serve):
+    """And is answered once there is a place."""
+    server = serve(memory, connections=2, deadline=30)
+    shown = [_shown(server) for _ in range(2)]
+    ending = threading.Event()
+
+    def end():
+        ending.set()
+        for each in shown:
+            each.close()
+
+    timer = threading.Timer(0.5, end)
+    timer.start()
     assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
-    assert 0.3 < time.monotonic() - began < 2
-    ending.join()
+    assert ending.is_set()
+    timer.join()
 
 
-def test_sixty_four_silent_connections_shut_nobody_out(memory, serve):
-    """At the real limits: a caller with a key is answered within the five
-    seconds that Claude Code gives its first call."""
-    server = serve(memory)
-    silent = [socket.create_connection(("127.0.0.1", server.port))
-              for _ in range(mcp_server.CONNECTIONS)]
-    time.sleep(0.1)
+def _silent(server, count=1):
+    """Connections that send nothing, each under way at the server."""
+    under_way = server._server._under_way
+    most = len(under_way) + count
+    made = [socket.create_connection(("127.0.0.1", server.port), timeout=20)
+            for _ in range(count)]
+    until = time.monotonic() + 20
+    while len(under_way) < most:
+        assert time.monotonic() < until
+        time.sleep(0.001)
+    return made
+
+
+def _open(caller):
+    """Whether the server has left a connection open, and said nothing."""
+    return not select.select([caller], [], [], 0.2)[0]
+
+
+def test_the_oldest_whose_key_has_not_passed_is_closed_when_no_place_is_free(
+        memory, serve):
+    """And neither an older one whose key has, nor a newer one."""
+    server = serve(memory, connections=3, head_deadline=30, deadline=30)
+    body = json.dumps(DISCOVER).encode()
+    shown = _shown(server, len(body))
+    [oldest], [newer] = _silent(server), _silent(server)
+    agent = Client(server.port, AGENT_KEY)
+    began = time.monotonic()
+    assert agent.send(DISCOVER).status == 200
+    assert time.monotonic() - began < 10
+    assert oldest.recv(10) == b""
+    assert _open(newer)
+    shown.sendall(body)
+    assert shown.recv(65536).startswith(b"HTTP/1.1 200 ")
+    for each in (shown, oldest, newer):
+        each.close()
+
+
+@pytest.mark.parametrize("change, status", [
+    (("Bearer", "Basic"), 401), (("/mcp", "/other"), 404),
+    (("Content-Type", "X-More: " + "a" * 17_000 + "\r\nContent-Type"), 431)])
+def test_a_caller_refused_before_its_key_passed_gives_up_its_place(
+        memory, serve, change, status):
+    """It is closed first, and none that is older, though what it is still
+    sending would be dropped for much longer."""
+    server = serve(memory, connections=2, head_deadline=30, linger=30)
+    [older] = _silent(server)
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=20) as refused:
+        refused.sendall((HEAD % server.port).replace(*change).encode())
+        assert refused.recv(65536).startswith(f"HTTP/1.1 {status} ".encode())
+        began = time.monotonic()
+        assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
+        assert time.monotonic() - began < 10
+        assert _open(older)
+    older.close()
+
+
+def test_a_caller_whose_key_had_passed_is_not_closed_for_being_refused(
+        memory, serve):
+    server = serve(memory, connections=1, linger=0.5)
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=20) as refused:
+        began = time.monotonic()
+        refused.sendall((HEAD % server.port).replace(
+            "application/json", "text/plain").encode())
+        assert refused.recv(65536).startswith(b"HTTP/1.1 415 ")
+        assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
+        assert time.monotonic() - began >= 0.5
+
+
+def test_a_request_whose_connection_was_closed_for_another_is_not_carried_out(
+        memory, serve):
+    """Its key arrives as it is closed: its caller, who is told nothing,
+    sends it again."""
+    server = serve(memory, connections=1, head_deadline=30)
+    looked, go_on, whose = threading.Event(), threading.Event(), server.whose
+
+    def slow(given):
+        if not looked.is_set():
+            looked.set()
+            assert go_on.wait(20)
+        return whose(given)
+
+    server.whose = slow
+    host, given = Client(server.port, HOST_KEY), said("k", "The harbour")
+    failed = []
+
+    def record():
+        try:
+            host.call("record_message", **given)
+        except (OSError, http.client.HTTPException) as error:
+            failed.append(error)
+
+    closed = threading.Thread(target=record)
+    closed.start()
+    assert looked.wait(20)
+    answers = []
+    other = threading.Thread(target=lambda: answers.append(
+        Client(server.port, AGENT_KEY).call("read_message", id="message:1")))
+    other.start()
+    closed.join(20)
+    assert len(failed) == 1
+    go_on.set()
+    other.join(20)
+    assert "no message" in answers[0].failure
+    assert host.call("record_message", **given).held["created"]
+
+
+def test_callers_that_wait_for_a_place_are_not_closed_for_each_other(
+        memory, serve, monkeypatch):
+    """Each that gets a place has a moment to show its key, a longer one
+    here for a machine that is busy, though the next waits behind it and
+    every other place is taken for long."""
+    monkeypatch.setattr(mcp_server, "GRACE", 20)
+    server = serve(memory, connections=2, rate=1000, deadline=30)
+    shown = [_shown(server) for _ in range(2)]
+    answers = []
+    waiting = [threading.Thread(target=lambda: answers.append(
+        Client(server.port, AGENT_KEY).send(DISCOVER).status))
+        for _ in range(60)]
+    for each in waiting:
+        each.start()
+    shown[0].close()
+    for each in waiting:
+        each.join(20)
+    assert answers == [200] * 60
+    shown[1].close()
+
+
+def test_silent_connections_shut_nobody_out(memory, serve):
+    """As many at once as fill every place and the system's queue: a caller
+    with a key is answered well within the five seconds that Claude Code
+    gives its first call. Here they would keep their places for half a
+    minute."""
+    server = serve(memory, head_deadline=30)
+    silent = [socket.create_connection(("127.0.0.1", server.port), timeout=20)
+              for _ in range(3 * mcp_server.CONNECTIONS)]
     began = time.monotonic()
     assert Client(server.port, AGENT_KEY).send(DISCOVER).status == 200
-    assert 1 < time.monotonic() - began < 3
+    assert time.monotonic() - began < 5
     for each in silent:
         each.close()
 

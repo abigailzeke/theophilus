@@ -15,13 +15,16 @@ comes before the body was read never reads it: what the caller is still
 sending is dropped for LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
-At most CONNECTIONS are served at once, and the next waits its turn in the
-system's queue. The head of a request has HEAD_DEADLINE seconds to arrive
-and HEAD bytes to take, so that whoever has no key does not hold a place for
-long. Once its key has passed, the request has DEADLINE seconds in all, from
-when its connection was taken. The rate is counted over the second before
-each request, by key: one that would be more than RATE in it is refused, and
-is not itself counted.
+At most CONNECTIONS are served at once. When no place is free, one whose key
+has not passed is closed for the next, so that whoever has no key keeps
+nobody out: one that was refused already, or else the oldest, once it has
+had GRACE seconds to show its key. Where the key of every one has passed,
+the next waits its turn in the system's queue. The head of a request has
+HEAD_DEADLINE seconds to arrive and HEAD bytes to take. Once its key has
+passed, the request has DEADLINE seconds in all, from when its connection
+was taken. The rate is counted over the second before each request, by key:
+one that would be more than RATE in it is refused, and is not itself
+counted.
 
 While a tool reads for a caller, the connection is looked at now and then,
 and the read is ended once the caller has closed it. A tool that writes is
@@ -41,7 +44,7 @@ import sys
 import threading
 import time
 import traceback
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler
 from pathlib import PurePath
@@ -79,6 +82,11 @@ LINGER = 2.0
 STOP_WAIT = 5.0
 
 CONNECTIONS = 64
+
+# How long a connection is never closed for another, in seconds. A caller on
+# this machine sends its head within milliseconds, and without this those
+# that wait for a place would each be closed for the next as they got one.
+GRACE = 0.1
 
 # How long a client may keep the answers of server/discover and tools/list,
 # in milliseconds, and for whom: they vary by key.
@@ -209,6 +217,10 @@ class _Server(socketserver.TCPServer):
         self._places = threading.BoundedSemaphore(connections)
         self._guard = threading.Lock()
         self._under_way: dict[socket.socket, threading.Thread] = {}
+        # Those of them whose key has not passed, in the order in which they
+        # are closed when a place is wanted, each with the time from which
+        # it may be.
+        self._keyless: OrderedDict[socket.socket, float] = OrderedDict()
         if ":" in address:
             self.address_family = socket.AF_INET6
         super().__init__((address, port), _Handler)
@@ -216,24 +228,63 @@ class _Server(socketserver.TCPServer):
     def process_request(self, request: Any, client_address: Any) -> None:
         """Serve a connection on a thread of its own, once there is a place
         for it."""
-        while not self._places.acquire(timeout=_LOOK):
+        wait = 0.0
+        while not self._places.acquire(timeout=wait):
             if self.stopping.is_set():
                 self.shutdown_request(request)
                 return
+            wait = self._close_one()
         thread = threading.Thread(target=self._serve,
                                   args=(request, client_address),
                                   name="palace-request", daemon=True)
         with self._guard:
             self._under_way[request] = thread
+            self._keyless[request] = time.monotonic() + GRACE
         try:
             thread.start()
         except RuntimeError:
             # The system gives no more threads. The caller's connection is
             # closed, and the server goes on.
-            with self._guard:
-                del self._under_way[request]
+            self._over(request)
             self._places.release()
             raise
+
+    def _close_one(self) -> float:
+        """Close the first of the connections whose key has not passed, if
+        there is one and it may be. Its thread then ends by itself, and
+        frees its place. Returns how long to wait for a place before looking
+        again."""
+        with self._guard:
+            if self._keyless:
+                request, since = next(iter(self._keyless.items()))
+                left = since - time.monotonic()
+                if left > 0:
+                    return min(left, _LOOK)
+                del self._keyless[request]
+                try:
+                    request.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # The caller has gone.
+        return _LOOK
+
+    def passed(self, request: Any) -> bool:
+        """The key of a connection has passed, and it is closed for no
+        other. Returns whether it had not been already."""
+        with self._guard:
+            return self._keyless.pop(request, None) is not None
+
+    def refused(self, request: Any) -> None:
+        """A caller has been told that it is refused. Unless its key had
+        passed, its connection is the first to be closed for another."""
+        with self._guard:
+            if request in self._keyless:
+                self._keyless[request] = 0.0
+                self._keyless.move_to_end(request, last=False)
+
+    def _over(self, request: Any) -> None:
+        with self._guard:
+            self._under_way.pop(request, None)
+            self._keyless.pop(request, None)
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         """What the standard library would tell with the caller's address
@@ -250,8 +301,7 @@ class _Server(socketserver.TCPServer):
         except Exception as error:
             tell(error)
         finally:
-            with self._guard:
-                self._under_way.pop(request, None)
+            self._over(request)
             self.shutdown_request(request)
             self._places.release()
 
@@ -272,7 +322,7 @@ class _Server(socketserver.TCPServer):
 
 class _Unread(Exception):
     """There is no request to answer: the caller sent none, or one that was
-    refused as it was parsed."""
+    refused as it was parsed, or its connection was closed for another."""
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -384,6 +434,8 @@ class _Handler(BaseHTTPRequestHandler):
             raise Refusal(401, mcp.INVALID_REQUEST,
                           "The request does not carry a key of this server.",
                           headers={"WWW-Authenticate": "Bearer"})
+        if not self.server.passed(self.request):
+            raise _Unread
         if not self.mcp_server.rates[key].takes():
             raise Refusal(429, mcp.INVALID_REQUEST,
                           "There are too many requests with this key. Try "
@@ -441,6 +493,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _refuse(self, refusal: Refusal) -> None:
         self._answer(refusal)
         if not self.whole:
+            self.server.refused(self.request)
             self._drop()
 
     def _answer(self, refusal: Refusal) -> None:
