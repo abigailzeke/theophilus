@@ -14,8 +14,8 @@ holds its items under "items" and a pairs its pairs under "pairs", each an
 object of its own fields. A field is one of four things:
 
   a line   plain text: one line of 1 to LINE_LENGTH characters with no
-           space round it, and no control character, line separator or half
-           of a surrogate pair
+           space round it, and no control character, line separator, mark
+           that turns the direction of text or half of a surrogate pair
   a time   ISO 8601 with its offset, or a date alone for a whole day
   a share  a number from 0 to 1
   a tone   one of TONES
@@ -53,8 +53,11 @@ MOST_ITEMS = 10
 MOST_BLOCKS = 6
 
 # What no line holds: the control characters, C0, DEL and C1; the line and
-# the paragraph separator; and half of a surrogate pair.
-_NOT_PLAIN = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+# the paragraph separator; the marks that turn the direction of the text
+# after them, U+202A to U+202E and U+2066 to U+2069, by which a name can be
+# drawn as another; and half of a surrogate pair.
+_NOT_PLAIN = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e"
+                        "\u2066-\u2069\ud800-\udfff]")
 
 # A time and a date, in the one form of each that a block holds.
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?"

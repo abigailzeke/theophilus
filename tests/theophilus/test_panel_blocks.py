@@ -138,10 +138,21 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
     ("", False), (" ", False), (" Ferry", False), ("Ferry ", False),
     ("x" * (LINE_LENGTH + 1), False), ("two\nlines", False),
     ("a\ttab", False), ("a\x00nul", False), ("a\u2028b", False),
-    ("half \ud83d", False), ("a\x85b", False), (None, False), (3, False)])
+    ("half \ud83d", False), ("a\x85b", False), (None, False), (3, False),
+    # A joiner makes one emoji of three, and is plain.
+    ("A family \U0001f468\u200d\U0001f469\u200d\U0001f467", True)])
 def test_a_line_is_one_trimmed_line_of_at_most_200_characters(text, fits):
     assert LINE_LENGTH == 200
     assert is_line(text) is fits
+
+
+@pytest.mark.parametrize("mark", [
+    "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067",
+    "\u2068", "\u2069"], ids=ascii)
+def test_a_mark_that_turns_the_direction_of_text_is_in_no_line(mark):
+    # "plan" + mark + "gnp.md" would be drawn as a picture's name.
+    assert is_line(f"plan{mark}gnp.md") is False
+    assert one_line(f"plan{mark}gnp.md") == "plan gnp.md"
 
 
 @pytest.mark.parametrize("time, fits", [
