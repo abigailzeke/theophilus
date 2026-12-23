@@ -26,4 +26,4 @@ user.
   __main__            the entry point, run by python -m theophilus
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.5"
