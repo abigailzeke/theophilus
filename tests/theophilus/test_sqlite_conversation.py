@@ -493,6 +493,7 @@ def test_a_journal_that_cannot_be_made_is_told_by_the_systems_own_reason(
     def made(path):
         if system is not None:
             raise OSError(system, os.strerror(system))
+        os.mkfifo(path)  # Which opens no file, as this process may not.
 
     monkeypatch.setattr(adapter, "_made", made)
     with no_file_more(), pytest.raises(ConversationUnavailable) as raised:
@@ -502,6 +503,62 @@ def test_a_journal_that_cannot_be_made_is_told_by_the_systems_own_reason(
     # The next write tries it again.
     kept.record.add_waiting(file(8))
     assert lying(kept) == ["conversation.db"]
+
+
+# Names that the file which asks the system why has had, or may have.
+TRIALS = ("conversation.db.trial", f"conversation.db.{'0' * 32}.trial")
+
+
+def words_in(path):
+    path.write_text("The user's own.")
+
+
+def words_behind_a_link(path):
+    (path.parent / "elsewhere").write_text("The user's own.")
+    path.symlink_to(path.parent / "elsewhere")
+
+
+def a_link_to_nothing(path):
+    path.symlink_to(path.parent / "nowhere")
+
+
+@pytest.mark.parametrize("put", [words_in, words_behind_a_link,
+                                 a_link_to_nothing],
+                         ids=lambda put: put.__name__)
+@pytest.mark.parametrize("name", TRIALS)
+def test_what_lies_beside_the_record_is_never_removed_to_ask_the_system_why(
+        kept, monkeypatch, name, put):
+    """Nor written over, nor followed, by whatever name; and a disk that is
+    full is told as full with it there, though a name that is taken is
+    refused for that alone."""
+    kept.record.filled()
+    put(kept.root / name)
+
+    def held():
+        return {each: (os.lstat(kept.root / each).st_ino,
+                       os.path.exists(kept.root / each) and
+                       (kept.root / each).read_bytes())
+                for each in lying(kept) if each != "conversation.db"}
+
+    before = held()
+    made = adapter._made
+
+    def full(path):
+        raise OSError(errno.EEXIST if os.path.lexists(path) else
+                      errno.ENOSPC, "refused")
+
+    monkeypatch.setattr(adapter, "_made", full)
+    with no_file_more(), pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "disk_full" and held() == before
+    # And where the system makes the file, as beside a record closed to us.
+    monkeypatch.setattr(adapter, "_made", made)
+    kept.file.chmod(0)
+    kept.record.close()
+    assert refusal(reopened(kept)).reason == "no_access"
+    assert held() == before
+    kept.file.chmod(0o600)
+    assert kept.record.filled() and held() == before
 
 
 def test_a_process_with_no_file_more_to_open_blames_no_permission(kept):

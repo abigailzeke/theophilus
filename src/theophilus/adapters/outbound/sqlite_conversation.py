@@ -58,6 +58,7 @@ import errno
 import fcntl
 import json
 import os
+import secrets
 import shutil
 import tempfile
 import threading
@@ -533,12 +534,14 @@ def _not_opened(path: Path) -> str:
     """Return why SQLite could not open the file at path, or make its
     journal: what the system says as an empty file is made beside it, as a
     journal is. Where that is made, it is the file itself that the system
-    does not let be opened."""
-    beside = path.with_name(f"{path.name}.trial")
+    does not let be opened.
+
+    It is made only where nothing lies, under a name nobody can have given,
+    so that what is then removed is the one just made."""
+    trial = path.with_name(f"{path.name}.{secrets.token_hex(16)}.trial")
     try:
-        beside.unlink(missing_ok=True)
-        _made(beside)
-        beside.unlink(missing_ok=True)
+        _made(trial)
+        trial.unlink()
     except OSError as error:
         return _refused(path, error).reason
     return "no_access"
@@ -565,7 +568,8 @@ def _open(path: Path, key: str, making: bool,
 
 
 def _made(path: Path) -> None:
-    """Make an empty file at path, for its owner alone."""
+    """Make an empty file at path, for its owner alone. Raises
+    FileExistsError where anything lies there, a link among it."""
     os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
 
 
