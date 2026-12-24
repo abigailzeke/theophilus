@@ -38,8 +38,8 @@ class Tokens:
 @dataclass(frozen=True)
 class Usage:
     """How much of a window of time the account has used: the window's
-    length, the share used, from 0 to 1, and when it starts again, an aware
-    time."""
+    length, the share used, which is 1 for the whole of it and may be more,
+    and when it starts again, an aware time."""
 
     window_seconds: int
     used: float

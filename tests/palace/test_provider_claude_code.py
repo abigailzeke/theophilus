@@ -449,9 +449,19 @@ def test_the_usage_is_the_weeks_among_several_windows():
                      ANSWER).usage.used == 0.37
 
 
+@pytest.mark.parametrize("used", [0, 0.99, 1, 1.01, 7])
+def test_a_weeks_use_is_kept_as_it_is_told_beyond_the_whole_of_it_too(used):
+    """Which is how an account that may go past its limit is told of, by the
+    program's own text."""
+    assert _answered(_windows(seven_day={
+        "utilization": used, "resetsAt": _in(days=1)}), ANSWER).usage == \
+        Usage(604_800, used, NOW + timedelta(days=1))
+
+
 @pytest.mark.parametrize("used, ends, told", [
     (0, _in(seconds=1), True), (1, _in(days=7, minutes=5), True),
-    (-0.1, _in(days=1), False), (1.01, _in(days=1), False),
+    (-0.1, _in(days=1), False), (float("inf"), _in(days=1), False),
+    (float("nan"), _in(days=1), False), (10 ** 400, _in(days=1), False),
     (True, _in(days=1), False), ("0.5", _in(days=1), False),
     (0.5, _in(), False), (0.5, _in(days=7, minutes=6), False),
     (0.5, None, False), (0.5, True, False), (0.5, 10 ** 400, False)])

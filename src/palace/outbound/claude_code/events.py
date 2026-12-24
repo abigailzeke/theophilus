@@ -16,6 +16,7 @@ SDKAssistantMessage, SDKResultMessage and SDKRateLimitInfo), as version
 2.1.357 has them."""
 
 import json
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -169,10 +170,12 @@ class Told:
 
     def _week(self, window: dict[str, Any]) -> Usage | None:
         """The usage that the week's window tells, or None where its share or
-        its end is none that a week can have."""
+        its end is none that a week can have. An account may use more than
+        the whole of its week, and is then told so."""
         used, ends = window.get("utilization"), window.get("resetsAt")
         now = self._clock()
-        if _number(used) and 0 <= used <= 1 and _number(ends) and \
+        if _number(used) and 0 <= used <= sys.float_info.max and \
+                _number(ends) and \
                 now < ends <= now + _WEEK_SECONDS + _CLOCK_SKEW:
             return Usage(_WEEK_SECONDS, float(used), _moment(ends))
         return None
