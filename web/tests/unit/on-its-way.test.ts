@@ -167,6 +167,16 @@ describe('the dots on his side', () => {
     expect(await drawn(() => turn().settled?.({ id: 'r-3', answer: 'allow', by: 'user', withdrawn: null }))).toMatchObject({ dots: 3, cards: 1 })
   })
 
+  it('stand with no time in the menu that a tap on them opens, until the reply has its own', async () => {
+    const { root, drawn, turn, end } = await sent()
+    await drawn(() => (turn().started?.(), turn().text?.('It opens at 8:15.\n\n')))
+    const menu = () => [...root.querySelectorAll('[data-testid=agent-message] [data-testid=message-menu] > *')].map((each) => each.getAttribute('datetime') ?? each.textContent?.trim())
+    await drawn(() => root.querySelector<HTMLElement>('[data-testid=agent-message] [data-testid=message-text]')?.click())
+    expect(menu()).toEqual([W.log.whatHappened])
+    await drawn(() => (turn().recorded?.('agent', '2020-01-03T00:04:05.678+08:00'), end(reply('It opens at 8:15.'))))
+    expect(menu()).toEqual(['2020-01-02T16:04:05.678Z', W.log.whatHappened])
+  })
+
   it('come and go with one status, on the page before her message and after the reply, and never inside the words that are busy', async () => {
     const { before, root, drawn, turn, end } = await sent()
     const { request } = await import('./fake')

@@ -42,8 +42,8 @@ def test_after_a_restart_the_agent_answers_knowing_the_first_message(
             "id": "container-1", "text": "Remember this made-up word for "
                                          "later: fernquill. Then write one "
                                          "short sentence about rivers."})
-        first, *pieces, (last, reply) = sent
-        assert first == ("recorded", {})
+        first, *pieces, answered, (last, reply) = sent
+        assert (first[0], answered[0]) == ("recorded", "recorded")
         assert last == "reply" and len(pieces) > 1
         assert "".join(data["text"] for _, data in pieces) == reply["text"]
         assert 0 < reply["context_tokens"] < reply["context_window"]

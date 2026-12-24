@@ -1,7 +1,8 @@
-// The conversation and its way back to the latest message, as jsdom sees
-// them, over a scroller whose heights the test sets, and a ResizeObserver
-// that hears of the messages' height on the frame after it changed, as a
-// browser's does: scrolled far up,
+// The conversation, its end and its way back to the latest message, as
+// jsdom sees them, over a scroller whose heights the test sets, and a
+// ResizeObserver that hears of the messages' height on the frame after it
+// changed, as a browser's does: it opens at its end, whatever the view's
+// size becomes meanwhile; scrolled far up,
 // the way back is shown, and a reply arriving moves nothing; a press carries
 // the conversation to its end on the frames that fake timers hold, the way
 // back goes, and the conversation follows the reply arriving again. Scrolled
@@ -75,22 +76,35 @@ async function conversation(content: number) {
   const scroller = root.querySelector<HTMLElement>('[data-testid=conversation-view]')!
   let place = 0
   let tall = content
+  let high = 600
   Object.defineProperties(scroller, {
-    clientHeight: { get: () => 600 },
+    clientHeight: { get: () => high },
     scrollHeight: { get: () => tall },
-    scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - 600, value))) },
+    scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - high, value))) },
   })
+  // The notices of a part's size, as an observer gives them.
+  const told = (part: Element) => {
+    for (const { notice, watched } of observers) if (watched.includes(part)) notice()
+  }
   // A frame's notices of the messages' height, where it has changed, and the
   // next frame, on which the way back reads the scroller.
   const column = root.querySelector('[data-place]')!.parentElement!
   let drawn = 0
   const frame = async () => {
-    if (tall !== drawn) for (const { notice, watched } of observers) if (watched.includes(column)) notice()
+    if (tall !== drawn) told(column)
     drawn = tall
     vi.advanceTimersToNextFrame()
     await nextTick()
   }
   await frame()
+  // The view made `less` shorter in the frame its last scroll is told in: a
+  // browser tells the scroll first, and then the size.
+  const shortened = (less: number) => {
+    high -= less
+    scroller.dispatchEvent(new Event('scroll'))
+    told(scroller)
+  }
+  const below = () => tall - place - high
   const scrollTo = async (top: number) => {
     scroller.scrollTop = top
     scroller.dispatchEvent(new Event('scroll'))
@@ -107,8 +121,32 @@ async function conversation(content: number) {
     tall += grows
     await frame()
   }
-  return { fake, root, app, scroller, scrollTo, arriving, growing, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
+  return { fake, root, app, scroller, scrollTo, shortened, below, arriving, growing, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
 }
+
+describe('the conversation\'s end', () => {
+  it('is where it opens, also when the view is given its size only once it has been laid out, and it follows the reply from there', async () => {
+    const { fake, app, shortened, below, arriving } = await conversation(5000)
+    // A phone's safe areas, over and under the App.
+    shortened(62 + 34)
+    const opened = below()
+    await arriving('The morning.\n\nThe afternoon.\n\n', 800)
+    const following = below()
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ opened, following }).toEqual({ opened: 0, following: 0 })
+  })
+
+  it('is left by a scroll of the user’s own, which a change of the view\'s size does not undo', async () => {
+    const { fake, app, scroller, scrollTo, shortened } = await conversation(5000)
+    await scrollTo(1000)
+    shortened(96)
+    const place = scroller.scrollTop
+    app.unmount()
+    fake.store.state.pending = []
+    expect(place).toBe(1000)
+  })
+})
 
 describe('the conversation\'s way back to the latest message', () => {
   it('is shown scrolled far up, where a reply arriving moves nothing; a press carries the conversation to its end, the way back goes, and the conversation follows the reply again', async () => {

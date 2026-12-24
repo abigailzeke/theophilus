@@ -276,59 +276,64 @@ try {
     await close()
   }
 
-  // 4. Five thousand rows paged in, then followed: work and memory.
+  // 4. Five thousand rows paged in, then followed: what each step touches,
+  // and memory. Every entry has a time of its own, the newer ones the next
+  // milliseconds after the newest held, so that no day begins between them.
   {
     const { stub, page, close } = await fresh(PHONE, { entries: false })
     const now = Date.now()
     const list = []
-    for (let i = 0; i < 5000; i += 1) list.push({ at: now - (5000 - i) * 60000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: `echo ${i}` } })
+    for (let i = 0; i < 5000; i += 1) list.push({ at: now - (4999 - i) * 60000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: `echo ${i}` } })
     stub.keepEntries(list)
     await openLog(page)
     await page.waitForSelector('[data-testid=log-entry-row]')
-    // What a step takes of the processor on the page's main thread, in
-    // seconds, up to the frame that draws what it changed. It is the
-    // thread's own time and not the clock's, so its waits for the processor
-    // are no part of it. The garbage of what came before is collected first,
-    // and the drive asks again only when the page changes, not at every
-    // frame. Of three steps of a kind the least is read: a busy machine can
-    // still slow one of them, and a redraw of every row is slow each time.
-    const cdp = await page.createCDPSession()
-    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
-    const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'TaskDuration').value
-    const work = async (step) => {
-      await cdp.send('HeapProfiler.collectGarbage')
-      const before = await spent()
+    // What a step touches, counted and not timed, so that it is the same on
+    // a busy machine: the entries it reads of the log, as the stub gives
+    // them, and the rows it draws, up to the frame that shows them. A row
+    // writes its entry's time of day, to the second, whenever it is drawn,
+    // which nothing else here does, so a row held and drawn again is
+    // counted, whether or not its words change.
+    await page.evaluate(() => {
+      const parts = Intl.DateTimeFormat.prototype.formatToParts
+      window.__rowsDrawn = new Set()
+      Intl.DateTimeFormat.prototype.formatToParts = function (date) {
+        if (this.resolvedOptions().second) window.__rowsDrawn.add(date.getTime())
+        return parts.call(this, date)
+      }
+    })
+    const touched = async (step) => {
+      const reads = stub.logReads.length
+      await page.evaluate(() => window.__rowsDrawn.clear())
       await step()
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      return Number(((await spent()) - before).toFixed(2))
+      const drawn = await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.__rowsDrawn.size)))))
+      return `${stub.logReads.slice(reads).reduce((sum, { given }) => sum + given, 0)} read, ${drawn} drawn`
     }
     const pages = []
     for (let pageIndex = 0; pageIndex < 49; pageIndex += 1) {
       const count = await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length)
-      pages.push(await work(async () => {
+      pages.push(await touched(async () => {
         await page.click('[data-testid=log-older]')
         await page.waitForFunction((before) => document.querySelectorAll('[data-testid=log-entry-row]').length > before, { timeout: 60000, polling: 'mutation' }, count)
       }))
     }
     const metrics = await page.metrics()
     // A newer entry is read at once, as the App reads when the page is shown
-    // again, beside its own small reads of the conversation, so that the
-    // measure holds no wait for the next poll, of up to LOG_POLL.
+    // again, and not at the next poll, up to LOG_POLL later.
     const newer = []
-    for (const command of ['one more', 'two more', 'three more']) {
-      newer.push(await work(async () => {
-        stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command } })
+    for (const [index, command] of ['one more', 'two more', 'three more'].entries()) {
+      newer.push(await touched(async () => {
+        stub.addEntry({ at: now + index + 1, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command } })
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
         await page.waitForFunction((words) => document.querySelector('[data-testid=entry-says]')?.textContent.includes(words), { timeout: 20000, polling: 'mutation' }, command)
       }))
     }
-    await cdp.detach()
     const t0 = Date.now()
     await page.$eval('[data-testid=log-screen]', (element) => { element.scrollTop = element.scrollHeight / 2 })
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scrolled = Date.now() - t0
-    const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), firstPage: pages[0], lastPages: pages.slice(-3), newer, scrolled }
-    record('5,000 rows paged in: the last page and a newer entry each take under half a second of the processor', Math.min(...seen.lastPages) < 0.5 && Math.min(...seen.newer) < 0.5, JSON.stringify(seen))
+    const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), pages: [...new Set(pages)], newer, scrolled }
+    record('5,000 rows paged in: every page reads and draws its own hundred entries, and a newer entry itself, with no row held drawn again',
+      seen.rows === 5003 && pages.every((page) => page === '100 read, 100 drawn') && newer.every((entry) => entry === '1 read, 1 drawn'), JSON.stringify(seen))
     await close()
   }
 
