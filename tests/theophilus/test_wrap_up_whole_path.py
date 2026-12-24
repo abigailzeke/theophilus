@@ -178,7 +178,7 @@ def test_a_new_session_starts_from_what_the_session_before_it_said(
         assert (status, read) == \
             (200, {"session": None, "messages": [], "context_tokens": None,
                    "context_window": None, "answering": None,
-                   "first_words": False, "behind": False})
+                   "first_words": False, "behind": None})
         assert [message["session"] for message in earlier["messages"]] == \
             [first] * 4
         assert settled(theophilus, [("extract", "done"),
