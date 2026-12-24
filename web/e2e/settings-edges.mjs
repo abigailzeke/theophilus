@@ -17,7 +17,10 @@
 //    at the top of the window, and the App's frame is where it was and
 //    cannot be scrolled; and so it does as each section is opened by the
 //    keyboard in a window too short for them all.
-// 6. Settings' looks at their edges, against the theme, in light and in
+// 6. A section closed by a press that moves no focus, as Safari's does, from
+//    a field that it holds: the focus is on its head, with no ring, and
+//    what was typed is kept.
+// 7. Settings' looks at their edges, against the theme, in light and in
 //    dark: the context's bar with no numbers, in part, grey at 49 and amber
 //    from 50, past half and full; the shell's switch on, and held while the settings cannot
 //    be read; a Remove held while its permission has no id; and a phone on
@@ -274,6 +277,21 @@ try {
       assert.deepEqual(head, { open: 'true', inWindow: true }, `the heading of "${key}"`)
     }
   })
+
+  await check('a section closed from a field in it, by a press that moves no focus: the focus is on its head, with no ring, and what was typed is kept', async (stub, context) => {
+    const page = await open(context, stub, PHONE)
+    await page.click('#open-settings')
+    await openSections(page, 'agent')
+    await page.type('#connection-new-name', 'recipes')
+    await page.$eval('#settings-agent', (head) => head.click())
+    await page.waitForFunction(() => document.querySelector('#settings-section-agent [data-slot=collapsible-content]').hasAttribute('hidden'))
+    const closed = await page.evaluate(() => [document.activeElement?.id, document.activeElement?.matches(':focus-visible')])
+    await page.keyboard.press('Tab')
+    const next = await page.evaluate(() => document.activeElement?.id)
+    await openSections(page, 'agent')
+    assert.deepEqual({ closed, next, typed: await page.$eval('#connection-new-name', (field) => field.value) }, { closed: ['settings-agent', false], next: 'settings-session', typed: 'recipes' })
+  })
+
   // Settings opened, each section with it, the permissions read and the kit's
   // transitions ended.
   const settingsOpened = async (page) => {

@@ -144,4 +144,35 @@ describe('a section that opens and closes', () => {
     expect(level).toBe('h3')
     expect(kept).toBe('mine')
   })
+
+  it('has the focus on its head once a press has closed it, wherever the focus was, and takes none as it opens or as its page closes it', async () => {
+    const { root, app, open } = section()
+    const button = root.querySelector('button') as HTMLButtonElement
+    const field = root.querySelector('input') as HTMLInputElement
+    // A press that moves no focus, as Safari's is on a button.
+    const press = async () => {
+      button.click()
+      await settle()
+      return [open.value, document.activeElement === button]
+    }
+    const seen = [await press()]
+    field.focus()
+    seen.push(await press())
+    button.blur()
+    seen.push(await press(), await press())
+    button.blur()
+    open.value = true
+    await settle()
+    open.value = false
+    await settle()
+    seen.push([open.value, document.activeElement === button])
+    app.unmount()
+    expect(seen).toEqual([
+      [true, false],
+      [false, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ])
+  })
 })

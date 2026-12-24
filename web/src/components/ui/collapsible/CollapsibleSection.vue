@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
-import { useId } from 'vue'
+import { useId, useTemplateRef } from 'vue'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import Collapsible from './Collapsible.vue'
@@ -26,16 +26,26 @@ const props = withDefaults(defineProps<{
   titleId: () => useId(),
 })
 const open = defineModel<boolean>('open', { default: false })
+
+// A press that closes the section leaves the focus on its head, in a browser
+// too where a press moves no focus, as Safari's does not: with the focus in
+// what is closed, it would be lost. The keyboard's focus is there already,
+// so the focus moved here is a pointer's, and draws no ring.
+const head = useTemplateRef<HTMLButtonElement>('head')
+function pressed(opens: boolean) {
+  if (!opens && document.activeElement !== head.value) head.value?.focus({ preventScroll: true, focusVisible: false })
+}
 </script>
 
 <template>
-  <Collapsible v-model:open="open" as-child :unmount-on-hide="false">
+  <Collapsible v-model:open="open" as-child :unmount-on-hide="false" @update:open="pressed">
     <Card as="section" :aria-labelledby="titleId" :class="cn('divide-y-0', props.class)">
       <div data-slot="collapsible-section-head" class="relative px-4 pt-1.5 pb-3.5 md:px-6">
         <component :is="heading" class="font-heading text-xl font-semibold">
           <CollapsibleTrigger as-child>
             <button
               :id="titleId"
+              ref="head"
               type="button"
               :aria-describedby="`${titleId}-says`"
               class="flex min-h-target w-full items-center justify-between gap-3 text-left outline-none after:absolute after:inset-0 after:rounded-card after:transition-colors hover:after:bg-accent focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring active:after:bg-pressed data-open:after:rounded-b-none motion-reduce:after:transition-none"
