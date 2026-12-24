@@ -294,8 +294,8 @@ class WorkQueue:
         the conversation IDs it is given, and is asked only where an
         unsettled item is answered. A message that is still being answered
         has none yet, so this is called before such a one answers an item.
-        Nothing is written where no item waits again. Raises QueueUnread, OSError when the file
-        cannot be written, and what with_reply does."""
+        Nothing is written where no item waits again. Raises QueueUnread,
+        OSError when the file cannot be written, and what with_reply does."""
         with self._lock:
             items = self._read()
             answered = [item for item in _not_settled(items)
