@@ -46,6 +46,13 @@
 // holds, none of the user's own servers and no run by default, so that
 // Settings shows its Connections group as on a fresh install.
 //
+// What cannot be used: state.memoryDown refuses every route that reaches
+// the memory and ends a message with an error event, both
+// memory_unavailable, while the conversation, which has a record of its
+// own, is given as ever. state.conversationShut, the reason of a record
+// that cannot be opened, refuses every route that reads the conversation
+// and ends a message, both conversation_unavailable with that reason.
+//
 // The account's usage: GET /api/usage answers state.reportsUsage, whether
 // the provider reports one, true by default, as with Claude Code, and left
 // out of the answer while undefined, as by a server from before it said so;
@@ -406,6 +413,7 @@ export function createStub({ root, fixtures }) {
     taken: {},
     refuseApiHost: false,
     memoryDown: false,
+    conversationShut: null,
     settingsUnreadable: false,
     // The log: its entries, oldest first, each with its ID; how many could
     // not be kept; and whether it can be read.
@@ -475,6 +483,12 @@ export function createStub({ root, fixtures }) {
     res.end(data)
   }
   const refuse = (res, status, error, message, headers) => json(res, status, { error, message }, headers)
+  // What the conversation's record, or the memory, is refused with while it
+  // cannot be used, or null.
+  function unusable(part) {
+    if (part === 'CONVERSATION') return state.conversationShut === null ? null : { error: 'conversation_unavailable', message: 'The conversation cannot be opened.', reason: state.conversationShut }
+    return state.memoryDown ? { error: 'memory_unavailable', message: 'The memory is unavailable.' } : null
+  }
 
   function listed(request) {
     return { ...request.shown, seconds_left: Math.max(0, Math.floor((request.deadline - Date.now()) / 1000)) }
@@ -562,6 +576,12 @@ export function createStub({ root, fixtures }) {
       // Returns whether it was recorded.
       record: () => {
         if (ended) return false
+        const down = unusable('CONVERSATION') ?? unusable('MEMORY')
+        if (down) {
+          turn.event('error', down)
+          turn.end()
+          return false
+        }
         const kind = !body.text.trim() && !body.files ? 'message_refused' : (body.files ?? []).some((file, position) => !nameable(file, body.id, position)) ? 'unknown_file' : null
         if (kind) {
           const told = MESSAGE_REFUSED[kind]
@@ -984,8 +1004,11 @@ export function createStub({ root, fixtures }) {
     turn.reply('Noted. That is all.', 1000, 1000000)
   }
 
-  // The routes that reach the memory, and those that read the settings.
-  const MEMORY = new Set(['GET /api/messages', 'POST /api/new-session', 'GET /api/unsaved-sessions', 'POST /api/unsaved-sessions/<id>/retry'])
+  // The routes that read the conversation, those that reach the memory, and
+  // those that read the settings. How the memory's update stands is told of
+  // the conversation first, and then by the memory.
+  const CONVERSATION = new Set(['GET /api/messages', 'GET /api/memory'])
+  const MEMORY = new Set(['GET /api/memory', 'POST /api/new-session', 'GET /api/unsaved-sessions', 'POST /api/unsaved-sessions/<id>/retry'])
   const SETTINGS = new Set(['GET /api/grants', 'DELETE /api/grants/<id>', 'PUT /api/every-shell-command', 'POST /api/permissions/<id>'])
   const routeOf = (method, pathname) =>
     `${method} ${pathname.replace(/^\/api\/(permissions|grants)\/[^/]+$/, '/api/$1/<id>').replace(/^\/api\/unsaved-sessions\/[^/]+\/retry$/, '/api/unsaved-sessions/<id>/retry')}`
@@ -1080,7 +1103,8 @@ export function createStub({ root, fixtures }) {
     if (state.refuseApiHost) return refuse(res, 421, 'host_refused', 'This server does not answer to that host name.')
     if (pathname === '/api/log' || pathname.startsWith('/api/log/')) return logRoute(req, res, pathname, new URL(req.url, 'http://stub').search)
     const named = routeOf(req.method, pathname)
-    if (state.memoryDown && MEMORY.has(named)) return refuse(res, 503, 'memory_unavailable', 'The memory is unavailable.')
+    const down = (CONVERSATION.has(named) ? unusable('CONVERSATION') : null) ?? (MEMORY.has(named) ? unusable('MEMORY') : null)
+    if (down) return json(res, 503, down)
     if (state.settingsUnreadable && SETTINGS.has(named)) return refuse(res, 500, 'settings_unreadable', 'The settings file cannot be read.')
     const route = ROUTES.find(([pattern]) => pattern.test(pathname))
     if (!route) return refuse(res, 404, 'not_found', 'There is no such route.')

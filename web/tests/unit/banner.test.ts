@@ -59,6 +59,18 @@ describe('the banner', () => {
     expect(await one.read({ messages: null })).toBe(null)
   })
 
+  it('keeps an empty conversation from being described while it cannot be opened, and after Update now', async () => {
+    const one = await opened()
+    expect(one.store.state.renewing).toBe(false)
+    await one.read({ messages: refused('conversation_unavailable', 'key_missing') })
+    expect(one.store.state.renewing).toBe(true)
+    await one.store.newSession()
+    await settle()
+    expect(one.store.state.renewing).toBe(true)
+    await one.read({ messages: null })
+    expect(one.store.state.renewing).toBe(false)
+  })
+
   it('says so too while the conversation is still read from a memory that is down', async () => {
     const one = await opened()
     const memory = refused('memory_unavailable')

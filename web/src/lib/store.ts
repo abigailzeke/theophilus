@@ -462,9 +462,10 @@ export function createStore(deps: Deps) {
     server: [] as ServerMessage[],
     // The earlier messages read so far.
     earlier: null as Earlier | null,
-    // True from "Update now" until the read after it finishes, so an empty
-    // session is not described before the server says whether an earlier
-    // session exists.
+    // True while an empty conversation may not be described: from "Update
+    // now" until the read after it finishes, before the server says
+    // whether an earlier session exists, and while the conversation cannot
+    // be read.
     renewing: false,
     pending: [] as Pending[],
     notes: [] as Note[],
@@ -701,8 +702,10 @@ export function createStore(deps: Deps) {
   // gravest. A good read of each clears its own.
   const causes: Causes = { silent: false, shut: null, memoryDown: false }
   function met(change: Partial<Causes>): void {
+    const was = causes.shut
     Object.assign(causes, change)
     state.banner = bannerFor(causes)
+    if (was !== causes.shut) state.renewing = causes.shut !== null
   }
 
   async function readMessages(): Promise<void> {
@@ -1452,7 +1455,7 @@ export function createStore(deps: Deps) {
       try {
         await Promise.all([readMessages(), readUnsaved(), readMemory()])
       } finally {
-        state.renewing = false
+        state.renewing = causes.shut !== null
       }
       return
     }
