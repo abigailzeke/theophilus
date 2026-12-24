@@ -463,7 +463,23 @@ def its_file_no_database(config):
     return lambda: record_of(config).write_bytes(held)
 
 
-SHUTTING = [(its_key_missing, "key_missing"),
+def its_file_damaged(part):
+    """64 bytes of the file inverted, so far into it: a page that no check of
+    the newest messages comes to."""
+    def damaged(config):
+        held = record_of(config).read_bytes()
+        at = int(len(held) * part) - 64
+        record_of(config).write_bytes(
+            held[:at] + bytes(255 - byte for byte in held[at:at + 64]) +
+            held[at + 64:])
+        return lambda: record_of(config).write_bytes(held)
+    damaged.__name__ = f"its_file_damaged_at_{part}"
+    return damaged
+
+
+SHUTTING = [(its_file_damaged(0.5), "key_or_file"),
+            (its_file_damaged(1), "key_or_file"),
+            (its_key_missing, "key_missing"),
             (its_key_open_to_others, "key_refused"),
             (its_file_no_database, "key_or_file")]
 

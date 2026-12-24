@@ -34,9 +34,10 @@ leaves it as it was.
 
 Every operation raises ConversationUnavailable when the record cannot be
 opened, read or written, and the next tries it again, so that a key or a
-file put back is used from then on. The reads have the names, the arguments
-and the answers of the Memory port's reads, so that whatever reads the
-conversation back reads either."""
+file put back is used from then on. A record is proved whole each time it is
+opened, so that none is read or written in part. The reads have the names,
+the arguments and the answers of the Memory port's reads, so that whatever
+reads the conversation back reads either."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -165,7 +166,8 @@ class Conversation(ConversationReads, Protocol):
     def filled(self) -> bool:
         """Return whether the record has been filled: False too where there
         is none, and none is then made. Raises ConversationUnavailable for
-        one that is there and cannot be opened, since nobody can tell."""
+        one that is there and cannot be read whole, since nobody can
+        tell."""
         ...
 
     def fill(self, messages: Iterable[RecordedMessage],

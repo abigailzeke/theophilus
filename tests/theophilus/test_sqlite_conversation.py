@@ -28,6 +28,9 @@ from theophilus.adapters.outbound.key_file import (
 )
 from theophilus.ports.conversation import ConversationUnavailable
 
+# The bytes of one page of the file.
+PAGE = 4096
+
 
 def raw(kept, key=None):
     """The record's file, opened beside the adapter as SQL reaches it."""
@@ -199,9 +202,34 @@ def first_page_damaged(kept):
 
 
 def every_page_but_the_first_damaged(kept):
-    size = kept.file.stat().st_size
-    for at in range(4096, size, 4096):
+    for at in range(PAGE, kept.file.stat().st_size, PAGE):
         damage(kept, at + 100)
+
+
+def one_page_damaged(kept):
+    damage(kept, kept.file.stat().st_size // 2 // PAGE * PAGE + 100)
+
+
+def last_page_damaged(kept):
+    damage(kept, kept.file.stat().st_size - PAGE + 100)
+
+
+def an_index_that_lacks_a_row(kept):
+    """Every page can be read, and an index has not what its table has."""
+    db = raw(kept)
+    db.execute("PRAGMA writable_schema = ON")
+    db.execute("UPDATE sqlite_master SET sql = replace(sql, "
+               "'IS NOT ''done''', 'IS NOT ''failed''') "
+               "WHERE name = 'sessions_unfinished'")
+
+
+def a_file_of_no_message(kept):
+    """Every page can be read, and a file belongs to a message that is not
+    there."""
+    db = raw(kept)
+    db.execute("PRAGMA foreign_keys = OFF")
+    db.execute("UPDATE attachments SET message = 'gone', position = 1 "
+               "WHERE id = '0000000000000006'")
 
 
 def damage(kept, at):
@@ -234,7 +262,10 @@ CAUSES = [
     (key_lost, "key_missing"), (key_open_to_others, "key_refused"),
     (key_cut_short, "key_refused"), (key_of_another, "key_or_file"),
     (first_page_damaged, "key_or_file"),
-    (every_page_but_the_first_damaged, "key_or_file"), (cut_short, "key_or_file"),
+    (every_page_but_the_first_damaged, "key_or_file"),
+    (one_page_damaged, "key_or_file"), (last_page_damaged, "key_or_file"),
+    (an_index_that_lacks_a_row, "key_or_file"),
+    (a_file_of_no_message, "key_or_file"), (cut_short, "key_or_file"),
     (not_a_database, "key_or_file"), (newer, "other_version"),
     (of_another_program, "other_program"), (not_ours_to_open, "no_access")]
 
@@ -259,6 +290,17 @@ def test_what_cannot_be_opened_says_why_and_is_left_as_it_was(kept, cause,
         assert key.read_text() not in said
     for word in WORDS:
         assert word not in said
+
+
+def test_a_damage_to_any_page_is_found_as_the_file_is_opened(kept):
+    kept.record.close()
+    held = kept.file.read_bytes()
+    assert len(held) // PAGE > 10
+    for at in range(0, len(held), PAGE):
+        damage(kept, at + 100)
+        assert refusal(reopened(kept)).reason == "key_or_file", at // PAGE
+        kept.file.write_bytes(held)
+    assert reopened(kept).record.filled()
 
 
 def reopened(kept):

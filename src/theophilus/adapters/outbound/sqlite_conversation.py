@@ -6,9 +6,10 @@ imports its driver.
 Opening. The file is opened at first use, with the key read through the
 Secret store port. Only the fill makes one, for its owner alone: until then
 there is no record, and a file that holds nothing yet is none either. The
-key and the file's version are proved on a connection that only reads, so a
-file that is refused is left as it was. After any failure, and once another
-file lies at its path, or none, the next use opens it again.
+key, the file's version and that the file can be read whole are proved on a
+connection that only reads, so a file that is refused is left as it was, and
+none is read in part. After any failure, and once another file lies at its
+path, or none, the next use opens it again.
 
 The file:
 
@@ -443,12 +444,19 @@ def _open(path: Path, key: str, making: bool) -> Any:
 
 def _proved(path: Path, key: str) -> int:
     """Return the version of the file at path, once it is proved that key
-    opens it. It is read as it lies, and nothing is made beside it."""
+    opens it and that it can be read whole: every page, every index as its
+    table is, and every reference to what is there. It is read as it lies,
+    and nothing is made beside it."""
     db = _connect(f"{path.absolute().as_uri()}?mode=ro&immutable=1", key)
     try:
-        return _version(db)
+        version = _version(db)
+        if db.execute("PRAGMA integrity_check(1)").fetchall() != [("ok",)] \
+                or db.execute("PRAGMA foreign_key_check").fetchone():
+            raise ConversationUnavailable("the record's file is damaged",
+                                          reason="key_or_file")
     finally:
         db.close()
+    return version
 
 
 def _connect(uri: str, key: str) -> Any:

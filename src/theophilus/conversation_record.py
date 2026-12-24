@@ -28,8 +28,9 @@ The record is in one of three states:
                     opened again since, as after any failure of it. The App
                     reads the record, without what it lacks.
 
-A file that is there and cannot be opened is taken as filled, since nobody
-can tell. Every read of the conversation then says why, and tries it again.
+A file that is there and cannot be read whole is taken as filled, since
+nobody can tell. Every read of the conversation then says why, and tries it
+again.
 
 bring_level takes the record from the first and the third to the second.
 It is called at the start, before the App is served, and before each
