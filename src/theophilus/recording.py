@@ -1127,7 +1127,8 @@ class Recorder:
     def filling(self, fill: Callable[..., Any]) -> Callable[..., Any]:
         """Wrap the filling of a panel: record each as dashboard ·
         panel_filled, by the panel's ID, how long it took, and how many
-        blocks, items and pairs of it did not fit and were dropped, at
+        blocks, items and pairs of it did not fit and were dropped, the
+        count of what waits for the user among them where that was, at
         warning when any was. One that could not be filled is recorded by
         the error's class, with the reason of a NotFilled, and where any
         other happened. Never a word of a panel."""

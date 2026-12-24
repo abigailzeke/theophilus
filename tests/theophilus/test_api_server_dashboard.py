@@ -369,6 +369,16 @@ def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
     assert WORD not in repr(world.log.entries)
 
 
+def test_a_count_that_is_dropped_is_logged_with_what_else_was(world):
+    world.own = lambda definition: Given(
+        [LINE, WORD], -1 if definition.count else None)
+    assert world.panels()[0]["count"] is None
+    asking, _, other, *_ = world.logged("panel_filled")
+    assert [(entry.level, dict(entry.fields)) for entry in (asking, other)
+            ] == [("warning", {"panel": "queue", "dropped": 2}),
+                  ("warning", {"panel": "context", "dropped": 1})]
+
+
 def test_a_panel_whose_failure_is_expected_is_logged_with_no_trace(world):
     def own(definition):
         raise NotFilled("memory_unavailable")
