@@ -25,7 +25,7 @@ path = "src/theophilus/__init__.py"
 artifacts = ["src/theophilus/app_files/"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/theophilus", "src/mindpalace"]
+packages = ["src/theophilus", "src/mindpalace", "src/palace"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

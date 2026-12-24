@@ -1,0 +1,133 @@
+"""The tools as each key is listed them, and what holds of every one."""
+
+import json
+import re
+
+import jsonschema
+import pytest
+
+from palace.inbound.tools import INSTRUCTIONS, TOOLS
+from support import said
+
+NAMES = [tool.name for tool in TOOLS]
+
+
+def _listed(client):
+    return client.ask("tools/list").result["tools"]
+
+
+def test_each_key_is_listed_its_own_tools_in_a_fixed_order(agent, host):
+    for _ in range(2):
+        assert [tool["name"] for tool in _listed(agent)] == \
+            ["search_text", "read_message"]
+        assert [tool["name"] for tool in _listed(host)] == ["record_message"]
+
+
+def test_the_tools_say_that_reading_changes_nothing(agent, host):
+    for tool in _listed(agent):
+        assert tool["annotations"] == {
+            "readOnlyHint": True, "destructiveHint": False,
+            "openWorldHint": False}
+    [recording] = _listed(host)
+    assert recording["annotations"] == {
+        "readOnlyHint": False, "destructiveHint": False,
+        "openWorldHint": False}
+
+
+@pytest.mark.parametrize("tool", TOOLS, ids=NAMES)
+def test_the_schemas_are_json_schemas_that_take_no_other_field(tool):
+    for schema in (tool.arguments, tool.result):
+        jsonschema.Draft202012Validator.check_schema(schema)
+        assert schema["type"] == "object"
+        assert schema["additionalProperties"] is False
+
+
+def test_the_words_for_the_agent_name_only_its_tools_of_this_release(agent):
+    """A tool that is told of and not there is called in vain."""
+    listed = _listed(agent)
+    names = {tool["name"] for tool in listed}
+    told = [INSTRUCTIONS] + [
+        text for tool in listed for text in (
+            tool["description"],
+            *(each.get("description", "") for each in
+              tool["inputSchema"]["properties"].values()))]
+    named = {word for text in told
+             for word in re.findall(r"\b[a-z]+_[a-z_]+\b", text)}
+    assert named <= names
+    assert names <= set(re.findall(r"\b[a-z]+_[a-z_]+\b", INSTRUCTIONS))
+
+
+def test_what_the_search_says_of_itself_is_true(host, agent):
+    """The examples its description gives, tried."""
+    [told] = [tool["description"] for tool in _listed(agent)
+              if tool["name"] == "search_text"]
+    assert "walk also finds walked" in told
+    assert "buy does not find bought" in told
+    assert "next is null when there are no more matches. One search that " \
+        "answers the question is enough." in told
+    # And no other word on searching again.
+    assert len(re.findall(r"\bsearch", told, re.IGNORECASE)) == 2
+    host.call("record_message", **said("1", "She walked to the shop"))
+    host.call("record_message", **said("2", "They bought bread"))
+    assert agent.call("search_text", words="WALK").held["rows"]
+    assert not agent.call("search_text", words="buy").held["rows"]
+    assert agent.call("search_text", words="buy bought").held["rows"]
+
+
+def test_each_result_holds_to_its_schema_and_is_told_twice(agent, host):
+    """structuredContent, and the same JSON as one block of text, with no
+    character escaped that JSON does not require."""
+    schema = {tool.name: tool.result for tool in TOOLS}
+    text = 'caf\xe9 "quoted" \U0001f600 \u2028 \x7f\nharbour'
+    answers = {
+        "record_message": host.call("record_message", **said(
+            "k", text, attachments=[{"name": "a.pdf",
+                                     "media_type": "application/pdf"}])),
+        "search_text": agent.call("search_text", words="harbour"),
+        "read_message": agent.call("read_message", id="message:1")}
+    assert set(answers) == set(NAMES)
+    for name, answer in answers.items():
+        jsonschema.validate(answer.held, schema[name])
+        [block] = answer.result["content"]
+        assert block["type"] == "text"
+        assert json.loads(block["text"]) == answer.held
+    raw = answers["read_message"].body.decode("utf-8")
+    assert 'caf\xe9 \\"quoted\\" \U0001f600 \u2028 \x7f\\nharbour' in raw
+
+
+@pytest.mark.parametrize("name, arguments, told", [
+    ("search_text", {}, "words"), ("search_text", {"words": ""}, "words"),
+    ("search_text", {"words": 5}, "words"),
+    ("search_text", {"words": "a" * 1001}, "words"),
+    ("search_text", {"words": "\ud800"}, "words"),
+    ("search_text", {"words": "a", "kinds": []}, "kinds"),
+    ("search_text", {"words": "a", "kinds": ["episode"]}, "kinds[0]"),
+    ("search_text", {"words": "a", "kinds": ["message"] * 2}, "kinds"),
+    ("search_text", {"words": "a", "limit": 5}, "words, kinds"),
+    ("search_text", {"words": "a", "from": "7 December"}, "The first day"),
+    ("search_text", {"words": "a", "to": "2026-02-30"}, "The last day"),
+    ("search_text", {"words": "a", "from": "20261207"}, "The first day"),
+    ("search_text", {"words": "a", "to": ""}, "The last day"),
+    ("search_text", {"words": "a", "from": "2026-12-08",
+                     "to": "2026-12-07"}, "The first day is after"),
+    ("search_text", {"words": "a", "first_day": "2026-12-08"}, "from, to"),
+    ("search_text", {"words": "a", "gone": True}, "from, to"),
+    ("search_text", {"words": "a-b-c-d-e-f-g-h-i"}, "more than 8 parts"),
+    ("search_text", {"words": "a", "cursor": "abc"}, "cursor"),
+    ("search_text", [], "one object"), ("search_text", None, "words"),
+    ("read_message", {}, "id"), ("read_message", {"id": 5}, "id"),
+    ("read_message", {"id": "5"}, "id"),
+    ("read_message", {"id": "message:0"}, "id"),
+    ("read_message", {"id": "message:01"}, "id"),
+    ("read_message", {"id": "episode:1"}, "id"),
+    ("read_message", {"id": "message:1", "part": 0}, "part"),
+    ("read_message", {"id": "message:1", "part": True}, "part"),
+    ("read_message", {"id": "message:1", "part": "1"}, "part"),
+    ("read_message", {"id": "message:1", "part": 2}, "part")])
+def test_an_argument_that_does_not_fit_is_told_to_the_agent_in_words(
+        agent, host, name, arguments, told):
+    host.call("record_message", **said("k", "a"))
+    answer = agent.ask("tools/call", {"name": name, "arguments": arguments})
+    assert answer.status == 200
+    assert told in answer.failure
+    assert answer.failure.endswith(".") and "{" not in answer.failure

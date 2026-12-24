@@ -4,6 +4,8 @@
 
 Theophilus is a self-hosted personal AI agent for one user. One Python process, the package `theophilus`, serves the App, runs the agent through Claude Code, decides its permission requests, and keeps its memory in Mind Palace, the package `mindpalace`, an in-process library over an encrypted SQLite database. Claude Code, the one provider, runs as a child process. The files that messages carry lie in the Workspace, behind the Files port, and the memory records each as an attachment of its message. The files the agent writes under `outputs/` are listed, served and deleted through the same port alone, with no attachment, no model and no memory.
 
+A second package, `palace`, is the memory as a service of its own, with a process, a database and an MCP server. It is being built beside the memory that Theophilus uses, and nothing calls it yet.
+
 The path of one message:
 
 1. The App sends it to `POST /api/messages` on the API server. Its files go first, each by `POST /api/files`, which stores the file under `uploads/` in the Workspace and records it as an attachment that no message holds yet; the message names them by their IDs.
@@ -34,6 +36,11 @@ The path of one message:
   - `logic/`: the rules, with no SQL, such as `extract.py`, `rollups.py`, `context.py`, `retrieval.py` and `tasks.py`.
   - `prompts/`: one template per model step.
   - `store/port.py`: `Store` and `Unit`; `store/sqlite/`: `SqliteStore`, over `palace.db`, with SQLCipher and FTS5.
+- `src/palace/`: the memory service, as ports and adapters, started by `python -m palace serve`. It records the messages of a conversation, and finds and reads them.
+  - `core/`: what each tool does, on the ports alone: `memory.py`, with its limits, words, times, excerpts and cursors.
+  - `ports/db.py`: the db port; `outbound/sqlite/`: its adapter, over `memory.db`, with SQLCipher and FTS5.
+  - `inbound/`: the MCP server, written by hand, in the protocol's revision 2026-07-28 alone: `mcp_server.py`, the HTTP server and its one endpoint; `mcp_messages.py`, the protocol's messages and the checks of a request; `tools.py`, the tools, by the key each is listed to; and `mcp_check.py`, the client of `python -m palace check`.
+  - `composition.py`: the composition root and the commands; `folder.py`, `keys.py`, `settings.py`, `service_log.py`, `whole_file.py` and `names.py`: smaller parts, each named for what it holds.
 - `web/`: the App, in Vue and TypeScript, built by Vite into `src/theophilus/app_files/`.
   - `src/components/ReaderView.vue`, with `src/lib/reader.ts`: the reader, a view of the frame of its own, which draws a Markdown or text file of at most 64 KiB, Markdown by `DocumentText.vue`, over the renderer the replies use, in `src/lib/markdown.ts`.
   - `src/components/FilesView.vue` and `FileRow.vue`, with `src/lib/outputs.ts`: the Files view, a view of the frame of its own, which lists the files under `outputs/` and deletes one after asking, knowing of the App only the two calls of the API that read a page and delete a file; a file of it carries the address of its bytes, as a card's does, and opens by `src/lib/open.ts`'s `pressed()`, as a card of the conversation does.
@@ -42,7 +49,7 @@ The path of one message:
 - `deploy/mac/`: `install.py`, `remove.py`, their shared `deployment.py`, and `consents.py`, which asks macOS for privacy consents.
 - `deploy/docker/`: `Dockerfile`, `compose.yaml` and `Dockerfile.dockerignore`.
 - `evals/`: the evaluation set of the memory's prompts.
-- `tests/`: `theophilus/`, `mindpalace/`, `evals/` and `deploy/`.
+- `tests/`: `theophilus/`, `mindpalace/`, `palace/`, `evals/` and `deploy/`.
 
 ## Mind Palace
 
@@ -64,6 +71,7 @@ The path of one message:
 
 - **Ports and adapters.** Use cases import only the standard library and ports; ports only the standard library and other ports. No adapter imports another. Only `composition.py` imports `theophilus.adapters`, and only `__main__.py` imports `composition.py`. Only the Memory adapter and the composition root import `mindpalace` (`tests/theophilus/test_boundaries.py`).
 - **Mind Palace's layers.** `sqlcipher3` is imported in `store/sqlite/driver.py` alone, `logic/` loads no database driver, and no module imports `theophilus` or reads the environment (`tests/mindpalace/test_dependencies.py`).
+- **The memory service stands alone.** `palace` shares no code with `theophilus` or `mindpalace`, and none of them imports another. In it the core imports only the standard library and the ports, `inbound/` alone knows the protocol, `outbound/sqlite/driver.py` alone imports `sqlcipher3`, and `composition.py` alone reads the environment (`tests/palace/test_boundaries.py`). It keeps everything in the folder `PALACE_DIR` names, readable by its owner alone: the memory, encrypted, its key, a key for each of its two clients, the settings, and a log that holds no content. The host's key is listed the tool that records a message, and the agent's key the tools that read. The schema refuses any change to a message and any deletion of one.
 - **No account.** Nothing under `src/` names an operating-system account: no `pwd`, `grp` or `getpass`, no user or group ID, no `USER`, no home folder, no `sudo` (`tests/deploy/test_docker_tree.py`).
 - **Permissions.** Claude Code runs with `--permission-prompt-tool`, so each request reaches Guardrails: allowed by a saved grant, put to the user during a message's turn, or denied. The exception is the user's switch for every shell command, under which Claude Code's own rule allows its shell tool. No run loads a Claude Code settings source or runs a hook. Before any grant, Guardrails allows the Tool server's search and `present_file`, and then a Write or an Edit whose path is absolute and normalised, whose input holds only its tool's known fields, and whose real path lies under the Workspace's real path followed by `/outputs/`, a turn running or not: a path through a link that leads out of it asks, and the decision is logged as `outputs`. The folder the self-description names is held to it (`tests/theophilus/test_self_description.py`). Its known limits are a link swapped in between the decision and the write, and a file under `outputs/` that is a hard link to one elsewhere, each of which needs rights that already reach every file the account can. Nothing in Theophilus makes `outputs/`: the agent's first Write there does. A Read inside the Workspace asks nothing, by Claude Code's own permission mode, and never reaches Guardrails.
 - **The Tool server** has no authentication and the agent's shell can reach it, so it serves only the read-only search, the permission tool, and `present_file`, which shows the user a regular file already in the Workspace, during a message's turn alone, and refuses a link, a folder, anything outside and a sent file, by the folder's identity on disk and never by a path's spelling.
@@ -91,10 +99,11 @@ The Python sets run with `src` on `PYTHONPATH`, or the package installed with it
 
 - `pytest tests/theophilus`: the orchestrator, with fakes and recordings of Claude Code. `*_container.py` tests run only when `THEOPHILUS_PROOF_CONTAINER` names a running container.
 - `pytest tests/mindpalace`: the memory, each test on a database of its own.
+- `pytest tests/palace`: the memory service, each test on a folder of its own, those of its process on a port of their own, with recordings of what Claude Code sends.
 - `pytest tests/evals`: the evaluation set's own tests, on recordings.
 - `pytest tests/deploy`: the Mac install and removal in a temporary home folder, and the Docker files read as text. Tests that install the wheel need `THEOPHILUS_WHEELHOUSE`, a folder of wheels for an offline pip.
 
-The first three are roots of their own, by their `pytest.ini`. In `web/`, `npm test` runs the unit tests, and `npm run e2e` drives the built App in headless Chrome. The drives of files, of the reader, of the Files view and of the agent's dialog, `web/e2e/files.mjs`, `web/e2e/reader.mjs`, `web/e2e/files-view.mjs` and `web/e2e/agent.mjs`, run each journey against the two servers of `web/e2e/servers.mjs`: the stub, `stub.mjs`, and the real server, `real_server.py`, which runs the API server of `src/` with the Files port's adapter over a Workspace of its own, the fake memory and a stand-in for Claude Code. A journey that needs the stub's own script runs on the stub alone.
+The first four are roots of their own, by their `pytest.ini`. In `web/`, `npm test` runs the unit tests, and `npm run e2e` drives the built App in headless Chrome. The drives of files, of the reader, of the Files view and of the agent's dialog, `web/e2e/files.mjs`, `web/e2e/reader.mjs`, `web/e2e/files-view.mjs` and `web/e2e/agent.mjs`, run each journey against the two servers of `web/e2e/servers.mjs`: the stub, `stub.mjs`, and the real server, `real_server.py`, which runs the API server of `src/` with the Files port's adapter over a Workspace of its own, the fake memory and a stand-in for Claude Code. A journey that needs the stub's own script runs on the stub alone.
 
 The evaluation set in `evals/` measures whether a model follows the memory's prompts: invented conversations in `evals/cases/` run through the memory, with checks in code, not a model, on what it then holds. From the repository's root, this replays the hand-written outputs in `evals/recorded/`, calling no model:
 
