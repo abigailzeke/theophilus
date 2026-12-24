@@ -7,11 +7,13 @@
 // it is with a row and a gap of other sizes, each of which is said in one
 // place.
 //
-// Then a tile is carried by its title, and by a question on it: by a finger
-// on the phones and by the mouse on the laptops. That is a press of neither,
-// nor is lifting it and letting go where it is; while it is held nothing in it
-// answers a press or a key; and a press on either afterwards is one. What had
-// the focus in it has it again once it is let go, dropped or put back.
+// Then each of the forty is lifted by its title and let go where it is, which
+// moves none and presses none, however far its row is stretched. And one is
+// carried by its title, and by a question on it: by a finger on the phones and
+// by the mouse on the laptops. That is a press of neither, nor is lifting it
+// and letting go where it is; while it is held nothing in it answers a press
+// or a key; and a press on either afterwards is one. What had the focus in it
+// has it again once it is let go, dropped or put back.
 
 import { fixtures } from './panel-look.mjs'
 import { WIDTHS, gridOf, handOf, highOf, standing, wait } from './wall-look.mjs'
@@ -59,6 +61,27 @@ export default async function panelWall(kit) {
   await settle()
   check('and so they do with a higher row and a wider gap in the theme, which the wall and its tiles take from there alike', grid === 'minmax(80px, auto) 20px' && others.length === 0, JSON.stringify([grid, ...others]))
 
+  const letGo = async (count) => {
+    await hand.up()
+    await wait(120)
+    await settle()
+    return look(count)
+  }
+
+  // Each of them, on the wall as it is given.
+  const strayed = []
+  let stood = await look(40)
+  const stretched = stood.tiles.filter(({ height, own, least }) => height > Math.max(own, least) + 1).length
+  for (const { id } of stood.tiles) {
+    const at = await page.$eval(control(40, id, TITLE), middleInWindow)
+    await hand.lift(at.x, at.y)
+    const { held } = await look(40)
+    const now = await letGo(40)
+    if (held !== id || now.held !== null || now.order !== stood.order || now.pressed !== stood.pressed) strayed.push(`${id}, held as ${held}: ${stood.order} to ${now.order}, pressed "${now.pressed}"`)
+    stood = now
+  }
+  check('each of the forty, lifted by its title and let go where it is, keeps its place and is not pressed, in a row that is stretched too', strayed.length === 0 && stretched > 0, `${stretched} stretched; ${strayed.join(' | ')}`)
+
   // Takes the tile `id` by the middle of a control in it and carries it over
   // another, as far from there as the window shows one; and gives the wall as
   // it is then.
@@ -69,12 +92,6 @@ export default async function panelWall(kit) {
     const [other] = tiles.filter((tile) => tile.id !== id && tile.y + tile.height / 2 > 60 && tile.y + tile.height / 2 < mode.viewport.height - 60).toSorted((a, b) => Math.hypot(b.x - one.x, b.y - one.y) - Math.hypot(a.x - one.x, a.y - one.y))
     await hand.lift(at.x, at.y)
     await hand.to(at.x + other.x + other.width / 2 - one.x - one.width / 2, at.y + other.y + other.height / 2 - one.y - one.height / 2, 14)
-    await settle()
-    return look(count)
-  }
-  const letGo = async (count) => {
-    await hand.up()
-    await wait(120)
     await settle()
     return look(count)
   }

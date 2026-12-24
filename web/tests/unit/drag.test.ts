@@ -11,7 +11,9 @@ import { mount } from './kit-mount'
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect
 
 let said: string[]
-let middles: Point[]
+let come: Point[]
+// How high the thing is by itself.
+let high: number
 let rest: number | null
 let byMouse: boolean
 let view: HTMLElement
@@ -26,7 +28,8 @@ let listens: MockInstance<HTMLElement['addEventListener']>
 beforeEach(async () => {
   Object.assign(Element.prototype, { animate: vi.fn(), setPointerCapture: vi.fn(), releasePointerCapture: vi.fn(), hasPointerCapture: () => true })
   said = []
-  middles = []
+  come = []
+  high = 100
   rest = 500
   byMouse = false
   listens = vi.spyOn(HTMLUListElement.prototype, 'addEventListener')
@@ -38,8 +41,8 @@ beforeEach(async () => {
       rest: () => rest,
       byMouse: () => byMouse,
       lift: (id) => said.push(`lift ${id}`),
-      heightOf: () => 100,
-      carry: (middle) => middles.push(middle),
+      heightOf: () => high,
+      carry: (by) => come.push(by),
       drop: () => said.push('drop'),
       putBack: () => said.push('put back'),
     }))
@@ -182,17 +185,45 @@ describe('what the page is kept from', () => {
 })
 
 describe('a thing that is carried', () => {
-  it('grows a little by where it is held, follows the finger, and gives its middle from the wall\'s corner', async () => {
+  it('grows a little by where it is held, follows the finger, and says how far it has come on the wall, by the page\'s own movement too', async () => {
     byFinger()
     vi.advanceTimersByTime(500)
     // Held at 44 and 30 of a box 173 wide and 100 high by itself.
     const { width, height, scale, transformOrigin } = part.style
     pointer('pointermove', 100, 400)
     await frames(2)
-    const { x, y } = middles.at(-1)!
-    expect({ width, height, scale, transformOrigin, translate: part.style.translate }).toEqual({ width: '173px', height: '100px', scale: '1.03', transformOrigin: '44px 30px', translate: '40px 100px' })
-    expect(x).toBeCloseTo(100 - 16 + 42.5 * 1.03)
-    expect(y).toBeCloseTo(400 - 70 + 20 * 1.03)
+    const carried = come.at(-1)
+    const { translate } = part.style
+    view.scrollTop = 50
+    await frames(1)
+    expect({ width, height, scale, transformOrigin, translate }).toEqual({ width: '173px', height: '100px', scale: '1.03', transformOrigin: '44px 30px', translate: '40px 100px' })
+    expect([carried, come.at(-1)]).toEqual([{ x: 40, y: 100 }, { x: 40, y: 150 }])
+  })
+
+  it('has come nowhere while the finger is where it came down, in a place stretched beyond it, made smaller, or held back from the wall\'s edge; and by a mouse as far as that pulled it', async () => {
+    const held = async (x: number, y: number) => {
+      byFinger(x, y)
+      vi.advanceTimersByTime(500)
+      await frames(2)
+      const { scale } = part.style
+      pointer('pointerup', x, y)
+      await frames(1)
+      return [scale, come.at(-1)]
+    }
+    const nowhere = { x: 0, y: 0 }
+    const stretched = await held(60, 390)
+    high = 640
+    const smaller = await held(60, 280)
+    // As wide as the wall, and held by its far end, where it would grow more
+    // than 8 points past the near one.
+    high = 100
+    place.getBoundingClientRect = () => box(16, 270, 358, 132)
+    expect([stretched, smaller, await held(370, 300)]).toEqual([['1.03', nowhere], ['0.6', nowhere], ['1.03', nowhere]])
+    byMouse = true
+    pointer('pointerdown', 60, 300, aMouse)
+    pointer('pointermove', 60, 305, aMouse)
+    await frames(2)
+    expect(come.at(-1)).toEqual({ x: 0, y: 5 })
   })
 
   it('stays on the wall, a little past its edge at the most', async () => {
@@ -295,9 +326,9 @@ describe('how it is let go', () => {
     vi.advanceTimersByTime(500)
     await frames(2)
     unmount()
-    const before = middles.length
+    const before = come.length
     await frames(5)
-    expect([before > 0, middles.length - before]).toEqual([true, 0])
+    expect([before > 0, come.length - before]).toEqual([true, 0])
     unmount = () => {}
   })
 })

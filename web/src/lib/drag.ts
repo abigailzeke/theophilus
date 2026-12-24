@@ -1,6 +1,7 @@
 // A thing taken in the hand and carried, by a finger or by a mouse. It knows
 // elements and points, and nothing of what a thing is or of where it may
-// stand.
+// stand: of one that is carried it says how far it has come, and which place
+// that brings it to is for whoever holds the wall.
 //
 // A finger's first movement is the page's, which scrolls as it always does.
 // A finger that rests on a thing for as long as it is asked to, within SLACK
@@ -67,8 +68,9 @@ export interface Carrying {
   lift: (id: string) => void
   // How high the one lifted is by itself, and not as its place stretched it.
   heightOf: (id: string) => number
-  // The middle of the thing in the hand, from the wall's corner.
-  carry: (middle: Point) => void
+  // How far the thing in the hand has come on the wall from where it was
+  // lifted: nowhere, while the finger is where it came down.
+  carry: (by: Point) => void
   drop: () => void
   putBack: () => void
 }
@@ -86,12 +88,14 @@ interface Hand {
   thing: Standing
   pointer: number
   scroller: HTMLElement | null
-  // Where the finger is on the screen; where on the thing it holds it; and
-  // where that point of the thing is drawn, which is under the finger unless
-  // the finger has left the wall.
+  // Where the finger is on the screen; where on the thing it holds it; where
+  // that point of the thing is drawn, which is under the finger unless the
+  // finger has left the wall; and where on the wall it was as the thing was
+  // lifted.
   at: Point
   grip: Point
   drawn: Point
+  stood: Point
   size: { width: number; height: number }
   scale: number
 }
@@ -125,6 +129,23 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
     near = null
   }
 
+  // Where the point a thing is held by is drawn for a finger at `at`. The
+  // thing stays on the wall, so that one as wide as the page goes up and down
+  // alone, and the page never grows by what is carried past its end.
+  function drawnFor(at: Point, { grip, size, scale }: Pick<Hand, 'grip' | 'size' | 'scale'>): Point {
+    const { left, top, right, bottom } = wall.value!.getBoundingClientRect()
+    return {
+      x: within(left - PAST, right + PAST - size.width * scale, at.x - grip.x * scale) + grip.x * scale,
+      y: within(top - PAST, bottom + PAST - size.height * scale, at.y - grip.y * scale) + grip.y * scale,
+    }
+  }
+
+  // Where a point of the screen is on the wall.
+  function onWall({ x, y }: Point): Point {
+    const { left, top } = wall.value!.getBoundingClientRect()
+    return { x: x - left, y: y - top }
+  }
+
   function take({ thing, pointer, from, at }: Near) {
     forget()
     // It may have gone while the finger rested, or the wall with it.
@@ -134,7 +155,8 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
     const size = { width: box.width, height: heightOf(thing.id) }
     const grip = { x: from.x - box.left, y: from.y - box.top }
     const scale = within(LEAST, LIFTED, (window.innerHeight * SHARE) / size.height)
-    hand = { thing, pointer, scroller: scrollerOf(wall.value!), at, grip, drawn: at, size, scale }
+    const drawn = drawnFor(from, { grip, size, scale })
+    hand = { thing, pointer, scroller: scrollerOf(wall.value!), at, grip, drawn, stood: onWall(drawn), size, scale }
     lifter = pointer
     Object.assign(thing.part.style, { width: `${size.width}px`, height: `${size.height}px`, transformOrigin: `${grip.x}px ${grip.y}px`, scale: String(scale) })
     wall.value!.setPointerCapture(pointer)
@@ -152,18 +174,13 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
   // Each frame, for as long as the thing is held and its wall is on the page.
   async function follow(now: number) {
     if (!hand || !wall.value) return
-    const { thing, scroller, at, grip, size, scale } = hand
+    const { thing, scroller, at, stood } = hand
     const push = scroller ? pushAt(scroller, at.y) : 0
     if (push) scroller!.scrollTop += (push * SPEED * Math.min(50, now - before)) / 1000
     before = now
-    // It stays on the wall, so that one as wide as the page goes up and down
-    // alone, and the page never grows by what is carried past its end.
-    const { left, top, right, bottom } = wall.value.getBoundingClientRect()
-    hand.drawn = {
-      x: within(left - PAST, right + PAST - size.width * scale, at.x - grip.x * scale) + grip.x * scale,
-      y: within(top - PAST, bottom + PAST - size.height * scale, at.y - grip.y * scale) + grip.y * scale,
-    }
-    carry({ x: hand.drawn.x - left + (size.width / 2 - grip.x) * scale, y: hand.drawn.y - top + (size.height / 2 - grip.y) * scale })
+    hand.drawn = drawnFor(at, hand)
+    const here = onWall(hand.drawn)
+    carry({ x: here.x - stood.x, y: here.y - stood.y })
     // Its place may be another now: the part is put in the hand from there,
     // once the wall is drawn so and before the frame is seen.
     await nextTick()

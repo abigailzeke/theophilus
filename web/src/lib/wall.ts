@@ -45,10 +45,12 @@ function gridOf(list: HTMLElement): Grid {
 const NEARER = 12
 const apart = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y)
 
-// Where the middle of the thing `id` would be among `placed`, from the
-// grid's corner: the grid's rows as the browser makes them, each its least,
-// and those a thing spans grown alike by what its height needs besides.
-export function middleOf(placed: readonly Placed[], id: string, columns: number, { width, row, gap }: Grid, heights: ReadonlyMap<string, number>): Point {
+// Where the thing `id` would stand among `placed`: the middle of its upper
+// edge, from the grid's corner, since how high it is is the same in every
+// place, and how far down a place is stretched is nothing of its own. The
+// grid's rows are as the browser makes them, each its least, and those a
+// thing spans grown alike by what its height needs besides.
+export function standsAt(placed: readonly Placed[], id: string, columns: number, { width, row, gap }: Grid, heights: ReadonlyMap<string, number>): Point {
   const rows = Array.from({ length: Math.max(...placed.map((thing) => thing.row + thing.down)) }, () => row)
   const top = (to: number) => rows.slice(0, to).reduce((sum, height) => sum + height + gap, 0)
   for (const thing of [...placed].sort((one, other) => one.down - other.down)) {
@@ -57,7 +59,7 @@ export function middleOf(placed: readonly Placed[], id: string, columns: number,
   }
   const one = placed.find((thing) => thing.id === id)!
   const column = (width + gap) / columns
-  return { x: (one.column + one.across / 2) * column - gap / 2, y: (top(one.row) + top(one.row + one.down) - gap) / 2 }
+  return { x: (one.column + one.across / 2) * column - gap / 2, y: top(one.row) }
 }
 
 // The wall of `things`, on the grid that `list` is, whose `items` are the
@@ -67,9 +69,9 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
   const grid = shallowRef<Grid>({ width: 0, row: 0, gap: 0 })
   // The height each thing has by itself, by its ID.
   const heights = shallowRef<ReadonlyMap<string, number>>(new Map())
-  // The one that was lifted, and the one whose place in the order it has
-  // taken, itself at first.
-  const carried = shallowRef<{ id: string; to: string } | null>(null)
+  // The one that was lifted, where it stood then, and the one whose place in
+  // the order it has taken, itself at first.
+  const carried = shallowRef<{ id: string; from: Point; to: string } | null>(null)
 
   // The things in the order they are given, each with the rows it needs.
   const given = computed<readonly Sized[]>(() => {
@@ -101,18 +103,19 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
   useResizeObserver(list, measure)
   useMutationObserver(list, measure, { childList: true, characterData: true, subtree: true })
 
+  const standing = (order: readonly Placed[], id: string) => standsAt(order, id, columns.value, grid.value, heights.value)
   // Every place in the order that the one in the hand could take, each by
-  // the thing that has it, with where its middle would then be. One that a
+  // the thing that has it, with where it would then stand. One that a
   // hand could not tell from its own place is not among them: the others may
   // stand otherwise there, and one brought home has to leave them as they
   // were given.
   const offers = computed(() => {
     const id = held.value!
-    const all = given.value.map(({ id: to }) => ({ to, middle: middleOf(place(moved(given.value, id, to), columns.value), id, columns.value, grid.value, heights.value) }))
+    const all = given.value.map(({ id: to }) => ({ to, at: standing(place(moved(given.value, id, to), columns.value), id) }))
     const own = all.find(({ to }) => to === id)!
-    return all.filter((offer) => offer === own || apart(offer.middle, own.middle) > NEARER)
+    return all.filter((offer) => offer === own || apart(offer.at, own.at) > NEARER)
   })
-  const here = computed(() => middleOf(placed.value, held.value!, columns.value, grid.value, heights.value))
+  const here = computed(() => standing(placed.value, held.value!))
 
   // How high a thing is by itself, stretched by none beside it: its rows, or
   // what it holds where that is more.
@@ -123,15 +126,17 @@ export function useWall(things: () => readonly Thing[], list: Ref<HTMLElement | 
 
   function lift(id: string) {
     measure()
-    carried.value = { id, to: id }
+    carried.value = { id, from: standing(placed.value, id), to: id }
   }
-  // Takes the place nearest to `middle`, that of the thing in the hand, from
-  // the grid's corner, and gives the order it makes, or null where that is
-  // the place it has.
-  function carry(middle: Point): readonly string[] | null {
-    const nearest = offers.value.reduce((one, other) => (apart(other.middle, middle) < apart(one.middle, middle) ? other : one))
-    if (apart(nearest.middle, middle) >= apart(here.value, middle) - NEARER) return null
-    carried.value = { id: held.value!, to: nearest.to }
+  // Takes the place nearest to the thing in the hand, `by` from where it
+  // stood as it was lifted, and gives the order it makes, or null where that
+  // is the place it has.
+  function carry(by: Point): readonly string[] | null {
+    const { id, from } = carried.value!
+    const at = { x: from.x + by.x, y: from.y + by.y }
+    const nearest = offers.value.reduce((one, other) => (apart(other.at, at) < apart(one.at, at) ? other : one))
+    if (apart(nearest.at, at) >= apart(here.value, at) - NEARER) return null
+    carried.value = { id, from, to: nearest.to }
     return idsOf(order.value)
   }
   // Lets go of the one in the hand, and gives the order it was dropped in.

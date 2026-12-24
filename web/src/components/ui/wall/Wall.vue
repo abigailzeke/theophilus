@@ -76,8 +76,8 @@ const { putBack } = useDrag({
     lift(id)
     emit('lift', id)
   },
-  carry(middle) {
-    const order = carry(middle)
+  carry(by) {
+    const order = carry(by)
     if (order) emit('carry', order)
   },
   drop: () => emit('drop', letGo()),

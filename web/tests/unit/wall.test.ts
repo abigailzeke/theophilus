@@ -6,7 +6,7 @@
 import { defineComponent, h, nextTick, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { place } from '../../src/lib/place'
-import { middleOf, type Thing, useWall } from '../../src/lib/wall'
+import { standsAt, type Thing, useWall } from '../../src/lib/wall'
 import { anyWall, numbers, without } from './any-wall'
 import { mount } from './kit-mount'
 
@@ -117,12 +117,12 @@ describe('how high a thing is', () => {
   })
 })
 
-describe('where the middle of a thing is', () => {
-  it('is over the rows as the browser makes them, those of a thing that holds more grown alike', () => {
+describe('where a thing stands', () => {
+  it('is the middle of its upper edge, below the rows as the browser makes them, those of a thing that holds more grown alike', () => {
     // A list of 200 over two rows of 60, beside two of one row, then one more.
     const placed = place([thing('list', 1, 2), thing('a', 1, 1), thing('b', 1, 1), thing('c', 2, 1)] as never, 2)
-    const at = (id: string) => middleOf(placed, id, 2, { width: 200, row: 60, gap: 12 }, new Map([['list', 200]]))
-    expect([at('list'), at('a'), at('b'), at('c')]).toEqual([{ x: 47, y: 100 }, { x: 153, y: 47 }, { x: 153, y: 153 }, { x: 100, y: 242 }])
+    const at = (id: string) => standsAt(placed, id, 2, { width: 200, row: 60, gap: 12 }, new Map([['list', 200]]))
+    expect([at('list'), at('a'), at('b'), at('c')]).toEqual([{ x: 47, y: 0 }, { x: 153, y: 0 }, { x: 153, y: 106 }, { x: 100, y: 212 }])
   })
 })
 
@@ -132,14 +132,13 @@ describe('a thing in the hand', () => {
   it('takes the place nearest to it, once that is nearer than its own by more than it trembles, and says the order it makes', async () => {
     const { wall } = await wallOf(four, PHONE)
     wall.lift('a')
-    // The middles of the four, two by two, are 185 apart and 144.
-    const own = { x: 86.5, y: 66 }
+    // The four, two by two, are 185 apart and 144.
     const seen = [
-      wall.carry(own),
-      wall.carry({ x: own.x + 95, y: own.y }),
-      wall.carry({ x: own.x + 100, y: own.y }),
-      wall.carry({ x: own.x + 90, y: own.y }),
-      wall.carry({ x: own.x + 185, y: own.y + 144 }),
+      wall.carry({ x: 0, y: 0 }),
+      wall.carry({ x: 95, y: 0 }),
+      wall.carry({ x: 100, y: 0 }),
+      wall.carry({ x: 90, y: 0 }),
+      wall.carry({ x: 185, y: 144 }),
     ]
     expect(seen).toEqual([null, null, ['b', 'a', 'c', 'd'], null, ['b', 'c', 'd', 'a']])
     expect([wall.held.value, wall.drawn.value, wall.letGo(), wall.held.value]).toEqual(['a', ['b', 'c', 'd', 'a'], ['b', 'c', 'd', 'a'], null])
@@ -158,8 +157,17 @@ describe('a thing in the hand', () => {
     expect(wall.letGo()).toEqual(things.map(({ id }) => id))
   })
 
-  // Where the middle of a thing is drawn.
-  const middleAs = (wall: ReturnType<typeof useWall>, id: string) => middleOf(wall.placed.value, id, wall.columns.value, { width, row: 60, gap: 12 }, new Map(wall.placed.value.map((each) => [each.id, heights[each.id] ?? 60])))
+  it('is over a place when it is where it would stand there, though its own is stretched and that one is not', async () => {
+    // Beside one of 500, b has a place as high, and the rows under it are of
+    // two things of 132 each.
+    heights = { high: 500 }
+    const { wall } = await wallOf([thing('high'), thing('b'), thing('c'), thing('d'), thing('e'), thing('f')], PHONE)
+    wall.lift('b')
+    expect(wall.carry({ x: 0, y: 512 })).toEqual(['high', 'c', 'd', 'b', 'e', 'f'])
+  })
+
+  // Where a thing stands as it is drawn, and how far that is from another's.
+  const drawnAt = (wall: ReturnType<typeof useWall>, id: string) => standsAt(wall.placed.value, id, wall.columns.value, { width, row: 60, gap: 12 }, new Map(wall.placed.value.map((each) => [each.id, heights[each.id] ?? 60])))
 
   it('says the order given with it alone moved, wherever it is carried, and brought back to its own place the very order given, over 300 walls', async () => {
     const next = numbers(5)
@@ -171,8 +179,8 @@ describe('a thing in the hand', () => {
       heights = Object.fromEntries(given.map((id) => [id, next() < 0.3 ? 60 + Math.floor(next() * 300) : 60]))
       const { wall } = await wallOf(things, [358, 600, 780, 980, 1232][time % 5]!)
       const id = given[Math.floor(next() * given.length)]!
-      const own = middleAs(wall, id)
-      const others = given.map((each) => middleAs(wall, each))
+      const own = drawnAt(wall, id)
+      const others = given.map((each) => drawnAt(wall, each)).map(({ x, y }) => ({ x: x - own.x, y: y - own.y }))
       wall.lift(id)
       for (let turn = 0; turn < 6; turn += 1) {
         const order = wall.carry(others[Math.floor(next() * others.length)]!)
@@ -180,7 +188,7 @@ describe('a thing in the hand', () => {
         found.said += 1
         if (without(order, id).join() !== without(given, id).join()) found['another moved'] += 1
       }
-      wall.carry(own)
+      wall.carry({ x: 0, y: 0 })
       if (wall.letGo().join() !== given.join()) found['home, and changed'] += 1
       found.walls += 1
       unmount()
@@ -195,11 +203,11 @@ describe('a thing in the hand', () => {
     // points lower after c than before it, with c then beside a.
     heights = { a: 130, b: 90 }
     const { wall } = await wallOf([thing('a', 1, 1), thing('b', 2), thing('c')], PHONE)
-    const own = middleAs(wall, 'b')
+    const { y } = drawnAt(wall, 'b')
     wall.lift('b')
-    const away = wall.carry({ x: own.x, y: 66 })
-    wall.carry({ x: own.x, y: own.y + 17 })
-    expect([own.y, away, wall.letGo()]).toEqual([208, ['b', 'a', 'c'], ['a', 'b', 'c']])
+    const away = wall.carry({ x: 0, y: -y })
+    wall.carry({ x: 0, y: 17 })
+    expect([y, away, wall.letGo()]).toEqual([142, ['b', 'a', 'c'], ['a', 'b', 'c']])
   })
 
   it('goes on among what is there: one that comes meanwhile stands where it was put, and one that goes is gone', async () => {
@@ -207,7 +215,7 @@ describe('a thing in the hand', () => {
     wall.lift('b')
     things.value = [thing('a'), thing('new'), ...four.slice(1)]
     const still = wall.drawn.value
-    wall.carry({ x: 271.5, y: 210 })
+    wall.carry({ x: 0, y: 144 })
     const carried = wall.drawn.value
     things.value = [thing('newer'), ...things.value.filter(({ id }) => id !== 'a')]
     expect([still, carried, wall.drawn.value, wall.letGo()]).toEqual([['a', 'new', 'b', 'c', 'd'], ['a', 'new', 'c', 'b', 'd'], ['newer', 'new', 'c', 'b', 'd'], ['newer', 'new', 'c', 'b', 'd']])
@@ -216,7 +224,7 @@ describe('a thing in the hand', () => {
   it('goes back to where it was given when the one whose place it took goes, and is held no more when it goes itself', async () => {
     const { wall, things } = await wallOf(four, PHONE)
     wall.lift('a')
-    const taken = wall.carry({ x: 271.5, y: 210 })
+    const taken = wall.carry({ x: 185, y: 144 })
     things.value = four.filter(({ id }) => id !== 'd')
     const without = [wall.held.value, wall.drawn.value]
     things.value = four.filter(({ id }) => id !== 'a')
@@ -231,16 +239,16 @@ describe('a thing in the hand', () => {
     })
     const { wall } = await wallOf(things, PHONE)
     wall.lift('0')
-    wall.carry({ x: 86.5, y: 30 })
+    wall.carry({ x: 0, y: 0 })
     const atLift = asked
     const sorted = vi.spyOn(Array.prototype, 'sort')
-    for (let frame = 0; frame < 60; frame += 1) wall.carry({ x: 86.5 + frame, y: 30 })
+    for (let frame = 0; frame < 60; frame += 1) wall.carry({ x: frame, y: 0 })
     const whileMoving = sorted.mock.calls.length
-    expect(wall.carry({ x: 271.5, y: 102 })).not.toBeNull()
-    wall.carry({ x: 271.5, y: 102 })
+    expect(wall.carry({ x: 185, y: 72 })).not.toBeNull()
+    wall.carry({ x: 185, y: 72 })
     const [then, placings] = [asked, sorted.mock.calls.length]
     sorted.mockRestore()
-    // Another place taken is placed once, and its middle found once.
+    // Another place taken is placed once, and where it stands found once.
     expect({ sizes: then - atLift, whileMoving, placings }).toEqual({ sizes: 0, whileMoving: 0, placings: 2 })
   })
 })
@@ -257,7 +265,7 @@ describe('the orders of single presses', () => {
   it('are of the order given while another thing is carried, which is not yet let go', async () => {
     const { wall } = await wallOf(things, PHONE)
     wall.lift('a')
-    expect(wall.carry(middleOf(wall.placed.value, 'c', 2, { width: PHONE, row: 60, gap: 12 }, new Map()))).not.toBeNull()
+    expect(wall.carry({ x: 0, y: 288 })).not.toBeNull()
     expect(wall.first('c')).toEqual(['c', 'a', 'wide', 'b'])
   })
 })
