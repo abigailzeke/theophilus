@@ -9,7 +9,7 @@
 // request for a moment. Where a drive in e2e reaches a state, its scene
 // reaches it the same way. A new state is one more line in SCENES.
 
-import { FREE } from './drive.mjs'
+import { FREE, openSections } from './drive.mjs'
 import { logEntries, ODD_ID } from './log-entries.mjs'
 
 // Every clock the look tool holds is held here: a Wednesday noon in London.
@@ -865,11 +865,14 @@ async function settings({ page, quiet }) {
 // Settings at the agent, its photo loaded in the portrait beside the name.
 async function settingsPhotoShown(context) {
   await settings(context)
+  await openSections(context.page, 'agent')
   await context.page.waitForFunction(() => document.querySelector('[data-testid=profile] [data-testid=portrait-photo]')?.naturalWidth > 0)
 }
 
+// Settings at what the selector finds, its section open.
 async function settingsAt(context, selector) {
   await settings(context)
+  await openSections(context.page, await context.page.$eval(selector, (element) => element.closest('[data-testid=settings-section]').id.replace('settings-section-', '')))
   await context.page.$eval(selector, (element) => element.scrollIntoView({ block: 'start' }))
 }
 
@@ -940,6 +943,7 @@ async function connectionInvalid(context) {
 
 async function log(context) {
   await settings(context)
+  await openSections(context.page, 'log')
   await context.page.click('#open-log')
   await context.page.waitForSelector('[data-testid=log] [data-testid=log-entry-row]')
 }
@@ -975,6 +979,7 @@ async function logOfMessage({ page }) {
 
 async function logUnavailableShown(context) {
   await settings(context)
+  await openSections(context.page, 'log')
   await context.page.click('#open-log')
   await context.page.waitForSelector('[data-testid=log-failure]')
 }

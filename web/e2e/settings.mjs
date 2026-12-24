@@ -5,14 +5,14 @@
 // and at a laptop's, 1280 by 800, in light and in dark.
 //
 // In Settings it checks the four sections, Agent, Session, You and Log, in
-// order, each with its heading and its line, and what each holds; that
-// "New session" is nowhere in it, and the account's usage is the week's,
-// under the context, an empty track while there is no reading; Models' two
-// roles; "Pause between messages", turned off and on, held while the server
-// is slow to answer, and refused; Settings' looks against the theme, at rest
-// and each control focused by the keyboard; on a laptop, that the index beside the sections
-// moves to each, by the pointer and by the keyboard, and marks the one in
-// view as the user scrolls; on a phone, that there is no index. It chooses
+// order, each with its heading and its line, all closed as Settings opens
+// and all of it then on one screen; that each opens and closes in place,
+// by the pointer and by the keyboard, with no other moved; and what each
+// holds; that "New session" is nowhere in it, and the account's usage is
+// the week's, under the context, an empty track while there is no reading;
+// "Pause between messages", turned off and on, held while the server is
+// slow to answer, and refused; Models' two roles; Settings' looks against
+// the theme, at rest and each control focused by the keyboard. It chooses
 // Dark on a light system and Light on a dark one, and measures Settings in
 // each. It reloads the App under each choice, with the system in light and
 // in dark, and checks that the choice was applied before the first paint:
@@ -21,10 +21,10 @@
 // page is open; that the choice holds on the first start and in the Log;
 // and, in a browser that refuses the page its storage, that a line under
 // Appearance says the choice lasts until the page is closed, and Settings
-// shows the look the page has. Back from the Log, Settings is at its Log
-// section, with the focus on "View log". It searches the built App's own
-// text, and the Log's sentences of the memory's calls as drawn, for save,
-// saved or saving beside memory or session.
+// shows the look the page has. Back from the Log, Settings has its Log
+// section open, and it alone, with the focus on "View log". It searches the
+// built App's own text, and the Log's sentences of the memory's calls as
+// drawn, for save, saved or saving beside memory or session.
 //
 // At each screen it measures the contrast of every piece of text against
 // what is behind it, and fails below 4.5 to 1, the size of every control,
@@ -42,9 +42,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
-import { indexLook, selectLook, switchLook } from './kit/controls.mjs'
+import { selectLook, switchLook } from './kit/controls.mjs'
 import { alertLook, barLook } from './kit/display.mjs'
 import { settingsLook } from './settings-look.mjs'
 import ts from 'typescript'
@@ -75,7 +75,7 @@ const KEY = 'theophilus.appearance'
 const MINUTE = 60 * 1000
 
 const SECTIONS = [
-  { key: 'agent', heading: 'Agent', says: 'Who the agent is, and the models it runs on.' },
+  { key: 'agent', heading: 'Agent', says: 'Who the agent is, how it replies, its models and its connections.' },
   { key: 'session', heading: 'Session', says: 'How full this session’s context is.' },
   { key: 'you', heading: 'You', says: 'Your name, how the App looks, and what the agent may do without asking.' },
   { key: 'log', heading: 'Log', says: (agent) => `Everything ${agent} and Theophilus did, kept for 30 days.` },
@@ -293,13 +293,51 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
+    await page.waitForSelector('#settings-title')
+
+    // As it opens: every section closed, all of it on one screen, and the
+    // keyboard going from head to head.
+    const all = SECTIONS.map(({ key }) => key)
+    await page.waitForFunction(() => document.activeElement?.id === 'settings-title')
+    assert.deepEqual(await opened(page), [], 'every section is closed as Settings opens')
+    assert.deepEqual(await page.$eval('[data-testid=settings-page]', (scroller) => scroller.scrollHeight <= scroller.clientHeight), true, 'Settings, closed, is seen whole with no scroll')
+    await screen('00-closed', 'Settings, as it opens')
+    for (const key of all) {
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement.id), `settings-${key}`, 'Tab goes from head to head, past what is closed')
+    }
+    // One opened and closed by each way there is, where it stands: by the
+    // pointer on its line, by Enter and by Space, the focus kept.
+    for (const [key, press] of [['session', 'pointer'], ['you', 'Enter'], ['log', 'Space']]) {
+      for (const now of [[key], []]) {
+        const before = await page.$eval(`#settings-section-${key}`, (section) => section.getBoundingClientRect().top)
+        if (press === 'pointer') {
+          // On the line under the heading, which the heading's button covers.
+          const line = await page.$eval(`#settings-section-${key} [data-slot=collapsible-section-says]`, (says) => {
+            const box = says.getBoundingClientRect()
+            return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+          })
+          if (viewport.hasTouch) await page.touchscreen.tap(line.x, line.y)
+          else await page.mouse.click(line.x, line.y)
+        } else {
+          await page.focus(`#settings-${key}`)
+          await page.keyboard.press(press)
+        }
+        await settled(page)
+        assert.deepEqual(await opened(page), now, `${key} by ${press}`)
+        assert.deepEqual(await page.evaluate((key) => [document.activeElement.id, document.getElementById(`settings-section-${key}`).getBoundingClientRect().top], key), [`settings-${key}`, before], `${key} by ${press}: the focus is on its head, which has not moved`)
+      }
+    }
+    // Every one open: one opened closes no other.
+    await openSections(page, ...all)
+    assert.deepEqual(await opened(page), all, 'one opened closes no other')
     await page.waitForSelector('[data-testid=model-row]')
     await waitText(page, '#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', '18%')
     assert.equal(await page.$eval('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]', (says) => window.e2e.unseen(says)), false, 'the context’s percentage is drawn')
 
     // The four sections, in order, each with its heading and its line.
     const sections = await page.$$eval('[data-testid=settings-sections] > section', (each) =>
-      each.map((section) => ({ id: section.id, heading: section.querySelector('h2')?.textContent.trim(), says: section.querySelector('[data-testid=settings-section-says]')?.textContent.replace(/\s+/g, ' ').trim() })),
+      each.map((section) => ({ id: section.id, heading: section.querySelector('h2')?.textContent.trim(), says: section.querySelector('[data-slot=collapsible-section-says]')?.textContent.replace(/\s+/g, ' ').trim() })),
     )
     assert.deepEqual(
       sections,
@@ -350,37 +388,11 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
 
     await pause(page, stub, screen)
 
-    // The index: beside the sections on a laptop, none on a phone.
-    const index = await page.$eval('[data-testid=settings-index]', (nav) => ({ display: getComputedStyle(nav).display, items: [...nav.querySelectorAll('button')].map((button) => [button.textContent.trim(), button.getAttribute('aria-current')]) }))
-    if (name === 'laptop') {
-      assert.equal(index.display, 'block')
-      assert.deepEqual(index.items, [
-        ['Agent', 'location'],
-        ['Session', null],
-        ['You', null],
-        ['Log', null],
-      ])
-      const beside = await page.evaluate(() => {
-        const nav = document.querySelector('[data-testid=settings-index]').getBoundingClientRect()
-        const first = document.querySelector('[data-testid=settings-section]').getBoundingClientRect()
-        return nav.right <= first.left && Math.abs(nav.top - first.top) < 2
-      })
-      assert.ok(beside, 'the index stands beside the sections, level with the first')
-    } else {
-      assert.equal(index.display, 'none', 'no index on a phone')
-      // The keyboard goes from the title to the Agent section's first
-      // control, never to an index that is not shown.
-      await page.focus('#settings-title')
-      await page.keyboard.press('Tab')
-      assert.ok(await page.evaluate(() => document.activeElement.closest('#settings-section-agent') !== null), 'Tab goes into Agent')
-    }
-
     // Settings' looks at rest, against the theme: the title, each section,
     // its card and its groups, the headings, Appearance's segments, the
     // models' selects, the context's bar and the week's, the pills, the
-    // switch off, the shell's warning and, on a laptop, the index with
-    // Agent current; read once
-    // the permissions are read and the kit's transitions have ended.
+    // switches, one on and one off, and the shell's warning; read once the
+    // permissions are read and the kit's transitions have ended.
     await page.waitForSelector('[data-testid=every-shell-command]:not([aria-disabled])')
     await sleep(300)
     assert.deepEqual(await page.evaluate(settingsLook), [], `${label}: Settings at rest`)
@@ -390,7 +402,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     assert.deepEqual(await page.$eval('[data-testid=shell-risk]', alertLook, { role: 'note', fill: 'destructive-subtle', edge: null, icon: 'destructive' }), [], `${label}: the shell's warning, a soft red band`)
     for (const pill of ['[data-testid=grant-remove]', '#open-log']) assert.deepEqual(await page.evaluate(faceLook, pill, 'rest'), [], `${label}: ${pill} at rest`)
     assert.deepEqual(await page.$eval('[data-testid=every-shell-command]', switchLook, 'off'), [], `${label}: the switch off`)
-    if (name === 'laptop') assert.deepEqual(await page.$eval('[data-testid=settings-index]', indexLook, 'settings-index-agent'), [], `${label}: the index, Agent current`)
+    assert.deepEqual(await page.$eval('#paced-bubbles', switchLook, 'on'), [], `${label}: the pause's switch on`)
     // Each control focused by the keyboard, ringed by the theme's ring.
     await page.focus('#settings-agent')
     await page.keyboard.press('Tab')
@@ -400,7 +412,7 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await sleep(300)
     assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'and then to the first model')
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], `${label}: the model's select, focused`)
-    for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant-remove]', '#open-log']) {
+    for (const control of ['[data-testid=grant-remove]', '#open-log']) {
       await focusByKeyboard(page, control)
       assert.deepEqual(await page.evaluate(faceLook, control, 'focused'), [], `${label}: ${control}, focused`)
     }
@@ -410,54 +422,6 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
 
     await screen('01-top', 'Settings, at its top')
     await throughSettings(page, screen, '02-whole', 'Settings', viewport)
-
-    if (name === 'laptop') {
-      // By the pointer: each section brought to the top of what is shown,
-      // its heading given the focus, and its item marked.
-      for (const key of ['log', 'you', 'session', 'agent']) {
-        await page.click(`#settings-index-${key}`)
-        await sleep(150)
-        assert.deepEqual(await reached(page, key), { focus: `settings-${key}`, current: [`settings-index-${key}`], inView: true, atTop: true }, `the index moves to ${key} by the pointer`)
-      }
-      await screen('03-index-agent', 'the index, Agent')
-      // By the keyboard: Tab from the title to the index, then to You,
-      // and Enter; then Space on Session.
-      await page.focus('#settings-title')
-      await page.keyboard.press('Tab')
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-index-agent', 'Tab goes from the title to the index')
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Enter')
-      await sleep(150)
-      assert.deepEqual(await reached(page, 'you'), { focus: 'settings-you', current: ['settings-index-you'], inView: true, atTop: true }, 'the index moves to You by Enter')
-      await screen('04-index-you', 'the index, You, by the keyboard')
-      await page.focus('#settings-index-session')
-      await page.keyboard.press('Space')
-      await sleep(150)
-      assert.deepEqual(await reached(page, 'session'), { focus: 'settings-session', current: ['settings-index-session'], inView: true, atTop: true }, 'the index moves to Session by Space')
-      await page.focus('#settings-index-log')
-      await page.keyboard.press('Enter')
-      await sleep(150)
-      assert.deepEqual(await reached(page, 'log'), { focus: 'settings-log', current: ['settings-index-log'], inView: true, atTop: true }, 'the index moves to Log by Enter')
-      await screen('05-index-log', 'the index, Log')
-      // Scrolled by the user, the index marks the section in view: the
-      // top, Agent; the end, Log.
-      const middle = await page.$eval('[data-testid=settings-sections]', (sections) => {
-        const box = sections.getBoundingClientRect()
-        return { x: box.left + box.width / 2, y: 400 }
-      })
-      await page.mouse.move(middle.x, middle.y)
-      await page.mouse.wheel({ deltaY: -6000 })
-      await waitCurrent(page, 'agent')
-      await page.mouse.wheel({ deltaY: 6000 })
-      await waitCurrent(page, 'log')
-      // Halfway: the section whose top has passed the top of what is shown.
-      await page.$eval('[data-testid=settings-page]', (scroller) => {
-        const section = document.getElementById('settings-section-session')
-        scroller.scrollTo(0, scroller.scrollTop + section.getBoundingClientRect().top - window.e2e.topEdge() - 16)
-      })
-      await waitCurrent(page, 'session')
-    }
 
     // Appearance: the other theme, on a system in this one, applied at
     // once, kept, and measured.
@@ -521,8 +485,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     const logText = await page.$$eval('[data-testid=entry-says]', (each) => each.map((says) => says.textContent).join(' '))
     assert.deepEqual(savesMemory(logText), [], 'the Log says no save beside memory or session')
     await screen('08-log', 'the Log of the memory’s calls')
-    // Back from the Log: Settings at its Log section, "View log" in view
-    // with the focus on it, and Log marked in the index.
+    // Back from the Log: its section open, and it alone, and "View log" in
+    // view with the focus on it.
     await page.click('#back-to-conversation')
     await page.waitForSelector('#open-log')
     await sleep(150)
@@ -530,11 +494,12 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
       await page.evaluate(() => {
         const button = document.getElementById('open-log').getBoundingClientRect()
         const box = document.querySelector('[data-testid=settings-page]').getBoundingClientRect()
-        return { focus: document.activeElement?.id, inView: button.top >= window.e2e.topEdge() && button.bottom <= box.bottom, marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id }
+        return { focus: document.activeElement?.id, inView: button.top >= window.e2e.topEdge() && button.bottom <= box.bottom }
       }),
-      { focus: 'open-log', inView: true, marked: 'settings-index-log' },
+      { focus: 'open-log', inView: true },
       'back from the Log, Settings is where the user was',
     )
+    assert.deepEqual(await opened(page), ['log'], 'back from the Log, the Log alone is open')
     await screen('08b-back-from-log', 'Settings, back from the Log')
     return lowest
   } finally {
@@ -544,34 +509,24 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
   }
 }
 
-// Where a move from the index left Settings: the focus, the item marked,
-// whether the section's heading is in view, and whether the section's top
-// is at the top of what is shown, or Settings is at its end.
-function reached(page, key) {
-  return page.evaluate((key) => {
-    const scroller = document.querySelector('[data-testid=settings-page]')
-    const box = scroller.getBoundingClientRect()
-    // What is seen of Settings begins below the top, which it passes under.
-    const seen = window.e2e.topEdge()
-    const heading = document.getElementById(`settings-${key}`).getBoundingClientRect()
-    const section = document.getElementById(`settings-section-${key}`).getBoundingClientRect()
-    const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
-    return {
-      focus: document.activeElement?.id,
-      current: [...document.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id),
-      inView: heading.top >= seen && heading.bottom <= box.bottom,
-      atTop: atEnd || Math.abs(section.top - seen - 16) <= 2,
-    }
-  }, key)
+// Which sections are open, by their keys, as their buttons say and as what
+// they hold is drawn.
+function opened(page) {
+  return page.$$eval('[data-testid=settings-section]', (sections) =>
+    sections
+      .filter((section) => {
+        const says = section.querySelector('h2 > button').getAttribute('aria-expanded') === 'true'
+        const drawn = section.querySelector('[data-slot=collapsible-content]').getBoundingClientRect().height > 0
+        if (says !== drawn) throw new Error(`${section.id} says ${says}, and is drawn ${drawn}`)
+        return drawn
+      })
+      .map((section) => section.id.replace('settings-section-', '')),
+  )
 }
 
-async function waitCurrent(page, key) {
-  try {
-    await page.waitForFunction((key) => document.querySelector('[data-testid=settings-index] button[aria-current]')?.id === `settings-index-${key}`, { polling: 50, timeout: 5000 }, key)
-  } catch (error) {
-    const seen = await page.$eval('[data-testid=settings-index] button[aria-current]', (each) => each.id).catch(() => null)
-    throw new Error(`waited for ${key} to be marked in the index; saw ${seen}: ${error.message}`)
-  }
+// Until nothing in Settings is moving.
+function settled(page) {
+  return page.waitForFunction(() => document.querySelector('[data-testid=settings-panel]').getAnimations({ subtree: true }).every((each) => each.playState === 'finished'))
 }
 
 // "Pause between messages", directly under the agent's name and on: turned
@@ -710,7 +665,7 @@ async function elsewhere(chosen) {
     await page.reload({ waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForSelector('#open-log')
+    await openSections(page, 'session', 'log')
     // With no reading of the account's usage yet, the week's bar is an
     // empty track; its sentence, and the context's with no numbers yet, are
     // for a screen reader alone.
@@ -769,7 +724,7 @@ async function unkept(theme) {
     await page.goto(stub.url, { waitUntil: 'networkidle0' })
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForSelector('#appearance-system')
+    await openSections(page, 'you')
     assert.deepEqual(await seen(), { theme: null, checked: 'system', line: null })
     const toAppearance = () => page.$eval('#settings-section-you', (section) => section.scrollIntoView({ block: 'start' }))
     await toAppearance()
@@ -780,7 +735,7 @@ async function unkept(theme) {
     await page.click('#back-to-conversation')
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForSelector('#appearance-unkept')
+    await openSections(page, 'you')
     assert.deepEqual(await seen(), { theme: other, checked: other, line: LINE }, 'Settings opened again shows the look the page has, and the line')
     await toAppearance()
     await page.click('#appearance-system')

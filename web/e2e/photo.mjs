@@ -38,7 +38,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -375,6 +375,7 @@ async function run(theme, pictures) {
     // Settings: the photo beside the name, and no control of it.
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant], [data-testid=settings-panel] [data-testid=settings-says]')
+    await openSections(page, 'agent')
     await waitLoaded(page, '[data-testid=profile] [data-testid=portrait-photo]')
     assert.deepEqual(await buttons(page, '[data-testid=profile]'), [])
     assert.equal(await page.$('[data-testid=settings-panel] :is([data-testid=photo-control], input[type=file])'), null, 'nothing in Settings changes the photo')

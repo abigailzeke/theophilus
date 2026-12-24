@@ -416,7 +416,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     const panel = mounted(SettingsPanel, { names: named(), context: { tokens: 36000, window: 200000 }, onOpenLog: () => opened.push(1) })
     await flush()
     const says = panel.root.querySelector('#settings-section-session [data-testid=context-bar] [data-testid=meter-bar-says]')?.textContent
-    const heading = panel.root.querySelector('#settings-section-session [data-testid=settings-section-title]')?.textContent
+    const heading = panel.root.querySelector('#settings-section-session h2')?.textContent
     ;(panel.root.querySelector('#open-log') as HTMLButtonElement).click()
     panel.app.unmount()
     expect(opened).toEqual([1])
@@ -473,7 +473,7 @@ describe('Settings, in Loggia', () => {
     // Four sections, each under its heading, with Models and
     // Permissions under headings of their own inside Agent and You; and the
     // switches, the pause between messages', the connectors' and the shell's.
-    const HEADINGS = '[data-testid=settings-section-title], [data-testid=settings-sub], [data-testid=settings-subheading]'
+    const HEADINGS = '[data-testid=settings-section] h2, [data-testid=settings-sub], [data-testid=settings-subheading]'
     const PARTS = {
       profile: '[data-testid=profile]',
       'settings-context': '[data-testid=settings-context]',

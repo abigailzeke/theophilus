@@ -41,23 +41,21 @@
 // start, keep the reading place to the pixel, and their control stands
 // clear of the top. The conversation keeps its end in every frame while
 // the top grows by the banner, read as each frame is about to be painted.
-// The log's pill stands clear below the top. On a desktop Settings' index
-// sticks below the top, and a move by it brings its section's heading to
-// the top's edge, less the section's margin, with the focus on it. Back
-// from the log opened from a message far up the conversation, that message
-// stands in view again, its start at the top's lower edge, with the focus
-// on its control; and in a conversation shown whole, a reply that grows
-// past the screen after the way back from a message's log is followed to
-// its end. No ResizeObserver's notice is left for a later frame on the
-// way. Each check is named, and a check that fails says what it found. Run
-// after `npm run build`: node e2e/under-the-top.mjs.
+// The log's pill stands clear below the top. Back from the log opened from
+// a message far up the conversation, that message stands in view again, its
+// start at the top's lower edge, with the focus on its control; and in a
+// conversation shown whole, a reply that grows past the screen after the
+// way back from a message's log is followed to its end. No
+// ResizeObserver's notice is left for a later frame on the way. Each check
+// is named, and a check that fails says what it found. Run after
+// `npm run build`: node e2e/under-the-top.mjs.
 
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { logEntries } from './log-entries.mjs'
 import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
@@ -531,35 +529,15 @@ try {
 
       // 2. Settings, on its way to the log.
       await page.click('#open-settings')
-      await page.waitForSelector('#open-log')
+      await openSections(page, 'agent', 'session', 'you', 'log')
       await sleep(SETTLED)
       const settingsStart = await page.evaluate(atStart, SETTINGS)
       record(`${mode}: at Settings' start, its first content stands wholly below the top, and its scroller reaches up beneath the top`,
         settingsStart.gap >= 0 && settingsStart.reach <= 0.5, JSON.stringify(settingsStart))
-      const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session [data-slot=card]', 0)
+      const card = await page.evaluate(underTheTop, SETTINGS, '#settings-section-session', 0)
       const cardLook = await topLook(page, SETTINGS)
       record(`${mode}: scrolled, a card of Settings crosses the top's lower edge and is stacked beneath the top there`, card.crosses && card.stacked, JSON.stringify(card))
       record(`${mode}: over Settings, the top's height, its ground and its glasses are as over the conversation`, cardLook.length === 0, cardLook.join('; '))
-      if (size === 'desktop') {
-        await page.$eval(SETTINGS, (scroller) => (scroller.scrollTop = 900))
-        await sleep(100)
-        const stuck = await page.evaluate(() => Math.round((document.querySelector('[data-testid=settings-index]').getBoundingClientRect().top - window.e2e.topEdge()) * 10) / 10)
-        record(`${mode}: scrolled, Settings' index sticks below the top, a step clear of it`, stuck >= 15.5 && stuck <= 16.5, `${stuck} below it`)
-        await page.$eval('#settings-index-you', (button) => button.focus())
-        await page.keyboard.press('Enter')
-        await sleep(SETTLED)
-        const moved = await page.evaluate(() => {
-          const edge = window.e2e.topEdge()
-          return {
-            section: Math.round((document.getElementById('settings-section-you').getBoundingClientRect().top - edge) * 10) / 10,
-            focus: document.activeElement?.id,
-            heading: document.getElementById('settings-you').getBoundingClientRect().top - edge >= 0,
-            marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id,
-          }
-        })
-        record(`${mode}: a move by the index brings its section to a step below the top, its heading focused and clear of the top, and marks it`,
-          Math.abs(moved.section - 16) <= 1 && moved.focus === 'settings-you' && moved.heading && moved.marked === 'settings-index-you', JSON.stringify(moved))
-      }
       const settingsBack = await tabBack(page, SETTINGS, '#open-log')
       record(`${mode}: Tab backwards from the end of Settings to its start leaves every focused control wholly below the top`,
         settingsBack.stops > 10 && settingsBack.hidden.length === 0, JSON.stringify({ stops: settingsBack.stops, hidden: settingsBack.hidden.slice(0, 4), last: settingsBack.last }))

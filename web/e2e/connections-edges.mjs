@@ -29,7 +29,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { python } from './python.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -164,6 +164,7 @@ async function edges(theme) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#account-connectors')
+    await openSections(page, 'agent')
 
     await step(`${theme}: a name of 64 and a command of 300 characters are added, and shown whole within 320 points`, async () => {
       await typed(page, '#connection-new-name', LONG_NAME)
@@ -317,6 +318,7 @@ async function looks(name, size, theme) {
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
     await page.waitForSelector('#connection-found-0')
+    await openSections(page, 'agent')
     await into('[data-testid=connections-found]')
     await expect('the servers found in Claude Code, each a row with its Add an outline pill', 'found')
 
@@ -428,7 +430,7 @@ async function looks(name, size, theme) {
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForFunction(() => document.querySelector('#settings-connections') !== null)
+    await openSections(page, 'agent')
     while (!held) await sleep(50)
     refuse('net::ERR_FAILED', '/api/connections')
     await held.abort('failed')

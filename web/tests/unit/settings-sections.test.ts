@@ -1,10 +1,11 @@
-// Settings in four sections, Agent, Session, You and Log, each
-// with its heading and its line; the index that moves to each; "New
-// session" nowhere in Settings, and the account's usage wherever the
-// provider reports one, empty while there is no reading; the choice of
+// Settings in four sections, Agent, Session, You and Log, each with its
+// heading and its line, all closed as Settings opens, and each opened and
+// closed by itself; back from the log, with the Log open; "New session"
+// nowhere in Settings, and the account's usage wherever the provider
+// reports one, empty while there is no reading; the choice of
 // appearance in You; and Models' two roles, word for word.
 
-import { createApp, h, nextTick, ref } from 'vue'
+import { createApp, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APPEARANCE_KEY } from '../../src/lib/appearance'
 import { W } from '../../src/lib/words'
@@ -21,21 +22,6 @@ const flush = async () => {
   for (let round = 0; round < 5; round += 1) {
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
-  }
-}
-
-// jsdom lays nothing out: each section is given a place of its own in
-// what Settings scrolls in, which follows that element's scroll, so that a
-// move to a section can be read from where the element has scrolled to.
-const PLACES: Record<string, number> = { agent: 0, session: 400, you: 800, log: 1200 }
-function laidOut(scroller: HTMLElement) {
-  scroller.style.overflowY = 'auto'
-  for (const [key, place] of Object.entries(PLACES)) {
-    const section = scroller.querySelector(`#settings-section-${key}`) as HTMLElement
-    section.getBoundingClientRect = () => {
-      const top = place - scroller.scrollTop
-      return { top, bottom: top + 400, left: 0, right: 0, width: 0, height: 400, x: 0, y: top, toJSON: () => ({}) } as DOMRect
-    }
   }
 }
 
@@ -79,12 +65,12 @@ describe('Settings, in four sections', () => {
     const sections = [...root.querySelectorAll('[data-testid=settings-sections] > section')].map((section) => ({
       id: section.id,
       heading: text(section.querySelector('h2')),
-      says: text(section.querySelector('[data-testid=settings-section-says]')),
-      labelledBy: section.getAttribute('aria-labelledby') === section.querySelector('h2')?.id,
+      says: text(section.querySelector('[data-slot=collapsible-section-says]')),
+      labelledBy: section.getAttribute('aria-labelledby') === section.querySelector('h2 > button')?.id,
     }))
     app.unmount()
     expect(sections).toEqual([
-      { id: 'settings-section-agent', heading: 'Agent', says: 'Who the agent is, and the models it runs on.', labelledBy: true },
+      { id: 'settings-section-agent', heading: 'Agent', says: 'Who the agent is, how it replies, its models and its connections.', labelledBy: true },
       { id: 'settings-section-session', heading: 'Session', says: 'How full this session’s context is.', labelledBy: true },
       { id: 'settings-section-you', heading: 'You', says: 'Your name, how the App looks, and what the agent may do without asking.', labelledBy: true },
       { id: 'settings-section-log', heading: 'Log', says: 'Everything Rowan and Theophilus did, kept for 30 days.', labelledBy: true },
@@ -120,7 +106,7 @@ describe('Settings, in four sections', () => {
         shell: text(you.querySelector('[data-testid=every-shell-command] [data-slot=switch-label]')),
         warning: text(you.querySelector('#shell-warning')),
       },
-      bdi: [agent.querySelector('[data-testid=profile-name] bdi'), log.querySelector('[data-testid=settings-section-says] bdi'), you.querySelector('[data-testid=settings-user] bdi')].map(text),
+      bdi: [agent.querySelector('[data-testid=profile-name] bdi'), log.querySelector('[data-slot=collapsible-section-says] bdi'), you.querySelector('[data-testid=settings-user] bdi')].map(text),
     }
     ;(log.querySelector('#open-log') as HTMLButtonElement).click()
     app.unmount()
@@ -142,7 +128,7 @@ describe('Settings, in four sections', () => {
 
   it('says the Log’s line without a name when there is none', async () => {
     const { root, app } = await settings(named({ confirmed: false, agent: '', user: '' }))
-    const says = text(root.querySelector('#settings-section-log [data-testid=settings-section-says]'))
+    const says = text(root.querySelector('#settings-section-log [data-slot=collapsible-section-says]'))
     app.unmount()
     expect(says).toBe('Everything the agent and Theophilus did, kept for 30 days.')
   })
@@ -214,105 +200,66 @@ describe('Settings, in four sections', () => {
   })
 })
 
-describe('the index of the sections', () => {
-  it('names the four in order, the first marked as the one in view', async () => {
-    const { root, app } = await settings()
-    const nav = root.querySelector('nav[data-testid=settings-index]')
-    const items = [...(nav?.querySelectorAll('button') ?? [])].map((button) => [text(button), button.getAttribute('aria-current')])
-    const label = nav?.getAttribute('aria-label')
-    app.unmount()
-    expect(label).toBe('Settings sections')
-    expect(items).toEqual([
-      ['Agent', 'location'],
-      ['Session', null],
-      ['You', null],
-      ['Log', null],
-    ])
-  })
+describe('the sections, opened and closed', () => {
+  // Which are open, by their buttons; and what a closed one holds is out of
+  // sight, and out of the keyboard's reach.
+  const opened = (root: Element) =>
+    [...root.querySelectorAll('[data-testid=settings-section]')]
+      .filter((section) => section.querySelector('h2 > button')?.getAttribute('aria-expanded') === 'true')
+      .map((section) => section.id.replace('settings-section-', ''))
+  const hidden = (root: Element) =>
+    [...root.querySelectorAll('[data-testid=settings-section]')]
+      .filter((section) => section.querySelector('[data-slot=collapsible-content]')?.hasAttribute('hidden'))
+      .map((section) => section.id.replace('settings-section-', ''))
+  const press = async (root: Element, key: string) => {
+    ;(root.querySelector(`#settings-${key}`) as HTMLButtonElement).click()
+    await flush()
+  }
 
-  it('moves to each section, by pointer or by keyboard: the section is brought to the top, its heading takes the focus, and it is marked', async () => {
+  it('are all closed as Settings opens; one is opened without closing another, and closed by a second press; and Settings opened again remembers none', async () => {
     const { root, app } = await settings()
-    laidOut(root)
-    // Settings scrolls itself, and asks the browser to scroll nothing: a
-    // section scrolled into view would move every ancestor that can be
-    // scrolled, the App's frame among them.
-    const scrolled: string[] = []
-    const was = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.id)
+    const seen = [[opened(root), hidden(root)]]
+    for (const key of ['agent', 'you', 'agent']) {
+      await press(root, key)
+      seen.push([opened(root), hidden(root)])
     }
-    const at: number[] = []
-    const seen: Array<{ focus: string | undefined; current: string[] }> = []
-    try {
-      for (const key of ['log', 'you', 'session', 'agent']) {
-        const button = root.querySelector(`#settings-index-${key}`) as HTMLButtonElement
-        // A pointer's click, and Enter on a button, which a browser turns
-        // into the same click.
-        button.focus()
-        button.click()
-        await flush()
-        at.push(root.scrollTop)
-        seen.push({
-          focus: document.activeElement?.id,
-          current: [...root.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id),
-        })
-      }
-    } finally {
-      Element.prototype.scrollIntoView = was
-      app.unmount()
-    }
-    expect(at).toEqual([PLACES.log, PLACES.you, PLACES.session, PLACES.agent])
-    expect(scrolled).toEqual([])
+    app.unmount()
+    const again = await settings()
+    seen.push([opened(again.root), hidden(again.root)])
+    again.app.unmount()
+    const all = ['agent', 'session', 'you', 'log']
     expect(seen).toEqual([
-      { focus: 'settings-log', current: ['settings-index-log'] },
-      { focus: 'settings-you', current: ['settings-index-you'] },
-      { focus: 'settings-session', current: ['settings-index-session'] },
-      { focus: 'settings-agent', current: ['settings-index-agent'] },
+      [[], all],
+      [['agent'], ['session', 'you', 'log']],
+      [['agent', 'you'], ['session', 'log']],
+      [['you'], ['agent', 'session', 'log']],
+      [[], all],
     ])
   })
 
-  it('makes each section’s heading able to take the focus, and each item of the index a button', async () => {
-    const { root, app } = await settings()
-    const headings = [...root.querySelectorAll('[data-testid=settings-section-title]')].map((heading) => heading.getAttribute('tabindex'))
-    const kinds = [...root.querySelectorAll('[data-testid=settings-index] li > *')].map((each) => [each.tagName, each.getAttribute('type')])
-    app.unmount()
-    expect(headings).toEqual(['-1', '-1', '-1', '-1'])
-    expect(kinds).toEqual(Array(4).fill(['BUTTON', 'button']))
-  })
-})
-
-describe('back from the log', () => {
-  // The focus is no longer ever left where it is, as
-  // it was in a request's sheet, since a request is now the browser's
-  // modal dialog, and nothing behind it can take the focus.
-  it('is at the Log section, marked in the index, with the focus on View log', async () => {
+  it('back from the log, are closed but for the Log, with the focus on View log', async () => {
     const { default: SettingsPanel } = await import('../../src/components/SettingsPanel.vue')
-    const scrolled: string[] = []
-    const was = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.id)
-    }
-    try {
-      const root = document.createElement('div')
-      document.body.append(root)
-      const panel = ref<InstanceType<typeof SettingsPanel> | null>(null)
-      const app = createApp({ render: () => h(SettingsPanel, { ref: panel, names: named(), context: null }) })
-      app.mount(root)
-      await flush()
-      laidOut(root)
-      ;(document.getElementById('settings-title') as HTMLElement).focus()
-      panel.value?.backFromLog()
-      await flush()
-      const at = root.scrollTop
-      const seen = { focus: document.activeElement?.id, current: [...root.querySelectorAll('[data-testid=settings-index] button[aria-current]')].map((each) => each.id) }
-      app.unmount()
-      root.remove()
-      expect(at).toBe(PLACES.log)
-      expect(scrolled).toEqual([])
-      expect(seen).toEqual({ focus: 'open-log', current: ['settings-index-log'] })
-    } finally {
-      Element.prototype.scrollIntoView = was
-    }
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp(SettingsPanel, { names: named(), context: null, backFromLog: true })
+    app.mount(root)
+    await flush()
+    const seen = { opened: opened(root), focus: document.activeElement?.id }
+    app.unmount()
+    expect(seen).toEqual({ opened: ['log'], focus: 'open-log' })
+  })
+
+  it('keep what was typed in one that is closed and opened again', async () => {
+    const { root, app } = await settings()
+    await press(root, 'agent')
+    const field = root.querySelector('#connection-new-name') as HTMLInputElement
+    field.value = 'recipes'
+    field.dispatchEvent(new Event('input'))
+    await press(root, 'agent')
+    await press(root, 'agent')
+    const kept = (root.querySelector('#connection-new-name') as HTMLInputElement).value
+    app.unmount()
+    expect(kept).toBe('recipes')
   })
 })
 

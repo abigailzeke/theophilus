@@ -29,7 +29,6 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ShareControl } from '@/components/ui/share'
 import { Switch } from '@/components/ui/switch'
-import SettingsIndex from '@/components/SettingsIndex.vue'
 import { Textarea } from '@/components/ui/textarea'
 
 const CHOICES = ['One', 'Two', 'Three']
@@ -52,12 +51,6 @@ const heldSelected = ref('One')
 const uncontrolledChosen = ref(0)
 const chosen = ref('One')
 const fieldTyped = ref('')
-const INDEX = [
-  { key: 'first', label: 'First' },
-  { key: 'second', label: 'Second' },
-  { key: 'third', label: 'Third' },
-] as const
-const atIndex = ref<(typeof INDEX)[number]['key']>('first')
 const lines = ref('')
 const twoLines = ref('A line\nAnother line')
 // What a form of an input and a textarea sent, as soon as it was sent.
@@ -485,14 +478,6 @@ const manyLines = ref(Array.from({ length: 12 }, (_, at) => `Line ${at + 1}`).jo
           </RadioGroup>
           <p class="text-xs text-muted-foreground">held</p>
         </div>
-      </div>
-    </section>
-
-    <section class="flex flex-col gap-3">
-      <h2 class="text-xl font-semibold">settings-index</h2>
-      <div data-testid="kit-settings-index-rest" class="flex w-48 flex-col gap-2 p-2">
-        <SettingsIndex label="Sample sections" :sections="INDEX" :current="atIndex" @move="atIndex = $event" />
-        <p class="text-xs text-muted-foreground">the first current</p>
       </div>
     </section>
   </div>

@@ -454,20 +454,6 @@ export default async function controls(kit) {
   await page.keyboard.press('Escape')
   await page.waitForSelector('[role=menu]', { hidden: true })
 
-  // The Settings index: each item a ghost pill of the index's width, 44
-  // tall at least, its words at its start in the base size; the current one
-  // marked, filled in the pale green, its words in the green and semibold;
-  // a press marks the item pressed; and the keyboard's focus rings an item.
-  const index = state('settings-index-rest')
-  const marked = await page.$eval(index, indexLook, 'settings-index-first')
-  check('settings-index-rest: ghost pills of the index\'s width, the current one marked and filled in the pale green, its words green and semibold', marked.length === 0, marked.join(' | '))
-  await press(`${index} #settings-index-second`)
-  const moved = await page.$eval(index, indexLook, 'settings-index-second')
-  check('settings-index-rest: a press marks the item pressed as the current one, and it alone', moved.length === 0, moved.join(' | '))
-  await press(`${index} #settings-index-first`)
-  await focusByKeyboard(`${index} #settings-index-first`, 'settings-index-rest')
-  await page.evaluate(() => document.activeElement?.blur())
-
   // On a phone, at twice the text size: no segment leaves its pill or the
   // window, and no chosen segment's fill crosses the pill's curved edge at
   // its corners.
@@ -499,37 +485,6 @@ export default async function controls(kit) {
     await settle()
   }
   await cdp.detach()
-}
-
-// The Settings index, under the element given, with the item of the id
-// given as the current one: each item a ghost pill of the index's width,
-// 44 tall at least, its words at its start, 16 in, in the base size; the current
-// one marked, filled in the pale green, its words green and semibold; the
-// others bare, their words in the text's colour.
-export function indexLook(root, current) {
-  const { colour, themed } = window.e2e
-  const problems = []
-  const nav = root.matches('nav') ? root : root.querySelector('nav')
-  const width = nav.getBoundingClientRect().width
-  const base = getComputedStyle(document.documentElement).fontSize
-  for (const item of nav.querySelectorAll('button')) {
-    const style = getComputedStyle(item)
-    const box = item.getBoundingClientRect()
-    const name = item.textContent.trim()
-    const now = item.id === current
-    if ((item.getAttribute('aria-current') === 'location') !== now) problems.push(`${name} ${now ? 'not marked' : 'marked'} current`)
-    if (item.dataset.variant !== 'ghost') problems.push(`${name} of the variant ${item.dataset.variant}`)
-    if (box.height < 44 || Math.abs(box.width - width) > 0.5) problems.push(`${name} ${box.width} by ${box.height} in an index ${width} wide`)
-    const range = document.createRange()
-    range.selectNodeContents(item)
-    const start = range.getBoundingClientRect().left - box.left
-    if (Math.abs(start - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth)) > 0.5 || style.paddingLeft !== `${4 * parseFloat(themed('width', '--spacing'))}px` || style.fontSize !== base) problems.push(`${name}'s words ${start} from its start, padded ${style.paddingLeft}, at ${style.fontSize}`)
-    const meant = now ? [colour('primary-subtle'), colour('primary-text'), '600'] : ['rgba(0, 0, 0, 0)', colour('foreground'), '500']
-    const drawn = [style.backgroundColor, style.color, style.fontWeight]
-    if (drawn.join() !== meant.join()) problems.push(`${name} filled ${drawn[0]}, its words ${drawn[1]} at ${drawn[2]}, where the theme gives ${meant.join(', ')}`)
-    if (style.borderTopColor !== 'rgba(0, 0, 0, 0)') problems.push(`${name} edged ${style.borderTopColor}`)
-  }
-  return problems
 }
 
 // Runs in the page, on a switch or what holds one, for the kit's page and

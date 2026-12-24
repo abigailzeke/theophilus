@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
 import { startReal } from './servers.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -142,6 +142,7 @@ try {
     const saved = (await api('GET', '/api/grants')).body.grants
     if (!saved.some((grant) => grant.host === 'fares.example.com')) throw new Error(JSON.stringify(saved))
     await page.click('#open-settings')
+    await openSections(page, 'you')
     await waitText(page, '[data-testid=grants]', 'Fetching any page from fares.example.com.')
     await page.screenshot({ path: path.join(SHOTS, 'real-02-settings.png') })
     // The saved permission's own Remove, found by its handle, in the

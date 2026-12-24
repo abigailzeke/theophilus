@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, heard, listen, measure, quiet, refuse } from './drive.mjs'
+import { FREE, heard, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries } from './log-entries.mjs'
 import { focusByKeyboard } from './messages-look.mjs'
@@ -159,6 +159,7 @@ for (const width of [320, 390, 430]) {
         // Settings with the switch on, and its end.
         await page.click('#open-settings')
         await page.waitForSelector('[data-testid=settings-panel] [data-testid=grant]')
+        await openSections(page, 'agent', 'session', 'you', 'log')
         await page.click('[data-testid=every-shell-command]')
         await page.waitForFunction(() => document.querySelector('[data-testid=settings-permissions] [data-slot=switch-state]')?.textContent.trim() === 'On', { timeout: 10000 })
         await look('Settings, the switch on')
@@ -240,6 +241,7 @@ for (const agent of ['Rowan'.repeat(16), '明', 'ש']) {
     await page.screenshot({ path: path.join(SHOTS, `loggia-edges-name-${agent.length}-conversation.png`) })
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=settings-panel] [data-testid=profile-name]')
+    await openSections(page, 'agent', 'session', 'you', 'log')
     seen.push(...(await page.evaluate(() => window.e2e.audit())).problems.map((p) => `Settings: ${p}`))
     const profile = await page.$eval('[data-testid=profile-name]', (element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
     if (profile.scroll > profile.client + 1) seen.push(`the name in Settings is ${profile.scroll} wide in ${profile.client}`)

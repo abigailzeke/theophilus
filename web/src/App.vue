@@ -113,13 +113,14 @@ function openLog(message: About | null, from?: OpenedFrom) {
 // Settings opens with the focus on its title, so keyboard and screen
 // reader users start where the screen does.
 function openSettings() {
+  backFromLog.value = false
   view.value = 'settings'
   focusOn('settings-title')
 }
 
-// The shown SettingsPanel, so returning from the log puts the user where
-// they were: at its Log section, with the focus on "View log".
-const settingsPanel = ref<InstanceType<typeof SettingsPanel> | null>(null)
+// Whether Settings is shown on the way back from the log, which puts the
+// user where they were: at its Log section, with the focus on "View log".
+const backFromLog = ref(false)
 
 // The reader, and where the card it was opened from stood, or the row of
 // the Files view.
@@ -191,8 +192,8 @@ function back() {
     return
   }
   if (view.value === 'log' && logFrom.value === 'settings') {
+    backFromLog.value = true
     view.value = 'settings'
-    void nextTick(() => settingsPanel.value?.backFromLog())
     return
   }
   const from = view.value === 'settings' ? 'open-settings' : cameFrom
@@ -491,7 +492,7 @@ onBeforeUnmount(() => {
       <!-- Settings' scroller: what is kept from the eye in it is placed in
            it, never in the frame. -->
       <div v-else data-testid="settings-page" class="relative min-h-0 flex-1 overflow-y-auto" :class="UNDER_TOP">
-        <SettingsPanel ref="settingsPanel" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
+        <SettingsPanel :back-from-log="backFromLog" :names="state.names" :noticed="state.settingsNoticed" :context="state.context" @open-log="openLog(null)" />
       </div>
 
       <!-- The foot keeps the home indicator's room under the box, less what

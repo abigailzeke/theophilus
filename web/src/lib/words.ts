@@ -1303,11 +1303,10 @@ export const W = {
     modelsSaveUnreadable: 'Could not save the model. The settings file cannot be read.',
     modelsUnknown: 'This model is not one of the choices.',
     // Settings has four sections, in order: Agent, Session, You and Log.
-    // Each has a heading and a line describing it. Also here: the name of
-    // the section index shown on wide screens, the line under the context
-    // bar, and Appearance (in You) with its three choices.
-    sectionsIndex: 'Settings sections',
-    agentSays: 'Who the agent is, and the models it runs on.',
+    // Each has a heading and a line describing it, the two a closed section
+    // shows. Also here: the line under the context bar, and Appearance (in
+    // You) with its three choices.
+    agentSays: 'Who the agent is, how it replies, its models and its connections.',
     // The pause between a reply's messages (in Agent), and what it does
     // when it is on.
     pause: 'Pause between messages',

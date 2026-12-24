@@ -6,16 +6,17 @@
 //    Settings and coming back, Settings says the look that is shown.
 // 2. A second tab: Dark chosen in one tab is followed by the other, and
 //    the other's Settings says Dark.
-// 3. Text raised by half: at 900 points wide, just under where the index
-//    appears, at 1024, where it does, and at 320, nothing goes past the
-//    window's side; and at 320 with the text at twice its size, nothing
-//    goes past it either, and Settings scrolls no way but down.
+// 3. Text raised by half: at 900 points wide, at 1024 and at 320, every
+//    section open, nothing goes past the window's side; and at 320 with the
+//    text at twice its size, nothing goes past it either, and Settings
+//    scrolls no way but down.
 // 4. Back from the Log to Settings, on a laptop: the focus is on "View
 //    log", and "View log" is in view.
-// 5. Moving to a section never moves the App itself: back from the Log to
-//    Settings, on a phone and on a laptop, and from the index's "Log" on a
-//    laptop, the top with its way back stays at the top of the window,
-//    and the App's frame is where it was and cannot be scrolled.
+// 5. Coming to a section never moves the App itself: back from the Log to
+//    Settings, on a phone and on a laptop, the top with its way back stays
+//    at the top of the window, and the App's frame is where it was and
+//    cannot be scrolled; and so it does as each section is opened by the
+//    keyboard in a window too short for them all.
 // 6. Settings' looks at their edges, against the theme, in light and in
 //    dark: the context's bar with no numbers, in part, grey at 49 and amber
 //    from 50, past half and full; the shell's switch on, and held while the settings cannot
@@ -31,7 +32,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { QUIET, listen, measure, quiet, refuse } from './drive.mjs'
+import { QUIET, listen, measure, openSections, quiet, refuse } from './drive.mjs'
 import { faceLook } from './messages-look.mjs'
 import { switchLook } from './kit/controls.mjs'
 import { barLook } from './kit/display.mjs'
@@ -114,13 +115,13 @@ try {
   await check('storage refused: Settings says the look that is shown, after leaving and coming back', async (stub, context) => {
     const page = await open(context, stub, PHONE, { refuseStorage: true })
     await page.click('#open-settings')
-    await page.waitForSelector('#appearance-dark')
+    await openSections(page, 'you')
     await page.click('#appearance-dark')
     assert.equal(await theme(page), 'dark', 'Dark is applied at once')
     await page.click('#back-to-conversation')
     await page.waitForSelector('#composer-text')
     await page.click('#open-settings')
-    await page.waitForSelector('#appearance-dark')
+    await openSections(page, 'you')
     await sleep(100)
     await page.screenshot({ path: path.join(SHOTS, 'settings-edges-storage-refused-settings-again.png') })
     assert.deepEqual({ theme: await theme(page), checked: await checked(page) }, { theme: 'dark', checked: 'dark' }, 'Settings, opened again, says the look the page shows')
@@ -130,10 +131,10 @@ try {
     const first = await open(context, stub, PHONE)
     const second = await open(context, stub, PHONE)
     await second.click('#open-settings')
-    await second.waitForSelector('#appearance-dark')
+    await openSections(second, 'you')
     await first.bringToFront()
     await first.$eval('#open-settings', (button) => button.click())
-    await first.waitForSelector('#appearance-dark')
+    await openSections(first, 'you')
     await first.$eval('#appearance-dark', (radio) => radio.click())
     assert.equal(await theme(first), 'dark', 'Dark is applied in the first tab')
     await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
@@ -145,7 +146,7 @@ try {
     const second = await open(context, stub, PHONE)
     await first.bringToFront()
     await first.$eval('#open-settings', (button) => button.click())
-    await first.waitForSelector('#appearance-dark')
+    await openSections(first, 'you')
     await first.$eval('#appearance-dark', (radio) => radio.click())
     await waitBehind(second, () => document.documentElement.getAttribute('data-theme') === 'dark', { timeout: 5000 })
   })
@@ -168,6 +169,7 @@ try {
       await page.click('#open-settings')
       await page.waitForSelector('[data-testid=model-row]')
       await page.waitForSelector('[data-testid=connection-add-form]')
+      await openSections(page, 'agent', 'session', 'you', 'log')
       await sleep(200)
       const past = await page.evaluate(() => {
         const width = document.documentElement.clientWidth
@@ -186,9 +188,7 @@ try {
   await check('back from the Log to Settings on a laptop: the focus on "View log", and "View log" in view', async (stub, context) => {
     const page = await open(context, stub, LAPTOP)
     await page.click('#open-settings')
-    await page.waitForSelector('#open-log')
-    await page.click('#settings-index-log')
-    await sleep(150)
+    await openSections(page, 'agent', 'log')
     await page.click('#open-log')
     await page.waitForSelector('#back-to-conversation')
     await sleep(200)
@@ -201,11 +201,10 @@ try {
       return {
         focus: document.activeElement?.id ?? null,
         inView: button.top >= window.e2e.topEdge() && button.bottom <= scroller.bottom,
-        marked: document.querySelector('[data-testid=settings-index] [aria-current]')?.id ?? null,
       }
     })
     await page.screenshot({ path: path.join(SHOTS, 'settings-edges-back-from-log.png') })
-    assert.deepEqual(seen, { focus: 'open-log', inView: true, marked: 'settings-index-log' })
+    assert.deepEqual(seen, { focus: 'open-log', inView: true })
   })
 
   // The App's frame and its top, as they stand: where the frame has
@@ -239,8 +238,7 @@ try {
       stub.state.context = { tokens: null, window: null }
       const page = await open(context, stub, viewport)
       await page.click('#open-settings')
-      await page.waitForSelector('#open-log')
-      await sleep(300)
+      await openSections(page, 'log')
       assert.deepEqual(await frame(page), still, 'in Settings, before the Log')
       await page.$eval('#open-log', (button) => button.click())
       await page.waitForSelector('#log-title')
@@ -259,28 +257,30 @@ try {
     })
   }
 
-  await check('each section from the index, in a short laptop window: the top stays at the top of the window', async (stub, context) => {
+  await check('each section opened by the keyboard, in a short laptop window: the top stays at the top of the window', async (stub, context) => {
     stub.state.context = { tokens: null, window: null }
     const page = await open(context, stub, SHORT_LAPTOP)
     await page.click('#open-settings')
-    await page.waitForSelector('#open-log')
-    await sleep(300)
-    for (const key of ['log', 'you', 'session', 'agent', 'log']) {
-      await page.$eval(`#settings-index-${key}`, (button) => button.click())
-      await sleep(200)
+    await page.waitForSelector('#settings-log')
+    for (const key of ['log', 'you', 'session', 'agent']) {
+      await page.focus(`#settings-${key}`)
+      await page.keyboard.press('Enter')
+      await sleep(400)
       assert.deepEqual(await frame(page), still, `after "${key}"`)
-      const heading = await page.$eval(`#settings-${key}`, (h) => {
+      const head = await page.$eval(`#settings-${key}`, (h) => {
         const box = h.getBoundingClientRect()
-        return box.top >= 0 && box.bottom <= window.innerHeight
+        return { open: h.getAttribute('aria-expanded'), inWindow: box.top >= 0 && box.bottom <= window.innerHeight }
       })
-      assert.equal(heading, true, `the heading of "${key}" is in the window`)
+      assert.deepEqual(head, { open: 'true', inWindow: true }, `the heading of "${key}"`)
     }
   })
-  // Settings opened, the permissions read and the kit's transitions ended.
+  // Settings opened, each section with it, the permissions read and the kit's
+  // transitions ended.
   const settingsOpened = async (page) => {
     await page.click('#open-settings')
     await page.waitForSelector('[data-testid=every-shell-command]:not([aria-disabled])')
     await page.waitForSelector('[data-testid=model-row]')
+    await openSections(page, 'agent', 'session', 'you', 'log')
     await sleep(300)
   }
   const looks = (found, what) => assert.deepEqual(found, [], what)
@@ -324,6 +324,7 @@ try {
       refuse(500, '/api/grants')
       await page.click('#open-settings')
       await page.waitForSelector('[data-testid=settings-permissions] [role=alert]')
+      await openSections(page, 'you')
       await sleep(300)
       looks(await page.$eval('[data-testid=every-shell-command]', switchLook, 'held'), 'the switch held')
       await page.$eval('[data-testid=every-shell-command]', (row) => row.scrollIntoView({ block: 'center' }))

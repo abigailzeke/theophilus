@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { waitBehind } from './behind.mjs'
-import { FREE, QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, heard, listen, measure, openSections, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 import { logEntries, serverTime } from './log-entries.mjs'
 
@@ -68,10 +68,8 @@ async function send(page, text) {
 // conversation, and holds the log; the log goes back to where it was
 // opened from.
 async function openLog(page) {
-  if (!(await page.$('#open-log'))) {
-    await page.click('#open-settings')
-    await page.waitForSelector('#open-log')
-  }
+  if (!(await page.$('#open-log'))) await page.click('#open-settings')
+  await openSections(page, 'log')
   // The control reached by its ID says "Log".
   const words = await page.$eval('#open-log', (button) => button.textContent.trim())
   if (words !== 'View log') throw new Error(`the control opened as the log reads "${words}"`)

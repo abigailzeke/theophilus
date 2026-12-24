@@ -93,6 +93,20 @@ export function openRefusals(page, what, under) {
 // end of a tall thing waits to be seen. A selector, to be joined to one.
 export const FREE = ':not([disabled], [aria-disabled=true])'
 
+// Opens each section of Settings named by its key, agent, session, you or
+// log, all of which stand closed as Settings opens, and waits until it has
+// opened to its whole height. One that is open is left open.
+export async function openSections(page, ...keys) {
+  for (const key of keys) {
+    await page.waitForSelector(`#settings-${key}`)
+    await page.$eval(`#settings-${key}`, (head) => head.getAttribute('aria-expanded') === 'true' || head.click())
+    await page.waitForFunction((section) => {
+      const content = document.querySelector(`#settings-section-${section} [data-slot=collapsible-content]`)
+      return !content.hasAttribute('hidden') && content.getAnimations().every((each) => each.playState === 'finished')
+    }, {}, key)
+  }
+}
+
 // The closing check's name, the same in every drive.
 export const QUIET = 'no page wrote to the console or broke its content security policy, and every refusal declared was logged'
 

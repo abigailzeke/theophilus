@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { FREE, QUIET, listen, measure, quiet } from './drive.mjs'
+import { FREE, QUIET, listen, measure, openSections, quiet } from './drive.mjs'
 import { createStub } from './stub.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -237,7 +237,10 @@ try {
         await send(page, 'List the folder.')
         await hand.ready
         const scroller = where === 'conversation' ? '[data-testid=conversation-view]' : '[data-testid=settings-page]'
-        if (where === 'settings') { await page.click('#open-settings'); await page.waitForSelector('#open-log') }
+        if (where === 'settings') {
+          await page.click('#open-settings')
+          await openSections(page, 'agent', 'session', 'you', 'log')
+        }
         await page.$eval(scroller, (s) => { s.scrollTop = Math.floor((s.scrollHeight - s.clientHeight) / 3) })
         await sleep(300)
         const top = await page.$eval(scroller, (s) => s.scrollTop)
