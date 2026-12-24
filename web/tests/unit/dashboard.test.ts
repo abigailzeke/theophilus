@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
-import { createDashboard, drawnBlocks, panelsOf, sentenceFor, type Panel } from '../../src/lib/dashboard'
+import { createDashboard, drawnBlocks, inTurn, panelsOf, sentenceFor, type Panel } from '../../src/lib/dashboard'
 import { W } from '../../src/lib/words'
 import { settle } from './fake'
 
@@ -64,12 +64,17 @@ describe('an answer', () => {
         panel('all', {
           mark: 'mail',
           lead: 'who',
+          size: 'wide',
+          rows: 3,
           tool: 'account:claude.ai Example Mail',
+          kind: 'account',
           state: 'connected',
+          count: 34,
+          as_of: TIME,
           blocks: [
             { kind: 'text', text: 'A line.' },
-            { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25' }] },
-            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME }] },
+            { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25', tone: 'wrong' }] },
+            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME, answered: true }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
             { kind: 'meter', label: 'Context', share: 0.09 },
@@ -81,15 +86,15 @@ describe('an answer', () => {
     })!
     const time = { date: new Date(TIME), whole: false }
     expect(shaped).toEqual({
-      id: 'all', title: 'The all', mark: 'mail', lead: 'who', tool: 'account:claude.ai Example Mail', state: 'connected', shown: true, failure: null,
+      id: 'all', title: 'The all', mark: 'mail', lead: 'who', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), failure: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
-        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null }] },
+        { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null, tone: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null, tone: 'wrong' }] },
         {
           kind: 'questions',
           items: [
-            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time },
-            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time },
+            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time, answered: false },
+            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time, answered: true },
           ],
         },
         { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', value: time }] },
@@ -106,6 +111,26 @@ describe('an answer', () => {
     expect([of({}), of({ mark: null, lead: null }), of({ mark: 'weather', lead: 'detail' }), of({ mark: 'constructor', lead: 7 })]).toEqual(Array(4).fill(['tool', 'title']))
     expect(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'].map((mark) => of({ mark })[0])).toEqual(['queue', 'memory', 'usage', 'files', 'calendar', 'mail', 'tool'])
     expect(['title', 'time', 'who', 'picture'].map((lead) => of({ lead })[1])).toEqual(['title', 'time', 'who', 'picture'])
+  })
+
+  it('of a server that sends none of what a tile asks for, or what this App does not know, has a small tile with its lead, a tool of no kind, nothing waiting and no time of its own', () => {
+    const of = (given: Record<string, unknown>) => panelsOf({ panels: [panel('one', { tool: 'account:mail', ...given })] })!.map(({ size, rows, kind, count, asOf }) => [size, rows, kind, count, asOf])[0]
+    const NONE = ['small', null, null, null, null]
+    expect([of({}), of({ size: null, rows: null, kind: null, count: null, as_of: null }), of({ size: 'constructor', rows: 0, kind: 'constructor', count: 0, as_of: '2026-12-24' }), of({ size: 2, rows: '3', kind: 7, count: 1.5, as_of: 'soon' }), of({ rows: -1, count: -4, as_of: TIME.slice(0, -6) })]).toEqual(Array(5).fill(NONE))
+    expect(['small', 'wide', 'tall'].map((size) => of({ size })[0])).toEqual(['small', 'wide', 'tall'])
+    expect(['built-in', 'own', 'connection', 'account'].map((kind) => of({ kind })[2])).toEqual(['built-in', 'own', 'connection', 'account'])
+    expect(of({ rows: 1, count: 1 })).toEqual(['small', 1, null, 1, null])
+  })
+
+  it('has how an item stands in a tone a status may have, and a question answered only where the server says so', () => {
+    const [items, asked] = panelsOf({
+      panels: [panel('one', { blocks: [
+        { kind: 'list', items: ['good', 'waiting', 'wrong', 'wanting', 'constructor', 7, null].map((tone) => ({ title: 'It', tone })) },
+        { kind: 'questions', items: [true, false, 'true', 1, null].map((answered, at) => ({ number: at + 1, question: 'Which night?', answered })) },
+      ] })],
+    })![0].blocks
+    expect(items.kind === 'list' && items.items.map(({ tone }) => tone)).toEqual(['good', 'waiting', 'wrong', null, null, null, null])
+    expect(asked.kind === 'questions' && asked.items.map(({ answered }) => answered)).toEqual([true, false, false, false, false])
   })
 
   it('gives an item’s picture the address of the route that serves a file under outputs/, with its time as the version, and one of no such path none', () => {
@@ -132,7 +157,7 @@ describe('an answer', () => {
       ],
     })!
     expect(shaped.map(({ id, title }) => [id, title])).toEqual([['one', 'The one'], ['five', 'The five']])
-    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null }] }, { kind: 'text', text: 'kept' }])
+    expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null, tone: null }] }, { kind: 'text', text: 'kept' }])
     expect(shaped[1]).toMatchObject({ blocks: [], failure: null })
   })
 
@@ -153,8 +178,8 @@ describe('an answer', () => {
     expect(block).toEqual({
       kind: 'questions',
       items: [
-        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null },
-        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null },
+        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null, answered: false },
+        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null, answered: false },
       ],
     })
   })
@@ -193,6 +218,11 @@ describe('what a panel draws', () => {
     expect(shown('connected', [LINE, LINE])).toEqual([LINE, LINE])
     expect(shown('connected', [status('good', 'Well')])).toEqual([status('good', 'Well')])
     expect(shown('connected')).toEqual([status('good', 'Connected')])
+  })
+
+  it('is of questions those that wait before those answered, each in the order it was asked', () => {
+    const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [[4, true], [5, false], [6, true], [7, false]].map(([number, answered]) => ({ number, answered, question: 'Which night?' })) }] })] })![0].blocks
+    expect(block.kind === 'questions' && inTurn(block.items).map(({ number }) => number)).toEqual([5, 7, 4, 6])
   })
 
   it('says a failure by its kind, and one it does not know in the other words', () => {
@@ -318,6 +348,19 @@ describe('a panel the server could not fill', () => {
     expect(one.state.panels[0]).toMatchObject({ failure: null, at: one.clock.now })
     expect(one.state.panels[1]).toMatchObject({ failure: 'failed', at })
     expect(texts(one.state.panels)).toEqual([['What memory holds.'], ['What usage holds.']])
+  })
+
+  it('keeps with what it showed how many things in it waited and the time it is of, and has neither where it holds nothing', async () => {
+    const read = { count: 3, as_of: TIME }
+    const [stood, gone] = [panel('stood', read), panel('gone', { ...read, shown: false, blocks: [] })]
+    const one = await opened(stood, gone)
+    one.dashboard.refresh()
+    await one.read(ok(...['stood', 'gone'].map((id) => panel(id, { blocks: [], failure: 'failed' }))))
+    expect(one.state.panels.map(({ count, asOf }) => [count, asOf])).toEqual([[3, new Date(TIME)], [null, null]])
+    // What the next answer says is what stands.
+    one.dashboard.refresh()
+    await one.read(ok(panel('stood'), panel('gone', { count: 1 })))
+    expect(one.state.panels.map(({ count, asOf }) => [count, asOf])).toEqual([[null, null], [1, null]])
   })
 })
 
