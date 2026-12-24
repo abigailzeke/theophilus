@@ -153,8 +153,9 @@ The start, in order:
    Conversation key, in the same way, for the conversation record. When a
    key is missing and its database exists, no new one is made. For the
    Memory key the start is then refused, unless the conversation can be
-   shown without the memory. The record never refuses a start: where one
-   that is there cannot be opened, the App says why.
+   shown without the memory. Nor is a key made for a memory that is gone
+   (see below). The record never refuses a start: where one that is there
+   cannot be opened, the App says why.
 2. The API server's port is bound, so that a second start on the same
    port fails before it touches the first one's memory.
 3. LOCK_FILE in the memory's directory is locked by flock for the life
@@ -170,6 +171,12 @@ The start, in order:
    recovers the tasks left running; the Scheduler does what is due at
    start, the forgetting of files and the sweep of uploads/ among it; the
    Tool server serves; and the API server serves.
+
+A memory whose database is missing or empty, while the conversation record
+holds a message or cannot be read, is gone, and cannot be used: none is made
+anew, in which the agent would remember nothing of what the App shows, and
+by which every file sent would be swept away. Where the user means to begin
+again, the record's file goes too.
 
 A memory that cannot be opened or used refuses the start, unless the
 record holds a conversation to show. Then the start goes on without the
@@ -593,8 +600,18 @@ class Theophilus:
                      for caller in ("memory", "api_server", "dashboard",
                                     "theophilus")}
         self.record = record_of["theophilus"]
+        database = configuration.memory_dir / MEMORY_DATABASE
+
+        def gone() -> bool:
+            """Whether the memory's database is missing or empty while the
+            record may hold what was said in it."""
+            held = os.path.exists(database) and os.path.getsize(database)
+            return not held and \
+                self._conversation_of["theophilus"].may_hold_a_conversation()
+
         memory = KeptMemory(
-            MindPalaceMemory(configuration.memory_dir, keys),
+            MindPalaceMemory(configuration.memory_dir, keys,
+                             may_open=lambda: not gone()),
             record_of["memory"], names=_names_of(settings_of["theophilus"]))
         self._bring_level = recorder.proxy(
             memory, "theophilus", "conversation").bring_level
@@ -613,9 +630,8 @@ class Theophilus:
             for caller in ("api_server", "dashboard", "theophilus")}
         self._shows_a_conversation = \
             self._conversation_of["theophilus"].shows_a_conversation
-        if _first_key(configuration.memory_key_file,
-                      configuration.memory_dir / MEMORY_DATABASE,
-                      self._shows_a_conversation):
+        if not gone() and _first_key(configuration.memory_key_file, database,
+                                     self._shows_a_conversation):
             recorder.record("theophilus", "memory_key_made")
         if _record_placed(configuration):
             recorder.record("theophilus", "conversation_key_made")

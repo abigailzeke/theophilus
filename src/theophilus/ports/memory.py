@@ -242,11 +242,12 @@ class MemoryUnavailable(Exception):
     """The memory cannot be opened or used.
 
     Its key is malformed or does not open it, its database is of another
-    version or has failed, or it has been closed. Any operation may raise
-    it, with the memory's own error as its cause. The message says which,
-    and never holds the key. reason says it in a word, which the log keeps
-    instead of the message: "key_malformed", "wrong_key", "other_version",
-    "database_failed" or "closed"; None when not given."""
+    version, has failed or is missing, or it has been closed. Any operation
+    may raise it, with the memory's own error as its cause, where it has
+    one. The message says which, and never holds the key. reason says it in
+    a word, which the log keeps instead of the message: "key_malformed",
+    "wrong_key", "other_version", "database_failed", "missing" or "closed";
+    None when not given."""
 
     def __init__(self, message: str = "", *,
                  reason: str | None = None) -> None:

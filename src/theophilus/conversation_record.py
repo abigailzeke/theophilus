@@ -343,11 +343,19 @@ class ShownConversation:
     def shows_a_conversation(self) -> bool:
         """Return whether the record alone has a message to show, with no
         memory. Raises nothing."""
+        return self._has_a_message(unread=False)
+
+    def may_hold_a_conversation(self) -> bool:
+        """Return whether the record has a message, or cannot be read, since
+        nobody can tell then. Raises nothing."""
+        return self._has_a_message(unread=True)
+
+    def _has_a_message(self, unread: bool) -> bool:
         try:
             return self._record.filled() and \
                 bool(self._record.read_messages(1))
         except ConversationUnavailable:
-            return False
+            return unread
 
     def _source(self) -> ConversationReads:
         return self._record if self._record.filled() else self._memory

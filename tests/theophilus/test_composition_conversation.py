@@ -250,7 +250,20 @@ def of_another_version(config):
     return lambda: version(was)
 
 
+def gone(config):
+    palace = config.memory_dir / "palace.db"
+    palace.rename(palace.with_name("away"))
+    return lambda: palace.with_name("away").replace(palace)
+
+
+def emptied(config):
+    back = gone(config)
+    (config.memory_dir / "palace.db").touch(0o600)
+    return back
+
+
 DOWN = [without_its_key, with_a_wrong_key, of_another_version]
+GONE_FOR_GOOD = [gone, emptied]
 each_down = pytest.mark.parametrize("down", DOWN,
                                     ids=[down.__name__ for down in DOWN])
 
@@ -265,7 +278,8 @@ def filled(config, begin):
     return config, config_answers
 
 
-@each_down
+@pytest.mark.parametrize("down", DOWN + GONE_FOR_GOOD,
+                         ids=lambda down: down.__name__)
 def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
         filled, begin, monkeypatch, down):
     config, before = filled
@@ -314,6 +328,53 @@ def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
     said(theophilus, "m-2", "And now?")
     read = json.loads(get(theophilus, "/api/messages")[2])
     assert [message["text"] for message in read["messages"]][1] == "And now?"
+
+
+@pytest.mark.parametrize("record", ["read", "shut"])
+@pytest.mark.parametrize("key", ["kept", "gone"])
+@pytest.mark.parametrize("down", GONE_FOR_GOOD,
+                         ids=lambda down: down.__name__)
+def test_a_memory_that_is_gone_is_not_made_anew_beside_a_conversation(
+        filled, begin, down, key, record):
+    """Days later, as every file sent is old enough to be swept away."""
+    config, _ = filled
+    down(config)
+    if key == "gone":
+        key_of(config).unlink()
+    if record == "shut":
+        config.conversation_key.unlink()
+    sent = uploads(config)
+    for path in sent:
+        os.utime(path, (AT.timestamp(), AT.timestamp()))
+    lay = lying(config)
+    if record == "shut":
+        # Nobody can tell whether it holds a conversation, and none is shown.
+        with pytest.raises(MemoryUnavailable, match="missing"):
+            begin(config)
+    else:
+        theophilus = begin(config)
+        assert "Marzipan" in str(everything(theophilus))
+        theophilus.stop()
+    assert lying(config) == lay
+    assert uploads(config) == sent
+
+
+def lying(config):
+    """What lies in the memory's folder, by its size, and the keys."""
+    return {path.name: path.stat().st_size for folder in
+            (config.memory_dir, key_of(config).parent)
+            for path in folder.iterdir() if path.name != "theophilus.lock"}
+
+
+@pytest.mark.parametrize("record", ["none", "empty"])
+def test_a_memory_that_is_gone_is_made_anew_where_nothing_was_said(
+        filled, begin, record):
+    config, _ = filled
+    gone(config)
+    key_of(config).unlink()
+    without_a_conversation(config, record)
+    theophilus = begin(config)
+    said(theophilus, "m-1", "Hello?")
 
 
 def test_a_message_is_answered_as_soon_as_the_memory_is_back(filled, begin):
@@ -426,18 +487,24 @@ def test_a_start_step_that_fails_for_another_cause_is_told_and_tried_again(
 def test_with_no_conversation_to_show_a_memory_down_refuses_the_start(
         filled, begin, down, record):
     config, _ = filled
-    if record == "shut":
-        config.conversation_key.unlink()
-    else:
-        record_of(config).unlink()
-    if record == "empty":
-        keys = KeyFileSecretStore(key_of(config), config.conversation_key)
-        made = adapter.SqliteConversation(config.conversation_directory, keys)
-        made.fill((), (), ())
-        made.close()
+    without_a_conversation(config, record)
     down(config)
     with pytest.raises((StartRefused, MemoryUnavailable)):
         begin(config)
+
+
+def without_a_conversation(config, record):
+    """Leave no record, one that holds nothing, or one that is shut."""
+    if record == "shut":
+        config.conversation_key.unlink()
+        return
+    record_of(config).unlink()
+    if record == "empty":
+        made = adapter.SqliteConversation(
+            config.conversation_directory,
+            KeyFileSecretStore(key_of(config), config.conversation_key))
+        made.fill((), (), ())
+        made.close()
 
 
 # A record that cannot be used.
@@ -607,16 +674,8 @@ def test_first_words_the_record_did_not_take_are_not_asked_for_again(
 def test_no_upload_is_removed_that_the_memory_names_whatever_the_record_says(
         filled, begin, record):
     config, _ = filled
-    if record == "shut":
-        config.conversation_key.unlink()
-    if record in ("gone", "empty"):
-        record_of(config).unlink()
-    if record == "empty":
-        made = adapter.SqliteConversation(
-            config.conversation_directory,
-            KeyFileSecretStore(key_of(config), config.conversation_key))
-        made.fill((), (), ())
-        made.close()
+    if record != "level":
+        without_a_conversation(config, record)
     uploads = config.workspace / "uploads/2026-12-03"
     (uploads / "00000000000000ff.png").write_bytes(b"named by nothing")
     days_later = running_from(LATER + timedelta(days=2))
