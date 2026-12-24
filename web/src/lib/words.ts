@@ -90,12 +90,12 @@ const fileSaid = (f: Facts): Said => {
   return said.length ? [t(': '), ...said] : []
 }
 
-// The shell setting's name, as Settings labels it.
-const SHELL_SETTING = '“Allow all shell commands”'
-// The account connectors switch's name, as Settings labels it.
-const ACCOUNT_SETTING = '“Account connectors”'
-// The switch of the pause between a reply's messages, the same.
-const PAUSE_SETTING = '“Pause between messages”'
+// The names of Settings' switches: each the label of its switch, and quoted
+// where a sentence names it.
+const SHELL_SETTING = 'Allow all shell commands'
+const ACCOUNT_SETTING = 'Account connectors'
+const PAUSE_SETTING = 'Pause between messages'
+const quoted = (setting: string) => `“${setting}”`
 
 // The App's words for a mask Theophilus wrote into a command, from the
 // token between U+E000 and U+E001.
@@ -425,7 +425,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     waiting: (f) => [
       t('Asked you whether the agent may '),
       ...act(f),
-      t(f.flag('run_under_setting') === true ? `, with ${SHELL_SETTING} on.` : '.'),
+      t(f.flag('run_under_setting') === true ? `, with ${quoted(SHELL_SETTING)} on.` : '.'),
     ],
     settled: (f) => {
       const by = f.text('by')
@@ -453,12 +453,12 @@ const BY_PART: Record<string, Record<string, Say>> = {
       if (on === true) {
         return [
           t(
-            `The agent started with ${SHELL_SETTING} on. It runs shell commands without asking, but asks you about any that built-in checks hold back, with Allow and Deny only.`,
+            `The agent started with ${quoted(SHELL_SETTING)} on. It runs shell commands without asking, but asks you about any that built-in checks hold back, with Allow and Deny only.`,
           ),
         ]
       }
-      if (on === false) return [t(`The agent started with ${SHELL_SETTING} off.`)]
-      return [t(`The agent started. Whether ${SHELL_SETTING} was on is unknown.`)]
+      if (on === false) return [t(`The agent started with ${quoted(SHELL_SETTING)} off.`)]
+      return [t(`The agent started. Whether ${quoted(SHELL_SETTING)} was on is unknown.`)]
     },
     watcher_dropped: () => [t('Dropped a watcher of permission requests.')],
     watcher_failed: (f) => [t('A watcher of permission requests failed'), ...error(f), t('.')],
@@ -575,6 +575,15 @@ const outputSaid = (f: Facts, well: string, done: string, not: string): Said => 
 }
 
 const plainCall = (done: string, doing: string): Call => ({ done: () => [t(done)], doing: () => [t(doing)] })
+
+// A call that turns a switch of Settings on or off, by the switch's name.
+const switchCall = (setting: string): Call => ({
+  done: (f) => {
+    const on = f.flag('on')
+    return [t(`${on === true ? 'Turned on' : on === false ? 'Turned off' : 'Changed'} ${quoted(setting)}`)]
+  },
+  doing: () => [t(`Changing ${quoted(setting)}`)],
+})
 
 // The agent's photo as an entry logs it: type, width and height, and size,
 // each stated only when the entry has it.
@@ -812,20 +821,8 @@ const CALLS: Record<string, Call> = {
     },
     doing: () => [t('Removing the agent photo')],
   },
-  'user_settings.set_every_shell_command': {
-    done: (f) => {
-      const on = f.flag('on')
-      return [t(on === true ? `Turned on ${SHELL_SETTING}` : on === false ? `Turned off ${SHELL_SETTING}` : `Changed ${SHELL_SETTING}`)]
-    },
-    doing: () => [t(`Changing ${SHELL_SETTING}`)],
-  },
-  'user_settings.set_paced_bubbles': {
-    done: (f) => {
-      const on = f.flag('on')
-      return [t(on === true ? `Turned on ${PAUSE_SETTING}` : on === false ? `Turned off ${PAUSE_SETTING}` : `Changed ${PAUSE_SETTING}`)]
-    },
-    doing: () => [t(`Changing ${PAUSE_SETTING}`)],
-  },
+  'user_settings.set_every_shell_command': switchCall(SHELL_SETTING),
+  'user_settings.set_paced_bubbles': switchCall(PAUSE_SETTING),
   'provider.models': {
     done: (f) => [t('Read the model choices'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'choice', 'choices')}`)] : [])],
     doing: () => [t('Reading the model choices')],
@@ -861,13 +858,7 @@ const CALLS: Record<string, Call> = {
     },
     doing: () => [t('Removing a connection')],
   },
-  'user_settings.set_connectors': {
-    done: (f) => {
-      const on = f.flag('on')
-      return [t(on === true ? `Turned on ${ACCOUNT_SETTING}` : on === false ? `Turned off ${ACCOUNT_SETTING}` : `Changed ${ACCOUNT_SETTING}`)]
-    },
-    doing: () => [t(`Changing ${ACCOUNT_SETTING}`)],
-  },
+  'user_settings.set_connectors': switchCall(ACCOUNT_SETTING),
 }
 
 export const W = {
@@ -1166,7 +1157,7 @@ export const W = {
     // needs an answer, and offers no "Always allow". The App cannot tell
     // its source: Claude Code's built-in checks, or a program the agent
     // started.
-    underSetting: `${SHELL_SETTING} is on, but this request still needs your answer. Always allow is not available for it.`,
+    underSetting: `${quoted(SHELL_SETTING)} is on, but this request still needs your answer. Always allow is not available for it.`,
     userinfo: 'The text before “@” in this URL is not its host.',
     ip: 'The host is an IP address, not a domain name.',
     ipHere: 'The host is an IP address of this machine.',
@@ -1258,7 +1249,7 @@ export const W = {
     none: 'No saved permissions.',
     remove: 'Remove',
     removing: 'Removing…',
-    shell: 'Allow all shell commands',
+    shell: SHELL_SETTING,
     on: 'On',
     off: 'Off',
     // The warning beside the shell setting, always visible: the risk, then
@@ -1309,7 +1300,7 @@ export const W = {
     agentSays: 'Who the agent is, how it replies, its models and its connections.',
     // The pause between a reply's messages (in Agent), and what it does
     // when it is on.
-    pause: 'Pause between messages',
+    pause: PAUSE_SETTING,
     pauseSays: 'Replies arrive one message at a time, as a person would send them.',
     sessionHeading: 'Session',
     sessionSays: 'How full this session’s context is.',
@@ -1402,7 +1393,7 @@ export const W = {
     foundSays: 'Servers set up in your own Claude Code. Adding one copies its environment variables too. Their values are never shown.',
     addFound: 'Add',
     // The account's connectors: the switch, its lines, and the list.
-    account: 'Account connectors',
+    account: ACCOUNT_SETTING,
     accountSays: 'Lets the agent use your Claude account’s connectors, such as Gmail and Google Calendar.',
     accountSlow: 'A connector that does not respond delays each reply by up to 30 seconds. Turn this off to stop the delay.',
     accountChange: 'Takes effect from the next message.',
