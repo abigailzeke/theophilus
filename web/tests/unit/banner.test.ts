@@ -47,7 +47,7 @@ describe('the banner', () => {
   it.each([
     ['key_missing', `${SHUT} Its key is missing.`],
     ['key_refused', `${SHUT} Its key file cannot be used.`],
-    ['key_or_file', `${SHUT} Its key does not match it, or its file is damaged.`],
+    ['key_or_file', `${SHUT} Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.`],
     ['other_version', `${SHUT} A newer version of Theophilus wrote it.`],
     ['in_use', `${SHUT} Close the program that is using its file.`],
     ['no_access', `${SHUT} Check the permissions of its file and folder.`],

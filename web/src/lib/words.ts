@@ -1205,7 +1205,7 @@ export const W = {
   conversationShut: {
     key_missing: 'The conversation cannot be opened. Its key is missing.',
     key_refused: 'The conversation cannot be opened. Its key file cannot be used.',
-    key_or_file: 'The conversation cannot be opened. Its key does not match it, or its file is damaged.',
+    key_or_file: 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.',
     other_version: 'The conversation cannot be opened. A newer version of Theophilus wrote it.',
     in_use: 'The conversation cannot be opened. Close the program that is using its file.',
     no_access: 'The conversation cannot be opened. Check the permissions of its file and folder.',

@@ -41,6 +41,12 @@ last written by the write it takes back: a journal holds the mark of the
 write before its own, and the file holds that mark or the one after it. Any
 other is set aside, under SET_ASIDE.
 
+Where a power cut left the file's first page, or that of its marks, half
+written, nobody can tell whose the journal is, and the file is refused, with
+the two left as they are. SQLite alone would play it, as it would an older
+one, and say nothing of the later writes that such a one takes back: SQLite's
+howtocorrupt.html, 1.4, on a file and a journal that are not each other's.
+
 One connection serves every thread, one at a time. For a file that another
 process holds, a read and a write alike wait BUSY_TIMEOUT at most, and no
 caller waits while another does."""

@@ -446,7 +446,7 @@ async function walk(theme, viewport, name) {
     // the conversation cannot be opened none of it is shown, and it is not
     // called empty.
     const banner = '[data-testid=top] [data-testid=banner]'
-    const SHUT = 'The conversation cannot be opened. Its key does not match it, or its file is damaged.'
+    const SHUT = 'The conversation cannot be opened. Its key does not match it, or its file is damaged. Restore the key, or move conversation.db to another folder to rebuild the conversation from the memory.'
     const DOWN = 'The memory is unavailable. You can read the conversation, but not send a message.'
     const again = () => tab.evaluate(() => document.querySelector('[data-testid=top] [data-testid=banner] button').click())
     const said = () => tab.$$eval('[data-testid=message-text]', (texts) => texts.map((text) => text.textContent))

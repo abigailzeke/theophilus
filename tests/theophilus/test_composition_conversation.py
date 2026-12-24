@@ -1108,6 +1108,26 @@ def test_an_older_record_put_back_as_the_server_runs_is_brought_level(
         get(theophilus, "/api/messages")[2]), 60)
 
 
+def test_a_damaged_file_that_the_user_moves_away_is_rebuilt_from_the_memory(
+        filled, begin, monkeypatch):
+    """What the App says to do, with no restart: the conversation is shown
+    at once, and the next message is in a file of its own."""
+    quickly(monkeypatch)
+    config, before = filled
+    its_file_damaged(0.5)(config)
+    theophilus = begin(config)
+    assert json.loads(get(theophilus, "/api/messages")[2])["reason"] == \
+        "key_or_file"
+    record_of(config).rename(config.settings_dir / "damaged.db")
+    assert get(theophilus, "/api/messages") == before["/api/messages"]
+    said(theophilus, "m-1", "Nougat, then?")
+    assert record_of(config).exists()
+    given = json.loads(get(theophilus, "/api/messages")[2])
+    assert "Nougat, then?" in str(given) and given["behind"] is None
+    was = json.loads(before["/api/messages"][2])["messages"]
+    assert given["messages"][-len(was):] == was
+
+
 def test_a_conversation_that_could_not_be_read_comes_back_by_itself(
         filled, begin, monkeypatch):
     quickly(monkeypatch)

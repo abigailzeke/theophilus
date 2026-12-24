@@ -804,6 +804,36 @@ def test_a_write_cut_off_is_taken_back_whichever_of_its_pages_were_written(
         kept.close()
 
 
+@pytest.mark.parametrize("page", ["the first", "that of the marks"])
+def test_a_write_torn_in_the_page_that_tells_whose_its_journal_is_is_refused(
+        kept, page):
+    """As a power cut may leave it on a disk that writes less than a page at
+    once. The two are left as they were; and once the user has moved the file
+    away, as the App says, the memory fills another."""
+    before = kept.record.read_messages(1000)
+    at = 0 if page == "the first" else PAGE * (raw(kept).execute(
+        "SELECT rootpage FROM sqlite_master WHERE name = 'written'"
+        ).fetchone()[0] - 1)
+    older = kept.file.read_bytes()
+    kept.close()
+    killed(kept, "cut_off_as_it_grows(kept)", by=signal.SIGXFSZ)
+    torn = bytearray(kept.file.read_bytes())
+    half = slice(at + PAGE // 2, at + PAGE)
+    assert torn[half] != older[half]
+    torn[half] = older[half]
+    kept.file.write_bytes(torn)
+    journal = journal_of(kept).read_bytes()
+    kept = Kept(kept.root)
+    assert refusal(kept).reason == "key_or_file"
+    assert kept.file.read_bytes() == torn
+    assert journal_of(kept).read_bytes() == journal
+    kept.file.rename(kept.root / "elsewhere.db")
+    assert kept.memory.bring_level().filled
+    assert kept.record.read_messages(1000) == before
+    assert (kept.root / adapter.SET_ASIDE).read_bytes() == journal
+    kept.close()
+
+
 def test_the_journal_of_a_write_under_way_is_left_to_the_process_that_writes(
         kept):
     """Its own marks say nothing here: another program sets none, or its
