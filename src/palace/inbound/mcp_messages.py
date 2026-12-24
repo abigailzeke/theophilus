@@ -155,13 +155,12 @@ def result(id: str | int, held: Mapping[str, Any],
 
 
 def error(refusal: Refusal, id: str | int | None = None) -> dict[str, Any]:
-    """The answer to a request that was refused, with its ID where the
-    request was read far enough to know it."""
+    """The answer to a request that was refused, with its ID, or with null
+    where it was not read far enough to know it, as JSON-RPC 2.0 has it."""
     told: dict[str, Any] = {"code": refusal.code, "message": refusal.message}
     if refusal.data is not None:
         told["data"] = refusal.data
-    return {"jsonrpc": "2.0", **({} if id is None else {"id": id}),
-            "error": told}
+    return {"jsonrpc": "2.0", "id": id, "error": told}
 
 
 def _mismatch(header: str, field: str) -> Refusal:
