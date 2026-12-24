@@ -108,9 +108,17 @@ ID_LENGTH = 200
 # database, as a damaged first page does, and a damaged page further on as
 # a malformed one.
 _REASONS = {3: "no_access", 5: "in_use", 6: "in_use", 8: "no_access",
-            11: "key_or_file", 13: "disk_full", 14: "no_access",
-            23: "no_access", 26: "key_or_file"}
-_FULL = (errno.ENOSPC, errno.EDQUOT)
+            11: "key_or_file", 13: "disk_full", 23: "no_access",
+            26: "key_or_file"}
+
+# SQLite's code for a file that it cannot open or make, the record's or its
+# journal, which leaves out why.
+_CANNOT_OPEN = 14
+
+# Why, by the system's error; any other is "no_access".
+_SYSTEMS = {errno.ENOSPC: "disk_full", errno.EDQUOT: "disk_full",
+            errno.EMFILE: "failed", errno.ENFILE: "failed",
+            errno.EIO: "failed"}
 
 _CLOSED = object()
 _HELD = object()
@@ -454,8 +462,9 @@ class SqliteConversation:
         try:
             yield
         except sqlcipher.Error as error:
-            code = getattr(error, "sqlite_errorcode", None) or 0
-            reason = _REASONS.get(code & 0xFF, "failed")
+            code = (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF
+            reason = _not_opened(self.path) if code == _CANNOT_OPEN else \
+                _REASONS.get(code, "failed")
             if reason != "in_use":
                 self._drop()
             raise ConversationUnavailable(
@@ -517,7 +526,22 @@ def _refused(path: Path, error: OSError) -> ConversationUnavailable:
     """Return what the system's refusal of the file at path is raised as."""
     return ConversationUnavailable(
         f"{path}: the record cannot be opened ({error.strerror})",
-        reason="disk_full" if error.errno in _FULL else "no_access")
+        reason=_SYSTEMS.get(error.errno, "no_access"))
+
+
+def _not_opened(path: Path) -> str:
+    """Return why SQLite could not open the file at path, or make its
+    journal: what the system says as an empty file is made beside it, as a
+    journal is. Where that is made, it is the file itself that the system
+    does not let be opened."""
+    beside = path.with_name(f"{path.name}.trial")
+    try:
+        beside.unlink(missing_ok=True)
+        _made(beside)
+        beside.unlink(missing_ok=True)
+    except OSError as error:
+        return _refused(path, error).reason
+    return "no_access"
 
 
 def _open(path: Path, key: str, making: bool,

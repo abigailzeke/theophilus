@@ -3,6 +3,8 @@ make it, its key, why it cannot be used in each case, and the file opened
 again once what failed is mended. Everything is on a real file under a key
 of its own."""
 
+import contextlib
+import errno
 import os
 import random
 import resource
@@ -460,6 +462,55 @@ def test_a_full_disk_is_told_and_the_reads_go_on(kept):
             kept.record.add_waiting(file(number))
     assert raised.value.reason == "disk_full"
     assert kept.record.read_messages(1)
+
+
+@contextlib.contextmanager
+def no_file_more():
+    """Let this process open no file more, so that SQLite cannot make its
+    journal and says so by its code 14, whatever the cause: a full disk, on
+    which the writes that give its code 13 are never come to, among them."""
+    most = resource.getrlimit(resource.RLIMIT_NOFILE)
+    next_one = os.open(os.devnull, os.O_RDONLY)
+    os.close(next_one)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (next_one, most[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, most)
+
+
+@pytest.mark.parametrize("system, reason", [
+    (errno.ENOSPC, "disk_full"), (errno.EDQUOT, "disk_full"),
+    (errno.EACCES, "no_access"), (errno.EROFS, "no_access"),
+    (errno.EIO, "failed"), (None, "no_access")],
+    ids=lambda given: errno.errorcode.get(given, str(given)))
+def test_a_journal_that_cannot_be_made_is_told_by_the_systems_own_reason(
+        kept, monkeypatch, system, reason):
+    """None for a system that makes the file: it is then the record's own
+    that may not be opened, or there is room again."""
+    kept.record.filled()
+
+    def made(path):
+        if system is not None:
+            raise OSError(system, os.strerror(system))
+
+    monkeypatch.setattr(adapter, "_made", made)
+    with no_file_more(), pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.__cause__.sqlite_errorcode & 0xFF == 14
+    assert raised.value.reason == reason
+    # The next write tries it again.
+    kept.record.add_waiting(file(8))
+    assert lying(kept) == ["conversation.db"]
+
+
+def test_a_process_with_no_file_more_to_open_blames_no_permission(kept):
+    kept.record.filled()
+    with no_file_more(), pytest.raises(ConversationUnavailable) as raised:
+        kept.record.add_waiting(file(8))
+    assert raised.value.reason == "failed"
+    kept.record.add_waiting(file(8))
+    assert lying(kept) == ["conversation.db"]
 
 
 def test_a_record_closed_says_so_and_closes_twice(kept):
