@@ -13,10 +13,8 @@ By its mark and its lead the App draws a panel small, by the one thing in
 it worth a glance, for a tool it has never heard of as for any other. The
 mark is one of MARKS and says what the panel is about, never a picture or a
 product: the App has an icon for each, and draws one it does not know as
-"tool". Each mark may be carried by the definitions of the sources beside it
-there: that of what the agent asks by the server's own alone, so that no
-other panel is drawn as that one. The lead is one of LEADS and says what of
-the first item of a list is drawn large:
+"tool". The lead is one of LEADS and says what of the first item of a list
+is drawn large:
 
   title    the item's title
   time     when it is
@@ -67,11 +65,9 @@ TOOL = "tool"
 PROVIDER = "provider"
 SOURCES = (OWN, TOOL, PROVIDER)
 
-# What a panel is about, for the App's icon of it, each with the sources
-# whose definitions may carry it.
-MARKS = {"queue": (OWN,),
-         **dict.fromkeys(("memory", "context", "usage", "files", "calendar",
-                          "mail", "tool"), SOURCES)}
+# What a panel is about, for the App's icon of it.
+MARKS = ("queue", "memory", "context", "usage", "files", "calendar", "mail",
+         "tool")
 
 # What of a list's first item is drawn large, each with the field of an
 # item that it needs.
@@ -165,15 +161,12 @@ def definition_of(data: Any) -> Definition:
     if not is_line(id) or not is_line(data["title"]):
         raise DefinitionRefused("a definition's ID and title are each one "
                                 "line")
-    if not isinstance(mark, str) or mark not in MARKS:
+    if mark not in MARKS:
         raise DefinitionRefused(f"{id}: its mark is one of "
                                 f"{', '.join(MARKS)}")
     if source not in SOURCES:
         raise DefinitionRefused(f"{id}: its source is one of "
                                 f"{', '.join(SOURCES)}")
-    if source not in MARKS[mark]:
-        raise DefinitionRefused(f"{id}: the mark {mark} is of a definition "
-                                f"whose source is {', '.join(MARKS[mark])}")
     if not isinstance(shown, bool):
         raise DefinitionRefused(f"{id}: shown is true or false")
     if source == PROVIDER and shown:
