@@ -82,10 +82,17 @@ def test_each_that_ships_says_how_its_tile_is_and_whether_it_counts():
 def test_what_the_agent_asks_is_a_block_of_questions_and_no_list():
     first, *others = shipped().panels
     assert first.blocks == {"text": {"text"}, "questions": {
-        "number", "asks", "question", "suggestion", "why", "file",
-        "file_name", "picture", "changed", "time"}}
+        "number", "revision", "asks", "question", "suggestion", "why",
+        "file", "file_name", "media_type", "bytes", "picture", "changed",
+        "time", "answered"}}
     # And no other panel's.
     assert not any("questions" in panel.blocks for panel in others)
+
+
+def test_the_recent_files_are_a_list_of_files_that_a_press_opens():
+    [files] = [panel for panel in shipped().panels if panel.id == "files"]
+    assert files.blocks == {"text": {"text"}, "list": {
+        "title", "time", "file", "media_type", "bytes", "picture"}}
 
 
 def test_the_marks_the_leads_and_the_sizes_are_these():
@@ -152,7 +159,9 @@ def test_a_panel_the_provider_fills_is_refused_when_shown_by_default():
     {"blocks": {}}, {"blocks": []}, {"blocks": {"picture": ["url"]}},
     {"blocks": {"list": "title"}}, {"blocks": {"list": []}},
     {"blocks": {"list": ["note"]}}, {"blocks": {"list": ["title", "link"]}},
-    {"blocks": {"pairs": ["name"]}}, {"blocks": {"list": [["title"]]}}],
+    {"blocks": {"pairs": ["name"]}}, {"blocks": {"list": [["title"]]}},
+    {"source": "own", "asks": None, "blocks": {"questions": [
+        "number", "asks", "question", "time"]}}],
     ids=repr)
 def test_a_definition_of_another_form_is_refused(changed):
     # Of a list alone is a lead needed, so none of these is refused by it.
@@ -215,7 +224,8 @@ def test_a_mark_of_another_word_is_refused_with_the_words_there_are(mark):
 # A panel the server fills by itself, whose list takes every field.
 ROWS = {"id": "rows", "title": "Rows", "mark": "files", "size": "wide",
         "source": "own", "shown": True, "lead": "title", "blocks": {"list": [
-            "title", "note", "detail", "time", "until", "picture"]}}
+            "title", "note", "detail", "time", "until", "file", "media_type",
+            "bytes", "picture"]}}
 
 
 @pytest.mark.parametrize("lead, needs", LEADS.items())
@@ -267,7 +277,7 @@ def test_a_size_of_another_word_is_refused_with_the_words_there_are(size):
 
 ASKING = {**{key: value for key, value in ROWS.items() if key != "lead"},
           "blocks": {"text": ["text"], "questions": [
-              "number", "asks", "question", "time"]}}
+              "number", "revision", "asks", "question", "time"]}}
 
 
 @pytest.mark.parametrize("given", [ROWS, ASKING], ids=["list", "questions"])
@@ -309,20 +319,30 @@ def test_a_count_that_is_not_true_or_false_is_refused(count):
     assert str(raised.value) == "events: count is true or false"
 
 
-@pytest.mark.parametrize("lead", ["title", "picture"])
-def test_a_panel_the_provider_fills_takes_no_picture(lead):
+@pytest.mark.parametrize("fields, said", [
+    (["picture"], "picture"), (["file"], "file"),
+    (["media_type"], "media_type"), (["bytes"], "bytes"),
+    (["note", "file", "media_type", "bytes", "picture"],
+     "bytes, file, media_type, picture")], ids=lambda given: "+".join(given)
+    if isinstance(given, list) else "")
+def test_a_panel_the_provider_fills_takes_no_file_and_no_picture(fields,
+                                                                 said):
     # What fills it can be a stranger's mail.
-    with pytest.raises(DefinitionRefused) as raised:
-        definition_of({**ROWS, "source": "provider", "shown": False,
-                       "lead": lead})
-    assert str(raised.value) == \
-        "rows: a panel the provider fills takes no picture"
+    given = {**ROWS, "blocks": {"list": ["title", *fields]}}
+    for lead in ("title", "picture") if "picture" in fields else ("title",):
+        with pytest.raises(DefinitionRefused) as raised:
+            definition_of({**given, "source": "provider", "shown": False,
+                           "lead": lead})
+        assert str(raised.value) == \
+            f"rows: a panel the provider fills takes no {said}"
+        # And the server's own may.
+        assert definition_of({**given, "lead": lead}).source == OWN
 
 
 @pytest.mark.parametrize("source", [TOOL, PROVIDER])
 @pytest.mark.parametrize("fields", [
-    ["number", "asks", "question", "time"],
-    ["number", "asks", "question", "time", "file", "picture"]],
+    ["number", "revision", "asks", "question", "time"],
+    ["number", "revision", "asks", "question", "time", "file", "picture"]],
     ids=["no picture", "a picture"])
 def test_only_a_panel_the_server_fills_by_itself_asks_the_user(source,
                                                                fields):
@@ -421,7 +441,7 @@ def altered(change):
     lambda data: data["tool"].update(lead="title"),
     lambda data: data["tool"].update(blocks={"list": ["title"]}),
     lambda data: data["tool"].update(blocks={
-        "questions": ["number", "asks", "question", "time"]})],
+        "questions": ["number", "revision", "asks", "question", "time"]})],
     ids=["no generic", "no panels", "extra", "no list", "one id twice",
          "one tool twice", "generic with an id", "generic of null",
          "generic with no mark", "generic of another mark",

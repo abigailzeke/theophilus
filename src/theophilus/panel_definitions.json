@@ -8,8 +8,9 @@
       "source": "own",
       "shown": true,
       "blocks": {
-        "questions": ["number", "asks", "question", "suggestion", "why",
-                      "file", "file_name", "picture", "changed", "time"],
+        "questions": ["number", "revision", "asks", "question",
+                      "suggestion", "why", "file", "file_name", "media_type",
+                      "bytes", "picture", "changed", "time", "answered"],
         "text": ["text"]
       },
       "rows": 3,
@@ -60,7 +61,7 @@
       "source": "own",
       "shown": true,
       "blocks": {
-        "list": ["title", "time", "picture"],
+        "list": ["title", "time", "file", "media_type", "bytes", "picture"],
         "text": ["text"]
       },
       "lead": "picture"

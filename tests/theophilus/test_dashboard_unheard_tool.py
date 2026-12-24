@@ -43,7 +43,9 @@ AT = "2026-12-24T09:30:00+08:00"
 BLOCKS = [
     {"kind": "list", "items": [
         {"title": "Pier 7", "note": "The night ferry", "detail": "Seat 12",
-         "time": AT, "until": "2026-12-24", "picture": "trips/pier 7.png"},
+         "time": AT, "until": "2026-12-24", "file": "trips/pier 7.png",
+         "media_type": "image/png", "bytes": 0,
+         "picture": "trips/pier 7.png"},
         {"title": "Pier 9"}]},
     {"kind": "status", "tone": "waiting", "text": "Boarding",
      "note": "Leaves at", "time": AT},
@@ -51,18 +53,23 @@ BLOCKS = [
     {"kind": "pairs", "pairs": [{"name": "Gate", "value": "4"},
                                 {"name": "Opens", "time": AT}]},
     {"kind": "questions", "items": [
-        {"number": 7, "asks": "review", "question": "Is this the pier?",
-         "suggestion": "Yes", "why": "It is the only one with a light.",
+        {"number": 7, "revision": 3, "asks": "review",
+         "question": "Is this the pier?", "suggestion": "Yes",
+         "why": "It is the only one with a light.",
          "file": "trips/pier 7.png", "file_name": "pier 7.png",
          "picture": "trips/pier 7.png",
+         "media_type": "image/png", "bytes": 48213,
          "changed": "2026-12-24T01:12:44.123456789+00:00",
-         "time": AT}]},
+         "time": AT, "answered": True}]},
     {"kind": "text", "text": "No delay is known of."}]
-TAKEN = {"list": ["title", "note", "detail", "time", "until", "picture"],
+TAKEN = {"list": ["title", "note", "detail", "time", "until", "file",
+                  "media_type", "bytes", "picture"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
-         "questions": ["number", "asks", "question", "suggestion", "why",
-                       "file", "file_name", "picture", "changed", "time"],
+         "questions": ["number", "revision", "asks", "question",
+                       "suggestion", "why", "file", "file_name",
+                       "media_type", "bytes", "picture", "changed", "time",
+                       "answered"],
          "text": ["text"]}
 
 

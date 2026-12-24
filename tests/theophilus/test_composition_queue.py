@@ -180,10 +180,13 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
             if panel["count"] is not None} == {"queue": 2}
     assert [{key: item[key] for key in item if key != "time"}
             for item in world.asked()] == [
-        {"number": 1, "asks": "answer", "question": DINNER["question"],
+        {"number": 1, "revision": 1, "asks": "answer",
+         "question": DINNER["question"],
          "suggestion": DINNER["recommendation"], "why": DINNER["why"]},
-        {"number": 2, "asks": "review", "question": MAP["question"],
-         "file": "oltrarno-map.md", "file_name": "oltrarno-map.md"}]
+        {"number": 2, "revision": 1, "asks": "review",
+         "question": MAP["question"], "file": "oltrarno-map.md",
+         "file_name": "oltrarno-map.md", "media_type": "text/markdown",
+         "bytes": 9}]
     # Answered in the conversation, and settled in the reply to it.
     [(_, error)] = world.message(
         ("settle_item", {"item": 1, "outcome": "Booked for Thursday."}),
@@ -229,7 +232,8 @@ def test_a_question_about_a_picture_shows_it_while_it_is_there(world):
     path.unlink()
     [left] = world.asked()
     assert left == {key: value for key, value in item.items()
-                    if key not in ("picture", "changed")}
+                    if key not in ("media_type", "bytes", "picture",
+                                   "changed")}
 
 
 def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):

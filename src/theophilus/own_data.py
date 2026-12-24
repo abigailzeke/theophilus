@@ -3,11 +3,12 @@ server knows by itself, as what its five panels hold, and of a tool, as
 what the generic one does.
 
   queue    the open items of the work queue, in the order asked, each as a
-           question: its number, what it asks of the user, the answer the
-           agent recommends and why; the file it is about, its name and,
-           where it is one, its picture, with when that was last changed;
-           and when it was asked. Each waits for the user, so it alone says
-           how many things do
+           question: its number and its revision, what it asks of the user,
+           the answer the agent recommends and why; the file it is about,
+           with its name, its type, its size and, where it is one, its
+           picture, with when that was last changed; when it was asked; and
+           whether the user has answered it. Each that is not answered waits
+           for the user, so this panel alone says how many things do
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them
@@ -18,18 +19,20 @@ what the generic one does.
   usage    the share of the account's usage window that is spent, as the
            latest run reported it
   files    the newest files under outputs/, each by its name, when it was
-           last changed, and its picture where it is one
+           last changed, its path, its type and its size, and its picture
+           where it is one
 
 What each gives is one record, theophilus.panel_blocks.Given. The first
 block of a panel is the one a glance at it shows, and each gives its blocks
 in that order. Each is read when it is asked for, through what the class is
 given, and nothing of it is kept. Where the server has nothing yet, a panel
 says so: the memory's says that it has not been updated, with its next
-update; each of the others holds one line of text. A file whose name leaves
-nothing to read is left out of the files, and one that is no picture, that
-is gone or cannot be opened, or that is larger than a panel's picture may
-be, is shown without a picture. A path that no block takes is never given:
-its file is listed without a picture, and a question about it has its name
+update; each of the others holds one line of text. What a file is, is asked
+of theophilus.outputs. A file whose name leaves nothing to read is left out
+of the files; one that is gone or cannot be opened is shown with no type, no
+size and no picture; and one that is no picture, or is larger than a panel's
+may be, with no picture. A path that no block takes is never given: its file
+is listed by its name and its time, and a question about it has its name
 alone. No model is called. Data that cannot be read raises NotFilled for a
 memory that is unavailable and for a queue that is unread, and whatever
 else was raised as it is. An unavailable memory fails the context's panel
@@ -39,6 +42,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
+from theophilus.file_types import Found
 from theophilus.outputs import changed_at, changed_exactly_at
 from theophilus.panel_blocks import (
     GOOD,
@@ -150,9 +154,8 @@ class OwnData:
     file_at: given the path of a file under outputs/, relative to the
         Workspace, returns that file, or None when it is not there or cannot
         be opened.
-    is_picture: given a file of either, and the most bytes and the most
-        pixels a side, returns whether it is a picture that can be opened and
-        is within both."""
+    found: given a file of either, returns what its bytes are, or None when
+        it is no longer there or cannot be opened."""
 
     def __init__(self, *, queue: Callable[[], Sequence[Item]],
                  update: Callable[[], Mapping[str, Any]],
@@ -161,7 +164,7 @@ class OwnData:
                  usage: Callable[[], Usage | None],
                  newest: Callable[[int], Sequence[Output]],
                  file_at: Callable[[str], Output | None],
-                 is_picture: Callable[[Output, int, int], bool]) -> None:
+                 found: Callable[[Output], Found | None]) -> None:
         self._queue = queue
         self._update = update
         self._context = context
@@ -169,7 +172,7 @@ class OwnData:
         self._usage = usage
         self._newest = newest
         self._file_at = file_at
-        self._is_picture = is_picture
+        self._found = found
         self._panels: Mapping[str, Callable[[], Given]] = {
             QUEUE: self._asked, MEMORY: self._memory,
             CONTEXT: self._session, USAGE: self._used, FILES: self._files}
@@ -186,11 +189,13 @@ class OwnData:
         if not items:
             return Given([{"kind": TEXT, "text": NO_ITEMS}])
         return Given([{"kind": QUESTIONS, "items": [
-            {"number": item.id, "asks": ASKS[item.kind],
-             "question": item.question, "suggestion": item.recommendation,
-             "why": item.why, **self._about(item.file),
-             "time": item.asked.isoformat()} for item in items]}],
-            count=len(items))
+            {"number": item.id, "revision": item.revision,
+             "asks": ASKS[item.kind], "question": item.question,
+             "suggestion": item.recommendation, "why": item.why,
+             **self._about(item.file), "time": item.asked.isoformat(),
+             "answered": None if item.answered is None else True}
+            for item in items]}],
+            count=sum(item.answered is None for item in items))
 
     def _memory(self) -> Given:
         try:
@@ -243,14 +248,14 @@ class OwnData:
         named = [(_name_shown(output.path), output) for output in newest]
         return Given([{"kind": LIST, "items": [
             {"title": name, "time": changed_at(output),
-             **self._picture(output)}
+             **self._opened(output)}
             for name, output in named if name]}])
 
-    def _about(self, path: str | None) -> dict[str, str]:
+    def _about(self, path: str | None) -> dict[str, Any]:
         """The file a question is about: its name, where that leaves
         something to read; and, where a block takes its path, that path under
-        outputs/, and its picture, with when that was last changed. Nothing
-        for a question about none."""
+        outputs/, and what a press opens, with when its picture was last
+        changed. Nothing for a question about none."""
         if path is None:
             return {}
         name, shown = _name_shown(path), _path_shown(path)
@@ -258,17 +263,32 @@ class OwnData:
         if shown is None:
             return named
         output = self._file_at(path)
-        picture = {} if output is None else self._picture(output)
-        return {"file": shown, **named, **picture,
-                **({"changed": changed_exactly_at(output)} if picture
-                   else {})}
+        opened = {} if output is None else self._opened(output)
+        return {"file": shown, **named, **opened,
+                **({"changed": changed_exactly_at(output)}
+                   if "picture" in opened else {})}
 
-    def _picture(self, output: Output) -> dict[str, str]:
-        """The picture of a file, by its path under outputs/, or nothing for
-        a file that has none to show."""
+    def _opened(self, output: Output) -> dict[str, Any]:
+        """What a press on a file opens: its path under outputs/; and, where
+        it can be opened, its type, its size and its picture, that path
+        again, where it is one that a panel shows. Nothing for a file whose
+        path no block takes."""
         path = _path_shown(output.path)
-        return {"picture": path} if path is not None and self._is_picture(
-            output, PANEL_PICTURE_BYTES, PANEL_PICTURE_SIDE) else {}
+        if path is None:
+            return {}
+        found = self._found(output)
+        if found is None:
+            return {"file": path}
+        return {"file": path, "media_type": found.media_type,
+                "bytes": found.bytes,
+                **({"picture": path} if _is_shown_small(found) else {})}
+
+
+def _is_shown_small(found: Found) -> bool:
+    """Whether a file is a picture no larger than a panel's may be."""
+    return found.width is not None and found.height is not None and \
+        found.bytes <= PANEL_PICTURE_BYTES and \
+        max(found.width, found.height) <= PANEL_PICTURE_SIDE
 
 
 def _path_shown(path: str) -> str | None:
