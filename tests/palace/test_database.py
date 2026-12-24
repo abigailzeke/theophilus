@@ -167,11 +167,14 @@ def test_a_file_that_does_not_open_is_left_as_it_was(tmp_path, wrong, log):
 
 
 def test_a_file_that_is_damaged_further_in_says_so_as_it_is_read(tmp_path):
+    """In what its messages take, past all that an empty memory has."""
+    path = tmp_path / "memory.db"
+    _made(tmp_path)
+    empty = path.stat().st_size
     _made(tmp_path, *[f"harbour {place} {'filler ' * 300}"
                       for place in range(60)])
-    path = tmp_path / "memory.db"
     held = bytearray(path.read_bytes())
-    held[20_000:-4096] = os.urandom(len(held) - 24_096)
+    held[empty:-4096] = os.urandom(len(held) - empty - 4096)
     path.write_bytes(held)
     database = _database(tmp_path)
     try:
@@ -198,7 +201,7 @@ def test_an_error_there_is_no_word_for_still_leaves_an_answer(tmp_path,
         raise error
 
     database = _database(tmp_path)
-    monkeypatch.setattr(schema, "is_empty", broken)
+    monkeypatch.setattr(schema, "version_of", broken)
     with pytest.raises(StorageUnavailable, match="SQLITE_ERROR") as told:
         database.open()
     assert told.value.reason == "failed" and "harbour" not in str(told.value)
@@ -389,10 +392,112 @@ def test_a_message_is_never_changed_and_never_deleted(connection, statement):
         connection.execute(statement)
 
 
+VERSIONS = {
+    "moment_versions": {
+        "moment": "1", "version": "1",
+        "made_at": "'2026-12-07T10:15:00.000Z'", "made_offset": "480",
+        "made_by": "'keep_moment'", "made_from": "NULL", "what": "'a'",
+        "note": "'b'", "kept_at": "'2026-12-07T10:15:00.000Z'",
+        "kept_offset": "480", "last_message": "1"},
+    "instructions_versions": {
+        "version": "1", "made_at": "'2026-12-07T10:15:00.000Z'",
+        "made_offset": "480", "made_by": "'edit_instructions'",
+        "made_from": "NULL", "text": "'a'", "edits": "'[]'"}}
+
+
+def _version(connection, table, verb="INSERT", **changed):
+    """Write a version, by SQL alone."""
+    row = {**VERSIONS[table], **changed}
+    connection.execute(f"{verb} INTO {table} ({', '.join(row)}) "
+                       f"VALUES ({', '.join(row.values())})")
+
+
+def _numbers(connection, table):
+    return [version for version, in connection.execute(
+        f"SELECT version FROM {table} ORDER BY rowid")]
+
+
+@pytest.mark.parametrize("table", VERSIONS)
+def test_a_version_is_one_more_than_the_last(connection, table):
+    for version in ("0", "2", "-1", "NULL"):
+        with pytest.raises(driver.Error, match="one more than the last|"
+                                               "NOT NULL"):
+            _version(connection, table, version=version)
+    _version(connection, table)
+    for version in ("1", "3"):
+        for verb in ("INSERT", "REPLACE", "INSERT OR IGNORE"):
+            with pytest.raises(driver.Error, match="one more than the last"):
+                _version(connection, table, verb, version=version,
+                         made_from="1")
+    _version(connection, table, version="2", made_from="1")
+    _version(connection, table, version="3", made_from="1")
+    assert _numbers(connection, table) == [1, 2, 3]
+
+
+def test_each_moment_has_versions_of_its_own(connection):
+    _version(connection, "moment_versions")
+    with pytest.raises(driver.Error, match="one more than the last"):
+        _version(connection, "moment_versions", moment="2", version="2",
+                 made_from="1")
+    _version(connection, "moment_versions", moment="2")
+    # And is made from none of another's.
+    _version(connection, "moment_versions", version="2", made_from="1")
+    with pytest.raises(driver.Error, match="FOREIGN KEY"):
+        _version(connection, "moment_versions", moment="2", version="2",
+                 made_from="0")
+    with pytest.raises(driver.Error, match="CHECK"):
+        _version(connection, "moment_versions", moment="0")
+
+
+@pytest.mark.parametrize("table", VERSIONS)
+def test_a_version_is_never_changed_and_never_deleted(connection, table):
+    _version(connection, table)
+    for column in VERSIONS[table]:
+        with pytest.raises(driver.Error, match="a version is never changed"):
+            connection.execute(f"UPDATE {table} SET {column} = {column}")
+    with pytest.raises(driver.Error, match="a version is never deleted"):
+        connection.execute(f"DELETE FROM {table}")
+    assert _numbers(connection, table) == [1]
+
+
+@pytest.mark.parametrize("table, column, value", [
+    *((table, column, value) for table in VERSIONS for column, value in (
+        ("made_at", "'2026-12-07T10:15:00Z'"), ("made_at", "NULL"),
+        ("made_offset", "1440"), ("made_offset", "'east'"),
+        ("made_by", "''"), ("made_by", "NULL"), ("made_from", "1"),
+        ("made_from", "0"))),
+    ("moment_versions", "what", "''"), ("moment_versions", "note", "''"),
+    ("moment_versions", "what", "x'00'"),
+    ("moment_versions", "kept_at", "'2026-12-07 10:15:00.000Z'"),
+    ("moment_versions", "kept_offset", "-1440"),
+    ("moment_versions", "last_message", "2"),
+    ("instructions_versions", "text", "NULL"),
+    ("instructions_versions", "edits", "'{}'"),
+    ("instructions_versions", "edits", "'none'")])
+def test_a_version_that_breaks_a_rule_is_refused(connection, table, column,
+                                                 value):
+    with pytest.raises(driver.Error):
+        _version(connection, table, **{column: value})
+    assert _numbers(connection, table) == []
+
+
+@pytest.mark.parametrize("table", VERSIONS)
+@pytest.mark.parametrize("source", ["NULL", "2", "3"])
+def test_a_later_version_is_made_from_one_before_it(connection, table,
+                                                    source):
+    _version(connection, table)
+    with pytest.raises(driver.Error, match="CHECK"):
+        _version(connection, table, version="2", made_from=source)
+
+
+def test_a_moment_may_be_kept_in_an_empty_log(connection):
+    _version(connection, "moment_versions", last_message="NULL")
+
+
 def test_the_file_says_what_it_is_and_of_which_version(connection):
     assert connection.execute("PRAGMA application_id").fetchone()[0] == \
         int.from_bytes(b"PALC", "big")
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_the_index_is_written_in_the_transaction_of_its_row(memory,

@@ -87,6 +87,56 @@ class Message(NewMessage):
     number: int
 
 
+@dataclass(frozen=True)
+class Making:
+    """How a version of a record was made: when, an aware datetime, to the
+    millisecond; by which tool or command, in one word; and from which
+    version of the same record, None for the first."""
+
+    time: datetime
+    by: str
+    source: int | None
+
+
+@dataclass(frozen=True)
+class NewMoment:
+    """What a version of a moment holds: the agent's words, when they were
+    kept, as Making has its time, and the number of the newest message then,
+    None in an empty log."""
+
+    what: str
+    note: str
+    kept: datetime
+    last_message: int | None
+
+
+@dataclass(frozen=True)
+class Moment(NewMoment):
+    """A version of the moment of this number."""
+
+    number: int
+    version: int
+
+
+@dataclass(frozen=True)
+class Edit:
+    """An edit of a text: replace in the place of find."""
+
+    find: str
+    replace: str
+
+
+@dataclass(frozen=True)
+class Instructions:
+    """A version of the instructions: their whole text, and the edits that
+    made it of the version source, or none for one that no edit made."""
+
+    version: int
+    text: str
+    edits: tuple[Edit, ...]
+    source: int | None
+
+
 class Unit(Protocol):
     """One transaction."""
 
@@ -119,6 +169,42 @@ class Unit(Protocol):
         without an offset: a message is at or after the one, and before the
         other. A word may hold punctuation, and its parts are then found
         side by side."""
+        ...
+
+    def add_moment(self, number: int, version: int, moment: NewMoment,
+                   making: Making) -> None:
+        """Write a version of a moment, which is its current one from then
+        on. Its number is one more than that of the version before it, and
+        1 for a moment there was not."""
+        ...
+
+    def moments(self) -> list[Moment]:
+        """The current version of every moment, in the order of their
+        numbers. The core lets there be only so many."""
+        ...
+
+    def moment(self, number: int, version: int) -> Moment | None:
+        """That version of a moment."""
+        ...
+
+    def moment_versions(self, number: int, *, newest: int, skip: int,
+                        most: int) -> list[Moment]:
+        """The versions of a moment, the newest first, of those numbered up
+        to newest. Skips the first skip of them, and gives at most
+        `most`."""
+        ...
+
+    def add_instructions(self, version: int, text: str,
+                         edits: Sequence[Edit], making: Making) -> None:
+        """Write a version of the instructions, which is the current one
+        from then on. Its number is one more than the last, and 1 for the
+        first."""
+        ...
+
+    def instructions(self, version: int | None = None
+                     ) -> Instructions | None:
+        """That version of the instructions, or the current one. None when
+        there is none."""
         ...
 
 

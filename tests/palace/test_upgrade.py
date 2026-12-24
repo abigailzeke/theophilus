@@ -1,0 +1,339 @@
+"""The upgrade of a memory of version 1, from a file made by that version's
+own statements: what it keeps, the copy it leaves, and what a stop or a full
+disk leaves behind."""
+
+import os
+import resource
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from palace.core.failures import Failure
+from palace.core.memory import Memory
+from palace.outbound import sqlite
+from palace.outbound.sqlite import SqliteDatabase, driver, schema
+from palace.ports.db import StorageUnavailable
+from support import MEMORY_KEY, record, said
+
+# Version 1's statements, as they stood in the release that made them. They
+# are copied here, and not read from the code, so that nothing the code
+# becomes moves what an old file is.
+VERSION_1 = (
+    """CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        key TEXT NOT NULL UNIQUE,
+        time TEXT NOT NULL CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', time) IS time),
+        utc_offset INTEGER NOT NULL CHECK (
+            utc_offset BETWEEN -1439 AND 1439),
+        sender TEXT NOT NULL CHECK (sender IN ('user', 'agent')),
+        name TEXT NOT NULL CHECK (name <> ''),
+        text TEXT NOT NULL,
+        attachments TEXT NOT NULL CHECK (
+            json_valid(attachments) AND json_type(attachments) = 'array'),
+        CHECK (text <> '' OR json_array_length(attachments) > 0)
+    ) STRICT""",
+    """CREATE TRIGGER messages_not_deleted BEFORE DELETE ON messages
+    BEGIN SELECT RAISE(ABORT, 'a message is never deleted'); END""",
+    """CREATE TRIGGER messages_not_changed BEFORE UPDATE ON messages
+    BEGIN SELECT RAISE(ABORT, 'a message is never changed'); END""",
+    """CREATE VIRTUAL TABLE messages_text USING fts5 (
+        text, content = 'messages', content_rowid = 'id', """
+    """tokenize = 'porter unicode61 remove_diacritics 2')""",
+    """CREATE TRIGGER messages_indexed AFTER INSERT ON messages
+    BEGIN INSERT INTO messages_text (rowid, text)
+        VALUES (NEW.id, NEW.text); END""")
+
+TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
+         "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
+
+COPY = "memory.before-upgrade.db"
+
+
+def make_first(folder, *texts):
+    """A memory of version 1 in a folder, that holds these messages."""
+    connection = driver.connect(folder / "memory.db", MEMORY_KEY)
+    (folder / "memory.db").chmod(0o600)
+    connection.execute("PRAGMA journal_mode = WAL").fetchall()
+    for statement in VERSION_1:
+        connection.execute(statement)
+    connection.execute("PRAGMA application_id = 0x50414C43")
+    connection.execute("PRAGMA user_version = 1")
+    connection.execute("BEGIN")
+    connection.executemany(
+        "INSERT INTO messages (key, time, utc_offset, sender, name, text, "
+        "attachments) VALUES (?, '2026-12-07T10:15:00.000Z', 480, 'user', "
+        "'Ines', ?, '[]')", [(f"k{place}", text) for place, text in
+                             enumerate(texts, 1)])
+    connection.execute("COMMIT")
+    connection.close()
+
+
+def _database(folder):
+    return SqliteDatabase(folder / "memory.db", lambda: MEMORY_KEY)
+
+
+def _opened(folder):
+    database = _database(folder)
+    database.open()
+    return database
+
+
+def _version(path):
+    """The version of a file, which is left as it is."""
+    return driver.looked_at(path, MEMORY_KEY, schema.version_of)
+
+
+def _names(folder):
+    return sorted(path.name for path in folder.iterdir())
+
+
+@pytest.fixture
+def first(tmp_path):
+    make_first(tmp_path, *TEXTS)
+    assert _version(tmp_path / "memory.db") == 1
+    return tmp_path
+
+
+def _keeps_every_message(folder):
+    """Opened by this release, the memory has the messages of version 1, and
+    takes the next."""
+    database = _opened(folder)
+    memory = Memory(database, lambda: 4)
+    for number, text in enumerate(TEXTS, 1):
+        read = memory.read_message(f"message:{number}")["message"]
+        assert (read["text"], read["time"]) == (
+            text, "2026-12-07T18:15:00.000+08:00")
+    for words, number in (("HARBOURS", 1), ("walk cafe", 2)):
+        [row] = memory.search_text(words)["rows"]
+        assert row["id"] == f"message:{number}"
+    assert memory.record_message(**said("k1", TEXTS[0]))["created"] is False
+    assert memory.record_message(**said("next", "A boat"))[
+        "message_id"] == "message:4"
+    database.close()
+
+
+def test_the_messages_of_an_older_memory_are_found_and_read_as_before(first):
+    _keeps_every_message(first)
+    assert _version(first / "memory.db") == schema.VERSION == 2
+    assert _names(first) == [COPY, "memory.db"]
+
+
+def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
+    held = []
+    for name in ("old", "new"):
+        folder = tmp_path / name
+        folder.mkdir()
+        if name == "old":
+            make_first(folder, *TEXTS)
+        database = _opened(folder)
+        held.append((
+            set(database._connection.execute(
+                "SELECT type, name, tbl_name, sql FROM sqlite_master")),
+            *(database._connection.execute(f"PRAGMA {each}").fetchone()
+              for each in ("application_id", "user_version",
+                           "journal_mode"))))
+        database.close()
+    assert held[0] == held[1] and len(held[0][0]) > 10
+
+
+def test_the_copy_is_the_memory_as_it_was_and_opens_with_its_key(first):
+    _opened(first).close()
+    path = first / COPY
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    held = path.read_bytes()
+    for plain in ("harbour", "walk", "Ines", "SQLite format", "CREATE",
+                  "\u6771\u4eac"):
+        assert plain.encode() not in held
+    assert _version(path) == 1
+    with pytest.raises(StorageUnavailable, match="key does not open"):
+        driver.connect(path, "d4" * 32, reading=True)
+    # Put back in the memory's place, it is upgraded as any other.
+    path.replace(first / "memory.db")
+    _keeps_every_message(first)
+
+
+def test_a_copy_is_made_by_an_upgrade_alone(tmp_path):
+    """And by neither the first start of a memory nor one after it."""
+    for _ in range(2):
+        _opened(tmp_path).close()
+        assert _names(tmp_path) == ["memory.db"]
+
+
+def test_one_copy_is_kept_and_the_next_upgrade_replaces_it(first):
+    """With whatever a copy that was cut off left behind."""
+    (first / COPY).write_bytes(b"The copy of an upgrade long ago")
+    (first / f".{COPY}.new").write_bytes(b"Half of a copy" * 1_000)
+    _opened(first).close()
+    assert _version(first / COPY) == 1
+    assert _names(first) == [COPY, "memory.db"]
+
+
+def test_nothing_is_upgraded_that_the_copy_does_not_hold(first, monkeypatch):
+    """Nobody can write from before the copy until the upgrade is made."""
+    copied, refused = driver.copied, []
+
+    def written_to(path, key, copy):
+        other = driver.connect(path, key)
+        other.execute("PRAGMA busy_timeout = 0")
+        with pytest.raises(driver.Error, match="locked") as error:
+            other.execute("BEGIN IMMEDIATE")
+        refused.append(error)
+        other.close()
+        copied(path, key, copy)
+
+    monkeypatch.setattr(driver, "copied", written_to)
+    _opened(first).close()
+    assert len(refused) == 1
+
+
+# A stop, and a disk with no room.
+
+# Where a start is killed: as the copy is being written, once it has its
+# name, in the middle of the upgrade, and just before it is committed.
+KILLED = {
+    "in the copy": """
+        def copied(path, key, copy):
+            copy.write_bytes(b"half of it" * 1_000)
+            os._exit(9)
+        driver.copied = copied""",
+    "after the copy": """
+        keep = SqliteDatabase._keep_copy
+        def killed(self, key):
+            keep(self, key)
+            os._exit(9)
+        SqliteDatabase._keep_copy = killed""",
+    "in the upgrade": """
+        schema.STEPS = (schema.STEPS[0], (*schema.STEPS[1][:-1],
+                        "SELECT killed()", schema.STEPS[1][-1]))""",
+    "at its end": """
+        schema.STEPS = (schema.STEPS[0], (*schema.STEPS[1],
+                        "SELECT killed()"))"""}
+
+
+@pytest.mark.parametrize("where", KILLED)
+def test_a_start_killed_on_the_way_leaves_the_older_memory(first, where):
+    """The next start goes on from there."""
+    script = f"""if True:
+        import os, sys
+        from pathlib import Path
+        sys.path[:0] = {[str(Path(driver.__file__).parents[3])]!r}
+        from palace.outbound import sqlite
+        from palace.outbound.sqlite import SqliteDatabase, driver, schema
+        configure = sqlite._configure
+        def configured(connection):
+            configure(connection)
+            connection.create_function("killed", 0, lambda: os._exit(9))
+        sqlite._configure = configured
+        {KILLED[where].strip()}
+        SqliteDatabase(Path({str(first / "memory.db")!r}),
+                       lambda: {MEMORY_KEY!r}).open()"""
+    assert subprocess.run([sys.executable, "-c", script], timeout=60
+                          ).returncode == 9
+    assert _version(first / "memory.db") == 1
+    # The copy is whole or is not there.
+    if where == "in the copy":
+        assert not (first / COPY).exists()
+    else:
+        assert _version(first / COPY) == 1
+    _keeps_every_message(first)
+    assert _version(first / COPY) == 1
+    assert _names(first) == [COPY, "memory.db"]
+
+
+def _no_room_for_the_copy(monkeypatch, limit):
+    """The copy's own writes fail, past the largest file this process may
+    write for a while."""
+    copied = driver.copied
+
+    def cut_short(*given):
+        limit(3 * 4096)
+        try:
+            copied(*given)
+        finally:
+            limit(None)
+
+    monkeypatch.setattr(driver, "copied", cut_short)
+
+
+def _a_full_disk_for_the_copy(monkeypatch, limit):
+    """What SQLite says of a disk with no room, which no test can fill."""
+    def full(path, key, copy):
+        copy.write_bytes(b"half of it" * 1_000)
+        error = driver.Error("database or disk is full")
+        error.sqlite_errorcode = 13
+        raise error
+
+    monkeypatch.setattr(driver, "copied", full)
+
+
+def _no_room_for_the_upgrade(monkeypatch, limit):
+    """The memory itself takes no page more."""
+    configure = sqlite._configure
+
+    def configured(connection):
+        configure(connection)
+        pages = connection.execute("PRAGMA page_count").fetchone()[0]
+        connection.execute(f"PRAGMA max_page_count = {pages}")
+
+    monkeypatch.setattr(sqlite, "_configure", configured)
+
+
+@pytest.fixture
+def limit():
+    """Sets the largest file this process may write, or for None takes that
+    limit away."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+    def limit(most):
+        resource.setrlimit(resource.RLIMIT_FSIZE, (
+            soft if most is None else most, hard))
+
+    yield limit
+    limit(None)
+
+
+@pytest.mark.parametrize("no_room, reason, left", [
+    (_no_room_for_the_copy, "failed", ["memory.db"]),
+    (_a_full_disk_for_the_copy, "disk_full", ["memory.db"]),
+    (_no_room_for_the_upgrade, "disk_full", [COPY, "memory.db"])])
+def test_a_disk_with_no_room_leaves_the_older_memory_and_says_so(
+        first, monkeypatch, limit, no_room, reason, left):
+    """Every call says why, and with room again the next start goes on."""
+    no_room(monkeypatch, limit)
+    database = _database(first)
+    with pytest.raises(StorageUnavailable) as told:
+        database.open()
+    assert told.value.reason == reason
+    with pytest.raises(Failure) as failure:
+        Memory(database, lambda: 4).search_text("harbour")
+    assert (failure.value.kind, failure.value.reason) == (
+        "storage_unavailable", reason)
+    monkeypatch.undo()
+    assert _version(first / "memory.db") == 1
+    assert _names(first) == left
+    _keeps_every_message(first)
+
+
+def test_a_copy_that_cannot_be_written_leaves_the_older_memory(first):
+    (first / f".{COPY}.new").mkdir()
+    with pytest.raises(StorageUnavailable, match="the copy that is kept"
+                       ) as told:
+        _opened(first)
+    assert told.value.reason == "no_access"
+    assert _version(first / "memory.db") == 1
+
+
+def test_a_copy_that_does_not_open_stops_the_upgrade(first, monkeypatch):
+    """And the copy before it stays."""
+    (first / COPY).write_bytes(b"The copy of an upgrade long ago")
+    monkeypatch.setattr(driver, "copied", lambda path, key, copy:
+                        copy.write_bytes(os.urandom(8192)))
+    with pytest.raises(StorageUnavailable):
+        _opened(first)
+    assert _version(first / "memory.db") == 1
+    assert (first / COPY).read_bytes() == b"The copy of an upgrade long ago"
+    assert _names(first) == [COPY, "memory.db"]

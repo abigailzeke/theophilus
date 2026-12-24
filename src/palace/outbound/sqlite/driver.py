@@ -123,6 +123,21 @@ def looked_at(path: Path, key: str,
                 return found
 
 
+def copied(path: Path, key: str, copy: Path) -> None:
+    """Copy the file at path into the empty file at copy, as it is at one
+    moment, encrypted with the same key.
+
+    SQLite writes the copy anew, with the file's version and its mark, and a
+    failure says what it is. Of the other ways that SQLCipher has, its own
+    export leaves both out, and the errors of the backup interface have no
+    code in this driver, so that a full disk is not told from the rest. The
+    bytes alone are never copied: to open the file by any other means lets
+    go of the locks that this process holds on it."""
+    with translated(), closing(connect(path, key,
+                                       reading=True)) as connection:
+        connection.execute("VACUUM INTO ?", (str(copy),))
+
+
 def scratch() -> Connection:
     """A database in this process's memory alone, never in a file."""
     connection = _sqlcipher.connect(":memory:", isolation_level=None,
