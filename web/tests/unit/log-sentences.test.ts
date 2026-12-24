@@ -249,6 +249,7 @@ describe('a sentence for every entry of the design', () => {
       not_choices: 'the dashboard’s file is damaged',
       newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
       memory_unavailable: 'the memory is unavailable',
+      conversation_unavailable: 'the conversation cannot be opened',
       queue_unread: 'the work queue cannot be read',
       constructor: 'constructor',
     }

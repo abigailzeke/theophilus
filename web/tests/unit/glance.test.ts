@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { drawnBlocks, panelsOf } from '../../src/lib/dashboard'
 import { glanceOf, type Glance } from '../../src/lib/glance'
 import { MARKS } from '../../src/lib/panel-mark'
+import { bannerFor } from '../../src/lib/store'
 import { NOW, UNHEARD, failed, madeUp, rule, strangeWords, type Given } from './made-up-panels'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
@@ -91,6 +92,17 @@ describe('what leads a panel at a glance', () => {
     expect(says({ failure: 'failed', tool: 'connection:trains', state: 'needs sign-in' })).toBe('Needs sign-in. Could not refresh.')
     // Read before, and holding nothing then.
     expect(says({ failure: 'failed' })).toBe('Could not refresh.')
+  })
+
+  it('says of a conversation that cannot be read what the banner over it says, whatever the reason, before a panel of it was ever read and after', () => {
+    for (const reason of ['key_missing', 'key_refused', 'key_or_file', 'other_version', 'in_use', 'no_access', 'other_program', 'disk_full', 'failed', 'toString', undefined]) {
+      const banner = bannerFor({ silent: false, shut: reason ?? '', behind: false, memoryDown: false })
+      expect(banner).toMatch(/^The conversation cannot be opened\./)
+      expect(glance({ failure: 'conversation_unavailable', reason, at: null })).toMatchObject({ lead: { kind: 'nothing', text: banner }, failure: banner })
+      expect(glance({ failure: 'conversation_unavailable', reason, blocks: [text('A line')] }).failure).toBe(banner)
+    }
+    // The reason of no other failure is one the App knows.
+    expect(glance({ failure: 'memory_unavailable', reason: 'key_missing' }).failure).toBe('The memory is unavailable.')
   })
 })
 

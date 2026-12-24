@@ -29,12 +29,14 @@ picture, that is gone or cannot be opened, or that is larger than a panel's
 picture may be, is shown without a picture. A path that no block takes is
 never given: its file is listed without a picture, and a question about it
 has its name alone. No model is called. Data that cannot be read
-raises NotFilled for a memory that is unavailable and for a queue that is
-unread, and whatever else was raised as it is. An unavailable memory fails
+raises NotFilled for a memory that is unavailable, for a conversation that
+is, with the reason its record gives, and for a queue that is unread, and
+whatever else was raised as it is. An unavailable memory fails
 the context's panel as it does its own, where there is a reading, since when
 it is next updated is the memory's to say."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -134,6 +136,18 @@ QUEUE_UNREAD = "queue_unread"
 Blocks = list[dict[str, Any]]
 
 
+@contextmanager
+def _read() -> Iterator[None]:
+    """Raise NotFilled for what the memory or the conversation's record
+    raises when it cannot be read."""
+    try:
+        yield
+    except (MemoryUnavailable, MemoryKeyUnavailable) as error:
+        raise NotFilled(MEMORY_UNAVAILABLE) from error
+    except ConversationUnavailable as error:
+        raise NotFilled(CONVERSATION_UNAVAILABLE, error.reason) from error
+
+
 class OwnData:
     """The server's own panels, read through what it is given.
 
@@ -195,12 +209,8 @@ class OwnData:
              "time": item.asked.isoformat()} for item in items]}]
 
     def _memory(self) -> Blocks:
-        try:
+        with _read():
             update = self._update()
-        except (MemoryUnavailable, MemoryKeyUnavailable) as error:
-            raise NotFilled(MEMORY_UNAVAILABLE) from error
-        except ConversationUnavailable as error:
-            raise NotFilled(CONVERSATION_UNAVAILABLE) from error
         tone, text = STANDINGS[update["latest"]]
         last, upcoming = update["updated_at"], update["next_update_at"]
         blocks: Blocks = [{"kind": STATUS, "tone": tone, "text": text}]
@@ -212,14 +222,12 @@ class OwnData:
         return blocks
 
     def _session(self) -> Blocks:
-        try:
+        with _read():
             tokens, window = self._context()
             # One number without the other is no share, as in the App.
             if tokens is None or window is None or tokens < 0 or window <= 0:
                 return [{"kind": TEXT, "text": NO_READING}]
             upcoming = self._next_update()
-        except (MemoryUnavailable, MemoryKeyUnavailable) as error:
-            raise NotFilled(MEMORY_UNAVAILABLE) from error
         pairs = [{"name": USED, "value": TOKENS_USED.format(tokens, window)}]
         if upcoming is not None:
             pairs.append({"name": NEXT_MEMORY_UPDATE, "time": upcoming})

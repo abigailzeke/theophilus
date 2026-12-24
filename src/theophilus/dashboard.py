@@ -110,9 +110,10 @@ class Dashboard:
         tool is the ID of the tool it shows, or None; state that tool's, one
         of the registry's, NOT_SEEN for a tool that neither the registry
         nor unseen knows, and None for a panel that shows no tool. failure
-        is None, or a word for why it could not be filled; blocks are those
-        that fit, and [] for a panel that is hidden, that has nothing to say
-        or that could not be filled."""
+        is None, or a word for why it could not be filled, and then
+        "reason", where there is one, is a word for why that is; blocks are
+        those that fit, and [] for a panel that is hidden, that has nothing
+        to say or that could not be filled."""
         chosen = self._choices.read()
         places = {id: at for at, id in enumerate(chosen.order)}
         # Those with no place stay last, and as they are listed.
@@ -191,21 +192,24 @@ class Dashboard:
     def _panel(self, definition: Definition, tool: Entry | None,
                chosen: Mapping[str, bool]) -> dict[str, Any]:
         shown = chosen.get(definition.id, definition.shown)
-        blocks, failure = self._filled(definition, tool) if shown \
-            else ([], None)
         return {"id": definition.id, "title": definition.title,
                 "mark": definition.mark, "lead": definition.lead,
                 "tool": definition.tool,
                 "state": None if definition.tool is None else
                 NOT_SEEN if tool is None else tool.state,
-                "shown": shown, "failure": failure, "blocks": blocks}
+                "shown": shown,
+                **(self._filled(definition, tool) if shown else
+                   {"failure": None, "blocks": []})}
 
-    def _filled(self, definition: Definition, tool: Entry | None
-                ) -> tuple[list[dict[str, Any]], str | None]:
+    def _filled(self, definition: Definition,
+                tool: Entry | None) -> dict[str, Any]:
         """Return a panel's blocks and no failure, or none and why."""
         try:
-            return list(self._fill(definition, tool).blocks), None
+            return {"failure": None,
+                    "blocks": list(self._fill(definition, tool).blocks)}
         except NotFilled as error:
-            return [], error.reason
+            return {"failure": error.reason, "blocks": [],
+                    **({} if error.cause is None else
+                       {"reason": error.cause})}
         except Exception:
-            return [], FAILED
+            return {"failure": FAILED, "blocks": []}

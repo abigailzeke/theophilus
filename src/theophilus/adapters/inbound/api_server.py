@@ -2902,7 +2902,8 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     them.
 
     Returns {"panels": [{"id", "title", "mark", "lead", "tool", "state",
-    "shown", "failure", "blocks"}, ...]}, as theophilus.dashboard joins them:
+    "shown", "failure", "blocks"}, ...]}, as theophilus.dashboard joins them,
+    with "reason" beside them where it says so:
 
       id       the panel's own, by which PUT /api/dashboard/<id> takes it; a
                panel that shows a tool and has no definition of its own has
@@ -2921,6 +2922,8 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
       shown    whether it is shown, by the user's choice or by default
       failure  null, or why it could not be filled: "memory_unavailable",
                "conversation_unavailable", "queue_unread" or "failed"
+      reason   beside "conversation_unavailable" alone: why, in the word a
+               route that reads the conversation is refused with
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now, the first the one a glance at
                the panel shows; [] for a panel that is hidden, that has

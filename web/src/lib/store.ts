@@ -50,7 +50,7 @@ import { describe } from './requests'
 import { conversationModel, memoryOf, type MemoryUpdates } from './top'
 import { createTray } from './tray'
 import { timeOf } from './when'
-import { W } from './words'
+import { W, conversationShut, sentenceFor } from './words'
 
 export type Action = 'send_again' | 'send_as_new' | 'confirm_names' | null
 
@@ -313,7 +313,7 @@ export interface Causes {
 // The banner's sentence, for the gravest cause there is, or null for none.
 export function bannerFor(causes: Causes): string | null {
   if (causes.silent) return W.serverSilent
-  if (causes.shut !== null) return Object.hasOwn(W.conversationShut, causes.shut) ? W.conversationShut[causes.shut] : W.conversationShutOther
+  if (causes.shut !== null) return conversationShut(causes.shut)
   if (causes.behind) return W.conversationBehind
   return causes.memoryDown ? W.memoryDown : null
 }
@@ -342,10 +342,8 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
     case 'unsupported_media_type':
     case 'unreadable':
       return { sentence: W.failure[kind], action: 'send_again' }
-    case 'conversation_unavailable': {
-      const { reason = '' } = outcome
-      return { sentence: Object.hasOwn(W.failure.conversationNotSaved, reason) ? W.failure.conversationNotSaved[reason] : W.failure.conversation_unavailable, action: 'send_again' }
-    }
+    case 'conversation_unavailable':
+      return { sentence: sentenceFor(outcome.reason ?? '', W.failure.conversationNotSaved, W.failure.conversation_unavailable), action: 'send_again' }
     case 'already_sent':
       return { sentence: W.failure.already_sent, action: 'send_as_new' }
     case 'id_taken':

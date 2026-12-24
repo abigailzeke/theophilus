@@ -94,13 +94,15 @@ _DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 
 
 class NotFilled(Exception):
-    """What a panel holds could not be read. reason is a word for why,
-    which the App is given in place of the blocks; the message holds
-    nothing of what was read."""
+    """What a panel holds could not be read. reason is a word for why, and
+    cause a word for why that is, or None where whoever was read gave none.
+    The App is given both in place of the blocks; the message holds nothing
+    of what was read."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, cause: str | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.cause = cause
 
 
 @dataclass(frozen=True)

@@ -8,8 +8,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
-import { createDashboard, drawnBlocks, panelsOf, sentenceFor, type Panel } from '../../src/lib/dashboard'
-import { W } from '../../src/lib/words'
+import { createDashboard, drawnBlocks, panelsOf, type Panel } from '../../src/lib/dashboard'
+import { W, sentenceFor } from '../../src/lib/words'
 import { settle } from './fake'
 
 const TIME = '2026-12-24T04:00:00+08:00'
@@ -81,7 +81,7 @@ describe('an answer', () => {
     })!
     const time = { date: new Date(TIME), whole: false }
     expect(shaped).toEqual({
-      id: 'all', title: 'The all', mark: 'mail', lead: 'who', tool: 'account:claude.ai Example Mail', state: 'connected', shown: true, failure: null,
+      id: 'all', title: 'The all', mark: 'mail', lead: 'who', tool: 'account:claude.ai Example Mail', state: 'connected', shown: true, failure: null, reason: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
         { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null }] },
@@ -134,6 +134,8 @@ describe('an answer', () => {
     expect(shaped.map(({ id, title }) => [id, title])).toEqual([['one', 'The one'], ['five', 'The five']])
     expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null }] }, { kind: 'text', text: 'kept' }])
     expect(shaped[1]).toMatchObject({ blocks: [], failure: null })
+    const [refused] = panelsOf({ panels: [panel('six', { blocks: [], failure: 'conversation_unavailable', reason: 'key_missing' })] })!
+    expect(refused).toMatchObject({ failure: 'conversation_unavailable', reason: 'key_missing' })
   })
 
   it('passes over a question with no number or no words, and takes one number once; one that asks for what this App does not know is to be answered', () => {
@@ -287,11 +289,11 @@ describe('a panel refreshed at its own control', () => {
 
 describe('a panel the server could not fill', () => {
   it('says why until the answer to its refresh comes, and then what that answer says', async () => {
-    const one = await opened(panel('memory', { blocks: [], failure: 'memory_unavailable' }), panel('usage'))
+    const one = await opened(panel('memory', { blocks: [], failure: 'conversation_unavailable', reason: 'key_missing' }), panel('usage'))
     one.dashboard.refresh('memory')
-    expect(one.state.panels[0]).toMatchObject({ refreshing: true, failure: 'memory_unavailable' })
+    expect(one.state.panels[0]).toMatchObject({ refreshing: true, failure: 'conversation_unavailable', reason: 'key_missing' })
     await one.read(UNREACHABLE)
-    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable' })
+    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable', reason: null })
     one.dashboard.refresh('memory')
     expect(one.state.panels[0].failure).toBe('unreachable')
     await one.read(ok(panel('memory'), panel('usage')))

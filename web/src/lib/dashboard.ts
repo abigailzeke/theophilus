@@ -125,7 +125,7 @@ export type Block =
 // A panel as the server gives one: its ID and title; its mark, and the lead
 // of its list; the ID of the tool it shows and that tool's state, or null
 // for each; whether it is shown; its blocks; and why it could not be
-// filled, or null.
+// filled, or null, with the reason for that where the server gives one.
 export interface Panel {
   id: string
   title: string
@@ -136,6 +136,7 @@ export interface Panel {
   shown: boolean
   blocks: Block[]
   failure: string | null
+  reason: string | null
 }
 
 // A panel with when what it shows was read, or null where it never was.
@@ -208,9 +209,9 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
 
 const blockOf = (given: Shaped): Block | null => (typeof given.kind === 'string' && Object.hasOwn(BLOCKS, given.kind) ? BLOCKS[given.kind as Block['kind']](given) : null)
 
-function panelOf({ id, title, mark, lead, tool, state, shown, blocks, failure }: Shaped): Panel | null {
+function panelOf({ id, title, mark, lead, tool, state, shown, blocks, failure, reason }: Shaped): Panel | null {
   if (!isText(id) || !isText(title) || typeof shown !== 'boolean') return null
-  return { id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', tool: orNull(tool), state: orNull(state), shown, blocks: shapedOf(blocks, blockOf), failure: orNull(failure) }
+  return { id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', tool: orNull(tool), state: orNull(state), shown, blocks: shapedOf(blocks, blockOf), failure: orNull(failure), reason: orNull(reason) }
 }
 
 // Shapes the answer of each route: its panels, once each by their ID, in
@@ -271,9 +272,6 @@ function answerOf(result: Result<unknown>): { panels: Panel[] } | { kind: string
   const panels = panelsOf(result.data)
   return panels ? { panels } : { kind: FAILED }
 }
-
-// The sentence for a kind of failure: its own among `sentences`, or `other`.
-export const sentenceFor = (kind: string, sentences: Record<string, string>, other: string): string => (Object.hasOwn(sentences, kind) ? sentences[kind] : other)
 
 export type DashboardPhase = 'reading' | 'failed' | 'shown'
 
@@ -338,7 +336,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     if (isDue) return void readNow()
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
     for (const panel of held.panels) {
-      if (panel.refreshing && 'kind' in answer) panel.failure = answer.kind
+      if (panel.refreshing && 'kind' in answer) Object.assign(panel, { failure: answer.kind, reason: null })
       panel.refreshing = false
     }
   }

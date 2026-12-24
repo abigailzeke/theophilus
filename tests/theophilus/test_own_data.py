@@ -323,19 +323,31 @@ def test_with_no_next_update_known_the_memory_has_no_second_line(own):
         {"kind": "status", "tone": "waiting", "text": "Not updated yet"}]
 
 
-@pytest.mark.parametrize("error, word", [
-    (MemoryUnavailable, "memory_unavailable"),
-    (MemoryKeyUnavailable, "memory_unavailable"),
-    (ConversationUnavailable, "conversation_unavailable")])
-def test_a_memory_or_a_record_that_is_unavailable_is_said_by_a_word(
-        error, word):
-    def broken():
-        raise error("palace.db at /a/secret/place")
-    own = alone(update=broken)
+PLACE = "palace.db at /a/secret/place"
+UNAVAILABLE = pytest.mark.parametrize("error, word, cause", [
+    (MemoryUnavailable(PLACE), "memory_unavailable", None),
+    (MemoryKeyUnavailable(PLACE), "memory_unavailable", None),
+    (ConversationUnavailable(PLACE, reason="key_missing"),
+     "conversation_unavailable", "key_missing")], ids=lambda given:
+    type(given).__name__ if isinstance(given, Exception) else "")
+
+
+def not_filled(own, panel):
+    """Why a panel is not filled, and why that is, with every panel that
+    reads neither the memory nor the conversation filled all the same."""
     with pytest.raises(NotFilled) as raised:
-        own.read("memory")
-    assert (raised.value.reason, str(raised.value)) == (word, word)
+        own.read(panel)
+    assert str(raised.value) == raised.value.reason
     assert own.read("queue") and own.read("usage") and own.read("files")
+    return raised.value.reason, raised.value.cause
+
+
+@UNAVAILABLE
+def test_a_memory_or_a_record_that_is_unavailable_is_said_by_a_word(
+        error, word, cause):
+    def broken():
+        raise error
+    assert not_filled(alone(update=broken), "memory") == (word, cause)
 
 
 # The context.
@@ -390,18 +402,14 @@ def test_with_no_next_update_known_the_context_leaves_it_out():
             {"name": "Used", "value": "18,000 of 200,000 tokens"}]}, RESET]
 
 
-@pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
+@UNAVAILABLE
 @pytest.mark.parametrize("read_of", ["context", "next_update"])
-def test_an_unavailable_memory_fails_the_context_as_it_does_its_own(error,
-                                                                    read_of):
+def test_what_is_unavailable_fails_the_context_as_it_does_the_memorys_own(
+        error, word, cause, read_of):
     def broken():
-        raise error("palace.db at /a/secret/place")
+        raise error
     own = alone(**{"context": lambda: (18000, 200000), read_of: broken})
-    with pytest.raises(NotFilled) as raised:
-        own.read("context")
-    assert (raised.value.reason, str(raised.value)) == \
-        ("memory_unavailable", "memory_unavailable")
-    assert own.read("queue") and own.read("usage") and own.read("files")
+    assert not_filled(own, "context") == (word, cause)
 
 
 def test_the_next_update_is_told_with_no_message_read(memory):

@@ -788,11 +788,11 @@ def test_a_record_that_does_not_open_never_refuses_a_start_and_says_why(
             continue
         status, _, body = get(theophilus, path)
         assert (status, json.loads(body)) == (503, refused), path
-    [panel] = [panel for panel in json.loads(
-        get(theophilus, "/api/dashboard")[2])["panels"]
-        if panel["id"] == "memory"]
-    assert (panel["failure"], panel["blocks"]) == \
-        ("conversation_unavailable", [])
+    panels = {panel["id"]: panel for panel in json.loads(
+        get(theophilus, "/api/dashboard")[2])["panels"]}
+    for panel in (panels["memory"], panels["context"]):
+        assert (panel["failure"], panel["reason"], panel["blocks"]) == \
+            ("conversation_unavailable", reason, [])
 
     asked = eventually(lambda: [
         entry for entry in named(theophilus, "request")

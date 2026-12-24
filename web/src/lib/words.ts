@@ -381,6 +381,7 @@ const queueRefused = (f: Facts): Said => [t(': '), why(f, QUEUE_REFUSED), t('.')
 // could not be read or changed.
 const DASHBOARD_REFUSED: Record<string, string> = {
   memory_unavailable: 'the memory is unavailable',
+  conversation_unavailable: 'the conversation cannot be opened',
   queue_unread: 'the work queue cannot be read',
   cannot_read: 'the dashboard’s file cannot be read',
   not_a_file: 'the dashboard’s file is not a regular file',
@@ -1441,7 +1442,8 @@ export const W = {
     empty: 'No panels are shown.',
     refresh: (title: string) => `Refresh ${isolated(title)}`,
     refreshing: 'Refreshing…',
-    // Why a panel could not be filled, by the server's word for it; and,
+    // Why a panel could not be filled, by the server's word for it, but for
+    // a conversation that cannot be read, which conversationShut() says; and,
     // where there is none for it here, that a panel never read could not be
     // loaded, or that one read before could not be refreshed.
     notLoaded: 'Could not load this panel.',
@@ -2041,3 +2043,12 @@ export const W = {
     ],
   },
 } as const
+
+// The sentence for a word of the server's: its own among `sentences`, or
+// `other`.
+export const sentenceFor = (word: string, sentences: Record<string, string>, other: string): string => (Object.hasOwn(sentences, word) ? sentences[word] : other)
+
+// Why the conversation cannot be read, by the reason the server gives, or ''
+// where it gave none. The banner says it, and each panel of the dashboard
+// that reads the conversation.
+export const conversationShut = (reason: string): string => sentenceFor(reason, W.conversationShut, W.conversationShutOther)

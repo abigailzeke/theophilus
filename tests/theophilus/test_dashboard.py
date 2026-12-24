@@ -347,8 +347,15 @@ def test_a_panel_that_cannot_be_filled_says_why_and_stops_no_other(world):
     first, _, last = world.panels()
     assert (first["blocks"], first["failure"]) == ([], "memory_unavailable")
     assert (last["blocks"], last["failure"]) == ([LINE], None)
+    assert "reason" not in first and "reason" not in last
+    world.blocks["weather"] = NotFilled("conversation_unavailable",
+                                        "key_missing")
+    [first, *_] = world.panels()
+    assert (first["blocks"], first["failure"], first["reason"]) == \
+        ([], "conversation_unavailable", "key_missing")
     world.blocks["weather"] = RuntimeError("a sentence of somebody's")
-    assert world.panel("weather")["failure"] == "failed"
+    first = world.panel("weather")
+    assert first["failure"] == "failed" and "reason" not in first
 
 
 def test_blocks_that_do_not_fit_the_definition_are_not_given(world):

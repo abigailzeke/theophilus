@@ -31,10 +31,10 @@
 // as what it holds now.
 
 import { shareReading } from './context'
-import { onlyLine, sentenceFor, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
+import { onlyLine, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
 import { momentParts, type Moment, type MomentParts } from './moments'
 import type { Mark } from './panel-mark'
-import { W, endsSentence, isolated } from './words'
+import { W, conversationShut, endsSentence, isolated, sentenceFor } from './words'
 
 // A second line: what is said of a time, as "Next update" or "Resets", and
 // the time; or either alone.
@@ -71,9 +71,17 @@ export interface Glance {
   sentence: string
 }
 
+// Why a panel could not be filled, in words: of a conversation that cannot
+// be read, those the conversation itself is shown with.
+function failureOf({ failure, reason, at }: ReadPanel): string | null {
+  if (failure === null) return null
+  if (failure === 'conversation_unavailable') return conversationShut(reason ?? '')
+  return sentenceFor(failure, W.dashboard.notFilledFor, at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
+}
+
 export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const line = onlyLine(panel)
-  const failure = panel.failure === null ? null : sentenceFor(panel.failure, W.dashboard.notFilledFor, panel.at ? W.dashboard.notRefreshed : W.dashboard.notLoaded)
+  const failure = failureOf(panel)
   const state = stateFirst(panel)
   // A connected tool's one line stands under its state.
   const first: Block | undefined = state ? { ...state, note: state.tone === 'good' ? line : null } : panel.blocks[0]
