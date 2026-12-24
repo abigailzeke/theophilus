@@ -101,7 +101,8 @@ watch([order, held], ([, now], [, was]) => {
 
 // What has the focus loses it as its thing is written elsewhere in the page,
 // and is given it back once the wall is drawn, which may be more than once
-// for one change.
+// for one change; or as its thing is made inert in the hand, and is given it
+// back once that is let go.
 let focused: HTMLElement | null = null
 onBeforeUpdate(() => {
   const { activeElement } = document
@@ -109,7 +110,7 @@ onBeforeUpdate(() => {
 })
 onUpdated(() => {
   if (document.activeElement === document.body) focused?.focus({ preventScroll: true })
-  focused = null
+  if (held.value === null) focused = null
 })
 </script>
 

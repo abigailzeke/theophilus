@@ -85,6 +85,28 @@ describe('the wall', () => {
     drawnAnew = () => [...root.querySelectorAll('button')].find((button) => button.textContent === 'c')!.focus()
     expect(await step(1)).toEqual([1, 'c'])
   })
+
+  it('gives the focus back to what had it in a thing that its caller makes inert in the hand, once it is let go, however', async () => {
+    const button = [...root.querySelectorAll('button')].find((each) => each.textContent === 'b')!
+    const has = () => (document.activeElement === document.body ? null : document.activeElement!.textContent)
+    const seen: (string | null)[] = []
+    for (const go of [() => on('b', 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+      button.focus()
+      await lift('b')
+      // As a browser takes it from what is inert, once that is drawn.
+      button.blur()
+      seen.push(has())
+      go()
+      await nextTick()
+      seen.push(has())
+      on('b', 'pointerup')
+    }
+    // It is given once, and not again to one that has lost it since.
+    button.blur()
+    shown.things = [...shown.things, thing('new')]
+    await nextTick()
+    expect([...seen, has()]).toEqual([null, 'b', null, 'b', null])
+  })
 })
 
 describe('a thing that is carried', () => {
