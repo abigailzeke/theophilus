@@ -128,15 +128,16 @@ describe('a tile with fewer columns than its size spans', () => {
 })
 
 describe('what leads a tile', () => {
-  it('is a time by its day, its hour and its title', async () => {
+  it('is a time by its day, its hour and its title, the hour first where it is wide, so that the day stands beside it', async () => {
     expect((await tile(list('time', ...EVENTS))).lead()).toEqual(['Today', '18:30', 'Call with Nina'])
+    expect((await tile(list('time', ...EVENTS), 'wide')).lead()).toEqual(['18:30', 'Today', 'Call with Nina'])
     expect((await tile(list('time', { title: 'Holiday', time: '2027-04-30' }))).lead()).toEqual(['30 April', 'Holiday'])
   })
 
   it('has what follows it at the foot of a tall tile alone, whatever leads: a list’s next items, the questions that wait after the first, or what a second block holds', async () => {
     const after = async (given: Given) => {
       expect((await tile(given)).part('tile-after')).toBeNull()
-      return [...(await tile(given, 'tall')).part('tile-after')!.children].map(drawnRuns)
+      return [...(await tile(given, 'tall')).root.querySelectorAll('[data-testid=tile-after]')].map(drawnRuns)
     }
     expect(await after(list('time', ...EVENTS))).toEqual([['Monday 07:10', 'Flight to Florence'], ['Lunch']])
     expect(await after(list('who', LETTER, { title: 'Nina' }))).toEqual([['Nina']])
@@ -150,11 +151,14 @@ describe('what leads a tile', () => {
     expect((await tile({ blocks: [{ kind: 'questions', items: QUESTIONS.map((one) => ({ ...one, answered: true })) }] })).lead()).toEqual(['3 answered'])
   })
 
-  it('is whoever wrote by the monogram, the name, when, the note and the detail: the hour where it was today, and the day before that', async () => {
-    for (const size of ['small', 'wide', 'tall'] as const) {
+  it('is whoever wrote by the monogram, the name, when, the note and the detail, and on a small tile by the name, when and the note alone: the hour where it was today, and the day before that', async () => {
+    const letters = () => made!.root.querySelector('[data-slot=monogram]')?.textContent!.trim() ?? null
+    for (const size of ['wide', 'tall'] as const) {
       expect((await tile(list('who', LETTER), size)).lead()).toEqual(['Casa Lucerna', '07:52', 'Your arrival on Monday', 'Asks what time you arrive.'])
-      expect(made!.root.querySelector('[data-slot=monogram]')!.textContent!.trim()).toBe('CL')
+      expect(letters()).toBe('CL')
     }
+    expect((await tile(list('who', LETTER))).lead()).toEqual(['Casa Lucerna', '07:52', 'Your arrival on Monday'])
+    expect(letters()).toBeNull()
     expect((await tile(list('who', { ...LETTER, time: at(14, 7) }))).lead()[1]).toBe('Yesterday')
     expect((await tile(list('who', { title: 'Nina' }))).lead()).toEqual(['Nina'])
   })
@@ -177,8 +181,8 @@ describe('what leads a tile', () => {
     expect(drawn()).toEqual([address, false])
   })
 
-  it('is a title with its note, when it is and how many more there are', async () => {
-    expect((await tile(list('title', { title: 'Which night?', note: 'Tuesday', time: at(15, 8) }, ...EVENTS))).lead()).toEqual(['Which night?', 'Tuesday', 'Today 08:00 · 3 more'])
+  it('is a title over one line of its note, how many more there are and when it is, in the order in which they are kept', async () => {
+    expect((await tile(list('title', { title: 'Which night?', note: 'Tuesday', time: at(15, 8) }, ...EVENTS))).lead()).toEqual(['Which night?', 'Tuesday', '·', '3 more', '·', 'Today 08:00'])
     expect((await tile(list('title', { title: 'Which night?' }, ...EVENTS))).lead()).toEqual(['Which night?', '3 more'])
     expect((await tile(list('title', { title: 'Which night?', time: '2027-04-14' }))).lead()).toEqual(['Which night?', 'Yesterday'])
     expect((await tile(list('title', { title: 'Which night?' }))).lead()).toEqual(['Which night?'])
@@ -223,10 +227,10 @@ describe('what leads a tile', () => {
 })
 
 describe('a tile whose panel is being read', () => {
-  it('for the first time has a shape in place of the words, and says once that it is loading, its title its whole name', async () => {
+  it('for the first time has two shapes in place of the words, and says once that it is loading, its title its whole name', async () => {
     for (const given of [{ at: null }, { at: null, failure: 'memory_unavailable', refreshing: true }, { at: null, failure: 'failed', refreshing: true, count: 3 }]) {
       const { root, part } = await tile({ title: 'Calendar of mine', ...given })
-      expect(root.querySelectorAll('[data-slot=skeleton]').length).toBeGreaterThan(2)
+      expect(part('tile-loading')!.querySelectorAll('[data-slot=skeleton]').length).toBe(2)
       // The shapes say that it is being read, asked for again or not.
       expect(root.querySelector('[data-slot=spinner]')).toBeNull()
       expect([part('tile-lead'), part('tile-failed'), part('tile-age'), part('tile-count'), part('panel-tile')!.dataset.ground]).toEqual([null, null, null, null, 'plain'])
@@ -402,7 +406,7 @@ describe('a tile’s failure', () => {
   it('leaves the state that came with it as large as any, on its ground and with its mark behind it, and makes one of before no larger than the words round it', async () => {
     const looks = async (given: Given, size?: PanelSize) => {
       const { root, part } = await tile({ tool: 'a', failure: 'failed', at: READ, ...given }, size)
-      return [part('panel-tile')!.dataset.ground, root.querySelector('[data-testid=tile-lead] p')!.classList.contains('text-lead'), root.querySelectorAll('[data-testid=panel-mark]').length]
+      return [part('panel-tile')!.dataset.ground, part('tile-lead')!.firstElementChild!.classList.contains('text-lead'), root.querySelectorAll('[data-testid=panel-mark]').length]
     }
     expect([await looks({ state: 'needs sign-in' }), await looks({ state: 'failed', at: null }), await looks({ state: 'connected', ...LINE }, 'tall')]).toEqual([['wanting', true, 2], ['wrong', true, 2], ['plain', true, 1]])
     expect([await looks({ state: 'needs sign-in', unanswered: true }), await looks({ state: 'connected', unanswered: true, ...LINE }, 'tall')]).toEqual([['wanting', false, 1], ['plain', false, 1]])
@@ -440,7 +444,7 @@ describe('a tile whose panel could not be read again', () => {
 
   it('has a status in the size and the colour of the words round it, and no mark behind it', async () => {
     const good = { mark: 'calendar', blocks: [{ kind: 'status', tone: 'good', text: 'Updated' }] }
-    const says = (root: Element) => root.querySelector('[data-testid=tile-lead] p')!
+    const says = (root: Element) => root.querySelector('[data-testid=tile-lead]')!.firstElementChild!
     expect([...says((await tile(good)).root).classList]).toEqual(expect.arrayContaining(['text-lead']))
     const { root } = await tile({ ...good, failure: 'failed' })
     expect([...says(root).classList]).toEqual(expect.arrayContaining(['text-base', 'text-muted-foreground']))

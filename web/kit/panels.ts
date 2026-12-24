@@ -64,6 +64,11 @@ export const line = held({ title: 'Weather', mark: 'tool', tool: 'connection:wea
 
 export const KINDS = { time, who, picture, title, share, status, pair, questions, line }
 
+// Each of those whose first block leads a small tile, under a head as high as
+// any is: a title longer than its one line, over how old the panel is.
+const LEADS_SMALL = { time, who, picture, title, share, status, pair }
+export const UNDER = Object.fromEntries(Object.entries(LEADS_SMALL).map(([kind, panel]) => [kind, { ...panel, title: 'A name so long that it has two lines, and then an end', failure: 'failed', at: new Date(2027, 3, 15, 7, 56) }]))
+
 // What is not as it should be, or not there yet.
 export const loading = held({ ...calendar, state: null, tool: null }, { at: null })
 export const kept = held({ ...mail, failure: 'failed', blocks: [LETTERS] }, { at: new Date(2027, 3, 15, 7, 56) })

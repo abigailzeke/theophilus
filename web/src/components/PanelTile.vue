@@ -12,8 +12,13 @@
 // holds the tile, as is where the tile stands and how far it spans: the
 // panel's own size says how it is drawn, and, with its glance, how high it is
 // at the least, by heightOf(), which whoever stands it among others reads
-// too. A tile is as tall as what it holds, and never less than that, and the
-// grid it stands in may make it taller.
+// too. A tile that leads is that high whatever its words are, in rows that are
+// measured in the text's own size, so that one tile's words never move
+// another; and the grid it stands in may make it taller, to close a hole.
+// What gives way is what the tile carries, a whole line or a whole part at a
+// time, the last of it first (ui/room); of its head only the title does,
+// which has one line over an age; and the first line of what leads never
+// does. The arrow says that there is more, and the opened panel has all of it.
 //
 // Under its head is what leads the panel, for the eye alone: the title is
 // heard with the glance's whole sentence. But where the panel asks for rows,
@@ -47,6 +52,7 @@
 import { ChevronRightIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
+import { Room } from '@/components/ui/room'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
 import type { Ground } from '../lib/glance'
@@ -106,13 +112,14 @@ const line = computed(() => {
       isBrief ? 'justify-center px-4 max-[22rem]:px-3' : 'p-4',
     ]"
   >
-    <div :class="['flex flex-col', !isBrief && 'flex-1', isBeside && 'w-[calc(50%-var(--spacing)*2)]']">
+    <div :class="['flex flex-col', !isBrief && 'min-h-0 flex-1', isBeside && 'w-[calc(50%-var(--spacing)*2)]']">
       <div data-testid="tile-head" :class="['flex', isBrief ? 'items-center gap-2' : ['items-start gap-x-1.5 text-xs font-medium', ground === 'plain' && 'text-muted-foreground']]">
         <PanelMark v-if="isBrief" :mark="glance.mark" :kind="glance.kind" class="size-icon text-muted-foreground @max-[8rem]:hidden" />
         <!-- The mark and the title are one part of the head, and the age is
              the other, which goes under them where the two have no room side
-             by side, and never breaks a word of the title. -->
-        <div :class="['min-w-0 flex-1', !isBrief && 'flex flex-wrap items-start gap-x-1 gap-y-0.5']">
+             by side, and never breaks a word of the title. The head has two
+             lines at the most: a title that has its age under it has one. -->
+        <div :class="['min-w-0 flex-1', !isBrief && 'flex flex-wrap items-start gap-x-1']">
           <div :class="['min-w-0', !isBrief && 'flex flex-auto gap-x-1.5']">
             <PanelMark v-if="!isBrief" :mark="glance.mark" :kind="glance.kind" />
             <!-- The title's box is a target's height round its words, and
@@ -126,7 +133,7 @@ const line = computed(() => {
                 :aria-label="rows === null ? name : short"
                 @click="emit('press')"
               >
-                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : 'line-clamp-2 wrap-anywhere'">{{ glance.title }}</bdi>
+                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : age ? 'line-clamp-1 wrap-anywhere' : 'line-clamp-2 wrap-anywhere'">{{ glance.title }}</bdi>
               </button>
             </h2>
             <Badge v-if="glance.count !== null && !isFirstRead" data-testid="tile-count" class="-my-0.5 min-w-5 bg-primary px-1.5 text-primary-foreground tabular-nums dark:bg-primary-text dark:text-background" aria-hidden="true">{{ glance.count }}</Badge>
@@ -151,9 +158,7 @@ const line = computed(() => {
       </div>
 
       <template v-if="!isBrief">
-        <div v-if="isFirstRead" data-testid="tile-loading" class="flex flex-1 flex-col">
-          <Skeleton class="mt-4 h-3 w-12" /><Skeleton class="mt-2 h-8 w-24" /><Skeleton class="mt-3 h-4 w-28" />
-        </div>
+        <Room v-if="isFirstRead" data-testid="tile-loading" class="mt-1 justify-end"><div><Skeleton class="h-7 w-24" /><Skeleton class="mt-2.5 h-3 w-28" /></div></Room>
         <DashboardBlock
           v-else-if="rows !== null"
           data-testid="tile-rows"

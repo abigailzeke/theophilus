@@ -9,7 +9,7 @@ import { reactive } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
 import { acrossOf } from '@/lib/panel-glance'
-import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, tenAsked, threeAsked } from '../panels'
+import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, UNDER, tenAsked, threeAsked } from '../panels'
 
 const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
@@ -28,7 +28,8 @@ const states = [
   ...Object.entries(TOOLS).map(([kind, panel]) => shown(`tool-${kind}`, panel)),
 ]
 const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : state === 'longPicture' || state === 'longAsked' ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]
-const GROUPS = [...kinds, rows, states, longs]
+const under = Object.entries(UNDER).map(([kind, panel]) => shown(`under-${kind}`, panel))
+const GROUPS = [...kinds, rows, states, longs, under]
 
 // One that says on what holds it what was pressed, in order; and one whose
 // drive says, by an event on what holds it, that a panel of another state is

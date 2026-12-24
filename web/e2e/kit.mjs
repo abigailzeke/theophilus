@@ -361,6 +361,21 @@ function looks() {
     })
   }
 
+  // An element's own words, without those of what stands in it.
+  const ownWords = (element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim()
+
+  // Whether the whole of an element is cut away by what holds it, as what
+  // finds no room in a room (ui/room) is.
+  function cutAway(element) {
+    const box = element.getBoundingClientRect()
+    for (let at = element.parentElement; at; at = at.parentElement) {
+      if (getComputedStyle(at).overflow === 'visible') continue
+      const clip = at.getBoundingClientRect()
+      if (box.left >= clip.right - 0.5 || box.right <= clip.left + 0.5 || box.top >= clip.bottom - 0.5 || box.bottom <= clip.top + 0.5) return true
+    }
+    return false
+  }
+
   // Waits for what a press or a key set going to come about, a task later,
   // and for every transition it began to end. A transition cancelled on
   // its way, as one is when a tap lets go of the look it was still being
@@ -372,5 +387,5 @@ function looks() {
     for (let ending = running(); ending.length; ending = running()) await Promise.allSettled(ending.map((animation) => animation.finished))
   }
 
-  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, shadowed, settle }) })
+  Object.defineProperty(window, 'kit', { value: Object.freeze({ parse, ground, ratio, token, placeholders, focusRing, faded, shadowed, ownWords, cutAway, settle }) })
 }

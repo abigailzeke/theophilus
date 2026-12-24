@@ -504,6 +504,23 @@
   --tw-prose-td-borders: var(--color-border-subtle);
 }
 
+/* Words in a room (ui/room), in as many whole lines as it has room for, the
+   last of them ended by an ellipsis where they run on, and one at the least:
+   `line-clamp-room-4/3` leaves 4 steps of the grid to what stands beside
+   them there, and ends them after 3 lines however much room there is. The
+   lines are counted by their own height, so that they are whole at any size
+   of the text, and with any space between lines that a reader has set. A
+   browser that cannot divide one length by another draws the same lines, and
+   no ellipsis. */
+@utility line-clamp-room-* {
+  --room: calc(100cqh - --spacing(--value(number)) + 0.5px);
+  display: -webkit-box;
+  overflow: hidden;
+  max-height: max(1lh, min(--modifier(integer) * 1lh, round(down, var(--room), 1lh)));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: max(1, min(--modifier(integer), round(down, var(--room) / 1lh, 1)));
+}
+
 /* The page's own rules, and the one the kit's setup gives every element. */
 @layer base {
   /* As shadcn-vue's setup writes it: a part's bare border takes the
