@@ -19,6 +19,7 @@ from conversation_support import (  # noqa: F401
     _conversed,
     file,
     kept,
+    recorded,
     unfilled,
 )
 from theophilus.adapters.outbound.key_file import (
@@ -137,14 +138,37 @@ def test_a_step_that_fails_leaves_the_file_as_it_was(kept, monkeypatch):
 
 
 def test_the_file_is_its_owners_alone_and_holds_no_word_in_the_clear(kept):
-    assert stat.S_IMODE(kept.file.stat().st_mode) == 0o600
-    beside = [path for path in kept.root.iterdir()
-              if path.name.startswith("conversation.db")]
-    assert len(beside) > 1
-    for path in beside:
-        held = path.read_bytes()
+    found = {}
+
+    def looked_at():
+        yield recorded("s-open", 900, WORDS[0], id="m-1")
+        for path in kept.root.glob("conversation.db*"):
+            found[path.name] = path.stat().st_mode, path.read_bytes()
+
+    kept.record.add_messages(looked_at())
+    # As a write is made, its journal lies beside the file, and no longer.
+    assert set(found) == {"conversation.db", "conversation.db-journal"}
+    assert lying(kept) == ["conversation.db"]
+    found["after"] = kept.file.stat().st_mode, kept.file.read_bytes()
+    for name, (mode, held) in found.items():
+        assert stat.S_IMODE(mode) == 0o600, name
         for word in (*WORDS, "SQLite format", "CREATE TABLE"):
-            assert word.encode() not in held, (path.name, word)
+            assert word.encode() not in held, (name, word)
+
+
+def lying(kept):
+    """The record's file and whatever lies beside it, by name."""
+    return sorted(path.name for path in kept.root.glob("conversation.db*"))
+
+
+def test_a_write_is_on_the_disk_itself_as_it_returns(kept):
+    """What only a power cut would show is asked of the connection. EXTRA is
+    3: with less, a write is undone where its journal's end is lost."""
+    assert kept.record.filled()
+    for name, value in [("journal_mode", "delete"), ("synchronous", 3),
+                        ("fullfsync", 1), ("foreign_keys", 1)]:
+        assert kept.record._connection.execute(
+            f"PRAGMA {name}").fetchone() == (value,), name
 
 
 def test_a_key_is_never_made_for_a_record_that_exists(kept):
@@ -291,17 +315,11 @@ def test_a_key_put_back_opens_the_file_with_nothing_else_done(kept):
 
 
 def test_a_file_put_in_the_place_of_the_open_one_is_opened(kept, tmp_path):
-    # With no log beside it, as one a stop closed has none: the log of the
-    # file that was open is no part of it.
     copy = tmp_path / "copy.db"
-    raw(kept).execute("PRAGMA wal_checkpoint(TRUNCATE)")
     shutil.copy(kept.file, copy)
     kept.record.add_waiting(file(9))
     opened = kept.record.openings
     assert kept.record.attachment(file(9).id) is not None
-    copy.chmod(0o600)
-    for beside in ("-wal", "-shm"):
-        (kept.root / f"conversation.db{beside}").unlink()
     copy.replace(kept.file)
     assert kept.record.attachment(file(9).id) is None
     assert kept.record.openings == opened + 1
@@ -364,22 +382,55 @@ def test_a_file_in_the_folders_place_holds_no_record(tmp_path):
     made.close()
 
 
-def test_what_a_stop_left_in_the_log_beside_the_file_is_read(kept):
-    """A process killed after a write, with the log's index gone too, as it
-    is where the two files alone are copied back."""
-    kept.record.close()
+@pytest.mark.parametrize("ended", ["running", "stopped", "killed"])
+def test_an_older_copy_put_back_is_read_as_it_was_taken(kept, tmp_path,
+                                                        ended):
+    """However the server ended after the copy was taken, and though it runs
+    on, nothing is left beside the file that is read into the copy."""
+    copy = tmp_path / "copy.db"
+    shutil.copy(kept.file, copy)
+    before = kept.record.read_messages(1000)
+    if ended == "killed":
+        kept.close()
+        killed(kept, "each_added(kept)")
+    else:
+        each_added(kept)
+    if ended == "stopped":
+        kept.close()
+    shutil.copy(copy, kept.file)
+    if ended != "running":
+        kept = Kept(kept.root)
+    assert lying(kept) == ["conversation.db"]
+    assert kept.record.read_messages(1000) == before
+    kept.record.add_messages(messages(3))
+    again = kept.again()
+    assert again.record.read_messages(1000)[3:] == before
+    again.close()
+
+
+def each_added(kept):
+    """Add 400 messages to the record, each in a write of its own."""
+    for message in messages(400):
+        kept.record.add_messages((message,))
+
+
+def messages(count):
+    """As many messages to the open session, after all it holds."""
+    return [recorded("s-open", 1000 + number, "Bergamot. " * 40,
+                     id=f"n-{number}") for number in range(count)]
+
+
+def killed(kept, statement):
+    """Run statement on kept's folder in a process of its own that is killed
+    as it ends."""
     child = subprocess.run([sys.executable, "-c", f"""
 import os, sys
 sys.path[:0] = {[str(path) for path in sys.path]!r}
 from pathlib import Path
-from conversation_support import Kept, file
+from conversation_support import Kept
+from test_sqlite_conversation import each_added
 kept = Kept(Path({str(kept.root)!r}))
-kept.record.add_waiting(file(9))
+{statement}
 os.kill(os.getpid(), 9)
-"""])
-    assert child.returncode == -9
-    assert (kept.root / "conversation.db-wal").stat().st_size
-    (kept.root / "conversation.db-shm").unlink()
-    again = Kept(kept.root)
-    assert again.record.attachment(file(9).id) is not None
-    again.close()
+"""], capture_output=True)
+    assert child.returncode == -9, child.stderr.decode()

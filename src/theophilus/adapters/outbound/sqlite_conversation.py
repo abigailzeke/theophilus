@@ -24,8 +24,10 @@ own offset in minutes beside it. Every table is strict and every reference
 a foreign key. The schema refuses to change a message but for its delivery,
 to delete one, and to change or delete an attachment a message carries. It
 is made by STEPS, each of which takes a file from one version to the next,
-so that a later one adds to what is there. Each write is one transaction,
-in write-ahead mode, on disk when it returns.
+so that a later one adds to what is there. Each write is one transaction, on
+disk when it returns. It is made over a rollback journal, which is gone as
+the write ends, so that the file alone is the record: nothing lies beside it
+that a copy would lack, or that would be read into a copy put back.
 
 One connection serves every thread, one at a time."""
 
@@ -419,24 +421,16 @@ def _open(path: Path, key: str, making: bool) -> Any:
             pass
         except OSError as error:
             raise _refused(path, error) from error
-    # With no log beside it the file holds everything, and is read as it
-    # lies, so that nothing is made beside it.
-    logged = Path(f"{path}-wal").exists()
-    proof = _connect(f"{path.absolute().as_uri()}?mode=ro"
-                     f"{'' if logged else '&immutable=1'}", key)
-    try:
-        version = _version(proof)
-    finally:
-        proof.close()
+    version = _proved(path, key)
     if version == 0 and not making:
         return None
     db = _connect(path.absolute().as_uri(), key)
     try:
-        db.execute("PRAGMA journal_mode = WAL")
-        # A commit is on the disk itself when it returns, on macOS too.
-        db.execute("PRAGMA synchronous = FULL")
+        db.execute("PRAGMA journal_mode = DELETE")
+        # A commit is on the disk itself when it returns, on macOS too, and
+        # so is the end of its journal, without which it would be undone.
+        db.execute("PRAGMA synchronous = EXTRA")
         db.execute("PRAGMA fullfsync = ON")
-        db.execute("PRAGMA checkpoint_fullfsync = ON")
         db.execute("PRAGMA foreign_keys = ON")
         # Nothing is sorted in a plain file.
         db.execute("PRAGMA temp_store = MEMORY")
@@ -445,6 +439,16 @@ def _open(path: Path, key: str, making: bool) -> Any:
         db.close()
         raise
     return db
+
+
+def _proved(path: Path, key: str) -> int:
+    """Return the version of the file at path, once it is proved that key
+    opens it. It is read as it lies, and nothing is made beside it."""
+    db = _connect(f"{path.absolute().as_uri()}?mode=ro&immutable=1", key)
+    try:
+        return _version(db)
+    finally:
+        db.close()
 
 
 def _connect(uri: str, key: str) -> Any:

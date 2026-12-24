@@ -12,10 +12,11 @@ from conversation_support import (
     Kept,
     converse,
     file,
+    recorded,
     said,
     shape,
 )
-from theophilus.ports.conversation import RecordedMessage, SessionUpdate
+from theophilus.ports.conversation import SessionUpdate
 
 
 @pytest.fixture(scope="module")
@@ -128,15 +129,6 @@ def made(tmp_path):
     made.record.fill((), (), ())
     yield made
     made.close()
-
-
-def recorded(session, minutes, text, place=1, **more):
-    given = said(session, minutes, text, **more)
-    return RecordedMessage(
-        **{name: getattr(given, name)
-           for name in type(given).__dataclass_fields__},
-        id=given.conversation_id or f"r-{minutes}/{place}", place=place,
-        name=NAMES.user)
 
 
 def test_a_message_added_is_read_back_whole_and_undelivered(made):

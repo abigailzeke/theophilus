@@ -29,6 +29,7 @@ from theophilus.conversation import (
     memory_update,
 )
 from theophilus.conversation_record import KeptMemory, ShownConversation
+from theophilus.ports.conversation import RecordedMessage
 from theophilus.ports.memory import Attachment, Message, Parties
 
 NAMES = Parties("Wren", "Ilse Maran")
@@ -105,6 +106,17 @@ def said(session, minutes, text, id=None, sender="user", **more):
     """A message sent minutes after AT."""
     return Message(session, AT + timedelta(minutes=minutes), sender, text,
                    id, **more)
+
+
+def recorded(session, minutes, text, place=1, **more):
+    """A message of the user's sent minutes after AT, as the record keeps
+    it, at place among those of its instant."""
+    given = said(session, minutes, text, **more)
+    return RecordedMessage(
+        **{name: getattr(given, name)
+           for name in type(given).__dataclass_fields__},
+        id=given.conversation_id or f"r-{minutes}/{place}", place=place,
+        name=NAMES.user)
 
 
 def file(number, direction="sent", turn=None, minutes=0, **more):
