@@ -139,10 +139,11 @@ class KeptMemory:
     work, which nobody has logged, once until the record is level again.
     changed is told each time the App is to read the conversation again with
     nobody to announce it: as the record begins to lack something, or lacks
-    it for another cause, and once it has taken what it had lacked. wanted is told each time the record is
-    to be brought level, and whether at once. An operation of the Memory
-    port that is not written here changes nothing the App reads of the
-    conversation, and goes to the memory as it is."""
+    it for another cause, and once it has taken what it had lacked. wanted
+    is told each time the record is to be brought level, and whether at
+    once. An operation of the Memory port that is not written here changes
+    nothing the App reads of the conversation, and goes to the memory as it
+    is."""
 
     def __init__(self, memory: Memory, record: Conversation, *,
                  names: Callable[[], Parties | None],

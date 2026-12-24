@@ -24,18 +24,18 @@ The file:
                write before it, each made at random
 
 A time is kept as UTC to the millisecond, which sorts as text, with its
-own offset in minutes beside it. Nothing is ordered by one, since a clock may
-be set: the newest message is the last one recorded, by its number. The fill
-is given the messages newest first, and so counts down, from 0; each message
-added later has the next number up. Every table is strict and every reference
-a foreign key. The schema refuses to change a message but for its delivery,
-to delete one, and to change or delete an attachment a message carries. It
-is made by STEPS, each of which takes a file from one version to the next,
-so that a later one adds to what is there. They are taken in a copy, which
-is given the file's name once it is whole. Each write is one transaction, on
-disk when it returns. It is made over a rollback journal, which is gone as
-the write ends, so that the file alone is the record, and a copy lacks
-nothing.
+own offset in minutes beside it. No message is ordered by one, since a clock
+may be set: the newest is the last one recorded, by its number. The fill is
+given the messages newest first, and so counts down, from 0; each message
+added later has the next number up. Every table is strict and every
+reference a foreign key. The schema refuses to change a message but for its
+delivery, to delete one, and to change or delete an attachment a message
+carries. It is made by STEPS, each of which takes a file from one version to
+the next, so that a later one adds to what is there. They are taken in a
+copy, which is given the file's name once it is whole. Each write is one
+transaction, on disk when it returns. It is made over a rollback journal,
+which is gone as the write ends, so that the file alone is the record, and a
+copy lacks nothing.
 
 The journal that a stop in the middle of a write leaves takes that write
 back. SQLite knows it by its name alone, and would play it into whatever file
@@ -180,8 +180,9 @@ _FIRST = (
     ) STRICT""",
     "INSERT INTO written (id, mark, mark_before) "
     "VALUES (1, hex(randomblob(16)), '')",
-    """CREATE TRIGGER messages_not_changed BEFORE UPDATE OF number, id, session,
-        time, utc_offset, place, sender, name, text, job, conversation_id
+    """CREATE TRIGGER messages_not_changed BEFORE UPDATE OF number, id,
+        session, time, utc_offset, place, sender, name, text, job,
+        conversation_id
     ON messages
     BEGIN SELECT RAISE(ABORT, 'only the delivery of a message changes');
     END""",

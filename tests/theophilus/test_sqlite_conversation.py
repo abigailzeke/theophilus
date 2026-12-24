@@ -61,9 +61,9 @@ def refusal(kept):
 
 
 @pytest.mark.parametrize("change", [
-    "text = 'Another text.'", "id = 'other'", "name = 'Somebody'",
-    "session = 's-open'", "time = '2026-12-03T00:00:00.000Z'",
-    "utc_offset = 0", "place = 9", "sender = 'agent'", "job = 'other'",
+    "number = 900", "text = 'Another text.'", "id = 'other'",
+    "name = 'Somebody'", "session = 's-open'",
+    "time = '2026-12-03T00:00:00.000Z'", "utc_offset = 0", "place = 9", "sender = 'agent'", "job = 'other'",
     "conversation_id = NULL"])
 def test_a_message_is_never_changed(kept, change):
     with pytest.raises(sqlcipher.IntegrityError, match="only the delivery"):

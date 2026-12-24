@@ -31,9 +31,9 @@ never given: its file is listed without a picture, and a question about it
 has its name alone. No model is called. Data that cannot be read
 raises NotFilled for a memory that is unavailable, for a conversation that
 is, with the reason its record gives, and for a queue that is unread, and
-whatever else was raised as it is. An unavailable memory fails
-the context's panel as it does its own, where there is a reading, since when
-it is next updated is the memory's to say."""
+whatever else was raised as it is. An unavailable memory fails the context's
+panel as it does its own, where there is a reading, since when it is next
+updated is the memory's to say."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager

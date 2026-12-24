@@ -35,9 +35,9 @@ of a file's ID's form, or one it will not attach to this message, raises
 the memory's AttachmentRefused before anything is submitted. Each file is
 kept, by keep, before the message is recorded, so that from then on nothing
 removes it, whatever becomes of the record. Where one cannot be, FileNotKept
-is raised, and nothing is recorded or submitted. A turn begins by forgetting the
-presented attachments of its own conversation ID that no reply holds, left
-by a turn of the same message that failed, so a turn sent again starts
+is raised, and nothing is recorded or submitted. A turn begins by forgetting
+the presented attachments of its own conversation ID that no reply holds,
+left by a turn of the same message that failed, so a turn sent again starts
 clean.
 Once the reply is written, written is told the message's conversation
 ID, before the presented attachments of its turn are read: what is
