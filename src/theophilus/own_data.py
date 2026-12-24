@@ -288,7 +288,7 @@ def _name_shown(path: str) -> str:
                     extension if extension <= EXTENSION_LENGTH else 0)
 
 
-def tool_blocks(tool: Entry | None) -> Given:
+def tool_given(tool: Entry | None) -> Given:
     """What the generic panel holds: how many tools a registered tool
     offers, as a line that stands under its state, which is the panel's; or
     no block where that is not known."""

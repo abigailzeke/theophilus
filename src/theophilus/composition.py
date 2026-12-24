@@ -944,7 +944,7 @@ class Theophilus:
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),
             panel_definitions.TOOL:
-                lambda definition, tool: own_data.tool_blocks(tool)}
+                lambda definition, tool: own_data.tool_given(tool)}
         return Dashboard(
             panel_definitions.shipped(tool_registry.kind_and_name),
             registry=registry.read,

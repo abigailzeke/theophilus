@@ -24,7 +24,7 @@ from theophilus.own_data import (
     PANEL_PICTURE_SIDE,
     UPDATE_RESETS,
     OwnData,
-    tool_blocks,
+    tool_given,
 )
 from theophilus.panel_blocks import Fitted, Given, NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
@@ -584,11 +584,11 @@ def entry(state, tools):
     (0, "0 tools"), (1, "1 tool"), (7, "7 tools"), (1024, "1,024 tools")])
 def test_a_tools_panel_says_how_many_tools_it_offers(count, said):
     tool = entry(CONNECTED, (Tool("search", "mcp__fares__search"),) * count)
-    given = tool_blocks(tool)
+    given = tool_given(tool)
     assert given == Given([{"kind": "text", "text": said}])
     assert fitted(given.blocks, SHIPPED.generic.blocks).dropped == 0
 
 
 @pytest.mark.parametrize("tool", [None, entry(NOT_SEEN, None)])
 def test_a_tool_whose_tools_are_not_known_says_nothing_of_them(tool):
-    assert tool_blocks(tool) == Given([])
+    assert tool_given(tool) == Given([])
