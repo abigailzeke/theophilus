@@ -803,12 +803,14 @@ def test_a_refusal_before_the_body_reaches_a_caller_still_sending(memory,
             assert caller.recv(65536).startswith(b"HTTP/1.1 401 ")
 
 
+@pytest.mark.parametrize("asking", ["100-continue", "100-Continue"])
 def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
-        server):
-    """curl asks before it sends a large body: Expect: 100-continue."""
+        server, asking):
+    """curl asks before it sends a large body: Expect: 100-continue, which is
+    one in small letters and in capitals."""
     body = json.dumps(DISCOVER).encode()
     head = (HEAD.replace("100\r\n", f"{len(body)}\r\n") % server.port)
-    names = (f"Expect: 100-continue\r\nMcp-Method: server/discover\r\n"
+    names = (f"Expect: {asking}\r\nMcp-Method: server/discover\r\n"
              f"MCP-Protocol-Version: {REVISION}\r\n\r\n")
     for wrong, first in ((False, b"HTTP/1.1 100 Continue"),
                          (True, b"HTTP/1.1 401 Unauthorized")):
