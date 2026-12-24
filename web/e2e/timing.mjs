@@ -73,13 +73,12 @@ const CONVERSATION = 'main[data-testid=conversation-view]'
 // Past the kit's transitions.
 const SETTLED = 350
 
-// A reply of three tiles, and how long each after the first waits: 600 ms
-// and 500 more for each of its sentences.
+// A reply of three tiles, and how long each after the first waits: 700 ms
+// and 35 more for each of its characters.
 const REPLY = ['The dome is free at 10:30 on Friday.', 'I would go up first, before the heat. Shall I book it?', 'The Baptistery is next door, and opens at 8:15.']
-const WAITS = [1600, 1100]
-// A reply of five tiles, each after the first of four sentences, and so held
-// for the most a tile is: with the feature on, some of it is held for the
-// 10 s a reply's tiles are held at the most.
+const WAITS = [2590, 2345]
+// A reply of five tiles, and how long each after the first waits: with the
+// feature on, some of it is held for 12.6 s.
 const LONG = [
   REPLY[0],
   'Go up first. It is cool then. The queue is short. The light is good.',
@@ -87,7 +86,7 @@ const LONG = [
   'Lunch is at one. The market is near. It is loud. The soup is worth it.',
   'The train is at five. It is direct. Seats are free. Shall I book one?',
 ]
-const MOST = 2500
+const LONG_WAITS = [3080, 3255, 3150, 3115]
 const PACED = { paced_bubbles: true }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'theophilus-timing-e2e-'))
@@ -595,7 +594,7 @@ const atOnce = (what, given) => {
       const frames = await framesOf(page)
       // The real server's stand-in says a tile's words in some 300 ms, and
       // each tile held would be missing for the whole of its wait.
-      const waits = waitsOf(frames, LONG.slice(1).map(() => MOST))
+      const waits = waitsOf(frames, LONG_WAITS)
       const ended = frames.find((frame) => frame.ended)
       record(`${where}: ${what}, every tile is drawn as it comes, and none is held`, waits.every(({ asked, least }) => least < asked - 500) && ended.tiles === LONG.length && !ended.dots && still.length === 0, JSON.stringify({ waits, ended, still }))
     } finally {
