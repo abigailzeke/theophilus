@@ -41,6 +41,37 @@ def test_no_signal_is_ever_sent_to_a_group_that_is_not_a_runs(monkeypatch,
     assert sent == [(4243, signal.SIGTERM)]
 
 
+@pytest.mark.parametrize("alone", [False, True],
+                         ids=["in another's session", "in its own"])
+def test_a_keeper_outside_a_session_of_its_own_starts_nothing(
+        monkeypatch, alone):
+    """Run here, and not as a keeper: whatever starts or signals a process
+    is replaced."""
+    did = []
+
+    def starts(*given, **more):
+        did.append("started")
+        raise FileNotFoundError(errno.ENOENT, "not there")
+
+    monkeypatch.setattr(subprocess, "Popen", starts)
+    for name in ("kill", "killpg"):
+        monkeypatch.setattr(os, name, lambda *given: did.append(given))
+    monkeypatch.setattr(run_keeper, "_caught", lambda *numbers: None)
+    monkeypatch.setattr(run_keeper, "_tell",
+                        lambda report, number: did.append(number))
+    monkeypatch.setattr(os, "getsid",
+                        lambda _: os.getpid() if alone else os.getppid())
+    given = ["3", "4", "10", "4242", "", ".", "claude"]
+    if alone:
+        run_keeper.main(given)
+        assert did == ["started", errno.ENOENT]
+    else:
+        with pytest.raises(SystemExit) as refused:
+            run_keeper.main(given)
+        assert "in a session of its own" in str(refused.value)
+        assert did == []
+
+
 # Ending a run.
 
 

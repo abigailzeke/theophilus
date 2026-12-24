@@ -36,7 +36,8 @@ is in another. A process that has detached itself from the program's tree is
 out of reach.
 
 It is a program of the standard library alone, and does nothing when it is
-imported. It is never run by hand outside a session of its own."""
+imported. Outside a session of its own it starts nothing, and says why:
+the group that it ends would be somebody else's."""
 
 import contextlib
 import fcntl
@@ -55,6 +56,9 @@ PS = ("/bin/ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=")
 def main(arguments: list[str]) -> None:
     """Keep the run that arguments describe, as the module's docstring
     gives them."""
+    if os.getsid(0) != os.getpid():
+        sys.exit("run_keeper.py was not started: it ends its whole process "
+                 "group, so it is only ever started in a session of its own")
     lifeline, report, grace, server, lock, folder, *command = arguments
     lifeline, report, server = int(lifeline), int(report), int(server)
     grace = float(grace)
