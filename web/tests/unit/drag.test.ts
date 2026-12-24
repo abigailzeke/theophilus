@@ -221,6 +221,23 @@ describe('a thing that is carried', () => {
   })
 })
 
+describe('a finger that goes', () => {
+  // What the thing holds stops every event of a kind.
+  const stops = (type: string) => part.querySelector('button')!.addEventListener(type, (event) => event.stopPropagation())
+
+  it.each([['pointerup', 'drop'], ['pointercancel', 'put back']])('lifts nothing and holds nothing, though what stands on the wall stops its %s', (type, ends) => {
+    stops(type)
+    byFinger()
+    pointer(type, 60, 300)
+    vi.advanceTimersByTime(5000)
+    const sooner = [...said]
+    byFinger()
+    vi.advanceTimersByTime(500)
+    pointer(type, 60, 300)
+    expect([sooner, said]).toEqual([[], ['lift a', ends]])
+  })
+})
+
 describe('how it is let go', () => {
   it('glides to its place over the others, as high as the place stood while it was held', async () => {
     place.style.zIndex = '3'

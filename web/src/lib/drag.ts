@@ -227,19 +227,21 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
       else if (near.isMouse ? !event.buttons : gone > SLACK) forget()
     }
   })
+  // That a finger or a mouse has gone is heard before what stands on the wall
+  // hears it, and may stop it: nothing is held with no finger.
   useEventListener(window, 'pointerup', ({ pointerId }: PointerEvent) => {
     if (near?.pointer === pointerId) forget()
     if (lifter !== pointerId) return
     lifter = null
     swallowPress()
     void letGo(drop)
-  })
+  }, { capture: true })
   useEventListener(window, 'pointercancel', ({ pointerId }: PointerEvent) => {
     if (near?.pointer === pointerId) forget()
     if (lifter !== pointerId) return
     lifter = null
     void letGo(putBack)
-  })
+  }, { capture: true })
   useEventListener(window, 'keydown', (event: KeyboardEvent) => {
     if (!hand || event.key !== 'Escape') return
     event.stopPropagation()
