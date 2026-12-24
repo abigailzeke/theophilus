@@ -256,10 +256,29 @@ def _told(server, sent):
     (b"POST /mcp", 400), (b"GET /", 404), (b"GET /mcp", 403),
     (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403),
     # And with that very version.
-    (b"GET /mcp HTTP/0.9", 403)])
+    (b"GET /mcp HTTP/0.9", 403),
+    # With nothing in it, by the standard library's own reckoning.
+    (b"", 400), (b" \t", 400), (b"\xa0\x1c", 400)])
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, capsys, line, status):
     assert _told(server, line + b"\r\n\r\n") == (status, -32600)
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("header, status", [
+    # What an email says of its parts, which the standard library looks for:
+    # a number of more digits than Python reads, and a name with a NUL.
+    ("Content-Type: multipart/x; boundary*" + "5" * 5_000 + "=a", 400),
+    ("Content-Type: multipart/x; boundary*=\0'x'a", 400),
+    # What it can read, or passes over, goes on to the check of the key.
+    ("Content-Type: multipart/x", 401), ("Content-Type: message/rfc822", 401),
+    ("no colon", 401), (": no name", 401), ("\xff\0: \xfe\0", 401),
+    ("\r\n".join(["a: b"] * 101), 431)])
+def test_headers_that_cannot_be_read_are_refused_as_all_are(
+        server, capsys, header, status):
+    head = f"POST /mcp HTTP/1.1\r\nHost: localhost:{server.port}\r\n{header}"
+    assert _told(server, f"{head}\r\n\r\n".encode("latin-1")) == (
+        status, -32600)
     assert capsys.readouterr().err == ""
 
 

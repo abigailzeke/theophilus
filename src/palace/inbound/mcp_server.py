@@ -7,9 +7,10 @@ tools/list never touch the memory, so they are answered while it is still
 being opened.
 
 A request is held to these checks in this order, and the first that fails
-answers it: its path, Host, Origin, HTTP method, key and rate; its body's
-type, length, size and arrival; then the message, its headers, its _meta,
-its revision, its method, its tool and the tool's arguments. Every refusal
+answers it: its first line and headers, as the standard library reads them;
+its path, Host, Origin, HTTP method, key and rate; its body's type, length,
+size and arrival; then the message, its headers, its _meta, its revision, its
+method, its tool and the tool's arguments. Every refusal
 is a JSON-RPC error, with the request's ID once that is known. One that
 comes before the body was read never reads it: what the caller is still
 sending is dropped for LINGER seconds, so that the refusal reaches it.
@@ -321,8 +322,8 @@ class _Server(socketserver.TCPServer):
 
 
 class _Unread(Exception):
-    """There is no request to answer: the caller sent none, or one that was
-    refused as it was parsed, or its connection was closed for another."""
+    """There is no request to answer: the caller sent none, or its connection
+    was closed for another."""
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -375,8 +376,18 @@ class _Handler(BaseHTTPRequestHandler):
         """The request, once it has passed every check before its method,
         and whose key it carries."""
         self.raw_requestline = self.rfile.readline()
-        if not self.raw_requestline or not self.parse_request():
+        if not self.raw_requestline:
             raise _Unread
+        try:
+            read = self.parse_request()
+        except ValueError:
+            # The standard library takes the headers for an email's, and looks
+            # in them for what they say of its parts.
+            read = False
+        if not read:
+            raise Refusal(400, mcp.INVALID_REQUEST,
+                          "The request's first line is empty, or its headers "
+                          "cannot be read.")
         key = self._sender()
         self.arriving.deadline = self.taken + self.mcp_server.deadline
         message = mcp.read(self._body())
@@ -493,9 +504,10 @@ class _Handler(BaseHTTPRequestHandler):
     def send_error(self, code: int, message: str | None = None,
                    explain: str | None = None) -> None:
         """The standard library's own refusals, as of a first line it cannot
-        read, in the form of every other."""
+        read, in the form of every other. What it gives up without one is
+        refused by whoever asked it to parse."""
         said = self.responses.get(code, ("The request cannot be read",))[0]
-        self._refuse(Refusal(int(code), mcp.INVALID_REQUEST, f"{said}."))
+        raise Refusal(int(code), mcp.INVALID_REQUEST, f"{said}.")
 
     def send_response_only(self, code: int,
                            message: str | None = None) -> None:
