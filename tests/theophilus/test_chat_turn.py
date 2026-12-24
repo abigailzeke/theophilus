@@ -498,6 +498,56 @@ def test_a_message_sent_again_after_a_failure_is_submitted_again_not_recorded(
         [("new-1", "user", "m-1"), ("new-1", "agent", None)]
 
 
+class Set(Clock):
+    """A clock that is set as it goes: it gives each of minutes after AT, in
+    turn."""
+
+    def __init__(self, *minutes):
+        super().__init__()
+        self.minutes = iter(minutes)
+
+    def __call__(self):
+        super().__call__()
+        return AT + timedelta(minutes=next(self.minutes))
+
+
+@pytest.mark.parametrize("minutes", [
+    # The last three are the failed message, the time it is given as it is
+    # sent again, which the memory does not keep, and its reply's.
+    (0, 1, -10, -9, -8), (0, 60, 1, 2, 3), (0, 60, -10, 70, 5)],
+    ids=["set back", "fast, and put right", "each way"])
+@pytest.mark.parametrize("wrapped", [False, True],
+                         ids=["in one session", "after a wrap-up"])
+def test_a_message_that_failed_is_sent_again_whatever_the_clock_said(
+        memory, minutes, wrapped):
+    provider = FakeProvider([REPLY, CallFailed("exit code 1"), REPLY])
+    answer = turn(memory, provider, clock=Set(*minutes))
+    answer("Good morning.", "m-1")
+    if wrapped:
+        memory.begin_consolidation("new-1")
+    with pytest.raises(CallFailed):
+        answer("Book the train.", "m-2")
+    assert answer("Book the train.", "m-2") == REPLY
+    # In the session it was recorded in, with its reply after it.
+    session = "new-2" if wrapped else "new-1"
+    assert [each.session for each in provider.submissions] == [
+        "new-1", session, session]
+    assert [(message.session, message.conversation_id)
+            for message in memory.messages[2:]] == [(session, "m-2"),
+                                                    (session, None)]
+
+
+@pytest.mark.parametrize("reply", [-10, 60], ids=["set back", "fast"])
+def test_a_message_that_was_answered_is_not_sent_again_whatever_the_clock_said(
+        memory, reply):
+    provider = FakeProvider([REPLY, REPLY, REPLY])
+    answer = turn(memory, provider, clock=Set(0, reply, 1, 2, 3))
+    answer("Good morning.", "m-1")
+    with pytest.raises(AlreadySent):
+        answer("Good morning.", "m-1")
+    assert len(provider.submissions) == 1
+
+
 def test_a_message_answered_after_a_resend_is_not_sent_again(memory):
     provider = FakeProvider([Unavailable("the provider is not signed in"),
                              REPLY, REPLY])

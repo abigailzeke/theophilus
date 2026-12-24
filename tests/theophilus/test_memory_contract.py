@@ -424,6 +424,29 @@ def test_the_open_session_is_the_newest_messages_until_its_wrap_up(memory):
     assert memory.open_session() == "s-3"
 
 
+def test_the_last_message_and_the_open_session_are_by_the_order_recorded(
+        memory):
+    def record(number, minutes, session):
+        return memory.record_message(replace(
+            said(session, f"Message {number}.",
+                 time=AT + timedelta(minutes=minutes)),
+            conversation_id=f"m-{number}"))
+    given = ((1, 0, "s-1"), (2, 60, "s-1"))
+    assert all(record(*each).last for each in given)
+    memory.begin_consolidation("s-1")
+    # The clock is set back: the last recorded is the oldest by its time.
+    third = (3, -10, "s-2")
+    assert record(*third).last
+    assert memory.read_messages(1)[0].conversation_id == "m-2"
+    assert memory.open_session() == "s-2"
+    # Each sent again says whether anything was recorded after it.
+    assert [record(*each).last for each in (*given, third)] == [
+        False, False, True]
+    memory.begin_consolidation("s-2")
+    assert memory.open_session() is None
+    assert record(*third).last
+
+
 def test_a_wrap_up_queues_one_task_that_holds_the_sessions_messages(memory):
     memory.set_parties(LARK_AND_ANA)
     memory.record_message(said("s-1", "Book the train to Florence."))

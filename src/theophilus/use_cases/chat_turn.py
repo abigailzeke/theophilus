@@ -61,11 +61,11 @@ is recorded without either.
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
 provider failed it and nothing has come after it. The Chat turn knows
-that from the memory alone: its session is still the open one, and it is
-that session's newest message, so no reply was recorded. Otherwise
-AlreadySent is raised: its reply was recorded, a later message was, or
-its session has since been wrapped up. The same conversation ID with
-another text raises the memory's ConversationIdTaken.
+that from the memory alone: it is the message recorded last, whatever the
+time of any, so no reply was recorded, and its session is still open.
+Otherwise AlreadySent is raised: its reply was recorded, a later message
+was, or its session has since been wrapped up. The same conversation ID
+with another text raises the memory's ConversationIdTaken.
 
 What the provider's own conversation then holds:
 
@@ -110,6 +110,7 @@ from theophilus.ports.memory import (
     Memory,
     Message,
     Parties,
+    Recorded,
     SessionClosed,
     SessionContext,
 )
@@ -216,7 +217,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
         held = memory.record_message(replace(message, session=session))
     if held.created:
         notices.announce(MESSAGE)
-    elif not _unanswered(memory, held.message):
+    elif not _unanswered(memory, held):
         raise AlreadySent(held.message.session)
     recorded()
     for left in memory.turn_attachments(conversation_id):
@@ -267,19 +268,14 @@ def _attached(attachments: tuple[Attachment, ...]) -> tuple[Attached, ...]:
                  for attachment in attachments)
 
 
-def _unanswered(memory: Memory, held: Message) -> bool:
+def _unanswered(memory: Memory, held: Recorded) -> bool:
     """Whether a message the memory already held has had nothing after it:
-    its session is still the open one, and it is that session's newest
-    message.
+    it is the one recorded last, and its session has not been wrapped up.
 
-    The open session is the newest message's, so the newest message of all
-    is the one to compare. When it matches, the session is the one the Chat
-    turn chose and built the context for."""
-    if memory.open_session() != held.session:
-        return False
-    newest = memory.read_messages(1)
-    return bool(newest) and newest[0].session == held.session and \
-        newest[0].conversation_id == held.conversation_id
+    The open session is that of the message recorded last, so when both are
+    so, the session is the one the Chat turn chose and built the context
+    for."""
+    return held.last and memory.open_session() == held.message.session
 
 
 def _record_reply(memory: Memory, reply: Message,

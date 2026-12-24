@@ -154,7 +154,13 @@ _REASONS = {
 class MindPalaceMemory:
     """The Memory port, with Mind Palace opened on directory at first use,
     with the key from secret_store. Safe to call from several threads, as
-    Mind Palace is."""
+    Mind Palace is.
+
+    Mind Palace gives its messages by their times alone, which a clock that
+    was set can put in another order than they were recorded in. So the
+    message recorded last, which says which session is open, is found by its
+    ID, once, in the whole conversation, and known from then on as each is
+    recorded, since nothing else records one while this is open."""
 
     def __init__(self, directory: Path, secret_store: SecretStore, *,
                  store: str = STORE) -> None:
@@ -164,6 +170,10 @@ class MindPalaceMemory:
         self._palace: Any = None
         self._opening = threading.Lock()
         self._retrying = threading.Lock()
+        # The ID and the session of the message recorded last, None until one
+        # is recorded or looked for; the lock is held as it is replaced.
+        self._last: tuple[int, str] | None = None
+        self._recording = threading.Lock()
 
     def set_parties(self, parties: Parties) -> None:
         with self._open() as palace:
@@ -205,6 +215,9 @@ class MindPalaceMemory:
                 if palace.consolidation_of(message.session) is not None:
                     raise SessionClosed(str(refused)) from refused
                 raise AttachmentRefused(str(refused)) from refused
+            if recorded.created:
+                self._recorded_last((recorded.id, recorded.session))
+            last = self._last_recorded(palace)
         # A message held has the given sender and job: the memory refuses
         # any other.
         return Recorded(Message(recorded.session, recorded.time,
@@ -213,7 +226,7 @@ class MindPalaceMemory:
                                 tuple(_attachment(attachment) for attachment
                                       in recorded.attachments),
                                 place=recorded.id),
-                        recorded.created)
+                        recorded.created, last[0] == recorded.id)
 
     def read_messages(self, limit: int = 100,
                       before: str | None = None) -> tuple[Message, ...]:
@@ -267,11 +280,10 @@ class MindPalaceMemory:
 
     def open_session(self) -> str | None:
         with self._open() as palace:
-            newest = palace.read_messages(limit=1)
-            if not newest or \
-                    palace.consolidation_of(newest[0].session) is not None:
+            last = self._last_recorded(palace)
+            if last is None or palace.consolidation_of(last[1]) is not None:
                 return None
-            return newest[0].session
+            return last[1]
 
     def search_tool(self) -> SearchTool:
         # The tool is the package's and needs no open memory: the caller
@@ -412,6 +424,22 @@ class MindPalaceMemory:
             with _unavailable():
                 palace.close()
 
+    def _last_recorded(self, palace: MindPalace) -> tuple[int, str] | None:
+        """Return the ID and the session of the message recorded last, or
+        None with no message."""
+        if self._last is None:
+            self._recorded_last(max(((message.id, message.session)
+                                     for message in _newest_first(palace)),
+                                    default=None))
+        return self._last
+
+    def _recorded_last(self, last: tuple[int, str] | None) -> None:
+        """Keep last, unless a later one was recorded meanwhile."""
+        with self._recording:
+            if last is not None and (self._last is None or
+                                     last > self._last):
+                self._last = last
+
     @contextmanager
     def _open(self) -> Iterator[MindPalace]:
         """Return the open memory for one operation, opening it at the first
@@ -444,28 +472,36 @@ def _failed(palace: MindPalace) -> dict[int, list[dict[str, Any]]]:
 
 
 def _sessions_of(palace: MindPalace, wanted: set[int]) -> dict[int, str]:
-    """Return the session of each wanted consolidation.
+    """Return the session of each wanted consolidation, one at least.
 
-    Reads the conversation back, newest first, a page at a time, until
-    each is found; every consolidation's session holds a message. Each
-    later page starts before the last page's oldest message that carries a
-    conversation ID, since a reply carries none."""
+    Reads the conversation back until each is found; every consolidation's
+    session holds a message."""
     found: dict[int, str] = {}
     looked: set[str] = set()
+    for message in _newest_first(palace):
+        if message.session not in looked:
+            looked.add(message.session)
+            consolidation = palace.consolidation_of(message.session)
+            if consolidation in wanted:
+                found[consolidation] = message.session
+                if not wanted - found.keys():
+                    break
+    return found
+
+
+def _newest_first(palace: MindPalace) -> Iterator[Any]:
+    """Yield the conversation's messages, newest first by their times, read a
+    page at a time as they are asked for. Each later page starts before the
+    last page's oldest message that carries a conversation ID, since a reply
+    carries none, so those after that one are yielded again."""
     before = None
-    while wanted - found.keys():
+    while True:
         page = palace.read_messages(before=before, limit=PAGE)
-        for message in page:
-            if message.session not in looked:
-                looked.add(message.session)
-                consolidation = palace.consolidation_of(message.session)
-                if consolidation in wanted:
-                    found[consolidation] = message.session
+        yield from page
         before = next((message.conversation_id for message in reversed(page)
                        if message.conversation_id is not None), None)
         if len(page) < PAGE or before is None:
-            break
-    return found
+            return
 
 
 def _begun(palace: MindPalace,

@@ -681,6 +681,33 @@ def test_a_clock_that_is_set_changes_no_answer(world, reply, after):
     assert how(world) == ([(1, 1, True), (2, 1, None)], 1)
 
 
+@pytest.mark.parametrize("wrapped", [False, True],
+                         ids=["in one session", "after a wrap-up"])
+@pytest.mark.parametrize("skews", [(0, -10), (10, 0)],
+                         ids=["set back", "fast, and put right"])
+def test_a_failed_answer_is_sent_again_and_taken_whatever_the_clock_said(
+        world, skews, wrapped):
+    before, after = (timedelta(minutes=minutes) for minutes in skews)
+    world.skew = before
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    if wrapped:
+        assert request(world.theophilus, "POST", "/api/new-session",
+                       {})[0] == 200
+    world.skew = after
+    sent = {"id": "m-9", "text": "Tuesday.", "quotes": [quoted(dinner)]}
+    failed(world, **sent)
+    assert how(world) == ([(1, 1, None)], 1)
+    # A start reads the order from the memory, and not from what it saw.
+    world.theophilus.stop()
+    world.restart()
+    status, stream = request(world.theophilus, "POST", "/api/messages", sent)
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert how(world) == ([(1, 1, True)], None)
+    status, stream = request(world.theophilus, "POST", "/api/messages", sent)
+    assert stream[-1][1]["error"] == "already_sent"
+
+
 def being_answered(world, **sent):
     """Send a message whose run does not end, and return, once it is being
     answered, the thread that waits for it and its stream, as a list."""

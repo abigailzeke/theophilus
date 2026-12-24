@@ -132,9 +132,12 @@ class Recorded:
     message is the message as the memory holds it. created is False when
     the memory already held its conversation ID and wrote nothing. A
     message already held comes back as first recorded, with its own
-    session and time."""
+    session and time. last is whether it is the message recorded last, by
+    its place and whatever the time of any: always so for one just created,
+    and for one already held only where nothing was recorded after it."""
     message: Message
     created: bool
+    last: bool = True
 
 
 @dataclass(frozen=True)
@@ -372,11 +375,12 @@ class Memory(Protocol):
         ...
 
     def open_session(self) -> str | None:
-        """Return the open session: the newest message's session, unless it
-        has been wrapped up.
+        """Return the open session: the session of the message recorded last,
+        by its place and whatever the time of any, unless it has been wrapped
+        up.
 
-        Returns None when the memory holds no message, or the newest
-        message's session has been wrapped up. After a restart, this is how
+        Returns None when the memory holds no message, or that message's
+        session has been wrapped up. After a restart, this is how
         Theophilus learns the open session, from the memory alone: None
         means the next message starts a session with a new ID."""
         ...
