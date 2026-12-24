@@ -142,10 +142,15 @@ class Dashboard:
         tool's, one of the registry's, NOT_SEEN for such a tool: each None
         for a panel that shows no tool, and for no other. failure is
         None, or a word for why it could not be filled; count, how many
-        things in it wait for the user, from 1, or None where nothing does
-        or its definition does not ask; and blocks, those that fit, or []
+        things in it wait for the user, from 1, or None where nothing does,
+        where its definition does not ask, or where its source was asked and
+        gave no number that can be read; and blocks, those that fit, or []
         where it has nothing to say. A panel that is hidden, or that could
-        not be filled, has a count of None and no block."""
+        not be filled, has a count of None and no block.
+
+        Nothing tells a number that cannot be read from nothing waiting, so
+        a source outside the server may not count until that has a word of
+        its own."""
         chosen = self._choices.read()
         places = {id: at for at, id in enumerate(chosen.order)}
         # Those with no place stay last, and as they are listed.

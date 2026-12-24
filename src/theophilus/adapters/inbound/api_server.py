@@ -2888,7 +2888,10 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
       count    how many things in it wait for the user, a whole number from
                1, which may be more than its blocks hold; null for a panel
                that does not count them, that is hidden, that could not be
-               filled, or in which nothing waits
+               filled, or in which nothing waits, and for one whose source
+               was asked and gave no number that can be read. Nothing tells
+               that last from nothing waiting, so a source outside the
+               server may not count until it has a word of its own
       blocks   what it holds, each of a kind of theophilus.panel_blocks and
                of plain text alone, read now, the first the one a glance at
                the panel shows; [] for a panel that is hidden, that has
