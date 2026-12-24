@@ -776,6 +776,7 @@ const CALLS: Record<string, Call> = {
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': plainCall('Read a file of the conversation', 'Reading a file of the conversation'),
   'conversation.close': plainCall('Closed the conversation', 'Closing the conversation'),
+  'conversation.behind': plainCall('Checked that the conversation is up to date', 'Checking that the conversation is up to date'),
   'conversation.waits_in_both': plainCall('Checked that a file was never sent', 'Checking that a file was never sent'),
   'files.keep': plainCall('Kept a file sent with your message', 'Keeping a file sent with your message'),
   'files.clear_unfinished': {

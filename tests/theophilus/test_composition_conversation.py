@@ -894,7 +894,8 @@ def test_a_read_of_the_memory_that_fails_after_a_write_is_logged(
 
     monkeypatch.setattr(palace, "consolidation_state", failing)
     theophilus.memory.begin_consolidation("s-open", "user")
-    [logged] = eventually(lambda: [
+    # And again, once, by the first of the levelling's tries.
+    [logged, *_] = eventually(lambda: [
         kept.entry for kept in entries(theophilus)
         if kept.entry.name == "memory.consolidation_state" and
         kept.entry.level == "error"], 60)
@@ -959,7 +960,7 @@ def test_first_words_the_record_did_not_take_are_not_asked_for_again(
         tmp_path, begin, monkeypatch):
     """A new conversation, whose record is held by another program as the
     agent's first words are recorded."""
-    monkeypatch.setattr(adapter, "BUSY_TIMEOUT", 0.05)
+    quickly(monkeypatch)
     config = placed(tmp_path / "theo")
     config.settings_dir.mkdir(parents=True)
     UserSettings(config.settings_dir).save_names(NAMES)
@@ -972,31 +973,61 @@ def test_first_words_the_record_did_not_take_are_not_asked_for_again(
     assert read()["first_words"] is True
     assert eventually(lambda: theophilus.memory.read_messages(1), 60)
     assert eventually(lambda: theophilus.api.first.writing() is None, 60)
-    # Until it is let go, the record is read as it is.
-    assert (read()["messages"], read()["first_words"]) == ([], False)
+    # Until it is let go, the record is read as it is, and says so.
+    for _ in range(3):
+        given = read()
+        assert (given["messages"], given["first_words"], given["behind"]) == \
+            ([], False, True)
     let_go()
     [greeting] = theophilus.memory.read_messages(2)
-    assert [[message["text"] for message in read()["messages"]]
-            for _ in range(2)] == [[greeting.text]] * 2
+    assert eventually(lambda: not read()["behind"], 60)
+    assert [message["text"] for message in read()["messages"]] == \
+        [greeting.text]
 
 
-def test_a_reply_the_record_did_not_take_is_read_once_it_can_be(
-        filled, begin, monkeypatch):
-    """With no other message sent, and why it was missing recorded once."""
+def quickly(monkeypatch):
+    """Have a file that is held waited for no longer than a test need, and
+    the levelling try it again soon."""
     monkeypatch.setattr(adapter, "BUSY_TIMEOUT", 0.05)
+    monkeypatch.setattr(composition, "LEVEL_RETRY", 0.02)
+    monkeypatch.setattr(composition, "LEVEL_RETRY_MOST", 0.1)
+
+
+def test_a_reply_the_record_did_not_take_comes_to_every_app_by_itself(
+        filled, begin, monkeypatch):
+    """With no other message sent and no read but those that a notice asks
+    for, and why it was missing recorded once."""
+    quickly(monkeypatch)
     config, _ = filled
+    tries = []
+    real = Theophilus._level_again
+    monkeypatch.setattr(Theophilus, "_level_again",
+                        lambda self: tries.append(1) or real(self))
     theophilus = begin(config)
+    apps = [Listening(Served(theophilus)) for _ in range(2)]
+    for app in apps:
+        assert app.head()[0] == 200
+        app.events(1)
+
+    def read_as_told():
+        """What each App reads once it has heard of a change."""
+        for app in apps:
+            assert [data["kind"] for _, data in app.events(2, timeout=60)] \
+                == ["message", "session"]
+        given = json.loads(get(theophilus, "/api/messages")[2])
+        return given["behind"], given["messages"][0]["text"]
+
     let_go = writing_elsewhere(config)
     theophilus.memory.record_message(Message(
         "s-open", LATER, "agent", "Nougat, by all means."))
-
-    def texts():
-        return [message["text"] for message in json.loads(
-            get(theophilus, "/api/messages")[2])["messages"]]
-
-    assert [texts()[0] for _ in range(4)] == ["Reply to: Question 19."] * 4
+    assert read_as_told() == (True, "Reply to: Question 19.")
+    # Held for many tries, it is told of once.
+    so_far = len(tries)
+    assert eventually(lambda: len(tries) > so_far + 5, 60)
     let_go()
-    assert texts()[:2] == ["Nougat, by all means.", "Reply to: Question 19."]
+    assert read_as_told() == (False, "Nougat, by all means.")
+    for app in apps:
+        app.close()
     assert eventually(lambda: [
         kept for kept in entries(theophilus)
         if kept.entry.name == "conversation.bring_level" and
@@ -1004,10 +1035,87 @@ def test_a_reply_the_record_did_not_take_is_read_once_it_can_be(
     failed = [kept.entry.name for kept in entries(theophilus)
               if kept.entry.level == "error" and
               kept.entry.name.startswith("conversation.")]
-    # As it was recorded, and as the first of the reads met it.
+    # As it was recorded, and as the first of the tries met it.
     assert sorted(failed) == ["conversation.add_messages",
                               "conversation.add_messages",
                               "conversation.bring_level"]
+
+
+def test_a_stop_ends_the_levelling_before_the_files_are_closed(
+        filled, begin, monkeypatch):
+    quickly(monkeypatch)
+    config, _ = filled
+    theophilus = begin(config)
+    let_go = writing_elsewhere(config)
+    theophilus.memory.record_message(Message(
+        "s-open", LATER, "agent", "Nougat, by all means."))
+    alive = []
+    close = theophilus.record.inner.close
+    monkeypatch.setattr(theophilus.record.inner, "close", lambda: (
+        alive.append(theophilus.levelling._thread.is_alive()), close()))
+    theophilus.stop()
+    let_go()
+    assert alive == [False]
+
+
+def test_a_read_of_the_messages_waits_for_no_levelling(filled, begin,
+                                                       monkeypatch):
+    """One that is under way, and does not end, while the memory is slow."""
+    quickly(monkeypatch)
+    config, _ = filled
+    theophilus = begin(config)
+    palace = theophilus.memory.inner._inner
+    real, under_way, let_go = (palace.unattached_attachments,
+                               threading.Event(), threading.Event())
+
+    def slow(older_than):
+        under_way.set()
+        let_go.wait(60)
+        return real(older_than)
+
+    monkeypatch.setattr(palace, "unattached_attachments", slow)
+    held = writing_elsewhere(config)
+    theophilus.memory.record_message(Message(
+        "s-open", LATER, "agent", "Nougat, by all means."))
+    held()
+    assert under_way.wait(60)
+    given = json.loads(get(theophilus, "/api/messages")[2])
+    assert given["behind"] and not let_go.is_set()
+    let_go.set()
+    assert eventually(lambda: not json.loads(
+        get(theophilus, "/api/messages")[2])["behind"], 60)
+
+
+def test_an_older_record_put_back_as_the_server_runs_is_brought_level(
+        filled, begin, monkeypatch, tmp_path):
+    """Found by the first read that meets it, with no message sent."""
+    quickly(monkeypatch)
+    config, _ = filled
+    older = shutil.copy(record_of(config), tmp_path / "older.db")
+    theophilus = begin(config)
+    said(theophilus, "m-1", "Nougat, then?")
+    shutil.copy(older, record_of(config))
+    get(theophilus, "/api/messages")
+    assert eventually(lambda: "Nougat, then?" in str(
+        get(theophilus, "/api/messages")[2]), 60)
+
+
+def test_a_conversation_that_could_not_be_read_comes_back_by_itself(
+        filled, begin, monkeypatch):
+    quickly(monkeypatch)
+    config, before = filled
+    theophilus = begin(config)
+    listening = Listening(Served(theophilus))
+    assert listening.head()[0] == 200
+    listening.events(1)
+    back = its_key_missing(config)
+    theophilus.record.inner._drop()
+    assert get(theophilus, "/api/messages")[0] == 503
+    back()
+    assert [data["kind"] for _, data in listening.events(2, timeout=60)] == \
+        ["message", "session"]
+    listening.close()
+    assert get(theophilus, "/api/messages") == before["/api/messages"]
 
 
 # What the log and an answer hold.

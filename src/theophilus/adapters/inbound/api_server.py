@@ -622,6 +622,8 @@ class ApiServer:
     remembered: returns at most n of the newest messages, as the memory
         holds them, which alone decides whether the first words are due.
         With None, they are read as the App reads them.
+    behind: returns whether the conversation as the App reads it is known to
+        lack something that was recorded.
     clock: the time, an aware datetime, at which a file is received.
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
@@ -681,6 +683,7 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  remembered:
                  Callable[[int], tuple[Message, ...]] | None = None,
+                 behind: Callable[[], bool] = lambda: False,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
                  board: FileBoard | None = None,
@@ -701,6 +704,7 @@ class ApiServer:
         self.read_messages = read_messages
         self.remembered = remembered if remembered is not None else \
             lambda limit: self.read_messages(limit)
+        self.behind = behind
         self.new_session = new_session
         self.permissions = permissions
         self.failed_consolidations = failed_consolidations
@@ -1382,7 +1386,7 @@ class _Handler(BaseHTTPRequestHandler):
         """GET /api/messages: the open session's messages.
 
         Returns {"session", "messages", "context_tokens", "context_window",
-        "answering", "earlier", "first_words"}. Each message is {"id",
+        "answering", "earlier", "first_words", "behind"}. Each message is {"id",
         "sender", "text", "time", "files"}: "files" its files in their
         order, each as POST /api/files gives one (see _receive_file), and
         empty when it has none. "earlier" is the first page of earlier
@@ -1392,7 +1396,12 @@ class _Handler(BaseHTTPRequestHandler):
 
         The conversation is read from its own record, so it is given while
         the memory cannot be used, and refused with 503
-        "conversation_unavailable" while the record cannot be.
+        "conversation_unavailable" while the record cannot be. "behind" is
+        whether the record is known to lack something that was recorded, a
+        message or how a session's update stands, so that what is given
+        lacks it too. It is asked first: what the record takes meanwhile is
+        announced, and read again. "message" and "session" are announced as
+        it changes.
 
         context_tokens and context_window are the two numbers of the open
         session's last reply, or null when it has had none or its reply
@@ -1418,6 +1427,7 @@ class _Handler(BaseHTTPRequestHandler):
             if name == "before"]
         if cursors:
             return self._earlier_page(api, cursors)
+        behind = api.behind()
         session = api.open_session()
         # The newest in a row. Other sessions lie between them and any more
         # of its messages where an older memory was put back, or the clock
@@ -1437,7 +1447,8 @@ class _Handler(BaseHTTPRequestHandler):
             "earlier": first_page(api, messages),
             # With no message: start the first words if due, and say
             # whether they are being written.
-            "first_words": not messages and api.first.start()})
+            "first_words": not messages and api.first.start(),
+            "behind": behind})
 
     def _earlier_page(self, api: ApiServer, cursors: list[str]) -> None:
         """GET /api/messages?before=<cursor>: the page before a cursor.

@@ -32,6 +32,7 @@ from theophilus.conversation_record import (
     UNREACHABLE,
     KeptMemory,
     Levelled,
+    Levelling,
     ShownConversation,
 )
 from theophilus.ports.conversation import (
@@ -250,10 +251,14 @@ def test_a_memory_that_cannot_be_reached_fills_nothing_and_is_tried_again(
     assert unfilled.memory.bring_level().filled
 
 
-def test_a_read_of_the_apps_fills_nothing_and_waits_for_no_write(unfilled):
-    assert unfilled.memory.bring_level(fill=False) is None
+def test_whether_the_record_is_behind_is_told_without_a_wait_or_a_fill(
+        unfilled):
+    assert unfilled.memory.behind() is False
     assert not unfilled.file.exists()
+    record = failing(unfilled)
     unfilled.memory.bring_level()
+    record.failing.add("add_messages")
+    reply(unfilled.memory)
     held, let_go = threading.Event(), threading.Event()
 
     def under_way(message):
@@ -266,12 +271,12 @@ def test_a_read_of_the_apps_fills_nothing_and_waits_for_no_write(unfilled):
         MemoryUnavailable, reply, unfilled.memory))
     writing.start()
     assert held.wait(60)
-    done = []
-    reading = threading.Thread(target=lambda: done.append(
-        unfilled.memory.bring_level(fill=False)))
+    told = []
+    reading = threading.Thread(
+        target=lambda: told.append(unfilled.memory.behind()))
     reading.start()
     reading.join(5)
-    assert done == [None]
+    assert told == [True]
     let_go.set()
     writing.join(60)
     reading.join(60)
@@ -397,8 +402,9 @@ def test_an_update_that_fails_again_is_failed_in_the_record(kept):
     assert level(kept)
 
 
-def test_a_reply_under_way_as_the_record_fails_is_in_it_with_the_next_write(
+def test_what_is_taken_while_the_record_is_behind_is_added_with_the_rest(
         kept):
+    """A write under way tries nothing itself, and waits for no record."""
     record = failing(kept)
     kept.memory.bring_level()
     kept.memory.record_message(said("s-open", 800, "One more.", "last"))
@@ -406,11 +412,13 @@ def test_a_reply_under_way_as_the_record_fails_is_in_it_with_the_next_write(
     reply(kept.memory)
     assert kept.palace.read_messages(1)[0].text == "Gladly."
     assert kept.shown.read_messages(1)[0].text == "One more."
-    # The disk has room again: the next write brings it all, unasked.
-    record.failing.clear()
+    tried = list(record.tried)
     upload(kept.memory)
-    assert kept.shown.read_messages(1)[0].text == "Gladly."
-    assert level(kept)
+    reply_at(kept.memory, 805)
+    assert record.tried == tried and kept.memory.behind()
+    record.failing.clear()
+    assert kept.memory.bring_level() == Levelled(False, 2)
+    assert level(kept) and not kept.memory.behind()
 
 
 def test_a_message_sent_again_leaves_the_record_level(kept):
@@ -519,32 +527,152 @@ def test_an_error_of_the_keepers_own_is_told_once_and_leaves_it_behind(
     assert told == ["RuntimeError", "KeyError", "KeyError"]
 
 
-def test_what_the_record_had_lacked_is_told_as_it_is_added(unfilled):
+def test_the_app_is_told_as_the_record_begins_to_lack_something_and_ends(
+        unfilled):
     told = []
     record = Failing(unfilled.record)
-    unfilled.memory = KeptMemory(unfilled.palace, record,
-                                 names=lambda: NAMES,
-                                 added=lambda: told.append(
-                                     unfilled.shown.read_messages(1)[0].text))
+    unfilled.memory = KeptMemory(
+        unfilled.palace, record, names=lambda: NAMES,
+        changed=lambda: told.append((
+            unfilled.memory.behind(),
+            unfilled.shown.read_messages(1)[0].text)))
     unfilled.memory.bring_level()
-    assert told == ["Reply to: Question 19."]
+    assert told.pop() == (False, "Reply to: Question 19.")
     # What is recorded in both is announced by whoever recorded it.
     unfilled.memory.record_message(said("s-open", 800, "One more.", "last"))
+    assert told == []
     record.failing.add("add_messages")
     reply(unfilled.memory)
-    assert len(told) == 1
-    # By the next message's check, or by any write that finds it behind.
-    record.failing.clear()
-    unfilled.memory.bring_level()
-    record.failing.add("add_messages")
+    assert told.pop() == (True, "One more.")
+    # Once, however much it lacks and however often it is tried.
     reply_at(unfilled.memory, 805)
+    for _ in range(3):
+        with pytest.raises(ConversationUnavailable):
+            unfilled.memory.bring_level()
+    assert told == []
     record.failing.clear()
-    upload(unfilled.memory)
-    assert told[1:] == ["Gladly."] * 2
     unfilled.memory.bring_level()
+    assert told.pop() == (False, "Gladly.")
+    # An update is told of as a message is.
+    record.failing.add("save_update")
+    wrap_up(unfilled.memory)
+    assert told.pop() == (True, "Gladly.")
+    record.failing.clear()
+    unfilled.memory.bring_level()
+    assert told.pop() == (False, "Gladly.")
+    # So is what was found missing and taken at once, an update alone too.
+    exchanged(unfilled.memory, "s-more", 900, "And then?")
+    unfilled.palace.begin_consolidation("s-more", "user")
     unfilled.record._drop()
     unfilled.memory.bring_level()
-    assert len(told) == 3
+    assert told.pop() == (False, "Reply to: And then?") and told == []
+    # Another opening of the file may lack something, and here does not.
+    unfilled.record._drop()
+    assert unfilled.memory.behind() is False
+    unfilled.memory.bring_level()
+    assert told == []
+
+
+@pytest.mark.parametrize("missed", ["a message", "an update"])
+def test_what_is_found_missing_and_not_taken_is_told_of(kept, missed):
+    """As after an older copy was put back while another program holds it."""
+    told, asked = [], []
+    record = Failing(kept.record, *WRITES)
+    kept.memory = KeptMemory(kept.palace, record, names=lambda: NAMES,
+                             changed=lambda: told.append(kept.memory.behind()),
+                             wanted=asked.append)
+    (reply if missed == "a message" else wrap_up)(kept.palace)
+    # Nobody knows yet: a try is asked for at once, and nothing said.
+    assert kept.memory.behind() is False
+    assert asked == [True] and told == []
+    asked.clear()
+    with pytest.raises(ConversationUnavailable):
+        kept.memory.bring_level()
+    # The next try waits its turn, or one that fails would ask for another.
+    assert kept.memory.behind() is True
+    assert told == [True] and asked == [True, False, True]
+    record.failing.clear()
+    kept.memory.bring_level()
+    assert told == [True, False] and level(kept)
+
+
+def test_an_app_that_could_not_read_the_record_is_told_once_it_can(kept):
+    told, asked = [], []
+    kept.memory = KeptMemory(kept.palace, kept.record, names=lambda: NAMES,
+                             changed=lambda: told.append(kept.memory.behind()),
+                             wanted=asked.append)
+    kept.memory.bring_level()
+    kept.file.chmod(0)
+    kept.record._drop()
+    with pytest.raises(ConversationUnavailable):
+        kept.memory.behind()
+    assert asked == [False] and told == []
+    kept.file.chmod(0o600)
+    kept.memory.bring_level()
+    # Nothing was missed meanwhile, and nothing is said to have been.
+    assert told == [False]
+
+
+def test_one_try_is_made_for_all_who_ask_at_once(kept):
+    """Six wait for a try that is under way, and are refused by it."""
+    record = failing(kept)
+    kept.memory.bring_level()
+    record.failing.add("add_messages")
+    reply(kept.memory)
+    asking, let_go = threading.Event(), threading.Event()
+    real = kept.palace.read_messages
+    looked = []
+
+    def slow(*args, **kwargs):
+        looked.append(args)
+        asking.set()
+        let_go.wait(60)
+        return real(*args, **kwargs)
+
+    kept.palace.read_messages = slow
+    refused = []
+
+    def ask():
+        with pytest.raises(ConversationUnavailable) as raised:
+            kept.memory.bring_level()
+        refused.append(raised.value.reason)
+
+    first = threading.Thread(target=ask)
+    first.start()
+    assert asking.wait(60)
+    lock = kept.memory._lock
+    waiting = threading.Semaphore(0)
+    kept.memory._lock = Announced(lock, waiting)
+    others = [threading.Thread(target=ask) for _ in range(6)]
+    for each in others:
+        each.start()
+    for each in others:
+        assert waiting.acquire(timeout=60)
+    before = len(looked)
+    let_go.set()
+    for each in (first, *others):
+        each.join(60)
+    assert refused == ["disk_full"] * 7
+    assert len(looked) == before
+    # The next to ask makes a try of its own.
+    record.failing.clear()
+    kept.memory.bring_level()
+    assert level(kept)
+
+
+class Announced:
+    """A lock that says of each caller that it is about to wait for it."""
+
+    def __init__(self, lock, about_to):
+        self._lock = lock
+        self._about_to = about_to
+
+    def __enter__(self):
+        self._about_to.release()
+        return self._lock.__enter__()
+
+    def __exit__(self, *raised):
+        return self._lock.__exit__(*raised)
 
 
 # What is known to wait for its message.
@@ -655,7 +783,7 @@ def test_every_operation_is_followed_or_changes_nothing_the_app_reads():
     followed = {name for name, value in vars(KeptMemory).items()
                 if callable(value) and not name.startswith("_") and
                 "call" not in value.__code__.co_name} - {
-                    "bring_level", "waits_in_both"}
+                    "bring_level", "behind", "waits_in_both"}
     assert followed == {
         "record_message", "record_attachment", "forget_attachment",
         "begin_consolidation", "next_task", "complete_task", "fail_task",
@@ -744,6 +872,9 @@ def test_a_record_opened_again_during_its_repair_is_repaired_again(
         kept, tmp_path):
     """Another copy put in its place part-way: what was added is in the
     first."""
+    asked = []
+    kept.memory = KeptMemory(kept.palace, kept.record, names=lambda: NAMES,
+                             wanted=asked.append)
     copy = shutil.copy(kept.file, tmp_path / "copy.db")
     reply(kept.palace)
     real = kept.palace.unattached_attachments
@@ -756,9 +887,10 @@ def test_a_record_opened_again_during_its_repair_is_repaired_again(
     kept.palace.unattached_attachments = moved
     kept.record._drop()
     assert kept.memory.bring_level() == Levelled(False, 1)
-    assert not level(kept)
+    # It is not level by that, and asks for the next itself.
+    assert not level(kept) and asked == [False]
     assert kept.memory.bring_level() == Levelled(False, 1)
-    assert level(kept)
+    assert level(kept) and asked == [False]
 
 
 def test_an_exchange_said_under_a_clock_set_back_is_found_at_the_next_start(
@@ -814,6 +946,73 @@ def test_an_older_memory_put_back_has_its_open_session_open_in_the_record(
     exchanged(kept.memory, "s-open", 1000, "And another day.")
     assert kept.record.open_session() == "s-open"
     kept.close()
+
+
+# The levelling, by itself.
+
+
+class Waits:
+    """An event that keeps each wait it is asked for, and returns at once."""
+
+    def __init__(self):
+        self.asked = []
+
+    def wait(self, seconds):
+        self.asked.append(seconds)
+
+    def set(self): ...
+
+    def clear(self): ...
+
+
+def test_the_levelling_waits_longer_after_each_try_that_fails_to_a_ceiling():
+    tries, done = [], threading.Event()
+
+    def bring_level():
+        tries.append(1)
+        if len(tries) not in (8, 11):
+            raise ConversationUnavailable("held", reason="in_use")
+        done.set()
+
+    levelling = Levelling(bring_level, first_wait=1, longest_wait=15)
+    levelling._at_once = waits = Waits()
+    levelling.start()
+    assert done.wait(60)
+    assert waits.asked == [1, 2, 4, 8, 15, 15, 15]
+    # Level, it makes no try until it is woken, and then begins anew.
+    done.clear()
+    assert len(tries) == 8
+    levelling.wake()
+    assert done.wait(60)
+    assert waits.asked[7:] == [1, 2]
+    levelling.stop(60)
+    assert not levelling._thread.is_alive()
+
+
+def test_a_wait_of_the_levellings_is_cut_short_by_a_wake_at_once_alone():
+    tried = threading.Semaphore(0)
+
+    def bring_level():
+        tried.release()
+        raise ConversationUnavailable("held", reason="in_use")
+
+    levelling = Levelling(bring_level, first_wait=600, longest_wait=600)
+    levelling.start()
+    assert tried.acquire(timeout=60)
+    levelling.wake()
+    assert not tried.acquire(timeout=0.2)
+    levelling.wake(at_once=True)
+    assert tried.acquire(timeout=60)
+    # And by a stop, with no further try.
+    levelling.stop(60)
+    assert not levelling._thread.is_alive()
+    assert not tried.acquire(blocking=False)
+
+
+def test_a_levelling_that_never_started_is_stopped_at_once():
+    levelling = Levelling(lambda: None, first_wait=1, longest_wait=1)
+    levelling.wake()
+    levelling.stop(60)
 
 
 # A record that cannot be used, and one taken away or put back.

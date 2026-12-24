@@ -35,9 +35,10 @@ What the parts share:
   so does each message and each file of the user's before it is taken, in
   front of the Chat turn and of the API server's recording of a file: where
   that cannot be done it is refused, with nothing written. A record that is
-  behind is brought level before the App reads the messages too, where it
-  can be. What the record then takes that it had lacked is announced as a
-  message and as a session's, so that every open App reads it, the one
+  behind is brought level by itself too, by Levelling, which no read of the
+  App's waits for. As it begins to lack something, and once it has taken
+  that, a message and a session are announced, so that every open App reads
+  the conversation again, and says so while it lacks something, the one
   whose message brought the record level too (see
   theophilus.conversation_record).
 - The turn: one lock. A message's turn holds it from before its session
@@ -177,8 +178,8 @@ The start, in order:
    memory, at its first start, or brought level with it; the memory is
    given the saved names, if any, by set_parties; the Worker starts and
    recovers the tasks left running; the Scheduler does what is due at
-   start, the forgetting of files among it; the Tool server serves; and
-   the API server serves.
+   start, the forgetting of files among it; Levelling starts; the Tool
+   server serves; and the API server serves.
 
 A memory whose database is missing or empty, while the conversation record
 holds a message or cannot be read, is gone, and cannot be used: none is made
@@ -195,8 +196,8 @@ App is told. A try that fails as the one before it did is not logged again.
 The stop, on SIGINT or SIGTERM, in order: the API server takes no more
 requests; Guardrails withdraws every waiting permission request and
 denies every later one; a run in flight is stopped and its turn waited
-for; the Tool server stops; the Scheduler and the Worker are stopped,
-the Worker's call with it; the memory and the conversation record are
+for; the Tool server stops; Levelling, the Scheduler and the Worker are
+stopped, the Worker's call with it; the memory and the conversation record are
 closed; "theophilus · stopped"
 is recorded; and the log is closed last, so that a start refused in
 Theophilus's own making is recorded too.
@@ -278,6 +279,7 @@ from theophilus.conversation import memory_update
 from theophilus.conversation_record import (
     UNREACHABLE,
     KeptMemory,
+    Levelling,
     ShownConversation,
 )
 from theophilus.dashboard import Dashboard, fill
@@ -367,6 +369,11 @@ CONVERSATION_KEY = "conversation.key"
 # Seconds between two tries at a memory that could not be used at the
 # start.
 MEMORY_RETRY = 30.0
+
+# Seconds before the conversation record is tried again once it could not be
+# brought level, and the most that this grows to.
+LEVEL_RETRY = 1.0
+LEVEL_RETRY_MOST = 15.0
 
 # Seconds before a message's run is stopped, and a memory prompt's. A
 # memory answer for a whole segment of a session, 15,000 tokens by
@@ -629,7 +636,7 @@ class Theophilus:
                 fields={"error": type(error).__name__,
                         "trace": trace_of(error)})
 
-        def added() -> None:
+        def changed() -> None:
             # An App passes over the messages announced in a turn of its
             # own, which may be what brought the record level, and no
             # session's.
@@ -644,10 +651,13 @@ class Theophilus:
             # Each of these reads goes with a call that has its own entry.
             reads=recorder.proxy(palace, "memory", "memory",
                                  failures_alone=True),
-            fell_behind=fell_behind, added=added)
+            fell_behind=fell_behind, changed=changed,
+            wanted=lambda at_once: self.levelling.wake(at_once))
         del palace
         self._kept = recorder.proxy(memory, "theophilus", "conversation")
         self._bring_level = self._kept.bring_level
+        self.levelling = Levelling(self._level_again, first_wait=LEVEL_RETRY,
+                                   longest_wait=LEVEL_RETRY_MOST)
         memory_of = {caller: recorder.proxy(memory, caller, "memory")
                      for caller in ("chat_turn", "first_words", "naming",
                                     "wrap_up", "memory_task", "worker",
@@ -844,8 +854,8 @@ class Theophilus:
         # memory cannot be used.
         self._memory_steps: list[Callable[[], Any]] = []
         self._memory_tries = Tries()
-        # What the App's reads record as the record cannot be brought level.
-        self._read_tries = Tries()
+        # What the tries of Levelling record.
+        self._level_tries = Tries()
         self._memory_wait = threading.Event()
         self._memory_thread: threading.Thread | None = None
         # What the memory raised, when the start went on without it.
@@ -870,10 +880,7 @@ class Theophilus:
         self.api = ApiServer(
             chat=self.chat, naming=self.naming, names=self._api_names,
             default_agent_name=DEFAULT_AGENT_NAME,
-            # Asked first by each read of the messages, which so finds the
-            # record level where it can be.
-            open_session=recorder.passing(
-                _first(self._catch_up, shown.open_session)),
+            open_session=recorder.passing(shown.open_session),
             read_messages=recorder.passing(shown.read_messages),
             new_session=recorder.passing(self._new_session),
             permissions=recorder.answering(self.guardrails), turn=self.turn,
@@ -913,7 +920,8 @@ class Theophilus:
             record_attachment=recorder.passing(
                 _first(self._bring_level, api.record_attachment)),
             attachment=recorder.passing(shown.attachment),
-            remembered=recorder.passing(api.read_messages), clock=self._clock,
+            remembered=recorder.passing(api.read_messages),
+            behind=self._kept.behind, clock=self._clock,
             board=self.board, features=_features_of(self._api_settings))
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
@@ -937,7 +945,8 @@ class Theophilus:
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
         self._memory_steps += [self._level_the_record, self._name_parties,
-                               self.worker.start, self.scheduler.start]
+                               self.worker.start, self.scheduler.start,
+                               self.levelling.start]
         if not self._memory_started(first=True):
             self._memory_thread = threading.Thread(
                 target=self._await_memory, name="memory-start", daemon=True)
@@ -957,13 +966,11 @@ class Theophilus:
         with contextlib.suppress(ConversationUnavailable):
             self._bring_level()
 
-    def _catch_up(self) -> None:
-        """Bring a record that is behind level before the App reads it, so
-        that nothing it lacks is missing for longer than what kept it from
-        the record. Where it cannot be, the record is read as it is, and why
-        is recorded once for the reads in a row that meet it."""
-        with self._read_tries.one(), contextlib.suppress(Exception):
-            self._bring_level(fill=False)
+    def _level_again(self) -> None:
+        """Make one of Levelling's tries. What stops it is recorded, unless
+        the try before was stopped by the same."""
+        with self._level_tries.one():
+            self._bring_level()
 
     def _name_parties(self) -> None:
         """Give the memory the saved names, if any."""
@@ -1013,8 +1020,9 @@ class Theophilus:
         The API server takes no more requests. Guardrails withdraws every
         waiting permission request and denies every later one. A run in
         flight is stopped, and the message being answered waited for, at
-        most STOP_WAIT seconds. The Tool server stops, then the Scheduler
-        and the Worker, the Worker's call with it. The memory is closed and
+        most STOP_WAIT seconds. The Tool server stops, then Levelling, the
+        Scheduler and the Worker, the Worker's call with it. The memory is
+        closed and
         its lock file released. Then theophilus · stopped is recorded, and
         a log Theophilus opened itself is closed."""
         if self._stopped:
@@ -1033,6 +1041,7 @@ class Theophilus:
         self._memory_wait.set()
         if self._memory_thread is not None:
             self._memory_thread.join(STOP_WAIT)
+        self.levelling.stop(STOP_WAIT)
         scheduler_stopped = self.scheduler.stop(STOP_WAIT)
         worker_stopped = self.worker.stop(STOP_WAIT)
         self.memory.close()

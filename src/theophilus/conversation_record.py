@@ -15,6 +15,8 @@ context.
   ShownConversation
               is what the App reads: the record once it is filled, and
               until then the memory, as before there was a record.
+  Levelling   brings a record that is behind level by itself, on a thread
+              of its own.
 
 The record is in one of three states:
 
@@ -32,11 +34,13 @@ A file that is there and cannot be read whole is taken as filled, since
 nobody can tell. Every read of the conversation then says why, and tries it
 again.
 
+Whatever the App reads while the record is known to lack something says so,
+by behind, and changed is told as that begins, and as it ends.
+
 bring_level takes the record from the first and the third to the second.
 It is called at the start, before the App is served, before each message
-and each file of the user's is taken, and, for a record behind alone, before
-the App reads the messages, which are then read without what the record
-lacks only while it cannot take it:
+and each file of the user's is taken, and by Levelling, which tries it again
+until the record is level. No read of the App's waits for it.
 
   the fill    A record not filled takes all that the memory holds, in one
               write: every message in its order with its files, the files
@@ -125,23 +129,28 @@ class KeptMemory:
     from it, which logs what fails too, since whoever called made no such
     read; memory when None. fell_behind is told an error of this class's own
     work, which nobody has logged, once until the record is level again.
-    added is told each time the record took messages that it had lacked,
-    since whoever recorded them announced them before they could be read. An
-    operation of the Memory port that is not written here changes nothing
-    the App reads of the conversation, and goes to the memory as it is."""
+    changed is told each time the App is to read the conversation again with
+    nobody to announce it: as the record begins to lack something, and once
+    it has taken what it had lacked. wanted is told each time the record is
+    to be brought level, and whether at once. An operation of the Memory
+    port that is not written here changes nothing the App reads of the
+    conversation, and goes to the memory as it is."""
 
     def __init__(self, memory: Memory, record: Conversation, *,
                  names: Callable[[], Parties | None],
                  reads: Memory | None = None,
                  fell_behind: Callable[[Exception], None] =
                  lambda error: None,
-                 added: Callable[[], None] = lambda: None) -> None:
+                 changed: Callable[[], None] = lambda: None,
+                 wanted: Callable[[bool], None] =
+                 lambda at_once: None) -> None:
         self._inner = memory
         self._reads = memory if reads is None else reads
         self._record = record
         self._names = names
         self._tell = fell_behind
-        self._added = added
+        self._changed = changed
+        self._wanted = wanted
         # Held through a write of the memory and of the record after it, so
         # that the record takes the writes in the memory's order.
         self._lock = threading.RLock()
@@ -150,7 +159,13 @@ class KeptMemory:
         self._level: int | None = None
         # Whether the memory held every message of the record as it was.
         self._same = False
+        # Whether the record is known to lack something the memory took; and
+        # whether an App has read less than the record, once level, holds.
+        self._lacks = False
+        self._read_less = False
         self._fill_failed = False
+        # What the last try to bring it level raised, until one is done.
+        self._failure: Exception | None = None
         # The class of the error last told, until the record is level.
         self._told: type[Exception] | None = None
 
@@ -198,48 +213,70 @@ class KeptMemory:
         session's update stands, then keep where each stands."""
         with self._lock:
             result = operation(*args, **kwargs)
-            self._follow(self._save_updates)
+            # Whether any has moved, only a record that can be read says.
+            self._follow(self._save_updates, took=False)
             return result
 
-    def _follow(self, step: Callable[..., Any], *args: Any) -> None:
+    def _follow(self, step: Callable[..., Any], *args: Any,
+                took: bool = True) -> None:
         """Take what the memory has just taken into a record that is filled,
-        by step, or by a repair where the record is behind. Never raises:
-        the memory holds it, and a record it fails is left behind."""
+        by step; took is whether it is known to have taken anything. Never
+        raises: the memory holds it, and a record it fails, or that is behind
+        already, is left behind."""
         try:
-            if self._record.filled():
-                if self._is_level():
-                    step(*args)
-                else:
-                    self._repair()
-        except Exception as error:
-            self._behind(error)
+            if not self._record.filled():
+                return
+            if self._is_level():
+                step(*args)
+                return
+            error = None
+        except Exception as raised:
+            error = raised
+        if took:
+            self._now_lacks()
+        self._behind(error)
 
     # Bringing it level.
 
-    def bring_level(self, fill: bool = True) -> Levelled | None:
+    def bring_level(self) -> Levelled | None:
         """Bring the record level with the memory, and return what was done,
-        or None when nothing was. With fill False, as before a read of the
-        App's, a record not filled is left so, and one that is level waits
-        for no write under way.
+        or None when nothing was. One try is made for all who ask at once.
 
         A fill that fails raises nothing, since all is then as before there
         was a record. Raises ConversationUnavailable where a record that is
         filled, or cannot be opened, is not brought level, and what the
         memory or the names raise when they cannot be read."""
+        failure = self._failure
+        with self._lock:
+            if self._failure is not None and self._failure is not failure:
+                raise self._failure
+            try:
+                done = self._fill() if not self._record.filled() else \
+                    None if self._is_level() else self._repair()
+            except Exception as error:
+                failure = self._behind(error)
+                if failure is error:
+                    raise
+                raise failure from error
+            if self._read_less and self._is_level():
+                self._read_less = False
+                self._changed()
+            return done
+
+    def behind(self) -> bool:
+        """Return whether the record is known to lack something the memory
+        took, so that the App shows the conversation without it. Waits for
+        no levelling, and asks for one at once wherever it may lack
+        something."""
         try:
-            if not fill and (not self._record.filled() or self._is_level()):
-                return None
-            with self._lock:
-                if not self._record.filled():
-                    return self._fill()
-                return None if self._is_level() else self._repair()
-        except _KNOWN:
+            if not self._record.filled() or self._is_level():
+                return False
+        except ConversationUnavailable:
+            self._read_less = True
+            self._wanted(False)
             raise
-        except Exception as error:
-            self._behind(error)
-            raise ConversationUnavailable(
-                f"the record was not brought level: "
-                f"{type(error).__name__}") from error
+        self._wanted(True)
+        return self._lacks
 
     def waits_in_both(self, id: str) -> bool:
         """Return whether a file is known to wait for its message still: the
@@ -260,18 +297,38 @@ class KeptMemory:
         message of the record too."""
         self._level = opening
         self._same = same
-        self._told = None
+        self._lacks = False
+        self._told = self._failure = None
         if done.added:
-            self._added()
+            self._read_less = True
+        if not self._is_level():
+            # Another file was put in its place meanwhile.
+            self._wanted(False)
         return done
 
-    def _behind(self, error: Exception) -> None:
-        """Leave the record behind for an error, and tell one that nobody
-        has logged, once."""
+    def _now_lacks(self) -> None:
+        """Take the record as lacking something the memory took, and tell of
+        it as that begins."""
+        if not self._lacks:
+            self._level = None
+            self._lacks = self._read_less = True
+            self._changed()
+
+    def _behind(self, error: Exception | None) -> Exception | None:
+        """Leave the record behind, for an error where there was one, and
+        return that as it is raised: one that nobody has logged is told,
+        once."""
         self._level = None
-        if not isinstance(error, _KNOWN) and type(error) is not self._told:
-            self._told = type(error)
-            self._tell(error)
+        if error is not None and not isinstance(error, _KNOWN):
+            if type(error) is not self._told:
+                self._told = type(error)
+                self._tell(error)
+            error = ConversationUnavailable(
+                f"the record was not brought level: {type(error).__name__}")
+        if error is not None:
+            self._failure = error
+        self._wanted(False)
+        return error
 
     def _fill(self) -> Levelled | None:
         names = self._names()
@@ -315,22 +372,33 @@ class KeptMemory:
             missing += (message for message in instant
                         if not self._record.holds(message.id))
         if missing:
-            self._record.add_messages(missing)
+            self._write(self._record.add_messages, missing)
         waited = {attachment.id for attachment in self._record.waiting()}
         for attachment in self._waiting():
             if attachment.id not in waited:
-                self._record.add_waiting(attachment)
+                self._write(self._record.add_waiting, attachment)
             waited.discard(attachment.id)
         for id in waited:
             self._record.forget_attachment(id)
-        self._save_updates()
+        moved = self._save_updates()
         opened = self._reads.open_session()
         if opened is not None and \
                 self._record.consolidation_state(opened) is not None:
             # An older memory was put back, in which it was not wrapped up.
-            self._record.save_update(opened, None)
+            self._write(self._record.save_update, opened, None)
+            moved = True
+        self._read_less = self._read_less or moved
         return self._levelled(opening, self._record.count() == held,
                               Levelled(False, len(missing)))
+
+    def _write(self, write: Callable[..., Any], *args: Any) -> None:
+        """Write to the record something it was found to lack, which it is
+        known to lack still where that fails."""
+        try:
+            write(*args)
+        except Exception:
+            self._now_lacks()
+            raise
 
     # What the memory holds, as the record keeps it.
 
@@ -354,14 +422,17 @@ class KeptMemory:
     def _waiting(self) -> Iterable[Attachment]:
         return self._reads.unattached_attachments(_LATER)
 
-    def _save_updates(self) -> None:
+    def _save_updates(self) -> bool:
         """Keep where the update of each session that is not done stands,
         when it has moved, or that the memory has none, as an older one put
-        back may not."""
+        back may not. Return whether any was kept."""
+        moved = False
         for session, kept in self._record.unfinished().items():
             update = self._update_of(session, kept)
             if update != kept:
-                self._record.save_update(session, update)
+                self._write(self._record.save_update, session, update)
+                moved = True
+        return moved
 
     def _update_of(self, session: str, kept: SessionUpdate | None = None
                    ) -> SessionUpdate | None:
@@ -393,6 +464,61 @@ for _name, _member in vars(Memory).items():
             _name not in vars(KeptMemory):
         setattr(KeptMemory, _name, _passed_on(_name))
 del _name, _member
+
+
+class Levelling:
+    """Brings the record level by itself, on a thread of its own: it calls
+    bring_level as it starts and each time it is woken, and again after each
+    wait while that raises. The first wait is of first_wait seconds, and each
+    after it is twice the last, up to longest_wait."""
+
+    def __init__(self, bring_level: Callable[[], object], *,
+                 first_wait: float, longest_wait: float) -> None:
+        self._bring_level = bring_level
+        self._first_wait = first_wait
+        self._longest_wait = longest_wait
+        self._stopping = threading.Event()
+        self._woken = threading.Event()
+        self._at_once = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="levelling",
+                                        daemon=True)
+        self._thread.start()
+
+    def wake(self, at_once: bool = False) -> None:
+        """Have the record brought level, and wait for nothing. A wait
+        between two tries runs to its end, unless at_once."""
+        self._woken.set()
+        if at_once:
+            self._at_once.set()
+
+    def stop(self, timeout: float | None = None) -> None:
+        """Make no further try, and wait at most timeout seconds for one that
+        is under way."""
+        self._stopping.set()
+        self.wake(at_once=True)
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _run(self) -> None:
+        waited = 0.0
+        while True:
+            # Cleared before the try, so a wake from then on is kept.
+            self._woken.clear()
+            self._at_once.clear()
+            if self._stopping.is_set():
+                return
+            try:
+                self._bring_level()
+            except Exception:
+                waited = min(waited * 2, self._longest_wait) if waited \
+                    else self._first_wait
+                self._at_once.wait(waited)
+            else:
+                waited = 0.0
+                self._woken.wait()
 
 
 class ShownConversation:

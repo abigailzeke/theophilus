@@ -38,6 +38,7 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'memory_available'],
   ['theophilus', 'conversation_behind'],
   ['theophilus', 'conversation_journal_set_aside'],
+  ['theophilus', 'conversation.behind'],
   ['theophilus', 'conversation.waits_in_both'],
   ['theophilus', 'files.clear_unfinished'],
   ['theophilus', 'conversation.bring_level'],
