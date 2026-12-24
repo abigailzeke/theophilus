@@ -44,6 +44,7 @@ from test_composition_permissions import call
 from theophilus.adapters.inbound.api_server import ApiServer
 from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.composition import Theophilus
+from theophilus.ports.log import NAME_LENGTH, bounded
 from theophilus.ports.memory import (
     MemoryUnavailable,
     NameTaken,
@@ -566,6 +567,34 @@ def test_the_start_and_the_stop_are_recorded_and_stopped_is_last(tmp_path):
                        "worker_stopped": True}
     assert oct(os.stat(config.settings_dir / "log.db").st_mode & 0o777) == \
         "0o600"
+
+
+def test_each_start_names_once_each_setting_it_does_not_know(tmp_path):
+    config = placed(tmp_path)
+    config.settings_dir.mkdir(mode=0o700)
+    path = config.settings_dir / "settings.json"
+    path.write_text(json.dumps({
+        "version": 1, "names": None, "mcp_servers": [], "grants": [],
+        "paced_bubbles": False, "theme": S["text"],
+        "a key\x00 of words": {"held": S["text"]}, "long" * 100: 1}))
+    before = path.read_bytes()
+    for start in (1, 2):
+        theophilus = Theophilus(config, runner=Runner())
+        theophilus.start()
+        assert request(theophilus, "GET", "/api/names")[0] == 200
+        theophilus.stop()
+        with sqlite3.connect(config.settings_dir / "log.db") as db:
+            kept = db.execute(
+                "SELECT component, level, fields FROM entries WHERE "
+                "name = 'setting_unknown' ORDER BY id").fetchall()
+        said = [json.loads(fields)["setting"] for _, _, fields in kept]
+        assert said == start * ["theme", "a key\ufffd of words",
+                                bounded("long" * 100, NAME_LENGTH)]
+        assert {(component, level) for component, level, _ in kept} == \
+            {("theophilus", 30)}
+    assert S["text"].encode() not in \
+        (config.settings_dir / "log.db").read_bytes()
+    assert path.read_bytes() == before
 
 
 def test_a_start_refused_is_recorded_by_its_class(tmp_path):

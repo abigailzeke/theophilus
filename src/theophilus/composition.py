@@ -20,7 +20,8 @@ hands what a run does to the recorder. The Tool server and Guardrails get
 a log that stamps each entry with the message being answered. The API
 server gets Guardrails with each answer tied to its request's message;
 anything else the App does through it belongs to no message. The root
-records the start, a start refused (by its class), and the stop.
+records the start, a start refused (by its class), each key of the Settings
+file that this version does not know, by its name alone, and the stop.
 
 What the parts share:
 
@@ -234,7 +235,7 @@ from theophilus.guardrails import Guardrails
 from theophilus.http_guard import LOOPBACK
 from theophilus.notices import NoticeBoard
 from theophilus.outputs import Outputs
-from theophilus.ports.log import Log
+from theophilus.ports.log import NAME_LENGTH, Log, bounded
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
@@ -660,7 +661,6 @@ class Theophilus:
             found=None if offer is None else ClaudeCodeServers(offer).read,
             deployment=configuration.connectors)
         self.dashboard = self._dashboard(settings_of["dashboard"])
-        self._theophilus_names = _names_of(settings_of["theophilus"])
         self.worker = Worker(
             recorder.memory_task(partial(
                 memory_task, memory=memory_of["memory_task"],
@@ -763,7 +763,11 @@ class Theophilus:
         self.provider.tool_server = self.tools.url
         self.provider.permission_tool = PERMISSION_TOOL
         self.provider.unasked = UNASKED
-        names = self._theophilus_names()
+        settings = self.settings.read()
+        for key in settings.unknown:
+            recorder.record("theophilus", "setting_unknown", "warning",
+                            fields={"setting": bounded(key, NAME_LENGTH)})
+        names = settings.names
         if names is not None:
             self.memory.set_parties(names)
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")

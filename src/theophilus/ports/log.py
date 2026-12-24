@@ -22,8 +22,8 @@ Field kinds:
   word      an identifier from a fixed vocabulary, or an ID's form,
             matched whole by WORD
   time      ISO 8601, with its UTC offset
-  name      a tool's name, a route's form or a panel's ID, at most
-            NAME_LENGTH characters
+  name      a tool's name, a route's form, a panel's ID or a key of the
+            Settings file, at most NAME_LENGTH characters
   text:<n>  a bounded text (a masked command, a path, a host) of at most
             n characters, Theophilus's own marks included. A masked
             command keeps at most 2,000 of its own characters, and its
@@ -85,7 +85,7 @@ _WORD = ("method", "kind", "rpc", "result", "key", "period", "sender",
          "request", "grant", "call", "name", "caller", "image_type",
          "media_type")
 _TIME = ("due", "since", "older_than", "oldest")
-_NAME = ("tool", "grant_tool", "route", "panel")
+_NAME = ("tool", "grant_tool", "route", "panel", "setting")
 _TEXT = {"command": 8000, "path": PATH_LENGTH, "pattern": 500, "glob": 500,
          "host": 255, "subject": 500, "servers_seen": 500, "trace": 4000,
          "server": 255}

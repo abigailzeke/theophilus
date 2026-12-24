@@ -24,9 +24,6 @@ grants.
 - paced_bubbles: whether the App pauses between a reply's messages, true
   or false. Written only once the user has chosen; until then it is on,
   and a file written before it still reads.
-- features: what a trial before version 0.2.6 had the user write in the
-  file by hand. Nothing reads it, and every save keeps it as it is, of
-  whatever shape.
 - The MCP server list, which the Provider port reads through User
   settings: a list of JSON objects, stored and returned as given. It is
   changed one server at a time, under the file's lock. add_mcp_server
@@ -54,11 +51,20 @@ grants.
   read and write the file under its lock, so two answers given at once
   both survive, and a grant whose tool and subject are already saved is
   not saved twice.
+- Any other key, such as one that a later version wrote or one mistyped
+  by hand: Settings holds it under unknown, nothing reads it, and every
+  save writes it back as it is, of whatever shape.
 
 The file is JSON with a version number, readable by its owner only, and
 written whole and atomically (theophilus.whole_file). A missing file reads
 as settings with no names. A file that cannot be read as settings raises
-SettingsUnreadable, which names the file, and is never written over."""
+SettingsUnreadable, which names the file, and the key at fault where one
+is, and is never written over.
+
+A key added here leaves the version as it is, since an earlier version
+reads past it and keeps it. VERSION rises, and an earlier version refuses
+the file whole, for a key that must not be passed over, as one that narrows
+what the agent may do, and for a change to what a known key holds."""
 
 import json
 import re
@@ -111,13 +117,9 @@ CONNECTORS = "connectors"
 # user has chosen, and on until then.
 PACED_BUBBLES = "paced_bubbles"
 
-# The key a trial before version 0.2.6 wrote by hand, written only while
-# the file holds it.
-FEATURES = "features"
-
 # The keys written only while they hold something.
 OPTIONAL_KEYS = frozenset({EVERY_SHELL_COMMAND, MODELS, CONNECTORS,
-                           PACED_BUBBLES, FEATURES})
+                           PACED_BUBBLES})
 
 # A grant's ID: 128 random bits, as 32 hexadecimal digits.
 GRANT_ID = re.compile(r"[0-9a-f]{32}")
@@ -166,8 +168,8 @@ class Settings:
     setting is on. models: the user's chosen model for each role that has
     one, by role. connectors: whether the account's connectors are on, as
     the user chose, or None until the user has chosen. paced_bubbles:
-    whether the App pauses between a reply's messages, the same. features:
-    what a trial left in the file, of whatever shape, or None."""
+    whether the App pauses between a reply's messages, the same. unknown:
+    each key of the file that is not known here, with what it holds."""
     names: Parties | None = None
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
     grants: list[dict[str, Any]] = field(default_factory=list)
@@ -175,7 +177,7 @@ class Settings:
     models: dict[str, str] = field(default_factory=dict)
     connectors: bool | None = None
     paced_bubbles: bool | None = None
-    features: Any = None
+    unknown: dict[str, Any] = field(default_factory=dict)
 
     @property
     def paces_bubbles(self) -> bool:
@@ -418,8 +420,7 @@ class UserSettings:
             data[CONNECTORS] = settings.connectors
         if settings.paced_bubbles is not None:
             data[PACED_BUBBLES] = settings.paced_bubbles
-        if settings.features is not None:
-            data[FEATURES] = settings.features
+        data.update(settings.unknown)
         text = json.dumps(data, indent=2, allow_nan=False) + "\n"
         write_whole(self.path, text.encode("utf-8"))
 
@@ -435,12 +436,11 @@ def _settings(data: Any, path: Path) -> Settings:
         raise SettingsUnreadable(
             path, f"is at version {version}, and version {VERSION} is the "
                   f"one read here")
-    if set(data) - OPTIONAL_KEYS != set(KEYS):
+    missing = [key for key in KEYS if key not in data]
+    if missing:
         raise SettingsUnreadable(
-            path, f"does not hold exactly the keys {', '.join(KEYS)}, and "
-                  f"{EVERY_SHELL_COMMAND} when it is on, {MODELS} when "
-                  f"a model is chosen, and {CONNECTORS} and "
-                  f"{PACED_BUBBLES} once they are chosen")
+            path, f"does not hold {', '.join(missing)}, and each of "
+                  f"{', '.join(KEYS)} is needed")
     every_shell_command = data.get(EVERY_SHELL_COMMAND, False)
     if type(every_shell_command) is not bool:
         raise SettingsUnreadable(
@@ -477,7 +477,8 @@ def _settings(data: Any, path: Path) -> Settings:
                     every_shell_command,
                     {role: models[role] for role in ROLES if role in models},
                     data.get(CONNECTORS), data.get(PACED_BUBBLES),
-                    data.get(FEATURES))
+                    {key: value for key, value in data.items()
+                     if key not in OPTIONAL_KEYS.union(KEYS)})
 
 
 def same_name(given: Any, name: str) -> bool:

@@ -32,6 +32,7 @@ const UNKNOWN = 'Unknown entry: '
 const LISTED: Array<[string, string]> = [
   ['theophilus', 'starting'],
   ['theophilus', 'memory_key_made'],
+  ['theophilus', 'setting_unknown'],
   ['theophilus', 'start_refused'],
   ['theophilus', 'memory.set_parties'],
   ['theophilus', 'started'],
@@ -170,6 +171,11 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+  })
+
+  it('says a setting of the settings file that the server does not know by its key, and never by what it holds', () => {
+    expect(says('theophilus', 'setting_unknown', { setting: 'theme' })).toBe('Ignored an unknown setting in the settings file: theme.')
+    expect(says('theophilus', 'setting_unknown')).toBe('Ignored an unknown setting in the settings file.')
   })
 
   it('says a file received from the App by its type, its pixels where it is a picture, and its size, and never its name', () => {

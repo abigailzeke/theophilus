@@ -258,6 +258,10 @@ const BY_PART: Record<string, Record<string, Say>> = {
   theophilus: {
     starting: (f) => [t('Startup began'), ...(f.text('version') !== null ? [t(', version '), s(f.text('version') ?? '')] : []), t('.')],
     memory_key_made: () => [t('Created the memory key on first start.')],
+    setting_unknown: (f) => {
+      const setting = f.text('setting')
+      return setting !== null ? [t('Ignored an unknown setting in the settings file: '), s(setting), t('.')] : [t('Ignored an unknown setting in the settings file.')]
+    },
     start_refused: (f) => [t('Theophilus did not start'), ...error(f), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
     stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],
