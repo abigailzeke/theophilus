@@ -44,6 +44,7 @@ from theophilus.ports.memory import (
 from theophilus.ports.provider import Attached, Reply
 from theophilus.ports.secret_store import MemoryKey
 from theophilus.queue_tools import QUEUE_TOOL, QUEUE_TOOLS, SETTLE_TOOL
+from theophilus.quotes import Quotes, Row
 from theophilus.tool_server import PRESENT_TOOL, SEARCH_TOOL, UNASKED
 from theophilus.use_cases import chat_turn as chat_turn_module
 from theophilus.use_cases import first_words as first_words_module
@@ -282,16 +283,27 @@ def test_it_sends_what_can_wait_to_the_queue_by_the_tools_it_names(started):
     assert queue["shown"] and queue["failure"] is None
 
 
-def test_it_says_a_line_that_begins_with_a_mark_is_quoted_and_not_the_users():
-    assert ("present each file with present_file. In a message of the user's, "
-            "a line that begins with > is quoted, and is not the user's own "
-            "words. Put questions") in DESCRIPTION
-    # The words of what is quoted reach the agent as the text of the message
-    # has them, and the server marks none of them.
-    provider = FakeProvider([REPLY])
+def test_it_says_whose_the_words_of_a_quoted_line_are_only_where_that_is_told():
+    assert ("present each file with present_file. A line beginning with > is "
+            "quoted; where Theophilus names a dashboard item, the words are "
+            "that item's, not the user's. Put questions") in DESCRIPTION
+    provider = FakeProvider([REPLY, REPLY])
+    quotes = Quotes({"queue": Row(lambda things, message, at: {
+        number: True for number in things}, True)}, {"queue": "Work queue"})
+    answer = partial(turn(FakeMemory(), provider), hear=quotes.hear)
     text = "> Which night suits dinner with Nina?\nTuesday at 20:00"
-    turn(FakeMemory(), provider)(text, "m-1")
-    assert provider.submissions[0].text == text
+    answer(text, "m-1", quotes=quotes.read(
+        [{"panel": "queue", "number": 4, "revision": 1}]))
+    answer(text, "m-2")
+    asked, own = provider.submissions
+    # The words reach the agent as the text has them, and the server marks
+    # none of them: what names the item stands after them, as Theophilus's.
+    assert asked.text == own.text == text
+    assert asked.quoting == ("Added by Theophilus, not written by the user. "
+                             "This message quotes:\nWork queue, item 4")
+    # A line that the user began with the mark himself is told to be nobody
+    # else's.
+    assert own.quoting == ""
 
 
 def test_it_says_nine_sentences_of_what_the_agent_can_do_each_held_here():
@@ -300,7 +312,7 @@ def test_it_says_nine_sentences_of_what_the_agent_can_do_each_held_here():
                 "Every message is kept.", "What the memory holds is below",
                 "It is updated when a day starts",
                 "You can search the memory", "Files the user sends",
-                "In a message of the user's, a line that begins with >",
+                "A line beginning with > is quoted",
                 "Put questions that can wait",
                 "Theophilus gives no way yet")
     assert len(said) == len(openings)
