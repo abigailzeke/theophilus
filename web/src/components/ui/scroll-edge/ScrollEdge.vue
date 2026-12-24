@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils'
 // at the foot of the part it is placed in, which it fills. It blurs nothing:
 // a blur hides a letter as well at the foot as at the edge, and would hold
 // the fade at one strength. Where the page is drawn beneath a phone's status
-// area, it is whole over that area too, and the fade begins below it.
+// area, the part reaches up over that area, and the fade begins at the
+// screen's own edge, behind the clock.
 // Where the theme has the ground solid, it is whole down to the foot of what
 // floats there, and gives way in the theme's top-foot, the room below that.
 const props = defineProps<{ class?: HTMLAttributes['class'] }>()
@@ -18,6 +19,6 @@ const props = defineProps<{ class?: HTMLAttributes['class'] }>()
   <div
     data-slot="scroll-edge"
     aria-hidden="true"
-    :class="cn('pointer-events-none absolute inset-0 -z-1 bg-linear-to-b from-background from-[length:env(safe-area-inset-top)] to-transparent solid:from-[calc(100%-var(--spacing-top-foot))]', props.class)"
+    :class="cn('pointer-events-none absolute inset-0 -z-1 bg-linear-to-b from-background to-transparent solid:from-[calc(100%-var(--spacing-top-foot))]', props.class)"
   />
 </template>

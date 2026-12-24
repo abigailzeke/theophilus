@@ -509,6 +509,16 @@
     overflow: hidden;
   }
 
+  /* From an iPhone's home screen the page is drawn beneath the status area
+     too, and iOS gives it a height that is short by as much, which would
+     leave the App short of the screen's foot. A root as tall as the screen
+     has iOS give the whole height. */
+  @media (display-mode: standalone) {
+    html {
+      min-height: 100lvh;
+    }
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
