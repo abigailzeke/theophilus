@@ -11,6 +11,7 @@ import time
 import unicodedata
 from datetime import UTC, datetime
 from itertools import islice, zip_longest
+from types import SimpleNamespace
 
 import pytest
 
@@ -1143,6 +1144,37 @@ def test_but_whoever_has_gone_meanwhile_is_given_nothing(memory, database,
 
 def test_a_read_has_three_seconds():
     assert limits.READING == 3
+
+
+def test_looking_for_the_parts_has_three_seconds_of_its_own(memory, database,
+                                                            monkeypatch):
+    """Whatever the read before it took, and for all the texts of a page
+    together."""
+    record(memory, *["harbour " * 200] * 2)
+    places, asked = database.places, []
+
+    def told(texts, words, most, seconds, gone):
+        asked.append((len(texts), seconds))
+        return places(texts, words, most, seconds, gone)
+
+    monkeypatch.setattr(database, "places", told)
+    memory.search_text("harbour")
+    assert asked == [(2, 3)]
+
+
+def test_the_time_that_is_given_is_the_time_the_parts_take(database,
+                                                           monkeypatch):
+    """By the clock that is asked at every look, which is moved here."""
+    late = [0]
+    monkeypatch.setattr(driver, "time", SimpleNamespace(
+        monotonic=lambda: late[0]))
+    found = database.places([f"{'left ' * 20_000}harbour"] * 3, ["harbour"],
+                            800, 3, lambda: False)
+    for late[0] in (0, 2.9):
+        assert next(found) == [(100_000, 100_007)]
+    late[0] = 3
+    with pytest.raises(OutOfTime):
+        next(found)
 
 
 def test_a_read_ends_once_its_caller_has_gone(memory, monkeypatch):
