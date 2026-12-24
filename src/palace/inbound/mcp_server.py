@@ -388,9 +388,10 @@ class _Handler(BaseHTTPRequestHandler):
         # The request's ID, and whether its body was read to its end.
         self.id: str | int | None = None
         self.whole = False
-        # What the standard library looks at as it answers. A caller of
-        # HTTP/0.9 it would give neither a status nor headers, and here each
-        # is given both, whatever version its first line names or leaves out.
+        # What an answer looks at, until the first line has been read; and the
+        # version by which the standard library writes one. It would give one
+        # of HTTP/0.9 no status and no headers, and here each has both,
+        # whatever version a first line names or leaves out.
         self.command, self.requestline = "", ""
         self.request_version = self.protocol_version
         super().setup()
