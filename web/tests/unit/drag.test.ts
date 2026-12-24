@@ -222,6 +222,18 @@ describe('a thing that is carried', () => {
 })
 
 describe('how it is let go', () => {
+  it('glides to its place over the others, as high as the place stood while it was held', async () => {
+    place.style.zIndex = '3'
+    byFinger()
+    vi.advanceTimersByTime(500)
+    await frames(2)
+    // As the wall draws its place once it is held no more.
+    pointer('pointerup', 60, 300)
+    place.style.zIndex = ''
+    await frames(1)
+    expect(vi.mocked(part.animate).mock.calls.map(([frames]) => (frames as Keyframe[]).map(({ zIndex }) => zIndex))).toEqual([['3', '3']])
+  })
+
   it('is dropped by its own finger alone, with none of what it was drawn by left, and no press made of it', async () => {
     byFinger()
     vi.advanceTimersByTime(500)

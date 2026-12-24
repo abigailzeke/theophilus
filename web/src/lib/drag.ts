@@ -179,7 +179,10 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
     if (!hand) return
     cancelAnimationFrame(frame)
     const was = hand
-    const { part } = was.thing
+    const { place, part } = was.thing
+    // It stays over the others until it is home, as high as its place stood
+    // while it was held.
+    const { zIndex } = getComputedStyle(place)
     hand = null
     if (wall.value?.hasPointerCapture(was.pointer)) wall.value.releasePointerCapture(was.pointer)
     done()
@@ -187,7 +190,7 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
     const { x, y } = offPlace(was)
     const { transformOrigin } = part.style
     Object.assign(part.style, { width: '', height: '', scale: '', translate: '', transformOrigin: '' })
-    glide(part, { translate: `${x}px ${y}px`, scale: String(was.scale), transformOrigin })
+    glide(part, { translate: `${x}px ${y}px`, scale: String(was.scale), transformOrigin, zIndex })
   }
 
   // The press that a browser makes of a finger or a mouse that lifted a thing

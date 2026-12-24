@@ -9,7 +9,8 @@
 // the page is still under a box that is carried, wherever it was scrolled
 // to, and moves near the foot and just below the top, never past its own
 // end; in every frame the box is under the finger; each of a dozen drops
-// lands where the dashes were; one brought back to its own place leaves the order as it was; Escape,
+// lands where the dashes were; one let go stays over the others until it is
+// home; one brought back to its own place leaves the order as it was; Escape,
 // and a gesture the system takes, put it back; what lifted a box presses
 // nothing; and under reduced motion nothing glides. By single presses a box
 // goes later, earlier and first, and keeps the focus where it has it. A box
@@ -24,6 +25,9 @@ const WIDTHS = { phone: [320, 360, 390, 430], laptop: [700, 1000, 1280] }
 const TOP = 60
 const EDGE = 72
 const GAP = 12
+// How far beside its own place a box is let go: over its neighbours, and
+// nearer to that place than to any other.
+const ASIDE = 28
 // How long a finger rests to lift, while the wall is read and arranged.
 const LONG = 500
 const SHORT = 250
@@ -203,6 +207,17 @@ export default async function wall(kit) {
     await settle()
     check('a mouse that pulls a link in a box carries the box', pulled.held === '1' && /^dropped/.test((await look(12)).said), JSON.stringify([pulled.held, (await look(12)).said]))
   }
+
+  // Let go beside its place, over a neighbour.
+  const beside = await bring(12, '4')
+  await lift(beside.x + 40, beside.y + 40)
+  await hand.to(beside.x + 40 + ASIDE, beside.y + 40 + ASIDE, 8)
+  await wait(80)
+  await page.$eval(root(12), watchDrop)
+  await hand.up()
+  await settle()
+  const drop = await page.evaluate(() => window.wallDrop)
+  check('let go over a neighbour, it stays over it until it is home', drop.over > 2 && drop.under === 0, JSON.stringify(drop))
 
   // A dozen drops, from one place to another, at twelve and at forty.
   await arrange(40)
@@ -481,6 +496,31 @@ function watchFrames(root) {
       return found
     },
   }
+}
+
+// Reads, in each frame in which the box in the hand glides home once it is
+// let go, whether it lies over another, and whether that one is drawn over
+// it there, into window.wallDrop.
+function watchDrop(root) {
+  const item = root.querySelector('[data-slot=wall-place]').parentElement
+  const part = item.querySelector('[data-slot=wall-part]')
+  const others = [...item.parentElement.children].filter((other) => other !== item)
+  const found = (window.wallDrop = { over: 0, under: 0 })
+  const read = () => {
+    const isHeld = Boolean(item.querySelector('[data-slot=wall-place]'))
+    if (!isHeld && !part.getAnimations().length) return
+    const box = part.getBoundingClientRect()
+    if (!isHeld) for (const other of others) {
+      const each = other.getBoundingClientRect()
+      const [left, right] = [Math.max(box.left, each.left), Math.min(box.right, each.right)]
+      const [top, bottom] = [Math.max(box.top, each.top), Math.min(box.bottom, each.bottom)]
+      if (right - left < 2 || bottom - top < 2) continue
+      found.over += 1
+      if (!part.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) found.under += 1
+    }
+    requestAnimationFrame(read)
+  }
+  requestAnimationFrame(read)
 }
 
 // Two steps, the second while the first still glides: how far any box is
