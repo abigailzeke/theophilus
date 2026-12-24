@@ -7,12 +7,16 @@ tools/list never touch the memory, so they are answered while it is still
 being opened.
 
 A request is held to these checks in this order, and the first that fails
-answers it: its path, Host, Origin, HTTP method, key and rate; its body's
-type, length, size and arrival; then the message, its headers, its _meta,
-its revision, its method, its tool and the tool's arguments. Every refusal
-is a JSON-RPC error, with the request's ID once that is known. One that
-comes before the body was read never reads it: what the caller is still
-sending is dropped for LINGER seconds, so that the refusal reaches it.
+answers it: its first line, as the standard library reads it, and its
+headers, as HTTP has them; its path, Host, with the host that its first line
+may name, Origin, HTTP method, key and rate; its body's type, length, size
+and arrival; then the message, its headers, its _meta, its revision, its
+method, its tool and the tool's arguments. A caller that waits to be told to
+send its body is told so only where what its headers say of the message
+passes these last checks too. Every refusal is a JSON-RPC error, with the
+request's ID once that is known. One that comes before the body was read
+never reads it: what the caller is still sending is dropped for LINGER
+seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once. When no place is free, one whose key
@@ -20,11 +24,11 @@ has not passed is closed for the next, so that whoever has no key keeps
 nobody out: one that was refused already, or else the oldest, once it has
 had GRACE seconds to show its key. Where the key of every one has passed,
 the next waits its turn in the system's queue. The head of a request has
-HEAD_DEADLINE seconds to arrive and HEAD bytes to take. Once its key has
-passed, the request has DEADLINE seconds in all, from when its connection
-was taken. The rate is counted over the second before each request, by key:
-one that would be more than RATE in it is refused, and is not itself
-counted.
+HEAD_DEADLINE seconds to arrive, HEAD bytes to take and HEADERS headers to
+hold. Once its key has passed, the request has DEADLINE seconds in all, from
+when its connection was taken. The rate is counted over the second before
+each request, by key: one that would be more than RATE in it is refused, and
+is not itself counted.
 
 While a tool reads for a caller, the connection is looked at now and then,
 and the read is ended once the caller has closed it. A tool that writes is
@@ -37,6 +41,7 @@ unexpected fault is told by its class and its place in the code."""
 
 import hmac
 import io
+import re
 import select
 import socket
 import socketserver
@@ -49,7 +54,6 @@ from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler
 from pathlib import PurePath
 from typing import Any
-from urllib.parse import urlsplit
 
 from palace.core.json_text import written
 from palace.core.memory import Memory
@@ -66,8 +70,10 @@ PATH = "/mcp"
 # are too many.
 BODY = 8 * 1024 * 1024
 
-# The largest head, in bytes: its first line and its headers.
+# The largest head, which is a request's first line and its headers, in bytes;
+# and the most headers in one.
 HEAD = 16 * 1024
+HEADERS = 100
 
 # Requests a second for one key.
 RATE = 50
@@ -95,6 +101,18 @@ _KEPT = {"ttlMs": 3_600_000, "cacheScope": "private"}
 _LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 
 _JSON = "application/json"
+
+# An empty line of a head, whose lines may end without a carriage return.
+_EMPTY = (b"\r\n", b"\n")
+
+# What a request asks for: a path, with the host before it in a whole address,
+# and with what may follow it, which is nothing to this server.
+_TARGET = re.compile(r"(?:http://([^/?#]*))?([^?#]*)", re.IGNORECASE)
+
+# The name of a header, a token of RFC 9110, and the blanks that may stand
+# round what it holds and between its parts. Python knows more of them.
+_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_BLANKS = " \t"
 
 # How often a wait for a free place looks for a stop, in seconds.
 _LOOK = 0.1
@@ -158,21 +176,31 @@ class McpServer:
                gone: Callable[[], bool]) -> dict[str, Any]:
         """The result of a request that passed every check before its
         method. gone says whether its caller has gone."""
+        tool = called(message, key)
+        if tool is not None:
+            return call(tool, self.memory, message.params.get("arguments"),
+                        gone)
         if message.method == mcp.DISCOVER:
             told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
             return {"supportedVersions": [mcp.REVISION],
                     "capabilities": {"tools": {}}, **told, **_KEPT}
-        if message.method == mcp.LIST_TOOLS:
-            if message.params.get("cursor") is not None:
-                raise Refusal(200, mcp.INVALID_PARAMS,
-                              "The list of tools is one page, and has no "
-                              "cursor.")
-            return {"tools": [tool.listed() for tool in TOOLS
-                              if tool.key == key], **_KEPT}
-        if message.method == mcp.CALL_TOOL:
-            return call(_tool(message.params["name"], key), self.memory,
-                        message.params.get("arguments"), gone)
+        if message.params.get("cursor") is not None:
+            raise Refusal(200, mcp.INVALID_PARAMS,
+                          "The list of tools is one page, and has no "
+                          "cursor.")
+        return {"tools": [tool.listed() for tool in TOOLS
+                          if tool.key == key], **_KEPT}
+
+
+def called(message: Message, key: str) -> Tool | None:
+    """The tool that a request calls, or None where its method calls none.
+    Raises Refusal for a method there is not, and for a tool there is not or
+    that is not for this key."""
+    if message.method == mcp.CALL_TOOL:
+        return _tool(message.params["name"], key)
+    if message.method not in (mcp.DISCOVER, mcp.LIST_TOOLS):
         raise mcp.no_method()
+    return None
 
 
 def _tool(name: str, key: str) -> Tool:
@@ -321,8 +349,8 @@ class _Server(socketserver.TCPServer):
 
 
 class _Unread(Exception):
-    """There is no request to answer: the caller sent none, or one that was
-    refused as it was parsed, or its connection was closed for another."""
+    """There is no request to answer: the caller sent none, or its connection
+    was closed for another."""
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -341,13 +369,16 @@ class _Handler(BaseHTTPRequestHandler):
         self.whole = False
         # What an answer looks at, until the first line has been read.
         self.command, self.requestline = "", ""
-        self.request_version = self.protocol_version
         super().setup()
         self.taken = time.monotonic()
         self.arriving = _Arriving(
             self.connection, self.taken + self.mcp_server.head_deadline)
+        self.incoming = _Request(io.BufferedReader(self.arriving))
+        # The standard library is given a first line to read, and nothing
+        # after it: it would take a request's headers for an email's, and
+        # look in them for the email's parts.
         self.rfile.close()
-        self.rfile = _Request(io.BufferedReader(self.arriving))
+        self.rfile = io.BytesIO()
 
     def handle(self) -> None:
         try:
@@ -375,15 +406,18 @@ class _Handler(BaseHTTPRequestHandler):
     def _request(self) -> tuple[Message, str]:
         """The request, once it has passed every check before its method,
         and whose key it carries."""
-        self.raw_requestline = self.rfile.readline()
-        if not self.raw_requestline or not self.parse_request():
+        self.raw_requestline = self.incoming.first_line()
+        if not self.raw_requestline:
             raise _Unread
+        if not self.parse_request():
+            raise Refusal(400, mcp.INVALID_REQUEST,
+                          "The request's first line is empty.")
+        self.headers = self.incoming.headers()
         key = self._sender()
         self.arriving.deadline = self.taken + self.mcp_server.deadline
-        message = mcp.read(self._body())
+        message = mcp.read(self._body(key))
         self.id = message.id
-        mcp.check(message, {name: self.headers.get_all(name) or []
-                            for name in mcp.HEADERS})
+        mcp.check(message, self._repeated())
         return message, key
 
     def _result(self, message: Message, key: str) -> dict[str, Any]:
@@ -410,18 +444,30 @@ class _Handler(BaseHTTPRequestHandler):
         # looked for after the connection was.
         return closed and not self.server.stopping.is_set()
 
+    def _given(self, name: str) -> list[str]:
+        """What a header was sent with, each time that it was."""
+        return self.headers.get(name.lower(), [])
+
+    def _repeated(self) -> dict[str, list[str]]:
+        """What each header that repeats a field of the message was sent
+        with."""
+        return {name: self._given(name) for name in mcp.HEADERS}
+
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose
         key it carries."""
-        if _path(self.path) != PATH:
+        path, named = _target(self.path)
+        if path != PATH:
             raise Refusal(404, mcp.INVALID_REQUEST,
                           f"The endpoint is {PATH}.")
-        hosts = self.headers.get_all("Host") or []
-        if len(hosts) != 1 or \
-                hosts[0].strip().lower() not in self.mcp_server.hosts:
+        # By RFC 9112, 3.2.2, the host of a target counts in place of Host.
+        # Here each that is named is one of this server's.
+        hosts = self._given("Host")
+        if len(hosts) != 1 or not self.mcp_server.hosts.issuperset(
+                host.lower() for host in hosts + named):
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "This server does not answer to that Host.")
-        if "Origin" in self.headers:
+        if self._given("Origin"):
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "A request with an Origin is refused, since no "
                           "client of this server is a browser.")
@@ -445,50 +491,72 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _bearer(self) -> bytes:
         """The key the request carries, or nothing."""
-        given = self.headers.get_all("Authorization") or []
-        scheme, _, key = given[0].strip().partition(" ") \
+        given = self._given("Authorization")
+        scheme, _, key = given[0].partition(" ") \
             if len(given) == 1 else ("", "", "")
-        return key.strip().encode("latin-1", "replace") \
+        return key.strip(_BLANKS).encode("latin-1", "replace") \
             if scheme.lower() == "bearer" else b""
 
-    def _body(self) -> bytes:
-        """Hold the body to its type, its length and its size, and read
-        it."""
-        if self.headers.get_content_type() != _JSON:
+    def _body(self, key: str) -> bytes:
+        """Hold the body to its type, its length and its size, and read it,
+        once its caller, whose key is given, has been told to send it where
+        it waits for that."""
+        types = self._given("Content-Type")
+        if len(types) != 1 or \
+                types[0].partition(";")[0].strip(_BLANKS).lower() != _JSON:
             raise Refusal(415, mcp.INVALID_REQUEST,
                           f"The body is sent as {_JSON}.")
-        lengths = self.headers.get_all("Content-Length") or []
-        if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
+        lengths = self._given("Content-Length")
+        if len(lengths) != 1 or self._given("Transfer-Encoding"):
             raise Refusal(411, mcp.INVALID_REQUEST,
                           "The body is sent with its length.")
-        length = lengths[0].strip()
+        length = lengths[0]
         if not (length.isascii() and length.isdigit()):
             raise Refusal(400, mcp.INVALID_REQUEST,
                           "The body's length is not a number.")
-        if len(length.lstrip("0")) > len(str(BODY)) or int(length) > BODY:
+        # Python reads a number of so many digits only, zeros among them.
+        length = length.lstrip("0") or "0"
+        if len(length) > len(str(BODY)) or int(length) > BODY:
             raise Refusal(413, mcp.INVALID_REQUEST,
                           f"A body has at most {BODY:,} bytes.")
-        if self.headers.get("Expect", "").lower() == "100-continue":
-            self.send_response_only(100)
-            self.end_headers()
-        body = self.rfile.read(int(length))
+        # HTTP/1.0 has no such answer: what asks for one there is ignored, as
+        # RFC 9110, 10.1.1, has it. The versions sort as text. And nothing is
+        # waited for where there is no body to come.
+        if int(length) and self.request_version >= "HTTP/1.1" and \
+                "100-continue" in map(str.lower, self._given("Expect")):
+            self._go_ahead(key)
+        body = self.incoming.read(int(length))
         self.whole = True
         if len(body) < int(length):
             raise Refusal(400, mcp.INVALID_REQUEST,
                           "The body is shorter than its length.")
         return body
 
-    def handle_expect_100(self) -> bool:
-        """Leave the caller waiting for its go-ahead until the checks before
-        the body are passed."""
-        return True
+    def _go_ahead(self, key: str) -> None:
+        """Tell the caller to send its body, or refuse it at once where its
+        headers alone tell that the message will be."""
+        promised = mcp.promised(self._repeated())
+        if promised.id is not None:
+            called(promised, key)
+        self.send_response_only(100)
+        self.end_headers()
 
     def send_error(self, code: int, message: str | None = None,
                    explain: str | None = None) -> None:
         """The standard library's own refusals, as of a first line it cannot
-        read, in the form of every other."""
+        read, in the form of every other. What it gives up without one is
+        refused by whoever asked it to parse."""
         said = self.responses.get(code, ("The request cannot be read",))[0]
-        self._refuse(Refusal(int(code), mcp.INVALID_REQUEST, f"{said}."))
+        raise Refusal(int(code), mcp.INVALID_REQUEST, f"{said}.")
+
+    def send_response_only(self, code: int,
+                           message: str | None = None) -> None:
+        """Begin each answer with a status, and go on with headers, whatever
+        version a first line names or leaves out: to HTTP/0.9, for which it
+        takes one that it could not read too, the standard library gives
+        neither."""
+        self.request_version = self.protocol_version
+        super().send_response_only(code, message)
 
     def _refuse(self, refusal: Refusal) -> None:
         self._answer(refusal)
@@ -558,15 +626,50 @@ class _Arriving(io.RawIOBase):
 
 
 class _Request:
-    """What a request is read from: its head line by line, as the standard
-    library asks for it, HEAD bytes in all, and then its body."""
+    """What a request is read from: its first line, its headers, which with
+    it are HEAD bytes in all, and then its body."""
 
     def __init__(self, arriving: io.BufferedReader) -> None:
         self._arriving = arriving
         self._lines = 0
         self._left = HEAD
 
-    def readline(self, most: int = -1) -> bytes:
+    def first_line(self) -> bytes:
+        """The first line of the head. One empty line before it is passed
+        over, as RFC 9112, 2.2, advises a server to do, and is no part of
+        the head's size. A second is not, nor a line of blanks, nor one that
+        nothing comes after: it is then the first line itself."""
+        line = self._line()
+        if line in _EMPTY:
+            self._lines, self._left = 0, HEAD
+            line = self._line() or line
+        return line
+
+    def headers(self) -> dict[str, list[str]]:
+        """The headers, up to the empty line that ends them, by the names in
+        small letters: what each was sent with, each time that it was. Raises
+        Refusal when there are more than HEADERS, and for a line that is no
+        name, colon and value, as RFC 9112 has them: so one with a blank
+        before its colon, one that goes on with the line before it, one whose
+        value holds a carriage return or a NUL, which RFC 9110, 5.5, lets a
+        server refuse, and the end of what a caller sent of a head that is
+        not whole."""
+        headers: dict[str, list[str]] = {}
+        for _ in range(HEADERS + 1):
+            line = self._line()
+            if line in _EMPTY:
+                return headers
+            # With no colon the end of the line is in what is taken for a name.
+            name, _, value = line.decode("latin-1").partition(":")
+            value = value.removesuffix("\n").removesuffix("\r")
+            if not _NAME.fullmatch(name) or "\r" in value or "\0" in value:
+                raise Refusal(400, mcp.INVALID_REQUEST,
+                              "The request's headers cannot be read.")
+            headers.setdefault(name.lower(), []).append(value.strip(_BLANKS))
+        raise Refusal(431, mcp.INVALID_REQUEST,
+                      f"A request has at most {HEADERS} headers.")
+
+    def _line(self) -> bytes:
         """The next line of the head. Raises Refusal when the head is over
         its size with it."""
         line = self._arriving.readline(self._left + 1)
@@ -582,19 +685,13 @@ class _Request:
     def read(self, count: int) -> bytes:
         return self._arriving.read(count)
 
-    def close(self) -> None:
-        self._arriving.close()
 
-    @property
-    def closed(self) -> bool:
-        return self._arriving.closed
-
-
-def _path(target: str) -> str | None:
-    try:
-        return urlsplit(target).path
-    except ValueError:
-        return None
+def _target(target: str) -> tuple[str, list[str]]:
+    """The path of a request's target, and the hosts it names: one where it
+    is a whole address, be it an empty one, and none where it is a path
+    alone, as whatever is no address of HTTP's is taken to be."""
+    host, path = _TARGET.match(target).groups()
+    return path, [] if host is None else [host]
 
 
 def tell(error: Exception) -> None:

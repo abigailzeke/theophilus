@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,8 @@ from palace import composition
 from palace.names import release
 from palace.outbound.sqlite import driver
 from palace.ports.db import REASONS, StorageUnavailable
-from support import MEMORY_KEY, Client, message, said
+from support import MEMORY_KEY, Client, added, message, said
+from test_upgrade import COPY, TEXTS, make_first
 
 
 def _free_port():
@@ -33,7 +35,9 @@ class Service:
         self.folder = folder
         self.port = _free_port()
         self.environ = {"PYTHONPATH": SOURCE, "PALACE_DIR": str(folder),
-                        "PALACE_PORT": str(self.port)}
+                        "PALACE_PORT": str(self.port),
+                        "PYTHONPYCACHEPREFIX": sys.pycache_prefix or
+                        str(folder.parent / "pycache")}
         self.process = None
 
     def _command(self, *arguments):
@@ -108,6 +112,19 @@ def service(tmp_path):
     service.end(signal.SIGKILL)
 
 
+def test_it_leaves_no_compiled_file_beside_its_source(service):
+    """Neither a service that a test starts nor any other command."""
+    def compiled():
+        return {path: path.stat().st_mtime_ns
+                for path in Path(SOURCE, "palace").rglob("*.pyc")}
+
+    before = compiled()
+    assert service.run("check").returncode == 1
+    service.start()
+    assert service.end() == (0, "")
+    assert compiled() == before
+
+
 def test_a_message_is_recorded_found_and_read(service):
     service.start()
     assert service.said == (f"Mind Palace answers at http://127.0.0.1:"
@@ -135,6 +152,105 @@ def test_a_message_whose_result_was_given_is_on_disk(service):
         assert service.host.call("record_message", **given).held == {
             "message_id": f"message:{count}", "created": False}
         assert service.end() == (0, "")
+
+
+def test_what_the_agent_writes_is_on_disk_once_its_result_is_given(service):
+    """Killed outright after the result of each write, the service has it
+    when it is started again, and the call sent again makes no other."""
+    writes = [
+        ("keep_moment", {"what": "The harbour", "note": "Why"}, 1),
+        ("keep_moment", {"what": "The pier", "note": "Why",
+                         "replaces": "moment:1"}, 2),
+        ("edit_instructions", {"version": 0, "edits": added("Be brief.")},
+         1),
+        ("edit_instructions", {"version": 1, "edits": added("Be kind.")},
+         2)]
+    for tool, given, version in writes:
+        service.start()
+        made = service.agent.call(tool, **given).held
+        assert service.end(signal.SIGKILL)[0] == -signal.SIGKILL
+        service.start()
+        assert made["version"] == version
+        assert service.agent.call(tool, **given).held == made
+        assert service.end() == (0, "")
+    service.start()
+    agent = service.agent
+    assert [row["what"] for row in agent.call(
+        "read_moments", id="moment:1").held["rows"]] == ["The pier",
+                                                         "The harbour"]
+    assert agent.call("read_instructions").held["instructions"] == {
+        "version": 2, "text": "Be brief.\n\nBe kind."}
+
+
+def test_the_log_tells_of_what_was_written_and_of_nothing_in_it(service):
+    """A line for each version, once it is there, and none for a call that
+    wrote nothing."""
+    service.start()
+    agent = service.agent
+    given = {"what": "Zelda", "note": "Zelda"}
+    for more in ({}, {}, {"replaces": "moment:9"}, {"note": ""}):
+        agent.call("keep_moment", **{**given, **more})
+    for _ in range(2):
+        agent.call("keep_moment", what="Zelda again", note="Zelda",
+                   replaces="moment:1")
+    for version in (0, 0, 7):
+        agent.call("edit_instructions", version=version,
+                   edits=added("Zelda"))
+    service.end()
+    assert [(line["kind"], line["facts"])
+            for line in service.lines()[1:-1]] == [
+        ("moment_kept", {"moment": "moment:1", "version": 1}),
+        ("moment_replaced", {"moment": "moment:1", "version": 2}),
+        ("instructions_edited", {"version": 1, "settled": 0})]
+    assert "Zelda" not in (service.folder / "log.jsonl").read_text()
+
+
+def _an_older_memory(service):
+    """A folder with a memory of version 1, and its key."""
+    service.folder.mkdir(mode=0o700)
+    (service.folder / "keys").mkdir(mode=0o700)
+    key = service.folder / "keys" / "memory.key"
+    key.write_text(MEMORY_KEY)
+    key.chmod(0o600)
+    make_first(service.folder, *TEXTS)
+
+
+def test_an_older_memory_is_upgraded_by_a_start(service):
+    _an_older_memory(service)
+    service.start()
+    for words in ("harbour", "\u6771\u4eac"):
+        assert service.agent.call("search_text", words=words).held["rows"]
+    assert service.agent.call("keep_moment", what="a", note="b").held
+    assert service.end() == (0, "")
+    assert (service.folder / COPY).exists()
+
+
+def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
+        service):
+    """Every tool that needs it says why, the endpoint answers all the
+    same, and with the cause gone the next start upgrades it."""
+    _an_older_memory(service)
+    (service.folder / f".{COPY}.new").mkdir()
+    before = (service.folder / "memory.db").read_bytes()
+    service.start()
+    assert len(service.agent.ask("tools/list").result["tools"]) == 6
+    told = json.loads(service.host.call("record_message",
+                                        **said("k", "a")).failure)
+    assert (told["kind"], told["reason"]) == ("storage_unavailable",
+                                              "no_access")
+    for tool, given in (("read_moments", {}), ("read_instructions", {}),
+                        ("search_text", {"words": "a"}),
+                        ("read_message", {"id": "message:1"}),
+                        ("keep_moment", {"what": "a", "note": "b"}),
+                        ("edit_instructions", {"version": 0,
+                                               "edits": added("a")})):
+        assert "unavailable" in service.agent.call(tool, **given).failure
+    code, errors = service.end()
+    assert code == 0 and "the copy that is kept of it" in errors
+    assert (service.folder / "memory.db").read_bytes() == before
+    (service.folder / f".{COPY}.new").rmdir()
+    service.start()
+    assert service.agent.call("search_text", words="harbour").held["rows"]
 
 
 def test_a_second_service_on_the_folder_ends_at_once(service):
@@ -276,6 +392,30 @@ def test_the_log_tells_of_each_start_and_stop_and_of_nothing_said(service):
 def test_an_interrupt_ends_it_as_a_stop_does(service):
     service.start()
     assert service.end(signal.SIGINT) == (0, "")
+    assert service.log() == ["started", "stopped"]
+
+
+def test_a_stop_that_comes_as_the_service_begins_to_wait_ends_it(service):
+    """The signal is met by the thread that waits, half-way into its wait,
+    when the event it waits for is locked by that thread itself."""
+    script = """if True:
+        import signal, sys, threading
+        from types import SimpleNamespace
+        from palace import composition
+
+        class Begun(threading.Event):
+            def wait(self, seconds=None):
+                with self._cond:
+                    signal.raise_signal(signal.SIGTERM)
+                return super().wait(seconds)
+
+        composition.threading = SimpleNamespace(Event=Begun,
+                                                Thread=threading.Thread)
+        sys.exit(composition.main(["serve"]))"""
+    ended = subprocess.run([sys.executable, "-c", script],
+                           env=service.environ, capture_output=True,
+                           text=True, timeout=30)
+    assert (ended.returncode, ended.stderr) == (0, "")
     assert service.log() == ["started", "stopped"]
 
 

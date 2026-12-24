@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from palace.outbound.sqlite import driver
+
 HOST_KEY = "a1" * 32
 AGENT_KEY = "b2" * 32
 MEMORY_KEY = "c3" * 32
@@ -168,6 +170,60 @@ LONG_TEXT = "a " * 500_000
 SLOW_WORDS = " ".join("-".join(
     "\xe1" if place & 1 << bit else "a" for bit in range(8))
     for place in range(50))
+
+
+class Lines:
+    """A log that keeps the lines it is told."""
+
+    def __init__(self):
+        self.lines = []
+
+    def add(self, kind, **facts):
+        self.lines.append((kind, facts))
+
+
+class Uncommitted:
+    """A connection whose every COMMIT fails, as on a disk with no room, and
+    which is the given one in all else."""
+
+    def __init__(self, connection):
+        self._connection = connection
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+    def execute(self, statement, *given):
+        if statement == "COMMIT":
+            error = driver.Error("database or disk is full")
+            error.sqlite_errorcode = 13
+            raise error
+        return self._connection.execute(statement, *given)
+
+
+def at_once(calls):
+    """Make each of the calls on a thread of its own, all at the same time,
+    and return what each returned or raised, in their order."""
+    ready, ended = threading.Barrier(len(calls)), [None] * len(calls)
+
+    def make(place, call):
+        ready.wait()
+        try:
+            ended[place] = call()
+        except Exception as error:
+            ended[place] = error
+
+    threads = [threading.Thread(target=make, args=each)
+               for each in enumerate(calls)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return ended
+
+
+def added(text):
+    """The edits that add a text to the instructions."""
+    return [{"find": "", "replace": text}]
 
 
 def record(memory, *texts, **shared):

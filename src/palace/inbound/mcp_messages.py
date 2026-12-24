@@ -4,9 +4,10 @@ with nothing of HTTP but the headers that repeat a message's fields.
 A request stands by itself: it carries its revision and its client's
 capabilities in its _meta, and three headers repeat its revision, its method
 and the tool it calls. read parses a body into a Message, and check holds a
-message to its headers, its _meta and the revision, in that order. Each
-raises Refusal for the first thing that is wrong, with the status and the
-JSON-RPC error that answer it.
+message to its headers, its _meta and the revision, in that order. promised
+does so before there is a body, for the message that the headers tell of.
+Each raises Refusal for the first thing that is wrong, with the status and
+the JSON-RPC error that answer it.
 
 A client of an earlier revision opens with initialize, which has none of
 this and is refused by whichever check it fails first. So that it can tell
@@ -126,6 +127,20 @@ def check(message: Message, headers: Mapping[str, Sequence[str]]) -> None:
                       {"supported": [REVISION], "requested": version})
 
 
+def promised(headers: Mapping[str, Sequence[str]]) -> Message:
+    """The message that the headers alone tell of, held to them as check has
+    it. In all that they do not repeat it is as it should be, so that what
+    refuses it would refuse any message sent with these headers."""
+    method = _header(headers, METHOD_HEADER) or ""
+    message = Message(method, None if method.startswith(_NOTIFICATION) else 0,
+                      {"name": _decoded(_header(headers, NAME_HEADER)),
+                       "_meta": {META_VERSION: _header(headers,
+                                                       VERSION_HEADER),
+                                 META_CAPABILITIES: {}}})
+    check(message, headers)
+    return message
+
+
 def no_method() -> Refusal:
     return Refusal(404, METHOD_NOT_FOUND,
                    f"{_ALONE}, and has no such method.")
@@ -159,7 +174,7 @@ def _header(headers: Mapping[str, Sequence[str]], name: str) -> str | None:
     """The one value a header was sent with, or None when there is none.
     Sent twice, it is as if missing, since it has no one value."""
     values = headers.get(name) or ()
-    return values[0].strip() if len(values) == 1 else None
+    return values[0] if len(values) == 1 else None
 
 
 def _decoded(value: str | None) -> str | None:

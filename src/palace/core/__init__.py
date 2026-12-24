@@ -1,7 +1,13 @@
 """The memory's functions, with no protocol and no SQL: what each tool of
-the MCP server does. They know the ports alone.
+the MCP server does, and the command restore. They know the ports alone.
 
-  memory      record_message, search_text and read_message
+  memory      the function of each tool
+  matches     what a search finds, over every kind of record
+  moments     a moment as the agent gives it and is given it
+  edits       the edits of a text
+  texts       the text that the agent writes to be kept
+  emoji       the emoji made with characters that show nothing
+  versions    how a version is made, and an earlier one restored
   failures    the failures a function ends in, each of a kind
   limits      the limits, in one place
   json_text   JSON as every answer is written, by which a result is measured

@@ -6,7 +6,7 @@ once its unit has ended. The core counts and names records and knows what a
 day is, and the adapter knows how records are stored, searched and
 encrypted."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -87,6 +87,56 @@ class Message(NewMessage):
     number: int
 
 
+@dataclass(frozen=True)
+class Making:
+    """How a version of a record was made: when, an aware datetime, to the
+    millisecond; by which tool or command, in one word; and from which
+    version of the same record, None for the first."""
+
+    time: datetime
+    by: str
+    source: int | None
+
+
+@dataclass(frozen=True)
+class NewMoment:
+    """What a version of a moment holds: the agent's words, when they were
+    kept, as Making has its time, and the number of the newest message then,
+    None in an empty log."""
+
+    what: str
+    note: str
+    kept: datetime
+    last_message: int | None
+
+
+@dataclass(frozen=True)
+class Moment(NewMoment):
+    """A version of the moment of this number."""
+
+    number: int
+    version: int
+
+
+@dataclass(frozen=True)
+class Edit:
+    """An edit of a text: replace in the place of find."""
+
+    find: str
+    replace: str
+
+
+@dataclass(frozen=True)
+class Instructions:
+    """A version of the instructions: their whole text, and the edits that
+    made it of the version source, or none for one that no edit made."""
+
+    version: int
+    text: str
+    edits: tuple[Edit, ...]
+    source: int | None
+
+
 class Unit(Protocol):
     """One transaction."""
 
@@ -113,12 +163,70 @@ class Unit(Protocol):
                         before: datetime | None = None) -> list[Message]:
         """The messages that hold any of the words, the best match by BM25
         first and the newest first among equals, of those numbered up to
-        newest. Skips the first skip of them, and gives at most `most`.
+        newest. Skips the first skip of them, and gives at most `most`. What
+        a word is, ports.words says, and in a script written without spaces
+        one is found inside another.
 
         since and before bound each message's own local time, and are given
         without an offset: a message is at or after the one, and before the
         other. A word may hold punctuation, and its parts are then found
         side by side."""
+        ...
+
+    def newest_moment(self) -> int:
+        """The number of the newest moment, or 0 when there is none."""
+        ...
+
+    def search_moments(self, words: Sequence[str], *, newest: int,
+                       skip: int, most: int,
+                       since: datetime | None = None,
+                       before: datetime | None = None) -> list[Moment]:
+        """The moments whose current version holds any of the words, as
+        search_messages has it, each by the time it was kept."""
+        ...
+
+    def add_moment(self, number: int, version: int, moment: NewMoment,
+                   making: Making) -> None:
+        """Write a version of a moment, which is its current one from then
+        on. Its number is one more than that of the version before it, and
+        1 for a moment there was not."""
+        ...
+
+    def ready_for_moments(self) -> None:
+        """Raises StorageUnavailable when a moment written now would not be
+        found as the others are, because what a search finds them by was made
+        by other rules than those it would be written by."""
+        ...
+
+    def moments(self) -> list[Moment]:
+        """The current version of every moment, in the order of their
+        numbers. The core lets there be only so many."""
+        ...
+
+    def moment(self, number: int,
+               version: int | None = None) -> Moment | None:
+        """That version of a moment, or its current one. None when there is
+        none."""
+        ...
+
+    def moment_versions(self, number: int, *, newest: int, skip: int,
+                        most: int) -> list[Moment]:
+        """The versions of a moment, the newest first, of those numbered up
+        to newest. Skips the first skip of them, and gives at most
+        `most`."""
+        ...
+
+    def add_instructions(self, version: int, text: str,
+                         edits: Sequence[Edit], making: Making) -> None:
+        """Write a version of the instructions, which is the current one
+        from then on. Its number is one more than the last, and 1 for the
+        first."""
+        ...
+
+    def instructions(self, version: int | None = None
+                     ) -> Instructions | None:
+        """That version of the instructions, or the current one. None when
+        there is none."""
         ...
 
 
@@ -141,10 +249,11 @@ class Database(Protocol):
         ...
 
     def places(self, texts: Sequence[str], words: Sequence[str], most: int,
-               seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
+               seconds: float, gone: Gone) -> Iterator[list[tuple[int, int]]]:
         """For each text, where the words stand in the part of it, of at
         most `most` characters, that a search for them ranks first: the
         start and the end of each, in order, or none when no part holds one.
         It needs no unit and holds nothing up, and has so many seconds for
-        all the texts, as reading has."""
+        all the texts, as reading has: each text's places are given as they
+        are found, and OutOfTime ends those that are left."""
         ...

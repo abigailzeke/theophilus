@@ -6,7 +6,9 @@
   core                     the standard library, the core and the ports
   inbound                  the standard library, itself, the core and the
                            names
-  outbound                 the standard library, itself and the ports
+  outbound                 the standard library, itself and the ports; and
+                           the database's adapter alone, in the module that
+                           is its face, whole_file, for the copy of a memory
   the smaller parts        the standard library, and of the package only
                            whole_file, for keys and the service's log
   composition              imported by the entry point alone, and the one
@@ -83,6 +85,9 @@ MAY = {
     "palace.__main__": ("palace.composition",),
 }
 
+# What one module may import beside, and none under it.
+ALONE = {"palace.outbound.sqlite": ("palace.whole_file",)}
+
 
 def broken(name, source):
     """Each way a module of palace breaks a boundary."""
@@ -94,7 +99,8 @@ def broken(name, source):
         elif module.split(".")[0] == "palace":
             if name != "palace.composition" and not any(
                     _under(name, part) and _under(module, *may)
-                    for part, may in MAY.items()):
+                    for part, may in MAY.items()) and not _under(
+                        module, *ALONE.get(name, ())):
                 found.append(where)
         elif module.split(".")[0] == "sqlcipher3":
             if name != DRIVER:
@@ -113,7 +119,8 @@ def reads_the_environment(source):
 
 def test_the_parts_the_rules_name_are_there():
     assert {*MAY, DRIVER, "palace.composition", "palace.__main__",
-            "palace.names", "palace.ports.db", "palace.core.memory",
+            "palace.names", "palace.ports.db", "palace.ports.log",
+            "palace.ports.words", "palace.core.memory",
             "palace.inbound.mcp_server"} <= set(PALACE)
 
 
@@ -176,6 +183,14 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.core.memory", "from palace.inbound import tools"),
     ("palace.core.memory", "from ..inbound import tools"),
     ("palace.core.memory", "import palace.names"),
+    ("palace.core.memory", "from palace.service_log import ServiceLog"),
+    ("palace.core.memory", "from palace.whole_file import write_whole"),
+    ("palace.outbound.sqlite", "from palace.core.words import words"),
+    ("palace.outbound.sqlite", "from palace.keys import read_key"),
+    ("palace.outbound.sqlite.driver", "import palace.whole_file"),
+    ("palace.outbound.provider", "from palace.whole_file import write_whole"),
+    ("palace.ports.words", "from palace.core import words"),
+    ("palace.service_log", "from palace.ports.log import Log"),
     ("palace.core.memory", "import sqlcipher3"),
     ("palace.core.memory", "import sqlite3"),
     ("palace.core.memory", "import yaml"),

@@ -3,31 +3,49 @@
 SqliteDatabase is made unopened, and answers every unit with
 StorageUnavailable until open has done its work, so that the service can
 answer before its memory does. It is opened once. One connection serves it,
-and one unit at a time uses it, by the turns that turns.py gives."""
+and one unit at a time uses it, by the turns that turns.py gives.
 
+A file of an earlier version is upgraded as it is opened, once a copy of it
+lies beside it, memory.before-upgrade.db for memory.db, encrypted with the
+same key. One copy is kept, until the next upgrade replaces it. A file whose
+second indexes were made by other rules, as another version of Python has
+them, has those filled again as it is opened, and no copy is made for that,
+since no record is changed."""
+
+import errno
 import json
 import os
+import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from palace.outbound.sqlite import driver, schema, search
+from palace.outbound.sqlite import characters, driver, schema, search
 from palace.outbound.sqlite.turns import Turns
 from palace.ports.db import (
+    DISK_FULL,
     NO_ACCESS,
     OPENING,
+    OTHER_VERSION,
     STOPPING,
     Attachment,
     Database,
+    Edit,
     Gone,
+    Instructions,
+    Making,
     Message,
+    Moment,
     NewMessage,
+    NewMoment,
     OutOfTime,
     StorageUnavailable,
     Unit,
 )
+from palace.whole_file import replaced_whole
 
 _OPENING = (OPENING, "it is still being opened")
 _CLOSED = (STOPPING, "the service is stopping")
@@ -36,9 +54,11 @@ _COLUMNS = ("messages.id, messages.key, messages.time, messages.utc_offset, "
             "messages.sender, messages.name, messages.text, "
             "messages.attachments")
 
-# What a message's own clock showed, in the form _local gives.
-_LOCAL = ("strftime('%Y-%m-%dT%H:%M:%f', messages.time, "
-          "messages.utc_offset || ' minutes')")
+_MOMENT = "what, note, kept_at, kept_offset, last_message, moment, version"
+_CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
+
+# What a record's own clock showed, in the form _local gives.
+_LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
 
 
 class SqliteDatabase(Database):
@@ -53,12 +73,25 @@ class SqliteDatabase(Database):
         self._why = _OPENING
 
     def open(self) -> None:
-        """Open the file, made and built when it is absent. Raises
+        """Open the file, made when it is absent, and brought to this
+        release's version, and to its rules, when it has others. Raises
         StorageUnavailable when it cannot, whatever the driver met, which
         every unit then does too, with the file left as it was. It can then
         be opened again."""
+        self._open(self._brought_up)
+
+    def open_as_it_is(self, see: Callable[[Unit], None]) -> None:
+        """Open the file as open does, but only one that is there and is of
+        this release's version, so that nothing is made and nothing upgraded,
+        and its indexes are left as they are, whatever rules made them. see is
+        first given a unit that cannot write, and when it raises, the file is
+        not opened and its log is left where it lies."""
+        self._open(lambda: self._as_it_is(see))
+
+    def _open(self, opened: Callable[[], driver.Connection]) -> None:
         try:
-            self._connection = self._opened()
+            with driver.translated(any_error=True):
+                self._connection = opened()
         except StorageUnavailable as error:
             self._why = (error.reason, str(error))
             raise
@@ -93,7 +126,7 @@ class SqliteDatabase(Database):
                                 time.monotonic() - begun) from error
 
     def places(self, texts: Sequence[str], words: Sequence[str], most: int,
-               seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
+               seconds: float, gone: Gone) -> Iterator[list[tuple[int, int]]]:
         return search.places(texts, words, most, seconds, gone)
 
     @contextmanager
@@ -115,27 +148,60 @@ class SqliteDatabase(Database):
                         connection.execute("ROLLBACK")
                 raise
 
-    def _opened(self) -> driver.Connection:
-        """The connection to the file, once it is known to be this
-        release's. It is first read on a connection that cannot write, so
-        that a file which is refused stays as it was."""
+    def _brought_up(self) -> driver.Connection:
         key = self._key()
-        with driver.translated(any_error=True):
-            _made(self._path)
-            reading = driver.connect(self._path, key, reading=True)
-            try:
-                empty = schema.is_empty(reading)
-            finally:
-                reading.close()
-            connection = driver.connect(self._path, key)
-            try:
-                _configure(connection)
-                if empty:
-                    schema.build(connection)
-            except BaseException:
-                connection.close()
-                raise
+        _made(self._path)
+        # A file that is refused is refused here, and stays as it was.
+        driver.looked_at(self._path, key, schema.version_of)
+        return self._connected(key, lambda connection: schema.upgrade(
+            connection, lambda: self._keep_copy(key)))
+
+    def _as_it_is(self, see: Callable[[Unit], None]) -> driver.Connection:
+        if not self._path.exists():
+            raise StorageUnavailable(NO_ACCESS, "its file is not there")
+        key = self._key()
+
+        def of_this_version(connection: driver.Connection) -> None:
+            if schema.version_of(connection) != schema.VERSION:
+                raise StorageUnavailable(
+                    OTHER_VERSION, "its file is of an earlier version, which "
+                                   "the service upgrades as it starts")
+
+        def seen(connection: driver.Connection) -> None:
+            connection.execute("BEGIN")
+            of_this_version(connection)
+            see(SqliteUnit(connection))
+
+        driver.looked_at(self._path, key, seen)
+        return self._connected(key, of_this_version)
+
+    def _connected(self, key: str, ready: Callable[[driver.Connection], None]
+                   ) -> driver.Connection:
+        """A connection to the file, once ready has been given it."""
+        connection = driver.connect(self._path, key)
+        try:
+            _configure(connection)
+            ready(connection)
+        except BaseException:
+            connection.close()
+            raise
         return connection
+
+    def _keep_copy(self, key: str) -> None:
+        """Copy the file beside it, in place of the copy before. The new one
+        is known to open with the key before it is given its name."""
+        path = self._path.with_name(
+            f"{self._path.stem}.before-upgrade{self._path.suffix}")
+        try:
+            with replaced_whole(path) as new:
+                driver.copied(self._path, key, new)
+                driver.looked_at(new, key, schema.version_of)
+        except OSError as error:
+            raise StorageUnavailable(
+                DISK_FULL if error.errno == errno.ENOSPC else NO_ACCESS,
+                f"it is of an earlier version, and the copy that is kept of "
+                f"it before it is upgraded cannot be made ({error.strerror})"
+            ) from error
 
 
 class SqliteUnit(Unit):
@@ -146,18 +212,12 @@ class SqliteUnit(Unit):
         self._execute = connection.execute
 
     def add_message(self, message: NewMessage) -> int:
-        offset = message.time.utcoffset() or timedelta()
         return self._execute(
             "INSERT INTO messages (key, time, utc_offset, sender, name, "
             "text, attachments) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
-            (message.key,
-             message.time.astimezone(timezone.utc).isoformat(
-                 timespec="milliseconds").replace("+00:00", "Z"),
-             offset // timedelta(minutes=1), message.sender, message.name,
-             message.text, json.dumps(
-                 [{"name": each.name, "media_type": each.media_type}
-                  for each in message.attachments],
-                 ensure_ascii=False, separators=(",", ":")))).fetchall()[0][0]
+            (message.key, *_columns(message.time), message.sender,
+             message.name, message.text, _listed(message.attachments))
+        ).fetchall()[0][0]
 
     def message_of_key(self, key: str) -> Message | None:
         return self._message("messages.key = ?", key)
@@ -173,23 +233,110 @@ class SqliteUnit(Unit):
                         skip: int, most: int,
                         since: datetime | None = None,
                         before: datetime | None = None) -> list[Message]:
-        # The rows are ranked by their numbers alone, and only those given
-        # are read whole.
-        rows = self._execute(
-            f"""SELECT {_COLUMNS} FROM (
-                SELECT messages.id AS found, bm25(messages_text) AS score
-                FROM messages_text
-                JOIN messages ON messages.id = messages_text.rowid
-                WHERE messages_text MATCH :words AND messages.id <= :newest
-                    AND (:since IS NULL OR {_LOCAL} >= :since)
-                    AND (:before IS NULL OR {_LOCAL} < :before)
-                ORDER BY score, found DESC LIMIT :most OFFSET :skip)
-            JOIN messages ON messages.id = found
-            ORDER BY score, found DESC""",
-            {"words": search.expression(words), "newest": newest,
-             "skip": skip, "most": most, "since": _local(since),
-             "before": _local(before)}).fetchall()
-        return [_read(row) for row in rows]
+        return [self._message("id = ?", number) for number in self._found(
+            "messages", words, newest, skip, most, since, before)]
+
+    def newest_moment(self) -> int:
+        return self._execute(
+            "SELECT coalesce(max(id), 0) FROM moments").fetchone()[0]
+
+    def search_moments(self, words: Sequence[str], *, newest: int,
+                       skip: int, most: int,
+                       since: datetime | None = None,
+                       before: datetime | None = None) -> list[Moment]:
+        return [self.moment(number) for number in self._found(
+            "moments", words, newest, skip, most, since, before)]
+
+    def add_moment(self, number: int, version: int, moment: NewMoment,
+                   making: Making) -> None:
+        self._execute(
+            "INSERT INTO moment_versions (moment, version, made_at, "
+            "made_offset, made_by, made_from, what, note, kept_at, "
+            "kept_offset, last_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
+            "?, ?)",
+            (number, version, *_columns(making.time), making.by,
+             making.source, moment.what, moment.note, *_columns(moment.kept),
+             moment.last_message))
+
+    def ready_for_moments(self) -> None:
+        made, own = schema.rules_of(self.connection), characters.RULES
+        if made != own:
+            by = "by rules that its file does not name" if made is None else \
+                f"with Unicode {made[1]} (rules {made[0]})"
+            raise StorageUnavailable(
+                OTHER_VERSION,
+                f"its index was made {by}, and this Python has Unicode "
+                f"{own[1]} (rules {own[0]}). The service makes its index anew "
+                f"when it first starts after an update, which can take a "
+                f"while. If it has not started since, start it. Then run "
+                f"this again with the service's Python")
+
+    def moments(self) -> list[Moment]:
+        return self._moments(f"SELECT {_CURRENT_MOMENT} FROM moments "
+                             f"ORDER BY id")
+
+    def moment(self, number: int,
+               version: int | None = None) -> Moment | None:
+        found = self._moments(
+            f"SELECT {_CURRENT_MOMENT} FROM moments WHERE id = ?", number
+        ) if version is None else self._moments(
+            f"SELECT {_MOMENT} FROM moment_versions "
+            f"WHERE moment = ? AND version = ?", number, version)
+        return found[0] if found else None
+
+    def moment_versions(self, number: int, *, newest: int, skip: int,
+                        most: int) -> list[Moment]:
+        return self._moments(
+            f"SELECT {_MOMENT} FROM moment_versions WHERE moment = ? AND "
+            f"version <= ? ORDER BY version DESC LIMIT ? OFFSET ?", number,
+            newest, most, skip)
+
+    def add_instructions(self, version: int, text: str,
+                         edits: Sequence[Edit], making: Making) -> None:
+        self._execute(
+            "INSERT INTO instructions_versions (version, made_at, "
+            "made_offset, made_by, made_from, text, edits) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (version, *_columns(making.time), making.by, making.source, text,
+             _listed(edits)))
+
+    def instructions(self, version: int | None = None
+                     ) -> Instructions | None:
+        row = self._execute(
+            "SELECT version, text, edits, made_from "
+            "FROM instructions_versions WHERE version = coalesce(?, "
+            "(SELECT max(version) FROM instructions_versions))",
+            (version,)).fetchone()
+        if row is None:
+            return None
+        number, text, edits, source = row
+        return Instructions(number, text, tuple(
+            Edit(**each) for each in json.loads(edits)), source)
+
+    def _found(self, table: str, words: Sequence[str], newest: int,
+               skip: int, most: int, since: datetime | None,
+               before: datetime | None) -> list[int]:
+        """The numbers of the records of a table that a search finds, by
+        both of its indexes. What stands after the last place asked for in
+        an index stands after it in the ranking of the two."""
+        ranked = [[number for number, in self._execute(
+            f"""SELECT id FROM {index} JOIN {table} ON id = {index}.rowid
+            WHERE {index} MATCH :words AND id <= :newest
+                AND (:since IS NULL OR {_LOCAL} >= :since)
+                AND (:before IS NULL OR {_LOCAL} < :before)
+            ORDER BY bm25({index}), id DESC LIMIT :last""",
+            {"words": expression, "newest": newest,
+             "last": min(skip + most, sys.maxsize), "since": _local(since),
+             "before": _local(before)})] if expression else []
+            for index, expression in zip(
+                (f"{table}_text", f"{table}_characters"),
+                search.expressions(words), strict=True)]
+        return search.merged(*ranked)[skip:skip + most]
+
+    def _moments(self, statement: str, *values: int) -> list[Moment]:
+        return [Moment(what, note, _time(time, offset), last, number, version)
+                for what, note, time, offset, last, number, version
+                in self._execute(statement, values)]
 
     def _message(self, where: str, value: str | int) -> Message | None:
         row = self._execute(f"SELECT {_COLUMNS} FROM messages WHERE {where}",
@@ -200,12 +347,28 @@ class SqliteUnit(Unit):
 def _read(row: tuple) -> Message:
     """A message from its row."""
     number, key, time, offset, sender, name, text, attachments = row
-    return Message(
-        key, datetime.fromisoformat(time).astimezone(
-            timezone(timedelta(minutes=offset))),
-        sender, name, text,
-        tuple(Attachment(each["name"], each["media_type"])
-              for each in json.loads(attachments)), number)
+    return Message(key, _time(time, offset), sender, name, text, tuple(
+        Attachment(**each) for each in json.loads(attachments)), number)
+
+
+def _columns(moment: datetime) -> tuple[str, int]:
+    """A time as two columns hold it: in UTC, in the one form that sorts as
+    text, and the minutes that its own clock is ahead of UTC."""
+    return (moment.astimezone(timezone.utc).isoformat(
+        timespec="milliseconds").replace("+00:00", "Z"),
+            (moment.utcoffset() or timedelta()) // timedelta(minutes=1))
+
+
+def _time(held: str, offset: int) -> datetime:
+    """The time that two columns hold."""
+    return datetime.fromisoformat(held).astimezone(
+        timezone(timedelta(minutes=offset)))
+
+
+def _listed(held: Sequence[Attachment] | Sequence[Edit]) -> str:
+    """What a column holds as a JSON list of objects, by their fields."""
+    return json.dumps([asdict(each) for each in held], ensure_ascii=False,
+                      separators=(",", ":"))
 
 
 def _local(moment: datetime | None) -> str | None:
@@ -240,5 +403,9 @@ def _configure(connection: driver.Connection) -> None:
     connection.execute("PRAGMA checkpoint_fullfsync = ON")
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA recursive_triggers = ON")
+    # The schema's triggers call it, in the transaction of each row.
+    connection.create_function(
+        "by_character", 1, lambda text: characters.indexed(text.decode()),
+        deterministic=True)
     # Nothing is sorted in a plain file on disk.
     connection.execute("PRAGMA temp_store = MEMORY")

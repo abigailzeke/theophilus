@@ -7,6 +7,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -167,11 +168,14 @@ def test_a_file_that_does_not_open_is_left_as_it_was(tmp_path, wrong, log):
 
 
 def test_a_file_that_is_damaged_further_in_says_so_as_it_is_read(tmp_path):
+    """In what its messages take, past all that an empty memory has."""
+    path = tmp_path / "memory.db"
+    _made(tmp_path)
+    empty = path.stat().st_size
     _made(tmp_path, *[f"harbour {place} {'filler ' * 300}"
                       for place in range(60)])
-    path = tmp_path / "memory.db"
     held = bytearray(path.read_bytes())
-    held[20_000:-4096] = os.urandom(len(held) - 24_096)
+    held[empty:-4096] = os.urandom(len(held) - empty - 4096)
     path.write_bytes(held)
     database = _database(tmp_path)
     try:
@@ -198,7 +202,7 @@ def test_an_error_there_is_no_word_for_still_leaves_an_answer(tmp_path,
         raise error
 
     database = _database(tmp_path)
-    monkeypatch.setattr(schema, "is_empty", broken)
+    monkeypatch.setattr(schema, "version_of", broken)
     with pytest.raises(StorageUnavailable, match="SQLITE_ERROR") as told:
         database.open()
     assert told.value.reason == "failed" and "harbour" not in str(told.value)
@@ -224,6 +228,105 @@ def test_a_file_that_another_process_holds_is_told_from_one_that_fails(
     holding.close()
     database.open()
     database.close()
+
+
+@pytest.fixture
+def changing(tmp_path):
+    """A file, a look at it in two steps, and what each look has read. In
+    the first of them another connection opens the file between the steps,
+    as another process would, changes most of it and closes it again."""
+    path, looks = tmp_path / "memory.db", []
+
+    def writing(*statements):
+        connection = driver.connect(path, MEMORY_KEY)
+        connection.execute("PRAGMA journal_mode = WAL").fetchall()
+        for statement in statements:
+            connection.execute(statement)
+        connection.close()
+
+    fill = ("WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
+            "WHERE i < 200) INSERT INTO t (a) "
+            "SELECT hex(randomblob(500)) FROM n")
+    writing("CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)", fill)
+
+    def look(connection):
+        rows = connection.execute("SELECT a FROM t")
+        first = rows.fetchmany(5)
+        looks.append(len(first))
+        if len(looks) == 1:
+            writing("DELETE FROM t WHERE id > 1", "VACUUM")
+        return len(first) + len(rows.fetchall())
+
+    return path, look, looks
+
+
+def test_a_look_that_another_process_changed_the_file_in_is_made_again(
+        changing):
+    """With no log beside it the file is read with no lock, and what was
+    read may be half of a change."""
+    path, look, looks = changing
+    assert driver.looked_at(path, MEMORY_KEY, look) == 1
+    assert len(looks) == 2
+    assert [each.name for each in path.parent.iterdir()] == ["memory.db"]
+
+
+def test_what_a_look_found_before_a_change_is_not_taken(changing):
+    """Though it is whole, since it may be of a moment that is over."""
+    path, look, looks = changing
+
+    def counted(connection):
+        [count] = connection.execute("SELECT count(*) FROM t").fetchone()
+        if not looks:
+            with suppress(driver.Error):
+                look(connection)
+        return count
+
+    assert driver.looked_at(path, MEMORY_KEY, counted) == 1
+
+
+def test_and_half_of_a_change_is_what_it_would_have_met(changing):
+    path, look, _ = changing
+    connection = driver.connect(path, MEMORY_KEY, reading=True)
+    with pytest.raises(driver.Error, match="malformed"):
+        look(connection)
+    connection.close()
+
+
+def test_a_look_at_a_file_that_nobody_changes_is_made_once(tmp_path):
+    """Whether it finds something or fails, and beside a service that
+    writes, whose log says that it is there."""
+    _made(tmp_path, "The harbour")
+    path, looks = tmp_path / "memory.db", []
+
+    def look(connection):
+        looks.append(connection)
+        if len(looks) > 1:
+            raise StorageUnavailable("failed", "it fails")
+        return "found"
+
+    assert driver.looked_at(path, MEMORY_KEY, look) == "found"
+    with pytest.raises(StorageUnavailable, match="it fails"):
+        driver.looked_at(path, MEMORY_KEY, look)
+    assert len(looks) == 2
+    del looks[:]
+    database = _database(tmp_path)
+    database.open()
+
+    def beside(connection):
+        looks.append(connection)
+        record(Memory(database, lambda: 4), f"A boat, {len(looks)}")
+        return len(looks)
+
+    assert driver.looked_at(path, MEMORY_KEY, beside) == 1
+    database.close()
+
+
+def test_a_look_is_not_made_again_for_ever(changing, monkeypatch):
+    path, look, looks = changing
+    monkeypatch.setattr(driver, "BUSY_TIMEOUT", 0)
+    with pytest.raises(StorageUnavailable):
+        driver.looked_at(path, MEMORY_KEY, look)
+    assert len(looks) == 1
 
 
 def test_every_reason_is_one_of_a_fixed_set():
@@ -304,10 +407,112 @@ def test_a_message_is_never_changed_and_never_deleted(connection, statement):
         connection.execute(statement)
 
 
+VERSIONS = {
+    "moment_versions": {
+        "moment": "1", "version": "1",
+        "made_at": "'2026-12-07T10:15:00.000Z'", "made_offset": "480",
+        "made_by": "'keep_moment'", "made_from": "NULL", "what": "'a'",
+        "note": "'b'", "kept_at": "'2026-12-07T10:15:00.000Z'",
+        "kept_offset": "480", "last_message": "1"},
+    "instructions_versions": {
+        "version": "1", "made_at": "'2026-12-07T10:15:00.000Z'",
+        "made_offset": "480", "made_by": "'edit_instructions'",
+        "made_from": "NULL", "text": "'a'", "edits": "'[]'"}}
+
+
+def _version(connection, table, verb="INSERT", **changed):
+    """Write a version, by SQL alone."""
+    row = {**VERSIONS[table], **changed}
+    connection.execute(f"{verb} INTO {table} ({', '.join(row)}) "
+                       f"VALUES ({', '.join(row.values())})")
+
+
+def _numbers(connection, table):
+    return [version for version, in connection.execute(
+        f"SELECT version FROM {table} ORDER BY rowid")]
+
+
+@pytest.mark.parametrize("table", VERSIONS)
+def test_a_version_is_one_more_than_the_last(connection, table):
+    for version in ("0", "2", "-1", "NULL"):
+        with pytest.raises(driver.Error, match="one more than the last|"
+                                               "NOT NULL"):
+            _version(connection, table, version=version)
+    _version(connection, table)
+    for version in ("1", "3"):
+        for verb in ("INSERT", "REPLACE", "INSERT OR IGNORE"):
+            with pytest.raises(driver.Error, match="one more than the last"):
+                _version(connection, table, verb, version=version,
+                         made_from="1")
+    _version(connection, table, version="2", made_from="1")
+    _version(connection, table, version="3", made_from="1")
+    assert _numbers(connection, table) == [1, 2, 3]
+
+
+def test_each_moment_has_versions_of_its_own(connection):
+    _version(connection, "moment_versions")
+    with pytest.raises(driver.Error, match="one more than the last"):
+        _version(connection, "moment_versions", moment="2", version="2",
+                 made_from="1")
+    _version(connection, "moment_versions", moment="2")
+    # And is made from none of another's.
+    _version(connection, "moment_versions", version="2", made_from="1")
+    with pytest.raises(driver.Error, match="FOREIGN KEY"):
+        _version(connection, "moment_versions", moment="2", version="2",
+                 made_from="0")
+    with pytest.raises(driver.Error, match="CHECK"):
+        _version(connection, "moment_versions", moment="0")
+
+
+@pytest.mark.parametrize("table", VERSIONS)
+def test_a_version_is_never_changed_and_never_deleted(connection, table):
+    _version(connection, table)
+    for column in VERSIONS[table]:
+        with pytest.raises(driver.Error, match="a version is never changed"):
+            connection.execute(f"UPDATE {table} SET {column} = {column}")
+    with pytest.raises(driver.Error, match="a version is never deleted"):
+        connection.execute(f"DELETE FROM {table}")
+    assert _numbers(connection, table) == [1]
+
+
+@pytest.mark.parametrize("table, column, value", [
+    *((table, column, value) for table in VERSIONS for column, value in (
+        ("made_at", "'2026-12-07T10:15:00Z'"), ("made_at", "NULL"),
+        ("made_offset", "1440"), ("made_offset", "'east'"),
+        ("made_by", "''"), ("made_by", "NULL"), ("made_from", "1"),
+        ("made_from", "0"))),
+    ("moment_versions", "what", "''"), ("moment_versions", "note", "''"),
+    ("moment_versions", "what", "x'00'"),
+    ("moment_versions", "kept_at", "'2026-12-07 10:15:00.000Z'"),
+    ("moment_versions", "kept_offset", "-1440"),
+    ("moment_versions", "last_message", "2"),
+    ("instructions_versions", "text", "NULL"),
+    ("instructions_versions", "edits", "'{}'"),
+    ("instructions_versions", "edits", "'none'")])
+def test_a_version_that_breaks_a_rule_is_refused(connection, table, column,
+                                                 value):
+    with pytest.raises(driver.Error):
+        _version(connection, table, **{column: value})
+    assert _numbers(connection, table) == []
+
+
+@pytest.mark.parametrize("table", VERSIONS)
+@pytest.mark.parametrize("source", ["NULL", "2", "3"])
+def test_a_later_version_is_made_from_one_before_it(connection, table,
+                                                    source):
+    _version(connection, table)
+    with pytest.raises(driver.Error, match="CHECK"):
+        _version(connection, table, version="2", made_from=source)
+
+
+def test_a_moment_may_be_kept_in_an_empty_log(connection):
+    _version(connection, "moment_versions", last_message="NULL")
+
+
 def test_the_file_says_what_it_is_and_of_which_version(connection):
     assert connection.execute("PRAGMA application_id").fetchone()[0] == \
         int.from_bytes(b"PALC", "big")
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_the_index_is_written_in_the_transaction_of_its_row(memory,
@@ -327,6 +532,60 @@ def test_the_index_is_written_in_the_transaction_of_its_row(memory,
     database._connection.execute(
         "INSERT INTO messages_text (messages_text, rank) "
         "VALUES ('integrity-check', 1)")
+
+
+TOKYO = "\u6771\u4eac"
+
+
+def _indexed(connection):
+    """The rows that each index holds, by its own count of them."""
+    return {name: [number for number, in connection.execute(
+        f"SELECT id FROM {name}_docsize ORDER BY id")] for name in (
+        "messages_text", "messages_characters", "moments_text",
+        "moments_characters")}
+
+
+def test_every_row_is_in_both_its_indexes_and_each_is_whole(memory,
+                                                            database):
+    """Whatever its script, after a write that was undone, and for a moment
+    after its versions."""
+    record(memory, "harbour", TOKYO, "", attachments=[
+        {"name": "a", "media_type": "b"}])
+    for version in range(1, 5):
+        memory.keep_moment(f"{TOKYO}, {version}", "harbour",
+                           "moment:1" if version > 1 else None)
+    memory.keep_moment("harbour", "Why")
+    with pytest.raises(RuntimeError):
+        with database.writing() as unit:
+            unit.add_message(NewMessage("k", datetime.now(timezone.utc),
+                                        "user", "Ines", TOKYO, ()))
+            raise RuntimeError
+    connection = database._connection
+    assert _indexed(connection) == {
+        "messages_text": [1, 2, 3], "messages_characters": [1, 2, 3],
+        "moments_text": [1, 2], "moments_characters": [1, 2]}
+    for name in _indexed(connection):
+        connection.execute(f"INSERT INTO {name} ({name}, rank) "
+                           f"VALUES ('integrity-check', 1)")
+    assert connection.execute("PRAGMA integrity_check").fetchall() == [
+        ("ok",)]
+
+
+def test_no_row_is_written_that_only_one_index_would_hold(tmp_path):
+    """The second form is made by a function of the adapter's. Whoever
+    opens the file without it can write neither a message nor a moment."""
+    _made(tmp_path, "The harbour")
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    for write in (lambda: connection.execute(ROW.format(
+            ", ".join(GOOD.values()))),
+            lambda: _version(connection, "moment_versions")):
+        with pytest.raises(driver.Error, match="by_character"):
+            write()
+    assert _indexed(connection) == {
+        "messages_text": [1], "messages_characters": [1],
+        "moments_text": [], "moments_characters": []}
+    assert _numbers(connection, "moment_versions") == []
+    connection.close()
 
 
 def test_a_copy_put_back_opens_with_its_key(tmp_path):

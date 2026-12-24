@@ -5,11 +5,14 @@ wrong in several ways is refused."""
 import base64
 import http.client
 import json
+import random
 import resource
 import select
 import socket
 import threading
 import time
+import unicodedata
+from email.feedparser import FeedParser
 
 import pytest
 
@@ -69,6 +72,30 @@ def test_a_host_the_settings_name_is_answered(memory, serve):
     assert agent.send(DISCOVER, host="palace").status == 403
 
 
+@pytest.mark.parametrize("target, told", [
+    (b"http://localhost:%d/mcp", (200, None)),
+    (b"HTTP://LOCALHOST:%d/mcp", (200, None)),
+    (b"http://example.com/mcp", (403, -32600)),
+    (b"http://localhost:1/mcp", (403, -32600)),
+    (b"http://me@localhost:%d/mcp", (403, -32600)),
+    (b"http:///mcp", (403, -32600)),
+    # What is no address of HTTP's is a path alone, and another one: with
+    # another protocol, with no host, and after a character that Python passes
+    # over in an address. The standard library makes one stroke of two.
+    (b"https://localhost:%d/mcp", (404, -32600)),
+    (b"http:/mcp", (404, -32600)), (b"\1/mcp", (404, -32600)),
+    (b"//example.com/mcp", (404, -32600))])
+def test_a_target_that_is_a_whole_address_is_held_to_its_host(server, target,
+                                                              told):
+    """As Host is, which is held to it still: a request names this server
+    wherever it names one."""
+    whole = _discover(server).replace(
+        b" /mcp ", b" %s " % target.replace(b"%d", b"%d" % server.port))
+    assert _told(server, whole) == told
+    other = whole.replace(b"Host: localhost", b"Host: example.com")
+    assert _told(server, other) == ((403, -32600) if told[0] == 200 else told)
+
+
 @pytest.mark.parametrize("origin", [
     "http://127.0.0.1", "null", "", "https://example.com"])
 def test_any_origin_is_forbidden(agent, origin):
@@ -107,16 +134,59 @@ def test_a_type_may_name_its_characters(agent):
                                              "charset=utf-8").status == 200
 
 
+@pytest.mark.parametrize("types", [
+    ("application/json", "text/plain"), ("text/plain", "application/json"),
+    ("application/json", "application/json")])
+def test_a_body_whose_type_is_sent_twice_is_refused(server, types):
+    """Whichever is first: it has no one type then, as a header that may be
+    sent once has no one value."""
+    sent = _discover(server).replace(
+        b"Content-Type: application/json",
+        "\r\n".join(f"Content-Type: {each}" for each in types).encode())
+    assert _told(server, sent) == (415, -32600)
+
+
 def test_a_body_with_no_length_is_refused(agent):
     assert agent.send(DISCOVER, content_length=None).status == 411
     assert agent.send(DISCOVER, content_length=None,
                       transfer_encoding="chunked").status == 411
 
 
+@pytest.mark.parametrize("name, beside, status", [
+    ("Host", None, 403), ("Host", "Host: example.com", 403),
+    ("Authorization", None, 401),
+    ("Authorization", "Authorization: Bearer no", 401),
+    ("Content-Length", None, 411),
+    ("Content-Length", "Content-Length: 5", 411),
+    ("Content-Length", "Transfer-Encoding: chunked", 411)])
+def test_a_request_that_may_be_read_in_two_ways_is_refused(server, name,
+                                                           beside, status):
+    """A header sent twice, with the same or with another, and a length beside
+    a coding, by which the body would end elsewhere. Whoever passed the
+    request on may have gone by the one, and this server by the other."""
+    whole = _discover(server)
+    [line] = [each for each in whole.split(b"\r\n")
+              if each.startswith(name.encode())]
+    other = beside.encode() if beside else line
+    for both in ((line, other), (other, line)):
+        sent = whole.replace(line, b"\r\n".join(both))
+        assert _told(server, sent) == (status, -32600), both
+
+
 def test_a_length_that_is_no_number_is_refused(agent):
-    for length in ("-5", "0x10", "1.5", ""):
+    for length in ("-5", "+5", "0x10", "1.5", "5\xb2", ""):
         answer = agent.send(DISCOVER, content_length=length)
         assert (answer.status, answer.code) == (400, -32600)
+
+
+def test_a_length_is_read_whatever_zeros_are_before_it(agent, capsys):
+    length = len(json.dumps(DISCOVER).encode())
+    for zeros, given, status in (("0" * 5_000, length, 200),
+                                 ("0" * 5_000, "", 400),
+                                 ("", "9" * 5_000, 413)):
+        assert agent.send(DISCOVER, content_length=f"{zeros}{given}"
+                          ).status == status
+    assert capsys.readouterr().err == ""
 
 
 def test_a_body_over_eight_mebibytes_is_refused(agent):
@@ -125,6 +195,15 @@ def test_a_body_over_eight_mebibytes_is_refused(agent):
     assert agent.send(DISCOVER, body=padded.ljust(largest)).status == 200
     answer = agent.send(DISCOVER, body=padded.ljust(largest + 1))
     assert answer.status == 413
+
+
+def test_a_body_shorter_than_its_length_is_refused(server):
+    """Though what there is of it is a whole message: its caller ended it
+    before it was done."""
+    length = len(json.dumps(DISCOVER))
+    sent = _discover(server).replace(b"Content-Length: %d" % length,
+                                     b"Content-Length: %d" % (length + 1))
+    assert _told(server, sent) == (400, -32600)
 
 
 HEAD = (f"POST /mcp HTTP/1.1\r\nHost: localhost:%d\r\nAuthorization: Bearer "
@@ -160,14 +239,16 @@ def _ended(server, *sent, piece=b" "):
 # everything else is given, so that a busy machine has time enough.
 
 @pytest.mark.parametrize("piece", [b"", b"a"])
-@pytest.mark.parametrize("arrived", [3, 40])
-def test_a_head_not_whole_in_its_time_is_ended(memory, serve, arrived,
+@pytest.mark.parametrize("empty, arrived", [(b"", 3), (b"", 40), (b"\r\n", 0),
+                                            (b"\n", 3)])
+def test_a_head_not_whole_in_its_time_is_ended(memory, serve, empty, arrived,
                                                piece):
-    """One that stops in its first line or among its headers, and one that
-    trickles on: each is closed as soon as it has been told."""
+    """One that stops in its first line or among its headers, or after the
+    empty line that may be before them, and one that trickles on: each is
+    closed as soon as it has been told."""
     server = serve(memory, head_deadline=0.5, deadline=30, linger=30)
-    said, seconds = _ended(server, (HEAD % server.port).encode()[:arrived],
-                           piece=piece)
+    head = empty + (HEAD % server.port).encode()[:arrived]
+    said, seconds = _ended(server, head, piece=piece)
     assert said.startswith(b"HTTP/1.1 408 Request Timeout\r\n")
     assert 0.5 <= seconds < 10
 
@@ -236,19 +317,262 @@ def test_a_head_over_sixteen_kibibytes_in_all_is_refused(agent, sent,
     assert answer.code == (None if status == 200 else -32600)
 
 
-@pytest.mark.parametrize("line, status", [
-    (b"POST /" + b"a" * 20_000 + b" HTTP/1.1", 414), (b"nothing", 400),
-    (b"POST /mcp HTTP/9.0", 505)])
-def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
-        server, line, status):
+def _answered(server, sent):
+    """The status and the body of the answer to these bytes."""
     with socket.create_connection(("127.0.0.1", server.port),
                                   timeout=5) as caller:
-        caller.sendall(line + b"\r\n\r\n")
+        caller.sendall(sent)
         caller.shutdown(socket.SHUT_WR)
         answer = b"".join(iter(lambda: caller.recv(65536), b""))
     head, _, body = answer.partition(b"\r\n\r\n")
-    assert int(head.split()[1]) == status
-    assert json.loads(body)["error"]["code"] == -32600
+    assert head.startswith(b"HTTP/1.1 ") and b"\r\nContent-Length: " in head
+    return int(head.split()[1]), body
+
+
+def _told(server, sent):
+    """The status and the error of the answer to these bytes."""
+    status, body = _answered(server, sent)
+    return status, json.loads(body).get("error", {}).get("code")
+
+
+@pytest.mark.parametrize("line, status", [
+    (b"POST /" + b"a" * 20_000 + b" HTTP/1.1", 414), (b"nothing", 400),
+    (b"POST /mcp HTTP/9.0", 505),
+    # With no version at all, which HTTP/0.9 answers with no status, and for
+    # which some Pythons read no headers.
+    (b"POST /mcp", 400), (b"GET /", 404), (b"GET /mcp", 403),
+    (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403),
+    # And with that very version.
+    (b"GET /mcp HTTP/0.9", 403),
+    # Of blanks alone, by the standard library's own reckoning, and empty
+    # behind the one empty line that is passed over.
+    (b" \t", 400), (b"\xa0\x1c", 400), (b"", 400),
+    # Behind that line it is refused as it is without it.
+    (b"\r\nPOST /" + b"a" * 20_000 + b" HTTP/1.1", 414),
+    (b"\r\nnothing", 400), (b"\nGET /", 404)])
+def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
+        server, capsys, line, status):
+    assert _told(server, line + b"\r\n\r\n") == (status, -32600)
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("header, status", [
+    # What an email says of its parts is nothing to HTTP: a boundary in two
+    # forms, and one of more digits than Python reads. Python 3.11 met a fault
+    # in the first, and each Python in the other.
+    ("Content-Type: multipart/x;boundary*=a;boundary*0=b", 401),
+    ("Content-Type: multipart/x; boundary*" + "5" * 5_000 + "=a", 401),
+    ("Content-Type: multipart/x", 401), ("Content-Type: message/rfc822", 401),
+    # No value holds a NUL, or a carriage return, which alone ends no line:
+    # before what the value is, in it, and after it.
+    ("Content-Type: multipart/x; boundary*=\0'x'a", 400),
+    ("X-More:\0a", 400), ("X-More: a\0", 400), ("X-More:\ra", 400),
+    ("X-More: a\r", 400), ("X-More: a\rOrigin: http://example.com", 400),
+    ("a:\r" * 5_000, 400),
+    # A line that is no header of HTTP's, whatever comes after it.
+    ("no colon", 400), (": no name", 400), ("\xff\0: \xfe\0", 400),
+    ("\xff: a", 400), ("X\0: a", 400),
+    ("X-More : a blank before the colon", 400), ("X-More\t: and a tab", 400),
+    ("X-More: a\r\n b", 400),
+    (" X-More: a", 400), ("From here: to there", 400),
+    ("no colon\r\nOrigin: http://example.com", 400),
+    # A hundred with the Host, and one more.
+    ("\r\n".join(["a: b"] * 99), 401), ("\r\n".join(["a: b"] * 100), 431)])
+def test_headers_are_read_as_those_of_http(server, capsys, header, status):
+    """One that is read goes on to the check of the key, which there is none
+    of, and one that cannot be is refused as every other request is."""
+    head = f"POST /mcp HTTP/1.1\r\nHost: localhost:{server.port}\r\n{header}"
+    assert _told(server, f"{head}\r\n\r\n".encode("latin-1")) == (
+        status, -32600)
+    assert capsys.readouterr().err == ""
+
+
+def _discover(server):
+    """A whole request, as bytes."""
+    body = json.dumps(DISCOVER).encode()
+    head = HEAD.replace("100\r\n\r\n", f"{len(body)}\r\n") % server.port
+    return (f"{head}Mcp-Method: server/discover\r\n"
+            f"MCP-Protocol-Version: {REVISION}\r\n\r\n").encode() + body
+
+
+def test_what_a_header_holds_is_read_without_what_is_round_it(server):
+    """Blanks before it and after it, small letters and capitals in its name,
+    a line that ends in a line feed alone, and bytes that are not ASCII."""
+    whole = _discover(server)
+    for old, new in ((b"Host: localhost", b"hOsT:localhost"),
+                     (b"Bearer", b"\t  Bearer "),
+                     (b"application/json", b"application/json \t "),
+                     (b"\r\nMcp", b" \nMcp"),
+                     (b"\r\nMcp", b"\r\nX-More: caf\xe9\x80\r\nMcp")):
+        assert old in whole
+        assert _told(server, whole.replace(old, new)) == (200, None), new
+
+
+@pytest.mark.parametrize("name, told", [
+    ("Host", (403, -32600)), ("Authorization", (401, -32600)),
+    ("Content-Type", (415, -32600)), ("Content-Length", (400, -32600)),
+    ("Mcp-Method", (400, -32020)), ("MCP-Protocol-Version", (400, -32020))])
+def test_no_other_blank_is_left_out_of_what_a_header_holds(server, name,
+                                                           told):
+    """Python has more of them than HTTP, to which each is a character like
+    any other, and what holds one is not what was asked for."""
+    whole = _discover(server)
+    [line] = [each for each in whole.split(b"\r\n")
+              if each.startswith(name.encode())]
+    held = line.partition(b": ")[2]
+    for blank in (b"\v", b"\f", b"\x1c", b"\x85", b"\xa0"):
+        for other in (blank + held, held + blank):
+            sent = whole.replace(line, line.replace(held, other))
+            assert _told(server, sent) == told, other
+
+
+@pytest.mark.parametrize("before", ["Host", "calhost", "Content-Type",
+                                    "\r\n\r\n", "\n"])
+def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,
+                                                                  before):
+    """After its first line, in a header, after one, and before the end of
+    the last and of the empty line. Taken for whole, one that carries no key
+    would be told so, or be refused for the Host it lacks."""
+    head = (HEAD % server.port).replace("Bearer", "Basic")
+    assert _told(server, head[:head.rindex(before)].encode()) == (
+        400, -32600)
+
+
+def test_a_target_is_never_given_to_a_parser_of_any_address(server,
+                                                            monkeypatch):
+    """Python's own looks for the plain form of a host's characters, which
+    in the largest head costs more than all the rest of reading it."""
+    plain = []
+    monkeypatch.setattr(unicodedata, "normalize",
+                        lambda form, text: plain.append(text) or text)
+    assert _told(server, b"POST http://\xa8/mcp HTTP/1.1\r\n\r\n") == (
+        403, -32600)
+    assert plain == []
+
+
+def test_a_head_is_never_given_to_a_parser_of_emails(server, monkeypatch):
+    """The standard library has one, which looks in it for the email's parts:
+    so that the largest head, whose parts are the slowest to look for, costs
+    its reading alone."""
+    parsed = []
+    monkeypatch.setattr(FeedParser, "feed",
+                        lambda self, data: parsed.append(data))
+    head = (HEAD % server.port).replace("Bearer", "Basic")
+    type_, slow = "application/json", 'multipart/x;"'
+    head = head.replace(type_, slow.ljust(
+        mcp_server.HEAD - len(head) + len(type_), ";")).encode()
+    assert len(head) == mcp_server.HEAD
+    assert _told(server, head) == (401, -32600)
+    assert _told(server, _discover(server)) == (200, None)
+    assert parsed == []
+
+
+# What a request made at random is put together from: what HTTP has a meaning
+# for, and what an email has, the parameters of its parts above all.
+_LINES = [b"POST /mcp HTTP/1.1"] * 12 + [
+    b"GET /mcp", b"POST /mcp", b"GET /mcp HTTP/0.9", b"POST /mcp HTTP/1.0",
+    b"POST  /mcp\tHTTP/1.1", b"POST //mcp?a#b HTTP/1.1", b"HEAD /mcp HTTP/1.1",
+    b"POST http://[/mcp HTTP/1.1", b"POST /mcp HTTP/\xb2.0", b"PRI * HTTP/2.0",
+    b"\x16\x03\x01", b"\0", b" ", b""]
+_NAMES = [b"Content-Type"] * 24 + [
+    b"Content-Transfer-Encoding", b"Content-Length", b"Expect", b"Connection",
+    b"Transfer-Encoding", b"Origin", b"X-More", b"X ", b" X", b"\xe9", b""]
+_KINDS = [b"multipart/x"] * 4 + [
+    b"multipart/digest", b"message/rfc822", b"message/delivery-status",
+    b"application/json", b"100-continue", b"chunked", b"-1", b"/", b""]
+_KEYS = [b"boundary", b"boundary", b"charset", b"a", b""]
+_PLACES = [b"", b"*", b"*", b"*0", b"*0*", b"*1", b"*" + b"5" * 4_301, b"*-"]
+_VALUES = [b"a", b"--a", b"", b"\0'x'a", b"utf-8''%ff", b'"a', b'";"', b"\\",
+           b"\xff", b"a\rb: c", b"a\r\n b", b"a\r\nb: c", b"5" * 4_301]
+
+
+def _at_random(chance, port):
+    """A request that chance made of these."""
+    given = [b"Host: localhost:%d" % port] * chance.choice([0, 1, 1, 1, 1, 2])
+    given += [b"Authorization: Bearer " + AGENT_KEY.encode()] * \
+        chance.choice([0, 1])
+    for _ in range(chance.randrange(4)):
+        given.append(b"%s: %s" % (chance.choice(_NAMES), b";".join(
+            [chance.choice(_KINDS)] + [b"%s%s=%s" % tuple(
+                map(chance.choice, (_KEYS, _PLACES, _VALUES)))
+                for _ in range(chance.randrange(5))])))
+    chance.shuffle(given)
+    end = chance.choice([b"\r\n"] * 4 + [b"\n"])
+    return end.join([chance.choice(_LINES), *given]) + end * \
+        chance.choice([1] + [2] * 9) + chance.choice([b"", b"{}", b"--a\n"])
+
+
+def test_whatever_is_sent_is_answered_with_a_status(server, capsys):
+    """The same three hundred requests each time, and never a fault."""
+    chance = random.Random(9112)
+    for _ in range(300):
+        sent = _at_random(chance, server.port)
+        status, _ = _answered(server, sent)
+        assert status != 500, sent
+        assert capsys.readouterr().err == "", sent
+
+
+@pytest.mark.parametrize("empty", [b"\r\n", b"\n"])
+def test_one_empty_line_before_a_request_is_passed_over(server, capsys,
+                                                        empty):
+    """As RFC 9112 advises: the request is answered as it is without it. A
+    second is not, nor a line of blanks, nor one that nothing comes after."""
+    whole = _discover(server)
+    keyless = whole.replace(AGENT_KEY.encode(), b"0" * 64)
+    for sent, told in ((whole, (200, None)), (keyless, (401, -32600))):
+        assert _told(server, sent) == _told(server, empty + sent) == told
+    for sent in (empty * 2 + whole, b" " + empty + whole, empty,
+                 empty + b" " + empty + whole):
+        assert _told(server, sent) == (400, -32600), sent[:4]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("empty", [b"\r\n", b"\n"])
+def test_a_request_may_come_a_while_after_its_empty_line(memory, serve,
+                                                         empty):
+    """As long as its head has time, which is more here, for a machine that
+    is busy."""
+    server = serve(memory, head_deadline=30)
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(empty)
+        assert _open(caller)
+        caller.sendall(_discover(server))
+        assert caller.recv(65536).startswith(b"HTTP/1.1 200 ")
+
+
+def test_an_empty_line_before_a_head_is_no_part_of_its_size(server):
+    """The largest head there may be, and one that is a byte over it."""
+    whole = _discover(server)
+    left = mcp_server.HEAD - whole.index(b"\r\n\r\n") - 4
+    for over, told in ((0, (200, None)), (1, (431, -32600))):
+        more = b"X-More: ".ljust(left + over - 2, b"a") + b"\r\n"
+        sent = whole.replace(b"Mcp-Method", more + b"Mcp-Method")
+        for empty in (b"", b"\r\n", b"\n"):
+            assert _told(server, empty + sent) == told, (over, empty)
+
+
+@pytest.mark.parametrize("version", ["0.9", "1.0", "1.1", "1.9"])
+def test_an_answer_has_a_status_whatever_version_is_named(server, version):
+    assert _told(server, _discover(server).replace(
+        b"HTTP/1.1", f"HTTP/{version}".encode())) == (200, None)
+
+
+@pytest.mark.parametrize("version, told", [
+    ("0.9", [b"200"]), ("1.0", [b"200"]), ("1.1", [b"100", b"200"]),
+    ("1.9", [b"100", b"200"])])
+def test_a_go_ahead_is_given_in_the_versions_that_have_it_alone(
+        server, version, told):
+    """What asks for it in an older one is ignored, as RFC 9110 has it."""
+    sent = _discover(server).replace(
+        b"HTTP/1.1", f"HTTP/{version}".encode()).replace(
+            b"Mcp-Method", b"Expect: 100-continue\r\nMcp-Method")
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(sent)
+        answer = b"".join(iter(lambda: caller.recv(65536), b""))
+    assert [line.split()[1] for line in answer.splitlines()
+            if line.startswith(b"HTTP/1.1 ")] == told
 
 
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
@@ -568,12 +892,14 @@ def test_a_refusal_before_the_body_reaches_a_caller_still_sending(memory,
             assert caller.recv(65536).startswith(b"HTTP/1.1 401 ")
 
 
+@pytest.mark.parametrize("asking", ["100-continue", "100-Continue"])
 def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
-        server):
-    """curl asks before it sends a large body: Expect: 100-continue."""
+        server, asking):
+    """curl asks before it sends a large body: Expect: 100-continue, which is
+    one in small letters and in capitals."""
     body = json.dumps(DISCOVER).encode()
     head = (HEAD.replace("100\r\n", f"{len(body)}\r\n") % server.port)
-    names = (f"Expect: 100-continue\r\nMcp-Method: server/discover\r\n"
+    names = (f"Expect: {asking}\r\nMcp-Method: server/discover\r\n"
              f"MCP-Protocol-Version: {REVISION}\r\n\r\n")
     for wrong, first in ((False, b"HTTP/1.1 100 Continue"),
                          (True, b"HTTP/1.1 401 Unauthorized")):
@@ -587,6 +913,57 @@ def test_a_caller_that_waits_to_be_told_sends_no_body_that_is_refused(
             if not wrong:
                 caller.sendall(body)
                 assert caller.recv(65536).startswith(b"HTTP/1.1 200 OK")
+
+
+def _asking(server, **names):
+    """The head of a request whose caller waits to be told to send its body,
+    with these headers in place of its own, each with every value that it is
+    sent with."""
+    given = {"Host": [f"localhost:{server.port}"],
+             "Authorization": [f"Bearer {AGENT_KEY}"],
+             "Content-Type": ["application/json"], "Content-Length": ["100"],
+             "Expect": ["100-continue"], "Mcp-Method": ["server/discover"],
+             "MCP-Protocol-Version": [REVISION],
+             **{name.replace("_", "-"): each for name, each in names.items()}}
+    return "\r\n".join(["POST /mcp HTTP/1.1", *(
+        f"{name}: {value}" for name, values in given.items()
+        for value in values), "\r\n"]).encode()
+
+
+@pytest.mark.parametrize("names, told", [
+    ({"MCP_Protocol_Version": []}, (400, -32020)),
+    ({"MCP_Protocol_Version": [REVISION] * 2}, (400, -32020)),
+    ({"MCP_Protocol_Version": ["2025-11-25"]}, (400, -32022)),
+    ({"Mcp_Method": []}, (400, -32020)),
+    ({"Mcp_Method": ["tools/list"] * 2}, (400, -32020)),
+    ({"Mcp_Method": ["tools/none"]}, (404, -32601)),
+    ({"Mcp_Method": ["tools/call"]}, (400, -32020)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["search_text"] * 2},
+     (400, -32020)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["=?base64?!?="]},
+     (400, -32020)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["none"]}, (200, -32602)),
+    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["record_message"]},
+     (403, -32602)),
+    ({"Content_Length": ["0"]}, (400, -32700))])
+def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
+        server, names, told):
+    """Whatever the body is, so that the caller is told why at once and sends
+    none, as RFC 9110, 10.1.1, has it."""
+    assert _told(server, _asking(server, **names)) == told
+
+
+@pytest.mark.parametrize("names", [
+    {}, {"Mcp_Method": ["tools/list"]},
+    {"Mcp_Method": ["tools/call"], "Mcp_Name": ["search_text"]},
+    {"Mcp_Method": ["tools/call"], "Mcp_Name": [
+        f"=?base64?{base64.b64encode(b'search_text').decode()}?="]},
+    {"Mcp_Method": ["notifications/cancelled"]}])
+def test_a_go_ahead_is_given_to_what_may_yet_be_right(server, names):
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(_asking(server, **names))
+        assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
 
 
 # The connections.

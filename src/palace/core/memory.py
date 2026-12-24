@@ -7,25 +7,49 @@ cannot say of an argument is checked here.
 A function that reads is also given gone, which says whether its caller has
 gone, and is ended when it has. It has READING seconds from when it asks for
 its turn to read, and is OUT_OF_TIME after them, with a sentence of its own
-on what to do then."""
+on what to do then.
+
+A function that writes reads what it rests on in the unit that writes, so
+that a call sent twice, one after the other or at once, writes once. The log
+is told of a version once it is on disk, and of nothing that was not
+written."""
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from palace.core import limits
-from palace.core.cursors import LONGEST, cursor_of, places_of
+from palace.core.cursors import cursor_of, longest, places_of
+from palace.core.edits import edited
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
+    LIMIT_REACHED,
     OUT_OF_TIME,
     STORAGE_UNAVAILABLE,
     UNKNOWN_MESSAGE,
+    VERSION_CONFLICT,
     Failure,
     invalid,
 )
-from palace.core.ids import MESSAGE, number_of, shown_id
+from palace.core.ids import MESSAGE, MOMENT, number_of, shown_id
 from palace.core.json_text import size
+from palace.core.matches import (
+    KINDS,
+    Match,
+    begins,
+    found_in_turn,
+    places_after,
+)
+from palace.core.moments import (
+    moment_number,
+    no_moment,
+    no_room,
+    row_of,
+    said,
+)
+from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import (
     day_ends,
     day_of,
@@ -34,34 +58,46 @@ from palace.core.times import (
     given_time,
     shown_time,
 )
+from palace.core.versions import Clock, made_now
 from palace.core.words import words as words_of
 from palace.ports.db import (
     Attachment,
     Database,
+    Edit,
     Gone,
+    Instructions,
     Message,
+    Moment,
     NewMessage,
     OutOfTime,
     StorageUnavailable,
 )
-
-# The kinds of record a search covers.
-KINDS = (MESSAGE,)
+from palace.ports.log import Log
 
 # What follows a failure of the storage, for the model that reads it.
 _GO_ON = (" Go on without it, tell the user that the memory cannot be read "
           "at present, and try again later.")
 
+# The same for what the model itself wrote.
+_NOT_KEPT = (" Nothing was kept. Tell the user that the memory cannot be "
+             "written at present, and try again later.")
+
 # What each function that reads says when its time ran out. Fewer words help
 # a search that was slow, and not one whose time went in waiting for others.
-# A message is found by its number at once, so that only its wait is long.
+# Every other read finds what it gives at once, so that only its wait is
+# long.
 _SEARCH_LATE = ("The search took too long, and was stopped. Give fewer words, "
-                "or words that fewer messages hold.")
+                "or words that fewer records hold.")
 _SEARCH_WAITED = ("The search could not be made in time, because the memory "
                   "was at work on something else. Ask for it again, with the "
                   "same words.")
 _MESSAGE_LATE = ("The message could not be read in time, because the memory "
                  "was at work on something else. Ask for it again.")
+_KEPT_LATE = ("They could not be read in time, because the memory was at "
+              "work on something else. Ask for them again.")
+
+# What the instructions are before their first version.
+_NO_INSTRUCTIONS = Instructions(0, "", (), None)
 
 
 def _waiting() -> bool:
@@ -69,14 +105,25 @@ def _waiting() -> bool:
     return False
 
 
+class _Unheard:
+    """A log that nobody reads."""
+
+    def add(self, kind: str, **facts: Any) -> None:
+        pass
+
+
 class Memory:
     """The memory in database. day_start_hour gives the hour a day starts,
-    and is asked each time it is needed."""
+    and is asked each time it is needed. log is told of what the agent
+    writes, and clock gives the time, an aware one."""
 
-    def __init__(self, database: Database,
-                 day_start_hour: Callable[[], int]) -> None:
+    def __init__(self, database: Database, day_start_hour: Callable[[], int],
+                 log: Log = _Unheard(),
+                 clock: Clock = lambda: datetime.now(UTC)) -> None:
         self._database = database
         self._day_start_hour = day_start_hour
+        self._log = log
+        self._clock = clock
 
     def record_message(self, key: str, time: str, sender: str, name: str,
                        text: str, attachments: Sequence[dict[str, str]] = ()
@@ -119,47 +166,63 @@ class Memory:
                           "earlier of the two as the first.")
         search = [words, sorted(kinds), first_day, last_day]
         looked_for = words_of(words)
-        before = None if cursor is None else places_of(search, kinds, cursor)
+        places = None if cursor is None else places_of(search, kinds, cursor)
         if not looked_for:
             return {"rows": [], "next": None}
         hour = self._day_start_hour()
         with _read(_SEARCH_LATE, _SEARCH_WAITED), \
                 self._database.reading(limits.READING, gone) as unit:
-            newest, given = before[MESSAGE] if before else (
-                unit.newest_message(), 0)
-            found = unit.search_messages(
-                looked_for, newest=newest, skip=given, most=limits.PAGE + 1,
+            places = places or begins(unit, kinds)
+            found = found_in_turn(
+                unit, places, looked_for,
                 since=day_starts(first, hour) if first else None,
                 before=day_ends(last, hour) if last else None)
         # Nothing is held up while the parts to give are looked for.
-        rows = _fitting(
-            self._matches(found[:limits.PAGE], looked_for, hour, gone),
-            limits.RESULT - LONGEST - size({"rows": [], "next": None}))
-        more = len(rows) < len(found)
-        return {"rows": rows, "next": cursor_of(
-            search, {MESSAGE: (newest, given + len(rows))}) if more else None}
+        rows = _fitting(self._matches(found[:limits.PAGE], looked_for, hour,
+                                      gone), kinds)
+        return {"rows": rows, "next": cursor_of(search, places_after(
+            places, found[:len(rows)])) if len(rows) < len(found) else None}
 
-    def _matches(self, found: Sequence[Message], words: Sequence[str],
+    def _matches(self, found: Sequence[Match], words: Sequence[str],
                  hour: int, gone: Gone) -> list[dict[str, Any]]:
-        """The row of each match: the message's text, or when it is long
-        the part of it round the words found."""
-        long = [message.text for message in found
-                if len(message.text) > limits.MATCH]
-        with _read(_SEARCH_LATE):
-            places = iter(self._database.places(
-                long, words, limits.MATCH, limits.READING, gone)
-                if long else ())
+        """The row of each match: the record's text, or when it is long
+        the part of it round the words found, or its beginning, which the row
+        then says, when none was."""
+        long = [match.text for match in found
+                if len(match.text) > limits.MATCH]
+        places = iter(self._places(long, words, gone) if long else ())
         rows = []
-        for message in found:
-            text, start, end = message.text, 0, len(message.text)
+        for match in found:
+            text, start, end = match.text, 0, len(match.text)
+            beginning = False
             if end > limits.MATCH:
-                start, end = excerpt(text, next(places), limits.MATCH)
+                where = next(places)
+                start, end = excerpt(text, where, limits.MATCH)
+                beginning = not where
             rows.append({
-                "id": shown_id(MESSAGE, message.number),
-                "day": day_of(message.time, hour).isoformat(),
-                "said_by": message.sender, "text": text[start:end],
-                "cut": end - start < len(text), "stale": False})
+                "id": shown_id(match.kind, match.number),
+                "day": day_of(match.time, hour).isoformat(),
+                "said_by": match.said_by, "text": text[start:end],
+                "cut": end - start < len(text), "beginning": beginning,
+                "stale": False})
         return rows
+
+    def _places(self, texts: Sequence[str], words: Sequence[str], gone: Gone
+                ) -> Sequence[Sequence[tuple[int, int]]]:
+        """Where the words stand in each of the texts. When that takes too
+        long to find it is given for those it was found in by then, and for
+        none of the rest, so that each of these is given by its beginning,
+        and nothing that was found is lost for it."""
+        found: list[Sequence[tuple[int, int]]] = []
+        with _read(_SEARCH_LATE):
+            try:
+                for places in self._database.places(
+                        texts, words, limits.MATCH, limits.READING, gone):
+                    found.append(places)
+            except OutOfTime:
+                if gone():
+                    raise
+        return found + [()] * (len(texts) - len(found))
 
     def read_message(self, id: str, part: int = 1, *,
                      gone: Gone = _waiting) -> dict[str, Any]:
@@ -187,6 +250,132 @@ class Memory:
                           f"{len(parts)}.")
         return _part(message, parts[part - 1], part, len(parts))
 
+    def read_instructions(self, version: int | None = None, *,
+                          gone: Gone = _waiting) -> dict[str, Any]:
+        """The instructions as they are, or as that version has them, and
+        the requests that wait to be kept in them, of which there are none
+        yet."""
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            held = unit.instructions() or _NO_INSTRUCTIONS
+            if version is not None and version > held.version:
+                raise invalid(f"version is past the last, which is "
+                              f"{held.version}. Leave it out for the "
+                              f"instructions as they are now.")
+            if version is not None and version < held.version:
+                held = unit.instructions(version) or _NO_INSTRUCTIONS
+        return {"instructions": {"version": held.version, "text": held.text},
+                "pending": {"rows": [], "next": None}}
+
+    def edit_instructions(self, version: int, edits: Sequence[dict[str, str]]
+                          ) -> dict[str, Any]:
+        """Make edits of the current version of the instructions, which is
+        version, and write what they make of it as the next. The same edits
+        sent again return the version they made, as long as it is the
+        current one. Edits that change nothing write nothing."""
+        given = tuple(_given(each, f"edits[{place}]")
+                      for place, each in enumerate(edits))
+        with _stored(_NOT_KEPT), self._database.writing() as unit:
+            held = unit.instructions() or _NO_INSTRUCTIONS
+            written = False
+            if version == held.version:
+                text = edited(held.text, given)
+                over = len(text) - limits.INSTRUCTIONS
+                if over > 0:
+                    raise Failure(
+                        LIMIT_REACHED,
+                        f"The instructions would be {len(text):,} characters "
+                        f"long, which is {over:,} more than they may be. "
+                        f"Nothing was kept. Shorten or remove what matters "
+                        f"least in them by an edit more, and send them all "
+                        f"again.")
+                if text != held.text:
+                    making = made_now(unit, self._clock, "edit_instructions",
+                                      held.version or None)
+                    held = Instructions(held.version + 1, text, given,
+                                        making.source)
+                    unit.add_instructions(held.version, text, given, making)
+                    written = True
+            elif (version, given) != (held.source or 0, held.edits):
+                raise Failure(
+                    VERSION_CONFLICT,
+                    f"The version given is not the current one, which is "
+                    f"{held.version}. Nothing was changed. Read the "
+                    f"instructions as they are now with read_instructions, "
+                    f"and make the edits on that version.")
+        if written:
+            self._log.add("instructions_edited", version=held.version,
+                          settled=0)
+        return {"version": held.version, "characters": len(held.text),
+                "limit": limits.INSTRUCTIONS}
+
+    def read_moments(self, id: str | None = None, cursor: str | None = None,
+                     *, gone: Gone = _waiting) -> dict[str, Any]:
+        """A page of the moments as they are now, in the order they were
+        first kept, or of every version of one moment, the newest first."""
+        number = None if id is None else moment_number(id, "id")
+        asked = ["read_moments", id]
+        before = None if cursor is None else \
+            places_of(asked, (MOMENT,), cursor)[MOMENT]
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            if number is None:
+                current = unit.moments()
+                newest, given = before or (
+                    current[-1].number if current else 0, 0)
+                found = [moment for moment in current
+                         if moment.number <= newest][given:]
+            else:
+                moment = unit.moment(number)
+                if moment is None:
+                    raise no_moment()
+                newest, given = before or (moment.version, 0)
+                found = unit.moment_versions(number, newest=newest,
+                                             skip=given, most=limits.PAGE + 1)
+        rows = _fitting([row_of(moment) for moment in
+                         found[:limits.PAGE]], (MOMENT,))
+        return {"rows": rows, "next": cursor_of(asked, {
+            MOMENT: (newest, given + len(rows))})
+            if len(rows) < len(found) else None}
+
+    def keep_moment(self, what: str, note: str, replaces: str | None = None
+                    ) -> dict[str, Any]:
+        """Keep a moment, or with replaces write the next version of that
+        one. One that is kept already in the same words is returned as it
+        is. At the limit a new one is refused, with those there are."""
+        number = None if replaces is None else moment_number(replaces,
+                                                             "replaces")
+        what, note = (said(text, name) for text, name in (
+            (what, "what"), (note, "note")))
+        with _stored(_NOT_KEPT), self._database.writing() as unit:
+            current = unit.moments()
+            replaced = next((moment for moment in current
+                             if moment.number == number), None)
+            if number is not None and replaced is None:
+                raise no_moment()
+            held = next((moment for moment in current
+                         if (moment.what, moment.note) == (what, note)), None)
+            written = held is None
+            if held is None:
+                if replaced is None and len(current) >= limits.MOMENTS:
+                    raise no_room(current)
+                making = made_now(unit, self._clock, "keep_moment",
+                                  replaced.version if replaced else None)
+                held = Moment(
+                    what, note, making.time, unit.newest_message() or None,
+                    replaced.number if replaced else
+                    current[-1].number + 1 if current else 1,
+                    replaced.version + 1 if replaced else 1)
+                unit.add_moment(held.number, held.version, held, making)
+        id = shown_id(MOMENT, held.number)
+        if written:
+            self._log.add("moment_replaced" if replaced else "moment_kept",
+                          moment=id, version=held.version)
+        return {"moment_id": id, "version": held.version,
+                "count": len(current) + (
+                    1 if written and replaced is None else 0),
+                "limit": limits.MOMENTS}
+
 
 @contextmanager
 def _stored(then: str = "") -> Iterator[None]:
@@ -212,6 +401,14 @@ def _read(late: str, waited: str | None = None) -> Iterator[None]:
                       else late) from error
 
 
+def _given(edit: dict[str, str], name: str) -> Edit:
+    """An edit of the instructions as it is made, all of which the user sees
+    who is asked to approve it."""
+    find, replace = f"{name}.find", f"{name}.replace"
+    return Edit(seen_text(with_line_feeds(edit["find"]), find),
+                seen_text(kept_text(edit["replace"], replace), replace))
+
+
 def _one_line(text: str, name: str) -> None:
     if text and text.splitlines() != [text]:
         raise invalid(f"{name} is one line, and holds a line break.")
@@ -223,8 +420,10 @@ def _content(message: NewMessage) -> tuple:
 
 
 def _fitting(rows: Sequence[dict[str, Any]],
-             room: int) -> list[dict[str, Any]]:
-    """The rows, up to the one that would take more than room is left."""
+             kinds: Sequence[str]) -> list[dict[str, Any]]:
+    """The rows of a page of these kinds of record, up to the one that would
+    pass a result's limit, with room for its cursor."""
+    room = limits.RESULT - size({"rows": [], "next": None}) - longest(kinds)
     kept: list[dict[str, Any]] = []
     for row in rows:
         room -= size(row) + 1

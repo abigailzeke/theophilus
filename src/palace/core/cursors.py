@@ -1,10 +1,12 @@
-"""The cursor of a page of a search: where the page after it begins.
+"""The cursor of a page of a search or of a list: where the page after it
+begins.
 
 It holds, for each kind of record, the newest ID there was at the first
 page, so that nothing recorded since is given, and how many rows were given
-already. Its form is the base64 of a short JSON list, behind a digest of
-that list and of the search it belongs to: a cursor that was damaged, and
-one given with another search, are both refused. The digest is a check
+already. In a list of one record's versions the newest of them stands for
+the ID. Its form is the base64 of a short JSON list, behind a digest of that
+list and of what was asked: a cursor that was damaged, and one given with
+another search or to another tool, are both refused. The digest is a check
 against damage and no protection, since anyone can work it out, so what the
 cursor holds is checked too. It holds nothing of what was searched for."""
 
@@ -21,16 +23,19 @@ from palace.core.json_text import written
 
 _DIGEST = 9
 
-# The most characters a cursor of one kind of record takes, for the room a
-# page keeps for it.
-LONGEST = 100
-
 Places = dict[str, tuple[int, int]]
 
 
+def longest(kinds: Collection[str]) -> int:
+    """The most characters a cursor of these kinds of record takes, for the
+    room a page keeps for it."""
+    return len(cursor_of(None, dict.fromkeys(kinds, (MOST, MOST))))
+
+
 def cursor_of(search: Any, places: Places) -> str:
-    """The cursor of the search, a JSON value, that goes on from places:
-    for each kind the newest ID, and how many rows were given."""
+    """The cursor that goes on from places: for each kind the newest ID, and
+    how many rows were given. search is what was asked, a JSON value that no
+    other tool has."""
     held = written([[kind, *place] for kind, place in places.items()])
     return base64.urlsafe_b64encode(
         _digest(search, held) + held.encode("utf-8")).decode("ascii")
@@ -53,10 +58,9 @@ def places_of(search: Any, kinds: Collection[str], cursor: str) -> Places:
                 return places
     except (binascii.Error, ValueError, TypeError):
         pass
-    raise invalid("cursor is the next of a page that search_text returned, "
-                  "given back unchanged and with that search's other "
-                  "arguments as they were. This one is not. Leave it out for "
-                  "the first page.")
+    raise invalid("cursor is the next of a page that this tool returned, "
+                  "given back unchanged and with the other arguments as they "
+                  "were. This one is not. Leave it out for the first page.")
 
 
 def _digest(search: Any, held: str) -> bytes:

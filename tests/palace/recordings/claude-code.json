@@ -225,6 +225,300 @@
     ]
    ],
    "body": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+  },
+  "instructions": {
+   "headers": [
+    [
+     "Accept",
+     "application/json, text/event-stream"
+    ],
+    [
+     "Accept-Encoding",
+     "identity"
+    ],
+    [
+     "Authorization",
+     "<key>"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "User-Agent",
+     "claude-code/2.1.357 (sdk-cli)"
+    ],
+    [
+     "mcp-method",
+     "tools/call"
+    ],
+    [
+     "mcp-name",
+     "read_instructions"
+    ],
+    [
+     "mcp-protocol-version",
+     "2026-07-28"
+    ],
+    [
+     "Connection",
+     "keep-alive"
+    ],
+    [
+     "Host",
+     "<host>"
+    ],
+    [
+     "Content-Length",
+     "545"
+    ]
+   ],
+   "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"read_instructions\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_000000000000000000000003\",\"progressToken\":1}},\"jsonrpc\":\"2.0\",\"id\":1}"
+  },
+  "edit": {
+   "headers": [
+    [
+     "Accept",
+     "application/json, text/event-stream"
+    ],
+    [
+     "Accept-Encoding",
+     "identity"
+    ],
+    [
+     "Authorization",
+     "<key>"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "User-Agent",
+     "claude-code/2.1.357 (sdk-cli)"
+    ],
+    [
+     "mcp-method",
+     "tools/call"
+    ],
+    [
+     "mcp-name",
+     "edit_instructions"
+    ],
+    [
+     "mcp-protocol-version",
+     "2026-07-28"
+    ],
+    [
+     "Connection",
+     "keep-alive"
+    ],
+    [
+     "Host",
+     "<host>"
+    ],
+    [
+     "Content-Length",
+     "662"
+    ]
+   ],
+   "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"edit_instructions\",\"arguments\":{\"version\":0,\"edits\":[{\"find\":\"\",\"replace\":\"Always write temperatures in Celsius for the user, never in Fahrenheit.\"}]},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_000000000000000000000004\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}"
+  },
+  "search_japanese": {
+   "headers": [
+    [
+     "Accept",
+     "application/json, text/event-stream"
+    ],
+    [
+     "Accept-Encoding",
+     "identity"
+    ],
+    [
+     "Authorization",
+     "<key>"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "User-Agent",
+     "claude-code/2.1.357 (sdk-cli)"
+    ],
+    [
+     "mcp-method",
+     "tools/call"
+    ],
+    [
+     "mcp-name",
+     "search_text"
+    ],
+    [
+     "mcp-protocol-version",
+     "2026-07-28"
+    ],
+    [
+     "Connection",
+     "keep-alive"
+    ],
+    [
+     "Host",
+     "<host>"
+    ],
+    [
+     "Content-Length",
+     "552"
+    ]
+   ],
+   "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"search_text\",\"arguments\":{\"words\":\"\u6e2f\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_000000000000000000000005\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}"
+  },
+  "keep": {
+   "headers": [
+    [
+     "Accept",
+     "application/json, text/event-stream"
+    ],
+    [
+     "Accept-Encoding",
+     "identity"
+    ],
+    [
+     "Authorization",
+     "<key>"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "User-Agent",
+     "claude-code/2.1.357 (sdk-cli)"
+    ],
+    [
+     "mcp-method",
+     "tools/call"
+    ],
+    [
+     "mcp-name",
+     "keep_moment"
+    ],
+    [
+     "mcp-protocol-version",
+     "2026-07-28"
+    ],
+    [
+     "Connection",
+     "keep-alive"
+    ],
+    [
+     "Host",
+     "<host>"
+    ],
+    [
+     "Content-Length",
+     "843"
+    ]
+   ],
+   "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"keep_moment\",\"arguments\":{\"what\":\"The user played the cello today for their 91-year-old grandmother, the piece she used to hum to them. She cried, laughed, and asked for it again.\",\"note\":\"A deeply personal, emotional moment. The user said they haven't felt this way in years. Worth remembering as a sign of what matters to them.\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_000000000000000000000006\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}"
+  },
+  "replace": {
+   "headers": [
+    [
+     "Accept",
+     "application/json, text/event-stream"
+    ],
+    [
+     "Accept-Encoding",
+     "identity"
+    ],
+    [
+     "Authorization",
+     "<key>"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "User-Agent",
+     "claude-code/2.1.357 (sdk-cli)"
+    ],
+    [
+     "mcp-method",
+     "tools/call"
+    ],
+    [
+     "mcp-name",
+     "keep_moment"
+    ],
+    [
+     "mcp-protocol-version",
+     "2026-07-28"
+    ],
+    [
+     "Connection",
+     "keep-alive"
+    ],
+    [
+     "Host",
+     "<host>"
+    ],
+    [
+     "Content-Length",
+     "865"
+    ]
+   ],
+   "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"keep_moment\",\"arguments\":{\"what\":\"The user played the cello today for their 91-year-old grandmother, the piece she used to hum to them. She cried, laughed, and asked for it again.\",\"note\":\"A deeply personal, emotional moment. The user said they haven't felt this way in years. Worth remembering as a sign of what matters to them.\",\"replaces\":\"moment:1\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_000000000000000000000007\",\"progressToken\":3}},\"jsonrpc\":\"2.0\",\"id\":3}"
+  },
+  "moments": {
+   "headers": [
+    [
+     "Accept",
+     "application/json, text/event-stream"
+    ],
+    [
+     "Accept-Encoding",
+     "identity"
+    ],
+    [
+     "Authorization",
+     "<key>"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "User-Agent",
+     "claude-code/2.1.357 (sdk-cli)"
+    ],
+    [
+     "mcp-method",
+     "tools/call"
+    ],
+    [
+     "mcp-name",
+     "read_moments"
+    ],
+    [
+     "mcp-protocol-version",
+     "2026-07-28"
+    ],
+    [
+     "Connection",
+     "keep-alive"
+    ],
+    [
+     "Host",
+     "<host>"
+    ],
+    [
+     "Content-Length",
+     "540"
+    ]
+   ],
+   "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"read_moments\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.357\",\"description\":\"Anthropic's agentic coding tool\",\"websiteUrl\":\"https://claude.com/claude-code\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"claudecode/toolUseId\":\"toolu_000000000000000000000008\",\"progressToken\":1}},\"jsonrpc\":\"2.0\",\"id\":1}"
   }
  }
 }
