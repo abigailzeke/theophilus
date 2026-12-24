@@ -7,16 +7,17 @@ tools/list never touch the memory, so they are answered while it is still
 being opened.
 
 A request is held to these checks in this order, and the first that fails
-answers it: its first line, as the standard library reads it, and its
-headers, as HTTP has them; its path, Host, with the host that its first line
-may name, Origin, HTTP method, key and rate; its body's type, length, size
-and arrival; then the message, its headers, its _meta, its revision, its
-method, its tool and the tool's arguments. A caller that waits to be told to
-send its body is told so only where what its headers say of the message
-passes these last checks too. Every refusal is a JSON-RPC error, with the
-request's ID once that is known. One that comes before the body was read
-never reads it: what the caller is still sending is dropped for LINGER
-seconds, so that the refusal reaches it.
+answers it: its first line and its headers, as HTTP has them; its path, Host,
+with the host that its first line may name, Origin, HTTP method, key and
+rate; its body's type, length, size and arrival; then the message, its
+headers, its _meta, its revision, its method, its tool and the tool's
+arguments. A caller that waits to be told to send its body is told so only
+where what its headers say of the message passes these last checks too, but
+for a tool that there is not, whose error is an answer of status 200 and is
+given to the whole message alone. Every refusal is a JSON-RPC error, with the
+request's ID once that is known, and null before. One that comes before the
+body was read never reads it: what the caller is still sending is dropped for
+LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once. When no place is free, one whose key
@@ -105,6 +106,11 @@ _JSON = "application/json"
 # An empty line of a head, whose lines may end without a carriage return.
 _EMPTY = (b"\r\n", b"\n")
 
+# A first line: a method, what it asks for, each of visible ASCII, and HTTP's
+# version, which a request of HTTP/0.9 leaves out, with one space between two.
+_FIRST_LINE = re.compile(
+    r"([!-~]+) ([!-~]+)(?: (HTTP/[0-9]\.[0-9]))?\r?\n")
+
 # What a request asks for: a path, with the host before it in a whole address,
 # and with what may follow it, which is nothing to this server.
 _TARGET = re.compile(r"(?:http://([^/?#]*))?([^?#]*)", re.IGNORECASE)
@@ -176,41 +182,56 @@ class McpServer:
                gone: Callable[[], bool]) -> dict[str, Any]:
         """The result of a request that passed every check before its
         method. gone says whether its caller has gone."""
-        tool = called(message, key)
-        if tool is not None:
-            return call(tool, self.memory, message.params.get("arguments"),
-                        gone)
-        if message.method == mcp.DISCOVER:
-            told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
-            return {"supportedVersions": [mcp.REVISION],
-                    "capabilities": {"tools": {}}, **told, **_KEPT}
-        if message.params.get("cursor") is not None:
-            raise Refusal(200, mcp.INVALID_PARAMS,
-                          "The list of tools is one page, and has no "
-                          "cursor.")
-        return {"tools": [tool.listed() for tool in TOOLS
-                          if tool.key == key], **_KEPT}
+        permit(message, key)
+        return _METHODS[message.method](self.memory, message, key, gone)
 
 
-def called(message: Message, key: str) -> Tool | None:
-    """The tool that a request calls, or None where its method calls none.
-    Raises Refusal for a method there is not, and for a tool there is not or
-    that is not for this key."""
-    if message.method == mcp.CALL_TOOL:
-        return _tool(message.params["name"], key)
-    if message.method not in (mcp.DISCOVER, mcp.LIST_TOOLS):
+def permit(message: Message, key: str) -> None:
+    """Raises Refusal for a method there is not, and for a tool that is not
+    for this key. That there is no such tool is not told here: HTTP has it
+    for a success, an answer to the message, whose ID is in its body."""
+    if message.method not in _METHODS:
         raise mcp.no_method()
-    return None
+    if message.method == mcp.CALL_TOOL:
+        tool = _tool(message)
+        if tool is not None and tool.key != key:
+            raise Refusal(403, mcp.INVALID_PARAMS,
+                          f"The tool {tool.name} is not for this key.")
 
 
-def _tool(name: str, key: str) -> Tool:
-    for tool in TOOLS:
-        if tool.name == name:
-            if tool.key != key:
-                raise Refusal(403, mcp.INVALID_PARAMS,
-                              f"The tool {name} is not for this key.")
-            return tool
-    raise Refusal(200, mcp.INVALID_PARAMS, "There is no such tool.")
+def _tool(message: Message) -> Tool | None:
+    """The tool that a call names, or None where there is none."""
+    return next((tool for tool in TOOLS
+                 if tool.name == message.params["name"]), None)
+
+
+def _discover(memory: Memory, message: Message, key: str,
+              gone: Callable[[], bool]) -> dict[str, Any]:
+    told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
+    return {"supportedVersions": [mcp.REVISION],
+            "capabilities": {"tools": {}}, **told, **_KEPT}
+
+
+def _list_tools(memory: Memory, message: Message, key: str,
+                gone: Callable[[], bool]) -> dict[str, Any]:
+    if message.params.get("cursor") is not None:
+        raise Refusal(200, mcp.INVALID_PARAMS,
+                      "The list of tools is one page, and has no cursor.")
+    return {"tools": [tool.listed() for tool in TOOLS if tool.key == key],
+            **_KEPT}
+
+
+def _call_tool(memory: Memory, message: Message, key: str,
+               gone: Callable[[], bool]) -> dict[str, Any]:
+    tool = _tool(message)
+    if tool is None:
+        raise Refusal(200, mcp.INVALID_PARAMS, "There is no such tool.")
+    return call(tool, memory, message.params.get("arguments"), gone)
+
+
+# The methods that there are, each with what gives its result.
+_METHODS = {mcp.DISCOVER: _discover, mcp.LIST_TOOLS: _list_tools,
+            mcp.CALL_TOOL: _call_tool}
 
 
 class _Rate:
@@ -367,18 +388,17 @@ class _Handler(BaseHTTPRequestHandler):
         # The request's ID, and whether its body was read to its end.
         self.id: str | int | None = None
         self.whole = False
-        # What an answer looks at, until the first line has been read.
+        # What an answer looks at, until the first line has been read; and the
+        # version by which the standard library writes one. It would give one
+        # of HTTP/0.9 no status and no headers, and here each has both,
+        # whatever version a first line names or leaves out.
         self.command, self.requestline = "", ""
+        self.request_version = self.protocol_version
         super().setup()
         self.taken = time.monotonic()
         self.arriving = _Arriving(
             self.connection, self.taken + self.mcp_server.head_deadline)
         self.incoming = _Request(io.BufferedReader(self.arriving))
-        # The standard library is given a first line to read, and nothing
-        # after it: it would take a request's headers for an email's, and
-        # look in them for the email's parts.
-        self.rfile.close()
-        self.rfile = io.BytesIO()
 
     def handle(self) -> None:
         try:
@@ -406,12 +426,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _request(self) -> tuple[Message, str]:
         """The request, once it has passed every check before its method,
         and whose key it carries."""
-        self.raw_requestline = self.incoming.first_line()
-        if not self.raw_requestline:
-            raise _Unread
-        if not self.parse_request():
-            raise Refusal(400, mcp.INVALID_REQUEST,
-                          "The request's first line is empty.")
+        self.command, self.path, self.version = self.incoming.first_line()
         self.headers = self.incoming.headers()
         key = self._sender()
         self.arriving.deadline = self.taken + self.mcp_server.deadline
@@ -522,7 +537,7 @@ class _Handler(BaseHTTPRequestHandler):
         # HTTP/1.0 has no such answer: what asks for one there is ignored, as
         # RFC 9110, 10.1.1, has it. The versions sort as text. And nothing is
         # waited for where there is no body to come.
-        if int(length) and self.request_version >= "HTTP/1.1" and \
+        if int(length) and self.version >= "HTTP/1.1" and \
                 "100-continue" in map(str.lower, self._given("Expect")):
             self._go_ahead(key)
         body = self.incoming.read(int(length))
@@ -537,26 +552,9 @@ class _Handler(BaseHTTPRequestHandler):
         headers alone tell that the message will be."""
         promised = mcp.promised(self._repeated())
         if promised.id is not None:
-            called(promised, key)
+            permit(promised, key)
         self.send_response_only(100)
         self.end_headers()
-
-    def send_error(self, code: int, message: str | None = None,
-                   explain: str | None = None) -> None:
-        """The standard library's own refusals, as of a first line it cannot
-        read, in the form of every other. What it gives up without one is
-        refused by whoever asked it to parse."""
-        said = self.responses.get(code, ("The request cannot be read",))[0]
-        raise Refusal(int(code), mcp.INVALID_REQUEST, f"{said}.")
-
-    def send_response_only(self, code: int,
-                           message: str | None = None) -> None:
-        """Begin each answer with a status, and go on with headers, whatever
-        version a first line names or leaves out: to HTTP/0.9, for which it
-        takes one that it could not read too, the standard library gives
-        neither."""
-        self.request_version = self.protocol_version
-        super().send_response_only(code, message)
 
     def _refuse(self, refusal: Refusal) -> None:
         self._answer(refusal)
@@ -634,16 +632,30 @@ class _Request:
         self._lines = 0
         self._left = HEAD
 
-    def first_line(self) -> bytes:
-        """The first line of the head. One empty line before it is passed
-        over, as RFC 9112, 2.2, advises a server to do, and is no part of
-        the head's size. A second is not, nor a line of blanks, nor one that
-        nothing comes after: it is then the first line itself."""
+    def first_line(self) -> tuple[str, str, str]:
+        """The method of the request, what it asks for, as it was sent, and
+        its version of HTTP. One empty line before the first is passed over,
+        as RFC 9112, 2.2, advises a server to do, and is no part of the
+        head's size. A second is not, nor one that nothing comes after: it is
+        then the first line itself. Raises _Unread when nothing was sent, and
+        Refusal for a line that is none of HTTP's, and for a version that
+        this server does not speak."""
         line = self._line()
         if line in _EMPTY:
             self._lines, self._left = 0, HEAD
             line = self._line() or line
-        return line
+        if not line:
+            raise _Unread
+        words = _FIRST_LINE.fullmatch(line.decode("latin-1"))
+        # HTTP/0.9 has no method but GET.
+        if words is None or (words[3] is None and words[1] != "GET"):
+            raise Refusal(400, mcp.INVALID_REQUEST,
+                          "The request's first line cannot be read.")
+        method, target, version = words.groups("HTTP/0.9")
+        if version >= "HTTP/2":
+            raise Refusal(505, mcp.INVALID_REQUEST,
+                          "This server does not speak that version of HTTP.")
+        return method, target, version
 
     def headers(self) -> dict[str, list[str]]:
         """The headers, up to the empty line that ends them, by the names in

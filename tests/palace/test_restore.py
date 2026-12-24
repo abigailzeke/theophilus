@@ -381,8 +381,8 @@ def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
         f"Python has Unicode {characters.RULES[1]} (rules "
         f"{characters.RULES[0]}). The service makes its index anew when it "
         f"first starts after an update, which can take a while. If it has "
-        f"not started since, start it. Then run this again with the "
-        f"service's Python. Nothing was restored.\n")
+        f"not started since, stop it if it runs, and start it. Then run "
+        f"this again with the service's Python. Nothing was restored.\n")
     assert _files(service) == before
     restored = service.run("restore", "instructions", "1")
     assert (restored.returncode, restored.stderr) == (0, "")

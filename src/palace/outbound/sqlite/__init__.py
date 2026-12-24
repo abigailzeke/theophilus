@@ -297,8 +297,9 @@ class SqliteUnit(Unit):
                 f"its index was made {by}, and this Python has Unicode "
                 f"{own[1]} (rules {own[0]}). The service makes its index anew "
                 f"when it first starts after an update, which can take a "
-                f"while. If it has not started since, start it. Then run "
-                f"this again with the service's Python")
+                f"while. If it has not started since, stop it if it runs, "
+                f"and start it. Then run this again with the service's "
+                f"Python")
 
     def moments(self) -> list[Moment]:
         return self._moments(f"SELECT {_CURRENT_MOMENT} FROM moments "

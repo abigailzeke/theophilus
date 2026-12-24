@@ -46,7 +46,8 @@ SEARCH = message("tools/call", {"name": "search_text",
 
 # HTTP, before a body is read.
 
-@pytest.mark.parametrize("path", ["/", "/mcp/", "/mcps", "/MCP",
+@pytest.mark.parametrize("path", ["/", "/mcp/", "/mcps", "/MCP", "//mcp",
+                                  "///mcp", "//mcp?a", "/./mcp", "/%6dcp",
                                   "/.well-known/oauth-protected-resource"])
 def test_another_path_is_not_found(agent, path):
     assert agent.send(DISCOVER, path=path).status == 404
@@ -79,12 +80,14 @@ def test_a_host_the_settings_name_is_answered(memory, serve):
     (b"http://localhost:1/mcp", (403, -32600)),
     (b"http://me@localhost:%d/mcp", (403, -32600)),
     (b"http:///mcp", (403, -32600)),
+    (b"http://localhost:%d//mcp", (404, -32600)),
     # What is no address of HTTP's is a path alone, and another one: with
-    # another protocol, with no host, and after a character that Python passes
-    # over in an address. The standard library makes one stroke of two.
+    # another protocol, and with no host.
     (b"https://localhost:%d/mcp", (404, -32600)),
-    (b"http:/mcp", (404, -32600)), (b"\1/mcp", (404, -32600)),
-    (b"//example.com/mcp", (404, -32600))])
+    (b"http:/mcp", (404, -32600)), (b"//example.com/mcp", (404, -32600)),
+    # And after a character that Python passes over in an address, it is no
+    # word of a first line.
+    (b"\1/mcp", (400, -32600))])
 def test_a_target_that_is_a_whole_address_is_held_to_its_host(server, target,
                                                               told):
     """As Host is, which is held to it still: a request names this server
@@ -341,7 +344,7 @@ def _told(server, sent):
     # With no version at all, which HTTP/0.9 answers with no status, and for
     # which some Pythons read no headers.
     (b"POST /mcp", 400), (b"GET /", 404), (b"GET /mcp", 403),
-    (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403),
+    (b"GET //mcp?a", 404), (b"\x1c GET\xa0/mcp", 400),
     # And with that very version.
     (b"GET /mcp HTTP/0.9", 403),
     # Of blanks alone, by the standard library's own reckoning, and empty
@@ -353,6 +356,27 @@ def _told(server, sent):
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, capsys, line, status):
     assert _told(server, line + b"\r\n\r\n") == (status, -32600)
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("line", [
+    # Python parts words at each of these, and HTTP at one space alone.
+    b"POST\xa0/mcp\x85HTTP/1.1", b"POST\t/mcp HTTP/1.1",
+    b"POST /mcp\x1cHTTP/1.1", b"POST  /mcp HTTP/1.1", b"POST /mcp  HTTP/1.1",
+    b" POST /mcp HTTP/1.1", b"POST /mcp HTTP/1.1 ", b"POST /mcp HTTP/1.1\r",
+    # Characters that show nothing, and one that is not ASCII.
+    b"POST /mcp?\0 HTTP/1.1", b"POST /mcp?\x7f HTTP/1.1",
+    b"POST /mcp?\xe9 HTTP/1.1",
+    b"POST /mcp a HTTP/1.1", b"POST",
+    # A version is a digit, a dot and a digit.
+    b"POST /mcp HTTP/01.1", b"POST /mcp HTTP/1.10", b"POST /mcp HTTP/1.\xb2",
+    b"POST /mcp http/1.1", b"POST /mcp HTTP/1"])
+def test_a_first_line_is_two_or_three_words_with_one_space_between_them(
+        server, capsys, line):
+    """And words are of visible ASCII: whatever else it is, a whole request
+    behind it is refused, where another reader may take it for another."""
+    sent = _discover(server).replace(b"POST /mcp HTTP/1.1", line)
+    assert _told(server, sent) == (400, -32600)
     assert capsys.readouterr().err == ""
 
 
@@ -438,15 +462,16 @@ def test_a_head_that_its_caller_ends_is_not_taken_for_a_whole_one(server,
         400, -32600)
 
 
-def test_a_target_is_never_given_to_a_parser_of_any_address(server,
-                                                            monkeypatch):
-    """Python's own looks for the plain form of a host's characters, which
-    in the largest head costs more than all the rest of reading it."""
+def test_a_target_beyond_ascii_is_given_to_no_parser_of_addresses(
+        server, monkeypatch):
+    """It is refused as the line is read. Python's own parser looks for the
+    plain form of a host's characters, which in the largest head costs more
+    than all the rest of reading it."""
     plain = []
     monkeypatch.setattr(unicodedata, "normalize",
                         lambda form, text: plain.append(text) or text)
     assert _told(server, b"POST http://\xa8/mcp HTTP/1.1\r\n\r\n") == (
-        403, -32600)
+        400, -32600)
     assert plain == []
 
 
@@ -603,7 +628,7 @@ def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
 def test_a_body_that_is_not_json_is_a_parse_error(agent, body):
     answer = agent.send(DISCOVER, body=body)
     assert (answer.status, answer.code) == (400, -32700)
-    assert "id" not in answer.json
+    assert answer.json["id"] is None
 
 
 @pytest.mark.parametrize("held", [
@@ -713,10 +738,32 @@ def test_an_unknown_method_is_not_found(agent, method):
     assert (answer.status, answer.code) == (404, -32601)
 
 
+def test_a_method_is_known_by_what_answers_it_alone(server, agent,
+                                                    monkeypatch):
+    """One more is told to a caller that waits, and is given its own result,
+    by being added there and nowhere else."""
+    monkeypatch.setitem(mcp_server._METHODS, "ping",
+                        lambda memory, message, key, gone: {"by": key})
+    assert agent.ask("ping").result["by"] == "agent"
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(_asking(server, Mcp_Method=["ping"]))
+        assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+
+
 def test_a_notification_is_taken_with_no_body(agent):
     answer = agent.send(message("notifications/cancelled", id=None,
                                 meta=None))
     assert (answer.status, answer.body) == (202, b"")
+
+
+def test_a_notification_that_is_refused_is_told_so_with_no_id(agent):
+    """It has none to give back, and JSON-RPC has an answer hold one, which
+    is then null."""
+    answer = agent.send(message("notifications/cancelled", id=None,
+                                meta=None), mcp_method="tools/list")
+    assert (answer.status, answer.code) == (400, -32020)
+    assert answer.json["id"] is None
 
 
 @pytest.mark.parametrize("method", [
@@ -861,6 +908,9 @@ def test_the_first_check_that_fails_answers(memory, serve, place):
     sent, changed = _wrong(names)
     answer = Client(server.port, AGENT_KEY).send(sent, **changed)
     assert (answer.status, answer.code) == (status, code), name
+    # The ID, once the body has been read as a message, and null before that.
+    read = [each[0] for each in ORDER].index("message")
+    assert answer.json["id"] == (1 if place > read else None)
     told = answer.failure if code is None else \
         answer.json["error"]["message"]
     assert words in told, name
@@ -942,15 +992,20 @@ def _asking(server, **names):
      (400, -32020)),
     ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["=?base64?!?="]},
      (400, -32020)),
-    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["none"]}, (200, -32602)),
     ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["record_message"]},
      (403, -32602)),
+    ({"Authorization": [f"Bearer {HOST_KEY}"], "Mcp_Method": ["tools/call"],
+      "Mcp_Name": ["search_text"]}, (403, -32602)),
     ({"Content_Length": ["0"]}, (400, -32700))])
 def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
         server, names, told):
     """Whatever the body is, so that the caller is told why at once and sends
-    none, as RFC 9110, 10.1.1, has it."""
-    assert _told(server, _asking(server, **names)) == told
+    none, as RFC 9110, 10.1.1, has it. Its ID, which the body would tell, is
+    null."""
+    status, body = _answered(server, _asking(server, **names))
+    answer = json.loads(body)
+    assert (status, answer["error"]["code"]) == told
+    assert answer["id"] is None
 
 
 @pytest.mark.parametrize("names", [
@@ -958,12 +1013,38 @@ def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
     {"Mcp_Method": ["tools/call"], "Mcp_Name": ["search_text"]},
     {"Mcp_Method": ["tools/call"], "Mcp_Name": [
         f"=?base64?{base64.b64encode(b'search_text').decode()}?="]},
+    {"Authorization": [f"Bearer {HOST_KEY}"], "Mcp_Method": ["tools/call"],
+     "Mcp_Name": ["record_message"]},
     {"Mcp_Method": ["notifications/cancelled"]}])
 def test_a_go_ahead_is_given_to_what_may_yet_be_right(server, names):
+    """By the key that it carries, the host's or the agent's."""
     with socket.create_connection(("127.0.0.1", server.port),
                                   timeout=5) as caller:
         caller.sendall(_asking(server, **names))
         assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+
+
+@pytest.mark.parametrize("key", [AGENT_KEY, HOST_KEY])
+@pytest.mark.parametrize("name", ["none", ""])
+def test_a_tool_there_is_not_is_told_to_a_caller_that_waits_as_to_any(
+        server, key, name):
+    """Once it has sent its body, which has the ID that the answer carries:
+    HTTP has such an answer for a success, and a client may give up at one
+    with no ID."""
+    sent = message("tools/call", {"name": name, "arguments": {}}, id="a-1")
+    body = json.dumps(sent).encode()
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(_asking(
+            server, Authorization=[f"Bearer {key}"], Mcp_Name=[name],
+            Mcp_Method=["tools/call"], Content_Length=[str(len(body))]))
+        assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+        caller.sendall(body)
+        answer = b"".join(iter(lambda: caller.recv(65536), b""))
+    assert answer.startswith(b"HTTP/1.1 200 ")
+    told = json.loads(answer.partition(b"\r\n\r\n")[2])
+    assert (told["id"], told["error"]["code"]) == ("a-1", -32602)
+    assert told == Client(server.port, key).send(sent).json
 
 
 # The connections.
