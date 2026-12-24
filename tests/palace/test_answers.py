@@ -236,21 +236,29 @@ def test_a_head_over_sixteen_kibibytes_in_all_is_refused(agent, sent,
     assert answer.code == (None if status == 200 else -32600)
 
 
-@pytest.mark.parametrize("line, status", [
-    (b"POST /" + b"a" * 20_000 + b" HTTP/1.1", 414), (b"nothing", 400),
-    (b"POST /mcp HTTP/9.0", 505),
-    # With no version at all, which HTTP/0.9 answers with no status.
-    (b"POST /mcp", 400), (b"GET /", 404)])
-def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
-        server, line, status):
+def _told(server, sent):
+    """The status and the error of the answer to these bytes."""
     with socket.create_connection(("127.0.0.1", server.port),
                                   timeout=5) as caller:
-        caller.sendall(line + b"\r\n\r\n")
+        caller.sendall(sent)
         caller.shutdown(socket.SHUT_WR)
         answer = b"".join(iter(lambda: caller.recv(65536), b""))
     head, _, body = answer.partition(b"\r\n\r\n")
-    assert int(head.split()[1]) == status
-    assert json.loads(body)["error"]["code"] == -32600
+    assert head.startswith(b"HTTP/1.1 ") and b"\r\nContent-Length: " in head
+    return int(head.split()[1]), json.loads(body).get("error", {}).get("code")
+
+
+@pytest.mark.parametrize("line, status", [
+    (b"POST /" + b"a" * 20_000 + b" HTTP/1.1", 414), (b"nothing", 400),
+    (b"POST /mcp HTTP/9.0", 505),
+    # With no version at all, which HTTP/0.9 answers with no status, and for
+    # which some Pythons read no headers.
+    (b"POST /mcp", 400), (b"GET /", 404), (b"GET /mcp", 403),
+    (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403)])
+def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
+        server, capsys, line, status):
+    assert _told(server, line + b"\r\n\r\n") == (status, -32600)
+    assert capsys.readouterr().err == ""
 
 
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,

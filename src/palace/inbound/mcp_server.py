@@ -386,8 +386,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.arriving.deadline = self.taken + self.mcp_server.deadline
         message = mcp.read(self._body())
         self.id = message.id
-        mcp.check(message, {name: self.headers.get_all(name) or []
-                            for name in mcp.HEADERS})
+        mcp.check(message, {name: self._given(name) for name in mcp.HEADERS})
         return message, key
 
     def _result(self, message: Message, key: str) -> dict[str, Any]:
@@ -414,18 +413,26 @@ class _Handler(BaseHTTPRequestHandler):
         # looked for after the connection was.
         return closed and not self.server.stopping.is_set()
 
+    def _given(self, name: str) -> list[str]:
+        """What a header was sent with, each time that it was. The headers
+        are asked for nothing but what each of them is, since the standard
+        library gives a plain dictionary, with none in it, for a first line
+        with no version, on some Pythons, and a message for any other."""
+        return [value for each, value in self.headers.items()
+                if each.lower() == name.lower()]
+
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose
         key it carries."""
         if _path(self.path) != PATH:
             raise Refusal(404, mcp.INVALID_REQUEST,
                           f"The endpoint is {PATH}.")
-        hosts = self.headers.get_all("Host") or []
+        hosts = self._given("Host")
         if len(hosts) != 1 or \
                 hosts[0].strip().lower() not in self.mcp_server.hosts:
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "This server does not answer to that Host.")
-        if "Origin" in self.headers:
+        if self._given("Origin"):
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "A request with an Origin is refused, since no "
                           "client of this server is a browser.")
@@ -449,7 +456,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _bearer(self) -> bytes:
         """The key the request carries, or nothing."""
-        given = self.headers.get_all("Authorization") or []
+        given = self._given("Authorization")
         scheme, _, key = given[0].strip().partition(" ") \
             if len(given) == 1 else ("", "", "")
         return key.strip().encode("latin-1", "replace") \
@@ -458,11 +465,12 @@ class _Handler(BaseHTTPRequestHandler):
     def _body(self) -> bytes:
         """Hold the body to its type, its length and its size, and read
         it."""
-        if self.headers.get_content_type() != _JSON:
+        types = self._given("Content-Type") or [""]
+        if types[0].partition(";")[0].strip().lower() != _JSON:
             raise Refusal(415, mcp.INVALID_REQUEST,
                           f"The body is sent as {_JSON}.")
-        lengths = self.headers.get_all("Content-Length") or []
-        if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
+        lengths = self._given("Content-Length")
+        if len(lengths) != 1 or self._given("Transfer-Encoding"):
             raise Refusal(411, mcp.INVALID_REQUEST,
                           "The body is sent with its length.")
         length = lengths[0].strip()
@@ -472,7 +480,7 @@ class _Handler(BaseHTTPRequestHandler):
         if len(length.lstrip("0")) > len(str(BODY)) or int(length) > BODY:
             raise Refusal(413, mcp.INVALID_REQUEST,
                           f"A body has at most {BODY:,} bytes.")
-        if self.headers.get("Expect", "").lower() == "100-continue":
+        if "100-continue" in map(str.lower, self._given("Expect")):
             self.send_response_only(100)
             self.end_headers()
         body = self.rfile.read(int(length))
