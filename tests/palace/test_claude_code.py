@@ -1,7 +1,7 @@
 """What Claude Code sends, recorded from real runs of the version the
 recording names, and sent again here byte for byte: the way it opens, its
-calls of the two read tools, and the older handshake it falls back to when a
-server refuses it. The key and the host are this test's own."""
+calls of each of the agent's tools, and the older handshake it falls back to
+when a server refuses it. The key and the host are this test's own."""
 
 import http.client
 import json
@@ -34,6 +34,13 @@ def send(server):
     return send
 
 
+def _held(answer):
+    """A tool's own result."""
+    status, held = answer
+    assert status == 200 and held["result"]["isError"] is False
+    return held["result"]["structuredContent"]
+
+
 def test_it_opens_and_finds_the_agents_tools(send):
     status, held = send("discover")
     assert status == 200
@@ -55,6 +62,41 @@ def test_its_search_finds_a_message_and_its_read_opens_it(send, memory):
     status, held = send("read")
     assert status == 200
     assert held["result"]["structuredContent"]["message"]["text"] == text
+
+
+def test_its_search_finds_a_word_inside_a_sentence_without_spaces(send,
+                                                                  memory):
+    """Asked in English, with the one word in Japanese."""
+    text = ("\u6628\u65e5\u306f\u6e2f\u3067\u7530\u4e2d\u3055\u3093"
+            "\u306b\u4f1a\u3063\u305f")
+    record(memory, "something else", text)
+    [row] = _held(send("search_japanese"))["rows"]
+    assert (row["id"], row["text"]) == ("message:2", text)
+
+
+def test_its_edit_is_of_the_instructions_it_read(send):
+    """Told something for good. The call sent once more, as after a stop,
+    makes no second version."""
+    assert _held(send("instructions"))["instructions"] == {
+        "version": 0, "text": ""}
+    for _ in range(2):
+        assert _held(send("edit"))["version"] == 1
+    assert _held(send("instructions"))["instructions"]["text"] == (
+        "Always write temperatures in Celsius for the user, never in "
+        "Fahrenheit.")
+
+
+def test_it_keeps_a_moment_and_replaces_one(send, memory):
+    """What it chose to keep, unasked, and what it sent when there was no
+    room for another."""
+    for _ in range(2):
+        assert _held(send("keep"))["moment_id"] == "moment:1"
+    memory.keep_moment("Something else", "Why", "moment:1")
+    for _ in range(2):
+        assert _held(send("replace")) == {
+            "moment_id": "moment:1", "version": 3, "count": 1, "limit": 30}
+    [row] = _held(send("moments"))["rows"]
+    assert row["what"].startswith("The user played the cello today")
 
 
 def test_with_a_wrong_key_both_its_ways_of_opening_are_refused(send):
