@@ -305,7 +305,7 @@ VERSION_3 = (
         ended_offset INTEGER CHECK (
             ended_offset BETWEEN -1439 AND 1439),
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT NOT NULL CHECK (model <> ''),
+        model TEXT CHECK (model <> ''),
         last_model TEXT CHECK (last_model <> ''),
         usage TEXT CHECK (
             json_valid(usage) AND json_type(usage) = 'object'),
@@ -372,7 +372,7 @@ VERSION_3 = (
         run INTEGER NOT NULL REFERENCES runs (id),
         tries INTEGER NOT NULL CHECK (tries > 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT NOT NULL CHECK (model <> '')
+        model TEXT CHECK (model <> '')
     ) STRICT""",
     """CREATE UNIQUE INDEX set_aside_once
     ON set_aside (message, ifnull(part, 0))""",

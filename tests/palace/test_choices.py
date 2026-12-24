@@ -6,6 +6,7 @@ of the test's own, and no provider is ever asked to complete anything."""
 import json
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -468,6 +469,22 @@ def test_what_is_chosen_is_the_provider_and_its_model(two, settings_file):
     # What began with another keeps it.
     assert (begun.provider, begun.model) == (host.offered["claude_code"],
                                              "haiku")
+
+
+@pytest.mark.parametrize("model", [None, "haiku"])
+def test_a_run_is_recorded_with_what_was_chosen_as_it_began(
+        two, memory, database, model):
+    """The provider by its name, and no name of a model where the provider's
+    own was, whatever that is."""
+    record(memory, "harbour")
+    host = two()
+    assert host.call("change_settings", changes={"model": model}).held
+    chosen = host.choices.chosen()
+    with database.writing() as unit:
+        unit.add_run(replace(RUN, provider=chosen.name, model=chosen.model))
+    assert database._connection.execute(
+        "SELECT provider, model FROM runs").fetchall() == [
+        ("claude_code", model)]
 
 
 def test_two_changes_at_once_are_both_made(host, held, log):

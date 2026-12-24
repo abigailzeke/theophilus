@@ -49,9 +49,11 @@ _UNCHANGED = "Nothing was changed."
 
 @dataclass(frozen=True)
 class Chosen:
-    """What a call of a model is made with: the provider, and the name of
-    its model, or None for the provider's own."""
+    """What a call of a model is made with: the provider, with the name that
+    the settings have it by, and the name of its model, or None for the
+    provider's own."""
 
+    name: str
     provider: Provider
     model: str | None
 
@@ -78,7 +80,8 @@ class Choices:
         except SettingsUnreadable as error:
             raise _unreadable(error, "No model is called until it is "
                                      "mended.") from error
-        return Chosen(self._providers[held.provider], held.model)
+        return Chosen(held.provider, self._providers[held.provider],
+                      held.model)
 
     def read_settings(self, *, gone: Gone = lambda: False) -> dict[str, Any]:
         """The choices as they are, and the providers there are to choose

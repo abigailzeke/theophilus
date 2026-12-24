@@ -497,7 +497,8 @@ def test_a_step_is_kept_as_it_was_stored(connection):
 
 
 def test_a_message_is_set_aside_once_and_so_is_each_part_of_one(connection):
-    """And is tried again, and taken out once it was read."""
+    """And is tried again, and taken out once it was read. The model is none
+    where the provider's own was meant."""
     good = {"message": 1, "part": "NULL", "run": 1, "tries": 1,
             "provider": "'claude_code'", "model": "'a-model'"}
     for part in ("NULL", 1, 2):
@@ -505,11 +506,13 @@ def test_a_message_is_set_aside_once_and_so_is_each_part_of_one(connection):
         with pytest.raises(driver.Error, match="UNIQUE"):
             _row(connection, "set_aside", **{**good, "part": part})
     for changed in ({"message": 9}, {"part": 0}, {"run": 9}, {"tries": 0},
-                    {"provider": "''"}, {"model": "NULL"}):
+                    {"provider": "''"}, {"model": "''"}):
         with pytest.raises(driver.Error, match="CHECK|NOT NULL|FOREIGN"):
             _row(connection, "set_aside", **{**good, "message": 2,
                                              **changed})
     connection.execute("UPDATE set_aside SET tries = 2, model = 'another' "
+                       "WHERE part = 1")
+    connection.execute("UPDATE set_aside SET tries = 3, model = NULL "
                        "WHERE part = 1")
     connection.execute("DELETE FROM set_aside WHERE part = 2")
     assert _count(connection, "set_aside") == 2

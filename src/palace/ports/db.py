@@ -204,7 +204,9 @@ class NewRun:
     where that is given. count is how often the step that it takes up has
     ended the service or failed by a fault of the service's own, which a run
     that finishes a failed one has from that one, and release the one of the
-    service that counted it. day_start_hour is the hour a day starts as the
+    service that counted it. provider and model are what it is to call, the
+    first by the name that the settings have it by, and the second None for
+    the provider's own. day_start_hour is the hour a day starts as the
     run does. Every time is an aware one, as Making has it."""
 
     task: str
@@ -214,7 +216,7 @@ class NewRun:
     after: int | None
     started: datetime
     provider: str
-    model: str
+    model: str | None
     count: int
     release: str
     day_start_hour: int

@@ -97,7 +97,7 @@ at a time:
                in none, where the request named one
   started_at, started_offset, ended_at, ended_offset
   provider, model
-               what it was started with
+               what it was started with, model none for the provider's own
   last_model, usage
                the model its last call ran on, and the JSON object that the
                last call to report the account's usage told of it
@@ -117,7 +117,7 @@ first and the last of the messages it was given, and the part, from 1, of one
 that was read in parts; and the model's answer. set_aside has the messages
 that could not be read, each with the part, where it was read in parts, the
 run that set it aside, how often it was tried, and the provider and the model
-of the last time.
+of the last time, as the run has them.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
 was with the first episode, which is refused without it. Until that row is
@@ -433,7 +433,7 @@ _VERSION_3 = (
         {_TIME.format('started_at', 'started_offset', ' NOT NULL')},
         {_TIME.format('ended_at', 'ended_offset', '')},
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT NOT NULL CHECK (model <> ''),
+        model TEXT CHECK (model <> ''),
         last_model TEXT CHECK (last_model <> ''),
         usage TEXT CHECK (
             json_valid(usage) AND json_type(usage) = 'object'),
@@ -491,7 +491,7 @@ _VERSION_3 = (
         run INTEGER NOT NULL REFERENCES runs (id),
         tries INTEGER NOT NULL CHECK (tries > 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT NOT NULL CHECK (model <> '')
+        model TEXT CHECK (model <> '')
     ) STRICT""",
     """CREATE UNIQUE INDEX set_aside_once
     ON set_aside (message, ifnull(part, 0))""",
