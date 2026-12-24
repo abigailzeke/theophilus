@@ -147,7 +147,15 @@ export default async function panelTile(kit) {
   await tabTo(`${pressed} [data-testid=tile-title]`)
   await settle()
   const ring = await page.$eval(`${pressed} [data-testid=tile-title]`, ringLook)
-  check('focused by the keyboard, a tile draws the theme\'s ring of 3 inside its own edge, 3 to 1 against its ground', ring.length === 0, ring.join(' | '))
+  // One that leads by a picture, one half as high, and one on each ground.
+  for (const each of ['tile-picture-wide', 'tile-connected', 'tile-status-small', 'tile-wanting', 'tile-wrong']) {
+    await tabTo(`${state(each)} [data-testid=tile-title]`)
+    await settle()
+    ring.push(...(await page.$eval(`${state(each)} [data-testid=tile-title]`, ringLook)).map((problem) => `${each}: ${problem}`))
+  }
+  await tabTo(`${pressed} [data-testid=tile-title]`)
+  await settle()
+  check('focused by the keyboard, a tile draws the theme\'s ring of 3 inside its own edge, and inside that a line of 2 of the page\'s ground, on whatever ground the tile has and over a picture, so that the ring is 3 to 1 against what is on either side of it', ring.length === 0, ring.join(' | '))
   await shoot(pressed, 'kit-tile-pressed-focused')
   const reached = []
   for (let at = 0; at < 4; at += 1) {
@@ -487,7 +495,8 @@ function hits(root, isCounted = false) {
   return Object.entries(places).filter(([, [x, y]]) => document.elementFromPoint(x, y) !== control).map(([name]) => name).filter((name) => !isCounted || name !== 'its lower corner')
 }
 
-// Runs in the page, on a tile's focused title: the ring its ::after draws.
+// Runs in the page, on a tile's focused title: the ring its ::after draws,
+// and the line of the page's ground that is all that is seen beside it.
 function ringLook(control) {
   const { colour } = window.e2e
   const problems = []
@@ -496,7 +505,9 @@ function ringLook(control) {
   if (document.activeElement !== control) problems.push('not focused')
   if (ring.outlineStyle !== 'solid' || ring.outlineWidth !== '3px' || ring.outlineOffset !== '-3px' || ring.outlineColor !== colour('ring')) problems.push(`its ring ${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineOffset} ${ring.outlineColor}`)
   if (Math.abs(parseFloat(ring.width) - tile.clientWidth) > 0.5 || Math.abs(parseFloat(ring.height) - tile.clientHeight) > 0.5 || ring.borderTopLeftRadius !== getComputedStyle(tile).borderTopLeftRadius) problems.push(`its ring round ${ring.width} by ${ring.height}`)
-  const against = window.kit.ratio(window.kit.parse(ring.outlineColor), window.kit.ground(tile))
+  const line = getComputedStyle(document.body).backgroundColor
+  if (!ring.boxShadow.includes(`${line} 0px 0px 0px 5px inset`)) problems.push(`inside its ring ${ring.boxShadow}`)
+  const against = window.kit.ratio(window.kit.parse(ring.outlineColor), window.kit.parse(line))
   if (against < 3) problems.push(`its ring ${against.toFixed(2)} to 1`)
   return problems
 }

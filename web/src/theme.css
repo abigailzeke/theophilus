@@ -349,6 +349,10 @@
   --shadow-card: var(--elevation-md);
   --shadow-menu: var(--elevation-lg);
   --shadow-dialog: var(--elevation-xl);
+  /* A line of the page's own ground inside a focus ring 3 points wide that is
+     drawn within an edge, so that the ring is seen beside whatever it is
+     drawn over, a pale picture in dark among it. */
+  --shadow-focus-within: inset 0 0 0 5px var(--color-background);
 }
 
 @layer theme {

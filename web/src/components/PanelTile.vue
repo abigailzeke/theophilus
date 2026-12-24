@@ -113,7 +113,7 @@ const line = computed(() => {
               <button
                 data-testid="tile-title"
                 type="button"
-                class="-my-3.5 -ml-5.5 min-w-target py-3.5 pl-5.5 text-left after:absolute after:inset-0 after:z-1 after:rounded-panel after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
+                class="-my-3.5 -ml-5.5 min-w-target py-3.5 pl-5.5 text-left after:absolute after:inset-0 after:z-1 after:rounded-panel after:transition-colors hover:after:bg-accent focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:shadow-focus-within focus-visible:after:outline-ring active:after:bg-pressed motion-reduce:after:transition-none"
                 :aria-label="rows === null ? name : short"
                 @click="emit('press')"
               >
