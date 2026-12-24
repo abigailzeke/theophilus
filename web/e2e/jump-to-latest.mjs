@@ -18,13 +18,14 @@
 // they scroll in the moment its words are drawn; back at the end, they are
 // taken along again. So it is as the end moves by each other way, on a phone:
 // the box grows and is emptied, the keyboard rises and falls, the top grows by
-// the banner, and the phone is turned; and the App opens at its end where
-// the view is made shorter in its first frame, as a phone's safe areas make
-// it. A press travels, through more than one place, to the
-// end, while a reply goes on arriving, and the conversation follows it
-// again; the button goes, and the focus is left on the latest message's
-// own control, never the body or the box. A scroll of the user's own
-// takes over a travel at once. Under reduced motion it comes, goes and
+// the banner, and the phone is turned; and the App opens at its end from an
+// iPhone's home screen, where the page is drawn beneath the status area: the
+// phone gives it its safe areas only in its first frame, and the screen's
+// whole height after them. A press travels, through more than one place, to
+// the end, while a reply goes on arriving, and the conversation follows it
+// again; the button goes, and the focus is left on the latest message's own
+// control, never the body or the box. A scroll of the user's own takes over a
+// travel at once. Under reduced motion it comes, goes and
 // arrives at once. A conversation of 1,000 messages is crossed by a
 // travel too, and how long that takes is printed. Each check is named,
 // and a check that fails says what it found. Run after `npm run build`:
@@ -90,10 +91,12 @@ function conversation(count) {
 }
 
 // The App on a conversation of `count` messages, at its end, with a note
-// in the page of whether the button was ever there since it opened; its view
-// made `shorter` in the frame it first goes to its end in, before its scroll
-// is told.
-async function open({ viewport, theme, reduced = false, count = 60, paced = false, shorter = 0 }) {
+// in the page of whether the button was ever there since it opened; given a
+// phone's safe `areas`, over and under the page, in the frame the view first
+// goes to its end in, before its scroll is told. The browser gives a page
+// its areas in a frame of its own choosing, so here the App's rules read
+// them from the page.
+async function open({ viewport, theme, reduced = false, count = 60, paced = false, areas = null }) {
   const stub = createStub({ root: APP, fixtures })
   stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
   stub.state.messages = conversation(count)
@@ -114,7 +117,15 @@ async function open({ viewport, theme, reduced = false, count = 60, paced = fals
       if (document.querySelector(selector)) window.__everShown = true
     }).observe(document, { childList: true, subtree: true })
   }, BUTTON)
-  if (shorter) await page.evaluateOnNewDocument(shortenAtOnce, SCROLLER, shorter)
+  if (areas) {
+    await page.setRequestInterception(true)
+    page.on('request', async (request) => {
+      if (request.resourceType() !== 'stylesheet') return request.continue()
+      const given = await (await fetch(request.url())).text()
+      await request.respond({ status: 200, contentType: 'text/css', body: given.replaceAll(/env\(safe-area-inset-(top|bottom)\)/g, 'var(--area-$1, 0px)') })
+    })
+    await page.evaluateOnNewDocument(areasAtOnce, SCROLLER, areas)
+  }
   await page.goto(url, { waitUntil: 'networkidle0' })
   await page.waitForSelector('#composer-text')
   await page.waitForFunction((wanted) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length === wanted, {}, count)
@@ -122,9 +133,9 @@ async function open({ viewport, theme, reduced = false, count = 60, paced = fals
   return { page, stub, close: async () => { await context.close(); await stub.stop() } }
 }
 
-// Runs in the page as it opens: takes `shorter` from the App's frame once
-// the view has first gone to an end below its start.
-function shortenAtOnce(selector, shorter) {
+// Runs in the page as it opens: gives it the safe `areas` once the view has
+// first gone to an end below its start.
+function areasAtOnce(selector, areas) {
   const place = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
   new MutationObserver((_, observer) => {
     const scroller = document.querySelector(selector)
@@ -137,8 +148,9 @@ function shortenAtOnce(selector, shorter) {
         place.set.call(scroller, value)
         if (!place.get.call(scroller)) return
         delete scroller.scrollTop
-        const frame = document.documentElement.style
-        queueMicrotask(() => frame.setProperty('--app-height', `${parseFloat(frame.getPropertyValue('--app-height')) - shorter}px`))
+        queueMicrotask(() => {
+          for (const [side, area] of Object.entries(areas)) document.documentElement.style.setProperty(`--area-${side}`, `${area}px`)
+        })
       },
     })
   }).observe(document, { childList: true, subtree: true })
@@ -746,7 +758,7 @@ try {
   // where it was left, or, on a phone turned, which wraps its messages anew,
   // where the turn put it. With the keyboard up and the user up a little, a
   // keyboard that falls leaves the end in view, and it is followed from
-  // there. And the view made shorter in its first frame opens at its end.
+  // there. And drawn beneath an iPhone's status area it opens at its end.
   for (const up of [false, true]) {
     const who = up ? 'scrolled up a little' : 'at the end'
     const { page, stub, close } = await open({ viewport: PHONE, theme: 'light' })
@@ -798,10 +810,24 @@ try {
     }
   }
   {
-    const { page, close } = await open({ viewport: PHONE, theme: 'light', shorter: 96 })
+    // From the home screen the page is first given a height that is short by
+    // the status area's.
+    const AREAS = { top: 62, bottom: 34 }
+    const { page, close } = await open({ viewport: { ...PHONE, height: PHONE.height - AREAS.top }, theme: 'light', areas: AREAS })
     try {
-      const opened = { ...(await view(page)), everShown: await everShown(page) }
-      record('phone, its view made shorter in its first frame: the conversation opens at its end with no way back drawn', opened.below < 1 && !opened.everShown, JSON.stringify(opened))
+      const read = async () => ({
+        ...(await view(page)),
+        everShown: await everShown(page),
+        row: await page.$eval('#open-agent', (agent) => agent.getBoundingClientRect().top),
+        foot: await page.$eval('[data-testid=foot]', (foot) => parseFloat(getComputedStyle(foot).paddingBottom)),
+      })
+      const opened = await read()
+      await windowOf(page, {})
+      const whole = await read()
+      record('phone, drawn beneath its status area from the home screen, its safe areas given in its first frame and the whole height after them: the conversation opens at its end, and stays there, with no way back drawn',
+        whole.height > opened.height && [opened, whole].every((each) => each.row >= AREAS.top && each.foot === AREAS.bottom && each.below < 1 && !each.everShown), JSON.stringify({ opened, whole }))
+    } catch (error) {
+      record('phone, drawn beneath its status area from the home screen, the walk', false, error.message.split('\n')[0])
     } finally {
       await close()
     }
