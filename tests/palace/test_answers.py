@@ -109,6 +109,18 @@ def test_a_type_may_name_its_characters(agent):
                                              "charset=utf-8").status == 200
 
 
+@pytest.mark.parametrize("types", [
+    ("application/json", "text/plain"), ("text/plain", "application/json"),
+    ("application/json", "application/json")])
+def test_a_body_whose_type_is_sent_twice_is_refused(server, types):
+    """Whichever is first: it has no one type then, as a header that may be
+    sent once has no one value."""
+    sent = _discover(server).replace(
+        b"Content-Type: application/json",
+        "\r\n".join(f"Content-Type: {each}" for each in types).encode())
+    assert _told(server, sent) == (415, -32600)
+
+
 def test_a_body_with_no_length_is_refused(agent):
     assert agent.send(DISCOVER, content_length=None).status == 411
     assert agent.send(DISCOVER, content_length=None,

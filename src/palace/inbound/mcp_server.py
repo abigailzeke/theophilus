@@ -476,8 +476,9 @@ class _Handler(BaseHTTPRequestHandler):
     def _body(self) -> bytes:
         """Hold the body to its type, its length and its size, and read
         it."""
-        types = self._given("Content-Type") or [""]
-        if types[0].partition(";")[0].strip().lower() != _JSON:
+        types = self._given("Content-Type")
+        if len(types) != 1 or \
+                types[0].partition(";")[0].strip().lower() != _JSON:
             raise Refusal(415, mcp.INVALID_REQUEST,
                           f"The body is sent as {_JSON}.")
         lengths = self._given("Content-Length")
