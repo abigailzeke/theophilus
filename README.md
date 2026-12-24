@@ -115,7 +115,7 @@ The App can be opened from another device over a private network that terminates
    docker compose -f deploy/docker/compose.yaml up -d
    ```
 
-3. On the phone, with Tailscale connected, open the address.
+3. On the phone, with Tailscale connected, open the address. An iPhone can also open it [from its home screen](#on-an-iphones-home-screen).
 
 To stop serving the port, run `tailscale serve --https=8642 off`.
 
@@ -237,6 +237,12 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 - At each start, Theophilus removes any file under `uploads/` in the Workspace that is more than 24 hours old and that no message carries.
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
+
+## On an iPhone's home screen
+
+With either option, the App can be opened from an iPhone's home screen, where it fills the screen, without the browser's bars. In Safari, open the App's address, tap Share, and then Add to Home Screen.
+
+An icon keeps the top it was added with. One added before version 0.2.6 keeps the old top, which ends below the clock, until it is removed and added again. Removing an icon deletes nothing of the conversation, which the server keeps. An icon added again follows the phone's appearance, light or dark, until another is chosen in Settings.
 
 ## Coming soon
 

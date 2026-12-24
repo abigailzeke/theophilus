@@ -39,9 +39,12 @@
 // - Each view's scroller passes under the top (UNDER_TOP) and is seen
 //   passing, less the higher it is: the top's ground is the kit's
 //   ScrollEdge, a fade from the page's own ground, whole at the top's upper
-//   edge, one surface with the phone's status area, to nothing at its foot,
-//   with no line at either. Every word and every control of the top stands
-//   on a ground of its own over it, in the kit's Glass or in an Alert.
+//   edge, to nothing at its foot, with no line at either. From an iPhone's
+//   home screen the page is drawn beneath the phone's status area, and that
+//   edge is the screen's own, behind the clock; below a status area that the
+//   phone's system paints, the two are one surface. Every word and every
+//   control of the top stands clear of the status area, on a ground of its
+//   own over the fade, in the kit's Glass or in an Alert.
 // - The top's sides are the views' own side margin, so that on a phone the
 //   outer edge of whatever stands in it, a capsule, the way back or a band,
 //   is in line with the messages' and with what the other views hold. A
