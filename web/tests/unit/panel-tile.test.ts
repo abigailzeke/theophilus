@@ -297,8 +297,22 @@ describe('a tile of a panel with no more to say than that it is there', () => {
     const kept = await tile({ ...drive, failure: 'failed' })
     expect([isBrief(kept.part), Boolean(kept.part('tile-failed')), kept.part('tile-age')]).toEqual([true, true, null])
     expect(kept.part('tile-title')!.getAttribute('aria-label')).toMatch(/Could not refresh\.$/)
+    // At its line's end, after its state, and the spinner there while it is
+    // asked for again.
+    const line = kept.part('tile-line')!
+    expect([drawnRuns(line), line.lastElementChild!.contains(kept.part('tile-failed'))]).toEqual([['Connected'], true])
+    await kept.becomes({ ...drive, failure: 'failed', refreshing: true })
+    expect([kept.part('tile-failed'), line.lastElementChild!.querySelectorAll('[data-slot=spinner]').length]).toEqual([null, 1])
     const first = await tile({ ...drive, blocks: [], at: null })
     expect([isBrief(first.part), first.part('tile-line'), first.root.querySelectorAll('[data-slot=skeleton]').length, first.part('tile-failed')]).toEqual([true, null, 1, null])
+  })
+})
+
+describe('a tile half as high whose line is of a time before', () => {
+  it('says how old it is before that line, after the failure’s mark, on its second line and not beside its title', async () => {
+    const { part } = await tile({ title: 'Files', blocks: [{ kind: 'text', text: 'No files yet.' }], failure: 'failed', at: new Date(2027, 3, 15, 7, 56) })
+    expect([part('panel-tile')!.dataset.brief, drawnRuns(part('tile-line')!)]).toEqual(['', ['20m ago', '·', 'No files yet.']])
+    expect([part('tile-line')!.firstElementChild === part('tile-age'), part('tile-age')!.firstElementChild === part('tile-failed'), part('tile-title')!.closest('h2')!.parentElement!.children.length]).toEqual([true, true, 2])
   })
 })
 

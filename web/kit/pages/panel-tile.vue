@@ -9,7 +9,7 @@ import { reactive } from 'vue'
 import PanelTile from '@/components/PanelTile.vue'
 import type { HeldPanel, PanelSize } from '@/lib/dashboard'
 import { acrossOf } from '@/lib/panel-glance'
-import { AGENT, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, tenAsked, threeAsked } from '../panels'
+import { AGENT, HALVES, KINDS, LONGS, NOW, ROWS, STATES, TOOLS, tenAsked, threeAsked } from '../panels'
 
 const shown = (name: string, panel: HeldPanel, size: PanelSize = 'small', more: { takesReplies?: boolean; quoted?: number[]; told?: boolean } = {}) => ({ name, panel: { ...panel, size }, more })
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
@@ -24,6 +24,7 @@ const states = [
   ...Object.entries(STATES).map(([state, panel]) => shown(kebab(state), panel, state === 'kept' || state === 'again' ? 'wide' : 'small')),
   shown('kept-small', STATES.kept), shown('kept-told', STATES.kept, 'small', { told: true }), shown('lost-wide', STATES.lost, 'wide'), shown('working-tall', STATES.working, 'tall'),
   shown('connected-wide', STATES.connected, 'wide'), shown('empty-wide', STATES.empty, 'wide'), shown('connected-tall', STATES.connected, 'tall'),
+  ...Object.entries(HALVES).map(([state, panel]) => shown(kebab(state), panel)), shown('empty-kept-wide', HALVES.emptyKept, 'wide'), shown('connected-kept-wide', STATES.connectedKept, 'wide'),
   ...Object.entries(TOOLS).map(([kind, panel]) => shown(`tool-${kind}`, panel)),
 ]
 const longs = [...Object.entries(LONGS).map(([state, panel]) => shown(kebab(state), panel, state === 'many' ? 'tall' : state === 'longPicture' || state === 'longAsked' ? 'wide' : 'small', { takesReplies: true })), shown('long-wide', LONGS.long, 'wide'), shown('long-who-wide', LONGS.longWho, 'wide')]

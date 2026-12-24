@@ -27,7 +27,11 @@
 // the numbers, of this panel alone, of those that stand in that message.
 //
 // A panel with no more to say than that its tool is there, or than a line,
-// is half as high, unless it is tall: its mark, its title and that line.
+// is half as high, unless it is tall: its mark, its title and that line. The
+// failure's mark stands at that line's end, and an age at its start, so that
+// neither takes room from the title. The panel's own mark, which the title
+// says in words, is the first to give way, on a tile that is very narrow for
+// its text.
 //
 // `across` is how many columns the tile stands across, where whoever stands
 // it has fewer than its size spans, as a wall of one column has where the
@@ -40,17 +44,17 @@
 // drawn, in what leads. A panel of which no failure is known has none, read
 // or not, and none has it with `told`, for a page that says so once of every
 // tile. Which of these a panel is, is its glance's to say.
-import { ChevronRightIcon, TriangleAlertIcon } from '@lucide/vue'
+import { ChevronRightIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import type { HeldPanel, PanelSize } from '../lib/dashboard'
 import type { Ground } from '../lib/glance'
 import { acrossOf, heightOf, usePanelGlance, type TileHeight } from '../lib/panel-glance'
 import { W } from '../lib/words'
 import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
+import TileAge from './TileAge.vue'
 import TileLead from './TileLead.vue'
 
 const props = withDefaults(defineProps<{ panel: HeldPanel; now: Date; agent?: string; takesReplies?: boolean; quoted?: readonly number[]; told?: boolean; across?: number }>(), { agent: '', quoted: () => [] })
@@ -77,8 +81,8 @@ const drawn = computed<PanelSize>(() => (glance.value.brief || isNarrow.value ? 
 // Whether a picture has the tile's right half, and its words the left.
 const isBeside = computed(() => drawn.value === 'wide' && rows.value === null && glance.value.lead.kind === 'item' && glance.value.lead.by === 'picture')
 
-// How old what leads is, where it is drawn: one half as high has no room.
-const age = computed(() => (isBrief.value || isFirstRead.value ? null : glance.value.age))
+// How old what leads is.
+const age = computed(() => (isFirstRead.value ? null : glance.value.age))
 const isFailed = computed(() => glance.value.failure !== null && !props.told && !isFirstRead.value)
 
 // A brief tile's line, and what goes beside it where the tile is wide.
@@ -99,12 +103,12 @@ const line = computed(() => {
       'group/tile @container relative isolate flex min-w-0 flex-col overflow-hidden rounded-panel transition-transform duration-fast has-[h2_button:active]:scale-98 motion-reduce:transition-none motion-reduce:has-[h2_button:active]:scale-100',
       GROUNDS[ground],
       LEAST[height],
-      isBrief ? 'justify-center px-4 py-2.5 max-[22rem]:px-3' : 'p-4',
+      isBrief ? 'justify-center px-4 max-[22rem]:px-3' : 'p-4',
     ]"
   >
     <div :class="['flex flex-col', !isBrief && 'flex-1', isBeside && 'w-[calc(50%-var(--spacing)*2)]']">
-      <div data-testid="tile-head" :class="['flex', isBrief ? 'items-center gap-2.5 max-[22rem]:gap-2' : ['items-start gap-x-1.5 text-xs font-medium', ground === 'plain' && 'text-muted-foreground']]">
-        <PanelMark v-if="isBrief" :mark="glance.mark" :kind="glance.kind" class="size-icon text-muted-foreground" />
+      <div data-testid="tile-head" :class="['flex', isBrief ? 'items-center gap-2' : ['items-start gap-x-1.5 text-xs font-medium', ground === 'plain' && 'text-muted-foreground']]">
+        <PanelMark v-if="isBrief" :mark="glance.mark" :kind="glance.kind" class="size-icon text-muted-foreground @max-[8rem]:hidden" />
         <!-- The mark and the title are one part of the head, and the age is
              the other, which goes under them where the two have no room side
              by side, and never breaks a word of the title. -->
@@ -122,28 +126,28 @@ const line = computed(() => {
                 :aria-label="rows === null ? name : short"
                 @click="emit('press')"
               >
-                <bdi :class="['wrap-anywhere', isBrief ? 'line-clamp-1 text-sm font-medium' : 'line-clamp-2']">{{ glance.title }}</bdi>
+                <bdi :class="isBrief ? 'block truncate text-sm font-medium' : 'line-clamp-2 wrap-anywhere'">{{ glance.title }}</bdi>
               </button>
             </h2>
             <Badge v-if="glance.count !== null && !isFirstRead" data-testid="tile-count" class="-my-0.5 min-w-5 bg-primary px-1.5 text-primary-foreground tabular-nums dark:bg-primary-text dark:text-background" aria-hidden="true">{{ glance.count }}</Badge>
             <Skeleton v-if="isBrief && isFirstRead" data-testid="tile-loading" class="my-0.5 h-3 w-20" />
-            <!-- What has no room beside the line leaves it whole. -->
-            <p v-else-if="isBrief" data-testid="tile-line" class="flex h-4 flex-wrap overflow-hidden text-xs text-muted-foreground" aria-hidden="true">
-              <bdi class="max-w-full truncate">{{ line.says }}</bdi>
-              <span v-if="line.beside" class="whitespace-pre">{{ W.dashboard.between }}<bdi>{{ line.beside }}</bdi></span>
-            </p>
+            <!-- What has no room beside the line leaves it whole, and so does
+                 the line beside its age, where only a word of it would fit. -->
+            <div v-else-if="isBrief" data-testid="tile-line" :class="['flex h-4 overflow-hidden text-xs text-muted-foreground', age ? 'flex-wrap gap-x-1' : 'gap-x-1.5']" aria-hidden="true">
+              <TileAge v-if="age" :age="age" :failed="isFailed" :refreshing="panel.refreshing" />
+              <span :class="['flex h-4 min-w-0 flex-wrap overflow-hidden', age && 'grow basis-16']">
+                <span class="max-w-full truncate"><template v-if="age">{{ W.dashboard.between.trimStart() }}</template><bdi>{{ line.says }}</bdi></span>
+                <span v-if="line.beside" class="whitespace-pre">{{ W.dashboard.between }}<bdi>{{ line.beside }}</bdi></span>
+              </span>
+              <TileAge v-if="isFailed && !age" :age="null" failed :refreshing="panel.refreshing" />
+            </div>
           </div>
-          <p v-if="age" data-testid="tile-age" class="flex shrink-0 items-center gap-0.75 font-normal whitespace-nowrap text-muted-foreground tabular-nums" aria-hidden="true">
-            <Spinner v-if="panel.refreshing" /><TriangleAlertIcon v-else-if="isFailed" data-testid="tile-failed" class="size-3.5 text-destructive" />{{ age }}
-          </p>
+          <TileAge v-if="age && !isBrief" :age="age" :failed="isFailed" :refreshing="panel.refreshing" />
         </div>
-        <template v-if="isFailed && !age">
-          <Spinner v-if="panel.refreshing && !isBrief" class="h-4" />
-          <TriangleAlertIcon v-else data-testid="tile-failed" class="h-4 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
-        </template>
+        <TileAge v-if="isFailed && !age && !isBrief" class="h-4" :age="null" failed :refreshing="panel.refreshing" />
         <!-- Over a picture it has a ground of its own, and a press on it is
              the title's. -->
-        <span data-testid="tile-opens" :class="['shrink-0', isBeside ? 'pointer-events-none absolute top-3 right-3 z-1 grid size-6 place-items-center rounded-full bg-agent-tile' : isBrief ? '-mr-1 text-muted-foreground' : '-mx-0.5']" aria-hidden="true"><ChevronRightIcon class="h-4 w-3.5" /></span>
+        <span data-testid="tile-opens" :class="['shrink-0', isBeside ? 'pointer-events-none absolute top-3 right-3 z-1 grid size-6 place-items-center rounded-full bg-agent-tile' : isBrief ? '-mx-1 text-muted-foreground' : '-mx-0.5']" aria-hidden="true"><ChevronRightIcon class="h-4 w-3.5" /></span>
       </div>
 
       <template v-if="!isBrief">

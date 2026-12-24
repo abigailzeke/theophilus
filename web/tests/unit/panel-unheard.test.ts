@@ -105,9 +105,8 @@ it('is drawn as a tile at every size, and opened by its blocks, in its own words
         // words too where nothing of it could be loaded.
         expect(title.getAttribute('aria-label')!.split(why || '\0').length - 1, told).toBe(why ? 1 : 0)
         expect(surface.querySelectorAll('[data-testid=tile-failed]').length, told).toBe(why ? 1 : 0)
-        // How old it is, but that one half as high has no room to draw it.
-        const isHalf = as !== 'tile tall' && isBrief(given)
-        expect([surface.querySelector('[data-testid=tile-age]') !== null, / As of [^.]+\.$/.test(title.getAttribute('aria-label')!)], told).toEqual([glance.age !== null && !isHalf, glance.age !== null])
+        // How old it is, drawn and heard, on one half as high too.
+        expect([surface.querySelector('[data-testid=tile-age]') !== null, / As of [^.]+\.$/.test(title.getAttribute('aria-label')!)], told).toEqual([glance.age !== null, glance.age !== null])
         const rowsDrawn = [...surface.querySelectorAll('[data-testid=tile-rows] li')]
         expect(rowsDrawn.map((row) => drawnRuns(row)[0]), told).toEqual(rows?.rows ?? [])
         const rest = surface.querySelector('[data-testid=tile-rows] > button')

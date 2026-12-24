@@ -110,6 +110,14 @@ export const countedLine = held({ title: 'Bills', mark: 'tool', count: 2, blocks
 export const connectedKept = held({ ...drive, state: 'connected', failure: 'failed', blocks: [text('7 tools')] }, { at: new Date(2027, 3, 15, 7, 56) })
 export const connectedFirst = held({ ...drive, state: 'connected' }, { at: null })
 export const connectedAgain = held({ ...drive, state: 'connected', failure: 'failed' }, { at: null, refreshing: true })
+// Tiles half as high that could not be read again: a line of the server's own,
+// which is then as old as its read, and that one being asked for again; and a
+// tool, asked for again, and one whose name is longer than its line.
+export const emptyKept = held({ title: 'Recent files', mark: 'files', lead: 'picture', failure: 'failed', blocks: [text('No files yet.')] }, { at: new Date(2027, 3, 15, 7, 56) })
+export const emptyAgain = { ...emptyKept, refreshing: true }
+export const connectedKeptAgain = { ...connectedKept, refreshing: true }
+export const connectedNamed = { ...connectedKept, title: 'Google Calendar for work' }
+export const HALVES = { emptyKept, emptyAgain, connectedKeptAgain, connectedNamed }
 const TASKS = [['Compare hotels in Siena', 'Reading a page on opening dates', 'Working', 'waiting'], ['Check the museum’s hours', 'Searching for the hours in April', 'Working', 'waiting'], ['Find a table for two', 'The restaurant’s page did not load', 'Failed', 'wrong'], ['Price the train tickets', 'Three fares found', 'Finished', 'good']]
 const DONE = list(...TASKS.map(([title, note, detail, tone], index) => ({ title, note, detail, tone, time: at(15, 8, 12 - index) })))
 export const working = held({ title: 'Subagents', mark: 'subagents', blocks: [{ kind: 'status', tone: 'waiting', text: '2 working', note: '1 failed, 1 finished' }, DONE] })
