@@ -493,7 +493,10 @@ class _Handler(BaseHTTPRequestHandler):
         if len(length) > len(str(BODY)) or int(length) > BODY:
             raise Refusal(413, mcp.INVALID_REQUEST,
                           f"A body has at most {BODY:,} bytes.")
-        if "100-continue" in map(str.lower, self._given("Expect")):
+        # HTTP/1.0 has no such answer: what asks for one there is ignored, as
+        # RFC 9110, 10.1.1, has it. The versions sort as text.
+        if self.request_version >= "HTTP/1.1" and \
+                "100-continue" in map(str.lower, self._given("Expect")):
             self.send_response_only(100)
             self.end_headers()
         body = self.incoming.read(int(length))

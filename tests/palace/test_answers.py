@@ -430,6 +430,23 @@ def test_an_answer_has_a_status_whatever_version_is_named(server, version):
         b"HTTP/1.1", f"HTTP/{version}".encode())) == (200, None)
 
 
+@pytest.mark.parametrize("version, told", [
+    ("0.9", [b"200"]), ("1.0", [b"200"]), ("1.1", [b"100", b"200"]),
+    ("1.9", [b"100", b"200"])])
+def test_a_go_ahead_is_given_in_the_versions_that_have_it_alone(
+        server, version, told):
+    """What asks for it in an older one is ignored, as RFC 9110 has it."""
+    sent = _discover(server).replace(
+        b"HTTP/1.1", f"HTTP/{version}".encode()).replace(
+            b"Mcp-Method", b"Expect: 100-continue\r\nMcp-Method")
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(sent)
+        answer = b"".join(iter(lambda: caller.recv(65536), b""))
+    assert [line.split()[1] for line in answer.splitlines()
+            if line.startswith(b"HTTP/1.1 ")] == told
+
+
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
                                                                 serve):
     """By a clock of the test's own, so that no machine is too slow."""
