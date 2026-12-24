@@ -270,6 +270,21 @@ describe('a block of an opened panel', () => {
     expect([rows().length, rows()[0] === second, second.querySelector('img') !== null]).toEqual([1, true, true])
   })
 
+  it('fetches nothing again as it is redrawn with the same numbers quoted, in an array of their own each time, and draws one that is quoted since', async () => {
+    const [block] = panelsOf({ panels: [{ id: 'one', title: 'One', shown: true, ...questions(...[4, 5].map((number) => ({ number, asks: 'review', question: `Question ${number}`, picture: `${number}.png` }))) }] })![0].blocks
+    const [numbers, redraws] = [ref([4]), ref(0)]
+    made = await mount(() => h('div', { 'data-redraws': redraws.value }, h(DashboardBlock, { block, now: NOW, agent: 'Lark', takesReplies: true, quoted: [...numbers.value] })))
+    const rows = () => [...made!.root.querySelectorAll('li')]
+    rows()[1].querySelector('img')!.dispatchEvent(new Event('error'))
+    await nextTick()
+    redraws.value += 1
+    await nextTick()
+    expect([made!.root.querySelector('[data-redraws="1"]') !== null, rows().map((row) => row.dataset.state), rows()[1].querySelector('img')]).toEqual([true, ['quoted', 'asked'], null])
+    numbers.value = [4, 5]
+    await nextTick()
+    expect(rows().map((row) => row.dataset.state)).toEqual(['quoted', 'quoted'])
+  })
+
   it('draws every string as text, and none as markup', async () => {
     const mark = '<img src=x onerror=alert(1)>'
     const said = (await drawn({ blocks: [{ kind: 'text', text: mark }, { kind: 'list', items: [{ title: mark, note: mark, detail: mark }] }, { kind: 'pairs', pairs: [{ name: mark, value: mark }] }, { kind: 'meter', label: mark, share: 0.5 }, { kind: 'status', tone: 'good', text: mark, note: mark }, { kind: 'questions', items: [{ number: 1, question: mark, suggestion: mark, why: mark }, { number: 2, question: mark, why: mark, file_name: mark }] }] })).flat()

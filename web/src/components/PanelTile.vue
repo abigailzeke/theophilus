@@ -20,9 +20,11 @@
 // a wide tile has the first of its first block's, as DashboardBlock draws
 // them in part, which are heard by themselves. With `takesReplies` a
 // question among them can be pressed, over the title's control, which
-// `reply` says with its number; and the row that counts the rest is one more
-// way to press the tile. `agent` is the agent's name, whose a suggestion is,
-// and `quoted` the numbers of those that stand in the message being written.
+// `reply` says with its number, one event whether the question is only asked
+// or stands in the message being written already: what a second press does is
+// for whoever takes it. The row that counts the rest is one more way to press
+// the tile. `agent` is the agent's name, whose a suggestion is, and `quoted`
+// the numbers, of this panel alone, of those that stand in that message.
 //
 // A panel with no more to say than that its tool is there, or than a line,
 // is half as high, unless it is tall: its mark, its title and that line.

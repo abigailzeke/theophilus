@@ -13,10 +13,12 @@
 // that row counts the rest of those.
 //
 // With `takesReplies`, for whoever does something with one, a question can
-// be pressed, which `reply` says with its number; without it, nothing in a
-// question is a control. `quoted` is the numbers of those that stand in the
-// message being written. `old` is of a panel that could not be read again,
-// whose status is then in grey, since it is a claim about now.
+// be pressed, which `reply` says with its number, whether it is only asked or
+// is quoted already; without it, nothing in a question is a control. `quoted`
+// is the numbers, of this block's panel alone, of those that stand in the
+// message being written, since another panel's questions have the same
+// numbers. `old` is of a panel that could not be read again, whose status is
+// then in grey, since it is a claim about now.
 import { computed } from 'vue'
 import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
@@ -37,13 +39,17 @@ function row({ title, note, detail, time, picture, tone }: ListedItem): BlockIte
   return { title, picture, tone, note: detail === null ? null : note, facts: time && last !== null ? [when(time), isolated(last)].join(W.dashboard.between) : time ? when(time) : last }
 }
 
-// A list's rows: the same as before, and not a copy of them, while the
-// block is the one read and time alone has passed with nothing to say, so
-// that the list is new to the kit's part when it was read again.
-const rows = computed<{ of: Block, items: BlockItem[] }>((before) => {
-  const items = props.block.kind === 'list' ? props.block.items.map(row) : []
-  return before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items }
-})
+// The rows made of a block: the same as before, and not a copy of them, while
+// the block is the one read and they say the same, however often it is drawn
+// again, so that they are new to the kit's part, which then tries a lost
+// picture again, when they were read again.
+interface Made<T> {
+  of: Block
+  items: T[]
+}
+const madeOf = <T>(items: T[], before?: Made<T>): Made<T> => (before?.of === props.block && JSON.stringify(before.items) === JSON.stringify(items) ? before : { of: props.block, items })
+
+const rows = computed<Made<BlockItem>>((before) => madeOf(props.block.kind === 'list' ? props.block.items.map(row) : [], before))
 
 // A question in words, with the name of the file it is about, and how it
 // stands.
@@ -55,10 +61,9 @@ function asked({ number, asks, question, suggestion, why, fileName, picture, ans
   return { number, says: W.dashboard.asks[asks], question, suggestion: suggested, reason, file: fileName, picture, state, stands, reply: props.takesReplies ? W.dashboard.reply(question) : null }
 }
 
-// The questions, those that wait before those answered. Worked out with no
-// time in it, so that these too are the same as time passes.
+// The questions, those that wait before those answered.
 const inOrder = computed(() => (props.block.kind === 'questions' ? inTurn(props.block.items) : []))
-const questions = computed<BlockQuestion[]>(() => inOrder.value.map(asked))
+const questions = computed<Made<BlockQuestion>>((before) => madeOf(inOrder.value.map(asked), before))
 
 // What a block shown in part is given besides: how many of its rows are
 // shown, and what the row under them says: how many more there are, those
@@ -86,7 +91,7 @@ const drawn = computed(() => {
     case 'list':
       return { part: BlockList, with: { items: rows.value.items, ...part.value } }
     case 'questions':
-      return { part: BlockQuestions, with: { items: questions.value, ...part.value, short: props.most !== undefined, onReply: (number: number) => emit('reply', number) } }
+      return { part: BlockQuestions, with: { items: questions.value.items, ...part.value, short: props.most !== undefined, onReply: (number: number) => emit('reply', number) } }
     case 'pairs':
       return { part: BlockPairs, with: { pairs: block.pairs.map(({ name, value }) => ({ name, value: typeof value === 'string' ? value : when(value) })) } }
     case 'meter':
