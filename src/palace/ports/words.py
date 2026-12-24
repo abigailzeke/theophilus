@@ -30,6 +30,38 @@ UNSEEN = re.compile(
 # sign and an underscore, and those of full width.
 INSIDE = "'\u2019-\u2010\u2011.@_\uff07\uff0d\uff0e\uff20\uff3f"
 
+# Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
+# line-breaking class SA, by the blocks they are in: the first and the last
+# code point of each. What is neither a letter, a digit nor a mark there is
+# in no word. Korean is written with spaces, and is not among them.
+SCRIPTS = (
+    (0x0E00, 0x0E7F, "Thai"),
+    (0x0E80, 0x0EFF, "Lao"),
+    (0x1000, 0x109F, "Myanmar"),
+    (0x1780, 0x17FF, "Khmer"),
+    (0x1950, 0x197F, "Tai Le"),
+    (0x1980, 0x19DF, "New Tai Lue"),
+    (0x1A20, 0x1AAF, "Tai Tham"),
+    (0x3005, 0x303C, "Han, its iteration mark, its zero and its numerals"),
+    (0x3040, 0x309F, "Hiragana"),
+    (0x30A0, 0x30FF, "Katakana"),
+    (0x3100, 0x312F, "Bopomofo"),
+    (0x31A0, 0x31BF, "Bopomofo, extended"),
+    (0x31F0, 0x31FF, "Katakana, phonetic extensions"),
+    (0x3400, 0x4DBF, "Han, extension A"),
+    (0x4E00, 0x9FFF, "Han"),
+    (0xA000, 0xA4CF, "Yi"),
+    (0xA9E0, 0xA9FF, "Myanmar, extended B"),
+    (0xAA60, 0xAA7F, "Myanmar, extended A"),
+    (0xAA80, 0xAADF, "Tai Viet"),
+    (0xF900, 0xFAFF, "Han, compatibility ideographs"),
+    (0xFF66, 0xFF9F, "Katakana, halfwidth"),
+    (0x116D0, 0x116FF, "Myanmar, extended C"),
+    (0x11700, 0x1174F, "Ahom"),
+    (0x1AFF0, 0x1B16F, "Kana, extended and supplement"),
+    (0x20000, 0x3FFFF, "Han, the supplementary planes"),
+)
+
 
 def words_in(text: str) -> Iterator[tuple[int, str]]:
     """The words of a text, in their order, each with where it begins."""
@@ -50,6 +82,12 @@ def words_in(text: str) -> Iterator[tuple[int, str]]:
             start = None
     if start is not None:
         yield start, text[start:]
+
+
+def is_unspaced(character: str) -> bool:
+    """Whether a character is of a script written without spaces, so that a
+    word may begin or end beside it with nothing between the two."""
+    return any(first <= ord(character) <= last for first, last, _ in SCRIPTS)
 
 
 def is_mark(character: str) -> bool:

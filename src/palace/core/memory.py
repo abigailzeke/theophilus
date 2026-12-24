@@ -38,7 +38,6 @@ from palace.core.failures import (
     KEY_CONFLICT,
     LIMIT_REACHED,
     OUT_OF_TIME,
-    STORAGE_UNAVAILABLE,
     UNKNOWN_MESSAGE,
     VERSION_CONFLICT,
     Failure,
@@ -62,6 +61,7 @@ from palace.core.moments import (
 )
 from palace.core.parties import named
 from palace.core.people import meant
+from palace.core.storage import read, stored, waiting
 from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import Days, given_days, given_time, shown_time
 from palace.core.versions import Clock, made_now
@@ -80,11 +80,8 @@ from palace.ports.db import (
 )
 from palace.ports.log import Log
 
-# What follows a failure of the storage, for the model that reads it.
-_GO_ON = (" Go on without it, tell the user that the memory cannot be read "
-          "at present, and try again later.")
-
-# The same for what the model itself wrote.
+# What follows a failure of the storage, for the model whose words were not
+# kept.
 _NOT_KEPT = (" Nothing was kept. Tell the user that the memory cannot be "
              "written at present, and try again later.")
 
@@ -109,11 +106,6 @@ _HOUR_LATE = ("The memory was at work on something else, and did not say in "
 
 # What the instructions are before their first version.
 _NO_INSTRUCTIONS = Instructions(0, "", (), None)
-
-
-def _waiting() -> bool:
-    """A caller that never goes."""
-    return False
 
 
 class _Unheard:
@@ -156,7 +148,7 @@ class Memory:
         given = NewMessage(key, moment, sender, name, text, tuple(
             Attachment(each["name"], each["media_type"])
             for each in attachments))
-        with _stored(), self._database.writing() as unit:
+        with stored(), self._database.writing() as unit:
             held = unit.message_of_key(key)
             if held is None:
                 number, created = unit.add_message(given), True
@@ -171,7 +163,7 @@ class Memory:
     def search_text(self, words: str, kinds: Sequence[str] = KINDS,
                     first_day: str | None = None,
                     last_day: str | None = None, cursor: str | None = None,
-                    *, gone: Gone = _waiting) -> dict[str, Any]:
+                    *, gone: Gone = waiting) -> dict[str, Any]:
         """A page of the records that hold any of the words, of those from
         first_day to last_day, both included."""
         first, last = given_days(first_day, last_day)
@@ -181,7 +173,7 @@ class Memory:
         if not looked_for:
             return {"rows": [], "next": None}
         running = self._day_start_hour()
-        with _read(_SEARCH_LATE, _SEARCH_WAITED), \
+        with read(_SEARCH_LATE, _SEARCH_WAITED), \
                 self._database.reading(limits.READING, gone) as unit:
             places = places or begins(unit, kinds)
             found = found_in_turn(unit, places, looked_for, Days(
@@ -225,7 +217,7 @@ class Memory:
         none of the rest, so that each of these is given by its beginning,
         and nothing that was found is lost for it."""
         found: list[Sequence[tuple[int, int]]] = []
-        with _read(_SEARCH_LATE):
+        with read(_SEARCH_LATE):
             try:
                 for places in self._database.places(
                         texts, words, limits.MATCH, limits.READING, gone):
@@ -236,7 +228,7 @@ class Memory:
         return found + [()] * (len(texts) - len(found))
 
     def read_message(self, id: str, part: int = 1, *,
-                     gone: Gone = _waiting) -> dict[str, Any]:
+                     gone: Gone = waiting) -> dict[str, Any]:
         """One message of the log, its text whole or, when it is long, one
         part of it. The parts put together in order are the text."""
         number = number_of(MESSAGE, id)
@@ -244,7 +236,7 @@ class Memory:
             raise invalid(f"id is the ID of a message, such as "
                           f"{shown_id(MESSAGE, 345)}, as search_text gives "
                           f"it. Take one from its results.")
-        with _read(_MESSAGE_LATE), self._database.reading(limits.READING,
+        with read(_MESSAGE_LATE), self._database.reading(limits.READING,
                                                           gone) as unit:
             message = unit.message(number)
         if message is None:
@@ -265,7 +257,7 @@ class Memory:
                       first_day: str | None = None,
                       last_day: str | None = None, kind: str | None = None,
                       lasting: bool | None = None, cursor: str | None = None,
-                      *, gone: Gone = _waiting) -> dict[str, Any]:
+                      *, gone: Gone = waiting) -> dict[str, Any]:
         """A page of the episodes, the last in the order of the log first: of
         those that name everyone in about, that were said on a day from
         first_day to last_day, both included, or tell of one, and that are of
@@ -274,7 +266,7 @@ class Memory:
         asked = ["list_episodes", about, first_day, last_day, kind, lasting]
         before = None if cursor is None else \
             places_of(asked, (EPISODE,), cursor)[EPISODE]
-        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             people = unit.entities() if about else []
             newest, after = before or (unit.newest_episode(), None)
@@ -290,14 +282,14 @@ class Memory:
             if len(rows) < len(found) else None}
 
     def read_episode(self, id: str, cursor: str | None = None, *,
-                     gone: Gone = _waiting) -> dict[str, Any]:
+                     gone: Gone = waiting) -> dict[str, Any]:
         """One episode, and a page of the messages it came from, in the order
         of the log. A long message is cut, and is read by read_message."""
         number = episode_number(id)
         asked = ["read_episode", id]
         before = None if cursor is None else \
             places_of(asked, (MESSAGE,), cursor)[MESSAGE]
-        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             episode = unit.episode(number)
             if episode is None:
@@ -315,11 +307,11 @@ class Memory:
             if given < len(episode.messages) else None}}
 
     def read_instructions(self, version: int | None = None, *,
-                          gone: Gone = _waiting) -> dict[str, Any]:
+                          gone: Gone = waiting) -> dict[str, Any]:
         """The instructions as they are, or as that version has them, and
         the requests that wait to be kept in them, of which there are none
         yet."""
-        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             held = unit.instructions() or _NO_INSTRUCTIONS
             if version is not None and version > held.version:
@@ -339,7 +331,7 @@ class Memory:
         current one. Edits that change nothing write nothing."""
         given = tuple(_given(each, f"edits[{place}]")
                       for place, each in enumerate(edits))
-        with _stored(_NOT_KEPT), self._database.writing() as unit:
+        with stored(_NOT_KEPT), self._database.writing() as unit:
             held = unit.instructions() or _NO_INSTRUCTIONS
             written = False
             if version == held.version:
@@ -374,14 +366,14 @@ class Memory:
                 "limit": limits.INSTRUCTIONS}
 
     def read_moments(self, id: str | None = None, cursor: str | None = None,
-                     *, gone: Gone = _waiting) -> dict[str, Any]:
+                     *, gone: Gone = waiting) -> dict[str, Any]:
         """A page of the moments as they are now, in the order they were
         first kept, or of every version of one moment, the newest first."""
         number = None if id is None else moment_number(id, "id")
         asked = ["read_moments", id]
         before = None if cursor is None else \
             places_of(asked, (MOMENT,), cursor)[MOMENT]
-        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             if number is None:
                 current = unit.moments()
@@ -411,7 +403,7 @@ class Memory:
                                                              "replaces")
         what, note = (said(text, name) for text, name in (
             (what, "what"), (note, "note")))
-        with _stored(_NOT_KEPT), self._database.writing() as unit:
+        with stored(_NOT_KEPT), self._database.writing() as unit:
             current = unit.moments()
             replaced = next((moment for moment in current
                              if moment.number == number), None)
@@ -440,7 +432,7 @@ class Memory:
                     1 if written and replaced is None else 0),
                 "limit": limits.MOMENTS}
 
-    def read_kept_hour(self, *, gone: Gone = _waiting) -> KeptHour:
+    def read_kept_hour(self, *, gone: Gone = waiting) -> KeptHour:
         """What the memory says of the hour a day starts. While it cannot be
         read nobody can say whether it keeps one, so that the hour of the
         settings is all there is, and may not change."""
@@ -457,33 +449,9 @@ class Memory:
         """The same for whoever changes the hour of the settings, and does so
         within the block: it stays as it is said until the block ends, since
         no episode is written and no run begins meanwhile."""
-        with _stored(" Nothing was changed."), \
+        with stored(" Nothing was changed."), \
                 self._database.writing() as unit:
             yield kept_hour(unit)
-
-
-@contextmanager
-def _stored(then: str = "") -> Iterator[None]:
-    """Give a failure of the database as the memory's own, with what to do
-    then."""
-    try:
-        yield
-    except StorageUnavailable as error:
-        raise Failure(STORAGE_UNAVAILABLE,
-                      f"The memory is unavailable: {error}.{then}",
-                      error.reason) from error
-
-
-@contextmanager
-def _read(late: str, waited: str | None = None) -> Iterator[None]:
-    """The same for a read, which is told late when its time ran out, or
-    waited, where it is given, when that time went in waiting."""
-    try:
-        with _stored(_GO_ON):
-            yield
-    except OutOfTime as error:
-        raise Failure(OUT_OF_TIME, waited if waited and error.waited
-                      else late) from error
 
 
 def _given(edit: dict[str, str], name: str) -> Edit:

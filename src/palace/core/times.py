@@ -21,6 +21,8 @@ _TIME = re.compile(
     r"[Tt]((?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\.([0-9]+))?"
     r"(?:[Zz]|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_TOLD = re.compile(
+    r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2}(?:T[0-9]{2}:[0-9]{2})?)?)?")
 
 
 def given_time(text: str, name: str) -> datetime:
@@ -92,6 +94,29 @@ class Days:
         """The local time by which the last of them has ended."""
         return None if self.last is None else \
             day_ends(self.last, self.start_hour)
+
+
+def is_told(text: str) -> bool:
+    """Whether a text is a time as one is told of, in one of its four forms,
+    of a day that exists, and that has a day before it."""
+    if not _TOLD.fullmatch(text):
+        return False
+    try:
+        whole = datetime.fromisoformat(
+            text + "0001-01-01T00:00"[len(text):])
+        whole - timedelta(days=1)
+        return True
+    except (ValueError, OverflowError):
+        return False
+
+
+def as_told(moment: datetime, start_hour: int, like: str) -> str:
+    """The time of a message as finely as like, a time that is told of, has
+    its own: with a clock the message's own, and else its day, or that day's
+    month or year. Two times that are as fine sort as text."""
+    return moment.replace(tzinfo=None).isoformat(timespec="minutes") \
+        if "T" in like else \
+        day_of(moment, start_hour).isoformat()[:len(like)]
 
 
 def days_told_of(told_from: str | None, told_to: str | None, said: date,
