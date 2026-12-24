@@ -8,7 +8,7 @@ import unicodedata
 
 import pytest
 
-from palace.core import emoji
+from palace.core import emoji, joiners
 from palace.core.failures import Failure
 from palace.core.texts import hides
 from palace.ports.words import UNSEEN
@@ -338,6 +338,19 @@ def test_a_joiner_that_no_word_is_spelled_with_is_refused(memory, word):
     kind, told = _refused(memory, 0, _edit("", f"Say {word}."))
     assert kind == "invalid_argument"
     assert "give the whole of that emoji or word" in told
+
+
+def test_the_letters_that_join_are_those_of_unicode_18():
+    """As many as its DerivedJoiningType.txt has letters that join on both
+    sides, that join the one after and that join the one before, and each in
+    one of the three."""
+    kinds = [{code for code in range(sys.maxunicode + 1)
+              if re.match(f"[{letters}]", chr(code))}
+             for letters in (joiners._BOTH, joiners._AFTER, joiners._BEFORE)]
+    assert [len(codes) for codes in kinds] == [604, 26, 146]
+    assert len(set.union(*kinds)) == 604 + 26 + 146
+    # Some that came with 17 and with 18, which this Python may not know.
+    assert {0x088F, 0x10EC7} <= kinds[0] and {0x10ED9, 0x10EEE} <= kinds[1]
 
 
 @pytest.mark.parametrize("edits", [
