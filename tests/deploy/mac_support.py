@@ -420,7 +420,9 @@ def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
         paths.settings / "usage.json": b'{"version": 1, "window": 604800}',
         paths.memory / "palace.db": bytes(range(256)) * 8,
         paths.memory / "theophilus.lock": b"",
+        paths.conversation / "conversation.db": bytes(range(255)) * 8,
         paths.key_file: b"ab" * 32 + b"\n",
+        paths.conversation_key_file: b"cd" * 32,
         paths.log / "theophilus-log.db": b"SQLite format 3\x00" * 4,
         paths.printed_file: b"theophilus: listening on http://127.0.0.1:8642\n",
         paths.provider / ".claude.json": b'{"userID": "made-up"}',
@@ -432,8 +434,9 @@ def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     paths.key_file.chmod(0o600)
-    return [paths.settings, paths.memory, paths.key_dir, paths.log,
-            paths.printed, paths.provider, workspace]
+    paths.conversation_key_file.chmod(0o600)
+    return [paths.settings, paths.memory, paths.conversation, paths.key_dir,
+            paths.log, paths.printed, paths.provider, workspace]
 
 
 def snapshot(*places: Path) -> dict:

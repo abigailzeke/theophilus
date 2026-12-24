@@ -73,6 +73,18 @@ def test_each_volume_is_mounted_where_the_design_puts_it(name, target):
     assert f"- {name}:{target}" in block("volumes", SERVICE)
 
 
+@pytest.mark.parametrize("name,place", [
+    ("THEOPHILUS_MEMORY_DIR", "memory"),
+    ("THEOPHILUS_MEMORY_KEY_FILE", "key/memory.key"),
+    ("THEOPHILUS_CONVERSATION_DIR", "conversation"),
+    ("THEOPHILUS_CONVERSATION_KEY_FILE", "key/conversation.key")])
+def test_the_memory_the_conversation_and_their_keys_lie_in_the_datas_volume(
+        name, place):
+    [given] = re.findall(rf"^(?:ENV|   ) {name}=(\S+)(?: \\)?$", DOCKERFILE,
+                         re.M)
+    assert given == f"{VOLUMES['theophilus-data']}/{place}"
+
+
 def test_the_volumes_are_the_three_named_ones():
     assert [line.strip() for line in TOP_VOLUMES.splitlines()
             if line.strip()] == [f"{name}:" for name in VOLUMES]

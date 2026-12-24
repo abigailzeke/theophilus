@@ -66,7 +66,8 @@ def test_removing_says_what_it_keeps_that_the_workspace_stays_and_the_consents(
     assert rec.said == [
         "Removing Theophilus from this Mac.",
         "Checking what is installed.",
-        "Also remove Theophilus's data (the memory and its key, the settings "
+        "Also remove Theophilus's data (the memory and the conversation, "
+        "each with its key, the settings "
         "and the log)? no (default)",
         "Sign Theophilus out of Claude Code and remove its sign-in? no "
         "(default)",
@@ -204,7 +205,8 @@ def test_each_question_is_asked_with_no_as_its_default(home, recorder,
                    typed=["", ""])
     assert deployment.remove_main([], system=rec) == 0
     assert rec.asked == [
-        "Also remove Theophilus's data (the memory and its key, the settings "
+        "Also remove Theophilus's data (the memory and the conversation, "
+        "each with its key, the settings "
         "and the log)? [no] ",
         "Sign Theophilus out of Claude Code and remove its sign-in? [no] "]
     assert snapshot(*places) == before

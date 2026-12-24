@@ -3,11 +3,11 @@
   python3 deploy/mac/remove.py
 
 It always removes Theophilus's program and its launch agents. It asks
-before it removes what Theophilus keeps, the memory with its key, the
-settings and the log, and before it signs Theophilus out of Claude Code,
-each with no as its answer unless you say yes. Your Workspace is never
-touched. --help lists its flags, and --dry-run says every step and every
-command without changing anything.
+before it removes what Theophilus keeps, the memory and the conversation,
+each with its key, the settings and the log, and before it signs
+Theophilus out of Claude Code, each with no as its answer unless you say
+yes. Your Workspace is never touched. --help lists its flags, and
+--dry-run says every step and every command without changing anything.
 
 Like install.py, this file is kept to what any Python 3 can read."""
 

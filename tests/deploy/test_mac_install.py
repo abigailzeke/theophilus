@@ -87,8 +87,8 @@ def test_a_first_install_makes_its_folders_each_readable_by_the_user_alone(
     assert install(recorder(), repo) == 0
     paths = Paths(home)
     for folder in (paths.support, paths.settings, paths.memory,
-                   paths.key_dir, paths.log, paths.provider, paths.printed,
-                   paths.default_workspace):
+                   paths.conversation, paths.key_dir, paths.log,
+                   paths.provider, paths.printed, paths.default_workspace):
         assert folder.is_dir(), folder
         assert mode(folder) == 0o700, folder
     assert mode(paths.agents) == 0o755
@@ -96,7 +96,7 @@ def test_a_first_install_makes_its_folders_each_readable_by_the_user_alone(
         "local.theophilus.awake.plist", "local.theophilus.plist"]
     assert paths.python.is_symlink()
     assert not os.path.lexists(paths.previous)
-    # Theophilus's first start makes the key; the install makes none.
+    # Theophilus's first start makes the keys; the install makes none.
     assert os.listdir(paths.key_dir) == []
 
 
@@ -144,6 +144,9 @@ def test_the_launch_agent_is_written_with_every_path_absolute(
         "THEOPHILUS_SETTINGS_DIR": str(paths.settings),
         "THEOPHILUS_MEMORY_DIR": str(paths.memory),
         "THEOPHILUS_MEMORY_KEY_FILE": str(paths.key_file),
+        "THEOPHILUS_CONVERSATION_DIR": str(paths.support / "Conversation"),
+        "THEOPHILUS_CONVERSATION_KEY_FILE": str(
+            paths.support / "Key" / "conversation.key"),
         "THEOPHILUS_LOG_DIR": str(paths.log),
         "THEOPHILUS_WORKSPACE": str(paths.default_workspace),
         "THEOPHILUS_PROVIDER_COMMAND": shlex.quote(str(home / LAUNCHER)),
@@ -226,6 +229,25 @@ def test_an_update_leaves_every_byte_of_the_data_as_it_was(home, repo,
     rec = recorder(signed_in=True, loaded=running(home))
     assert install(rec, repo) == 0, rec.warned
     assert snapshot(*places) == before
+
+
+def test_an_update_from_before_the_conversations_record_places_it(
+        home, repo, recorder):
+    assert install(recorder(), repo) == 0
+    paths = Paths(home)
+    # As an earlier version's install left it.
+    paths.conversation.rmdir()
+    agent = load(paths.plist(LABEL))
+    placed = {name: agent["EnvironmentVariables"].pop(name) for name in (
+        "THEOPHILUS_CONVERSATION_DIR", "THEOPHILUS_CONVERSATION_KEY_FILE")}
+    paths.plist(LABEL).write_bytes(plistlib.dumps(agent))
+    rec = recorder(signed_in=True, loaded=running(home))
+    assert install(rec, repo) == 0, rec.warned
+    assert mode(paths.conversation) == 0o700
+    given = load(paths.plist(LABEL))["EnvironmentVariables"]
+    assert {name: given[name] for name in placed} == placed
+    # It is the server's to make: the install puts nothing in it.
+    assert os.listdir(paths.conversation) == []
 
 
 def test_an_update_stops_theophilus_replaces_the_program_and_starts_it(
