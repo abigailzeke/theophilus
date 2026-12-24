@@ -284,22 +284,28 @@ export default async function wall(kit) {
   await features()
   check('with less motion asked for, nothing glides', moving.every((count) => count === 0), moving.join())
 
-  // The work of one frame at forty.
-  await show(40, 200)
+  // The work of one frame at forty, with nothing else on the page, as the App
+  // would have it: the kit's page holds every part there is.
+  const alone = (isAlone) => page.$eval(root(40), (element, isAlone) => {
+    for (const other of [...document.querySelectorAll('[id^=kit-page-]'), ...element.parentElement.children]) if (!other.contains(element)) other.hidden = isAlone
+  }, isAlone)
+  await alone(true)
+  const bare = await show(40, 200)
   await settle()
-  const boxes = holdable((await look(40)).boxes, frame)
+  const boxes = holdable((await look(40)).boxes, bare)
   const [start] = boxes
   const cdp = await page.createCDPSession()
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await lift(start.x + GRIP[0], start.y + GRIP[1])
   await wait(400)
   await page.evaluate(timeFrames)
-  for (const other of [boxes.at(-1), start, boxes.at(-2), boxes[1], boxes.at(-1), start]) await hand.to(...over(start, other, frame), 16)
+  for (const other of [boxes.at(-1), start, boxes.at(-2), boxes[1], boxes.at(-1), start]) await hand.to(...over(start, other, bare), 16)
   const cost = await page.evaluate(() => window.wallTimes.stop())
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   await cdp.detach()
   await page.keyboard.press('Escape')
   await hand.up()
+  await alone(false)
   await settle()
   check('at 40 the work of a frame of a drag was measured, in frames that only moved it and in frames that gave it another place', cost.moved.frames > 20 && cost.placed.frames > 2, JSON.stringify(cost))
   const said = ({ frames, half, most }) => `${frames} frames, half of them under ${half} ms and the longest ${most}`
