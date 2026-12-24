@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// DocumentText: Markdown drawn whole, as a document, by the renderer the
-// replies use (lib/markdown.ts, documentHtml()), in the typography of a
+// DocumentText: Markdown drawn whole, as a document, over the documents'
+// own renderer (lib/markdown.ts, documentHtml()), in the typography of a
 // reply's tile set for a page: A's colours (prose-tile), its headings in
 // A's weight and the theme's sizes, and its code in wells of the muted
 // fill, which reads on the page's ground in both themes, where a reply's
