@@ -168,12 +168,13 @@ describe('with the feature on', () => {
     await turn.end(reply(WHOLE))
     const waiting = { dots: 1, timed: false, busy: 'true' }
     expect(his()).toEqual({ tiles: [FIRST], ...waiting })
-    // Two sentences: 600 and twice 500.
-    await pass(1599)
+    // Thirty-eight characters: 700 and thirty-eight times 35.
+    await pass(2029)
     expect(his()).toEqual({ tiles: [FIRST], ...waiting })
     await pass(1)
     expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
-    await pass(1099)
+    // And twenty-three.
+    await pass(1504)
     expect(his()).toEqual({ tiles: [FIRST, SECOND], ...waiting })
     await pass(1)
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
@@ -187,9 +188,9 @@ describe('with the feature on', () => {
     expect([his().tiles.length, said()]).toEqual([1, ['Rowan is replying']])
     await turn.end(reply(WHOLE))
     expect([his().tiles.length, said()]).toEqual([1, ['Rowan is replying']])
-    await pass(1600)
+    await pass(2030)
     expect([his().tiles.length, said()]).toEqual([2, ['Rowan is replying']])
-    await pass(1100)
+    await pass(1505)
     expect([his().tiles.length, said()]).toEqual([3, ['']])
   })
 
@@ -197,7 +198,7 @@ describe('with the feature on', () => {
     const fake = await conversation(ON)
     const turn = await ask()
     await turn.end(reply(WHOLE))
-    await pass(1600)
+    await pass(2030)
     expect(his().tiles).toEqual([FIRST, SECOND])
     const [mine] = fake.store.state.pending
     const time = new Date().toISOString()
@@ -206,7 +207,7 @@ describe('with the feature on', () => {
     await drawnNow()
     expect(fake.store.state.pending.length).toBe(0)
     expect(his()).toEqual({ tiles: [FIRST, SECOND], dots: 1, timed: false, busy: 'true' })
-    await pass(1100)
+    await pass(1505)
     expect(his()).toEqual({ tiles: [FIRST, SECOND, THIRD], dots: 0, timed: true, busy: 'false' })
   })
 
@@ -267,7 +268,7 @@ describe('what is held, with the feature on', () => {
     const hers = [...root.querySelectorAll('[data-testid=user-message] [data-testid=message-text]')].map((each) => each.textContent?.replace('You: ', ''))
     expect(hers).toEqual(['Plan my Friday.', 'And the train?'])
     expect(his()).toEqual({ tiles: [FIRST], dots: 1, timed: false, busy: 'true' })
-    await pass(1600)
+    await pass(2030)
     expect(his().tiles).toEqual([FIRST, SECOND])
   })
 

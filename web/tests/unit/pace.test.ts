@@ -1,9 +1,8 @@
 // The pace of a reply's bubbles, by itself, on a fake clock: how long a
-// tile waits, by its sentences, in a browser with no segmenter too; each
-// tile after the first held until its own time has passed since the one
-// before it last changed, one after another, to the reply's limit; which
-// reply is followed, and what lets it go for good, everything held then
-// drawn at once.
+// tile waits, by its characters; each tile after the first held until its
+// own time has passed since the one before it last changed, one after
+// another, to the reply's limit; which reply is followed, and what lets it
+// go for good, everything held then drawn at once.
 
 import { effectScope, nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,41 +12,23 @@ import { PACE, usePace, waitOf } from '../../src/lib/pace'
 const waits = (text: string) => replyTiles(text, true).map(waitOf)
 
 describe('how long a tile waits', () => {
-  it('is 600 ms and 500 more for each sentence, to 2.5 s, and 10 s in all for one reply', () => {
-    expect(PACE).toEqual({ tile: 600, sentence: 500, most: 2500, reply: 10000 })
-    expect(waits('One.')).toEqual([1100])
-    expect(waits('One. Two?')).toEqual([1600])
-    expect(waits('One. Two? Three!')).toEqual([2100])
-    expect(waits('One. Two? Three! Four.')).toEqual([2500])
-    expect(waits('One. Two. Three. Four. Five. Six.')).toEqual([2500])
+  it('is 700 ms and 35 more for each character, 1 s at the least and 7 s at the most, and 10 s in all for one reply', () => {
+    expect(PACE).toEqual({ tile: 700, character: 35, least: 1000, most: 7000, reply: 10000 })
+    const waitsOf = (count: number) => waits('a'.repeat(count))
+    expect(waitsOf(20)).toEqual([1400])
+    expect(waitsOf(100)).toEqual([4200])
+    expect(waitsOf(180)).toEqual([7000])
+    // The least, and the first length past it.
+    expect([1, 8, 9].map(waitsOf)).toEqual([[1000], [1000], [1015]])
+    // The last length before the most, and the most.
+    expect([179, 181, 2000].map(waitsOf)).toEqual([[6965], [7000], [7000]])
   })
 
-  it('is by the sentences of its words, whatever its Markdown, with a number’s point no end of one and a line of a list one of its own', () => {
-    expect(waits('The **9:10** costs [€9.90](https://example.com/a.b?c=1.2) at `x < y && z`.')).toEqual([1100])
-    expect(waits('Two trains:\n\n- the 9:10\n- the 10:10')).toEqual([2100])
-    expect(waits('你好。今天好吗？')).toEqual([1600])
-  })
-
-  it('is by the words as they are read, and never by how their HTML writes a mark', () => {
-    expect(waits('She said “no!”')).toEqual([1100])
-    expect(waits('She said "no!"')).toEqual([1100])
-    expect(waits('Is `x > y?`')).toEqual([1100])
-  })
-
-  it('is by the marks and the lines that end a sentence in a browser with no segmenter, where the module loads as in any other', async () => {
-    const { Segmenter } = Intl
-    Reflect.deleteProperty(Intl, 'Segmenter')
-    try {
-      vi.resetModules()
-      const pace = await import('../../src/lib/pace')
-      const plain = (text: string) => replyTiles(text, true).map(pace.waitOf)
-      expect(plain('One. Two? Three!')).toEqual([2100])
-      expect(plain('The 9:10 costs €9.90.')).toEqual([1100])
-      expect(plain('Two trains:\n\n- the 9:10\n- the 10:10')).toEqual([2100])
-      expect(plain('你好。今天好吗？')).toEqual([1600])
-    } finally {
-      Object.defineProperty(Intl, 'Segmenter', { value: Segmenter, configurable: true, writable: true })
-    }
+  it('is by the characters as they are read, and never by their Markdown or by how their HTML writes them', () => {
+    const plain = (words: string) => 700 + 35 * words.length
+    expect(waits('The **9:10** is `on time`.')).toEqual([plain('The 9:10 is on time.')])
+    expect(waits('She said "no!" & left.')).toEqual([plain('She said "no!" & left.')])
+    expect(waits('Two trains:\n\n- the 9:10\n- the 10:10')).toEqual([plain('Two trains: the 9:10 the 10:10')])
   })
 })
 
@@ -61,8 +42,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// A pace over a reply the test tells: one sentence to a tile, so that each
-// waits 1,100 ms.
+// A pace over a reply the test tells: a few characters to a tile, so that
+// each waits the least, 1,000 ms.
 function told() {
   const world = reactive({ asked: null as string | null, free: true, replies: {} as Record<string, { tiles: string[]; whole: boolean }> })
   const pace = scope.run(() => usePace({ asked: () => world.asked, free: () => world.free, cutOf: (id) => (world.replies[id] ? { ...world.replies[id] } : null) }))!
@@ -84,7 +65,8 @@ function told() {
   }
 }
 const TILES = (count: number) => Array.from({ length: count }, (_, index) => `<p>Tile ${index + 1}.</p>`)
-const LONG = '<p>One. Two. Three. Four. Five.</p>'
+// One that waits the most, 7,000 ms.
+const LONG = `<p>${'Long. '.repeat(40)}</p>`
 
 describe('a reply followed', () => {
   it('has its first tile drawn as it comes, and each after it held for its own time, one after another', async () => {
@@ -95,9 +77,10 @@ describe('a reply followed', () => {
     expect(await seen()).toEqual([1, false])
     world.replies.m1 = { tiles: [...TILES(2), '<p>Three. And more.</p>'], whole: false }
     expect(await seen()).toEqual([1, true])
-    expect(await after(1099)).toEqual([1, true])
+    expect(await after(999)).toEqual([1, true])
     expect(await after(1)).toEqual([2, true])
-    expect(await after(1599)).toEqual([2, true])
+    // Sixteen characters: 700 and sixteen times 35.
+    expect(await after(1259)).toEqual([2, true])
     expect(await after(1)).toEqual([3, false])
     // The reply ends, and nothing of it is left to hold.
     world.asked = null
@@ -115,8 +98,8 @@ describe('a reply followed', () => {
     expect(await seen()).toEqual([1, true])
     expect(await after(600)).toEqual([1, true])
     world.replies = { m1: { tiles: TILES(3), whole: true } }
-    expect(await after(500)).toEqual([2, true])
-    expect(await after(1100)).toEqual([3, false])
+    expect(await after(400)).toEqual([2, true])
+    expect(await after(1000)).toEqual([3, false])
   })
 
   it('has a wait counted from when the tile before was drawn, so that the time spent writing a tile is credited to it', async () => {
@@ -125,17 +108,17 @@ describe('a reply followed', () => {
     await nextTick()
     world.replies.m1 = { tiles: TILES(1), whole: false }
     expect(await seen()).toEqual([1, false])
-    // Written in 800 ms of its 1,100, it waits the rest.
+    // Written in 800 ms of its 1,000, it waits the rest.
     await after(800)
     world.replies.m1 = { tiles: TILES(2), whole: false }
-    expect(await after(299)).toEqual([1, true])
+    expect(await after(199)).toEqual([1, true])
     expect(await after(1)).toEqual([2, false])
     // Written in as long as its wait, it is drawn as it comes, and one that
     // comes with it waits from then.
-    await after(1100)
+    await after(1000)
     world.replies.m1 = { tiles: TILES(4), whole: false }
     expect(await seen()).toEqual([3, true])
-    expect(await after(1099)).toEqual([3, true])
+    expect(await after(999)).toEqual([3, true])
     expect(await after(1)).toEqual([4, false])
   })
 
@@ -152,9 +135,9 @@ describe('a reply followed', () => {
       expect(await after(milliseconds)).toEqual([1, false])
     }
     world.replies.m1 = { tiles: replyTiles(`${text}\nShall I add a scarf?`, true), whole: true }
-    // It waits the rest of its 1,100 ms since the list's last line.
+    // It waits the rest of its 1,400 ms since the list's last line.
     expect(await seen()).toEqual([1, true])
-    expect(await after(799)).toEqual([1, true])
+    expect(await after(1099)).toEqual([1, true])
     expect(await after(1)).toEqual([2, false])
   })
 
@@ -163,8 +146,8 @@ describe('a reply followed', () => {
     world.asked = 'm1'
     await nextTick()
     world.replies.m1 = { tiles: ['<p>Yes.</p>', '<p>Yes.</p>', '<p>Yes.</p>'], whole: true }
-    expect(await after(1100)).toEqual([2, true])
-    expect(await after(1099)).toEqual([2, true])
+    expect(await after(1000)).toEqual([2, true])
+    expect(await after(999)).toEqual([2, true])
     expect(await after(1)).toEqual([3, false])
   })
 
@@ -172,17 +155,20 @@ describe('a reply followed', () => {
     const { world, seen, after } = told()
     world.asked = 'm1'
     await nextTick()
-    // Twelve tiles, each a second in the writing, and so held for 100 ms.
-    for (let count = 1; count <= 12; count += 1) {
+    world.replies.m1 = { tiles: TILES(1), whole: false }
+    await after(900)
+    // Eleven more, each a second in the writing, and each held for 100 ms.
+    for (let count = 2; count <= 12; count += 1) {
       world.replies.m1 = { tiles: TILES(count), whole: false }
-      await after(1000)
+      expect(await after(99)).toEqual([count - 1, true])
+      expect(await after(1)).toEqual([count, false])
+      await after(900)
     }
-    await after(100)
-    expect(await seen()).toEqual([12, false])
-    world.replies.m1 = { tiles: [...TILES(12), LONG, LONG], whole: true }
+    // The next waits the rest of its 7,000 ms.
+    world.replies.m1 = { tiles: [...TILES(12), LONG], whole: true }
     expect(await seen()).toEqual([12, true])
-    expect(await after(2500)).toEqual([13, true])
-    expect(await after(2500)).toEqual([14, false])
+    expect(await after(6099)).toEqual([12, true])
+    expect(await after(1)).toEqual([13, false])
   })
 
   it('has a tile that grows wait by its length as it stands, counted from the same moment', async () => {
@@ -190,9 +176,10 @@ describe('a reply followed', () => {
     world.asked = 'm1'
     await nextTick()
     world.replies.m1 = { tiles: TILES(2), whole: false }
-    expect(await after(1000)).toEqual([1, true])
-    world.replies.m1 = { tiles: [TILES(1)[0], '<p>Two trains:</p><ul><li>the 9:10</li>\n<li>the 10:10</li></ul>'], whole: false }
-    expect(await after(599)).toEqual([1, true])
+    expect(await after(900)).toEqual([1, true])
+    // Thirty characters: 1,750 ms, of which 900 have passed.
+    world.replies.m1 = { tiles: [TILES(1)[0], '<p>Two trains:</p>\n<ul><li>the 9:10</li>\n<li>the 10:10</li></ul>'], whole: false }
+    expect(await after(849)).toEqual([1, true])
     expect(await after(1)).toEqual([2, false])
   })
 
@@ -201,8 +188,8 @@ describe('a reply followed', () => {
     world.asked = 'm1'
     await nextTick()
     world.replies.m1 = { tiles: [LONG, LONG, LONG, LONG, LONG, LONG, LONG], whole: false }
-    for (const tiles of [2, 3, 4]) expect(await after(2500)).toEqual([tiles, true])
-    expect(await after(2499)).toEqual([4, true])
+    expect(await after(7000)).toEqual([2, true])
+    expect(await after(2999)).toEqual([2, true])
     expect(await after(1)).toEqual([7, false])
     world.replies.m1.tiles.push(LONG)
     expect(await seen()).toEqual([8, false])
@@ -213,10 +200,10 @@ describe('a reply followed', () => {
     const { world, after } = told()
     world.asked = 'm1'
     await nextTick()
-    // Eight waits of 1,100 make 8,800, and the next tile's 2,500 is cut.
+    // Eight waits of 1,000 make 8,000, and the next tile's 7,000 is cut.
     world.replies.m1 = { tiles: [...TILES(9), LONG, LONG], whole: true }
-    expect(await after(8800)).toEqual([9, true])
-    expect(await after(1199)).toEqual([9, true])
+    expect(await after(8000)).toEqual([9, true])
+    expect(await after(1999)).toEqual([9, true])
     expect(await after(1)).toEqual([11, false])
   })
 })
@@ -247,7 +234,7 @@ describe('what is let go for good', () => {
     expect(await seen()).toEqual([4, false])
     world.replies.m2 = { tiles: TILES(2), whole: true }
     expect(await seen('m2')).toEqual([1, true])
-    expect(await after(1100, 'm2')).toEqual([2, false])
+    expect(await after(1000, 'm2')).toEqual([2, false])
   })
 })
 
@@ -286,7 +273,7 @@ describe('a reply not followed', () => {
     world.asked = 'm1'
     await nextTick()
     world.replies.m1 = { tiles: TILES(3), whole: false }
-    expect(await after(1100)).toEqual([2, true])
+    expect(await after(1000)).toEqual([2, true])
     // It fails: its words go.
     delete world.replies.m1
     world.asked = null
