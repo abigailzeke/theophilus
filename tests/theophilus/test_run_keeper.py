@@ -95,6 +95,16 @@ def test_every_descendant_of_a_program_that_does_not_exit_is_gone(folder):
     assert gone(folder)
 
 
+def test_a_program_that_has_left_the_keepers_group_is_gone(folder):
+    run = started(folder, "in_a_session_of_its_own", grace=0.3)
+    lines = run.output()
+    assert [next(lines) for _ in range(2)] == ["here"] * 2
+    run.stop()
+    assert list(lines) == []
+    assert run.wait() == 128 + signal.SIGKILL
+    assert gone(folder)
+
+
 def test_nothing_of_a_run_is_left_once_its_server_is_killed(folder):
     server = subprocess.Popen(
         stand_in(folder, "server"), stdout=subprocess.PIPE, text=True,

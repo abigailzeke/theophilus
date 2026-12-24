@@ -53,6 +53,13 @@ def deaf_with_a_tree():
     stays()
 
 
+def in_a_session_of_its_own():
+    """Leaves the keeper's group, with a child that stays in it."""
+    child("deaf")
+    os.setsid()
+    stays()
+
+
 def with_a_child():
     child("stays", process_group=0)
     stays()

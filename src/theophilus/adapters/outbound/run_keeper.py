@@ -32,8 +32,8 @@ A run is ended so: SIGTERM to the group, and GRACE seconds at most for the
 program to exit; then SIGKILL to what is left of the group, the keeper with
 it. A program that has not exited is suspended first, and the group of each
 of its descendants killed, since a signal to its own group reaches none that
-is in another. A process that has detached itself from the program's tree is
-out of reach.
+is in another; and it is killed itself, wherever it has gone. A process that
+has detached itself from the program's tree is out of reach.
 
 It is a program of the standard library alone, and does nothing when it is
 imported. Outside a session of its own it starts nothing, and says why:
@@ -147,6 +147,8 @@ def _end(program: subprocess.Popen, grace: float, server: int,
             code = -signal.SIGKILL
         _tell(report, _exit_code(code))
     finally:
+        # The program too, which may have left the group.
+        program.kill()
         _signal_group(own, signal.SIGKILL, server)
 
 
