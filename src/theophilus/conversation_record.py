@@ -48,11 +48,9 @@ lacks only while it cannot take it:
   the repair  A record behind takes what the memory holds and it lacks: the
               messages, the files and the updates of the writes that were
               stopped or failed between the two, and whatever a version of
-              before the record wrote meanwhile. The first since the start
-              looks at every message the memory holds. A later one reads
-              them back until LOOK_BACK in a row are in the record, since
-              one with an earlier time than those, as after the clock was
-              set back, is found at the next start.
+              before the record wrote meanwhile. Every message the memory
+              holds is looked at, since one said under a clock set back has
+              an earlier time than many that the record has.
 
 A record that is filled and cannot be brought level raises, so that whoever
 called takes no message. What is under way is not stopped by it: a write
@@ -93,10 +91,6 @@ from theophilus.user_settings import SettingsUnreadable
 
 # The most messages one read of the memory returns.
 PAGE = 1000
-
-# How many messages in a row the record has before the memory's older ones
-# are taken to be there too, once every one was looked at since the start.
-LOOK_BACK = 500
 
 # Later than every attachment, so that each that waits is listed.
 _LATER = datetime(9999, 12, 31, tzinfo=timezone.utc)
@@ -149,8 +143,6 @@ class KeptMemory:
         # Which opening of the record is level with the memory, by its
         # number: any later one is behind until it is brought level.
         self._level: int | None = None
-        # Whether every message was looked at since the start.
-        self._all_looked_at = False
         self._fill_failed = False
         # The class of the error last told, until the record is level.
         self._told: type[Exception] | None = None
@@ -247,10 +239,8 @@ class KeptMemory:
 
     def _levelled(self, opening: int, done: Levelled) -> Levelled:
         """Take the record as level with the memory in this opening of it,
-        and return what was done. By now every message was looked at since
-        the start."""
+        and return what was done."""
         self._level = opening
-        self._all_looked_at = True
         self._told = None
         if done.added:
             self._added()
@@ -298,17 +288,9 @@ class KeptMemory:
         if names is None:
             return None
         opening = self._record.openings
-        missing: list[RecordedMessage] = []
-        had = 0
-        for instant in self._instants(names):
-            for message in instant:
-                if self._record.holds(message.id):
-                    had += 1
-                else:
-                    had = 0
-                    missing.append(message)
-            if had >= LOOK_BACK and self._all_looked_at:
-                break
+        missing = [message for instant in self._instants(names)
+                   for message in instant
+                   if not self._record.holds(message.id)]
         if missing:
             self._record.add_messages(missing)
         waited = {attachment.id for attachment in self._record.waiting()}

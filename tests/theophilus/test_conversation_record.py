@@ -674,53 +674,17 @@ def test_a_repair_that_fails_part_way_adds_no_message_and_is_done_again(
     kept.close()
 
 
-def test_a_repair_reads_back_no_further_than_it_needs(kept, monkeypatch):
-    monkeypatch.setattr(conversation_record, "PAGE", 10)
-    monkeypatch.setattr(conversation_record, "LOOK_BACK", 12)
-    read = []
-    real = kept.palace.read_messages
-
-    def counted(limit=100, before=None):
-        read.append(before)
-        return real(limit, before)
-
-    monkeypatch.setattr(kept.palace, "read_messages", counted)
-    reply(kept.palace)
-    # The first since a start reads every message.
-    again = KeptMemory(kept.palace, kept.record, names=lambda: NAMES)
-    assert again.bring_level().added == 1
-    assert len(read) > 10
-    read.clear()
-    # Another opening of the file, behind until it is looked at.
-    reply_at(kept.palace, 805)
-    kept.record._drop()
-    assert again.bring_level().added == 1
-    assert len(read) == 2
-    monkeypatch.undo()
-    assert level(kept)
-
-
-def test_a_repair_reads_on_past_a_message_that_was_missing(kept,
-                                                           monkeypatch):
-    """Two were missed, with fewer between them than a repair reads back
-    without a gap, and more in all."""
-    kept.memory.bring_level()
-    monkeypatch.setattr(conversation_record, "LOOK_BACK", 12)
-    # Ten messages newer than the first, and ten more before the second.
-    for minutes in (214.7, 209.7):
-        reply_at(kept.palace, minutes)
-    kept.record._drop()
-    assert kept.memory.bring_level() == Levelled(False, 2)
-    assert level(kept)
-
-
-def test_a_repair_finds_a_message_behind_a_few_hundred_newer_ones(tmp_path):
+def test_an_exchange_missed_under_a_clock_set_back_is_found_with_no_restart(
+        tmp_path):
+    """With more messages after it, by their time, than a day holds."""
     made = Kept(tmp_path / "theo")
-    converse(made.palace, more=480)
+    converse(made.palace, more=620)
+    record = failing(made)
     made.memory.bring_level()
-    reply_at(made.palace, 299)
-    made.record._drop()
-    assert made.memory.bring_level() == Levelled(False, 1)
+    record.failing.add("add_messages")
+    exchanged(made.memory, "s-back", 130, "Is it still November?")
+    record.failing.clear()
+    assert made.memory.bring_level() == Levelled(False, 2)
     assert level(made)
     made.close()
 
@@ -747,10 +711,9 @@ def test_a_record_opened_again_during_its_repair_is_repaired_again(
 
 
 def test_an_exchange_said_under_a_clock_set_back_is_found_at_the_next_start(
-        kept, monkeypatch):
-    """One stopped between the two writes, with a time before that of more
-    messages than a repair reads back."""
-    monkeypatch.setattr(conversation_record, "LOOK_BACK", 12)
+        kept):
+    """One stopped between the two writes, with the time of an earlier
+    session."""
     exchanged(kept.palace, "s-back", 130, "Is it still November?")
     again = kept.again()
     assert again.memory.bring_level() == Levelled(False, 2)
