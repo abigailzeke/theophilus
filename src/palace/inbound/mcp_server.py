@@ -21,11 +21,11 @@ has not passed is closed for the next, so that whoever has no key keeps
 nobody out: one that was refused already, or else the oldest, once it has
 had GRACE seconds to show its key. Where the key of every one has passed,
 the next waits its turn in the system's queue. The head of a request has
-HEAD_DEADLINE seconds to arrive and HEAD bytes to take. Once its key has
-passed, the request has DEADLINE seconds in all, from when its connection
-was taken. The rate is counted over the second before each request, by key:
-one that would be more than RATE in it is refused, and is not itself
-counted.
+HEAD_DEADLINE seconds to arrive, HEAD bytes to take and HEADERS headers to
+hold. Once its key has passed, the request has DEADLINE seconds in all, from
+when its connection was taken. The rate is counted over the second before
+each request, by key: one that would be more than RATE in it is refused, and
+is not itself counted.
 
 While a tool reads for a caller, the connection is looked at now and then,
 and the read is ended once the caller has closed it. A tool that writes is
@@ -439,8 +439,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise Refusal(404, mcp.INVALID_REQUEST,
                           f"The endpoint is {PATH}.")
         hosts = self._given("Host")
-        if len(hosts) != 1 or \
-                hosts[0].lower() not in self.mcp_server.hosts:
+        if len(hosts) != 1 or hosts[0].lower() not in self.mcp_server.hosts:
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "This server does not answer to that Host.")
         if self._given("Origin"):
@@ -602,9 +601,9 @@ class _Request:
 
     def first_line(self) -> bytes:
         """The first line of the head. One empty line before it is passed
-        over, as RFC 9112, 2.2, advises a server to do. A second is not, nor
-        a line of blanks, nor one that nothing comes after: it is then the
-        first line itself."""
+        over, as RFC 9112, 2.2, advises a server to do, and is no part of
+        the head's size. A second is not, nor a line of blanks, nor one that
+        nothing comes after: it is then the first line itself."""
         line = self._line()
         if line in _EMPTY:
             self._lines, self._left = 0, HEAD
