@@ -118,8 +118,18 @@ def events(stream):
     return found
 
 
-# A message's stream begins with this once the message is recorded.
-RECORDED = ("recorded", {})
+def recorded_at(sender, minute):
+    """What a stream says of a message of its turn once it is recorded, with
+    the time the World's clock gave at its call of that number, from 0."""
+    time = AT + timedelta(minutes=minute)
+    return ("recorded", {"sender": sender,
+                         "time": time.isoformat(timespec="milliseconds")})
+
+
+# The stream of a World's first message says this once the message is
+# recorded, and then this once its reply is.
+RECORDED = recorded_at("user", 0)
+REPLY_RECORDED = recorded_at("agent", 1)
 
 
 @pytest.fixture
@@ -280,8 +290,8 @@ def test_only_the_open_sessions_messages_are_given(world):
 def test_a_reply_streams_as_text_events_then_one_reply_event(world):
     status, sent = world.send("Book the train to Florence.")
     assert status == 200
-    first, *pieces, last = sent
-    assert first == RECORDED
+    first, *pieces, answered, last = sent
+    assert (first, answered) == (RECORDED, REPLY_RECORDED)
     assert len(pieces) > 1 and {event for event, _ in pieces} == {"text"}
     assert "".join(data["text"] for _, data in pieces) == REPLY.text
     assert last == ("reply", {"text": REPLY.text, "context_tokens": 21588,
@@ -294,7 +304,7 @@ def test_a_reply_the_provider_left_uncounted_has_null_numbers():
     world = World([Reply("Done.")])
     try:
         assert world.send("Good morning.")[1] == [
-            RECORDED, ("text", {"text": "Done."}),
+            RECORDED, ("text", {"text": "Done."}), REPLY_RECORDED,
             ("reply", {"text": "Done.", "context_tokens": None,
                        "context_window": None})]
     finally:
@@ -892,7 +902,7 @@ def test_the_stream_says_that_the_message_is_recorded_before_any_word():
     world = World(Thinking())
     try:
         connection = open_stream(world)
-        opened = read_until(connection, b"data: {}\n\n")
+        opened = read_until(connection, b"}\n\n")
         head, _, body = opened.partition(b"\r\n\r\n")
         assert head.startswith(b"HTTP/1.0 200 ")
         assert b"Content-Type: text/event-stream; charset=utf-8" in head
@@ -900,7 +910,7 @@ def test_the_stream_says_that_the_message_is_recorded_before_any_word():
         # once.
         assert b"X-Accel-Buffering: no" in head
         # Nothing of the reply yet, and the memory holds her message.
-        assert body == b"event: recorded\ndata: {}\n\n"
+        assert events(body.decode()) == [RECORDED]
         assert [(message.sender, message.text)
                 for message in world.memory.messages] == [
             ("user", "Good morning.")]
@@ -908,7 +918,7 @@ def test_the_stream_says_that_the_message_is_recorded_before_any_word():
         rest = read_until(connection, b"event: reply")
         connection.close()
         assert [event for event, _ in events(rest.decode())] == [
-            "text", "reply"]
+            "text", "recorded", "reply"]
     finally:
         world.provider.released.set()
         world.server.stop()
@@ -933,7 +943,8 @@ def test_a_keep_alive_before_the_message_is_recorded_says_nothing_of_it():
         connection.close()
         found = events(rest.partition(b"\r\n\r\n")[2].decode())
         assert found[0] == RECORDED
-        assert [event for event, _ in found].count("recorded") == 1
+        assert [each for each in found if each[0] == "recorded"] == [
+            RECORDED, REPLY_RECORDED]
     finally:
         world.server.stop()
 
@@ -958,7 +969,7 @@ def test_while_the_run_says_nothing_the_stream_carries_a_comment():
         between = data.split("event: text")[1]
         assert between.count(": keep-alive\n\n") >= 2
         assert [event for event, _ in events(data)] == \
-            ["recorded", "text", "text", "reply"]
+            ["recorded", "text", "text", "recorded", "reply"]
     finally:
         world.server.stop()
 
@@ -1079,7 +1090,10 @@ def test_a_message_sent_again_after_the_provider_failed_is_answered():
         assert world.send("Good morning.", "m-1")[1] == [RECORDED, ("error", {
             "error": "provider_unavailable",
             "message": TOLD["provider_unavailable"]})]
-        assert world.send("Good morning.", "m-1")[1][-1] == ("reply", {
+        first, *_, answered, last = world.send("Good morning.", "m-1")[1]
+        # The message has the time it was first recorded with.
+        assert (first, answered) == (RECORDED, recorded_at("agent", 2))
+        assert last == ("reply", {
             "text": REPLY.text, "context_tokens": 21588,
             "context_window": 1000000})
         assert [(message.sender, message.conversation_id)

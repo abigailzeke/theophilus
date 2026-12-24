@@ -313,9 +313,9 @@ def test_shutdown_stops_the_run_in_flight_and_closes_the_memory(tmp_path):
     theophilus.stop()
     sending.join(20)
     assert runner.runs[0].stopped.is_set()
-    assert answered == [(200, [
-        ("recorded", {}), ("error", {"error": "call_failed",
-                                     "message": TOLD["call_failed"]})])]
+    [(status, [(first, _), last])] = answered
+    assert (status, first, last) == (200, "recorded", ("error", {
+        "error": "call_failed", "message": TOLD["call_failed"]}))
     with pytest.raises(MemoryUnavailable):
         theophilus.memory.read_messages()
     with pytest.raises(ConnectionRefusedError):
@@ -414,8 +414,8 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
     status, sent = request(theophilus, "POST", "/api/messages",
                            {"id": "m-1", "text": FIRST})
     assert status == 200
-    first, *pieces, (last, reply) = sent
-    assert first == ("recorded", {}) and len(pieces) > 1
+    first, *pieces, answered, (last, reply) = sent
+    assert len(pieces) > 1
     assert "".join(data["text"] for _, data in pieces) == FIRST_REPLY
     assert last == "reply" and reply["text"] == FIRST_REPLY
     assert 0 < reply["context_tokens"] < reply["context_window"]
@@ -425,6 +425,10 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
     assert [(message["sender"], message["text"], message["id"])
             for message in read["messages"]] == \
         [("agent", FIRST_REPLY, None), ("user", FIRST, "m-1")]
+    # The stream gave each message the time the conversation gives it.
+    assert [answered, first] == [
+        ("recorded", {"sender": message["sender"], "time": message["time"]})
+        for message in read["messages"]]
     resume, new = (args for args, _, _ in first_runner.starts)
     assert value(resume, "--resume") == value(new, "--session-id") == \
         conversation(session)
@@ -499,9 +503,10 @@ def test_the_entry_point_serves_until_a_signal_stops_it(tmp_path,
                     {"agent": "Lark", "user": "Ana Lima"})[0] == 200
         status, data = http(address, "POST", "/api/messages",
                             {"id": "m-1", "text": "Good morning."})
-        assert (status, events(data)) == (200, [("recorded", {}), ("error", {
+        [(first, _), last] = events(data)
+        assert (status, first, last) == (200, "recorded", ("error", {
             "error": "provider_unavailable",
-            "message": TOLD["provider_unavailable"]})])
+            "message": TOLD["provider_unavailable"]}))
         process.send_signal(signal_number)
         assert process.wait(20) == 0
         assert "theophilus: stopped" in process.stderr.read()

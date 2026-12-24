@@ -481,15 +481,19 @@ export function createStub({ root, fixtures }) {
   }
 
   // Records a message with its files, objects, attaching each of the
-  // stub's own to it in its place.
+  // stub's own to it in its place, unless it holds its ID already. Returns
+  // the message as it holds it.
   function record(sender, text, id, files = []) {
     if (state.session === null) state.session = hex()
-    if (id !== null && state.messages.some((message) => message.id === id)) return
-    state.messages.push({ id, sender, text, time: new Date().toISOString(), files })
+    const known = id === null ? undefined : state.messages.find((message) => message.id === id)
+    if (known) return known
+    const message = { id, sender, text, time: new Date().toISOString(), files }
+    state.messages.push(message)
     files.forEach((file, position) => {
       const upload = held.get(file.id)
       if (upload && id !== null) Object.assign(upload, { message: id, position })
     })
+    return message
   }
 
   // A message as the server gives it: with its files, none where it has
@@ -578,9 +582,12 @@ export function createStub({ root, fixtures }) {
           turn.end()
           return false
         }
-        record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object))
-        turn.event('recorded', {})
+        turn.recorded(record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object)))
         return true
+      },
+      // Says that a message of the turn is recorded: whose, and its time.
+      recorded({ sender, time }) {
+        turn.event('recorded', { sender, time })
       },
       event(name, data) {
         write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -626,7 +633,7 @@ export function createStub({ root, fixtures }) {
       reply(text, tokens = null, window = null) {
         if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
-        if (text.trim() || presented.length) record('agent', text, null, [...presented])
+        if (text.trim() || presented.length) turn.recorded(record('agent', text, null, [...presented]))
         state.context = { tokens, window }
         turn.event('reply', { text, context_tokens: tokens, context_window: window })
         turn.end()

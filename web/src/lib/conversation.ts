@@ -14,8 +14,10 @@
 //   and for a reply, those presented with it as it was written. A reply
 //   with files and no words is not empty.
 //
-// entryTime(entry) returns an entry's time: the server's, or, until the
-// server holds the message, the time this device first drew it.
+// entryTime(entry) returns an entry's time: its record's on the server, so
+// that it is the same on every device. A message has the time this device
+// first drew it until its record's is known, and a reply being written has
+// none.
 // earlierRuns(messages) returns the earlier messages as runs, one per
 // session, never mixed with these. Nothing here reads the store or calls
 // the server.
@@ -51,7 +53,7 @@ export type Entry =
   | { type: 'note'; key: string; note: Note }
 
 // When this device first drew each message being sent, by ID. It is the
-// message's time until the server holds it, and names its controls. Kept
+// message's time until its record's is known, and names its controls. Kept
 // for the life of the page.
 const firstDrawn = new Map<string, string>()
 function drawnAt(id: string): string {
@@ -62,6 +64,11 @@ function drawnAt(id: string): string {
   }
   return time
 }
+
+// The time of a message of a turn, its own or its reply's, while only this
+// device holds it: its record's, once the stream has said it.
+const sentAt = (each: Pending) => each.recordedAt?.user ?? drawnAt(each.id)
+const repliedAt = (each: Pending) => each.recordedAt?.agent ?? drawnAt(`${each.id} reply`)
 
 // Each message's time, by the entry drawn for it.
 const times = new WeakMap<Entry, string>()
@@ -156,9 +163,9 @@ export function buildEntries(
   const localReply = (each: Pending, key: string, about: About) => {
     const files = carried(each.presented)
     if (each.status === 'streaming') {
-      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: true, empty: false, about, sure: each.sure }, drawnAt(`${each.id} reply`))
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: true, empty: false, about, sure: each.sure })
     } else if (each.status === 'answered') {
-      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about }, drawnAt(`${each.id} reply`))
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about }, repliedAt(each))
     }
   }
 
@@ -187,19 +194,19 @@ export function buildEntries(
     if (message.id) for (const note of notesAfter(message.id)) entries.push({ type: 'note', key: note.key, note })
     if (mine) {
       placed.add(mine.id)
-      if (!answered) localReply(mine, `${mine.key}r`, about ?? { id: mine.id, time: drawnAt(mine.id), text: mine.text })
+      if (!answered) localReply(mine, `${mine.key}r`, about ?? { id: mine.id, time: sentAt(mine), text: mine.text })
     }
     // The server reports this message as being answered, and this device
     // draws no reply for it.
     const drawn = mine && (mine.status === 'sending' || mine.status === 'streaming' || mine.status === 'answered')
     if (answering !== null && message.id === answering && !answered && !drawn) {
-      entries.push({ type: 'agent', key: 'answering', text: '', streaming: true, empty: false, about }, drawnAt(`${answering} reply`))
+      entries.push({ type: 'agent', key: 'answering', text: '', streaming: true, empty: false, about })
     }
   })
 
   for (const each of pending) {
     if (placed.has(each.id)) continue
-    const about = { id: each.id, time: drawnAt(each.id), text: each.text }
+    const about = { id: each.id, time: sentAt(each), text: each.text }
     entries.push({ type: 'user', key: each.key, text: each.text, ...carried(each.files?.map((file) => file.file)), status: each.status, failure: each.failure, pending: each, about }, about.time)
     for (const note of notesAfter(each.id)) entries.push({ type: 'note', key: note.key, note })
     localReply(each, `${each.key}r`, about)

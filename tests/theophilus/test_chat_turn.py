@@ -118,16 +118,29 @@ def test_it_requests_the_context_records_submits_and_records_the_reply(
         said("new-1", REPLY.text, "agent", time=AT + timedelta(minutes=1))]
 
 
-def test_recorded_is_told_once_the_message_is_recorded_before_it_is_submitted(
-        memory):
-    log = []
-    provider = FakeProvider([REPLY])
-    turn(Logged(memory, "memory", log), Logged(provider, "provider", log))(
-        "Book the train to Florence.", "m-1",
-        recorded=lambda: log.append("recorded"))
-    assert log.count("recorded") == 1
-    assert log.index("memory.record_message") < log.index("recorded") \
-        < log.index("provider.submit")
+def test_recorded_is_told_each_message_once_the_memory_holds_it(memory):
+    log, told = [], []
+
+    def recorded(message):
+        log.append("recorded")
+        told.append(message)
+        assert memory.messages[-1] == message
+    turn(Logged(memory, "memory", log), Logged(
+        FakeProvider([REPLY]), "provider", log))(
+        "Book the train to Florence.", "m-1", recorded=recorded)
+    # The user's before it is submitted, and the reply after.
+    assert log[2:5] == ["memory.record_message", "recorded",
+                        "memory.turn_attachments"]
+    assert log[-2:] == ["memory.record_message", "recorded"]
+    assert [(message.sender, message.time) for message in told] == [
+        ("user", AT), ("agent", AT + timedelta(minutes=1))]
+
+
+def test_recorded_is_not_told_of_a_reply_that_is_not_recorded(memory):
+    told = []
+    turn(memory, FakeProvider([Reply(" ")]))("Good morning.", "m-1",
+                                             recorded=told.append)
+    assert [message.sender for message in told] == ["user"]
 
 
 def test_recorded_is_told_of_a_message_sent_again_that_is_submitted_again(
@@ -135,9 +148,12 @@ def test_recorded_is_told_of_a_message_sent_again_that_is_submitted_again(
     told = []
     answer = turn(memory, FakeProvider([CallFailed("exit code 1"), REPLY]))
     with pytest.raises(CallFailed):
-        answer("Good morning.", "m-1", recorded=lambda: told.append(1))
-    answer("Good morning.", "m-1", recorded=lambda: told.append(2))
-    assert told == [1, 2]
+        answer("Good morning.", "m-1", recorded=told.append)
+    answer("Good morning.", "m-1", recorded=told.append)
+    # Both times as it was first recorded, and then its reply.
+    first, again, reply = told
+    assert again == first and first.time == AT
+    assert reply.sender == "agent"
 
 
 def test_recorded_is_not_told_of_a_message_refused_or_answered_already(
@@ -145,10 +161,10 @@ def test_recorded_is_not_told_of_a_message_refused_or_answered_already(
     told = []
     answer = turn(memory, FakeProvider([REPLY]))
     with pytest.raises(MessageRefused):
-        answer(" ", "m-1", recorded=lambda: told.append("refused"))
+        answer(" ", "m-1", recorded=told.append)
     answer("Good morning.", "m-1")
     with pytest.raises(AlreadySent):
-        answer("Good morning.", "m-1", recorded=lambda: told.append("sent"))
+        answer("Good morning.", "m-1", recorded=told.append)
     assert told == []
 
 
@@ -262,14 +278,16 @@ class ClosedWhileAnswering(FakeProvider):
 
 def test_a_reply_whose_session_closed_meanwhile_is_recorded_in_a_new_one(
         memory):
-    sessions = Sessions()
+    sessions, told = Sessions(), []
     reply = turn(memory, ClosedWhileAnswering(memory, [REPLY]),
-                 sessions=sessions)("Good morning.", "m-1")
+                 sessions=sessions)("Good morning.", "m-1",
+                                    recorded=told.append)
     assert reply == REPLY
     assert sessions.made == ["new-1", "new-2"]
     assert [(message.session, message.sender)
             for message in memory.messages] == \
         [("new-1", "user"), ("new-2", "agent")]
+    assert told == memory.messages
     assert memory.open_session() == "new-2"
 
 

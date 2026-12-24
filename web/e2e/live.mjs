@@ -2,9 +2,11 @@
 // context of its own, as two devices are, in headless Chrome: for each kind of
 // notice, the second App changes with no reload and no click. Each check is
 // named, and fails when the second App shows what it would have shown before
-// it was kept live. Run after `npm run build`, as part of `npm run e2e`,
-// or alone, node e2e/live.mjs: the server is started with PYTHON, and with
-// PYTHONPATH set here to the repository's src and tests/theophilus.
+// it was kept live. The Mac's clock is behind the server's, so that a time
+// it told by its own could not be the server's. Run after `npm run build`,
+// as part of `npm run e2e`, or alone, node e2e/live.mjs: the server is
+// started with PYTHON, and with PYTHONPATH set here to the repository's src
+// and tests/theophilus.
 //
 // The App's tick every three seconds, which reads the waiting requests and
 // stops a stream silent for 45 seconds, runs as it does in the App, but
@@ -38,6 +40,9 @@ const REPLY_END = 'a few more words to end it.'
 // stream of notices before it counts as settled: well past the 50 ms the
 // App gathers notices for before it reads.
 const SETTLED = 300
+// How far, in milliseconds, the Mac's clock is behind the server's: more
+// than the minute a time is shown to.
+const BEHIND = 5 * 60000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-live-'))
@@ -87,9 +92,10 @@ async function step(name, run, after) {
 
 // A device: a page in a browser context of its own, its requests counted,
 // its loads under /api/ in flight but its stream of notices, and when one
-// last began or ended; its tick every three seconds to be held off while a
-// check needs it, and a mark that a reload would wipe.
-async function device(name, viewport) {
+// last began or ended; its clock, `behind` the server's by that many
+// milliseconds; its tick every three seconds to be held off while a check
+// needs it, and a mark that a reload would wipe.
+async function device(name, viewport, behind = 0) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
@@ -110,6 +116,17 @@ async function device(name, viewport) {
   page.on('requestfailed', ended)
   await listen(page, { label: name })
   await measure(page)
+  await page.evaluateOnNewDocument((behind) => {
+    const Real = Date
+    window.Date = class extends Real {
+      constructor(...given) {
+        super(...(given.length ? given : [Real.now() - behind]))
+      }
+      static now() {
+        return Real.now() - behind
+      }
+    }
+  }, behind)
   await page.evaluateOnNewDocument(() => {
     const every = window.setInterval
     window.setInterval = (call, milliseconds, ...rest) =>
@@ -192,7 +209,7 @@ async function send(page, text) {
 let a
 let b
 try {
-  a = await device('the Mac', MAC)
+  a = await device('the Mac', MAC, BEHIND)
   b = await device('the phone', PHONE)
 
   await step('names confirmed on one App take the other on from its first start, with no reload', async () => {

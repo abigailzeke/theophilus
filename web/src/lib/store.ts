@@ -71,6 +71,9 @@ export interface Pending {
   // The files the agent presented with the reply, in the order they first
   // came, once each by its ID, while only this device holds the reply.
   presented?: AttachedFile[]
+  // The time the server has recorded each message of its turn with, his
+  // among them, once the stream has said it.
+  recordedAt?: Partial<Record<ServerMessage['sender'], string>>
   // How much of the reply, from its start, is sure while it streams,
   // whatever the hold of lib/markdown.ts would keep back of it.
   sure?: number
@@ -1046,6 +1049,7 @@ export function createStore(deps: Deps) {
     if (state.streaming) return
     pending.id = deps.newId()
     pending.taken = false
+    delete pending.recordedAt
     if (pending.files) {
       state.streaming = true
       pending.status = 'sending'
@@ -1133,6 +1137,9 @@ export function createStore(deps: Deps) {
         },
         started: () => {
           if (live) pending.status = 'streaming'
+        },
+        recorded: (sender, time) => {
+          if (live) pending.recordedAt = { ...pending.recordedAt, [sender]: time }
         },
         text: (piece) => {
           if (!live) return
