@@ -471,7 +471,8 @@ describe('Settings, in Loggia', () => {
     await flush()
     const title = root.querySelector('#settings-title')
     // Four sections, each under its heading, with Models and
-    // Permissions under headings of their own inside Agent and You.
+    // Permissions under headings of their own inside Agent and You; and the
+    // switches, the pause between messages', the connectors' and the shell's.
     const HEADINGS = '[data-testid=settings-section-title], [data-testid=settings-sub], [data-testid=settings-subheading]'
     const PARTS = {
       profile: '[data-testid=profile]',
@@ -503,11 +504,12 @@ describe('Settings, in Loggia', () => {
       name: 'Rowan',
       arc: undefined,
       user: [W.settings.user, 'Ines'],
-      parts: ['switch-label', 'switch-state', 'switch-track', 'switch-label', 'switch-state', 'switch-track'],
+      parts: Array(3).fill(['switch-label', 'switch-state', 'switch-track']).flat(),
     })
     expect(order).toEqual([
       W.settings.agentHeading,
       'profile',
+      'switch',
       W.settings.modelsHeading,
       W.connections.heading,
       W.connections.add,

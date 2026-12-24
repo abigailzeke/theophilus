@@ -410,6 +410,7 @@ async function run({ name, viewport, theme }) {
       models: 'ConversationThe agent’s replies.DefaultFableSonnetOpusHaiku',
       log: 'View log',
       says: [
+        'Replies arrive one message at a time, as a person would send them.',
         'The agent’s replies.',
         'The model that updates memory. A more capable model writes more accurate memories.',
         'Takes effect from the next reply or memory update.',

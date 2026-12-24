@@ -8,8 +8,9 @@
 // order, each with its heading and its line, and what each holds; that
 // "New session" is nowhere in it, and the account's usage is the week's,
 // under the context, an empty track while there is no reading; Models' two
-// roles; Settings' looks against the theme, at rest and each control
-// focused by the keyboard; on a laptop, that the index beside the sections
+// roles; "Pause between messages", turned off and on, held while the server
+// is slow to answer, and refused; Settings' looks against the theme, at rest
+// and each control focused by the keyboard; on a laptop, that the index beside the sections
 // moves to each, by the pointer and by the keyboard, and marks the one in
 // view as the user scrolls; on a phone, that there is no index. It chooses
 // Dark on a light system and Light on a dark one, and measures Settings in
@@ -41,7 +42,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { QUIET, heard, listen, measure, quiet } from './drive.mjs'
+import { QUIET, heard, listen, measure, quiet, refuse } from './drive.mjs'
 import { faceLook, focusByKeyboard } from './messages-look.mjs'
 import { indexLook, selectLook, switchLook } from './kit/controls.mjs'
 import { alertLook, barLook } from './kit/display.mjs'
@@ -278,6 +279,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     { id: '2e3d4c5b6a7f8e9d0c1b2a3f4e5d6c7b', tool: 'Write', path: '/Users/ines/Workspace/Florence.md' },
     { id: '3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c', tool: 'WebFetch', host: 'trenitalia.com' },
   ]
+  // The pause between a reply's messages on, as on a new install.
+  stub.state.paced.on = true
   stub.state.models.defaults = { conversation: 'opus', memory: 'opus' }
   // The week's usage, as Claude Code reports it, three days from its reset.
   stub.state.usage = { window: 604800, used: 0.24, resets_at: new Date(Date.now() + 3 * 24 * 60 * MINUTE).toISOString() }
@@ -345,6 +348,8 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     )
     assert.deepEqual(savesMemory(settingsText), [], 'Settings says no save beside memory or session')
 
+    await pause(page, stub, screen)
+
     // The index: beside the sections on a laptop, none on a phone.
     const index = await page.$eval('[data-testid=settings-index]', (nav) => ({ display: getComputedStyle(nav).display, items: [...nav.querySelectorAll('button')].map((button) => [button.textContent.trim(), button.getAttribute('aria-current')]) }))
     if (name === 'laptop') {
@@ -390,7 +395,10 @@ async function run({ name, viewport, theme, agent = 'Rowan' }) {
     await page.focus('#settings-agent')
     await page.keyboard.press('Tab')
     await sleep(300)
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'Tab goes from the agent\'s heading, past the portrait and the name, to the first model')
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'paced-bubbles', 'Tab goes from the agent\'s heading, past the portrait and the name, to the pause between messages')
+    await page.keyboard.press('Tab')
+    await sleep(300)
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'model-conversation', 'and then to the first model')
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], `${label}: the model's select, focused`)
     for (const control of [...(name === 'laptop' ? ['#settings-index-agent'] : []), '[data-testid=grant-remove]', '#open-log']) {
       await focusByKeyboard(page, control)
@@ -564,6 +572,48 @@ async function waitCurrent(page, key) {
     const seen = await page.$eval('[data-testid=settings-index] button[aria-current]', (each) => each.id).catch(() => null)
     throw new Error(`waited for ${key} to be marked in the index; saw ${seen}: ${error.message}`)
   }
+}
+
+// "Pause between messages", directly under the agent's name and on: turned
+// off, held at the choice while the server is slow, and the server told;
+// refused, back to what the server holds, with the reason under it; and on
+// again.
+async function pause(page, stub, screen) {
+  const seen = () =>
+    page.$eval('#paced-bubbles', (row) => ({
+      on: row.getAttribute('aria-checked'),
+      state: row.querySelector('[data-slot=switch-state]').textContent.trim(),
+      held: row.getAttribute('aria-disabled'),
+      focused: document.activeElement === row,
+      says: document.querySelector('[data-testid=pause] [role=alert]')?.textContent.trim() ?? null,
+    }))
+  const under = await page.$eval('[data-testid=profile]', (profile) => [...profile.nextElementSibling.querySelectorAll('[data-slot=switch-label], [data-testid=settings-says]')].map((words) => words.textContent.trim()))
+  assert.deepEqual(under, ['Pause between messages', 'Replies arrive one message at a time, as a person would send them.'], 'the pause stands directly under the agent’s name')
+  const ON = { on: 'true', state: 'On', held: null, focused: true, says: null }
+  const OFF = { ...ON, on: 'false', state: 'Off' }
+  stub.state.paced.delay = 600
+  await page.focus('#paced-bubbles')
+  await page.click('#paced-bubbles')
+  await page.waitForSelector('#paced-bubbles[aria-busy=true]')
+  assert.deepEqual(await seen(), { ...OFF, held: 'true' }, 'at the choice, and held, while the server has not answered')
+  await screen('02a-pause-held', 'the pause, held', '[data-testid=pause]')
+  await page.waitForSelector('#paced-bubbles:not([aria-busy])')
+  assert.deepEqual([await seen(), stub.state.paced.on], [OFF, false], 'off, here and on the server')
+  await screen('02b-pause-off', 'the pause, off', '[data-testid=pause]')
+  stub.state.paced.delay = 0
+  stub.state.paced.refused = { status: 500, error: 'settings_unreadable', message: 'The settings file cannot be read.' }
+  refuse(500, '/api/paced-bubbles')
+  await page.click('#paced-bubbles')
+  await page.waitForSelector('[data-testid=pause] [role=alert]')
+  const refused = await seen()
+  assert.deepEqual({ ...refused, says: null }, OFF, 'refused, it is as the server holds it')
+  assert.ok(refused.says, 'and says why')
+  await screen('02c-pause-refused', 'the pause, refused', '[data-testid=pause]')
+  stub.state.paced.refused = null
+  await page.click('#paced-bubbles')
+  await page.waitForFunction(() => !document.querySelector('#paced-bubbles[aria-busy], [data-testid=pause] [role=alert]'))
+  assert.deepEqual([await seen(), stub.state.paced.on], [ON, true], 'on again, here and on the server')
+  await page.evaluate(() => document.activeElement?.blur())
 }
 
 function appearance(page) {

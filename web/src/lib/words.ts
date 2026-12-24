@@ -1308,6 +1308,10 @@ export const W = {
     // bar, and Appearance (in You) with its three choices.
     sectionsIndex: 'Settings sections',
     agentSays: 'Who the agent is, and the models it runs on.',
+    // The pause between a reply's messages (in Agent), and what it does
+    // when it is on.
+    pause: 'Pause between messages',
+    pauseSays: 'Replies arrive one message at a time, as a person would send them.',
     sessionHeading: 'Session',
     sessionSays: 'How full this session’s context is.',
     contextResets: 'Updating memory resets the context.',

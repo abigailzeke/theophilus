@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // SettingsPanel: the Settings screen, in four sections, each with a
 // heading and a line describing it:
-// - Agent: the agent's portrait and name, then ModelsGroup and
-//   ConnectionsGroup;
+// - Agent: the agent's portrait and name, then PauseSwitch, ModelsGroup
+//   and ConnectionsGroup;
 // - Session: the open session's context usage;
 // - You: the user's name, this device's appearance, and the permissions.
 //   Each saved permission is described in the words "Always allow" used,
@@ -37,6 +37,7 @@ import { APPEARANCES, appearanceKept, appliedAppearance, chooseAppearance, follo
 import { useNow } from '../lib/clock'
 import { contextHalf, contextReading, type ContextNumbers } from '../lib/context'
 import { grantWords } from '../lib/grants'
+import { refusalWords, type Refused } from '../lib/settings-refusal'
 import { usageReading } from '../lib/usage'
 import { underTop } from '../lib/viewport'
 import { W } from '../lib/words'
@@ -44,6 +45,7 @@ import AgentPortrait from './AgentPortrait.vue'
 import ConnectionsGroup from './ConnectionsGroup.vue'
 import MeterBar from './MeterBar.vue'
 import ModelsGroup from './ModelsGroup.vue'
+import PauseSwitch from './PauseSwitch.vue'
 import SettingsIndex from './SettingsIndex.vue'
 import WordsText from './WordsText'
 
@@ -61,13 +63,6 @@ const removing = ref<Record<string, boolean>>({})
 // focus.
 const switching = ref(false)
 
-function refused(result: { kind: 'unreachable' } | { kind: 'refused'; error: string }): string {
-  if (result.kind === 'unreachable') return W.settings.unreachable
-  if (result.error === 'unknown_grant') return W.settings.unknown_grant
-  if (result.error === 'settings_unreadable') return W.settings.settings_unreadable
-  return W.settings.failed
-}
-
 // Reads the grants and the shell setting from the server, and shows them.
 // Returns whether the read succeeded.
 async function read(): Promise<boolean> {
@@ -75,7 +70,7 @@ async function read(): Promise<boolean> {
   const result = await api.grants()
   reading.value = false
   if (!result.ok) {
-    sentence.value = refused(result)
+    sentence.value = refusalWords(result)
     return false
   }
   grants.value = result.data.grants
@@ -87,8 +82,8 @@ async function read(): Promise<boolean> {
 // After a change or removal whose answer was lost or refused, reads the
 // settings again and shows what the server holds. The server may have
 // applied the change before the answer was lost.
-async function readAgain(result: { kind: 'unreachable' } | { kind: 'refused'; error: string }) {
-  const said = refused(result)
+async function readAgain(result: Refused) {
+  const said = refusalWords(result)
   if (await read()) sentence.value = result.kind === 'unreachable' ? W.settings.reread : said
 }
 
@@ -305,6 +300,9 @@ const agent = computed(() => props.names?.agent ?? '')
               <dt data-testid="profile-label" class="text-sm text-muted-foreground">{{ W.settings.agent }}</dt>
               <dd data-testid="profile-name" class="text-xl font-semibold tracking-normal wrap-anywhere"><bdi>{{ agent }}</bdi></dd>
             </dl>
+          </CardContent>
+          <CardContent>
+            <PauseSwitch />
           </CardContent>
           <ModelsGroup :noticed="props.noticed" />
           <!-- Connections draws its own groups of the card. -->

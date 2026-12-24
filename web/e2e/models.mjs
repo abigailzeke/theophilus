@@ -194,7 +194,7 @@ async function run({ name, viewport, theme }) {
     await sleep(300)
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'rest'), [], 'the field at rest')
     assert.equal(await page.$('[data-testid=model-row] [data-slot=field-error]'), null, 'no sentence in error at rest')
-    await page.focus('#settings-agent')
+    await page.focus('#paced-bubbles')
     await page.keyboard.press('Tab')
     await sleep(300)
     assert.deepEqual(await page.$eval('#model-conversation', selectLook, 'focused'), [], 'the field focused by the keyboard')
