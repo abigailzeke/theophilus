@@ -9,6 +9,7 @@ import pytest
 from palace.core.memory import Memory
 from palace.inbound.tools import INSTRUCTIONS, TOOLS
 from palace.outbound.sqlite import SqliteDatabase
+from palace.ports.db import StorageUnavailable
 from support import HOST_KEY, Client, record, said
 
 NAMES = [tool.name for tool in TOOLS]
@@ -139,17 +140,19 @@ def test_each_read_has_three_seconds_and_ends_with_its_caller(
 
 def test_the_tools_that_need_no_memory_answer_without_one(serve, tmp_path):
     """While it is still being opened, and when it did not open."""
-    database = SqliteDatabase(tmp_path / "memory.db", lambda: "no key")
+    def key():
+        raise StorageUnavailable("key_missing", "its key is missing")
+
+    database = SqliteDatabase(tmp_path / "memory.db", key)
     host = Client(serve(Memory(database, lambda: 4)).port, HOST_KEY)
-    for why in ("opening", "failed"):
+    for why in ("opening", "key_missing"):
         assert json.loads(host.call("record_message", **said("k", "a")
-                                    ).failure)["kind"] == \
-            "storage_unavailable"
+                                    ).failure)["reason"] == why
         assert host.call("change_settings", changes={
             "day_start_hour": 5}).held == host.call("read_settings").held
         assert host.call("read_log", after=None, limit=1).held
         if why == "opening":
-            with pytest.raises(ValueError):
+            with pytest.raises(StorageUnavailable):
                 database.open()
 
 
