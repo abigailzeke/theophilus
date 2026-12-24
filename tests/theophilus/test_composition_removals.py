@@ -191,6 +191,8 @@ def test_no_file_that_was_sent_is_removed_and_each_one_listed_is_served(
     assert set(used.files) - lying(used) == removed
     if shown is None:
         return
+    # A record that was gone is filled anew, by this start.
+    assert theophilus.record.filled()
     found = listed(theophilus)
     assert found == {used.files[name] for name in shown}
     for id in found:

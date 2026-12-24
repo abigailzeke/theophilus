@@ -350,6 +350,8 @@ class KeptMemory:
                     yield session, update
 
         try:
+            # The memory asks the record as it opens, whether it may: what
+            # waits is read, and so it is open, before the write begins.
             added = self._record.fill(messages(), self._waiting(), updates())
         except UNREACHABLE:
             raise
