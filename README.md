@@ -151,7 +151,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 - The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach.
 - The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
 - The volumes are not backed up. Removing them deletes the memory and the conversation.
-- Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts. It removes no other file under `uploads/` in the Workspace: the files that were sent stay, and are yours to remove.
+- Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts, and at each start what is left of uploads that were cut off. It removes no other file under `uploads/` in the Workspace. The files that were sent stay, and so does a file whose message Theophilus was stopped before recording. They are yours to remove.
 - A file is opened by its path in the Workspace. Once moved or removed, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
@@ -207,7 +207,7 @@ It removes the program, the launch agents and `Runs`, and asks for confirmation 
 
 ### Limitations
 
-- Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts. It removes no other file under `uploads/` in the Workspace: the files that were sent stay, and are yours to remove.
+- Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts, and at each start what is left of uploads that were cut off. It removes no other file under `uploads/` in the Workspace. The files that were sent stay, and so does a file whose message Theophilus was stopped before recording. They are yours to remove.
 - A file is opened by its path in the Workspace. Once moved or removed, or when the Workspace is changed at an update, it stays in the conversation by its name and can no longer be opened.
 - Background shell commands are turned off for the agent, and a command that reaches its timeout is stopped.
 - The log is not encrypted, and keeps the path of each file the agent reads, writes or edits with Claude Code's file tools, of each file it presents, and of each file deleted from the Files view.
