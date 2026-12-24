@@ -133,17 +133,18 @@ export function heldOver(page, scroller, over) {
   })
 }
 
-// The top's ground, read from pixels over the view made the colour it is
-// furthest from, black in light and white in dark. A column at the top's
-// left edge, where it holds nothing, is read a row for each of the device's
-// pixels: the share of the page's ground in each row, and the first row's
-// colour, with the theme-color for the scheme.
-export async function groundDrawn(page, scroller) {
-  const given = await page.evaluate(() => {
-    const top = document.querySelector('[data-testid=top]').getBoundingClientRect()
+// The top's ground, or that of the `part` which lies there in its place,
+// read from pixels over the view made the colour it is furthest from, black
+// in light and white in dark. A column at the top's left edge, where it holds
+// nothing, is read a row for each of the device's pixels: the share of the
+// page's ground in each row, and the first row's colour, with the theme-color
+// for the scheme.
+export async function groundDrawn(page, scroller, part = TOP) {
+  const given = await page.evaluate((part) => {
+    const top = document.querySelector(part).getBoundingClientRect()
     const meta = [...document.querySelectorAll('meta[name=theme-color]')].find((each) => !each.media || matchMedia(each.media).matches)
     return { dark: matchMedia('(prefers-color-scheme: dark)').matches, y: top.top, height: top.height, ground: window.e2e.colour('background'), themeColour: meta?.content ?? '' }
-  })
+  }, part)
   const picture = await overColour(page, scroller, given.dark ? 'white' : 'black', () => page.screenshot({ clip: { x: 1, y: given.y, width: 2, height: given.height }, encoding: 'base64' }))
   const rows = await page.evaluate(rowsOf, picture)
   const mean = (colour) => (colour[0] + colour[1] + colour[2]) / 3

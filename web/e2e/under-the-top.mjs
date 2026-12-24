@@ -20,15 +20,17 @@
 // status area, from the screen's own edge, behind the clock, which holds 4.5
 // to 1 over whatever passes beneath it, while no word and no control of the
 // top stands in that area, over any view; and a picture opened over the App,
-// fitted or zoomed, never reaches that area, nor does a control over it. Over a view all black and all white
-// each word of the top holds 4.5 to 1, and each mark and the circle of the
-// agent's initial 3 to 1. The words and marks hold it too, taken off, against
-// the least favourable pixel of their boxes while his text, her tile, and a
-// picture of his and one of hers, black in light and white in dark, pass
-// behind them; the memory line is in the ink. As his text and her tile pass
-// beneath the top, their letters are seen between the glasses as much as the
-// height lets them be: a quarter, half and three quarters of the way down, by
-// a quarter, by half and by three quarters.
+// fitted or zoomed, never reaches that area, nor does a control over it. At
+// the first start, which has no top, a ground of the same fade lies there,
+// below which the form begins and the keyboard's focus stays. Over a view all
+// black and all white each word of the top holds 4.5 to 1, and each mark and
+// the circle of the agent's initial 3 to 1. The words and marks hold it too,
+// taken off, against the least favourable pixel of their boxes while his
+// text, her tile, and a picture of his and one of hers, black in light and
+// white in dark, pass behind them; the memory line is in the ink. As his text
+// and her tile pass beneath the top, their letters are seen between the
+// glasses as much as the height lets them be: a quarter, half and three
+// quarters of the way down, by a quarter, by half and by three quarters.
 // Where nothing is blurred, in a browser without the property or while the
 // user asks for less transparency or for more contrast, nothing of one is
 // seen there, nor through a glass, the arrow's to the latest message among
@@ -80,6 +82,7 @@ const MODES = [
 const CONVERSATION = 'main[data-testid=conversation-view]'
 const LOG = '[data-testid=log-screen]'
 const SETTINGS = '[data-testid=settings-page]'
+const NAMES = '[data-testid=names-form]'
 const TOP = '[data-testid=top]'
 const VIEWER = '[data-testid=picture-viewer]'
 // Past the kit's transitions, the longest of which is the theme's base.
@@ -148,13 +151,14 @@ function earlier() {
 // The App over a conversation, of 60 messages unless others are given,
 // with the earlier sessions above it, or none, and the bytes of every
 // message's file from the file `picture`, where one is given; with other
-// settings of the system's than its theme, as `features`; and, `unblurred`,
+// settings of the system's than its theme, as `features`; at its first start,
+// which has no names yet, as `firstStart`; and, `unblurred`,
 // in a browser that has no backdrop-filter, by either of its names, as one
 // has none whose stylesheet names a property it does not know.
-async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, picture = null, features = [], unblurred = false } = {}) {
+async function open({ viewport, theme }, { messages = conversation(60), withEarlier = true, picture = null, features = [], firstStart = false, unblurred = false } = {}) {
   const files = Object.fromEntries(messages.flatMap((message) => message.files ?? []).map(({ id, name, direction }) => [`/api/files/${id}`, { type: 'image/png', path: picture, name, direction }]))
   const stub = createStub({ root: APP, fixtures: { ...fixtures, files: { ...fixtures.files, ...files } } })
-  stub.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines' }
+  stub.state.names = firstStart ? { confirmed: false, agent: '', user: '' } : { confirmed: true, agent: 'Rowan', user: 'Ines' }
   // Updated, so that the memory line stands with both its times.
   const from = (hours) => new Date(Date.now() + hours * 3600000).toISOString()
   stub.state.memory = { latest: 'done', updated_at: from(-6.5), day_start_hour: 4, next_update_at: from(3.5) }
@@ -207,7 +211,7 @@ async function open({ viewport, theme }, { messages = conversation(60), withEarl
     })
   })
   await page.goto(url, { waitUntil: 'networkidle0' })
-  await page.waitForSelector('#composer-text')
+  await page.waitForSelector(firstStart ? NAMES : '#composer-text')
   await page.waitForFunction((count) => document.querySelectorAll('[data-testid=agent-message], [data-testid=user-message]').length >= count, {}, messages.length)
   if (picture) {
     // Each picture loads as it nears the view.
@@ -471,6 +475,11 @@ async function bannerShown(page) {
 const STATUS_AREA = 62
 const CLOCK = { y: 25, height: 15 }
 const CLOCK_INK = { light: { colour: 'black', ink: [0, 0, 0, 1] }, dark: { colour: 'white', ink: [255, 255, 255, 1] } }
+// Gives the page the area over it, as the phone does.
+async function giveStatusArea(page) {
+  const session = await page.createCDPSession()
+  await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: STATUS_AREA } })
+}
 // The least contrast of the clock and the signs, in `ink`, on what is drawn
 // where they stand, across the page.
 async function clockRead(page, { width }, ink) {
@@ -493,8 +502,7 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
   const { page, stub, close } = await open({ viewport, theme }, { messages, withEarlier: false, picture: WHOLE[theme] })
   stub.state.outputs = [{ path: 'plan.md', at: DOCUMENT, changed: Date.now() }]
   try {
-    const session = await page.createCDPSession()
-    await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: STATUS_AREA } })
+    await giveStatusArea(page)
     await page.waitForFunction((area) => document.querySelector('[data-testid=top]').getBoundingClientRect().height > area + 44, {}, STATUS_AREA)
     await sleep(SETTLED)
     const { alpha } = await groundDrawn(page, CONVERSATION)
@@ -557,6 +565,55 @@ async function beneathTheStatusArea({ size, viewport, theme }) {
       opened.fitted >= 4.5 && opened.zoomed >= 4.5 && opened.reach < 0 && opened.parts >= 2 && opened.above.length === 0, JSON.stringify(opened))
   } catch (error) {
     record(`${mode}: beneath the phone's status area, the walk`, false, error.message.split('\n')[0])
+  } finally {
+    await close()
+  }
+}
+
+// 9. The first start there, which has no top, and whose form scrolls once a
+// phone's keyboard is up.
+const NAMES_GROUND = '[data-testid=names-ground]'
+const KEYBOARD = 336
+async function firstStartBeneathTheStatusArea({ size, viewport, theme }) {
+  const mode = `${size}, ${theme}`
+  const { page, close } = await open({ viewport, theme }, { messages: [], withEarlier: false, firstStart: true })
+  try {
+    await giveStatusArea(page)
+    await sleep(SETTLED)
+    const { colour, ink } = CLOCK_INK[theme]
+    const clock = await overColour(page, NAMES, colour, () => clockRead(page, viewport, ink))
+    console.log(`  ${mode}: at the first start, the phone's clock and signs, ${colour}, ${clock.toFixed(2)} to 1 at the least over a view all ${colour}`)
+    record(`${mode}: with the page beneath the phone's status area, the clock and the signs hold 4.5 to 1 at the first start too, over a view all ${colour}`, clock >= 4.5, `${clock.toFixed(2)} to 1`)
+    // How far below the ground's foot the first of the form's words, controls
+    // and marks begins, and its photo's control.
+    const belowTheGround = () => page.evaluate((names, ground) => {
+      const foot = document.querySelector(ground).getBoundingClientRect().bottom
+      const form = document.querySelector(names)
+      const parts = [...form.querySelectorAll('button, input, svg'), ...window.e2e.texts(form)].filter((part) => !window.e2e.unseen(part))
+      const from = (part) => Math.round(part.getBoundingClientRect().top - foot)
+      return { first: Math.min(...parts.map(from)), photo: from(form.querySelector('[data-testid=photo-control] button')) }
+    }, NAMES, NAMES_GROUND)
+    const rest = await belowTheGround()
+    // The keyboard up, the photo's control scrolled half way up the ground,
+    // and Shift+Tab onto it from the first field.
+    await page.setViewport({ ...viewport, height: viewport.height - KEYBOARD })
+    await sleep(SETTLED)
+    await page.$eval(NAMES, (form, by) => (form.scrollTop = by), rest.photo + STATUS_AREA)
+    await page.$eval('#name-agent', (field) => field.focus({ preventScroll: true }))
+    await frames(page)
+    const under = await belowTheGround()
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    await sleep(SETTLED)
+    const back = { ...(await belowTheGround()), focused: await page.evaluate(() => document.activeElement.closest('[data-testid=photo-control]') !== null) }
+    record(`${mode}: with the page beneath the phone's status area, the first start's form begins below the ground that lies there, and a control under it, with the keyboard up, is brought out below it by Tab`,
+      rest.first >= 0 && under.photo < 0 && back.focused && back.photo >= 0, JSON.stringify({ rest, under, back }))
+    const { alpha } = await groundDrawn(page, NAMES, NAMES_GROUND)
+    const furthest = furthestFromEven(alpha)
+    record(`${mode}: at the first start, that ground is whole at the screen's own edge, and falls evenly from there to nothing at its foot`, furthest.off <= 0.02, JSON.stringify({ rows: alpha.length, ...furthest }))
+  } catch (error) {
+    record(`${mode}: the first start beneath the phone's status area, the walk`, false, error.message.split('\n')[0])
   } finally {
     await close()
   }
@@ -718,6 +775,7 @@ try {
     await wordsOverAPicture({ size, viewport, theme })
     if (size === 'phone') await whereNothingIsBlurred({ size, viewport, theme })
     if (size === 'phone') await beneathTheStatusArea({ size, viewport, theme })
+    if (size === 'phone') await firstStartBeneathTheStatusArea({ size, viewport, theme })
   }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
