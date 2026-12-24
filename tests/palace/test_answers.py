@@ -127,6 +127,27 @@ def test_a_body_with_no_length_is_refused(agent):
                       transfer_encoding="chunked").status == 411
 
 
+@pytest.mark.parametrize("name, beside, status", [
+    ("Host", None, 403), ("Host", "Host: example.com", 403),
+    ("Authorization", None, 401),
+    ("Authorization", "Authorization: Bearer no", 401),
+    ("Content-Length", None, 411),
+    ("Content-Length", "Content-Length: 5", 411),
+    ("Content-Length", "Transfer-Encoding: chunked", 411)])
+def test_a_request_that_may_be_read_in_two_ways_is_refused(server, name,
+                                                           beside, status):
+    """A header sent twice, with the same or with another, and a length beside
+    a coding, by which the body would end elsewhere. Whoever passed the
+    request on may have gone by the one, and this server by the other."""
+    whole = _discover(server)
+    [line] = [each for each in whole.split(b"\r\n")
+              if each.startswith(name.encode())]
+    other = beside.encode() if beside else line
+    for both in ((line, other), (other, line)):
+        sent = whole.replace(line, b"\r\n".join(both))
+        assert _told(server, sent) == (status, -32600), both
+
+
 def test_a_length_that_is_no_number_is_refused(agent):
     for length in ("-5", "0x10", "1.5", ""):
         answer = agent.send(DISCOVER, content_length=length)
