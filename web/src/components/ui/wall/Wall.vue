@@ -102,7 +102,8 @@ watch([order, held], ([, now], [, was]) => {
 // What has the focus loses it as its thing is written elsewhere in the page,
 // and is given it back once the wall is drawn, which may be more than once
 // for one change; or as its thing is made inert in the hand, and is given it
-// back once that is let go.
+// back once that is let go. It is never taken from what the user has moved it
+// to meanwhile.
 let focused: HTMLElement | null = null
 onBeforeUpdate(() => {
   const { activeElement } = document

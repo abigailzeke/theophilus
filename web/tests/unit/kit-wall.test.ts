@@ -107,6 +107,24 @@ describe('the wall', () => {
     await nextTick()
     expect([...seen, has()]).toEqual([null, 'b', null, 'b', null])
   })
+
+  it('leaves the focus where the user has moved it to while a thing that had it was held, beside the wall or on it, once that is let go, however', async () => {
+    const button = (name: string) => [...root.querySelectorAll('button')].find((each) => each.textContent!.startsWith(name))!
+    const beside = document.body.appendChild(document.createElement('input'))
+    const kept: boolean[] = []
+    for (const to of [beside, button('c')]) for (const go of [() => on('b', 'pointerup'), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+      button('b').focus()
+      await lift('b')
+      button('b').blur()
+      to.focus()
+      go()
+      await nextTick()
+      kept.push(document.activeElement === to)
+      on('b', 'pointerup')
+    }
+    beside.remove()
+    expect(kept).toEqual([true, true, true, true])
+  })
 })
 
 describe('a thing that is carried', () => {
