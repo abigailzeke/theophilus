@@ -111,6 +111,15 @@ describe('the orders that single presses make', () => {
     expect(stepped(things, 2, 'c', 1)).toEqual(['a', 'b', 'd', 'c', 'e'])
   })
 
+  it('never take a thing the other way: an order that would is passed over for one that does not', () => {
+    // Of four columns: given before c, d is too wide for the last column,
+    // where e and f come forward, so that d would be drawn after them.
+    const things = [row(2, 3, 'a'), row(1, 3, 'b'), row(1, 4, 'c'), row(2, 3, 'd'), row(1, 1, 'e'), row(1, 2, 'f')]
+    expect(drawn(things, 4)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+    expect(drawn(moved(things, 'd', 'c'), 4)).toEqual(['a', 'b', 'e', 'f', 'd', 'c'])
+    expect(stepped(things, 4, 'd', -1)).toEqual(['a', 'd', 'b', 'c', 'e', 'f'])
+  })
+
   it('are the order given, whatever is drawn, with the one thing moved and every other where it was, over 6,000 walls of one to six columns', () => {
     const next = numbers(23)
     const found = { orders: 0, 'drawn otherwise than given': 0, 'another moved': 0, 'first, and changed': 0 }

@@ -281,6 +281,13 @@ describe('the dashboard', () => {
     expect(one.state.panels.map(({ failure, unanswered, at }) => [failure, unanswered, at])).toEqual([[null, false, one.clock.now], [null, false, one.clock.now]])
   })
 
+  it('says of every panel that it could not be read again, the hidden ones too, so that it is known where none is shown', async () => {
+    const one = await opened(...['away', 'gone'].map((id) => panel(id, { shown: false, blocks: [] })))
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    expect(one.state.panels.map(({ shown, failure, unanswered }) => [shown, failure, unanswered])).toEqual([[false, 'unreachable', true], [false, 'unreachable', true]])
+  })
+
   it('gives each panel’s glance, once it could not be read again, that it failed and how old what it holds is, but no age to a tool’s state', async () => {
     const one = await opened(panel('usage'), panel('fares', { tool: 'connection:fares', state: 'needs sign-in', blocks: [] }))
     const { at } = one.state.panels[0]

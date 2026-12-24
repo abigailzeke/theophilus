@@ -209,6 +209,8 @@ describe('a tile whose panel is being read', () => {
     for (const given of [{ at: null }, { at: null, failure: 'memory_unavailable', refreshing: true }, { at: null, failure: 'failed', refreshing: true, count: 3 }]) {
       const { root, part } = await tile({ title: 'Calendar of mine', ...given })
       expect(root.querySelectorAll('[data-slot=skeleton]').length).toBeGreaterThan(2)
+      // The shapes say that it is being read, asked for again or not.
+      expect(root.querySelector('[data-slot=spinner]')).toBeNull()
       expect([part('tile-lead'), part('tile-failed'), part('tile-age'), part('tile-count'), part('panel-tile')!.dataset.ground]).toEqual([null, null, null, null, 'plain'])
       expect(part('tile-title')!.getAttribute('aria-label')).toBe(isolated('Calendar of mine'))
       expect([...root.querySelectorAll('[role=status]')].map((each) => each.textContent)).toEqual([`${isolated('Calendar of mine')} is loading`])
