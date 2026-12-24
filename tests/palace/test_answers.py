@@ -119,6 +119,16 @@ def test_a_length_that_is_no_number_is_refused(agent):
         assert (answer.status, answer.code) == (400, -32600)
 
 
+def test_a_length_is_read_whatever_zeros_are_before_it(agent, capsys):
+    length = len(json.dumps(DISCOVER).encode())
+    for zeros, given, status in (("0" * 5_000, length, 200),
+                                 ("0" * 5_000, "", 400),
+                                 ("", "9" * 5_000, 413)):
+        assert agent.send(DISCOVER, content_length=f"{zeros}{given}"
+                          ).status == status
+    assert capsys.readouterr().err == ""
+
+
 def test_a_body_over_eight_mebibytes_is_refused(agent):
     largest = 8 * 1024 * 1024
     padded = json.dumps(DISCOVER).encode()

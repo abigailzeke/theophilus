@@ -483,7 +483,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not (length.isascii() and length.isdigit()):
             raise Refusal(400, mcp.INVALID_REQUEST,
                           "The body's length is not a number.")
-        if len(length.lstrip("0")) > len(str(BODY)) or int(length) > BODY:
+        # Python reads a number of so many digits only, zeros among them.
+        length = length.lstrip("0") or "0"
+        if len(length) > len(str(BODY)) or int(length) > BODY:
             raise Refusal(413, mcp.INVALID_REQUEST,
                           f"A body has at most {BODY:,} bytes.")
         if "100-continue" in map(str.lower, self._given("Expect")):
