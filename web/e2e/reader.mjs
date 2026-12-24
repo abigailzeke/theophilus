@@ -28,8 +28,8 @@
 //    beneath it; scrolled, a table crossing the top's lower edge is stacked
 //    beneath the top; the top draws no ground of its own over it, and its
 //    ground, read from pixels with the reader made one colour, is the
-//    page's at its upper edge, falls without a step, and has faded at its
-//    foot; and Tab backwards from the end of a long document leaves every
+//    page's at its upper edge, and falls evenly to nothing at its foot;
+//    and Tab backwards from the end of a long document leaves every
 //    stop wholly below the top, placed by the browser with no view moved by
 //    the App.
 // 3. Every state, each said in one container that stays, a status, a
@@ -612,7 +612,7 @@ async function walk(server, mode, samples) {
     const start = await page.evaluate(atStart, READER)
     record(`${where}: at the reader's start its first content stands wholly below the top, and its scroller reaches up beneath the top`, start.gap >= 0 && start.reach <= 0.5, JSON.stringify(start))
     const top = await topLook(page, READER)
-    record(`${where}: over the reader the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, falls without a step to the theme's strength 40% of the way down, and is at most 0.08 at its foot; it is as tall as over the conversation; and its words and its controls stand each on a glass, and hold their contrast over a view all black and all white`, top.length === 0, top.join(' | '))
+    record(`${where}: over the reader the top draws no ground of its own; its ground, read from pixels, is the page's at full strength in the theme-color at its upper edge, and falls evenly to nothing at its foot; it is as tall as over the conversation; and its words and its controls stand each on a glass, and hold their contrast over a view all black and all white`, top.length === 0, top.join(' | '))
     const crossing = await page.evaluate(underTheTop, READER, '[data-testid=document-table]')
     record(`${where}: scrolled, the table crosses the top's lower edge and is stacked beneath the top there`, crossing.crosses && crossing.stacked, JSON.stringify(crossing))
     await sleep(SETTLED)

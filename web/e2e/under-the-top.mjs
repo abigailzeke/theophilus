@@ -13,21 +13,23 @@
 // no edge of its own, and is as tall as over every other: its ground is a
 // layer of its own beneath its words, no mask lies on the words, and every
 // word and every control of the top stands on a glass of the kit's. Read
-// from pixels over a view made black in light and white in dark, that
-// ground is the page's own at full strength at the top's upper edge, the
-// theme-color, falls without a step to the theme's strength 40% of the way
-// down, is no stronger below it, and at its foot, where no line is drawn,
-// is at most 0.08. Over a view all black and all white each word of the top
-// holds 4.5 to 1, and each mark and the circle of the agent's initial 3 to
-// 1. The words and marks hold it too, taken off, against the least
-// favourable pixel of their boxes while his text, her tile, and a picture of
-// his and one of hers, black in light and white in dark, pass behind them;
-// the memory line is in the ink. No letter of his text or of her tile can be
-// read between the glasses as it passes beneath them. Where nothing is
-// blurred, in a browser without the property or while the user asks for less
-// transparency or for more contrast, nothing of one is seen there, nor
-// through a glass, the arrow's to the latest message among them, and every
-// word and mark holds its contrast still. And each control of
+// from pixels over a view made black in light and white in dark, that ground
+// is the page's own at full strength at the top's upper edge, the
+// theme-color, and falls evenly from there to nothing at its foot, where no
+// line is drawn; and where the page is drawn beneath a phone's status area,
+// it is whole over that area, and falls evenly from its foot. Over a view all
+// black and all white each word of the top holds 4.5 to 1, and each mark and
+// the circle of the agent's initial 3 to 1. The words and marks hold it too,
+// taken off, against the least favourable pixel of their boxes while his
+// text, her tile, and a picture of his and one of hers, black in light and
+// white in dark, pass behind them; the memory line is in the ink. As his text
+// and her tile pass beneath the top, their letters are seen between the
+// glasses as much as the height lets them be: a quarter, half and three
+// quarters of the way down, by a quarter, by half and by three quarters.
+// Where nothing is blurred, in a browser without the property or while the
+// user asks for less transparency or for more contrast, nothing of one is
+// seen there, nor through a glass, the arrow's to the latest message among
+// them, and every word and mark holds its contrast still. And each control of
 // the top, reached by the keyboard, draws the kit's ring, on whose inner
 // side is the page's ground, over a view all black and all white. Tab
 // backwards from the foot to the start of the conversation, and from the
@@ -60,7 +62,7 @@ import { logEntries } from './log-entries.mjs'
 import { inksBack, inksOff, leastUnder, overColour, pictureOf, ringSeen } from './pixels.mjs'
 import { fileObject } from './servers.mjs'
 import { createStub } from './stub.mjs'
-import { atStart, frames, heldOver, lettersBetween, lettersThrough, scrolled, tabBack, topLook, underTheTop, unread } from './top-look.mjs'
+import { atStart, evenly, frames, furthestFromEven, groundDrawn, heldOver, lettersBetween, lettersSeen, lettersThrough, scrolled, tabBack, topLook, underTheTop } from './top-look.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const APP = path.resolve(HERE, '../../src/theophilus/app_files')
@@ -433,6 +435,27 @@ async function whereNothingIsBlurred({ size, viewport, theme }) {
   }
 }
 
+// 8. The page drawn beneath a phone's status area, which the ground hides
+// whole, and from whose foot it falls.
+const STATUS_AREA = 62
+async function beneathTheStatusArea({ size, viewport, theme }) {
+  const mode = `${size}, ${theme}`
+  const { page, close } = await open({ viewport, theme }, { withEarlier: false })
+  try {
+    const session = await page.createCDPSession()
+    await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: STATUS_AREA } })
+    await page.waitForFunction((area) => document.querySelector('[data-testid=top]').getBoundingClientRect().height > area + 44, {}, STATUS_AREA)
+    await sleep(SETTLED)
+    const { alpha } = await groundDrawn(page, CONVERSATION)
+    const furthest = furthestFromEven(alpha, STATUS_AREA * viewport.deviceScaleFactor)
+    record(`${mode}: where the page is drawn beneath the phone's status area, the top's ground is whole over all of it, and falls evenly from its foot to nothing at the top's`, furthest.off <= 0.02, JSON.stringify({ rows: alpha.length, ...furthest }))
+  } catch (error) {
+    record(`${mode}: beneath the phone's status area, the walk`, false, error.message.split('\n')[0])
+  } finally {
+    await close()
+  }
+}
+
 try {
   for (const { size, viewport, theme } of MODES) {
     const mode = `${size}, ${theme}`
@@ -474,11 +497,11 @@ try {
       const hisLook = await topLook(page, CONVERSATION)
       record(`${mode}: scrolled, her tile crosses the top's lower edge and is stacked beneath the top there`, hers.crosses && hers.stacked, JSON.stringify(hers))
       record(`${mode}: scrolled, his tile crosses the top's lower edge and is stacked beneath the top there`, his.crosses && his.stacked, JSON.stringify(his))
-      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, falls without a step to the theme's strength 40% of the way down, and is at most 0.08 at its foot, with no line; every word and control stands on a glass, and holds its contrast over a view all black and all white, the circle of the initial with them; its memory line is in the ink`,
+      record(`${mode}: over them, the top draws no ground or edge of its own, and its ground, a layer beneath its words, is the page's at full strength at its upper edge, the theme-color, and falls evenly to nothing at its foot, with no line; every word and control stands on a glass, and holds its contrast over a view all black and all white, the circle of the initial with them; its memory line is in the ink`,
         herLook.length === 0 && hisLook.length === 0, [...herLook, ...hisLook].join('; '))
-      const passing = [await lettersBetween(page, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9), await lettersBetween(page, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)]
-      console.log(`  ${mode}: between the glasses, his letters and then hers, ${passing.map((each) => `${each.between} as sharp where they are ${each.below} below the top, in ${each.room} across`).join('; ')}`)
-      record(`${mode}: as his text and her tile pass beneath the top, no letter of either can be read between its glasses, each less than a tenth as sharp there as below the top`, passing.every(unread), JSON.stringify(passing))
+      const passing = [await lettersSeen(page, CONVERSATION, '[data-testid=agent-message] [data-testid=message-text]', -9), await lettersSeen(page, CONVERSATION, '[data-testid=user-message] [data-testid=message-text]', -6)]
+      console.log(`  ${mode}: between the glasses, his letters and then hers, ${passing.map((each) => each.map(({ down, share }) => `${share} of them seen at ${down} of the way down`).join(', ')).join('; ')}`)
+      record(`${mode}: as his text and her tile pass beneath the top, their letters are seen between its glasses evenly more the lower they stand, a quarter, half and three quarters of them a quarter, half and three quarters of the way down`, passing.every(evenly), JSON.stringify(passing))
       const rings = await ringsSeen(page)
       record(`${mode}: each control of the top, reached by the keyboard, draws the kit's ring, on whose inner side is the page's ground, against which it holds 3 to 1, over a view all black and all white`,
         rings.length === 8 && rings.every((ring) => ring.ok && ring.drawn === 'the theme\'s' && ring.onGround && ring.ratio >= 3), JSON.stringify(rings.filter((ring) => !ring.ok || ring.drawn !== 'the theme\'s' || !ring.onGround || ring.ratio < 3)))
@@ -614,6 +637,7 @@ try {
     await followsAfterTheWayBack({ size, viewport, theme })
     await wordsOverAPicture({ size, viewport, theme })
     if (size === 'phone') await whereNothingIsBlurred({ size, viewport, theme })
+    if (size === 'phone') await beneathTheStatusArea({ size, viewport, theme })
   }
   record(QUIET, quiet().length === 0, quiet().join(' | '))
 } catch (error) {
