@@ -28,6 +28,7 @@ def _refused(call, **given):
 def _pages(memory, id=None):
     pages = [memory.read_moments(id)]
     while pages[-1]["next"]:
+        assert len(pages) < 20
         pages.append(memory.read_moments(id, pages[-1]["next"]))
     return pages
 

@@ -164,9 +164,14 @@ def test_eight_thousand_characters_are_kept_and_one_more_is_not(memory):
     kind, told = _refused(memory, 1, _edit("", "x"))
     assert kind == "limit_reached"
     assert "8,003 characters long" in told and "3 more" in told
+    memory.edit_instructions(1, [_edit("\U0001f600" * 8_000,
+                                       "a" + "b" * 7_999)])
+    kind, told = _refused(memory, 2, _edit("a", "aa"))
+    assert kind == "limit_reached"
+    assert "8,001 characters long" in told and "1 more" in told
     # It is what all the edits leave that is measured.
-    memory.edit_instructions(1, [_edit("", "x" * 100), _edit(
-        "\U0001f600" * 8_000 + "\n\n", "")])
+    memory.edit_instructions(2, [_edit("", "x" * 100), _edit(
+        "a" + "b" * 7_999 + "\n\n", "")])
     assert len(_text(memory)) == 100
 
 

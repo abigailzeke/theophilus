@@ -400,6 +400,10 @@ def test_where_a_word_stands_is_counted_in_the_text_as_it_is(database):
     assert place == (200, 202)
     [[place]] = database.places([text], ["\u3070"], 800, 60, lambda: False)
     assert text[slice(*place)] == "\u306f\u3099"
+    # Nor from where its own word begins.
+    text = f"The boat, {TOKYO}\u99c5"
+    [[place]] = database.places([text], [TOKYO], 800, 60, lambda: False)
+    assert place == (10, 12)
 
 
 def test_every_character_of_these_scripts_is_a_token_of_its_own(database):
@@ -430,11 +434,28 @@ def test_every_character_of_these_scripts_is_a_token_of_its_own(database):
     "\u4e00", "\u3007", "\u3005", "\u3042", "\u30a2", "\u30fc", "\uff71",
     "\u3105", "\ua000", "\u0e01", "\u0e81", "\u1000", "\uaa60", "\u1780",
     "\u1950", "\u1980", "\u1a20", "\uaa80", "\U00011700", "\U00020000",
-    "\U00030000", "\U0001b001"])
+    "\U00030000", "\U0001b001", "\u31a0", "\u31f0", "\u3400", "\ua9e0"])
 def test_each_script_written_without_spaces_is_one_of_the_table(character):
     assert characters.written_without_spaces(character)
     assert characters.indexed(f"a{character}{character}b").split(" ")[:4] == \
         ["a", character, character, "b"]
+
+
+def test_what_unicode_added_last_and_what_it_composes_are_in_the_table():
+    """Whether this Python knows the first or not, which Unicode 16 brought.
+    The second is given as the character it stands for."""
+    assert characters.written_without_spaces("\U000116d0")
+    assert characters.indexed("\uf900").split(" ")[0] == "\u8c48"
+
+
+def test_the_second_index_holds_the_words_with_such_a_character_alone():
+    """Each such character by itself, every other stretch whole, and a
+    divider after each word."""
+    divider = "\ue000"
+    assert characters.indexed(f"The boat: {IN_2026_BOUGHT}, she said") == (
+        f"\u6771 \u4eac 2026 \u5e74 \u306b iPhone \u3092 \u8cb7 \u3063 "
+        f"\u305f {divider} J-POP \u304c 3.5 \u30ad \u30ed {divider}")
+    assert characters.looked_for("well-known") == "well-known"
 
 
 @pytest.mark.parametrize("text", [
@@ -469,13 +490,15 @@ def test_a_moment_is_a_row_with_the_day_it_was_kept(database):
 def test_the_current_version_of_a_moment_alone_is_searched(memory):
     """By both indexes, and by each word of the one before no more."""
     memory.keep_moment(f"The harbour {MET_AT_TOKYO}", "First")
-    memory.keep_moment(f"A boat {BRING_WATER}", "Second", "moment:1")
+    memory.keep_moment(f"A boat {BRING_WATER}", f"Second {KYOTO}\u3078",
+                       "moment:1")
     for gone in ("harbour", "first", TOKYO, "\u4f1a"):
         assert memory.search_text(gone)["rows"] == []
-    for there in ("boat", "second", WATER):
+    for there in ("boat", "second", WATER, KYOTO):
         [row] = memory.search_text(there)["rows"]
         assert row["id"] == "moment:1"
-        assert row["text"] == f"A boat {BRING_WATER}\nSecond"
+        assert row["text"] == (f"A boat {BRING_WATER}\n"
+                               f"Second {KYOTO}\u3078")
 
 
 def test_the_kinds_narrow_a_search_to_those_they_name(memory):
@@ -517,13 +540,13 @@ def test_a_page_takes_one_of_each_kind_in_turn(memory, messages, moments):
 def test_a_page_goes_on_with_the_kind_whose_turn_it_is(memory):
     """Though the page before it ended in the middle of a turn, since its
     rows are long."""
-    record(memory, *["harbour " + '"' * 780] * 50)
+    record(memory, *["harbour " + '"' * 760] * 50)
     for place in range(30):
         memory.keep_moment(f"harbour {place:03}", '"' * 299)
     pages = _pages(memory, "harbour")
     kinds = [row["id"].split(":")[0] for page in pages
              for row in page["rows"]]
-    assert any(len(page["rows"]) % 2 for page in pages[:-1])
+    assert len(pages[0]["rows"]) == 27
     assert kinds == ["message", "moment"] * 30 + ["message"] * 20
 
 
@@ -544,6 +567,7 @@ def test_the_longest_cursor_of_each_search_has_its_room():
 def _pages(memory, words, **asked):
     pages = [memory.search_text(words, **asked)]
     while pages[-1]["next"]:
+        assert len(pages) < 20
         assert len(pages[-1]["next"]) <= LONGEST
         pages.append(memory.search_text(words, cursor=pages[-1]["next"],
                                         **asked))

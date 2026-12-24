@@ -7,6 +7,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -267,6 +268,20 @@ def test_a_look_that_another_process_changed_the_file_in_is_made_again(
     assert driver.looked_at(path, MEMORY_KEY, look) == 1
     assert len(looks) == 2
     assert [each.name for each in path.parent.iterdir()] == ["memory.db"]
+
+
+def test_what_a_look_found_before_a_change_is_not_taken(changing):
+    """Though it is whole, since it may be of a moment that is over."""
+    path, look, looks = changing
+
+    def counted(connection):
+        [count] = connection.execute("SELECT count(*) FROM t").fetchone()
+        if not looks:
+            with suppress(driver.Error):
+                look(connection)
+        return count
+
+    assert driver.looked_at(path, MEMORY_KEY, counted) == 1
 
 
 def test_and_half_of_a_change_is_what_it_would_have_met(changing):
