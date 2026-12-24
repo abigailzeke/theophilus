@@ -124,6 +124,15 @@ def test_the_messages_of_an_older_memory_are_found_and_read_as_before(first):
     assert _names(first) == [COPY, "memory.db"]
 
 
+def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
+    """What stands after a NUL in it too."""
+    make_first(tmp_path, "a\x00 \u6771\u4eac\u99c5")
+    database = _opened(tmp_path)
+    assert len(Memory(database, lambda: 4).search_text("\u6771\u4eac")[
+        "rows"]) == 1
+    database.close()
+
+
 def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
     held = []
     for name in ("old", "new"):

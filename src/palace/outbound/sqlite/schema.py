@@ -51,8 +51,10 @@ and _characters the form characters.py gives it, for the scripts written
 without spaces. A trigger writes both in the transaction of the row. The
 second form is made by by_character, a function that the adapter gives each
 of its connections: without it no row is written at all, so that none is in
-one index and not in the other. Of a moment, what and note are its text, on
-two lines, and its new version takes the place of the one before in both."""
+one index and not in the other. It takes the bytes of a text, in UTF-8, since
+the driver hands a function a text only as far as its first NUL. Of a moment,
+what and note are its text, on two lines, and its new version takes the place
+of the one before in both."""
 
 from collections.abc import Callable
 
@@ -151,7 +153,7 @@ _VERSION_2 = (
         REPLACE INTO moments_text (rowid, text)
             VALUES (NEW.moment, NEW.what || char(10) || NEW.note);
         REPLACE INTO moments_characters (rowid, text) VALUES (NEW.moment,
-            by_character(NEW.what || char(10) || NEW.note));
+            by_character(CAST(NEW.what || char(10) || NEW.note AS BLOB)));
     END""",
     """CREATE TABLE instructions_versions (
         version INTEGER PRIMARY KEY,
@@ -181,10 +183,10 @@ _VERSION_2 = (
     f"""CREATE VIRTUAL TABLE messages_characters USING fts5 (
         text, {_ALONE}, {characters.TOKENIZE})""",
     """INSERT INTO messages_characters (rowid, text)
-        SELECT id, by_character(text) FROM messages""",
+        SELECT id, by_character(CAST(text AS BLOB)) FROM messages""",
     """CREATE TRIGGER messages_indexed_by_character AFTER INSERT ON messages
     BEGIN INSERT INTO messages_characters (rowid, text)
-        VALUES (NEW.id, by_character(NEW.text)); END""",
+        VALUES (NEW.id, by_character(CAST(NEW.text AS BLOB))); END""",
 )
 
 STEPS = (_VERSION_1, _VERSION_2)

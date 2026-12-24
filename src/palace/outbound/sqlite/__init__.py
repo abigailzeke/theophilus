@@ -387,7 +387,8 @@ def _configure(connection: driver.Connection) -> None:
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA recursive_triggers = ON")
     # The schema's triggers call it, in the transaction of each row.
-    connection.create_function("by_character", 1, characters.indexed,
-                               deterministic=True)
+    connection.create_function(
+        "by_character", 1, lambda text: characters.indexed(text.decode()),
+        deterministic=True)
     # Nothing is sorted in a plain file on disk.
     connection.execute("PRAGMA temp_store = MEMORY")

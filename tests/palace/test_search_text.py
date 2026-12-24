@@ -299,6 +299,13 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
         assert text in [row["text"] for row in rows], each
 
 
+def test_what_stands_after_a_nul_is_found_in_every_script(memory):
+    text = f"a\x00 {TOKYO}\u99c5 harbour\x00\x00{WATER}"
+    record(memory, text)
+    for word in (TOKYO, "harbour", WATER):
+        assert _texts(memory.search_text(word)) == [text]
+
+
 @pytest.mark.parametrize("text, words", [
     # In another order, with something between, and across what divides.
     (MET_AT_TOKYO, ["\u4eac\u6771", KYOTO, "\u6628\u6771"]),
