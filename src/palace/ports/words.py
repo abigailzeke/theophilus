@@ -15,8 +15,8 @@ from collections.abc import Iterator
 JOINERS = "\u200c\u200d"
 
 # What may stand inside a word: apostrophes, hyphens, a full stop, an at
-# sign and an underscore.
-INSIDE = "'\u2019-\u2010\u2011.@_"
+# sign and an underscore, and those of full width.
+INSIDE = "'\u2019-\u2010\u2011.@_\uff07\uff0d\uff0e\uff20\uff3f"
 
 
 def words_in(text: str) -> Iterator[tuple[int, str]]:

@@ -10,9 +10,12 @@ tokens, side by side. A divider, which is a token that is in no text, stands
 after each word and for the punctuation between two such characters, so that
 nothing is found across either.
 
-Both forms are in Unicode's composed form, so that kana typed with a voicing
-mark of its own is found by the kana that has it. A joiner and a variation
-selector, which say only how a character is drawn, are left out."""
+One word may be written in several forms: its letters and digits of full
+width or of half, and a letter with its mark typed apart or in one. The
+second index holds a word in its plain form, which stands for them all, and
+a search word is brought to it for both indexes. The first index holds a
+text as it is written, so the second holds each word that is in another form
+than its plain one too, whatever its script."""
 
 import re
 import unicodedata
@@ -64,12 +67,17 @@ _OWN = "".join(f"{chr(first)}-{chr(last)}" for first, last, _ in SCRIPTS)
 _UNSEEN = f"{JOINERS}\ufe00-\ufe0f\U000e0100-\U000e01ef"
 
 _SPACELESS = re.compile(f"[{_OWN}]")
-_TOKEN = re.compile(f"[{_OWN}]|[^{_OWN}{_UNSEEN}]+")
+_TOKEN = re.compile(f"[{_OWN}]|[^{_OWN}{_UNSEEN}\\s]+")
 
 
 def written_without_spaces(text: str) -> bool:
     """Whether a character of these scripts is in the text."""
     return _SPACELESS.search(text) is not None
+
+
+def plain(word: str) -> str:
+    """The plain form of a word, which is Unicode's NFKC."""
+    return unicodedata.normalize("NFKC", word)
 
 
 def indexed(text: str) -> str:
@@ -83,7 +91,7 @@ def looked_for(word: str) -> str:
     """The tokens of a word, in whatever script it is written, with a space
     between them."""
     return " ".join(each.strip(INSIDE) or _DIVIDER
-                    for each in _TOKEN.findall(_composed(word)))
+                    for each in _TOKEN.findall(plain(word)))
 
 
 def spans(text: str) -> Iterator[tuple[int, int]]:
@@ -91,7 +99,7 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
     text."""
     for start, word in _held(text):
         places = _places(word)
-        for found in _TOKEN.finditer(_composed(word)):
+        for found in _TOKEN.finditer(plain(word)):
             yield (start + places[found.start()][0],
                    start + places[found.end() - 1][1])
         yield start + len(word), start + len(word)
@@ -100,23 +108,34 @@ def spans(text: str) -> Iterator[tuple[int, int]]:
 def _held(text: str) -> Iterator[tuple[int, str]]:
     """The words of a text that the second index holds, each with where it
     begins."""
-    if written_without_spaces(text):
+    if _holds(text):
         for start, word in words_in(text):
-            if written_without_spaces(word):
+            if _holds(word):
                 yield start, word
 
 
-def _composed(word: str) -> str:
-    return unicodedata.normalize("NFC", word)
+def _holds(text: str) -> bool:
+    """Whether a text, or a word, has what the first index does not hold as
+    it is looked for."""
+    form = plain(text)
+    return form != text or written_without_spaces(form)
 
 
 def _places(word: str) -> list[tuple[int, int]]:
-    """For each character of the composed form of a word, where the one it
-    is made of begins in the word, and where the marks after that end, with
-    which alone it is composed."""
+    """For each character of the plain form of a word, where the one it is
+    made of begins in the word, and where those after that end, with which
+    alone it is composed."""
     places, start = [], 0
     for end in range(1, len(word) + 1):
-        if end == len(word) or not is_mark(word[end]):
-            places += [(start, end)] * len(_composed(word[start:end]))
+        if end == len(word) or not _goes_on(word[end]):
+            places += [(start, end)] * len(plain(word[start:end]))
             start = end
     return places
+
+
+def _goes_on(character: str) -> bool:
+    """Whether a character may be composed with the one before it: a mark,
+    one that stands for a mark, as the voicing marks of half width do, or
+    the vowel or the last consonant of a Korean syllable."""
+    first = plain(character)[0]
+    return is_mark(first) or "\u1160" <= first <= "\u11ff"

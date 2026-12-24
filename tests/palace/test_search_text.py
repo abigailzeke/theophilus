@@ -5,6 +5,7 @@ messages, and its pages."""
 import base64
 import json
 import re
+import sys
 import threading
 import time
 import unicodedata
@@ -299,6 +300,71 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
         assert text in [row["text"] for row in rows], each
 
 
+@pytest.mark.parametrize("one, other", [
+    # Full width and half: digits, letters, kana, some with a voicing mark
+    # of their own, and the punctuation inside a word.
+    ("\uff12\uff10\uff12\uff16", "2026"),
+    ("\uff12\uff10\uff12\uff16\u5e74", "2026\u5e74"),
+    ("\uff49\uff30\uff48\uff4f\uff4e\uff45", "iPhone"),
+    ("\uff97\uff70\uff92\uff9d", "\u30e9\u30fc\u30e1\u30f3"),
+    ("\uff76\uff9e\uff6f\uff7a\uff73", "\u30ac\u30c3\u30b3\u30a6"),
+    ("\uff8a\uff9f\uff9d", "\u30d1\u30f3"), ("\uff13\uff0e\uff15", "3.5"),
+    ("\uff13\uff0e\uff15\u30ad\u30ed", "3.5\u30ad\u30ed"),
+    ("\uff2a\uff0d\uff30\uff2f\uff30", "J-POP"),
+    # Kana with its voicing mark typed apart, a Thai vowel in its two
+    # pieces, an ideograph kept for old standards, a ligature, and Korean as
+    # a Mac writes it in the name of a file.
+    ("\u304b\u3099\u3063\u3053\u3046", "\u304c\u3063\u3053\u3046"),
+    ("\u0e19\u0e49\u0e4d\u0e32", WATER), ("\uf900", "\u8c48"),
+    ("\ufb01nd", "find"),
+    (unicodedata.normalize("NFD", "\uc11c\uc6b8"), "\uc11c\uc6b8")])
+@pytest.mark.parametrize("around", ["{}", "Yesterday, {}, she said",
+                                    "\u6628\u65e5{}\u3067\u4f1a\u3063\u305f"])
+def test_the_forms_of_one_word_find_each_other(memory, around, one, other):
+    """By itself, among the words of another script, and inside a run."""
+    texts = [around.format(each) for each in (one, other)]
+    record(memory, *texts, "Something else")
+    for word in (one, other):
+        assert sorted(_texts(memory.search_text(word))) == sorted(texts)
+
+
+@pytest.mark.parametrize("word, asked", [
+    ("\uff97\uff70\uff92\uff9d", "\u30e9\u30fc\u30e1\u30f3"),
+    ("\u30e9\u30fc\u30e1\u30f3", "\uff97\uff70\uff92\uff9d"),
+    ("\uff76\uff9e\uff6f\uff7a\uff73", "\u30ac\u30c3\u30b3\u30a6"),
+    ("\uff12\uff10\uff12\uff16", "2026"),
+    ("\u304b\u3099\u3063\u3053\u3046", "\u304c\u3063\u3053\u3046")])
+def test_the_part_given_is_of_the_text_as_it_was_recorded(memory, database,
+                                                          word, asked):
+    """Round the word where it stands, though its plain form is shorter, and
+    that of what is before it."""
+    before, after = "\uff76\uff9e" * 1_000, "\u304b\u3099" * 1_000
+    text = f"{before} {word}\u3067 {after}"
+    record(memory, text)
+    [row] = memory.search_text(asked)["rows"]
+    assert row["cut"] is True and row["text"] in text
+    left, right = row["text"].split(word)
+    assert abs(len(left) - len(right)) < 90
+    [[place]] = database.places([text], [asked], 800, 60, lambda: False)
+    assert text[slice(*place)] == word
+
+
+def test_where_a_character_stands_is_known_after_any_other():
+    """After each letter, digit and mark, alone and composed with the one
+    before it: as many as the plain form has, whatever that made of them."""
+    held = [chr(code) for code in range(sys.maxunicode + 1)
+            if chr(code).isalnum() or is_mark(chr(code))]
+    korean = [each for each in held
+              if "\u1100" <= characters.plain(each)[0] <= "\u11ff"]
+    for before, others in (("\u304b", held), ("\u1100", korean),
+                           ("\uac00", korean)):
+        for each in others:
+            word = f"{before}{each}\u4eac"
+            *_, last, divider = characters.spans(word)
+            assert last == (len(word) - 1, len(word)), ascii(word)
+            assert divider == (len(word), len(word))
+
+
 def test_what_stands_after_a_nul_is_found_in_every_script(memory):
     text = f"a\x00 {TOKYO}\u99c5 harbour\x00\x00{WATER}"
     record(memory, text)
@@ -511,15 +577,14 @@ def test_every_character_of_these_scripts_is_a_token_of_its_own(database):
     "\U00030000", "\U0001b001", "\u31a0", "\u31f0", "\u3400", "\ua9e0"])
 def test_each_script_written_without_spaces_is_one_of_the_table(character):
     assert characters.written_without_spaces(character)
+    held = characters.plain(character)
     assert characters.indexed(f"a{character}{character}b").split(" ")[:4] == \
-        ["a", character, character, "b"]
+        ["a", held, held, "b"]
 
 
-def test_what_unicode_added_last_and_what_it_composes_are_in_the_table():
-    """Whether this Python knows the first or not, which Unicode 16 brought.
-    The second is given as the character it stands for."""
+def test_what_unicode_added_last_is_in_the_table():
+    """Whether this Python knows it or not, which Unicode 16 brought."""
     assert characters.written_without_spaces("\U000116d0")
-    assert characters.indexed("\uf900").split(" ")[0] == "\u8c48"
 
 
 def test_the_second_index_holds_the_words_with_such_a_character_alone():
@@ -535,10 +600,18 @@ def test_the_second_index_holds_the_words_with_such_a_character_alone():
 @pytest.mark.parametrize("text", [
     "The harbour, 2026", "\uc11c\uc6b8\uc5d0\uc11c", "\u0939\u093f\u0928\u094d"
     "\u0926\u0940", "\u05e9\u05dc\u05d5\u05dd", "\u0645\u06cc\u200c\u062e",
-    "\u041f\u0440\u0438\u0432\u0435\u0442", "\uff29\uff30", "\u3001\u3002",
-    ""])
+    "\u041f\u0440\u0438\u0432\u0435\u0442", "\u3001\u3002", "caf\xe9", ""])
 def test_the_second_index_holds_nothing_of_the_other_scripts(text):
     assert characters.indexed(text) == ""
+
+
+def test_but_a_word_in_another_form_than_its_plain_one():
+    """Which the first index holds as it is written."""
+    assert characters.indexed("An \uff29\uff30 address, cafe\u0301") == \
+        "IP \ue000 caf\xe9 \ue000"
+    # A form with a space in it, or a bracket, is as many tokens.
+    assert characters.indexed("\ufc5e") == "\u064c\u0651 \ue000"
+    assert characters.indexed("\u7b2c\u3220\u7ae0").split(" ")[2] == "\u4e00"
 
 
 # The moments among the messages.

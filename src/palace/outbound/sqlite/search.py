@@ -3,10 +3,10 @@ has: the words of a search as an expression for each, one ranking of what
 the two find, and where the words stand in one text.
 
 The first index holds a text as it is. The second holds the form that
-characters.py gives it, which is empty for a text in a script that is
-written with spaces. A word in a script written without them is looked for in
-the second alone, since the first drops the marks that tell two such words
-apart, and any other word in both."""
+characters.py gives it, which is empty for most of what is written with
+spaces between words. A word in a script written without them is looked for
+in the second alone, since the first drops the marks that tell two such words
+apart, and any other word in both. For either it is in its plain form."""
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
@@ -31,6 +31,7 @@ def expressions(words: Sequence[str]) -> tuple[str, str]:
     """The FTS5 expressions that match any of the words, in the first index
     and in the second. One that no word is looked for in has an empty one,
     and is not searched."""
+    words = [characters.plain(word) for word in words]
     return (_any_of(word for word in words
                     if not characters.written_without_spaces(word)),
             _any_of(map(characters.looked_for, words)))
