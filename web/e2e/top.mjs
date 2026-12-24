@@ -441,7 +441,9 @@ async function walk(theme, viewport, name) {
 
     // 9. The conversation's record that cannot be opened, and a memory that
     // is down: the banner says each, the graver first, and goes with its
-    // cause. A message is refused for either, by its own sentence.
+    // cause. A message is refused for either, by its own sentence. While
+    // the conversation cannot be opened none of it is shown, and it is not
+    // called empty.
     const banner = '[data-testid=top] [data-testid=banner]'
     const SHUT = 'The conversation cannot be opened. Its key does not match it, or its file is damaged.'
     const DOWN = 'The memory is unavailable. You can read the conversation, but not send a message.'
@@ -457,11 +459,16 @@ async function walk(theme, viewport, name) {
     await waitText(tab, banner, SHUT)
     await sleep(200)
     assert.deepEqual(quiet(), [], 'nothing heard, and the refusals of the record were logged')
+    assert.deepEqual([await said(), (await tab.$('[data-testid=conversation-none]')) !== null], [[], false], 'none of a conversation that cannot be opened is shown, nor is it called empty')
     await bandRow(tab, '[data-testid=banner]')
     await looks(tab, 'band', '[data-testid=banner]')
     await screen('12-banner-conversation', 'the banner of a conversation that cannot be opened')
+    // The App reads it again, to say what a message was refused for.
+    refuse(503, '/api/messages')
     await send(tab, 'And is it busy at Christmas?')
     await waitText(tab, '[data-testid=message-failure]', 'The conversation cannot be opened, so this message was not sent.')
+    await sleep(200)
+    assert.deepEqual(await said(), ['You: And is it busy at Christmas?'], 'the message that was not sent stays')
     stub.state.conversationShut = null
     refuse(503, '/api/memory')
     refuse(503, '/api/unsaved-sessions')
