@@ -341,7 +341,7 @@ export default async function wall(kit) {
   await lift(start.x + GRIP[0], start.y + GRIP[1])
   await wait(400)
   await page.evaluate(timeFrames)
-  for (const other of [boxes.at(-1), start, boxes.at(-2), boxes[1], boxes.at(-1), start]) await hand.to(...over(start, other, bare), 16)
+  for (let time = 0; time < 2; time += 1) for (const other of [boxes.at(-1), start, boxes.at(-2), boxes[1], boxes.at(-1), start]) await hand.to(...over(start, other, bare), 16)
   const cost = await page.evaluate(() => window.wallTimes.stop())
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   await cdp.detach()
