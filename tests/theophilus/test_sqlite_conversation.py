@@ -545,8 +545,9 @@ def test_the_journal_of_a_write_cut_off_is_never_read_into_an_older_copy(
     again.close()
 
 
-@pytest.mark.parametrize("cause", [one_page_damaged, cut_short, key_of_another],
-                         ids=lambda cause: cause.__name__)
+@pytest.mark.parametrize("cause", [
+    one_page_damaged, cut_short, key_of_another],
+    ids=lambda cause: cause.__name__)
 def test_a_file_refused_with_a_journal_beside_it_is_left_as_it_was(kept,
                                                                    cause):
     each_added(kept)
@@ -563,12 +564,11 @@ def test_a_file_refused_with_a_journal_beside_it_is_left_as_it_was(kept,
             for name in lying(kept)} == held
 
 
-def messages(count, since=1000, **more):
+def messages(count, since=1000):
     """As many messages to the open session, a minute apart, the first since
     minutes after AT."""
     return [recorded("s-open", since + number, "Bergamot. " * 40,
-                     id=f"n-{since + number}", **more)
-            for number in range(count)]
+                     id=f"n-{since + number}") for number in range(count)]
 
 
 def cut_off(kept, count):
