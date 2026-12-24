@@ -154,3 +154,9 @@ def test_the_readme_gives_the_commands_in_order():
              "compose.yaml down --volumes"]
     found = [README.find(command) for command in order]
     assert -1 not in found and found == sorted(found), found
+
+
+def test_the_readme_gives_the_project_and_its_volumes_by_the_compose_name():
+    [project] = re.findall(r"^name: (\S+)$", COMPOSE, re.M)
+    assert f"the Compose project name `{project}`" in README
+    assert f"`{project}_{next(iter(VOLUMES))}`" in README

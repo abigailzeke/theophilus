@@ -60,7 +60,7 @@ Both options require a Claude subscription that includes Claude Code.
    cd theophilus
    ```
 
-2. Build the image and start the container. The first build takes a few minutes.
+2. Build the image and start the container. The first build takes a few minutes. To change the port, the time zone or the accepted addresses, set them first, as [Configuration](#configuration) describes.
 
    ```sh
    docker compose -f deploy/docker/compose.yaml up -d --build
@@ -72,13 +72,15 @@ Both options require a Claude subscription that includes Claude Code.
    docker compose -f deploy/docker/compose.yaml exec theophilus claude auth login
    ```
 
-4. Open http://127.0.0.1:8642 and enter the user's name and the agent's name. The names cannot be changed later.
+4. Open http://127.0.0.1:8642, or the same address with the port set in `THEOPHILUS_PORT`, and enter the user's name and the agent's name. The names cannot be changed later.
 
-To check the sign-in, run the command of step 3 with `claude auth status` in place of `claude auth login`. Before sign-in, a message returns the error "The provider could not take the message, and nothing reached the Model." To view the server's output:
+To check the sign-in, run the command of step 3 with `claude auth status` in place of `claude auth login`. It prints `"loggedIn": true` once Claude Code is signed in. Before sign-in, a message returns the error "The provider could not take the message, and nothing reached the Model." To view the server's output:
 
 ```sh
 docker compose -f deploy/docker/compose.yaml logs theophilus
 ```
+
+The address it prints, `http://0.0.0.0:8642`, is the one the server listens on inside the container, and the server rejects a request made to it. Open the App at the address in step 4.
 
 ### Configuration
 
@@ -88,13 +90,15 @@ Set a variable in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8
 |---|---|---|
 | `THEOPHILUS_PORT` | `8642` | The port the App is served on. |
 | `TZ` | `Etc/UTC` | The time zone of the memory's days, for example `Europe/London`. |
-| `THEOPHILUS_HOSTS` | none | Additional addresses the server accepts, each a host or a host:port, separated by commas. Required for access from another device. |
+| `THEOPHILUS_HOSTS` | none | Additional addresses the server accepts, separated by commas. Each must be exactly what the browser shows after `https://`: the host with its port, or the host alone on port 443, which the browser does not show. Required for access from another device. |
 
 If another program is using port 8642, the container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
 
+Every clone of the repository uses the Compose project name `theophilus`, so a command run from a second clone on the same machine acts on the first one's container and volumes. To keep two copies apart, set another `THEOPHILUS_PORT` for the second, and add `-p` and another project name to each of its `docker compose` commands, as in `docker compose -p theophilus-2 -f deploy/docker/compose.yaml up -d --build`.
+
 ### Access from a phone
 
-The App can be opened from another device over a private network that terminates on the host. With Tailscale installed and signed in on both devices:
+The App can be opened from another device over a private network that terminates on the host. If `THEOPHILUS_PORT` is set, use its port in place of 8642 in the commands and the address below. With Tailscale installed and signed in on both devices:
 
 1. On the host, serve the App's port within the tailnet over HTTPS. Tailscale prompts to enable HTTPS for the tailnet if it is disabled.
 
@@ -104,7 +108,7 @@ The App can be opened from another device over a private network that terminates
 
    `tailscale serve status` shows the address, for example `https://computer.example.ts.net:8642`.
 
-2. Add the address, without `https://`, to `deploy/docker/.env`, and restart the container. The server rejects requests for any address it has not been given.
+2. Add the address, without `https://`, to `deploy/docker/.env`, and restart the container. The server rejects requests for any address it has not been given. If the file already has a `THEOPHILUS_HOSTS` line, add the address to that line after a comma, in place of the first command: only the last such line is read.
 
    ```sh
    echo 'THEOPHILUS_HOSTS=computer.example.ts.net:8642' >> deploy/docker/.env
@@ -117,7 +121,7 @@ To stop serving the port, run `tailscale serve --https=8642 off`.
 
 ### Data
 
-Data is kept in three named volumes:
+Data is kept in three named volumes. Docker lists each with the project name before it, as in `theophilus_theophilus-data`.
 
 | Volume | Contents |
 |---|---|
