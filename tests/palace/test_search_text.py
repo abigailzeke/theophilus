@@ -474,7 +474,13 @@ def test_characters_that_do_not_stand_side_by_side_are_not_found(
     # Lao: a year and a crab. Khmer: a place and a cupboard. Myanmar: fire
     # and dizzy.
     ("\u0e9b\u0eb5", ["\u0e9b\u0eb9"]), ("\u1791\u17b8", ["\u1791\u17bc"]),
-    ("\u1019\u102e\u1038", ["\u1019\u1030\u1038"])])
+    ("\u1019\u102e\u1038", ["\u1019\u1030\u1038"]),
+    # Of the scripts with spaces, Hindi: a day and a gift, a waist and a
+    # room. Bengali: a day and a gift. Tamil: a fish and a deer.
+    ("\u0926\u093f\u0928", ["\u0926\u093e\u0928"]),
+    ("\u0915\u092e\u0930", ["\u0915\u092e\u0930\u093e"]),
+    ("\u09a6\u09bf\u09a8", ["\u09a6\u09be\u09a8"]),
+    ("\u0bae\u0bc0\u0ba9\u0bcd", ["\u0bae\u0bbe\u0ba9\u0bcd"])])
 def test_two_words_that_differ_in_their_marks_alone_are_not_one(
         memory, database, word, others):
     """The first index cannot tell them apart, so it is not asked."""
@@ -501,13 +507,45 @@ def _marked(first, last):
 
 
 @pytest.mark.parametrize("script", [
-    script for script in characters.SCRIPTS if len(_marked(*script[:2])) > 1],
+    *(script for script in characters.SCRIPTS
+      if len(_marked(*script[:2])) > 1),
+    # Each block of the others: a block has as many characters.
+    *((block, block + 0x7F, hex(block)) for first, last, _ in
+      characters.MARKED for block in range(first, last + 1, 0x80))],
     ids=lambda script: script[2])
 def test_so_it_is_in_each_script_that_has_marks(memory, script):
     one, other = _marked(*script[:2])
     record(memory, one, other)
     for word in (one, other):
         assert _texts(memory.search_text(word)) == [word]
+
+
+def test_a_word_with_marks_for_vowels_is_found_whole(memory, database):
+    """Where words have spaces between them one is not found inside another,
+    and each letter, digit and mark is a part of its word."""
+    record(memory, "\u0915\u092e\u0930\u093e, \u0926\u093f\u0928-\u0930\u093e"
+                   "\u0924 2026\u092e\u0947\u0902", "\u0928\u092f\u093e \u0915"
+                   "\u092e")
+    for word, count in (("\u0915\u092e", 1), ("\u0930\u093e", 0),
+                        ("\u0930\u093e\u0924", 1),
+                        ("\u0926\u093f\u0928-\u0930\u093e\u0924", 1),
+                        ("\u0915\u092e\u0930\u093e", 1),
+                        ("2026\u092e\u0947\u0902", 1)):
+        assert len(memory.search_text(word)["rows"]) == count, word
+    connection = database._connection
+    connection.execute(f"CREATE VIRTUAL TABLE temp.each USING fts5 (text, "
+                       f"{characters.TOKENIZE})")
+    connection.execute("CREATE VIRTUAL TABLE temp.terms USING fts5vocab "
+                       "(temp, each, instance)")
+    held = [characters.plain(f"\u0915{chr(code)}")
+            for first, last, _ in characters.MARKED
+            for code in range(first, last + 1)
+            if chr(code).isalnum() or is_mark(chr(code))]
+    connection.executemany("INSERT INTO temp.each (rowid, text) VALUES (?, "
+                           "?)", enumerate(held))
+    assert connection.execute("SELECT doc, term FROM temp.terms ORDER BY "
+                              "doc").fetchall() == list(enumerate(held))
+    assert len(held) > 1_000
 
 
 def test_the_part_given_holds_the_word_and_not_one_like_it(memory):
@@ -664,7 +702,7 @@ def test_every_character_of_these_scripts_is_a_token_of_its_own(database):
     "\u1950", "\u1980", "\u1a20", "\uaa80", "\U00011700", "\U00020000",
     "\U00030000", "\U0001b001", "\u31a0", "\u31f0", "\u3400", "\ua9e0"])
 def test_each_script_written_without_spaces_is_one_of_the_table(character):
-    assert characters.written_without_spaces(character)
+    assert characters.served(character)
     held = characters.plain(character)
     assert characters.indexed(f"a{character}{character}b").split(" ")[:4] == \
         ["a", held, held, "b"]
@@ -672,7 +710,7 @@ def test_each_script_written_without_spaces_is_one_of_the_table(character):
 
 def test_what_unicode_added_last_is_in_the_table():
     """Whether this Python knows it or not, which Unicode 16 brought."""
-    assert characters.written_without_spaces("\U000116d0")
+    assert characters.served("\U000116d0")
 
 
 def test_the_second_index_holds_the_words_with_such_a_character_alone():
@@ -686,8 +724,8 @@ def test_the_second_index_holds_the_words_with_such_a_character_alone():
 
 
 @pytest.mark.parametrize("text", [
-    "The harbour, 2026", "\uc11c\uc6b8\uc5d0\uc11c", "\u0939\u093f\u0928\u094d"
-    "\u0926\u0940", "\u05e9\u05dc\u05d5\u05dd", "\u0645\u06cc\u062e",
+    "The harbour, 2026", "\uc11c\uc6b8\uc5d0\uc11c",
+    "\u05e9\u05dc\u05d5\u05dd", "\u0645\u06cc\u062e",
     "\u041f\u0440\u0438\u0432\u0435\u0442", "\u3001\u3002", "caf\xe9", ""])
 def test_the_second_index_holds_nothing_of_the_other_scripts(text):
     assert characters.indexed(text) == ""

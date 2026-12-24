@@ -241,7 +241,8 @@ def test_the_statements_of_a_version_are_never_edited():
      "2026 | \u30e9 \u30fc \u30e1 \u30f3 |"), ("\u304b\u3099", "\u304c |"),
     ("\u6771\n\u4eac\r\n\u99c5\n\n\u3067", "\u6771 \u4eac \u99c5 | \u3067 |"),
     ("\u1781\u17d2\u200b\u1798", "\u1781 \u17d2 \u1798 |"),
-    ("har\xadbour", "harbour |")])
+    ("har\xadbour", "harbour |"), ("a \u0926\u093f\u0928",
+                                   "\u0926\u093f\u0928 |")])
 def test_nor_is_what_by_character_makes_of_a_text(first, text, form):
     """The index of every message that is there was filled with it, so that
     a change of it is a step that fills the index again."""

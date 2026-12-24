@@ -10,6 +10,11 @@ tokens, side by side. A divider, which is a token that is in no text, stands
 after each word and for the punctuation between two such characters, so that
 nothing is found across either.
 
+The first index also drops the marks inside a word, which in these scripts
+are its vowels and tones, and so takes two words that differ in them for one.
+It does so with the scripts of India and their like, which are written with
+spaces. The second index holds a word of those too, whole, as one token.
+
 One word may be written in several forms: its letters and digits of full
 width or of half, a letter with its mark typed apart or in one, and with
 something in it that shows nothing, as a joiner, a zero-width space or the
@@ -61,6 +66,16 @@ SCRIPTS = (
     (0x20000, 0x3FFFF, "Han, the supplementary planes"),
 )
 
+# The scripts in everyday use, those that Unicode's Annex 31 recommends, that
+# are written with spaces, or as Tibetan with a mark after each syllable, and
+# whose vowels are marks. The points of Hebrew and Arabic are left to the
+# first index, since they are seldom written.
+MARKED = (
+    (0x0780, 0x07BF, "Thaana"),
+    (0x0900, 0x0DFF, "Devanagari, and on to Malayalam and Sinhala"),
+    (0x0F00, 0x0FFF, "Tibetan"),
+)
+
 # Marks are tokens here, as letters and digits are, since in Thai and its
 # like they are vowels and tones. SQLite's own choice drops them.
 TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
@@ -69,9 +84,10 @@ TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
 # A character for private use, which is a token and is in no word.
 _DIVIDER = "\ue000"
 
-_OWN = "".join(f"{chr(first)}-{chr(last)}" for first, last, _ in SCRIPTS)
+_OWN, _WHOLE = ("".join(f"{chr(first)}-{chr(last)}" for first, last, _ in
+                        table) for table in (SCRIPTS, MARKED))
 
-_SPACELESS = re.compile(f"[{_OWN}]")
+_SERVED = re.compile(f"[{_OWN}{_WHOLE}]")
 _TOKEN = re.compile(f"[{_OWN}]|[^{_OWN}\\s]+")
 
 # A line break where a line of these scripts was wrapped.
@@ -79,9 +95,11 @@ _WRAPPED = re.compile(f"([{_OWN}]{UNSEEN.pattern}*)(\r\n|[\n\r\x85\u2028])"
                       f"(?={UNSEEN.pattern}*[{_OWN}])")
 
 
-def written_without_spaces(text: str) -> bool:
-    """Whether a character of these scripts is in the text."""
-    return _SPACELESS.search(text) is not None
+def served(text: str) -> bool:
+    """Whether a character of these scripts, written without spaces or with
+    marks for vowels, is in the text: this index alone then holds it as it
+    reads."""
+    return _SERVED.search(text) is not None
 
 
 def plain(word: str) -> str:
@@ -130,7 +148,7 @@ def _holds(text: str) -> bool:
     """Whether a text, or a word, has what the first index does not hold as
     it is looked for."""
     form = plain(text)
-    return form != text or written_without_spaces(form)
+    return form != text or served(form)
 
 
 def _places(word: str) -> list[tuple[int, int]]:
