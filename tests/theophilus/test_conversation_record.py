@@ -253,7 +253,7 @@ def test_a_memory_that_cannot_be_reached_fills_nothing_and_is_tried_again(
 
 def test_whether_the_record_is_behind_is_told_without_a_wait_or_a_fill(
         unfilled):
-    assert unfilled.memory.behind() is False
+    assert unfilled.memory.behind() is None
     assert not unfilled.file.exists()
     record = failing(unfilled)
     unfilled.memory.bring_level()
@@ -276,7 +276,7 @@ def test_whether_the_record_is_behind_is_told_without_a_wait_or_a_fill(
         target=lambda: told.append(unfilled.memory.behind()))
     reading.start()
     reading.join(5)
-    assert told == [True]
+    assert told == ["disk_full"]
     let_go.set()
     writing.join(60)
     reading.join(60)
@@ -537,40 +537,72 @@ def test_the_app_is_told_as_the_record_begins_to_lack_something_and_ends(
             unfilled.memory.behind(),
             unfilled.shown.read_messages(1)[0].text)))
     unfilled.memory.bring_level()
-    assert told.pop() == (False, "Reply to: Question 19.")
+    assert told.pop() == (None, "Reply to: Question 19.")
     # What is recorded in both is announced by whoever recorded it.
     unfilled.memory.record_message(said("s-open", 800, "One more.", "last"))
     assert told == []
     record.failing.add("add_messages")
     reply(unfilled.memory)
-    assert told.pop() == (True, "One more.")
+    assert told.pop() == ("disk_full", "One more.")
     # Once, however much it lacks and however often it is tried.
     reply_at(unfilled.memory, 805)
     for _ in range(3):
         with pytest.raises(ConversationUnavailable):
             unfilled.memory.bring_level()
     assert told == []
+    # But for another cause, which the App says in place of the first.
+    record.reason = "in_use"
+    for _ in range(3):
+        with pytest.raises(ConversationUnavailable):
+            unfilled.memory.bring_level()
+    assert told == [("in_use", "One more.")]
+    told.clear()
     record.failing.clear()
     unfilled.memory.bring_level()
-    assert told.pop() == (False, "Gladly.")
+    assert told.pop() == (None, "Gladly.")
     # An update is told of as a message is.
     record.failing.add("save_update")
     wrap_up(unfilled.memory)
-    assert told.pop() == (True, "Gladly.")
+    assert told.pop() == ("in_use", "Gladly.")
     record.failing.clear()
     unfilled.memory.bring_level()
-    assert told.pop() == (False, "Gladly.")
+    assert told.pop() == (None, "Gladly.")
     # So is what was found missing and taken at once, an update alone too.
     exchanged(unfilled.memory, "s-more", 900, "And then?")
     unfilled.palace.begin_consolidation("s-more", "user")
     unfilled.record._drop()
     unfilled.memory.bring_level()
-    assert told.pop() == (False, "Reply to: And then?") and told == []
+    assert told.pop() == (None, "Reply to: And then?") and told == []
     # Another opening of the file may lack something, and here does not.
     unfilled.record._drop()
-    assert unfilled.memory.behind() is False
+    assert unfilled.memory.behind() is None
     unfilled.memory.bring_level()
     assert told == []
+
+
+def test_a_record_only_waiting_to_be_brought_level_gives_no_cause(kept):
+    """What is taken before that is lacked, and nothing has failed."""
+    told = []
+    kept.memory = KeptMemory(kept.palace, kept.record, names=lambda: NAMES,
+                             changed=lambda: told.append(
+                                 kept.memory.behind()))
+    kept.memory.bring_level()
+    kept.record._drop()
+    reply(kept.memory)
+    assert told == ["pending"]
+    # Nor is a memory that is away a cause of the record's.
+    read = kept.palace.read_messages
+
+    def away(*args):
+        raise MemoryUnavailable("away")
+
+    kept.palace.read_messages = away
+    with pytest.raises(MemoryUnavailable):
+        kept.memory.bring_level()
+    assert kept.memory.behind() == "pending" and told == ["pending"]
+    kept.palace.read_messages = read
+    kept.memory.bring_level()
+    assert told == ["pending", None] and level(kept)
 
 
 @pytest.mark.parametrize("missed", ["a message", "an update"])
@@ -583,17 +615,17 @@ def test_what_is_found_missing_and_not_taken_is_told_of(kept, missed):
                              wanted=asked.append)
     (reply if missed == "a message" else wrap_up)(kept.palace)
     # Nobody knows yet: a try is asked for at once, and nothing said.
-    assert kept.memory.behind() is False
+    assert kept.memory.behind() is None
     assert asked == [True] and told == []
     asked.clear()
     with pytest.raises(ConversationUnavailable):
         kept.memory.bring_level()
     # The next try waits its turn, or one that fails would ask for another.
-    assert kept.memory.behind() is True
-    assert told == [True] and asked == [True, False, True]
+    assert kept.memory.behind() == "disk_full"
+    assert told == ["disk_full"] and asked == [True, False, True]
     record.failing.clear()
     kept.memory.bring_level()
-    assert told == [True, False] and level(kept)
+    assert told == ["disk_full", None] and level(kept)
 
 
 def test_an_app_that_could_not_read_the_record_is_told_once_it_can(kept):
@@ -610,7 +642,7 @@ def test_an_app_that_could_not_read_the_record_is_told_once_it_can(kept):
     kept.file.chmod(0o600)
     kept.memory.bring_level()
     # Nothing was missed meanwhile, and nothing is said to have been.
-    assert told == [False]
+    assert told == [None]
 
 
 def test_one_try_is_made_for_all_who_ask_at_once(kept):

@@ -52,8 +52,8 @@
 // own, is given as ever. state.conversationShut, the reason of a record
 // that cannot be opened, refuses every route that reads the conversation
 // and ends a message, both conversation_unavailable with that reason.
-// state.conversationBehind has the messages' read say that the record lacks
-// something that was recorded, whatever it then gives.
+// state.conversationBehind, why the record lacks something that was
+// recorded, has the messages' read say so, whatever it then gives.
 //
 // The account's usage: GET /api/usage answers state.reportsUsage, whether
 // the provider reports one, true by default, as with Claude Code, and left
@@ -416,7 +416,7 @@ export function createStub({ root, fixtures }) {
     refuseApiHost: false,
     memoryDown: false,
     conversationShut: null,
-    conversationBehind: false,
+    conversationBehind: null,
     settingsUnreadable: false,
     // The log: its entries, oldest first, each with its ID; how many could
     // not be kept; and whether it can be read.

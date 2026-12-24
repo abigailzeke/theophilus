@@ -642,8 +642,9 @@ class ApiServer:
     remembered: returns at most n of the newest messages, as the memory
         holds them, which alone decides whether the first words are due.
         With None, they are read as the App reads them.
-    behind: returns whether the conversation as the App reads it is known to
-        lack something that was recorded.
+    behind: returns why the conversation as the App reads it lacks something
+        that was recorded, in a word, or None while it is known to lack
+        nothing.
     clock: the time, an aware datetime, at which a file is received.
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
@@ -705,7 +706,7 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  remembered:
                  Callable[[int], tuple[Message, ...]] | None = None,
-                 behind: Callable[[], bool] = lambda: False,
+                 behind: Callable[[], str | None] = lambda: None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
                  board: FileBoard | None = None,
@@ -1474,9 +1475,11 @@ class _Handler(BaseHTTPRequestHandler):
         The conversation is read from its own record, so it is given while
         the memory cannot be used, and refused with 503
         "conversation_unavailable" while the record cannot be. "behind" is
-        whether the record is known to lack something that was recorded, a
-        message or how a session's update stands, so that what is given
-        lacks it too. It is asked first: what the record takes meanwhile is
+        null, or why the record lacks something that was recorded, a message
+        or how a session's update stands, so that what is given lacks it
+        too: "pending" while it is only yet to be added, and otherwise what
+        refused it, in the word of a ConversationUnavailable's reason, as
+        "disk_full". It is asked first: what the record takes meanwhile is
         announced, and read again. "message" and "session" are announced as
         it changes.
 

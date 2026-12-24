@@ -1191,6 +1191,14 @@ export const W = {
   // While the conversation as it is shown lacks something that was recorded:
   // a message, or that a session was wrapped up.
   conversationBehind: 'Some of the conversation is not shown yet. It is saved and will appear here.',
+  // The same, where adding it has failed, by the reason the server gives:
+  // for one that only the user can mend, what the user does.
+  conversationBehindFor: {
+    disk_full: 'Some of the conversation is saved but not shown, because the disk is full. Free up disk space.',
+    in_use: 'Some of the conversation is saved but not shown, because another program is using its file. Close that program.',
+    no_access: 'Some of the conversation is saved but not shown, because its file cannot be accessed. Check the permissions of the file and its folder.',
+    failed: 'Some of the conversation is saved but not shown, because it could not be added. Theophilus keeps trying.',
+  } as Record<string, string>,
   // Why the conversation cannot be read, by the reason the server gives,
   // and for any other.
   conversationShut: {

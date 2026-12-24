@@ -96,7 +96,7 @@ describe('what leads a panel at a glance', () => {
 
   it('says of a conversation that cannot be read what the banner over it says, whatever the reason, before a panel of it was ever read and after', () => {
     for (const reason of ['key_missing', 'key_refused', 'key_or_file', 'other_version', 'in_use', 'no_access', 'other_program', 'disk_full', 'failed', 'toString', undefined]) {
-      const banner = bannerFor({ silent: false, shut: reason ?? '', behind: false, memoryDown: false })
+      const banner = bannerFor({ silent: false, shut: reason ?? '', behind: null, memoryDown: false })
       expect(banner).toMatch(/^The conversation cannot be opened\./)
       expect(glance({ failure: 'conversation_unavailable', reason, at: null })).toMatchObject({ lead: { kind: 'nothing', text: banner }, failure: banner })
       expect(glance({ failure: 'conversation_unavailable', reason, blocks: [text('A line')] }).failure).toBe(banner)

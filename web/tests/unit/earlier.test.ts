@@ -612,7 +612,7 @@ describe('the conversation, with its earlier messages', () => {
     }
     made.store.state.shut = null
     // Nor of one that lacks something that was recorded.
-    made.store.state.behind = true
+    made.store.state.behind = 'pending'
     await nextTick()
     const behind = root.querySelector('[data-testid=conversation-none]')
     app.unmount()

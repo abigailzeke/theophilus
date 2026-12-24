@@ -117,26 +117,42 @@ describe('the banner', () => {
 
   it('says that something is not shown while the server says so, and no longer', async () => {
     const one = await opened()
-    one.world.messages = { session: 's1', messages: [{ id: 'm-1', sender: 'user', text: 'Hello.', time: AT }], behind: true }
+    one.world.messages = { session: 's1', messages: [{ id: 'm-1', sender: 'user', text: 'Hello.', time: AT }], behind: 'pending' }
     expect(await one.read({})).toBe(BEHIND)
-    expect(one.store.state.behind).toBe(true)
+    expect(one.store.state.behind).toBe('pending')
     // What the user reads of it is shown as ever.
     expect(one.store.state.server.map((message) => message.text)).toEqual(['Hello.'])
     // It is graver than a memory that is down, which hides nothing.
     expect(await one.read({ memory: refused('memory_unavailable') })).toBe(BEHIND)
-    one.world.messages = { ...one.world.messages, behind: false }
+    one.world.messages = { ...one.world.messages, behind: null }
     expect(await one.read({})).toBe(DOWN)
     expect(await one.read({ memory: null })).toBe(null)
     // A server from before it said so has nothing to say.
     delete one.world.messages.behind
     expect(await one.read({})).toBe(null)
-    expect(one.store.state.behind).toBe(false)
+    expect(one.store.state.behind).toBe(null)
+  })
+
+  it.each([
+    ['disk_full', 'Some of the conversation is saved but not shown, because the disk is full. Free up disk space.'],
+    ['in_use', 'Some of the conversation is saved but not shown, because another program is using its file. Close that program.'],
+    ['no_access', 'Some of the conversation is saved but not shown, because its file cannot be accessed. Check the permissions of the file and its folder.'],
+    ['failed', 'Some of the conversation is saved but not shown, because it could not be added. Theophilus keeps trying.'],
+    ['pending', BEHIND],
+    ['key_missing', BEHIND],
+    ['toString', BEHIND],
+  ])('says why something is not shown where it has failed, and what the user does: %s', async (behind, says) => {
+    const one = await opened()
+    one.world.messages = { session: 's1', messages: [], behind }
+    expect(await one.read({})).toBe(says)
+    one.world.messages = { session: 's1', messages: [], behind: null }
+    expect(await one.read({})).toBe(null)
   })
 
   it('keeps the agent’s first words shown while the server’s messages lack them', async () => {
     const one = await opened()
     one.store.state.firstWords = { text: 'Hello. I am Rowan.', done: true }
-    one.world.messages = { session: null, messages: [], behind: true }
+    one.world.messages = { session: null, messages: [], behind: 'pending' }
     await one.read({})
     expect(one.store.state.firstWords).toEqual({ text: 'Hello. I am Rowan.', done: true })
     one.world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: 'Hello. I am Rowan.', time: AT }] }
@@ -145,13 +161,14 @@ describe('the banner', () => {
   })
 
   it('takes the causes in one order, whatever else holds', () => {
-    const says = (silent: boolean, shut: string | null, behind: boolean, memoryDown: boolean) => bannerFor({ silent, shut, behind, memoryDown } satisfies Causes)
+    const says = (silent: boolean, shut: string | null, behind: string | null, memoryDown: boolean) => bannerFor({ silent, shut, behind, memoryDown } satisfies Causes)
     const either = [false, true]
-    for (const shut of [null, 'key_missing']) for (const behind of either) for (const down of either) expect(says(true, shut, behind, down)).toBe(W.serverSilent)
-    for (const behind of either) for (const down of either) expect(says(false, '', behind, down)).toBe(SHUT)
-    for (const down of either) expect(says(false, null, true, down)).toBe(BEHIND)
-    expect(says(false, null, false, true)).toBe(DOWN)
-    expect(says(false, null, false, false)).toBe(null)
+    const lacks = [null, 'pending', 'disk_full']
+    for (const shut of [null, 'key_missing']) for (const behind of lacks) for (const down of either) expect(says(true, shut, behind, down)).toBe(W.serverSilent)
+    for (const behind of lacks) for (const down of either) expect(says(false, '', behind, down)).toBe(SHUT)
+    for (const down of either) expect(says(false, null, 'pending', down)).toBe(BEHIND)
+    expect(says(false, null, null, true)).toBe(DOWN)
+    expect(says(false, null, null, false)).toBe(null)
   })
 })
 

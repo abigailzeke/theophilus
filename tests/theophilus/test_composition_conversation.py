@@ -985,7 +985,7 @@ def test_first_words_the_record_did_not_take_are_not_asked_for_again(
     for _ in range(3):
         given = read()
         assert (given["messages"], given["first_words"], given["behind"]) == \
-            ([], False, True)
+            ([], False, "in_use")
     let_go()
     [greeting] = theophilus.memory.read_messages(2)
     assert eventually(lambda: not read()["behind"], 60)
@@ -1028,12 +1028,12 @@ def test_a_reply_the_record_did_not_take_comes_to_every_app_by_itself(
     let_go = writing_elsewhere(config)
     theophilus.memory.record_message(Message(
         "s-open", LATER, "agent", "Nougat, by all means."))
-    assert read_as_told() == (True, "Reply to: Question 19.")
+    assert read_as_told() == ("in_use", "Reply to: Question 19.")
     # Held for many tries, it is told of once.
     so_far = len(tries)
     assert eventually(lambda: len(tries) > so_far + 5, 60)
     let_go()
-    assert read_as_told() == (False, "Nougat, by all means.")
+    assert read_as_told() == (None, "Nougat, by all means.")
     for app in apps:
         app.close()
     assert eventually(lambda: [
@@ -1088,7 +1088,7 @@ def test_a_read_of_the_messages_waits_for_no_levelling(filled, begin,
     held()
     assert under_way.wait(60)
     given = json.loads(get(theophilus, "/api/messages")[2])
-    assert given["behind"] and not let_go.is_set()
+    assert given["behind"] == "in_use" and not let_go.is_set()
     let_go.set()
     assert eventually(lambda: not json.loads(
         get(theophilus, "/api/messages")[2])["behind"], 60)

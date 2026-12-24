@@ -34,8 +34,9 @@ A file that is there and cannot be read whole is taken as filled, since
 nobody can tell. Every read of the conversation then says why, and tries it
 again.
 
-Whatever the App reads while the record is known to lack something says so,
-by behind, and changed is told as that begins, and as it ends.
+Whatever the App reads while the record is known to lack something says so
+and why, by behind, and changed is told as that begins, as its cause becomes
+another, and as it ends.
 
 bring_level takes the record from the first and the third to the second.
 It is called at the start, before the App is served, before each message
@@ -101,6 +102,11 @@ from theophilus.user_settings import SettingsUnreadable
 # The most messages one read of the memory returns.
 PAGE = 1000
 
+# Why the record lacks something, where nothing of its own has failed since:
+# it is only yet to be brought level. Any other cause is the reason of a
+# ConversationUnavailable.
+PENDING = "pending"
+
 # Later than every attachment, so that each that waits is listed.
 _LATER = datetime(9999, 12, 31, tzinfo=timezone.utc)
 
@@ -130,8 +136,8 @@ class KeptMemory:
     read; memory when None. fell_behind is told an error of this class's own
     work, which nobody has logged, once until the record is level again.
     changed is told each time the App is to read the conversation again with
-    nobody to announce it: as the record begins to lack something, and once
-    it has taken what it had lacked. wanted is told each time the record is
+    nobody to announce it: as the record begins to lack something, or lacks
+    it for another cause, and once it has taken what it had lacked. wanted is told each time the record is
     to be brought level, and whether at once. An operation of the Memory
     port that is not written here changes nothing the App reads of the
     conversation, and goes to the memory as it is."""
@@ -163,6 +169,8 @@ class KeptMemory:
         # whether an App has read less than the record, once level, holds.
         self._lacks = False
         self._read_less = False
+        # Why it lacks something, as changed was last told of it.
+        self._cause: str | None = None
         self._fill_failed = False
         # What the last try to bring it level raised, until one is done.
         self._failure: Exception | None = None
@@ -263,20 +271,23 @@ class KeptMemory:
                 self._changed()
             return done
 
-    def behind(self) -> bool:
-        """Return whether the record is known to lack something the memory
-        took, so that the App shows the conversation without it. Waits for
-        no levelling, and asks for one at once wherever it may lack
-        something."""
+    def behind(self) -> str | None:
+        """Return why the record lacks something it is known to lack, that
+        the memory took, so that the App shows the conversation without it,
+        or None while it is known to lack nothing. Waits for no levelling,
+        and asks for one at once wherever it may lack something.
+
+        Why is what the last write or try of the record was refused for, by
+        the reason of a ConversationUnavailable, or else PENDING."""
         try:
             if not self._record.filled() or self._is_level():
-                return False
+                return None
         except ConversationUnavailable:
             self._read_less = True
             self._wanted(False)
             raise
         self._wanted(True)
-        return self._lacks
+        return self._lacking()
 
     def waits_in_both(self, id: str) -> bool:
         """Return whether a file is known to wait for its message still: the
@@ -291,6 +302,14 @@ class KeptMemory:
     def _is_level(self) -> bool:
         return self._level == self._record.openings
 
+    def _lacking(self) -> str | None:
+        """Why the record lacks something, or None where it is not known
+        to."""
+        if not self._lacks:
+            return None
+        return self._failure.reason if isinstance(
+            self._failure, ConversationUnavailable) else PENDING
+
     def _levelled(self, opening: int, same: bool, done: Levelled) -> Levelled:
         """Take the record as level with the memory in this opening of it,
         and return what was done. same is whether the memory holds every
@@ -298,7 +317,7 @@ class KeptMemory:
         self._level = opening
         self._same = same
         self._lacks = False
-        self._told = self._failure = None
+        self._told = self._failure = self._cause = None
         if done.added:
             self._read_less = True
         if not self._is_level():
@@ -307,17 +326,16 @@ class KeptMemory:
         return done
 
     def _now_lacks(self) -> None:
-        """Take the record as lacking something the memory took, and tell of
-        it as that begins."""
-        if not self._lacks:
-            self._level = None
-            self._lacks = self._read_less = True
-            self._changed()
+        """Take the record as lacking something the memory took. Whoever
+        calls leaves it behind next, by _behind, which tells of it."""
+        self._level = None
+        self._lacks = self._read_less = True
 
     def _behind(self, error: Exception | None) -> Exception | None:
         """Leave the record behind, for an error where there was one, and
         return that as it is raised: one that nobody has logged is told,
-        once."""
+        once. What it is known to lack is told of as that begins, and as its
+        cause becomes another."""
         self._level = None
         if error is not None and not isinstance(error, _KNOWN):
             if type(error) is not self._told:
@@ -327,6 +345,10 @@ class KeptMemory:
                 f"the record was not brought level: {type(error).__name__}")
         if error is not None:
             self._failure = error
+        cause = self._lacking()
+        if cause != self._cause:
+            self._cause = cause
+            self._changed()
         self._wanted(False)
         return error
 

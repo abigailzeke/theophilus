@@ -483,17 +483,24 @@ async function walk(theme, viewport, name) {
     await screen('13-banner-memory', 'the banner of a memory that is down')
 
     // 10. A conversation that lacks something that was recorded: the banner
-    // says so, over all that it has, and goes once it lacks nothing.
+    // says so, over all that it has, names what the user does where only the
+    // user can mend it, and goes once it lacks nothing.
     stub.state.memoryDown = false
-    stub.state.conversationBehind = true
+    stub.state.conversationBehind = 'no_access'
+    await again()
+    await waitText(tab, banner, 'Some of the conversation is saved but not shown, because its file cannot be accessed. Check the permissions of the file and its folder.')
+    await bandRow(tab, '[data-testid=banner]')
+    await looks(tab, 'band', '[data-testid=banner]')
+    await screen('14-banner-not-added', 'the banner of a conversation whose file cannot be accessed')
+    stub.state.conversationBehind = 'pending'
     await again()
     await waitText(tab, banner, 'Some of the conversation is not shown yet. It is saved and will appear here.')
     await sleep(200)
     assert.deepEqual((await said()).slice(0, shown.length), shown, 'what it has is shown')
     await bandRow(tab, '[data-testid=banner]')
     await looks(tab, 'band', '[data-testid=banner]')
-    await screen('14-banner-behind', 'the banner of a conversation that lacks something')
-    stub.state.conversationBehind = false
+    await screen('15-banner-behind', 'the banner of a conversation that lacks something')
+    stub.state.conversationBehind = null
     await again()
     await tab.waitForFunction(() => !document.querySelector('[data-testid=top] [data-testid=banner]'))
     return `${name}: the first start, the first message and its suggestions, the top, Update now, the lines of the memory; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.where})`

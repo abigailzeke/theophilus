@@ -302,11 +302,12 @@ const UNREADABLE: ReadonlySet<string> = new Set(['conversation_unavailable', 'me
 
 // Why the banner is shown. `shut` is the server's reason for a conversation
 // that cannot be read, '' where it gave none, or null for one that can.
-// `behind` is whether one that can lacks something that was recorded.
+// `behind` is the server's word for why one that can lacks something that was
+// recorded, or null for one that lacks nothing.
 export interface Causes {
   silent: boolean
   shut: string | null
-  behind: boolean
+  behind: string | null
   memoryDown: boolean
 }
 
@@ -314,7 +315,7 @@ export interface Causes {
 export function bannerFor(causes: Causes): string | null {
   if (causes.silent) return W.serverSilent
   if (causes.shut !== null) return conversationShut(causes.shut)
-  if (causes.behind) return W.conversationBehind
+  if (causes.behind !== null) return sentenceFor(causes.behind, W.conversationBehindFor, W.conversationBehind)
   return causes.memoryDown ? W.memoryDown : null
 }
 
@@ -470,9 +471,10 @@ export function createStore(deps: Deps) {
     // Why the conversation cannot be read: the server's reason, '' where it
     // gave none, or null while it can. None of it is then shown.
     shut: null as string | null,
-    // Whether the conversation as it is shown lacks something that was
-    // recorded, as the server last said: an empty one is then not described.
-    behind: false,
+    // Why the conversation as it is shown lacks something that was recorded,
+    // as the server last said, or null while it lacks nothing. An empty one
+    // that lacks something is not described.
+    behind: null as string | null,
     // True from "Update now" until the read after it finishes, so an empty
     // session is not described before the server says whether an earlier
     // session exists.
@@ -754,7 +756,7 @@ export function createStore(deps: Deps) {
       else if (UNREADABLE.has(result.error)) showNone(result.reason ?? '')
       return notices.ended('messages', from, 'failed')
     }
-    met({ silent: false, shut: null, behind: result.data.behind === true })
+    met({ silent: false, shut: null, behind: result.data.behind ?? null })
     if (ended === turnsEnded) state.answering = result.data.answering
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)

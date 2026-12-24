@@ -142,7 +142,7 @@ def test_a_first_conversation_has_nothing_earlier(world, memory):
                            "answering": None,
                            "earlier": {"messages": [], "sessions": {},
                                        "before": None},
-                           "first_words": True, "behind": False}
+                           "first_words": True, "behind": None}
     memory.record_message(Message("s-0", DAY_ONE, "agent", FIRST_WORDS,
                                   "first_words", job="first_words"))
     Conversation(memory).session("s-0", 5, wrapped=False)
