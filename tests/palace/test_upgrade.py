@@ -825,11 +825,9 @@ def _told(database, text, *mentions):
             dict.fromkeys(mentions, True)), date(2026, 12, 7), None)
 
 
-def _told_of(database, word):
-    """The numbers of the episodes that a search for a word finds."""
-    with database.reading(60, lambda: False) as unit:
-        return [each.number for each in unit.search_episodes(
-            [word], newest=9, skip=0, most=9)]
+def _told_of(memory, word):
+    """The episodes that a search for a word finds."""
+    return [row["id"] for row in memory.search_text(word, ["episode"])["rows"]]
 
 
 def _made_by(folder, monkeypatch, rules):
@@ -881,15 +879,15 @@ def test_an_index_made_by_other_rules_is_made_anew(tmp_path, monkeypatch,
     assert _index(database) == now
     memory = Memory(database, lambda: 4)
     assert {row["id"] for row in memory.search_text("\u6771\u4eac")["rows"]} \
-        == {"message:3", "message:5", "moment:1"}
+        == {"message:3", "message:5", "moment:1", "episode:1"}
     # Of the names too, of which none runs into the next.
-    assert _told_of(database, TOKYO) == [1]
-    assert _told_of(database, "\u4eac") == [1, 2]
+    assert _told_of(memory, TOKYO) == ["episode:1"]
+    assert _told_of(memory, "\u4eac") == ["episode:1", "episode:2"]
     # What is written next is found too, and the next start changes nothing.
     memory.record_message(**said("next", "\u6771\u4eac"))
-    assert len(memory.search_text("\u6771\u4eac")["rows"]) == 4
+    assert len(memory.search_text("\u6771\u4eac")["rows"]) == 5
     _told(database, "A boat", TOKYO)
-    assert sorted(_told_of(database, TOKYO)) == [1, 3]
+    assert sorted(_told_of(memory, TOKYO)) == ["episode:1", "episode:3"]
     database.close()
     # No record was changed, and no copy is made.
     assert _names(folder) == ["memory.db"]
