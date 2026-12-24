@@ -78,8 +78,9 @@ const FAILURES: Record<string, string> = {
   BodyRefused: 'what was sent is incomplete or not valid',
   NotRead: 'the file cannot be read',
   NotFlushed: 'the disk did not confirm the change',
-  // The settings, the connections and the permissions.
+  // The settings, the usage, the connections and the permissions.
   SettingsUnreadable: 'the settings file cannot be read',
+  UsageUnavailable: 'the usage file cannot be read or saved',
   ConnectionRefused: 'the connection is not valid',
   UnknownRequest: 'there is no such request',
   AlreadyAnswered: 'the request was already answered',
