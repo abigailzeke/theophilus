@@ -24,6 +24,7 @@ afterEach(() => {
 })
 
 const SIZES = ['small', 'wide', 'tall'] as const
+const AGENT = 'Lark'
 // What the App says beside a panel's own words: the control that asks for it
 // again; an opened status's name; and why it could not be filled, whole.
 const ITS_OWN = ['Refresh', 'Status']
@@ -44,7 +45,7 @@ it('is drawn as a tile at every size and as a capsule, closed and open, in its o
   const panel = shallowRef<HeldPanel>(heldPanel({}))
   made = await mount(() => [
     ...SIZES.map((size) => h('div', { 'data-as': `tile ${size}` }, h(PanelTile, { panel: panel.value, now: NOW, size }))),
-    ...[false, true].map((open) => h('div', { 'data-as': open ? 'capsule open' : 'capsule closed' }, h(PanelCapsule, { panel: panel.value, now: NOW, open }))),
+    ...[false, true].map((open) => h('div', { 'data-as': open ? 'capsule open' : 'capsule closed' }, h(PanelCapsule, { panel: panel.value, now: NOW, agent: AGENT, open }))),
   ])
   const surfaces = [...made.root.querySelectorAll<HTMLElement>('[data-as]')]
   expect(surfaces.length).toBe(5)

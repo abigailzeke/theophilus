@@ -5,6 +5,8 @@
 import { panelsOf, type HeldPanel } from '@/lib/dashboard'
 
 export const NOW = new Date(2027, 3, 15, 8, 16)
+// The agent's name, by which an open capsule says whose a suggestion is.
+export const AGENT = 'Lark'
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
 
 type Given = Record<string, unknown>

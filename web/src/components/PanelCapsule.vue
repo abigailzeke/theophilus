@@ -13,11 +13,13 @@
 // where there is no room for both.
 //
 // Open, it is as wide as it is let be, and has the title over the panel's
-// blocks, each by DashboardBlock.vue. One control, its first line, opens and
-// closes it. Closed, it is named by the title and the glance's sentence;
-// open, by the title alone, since the blocks say the rest, and described by
-// why the panel is not newer, which they do not say. A press is said by
-// `toggle`, and whether it is open is for whoever holds it to say.
+// blocks, each by DashboardBlock.vue, which says what is suggested in one as
+// `agent`'s, the agent's name, or "" where it is not known. One control, its
+// first line, opens and closes it. Closed, it is named by the title and the
+// glance's sentence; open, by the title alone, since the blocks say the
+// rest, and described by why the panel is not newer, which they do not say.
+// A press is said by `toggle`, and whether it is open is for whoever holds
+// it to say.
 //
 // It stands on the theme's fill and blurs nothing: the layer that holds it
 // has the one blur beneath every capsule. Under the pointer the fill is
@@ -40,7 +42,7 @@ import DashboardBlock from './DashboardBlock.vue'
 import PanelMark from './PanelMark.vue'
 import PanelPicture from './PanelPicture.vue'
 
-const props = defineProps<{ panel: HeldPanel; now: Date; open?: boolean }>()
+const props = defineProps<{ panel: HeldPanel; now: Date; agent: string; open?: boolean }>()
 const emit = defineEmits<{ toggle: [] }>()
 
 const { glance, isFirstRead, kept, name, status } = usePanelGlance(props)
@@ -129,7 +131,7 @@ const blocks = computed(() => drawnBlocks(props.panel))
     <div v-if="open" :id="WHOLE_ID" data-testid="capsule-whole" class="px-0.5 pb-2 [--color-border-subtle:var(--color-border)]">
       <div v-if="isFirstRead" class="flex flex-col gap-2 px-4 py-3"><Skeleton class="h-3.5 w-40" /><Skeleton class="h-3.5 w-28" /></div>
       <BlockText v-else-if="!blocks.length" :text="says.main" />
-      <DashboardBlock v-for="(block, index) in blocks" v-else :key="index" :block="block" :now="now" />
+      <DashboardBlock v-for="(block, index) in blocks" v-else :key="index" :block="block" :now="now" :agent="agent" />
     </div>
     <p data-testid="capsule-status" class="sr-only" role="status">{{ status }}</p>
   </div>

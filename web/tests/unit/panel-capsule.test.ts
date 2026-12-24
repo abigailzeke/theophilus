@@ -2,7 +2,7 @@
 // what stands at their start, for each kind of thing that leads; one
 // control, heard closed by the title and the glance's sentence and open by
 // the title, that opens and closes it where its holder says; the panel
-// whole once it is open; and a
+// whole once it is open, what is suggested in it as the agent's; and a
 // panel being read for the first time, one that could not be read again,
 // and one with nothing to say. That any tool at all is drawn is held by
 // panel-unheard.test.ts, and how a capsule looks in a browser, by
@@ -25,12 +25,12 @@ afterEach(() => {
   made = null
 })
 
-async function capsule(given: Parameters<typeof heldPanel>[0], isOpen = false) {
+async function capsule(given: Parameters<typeof heldPanel>[0], isOpen = false, agent = 'Lark') {
   made?.unmount()
   const panel = shallowRef<HeldPanel>(heldPanel({ mark: 'calendar', ...given }))
   const open = ref(isOpen)
   const said: string[] = []
-  made = await mount(() => h(PanelCapsule, { panel: panel.value, now: NOW, open: open.value, onToggle: () => said.push('toggle') }))
+  made = await mount(() => h(PanelCapsule, { panel: panel.value, now: NOW, agent, open: open.value, onToggle: () => said.push('toggle') }))
   const root = made.root
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-testid=${name}]`)
   return { root, part, open, said, control: part('capsule-control')!, lines: () => drawnRuns(part('capsule-lines')!), start: () => startOf(part('capsule-control')!.firstElementChild as HTMLElement) }
@@ -110,6 +110,13 @@ describe('an open capsule', () => {
     expect([lines(), start(), drawnRuns(part('capsule-whole')!)]).toEqual([['Mail of mine'], 'mark calendar', ['Casa Lucerna', 'Your arrival on Monday', `Today at 07:52 · ${isolated('Asks what time you arrive.')}`, 'Nina']])
     expect(drawnRuns((await capsule({ ...TOOL, state: 'needs sign-in', blocks: [{ kind: 'text', text: '4 tools' }] }, true)).part('capsule-whole')!)).toEqual(['Status', 'Needs sign-in', '4 tools'])
     expect(drawnRuns((await capsule({}, true)).part('capsule-whole')!)).toEqual(['Nothing to show.'])
+  })
+
+  it('has each question whole, what is suggested in it and a reason given alone as the agent’s, by its name where it is known', async () => {
+    const asked = { blocks: [{ kind: 'questions', items: [{ number: 1, asks: 'answer', question: 'Which night?', suggestion: 'Tuesday', why: 'It is free.' }, { number: 2, asks: 'review', question: 'Is this map ready?', why: 'The shop closes at 17:00.', file_name: 'map.png' }] }] }
+    const whole = async (agent?: string) => drawnRuns((await capsule(asked, true, agent)).part('capsule-whole')!)
+    expect(await whole()).toEqual(['Which night?', `${isolated('Lark')} suggests:`, 'Tuesday', '.', 'It is free.', 'Is this map ready?', `${isolated('Lark')} says:`, 'The shop closes at 17:00.', 'map.png'])
+    expect((await whole('')).filter((run) => run.endsWith(':'))).toEqual(['The agent suggests:', 'The agent says:'])
   })
 })
 
