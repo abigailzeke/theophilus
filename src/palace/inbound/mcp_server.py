@@ -178,30 +178,14 @@ class McpServer:
         """The result of a request that passed every check before its
         method. gone says whether its caller has gone."""
         permit(message, key)
-        if message.method == mcp.CALL_TOOL:
-            tool = _tool(message)
-            if tool is None:
-                raise Refusal(200, mcp.INVALID_PARAMS,
-                              "There is no such tool.")
-            return call(tool, self.memory, message.params.get("arguments"),
-                        gone)
-        if message.method == mcp.DISCOVER:
-            told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
-            return {"supportedVersions": [mcp.REVISION],
-                    "capabilities": {"tools": {}}, **told, **_KEPT}
-        if message.params.get("cursor") is not None:
-            raise Refusal(200, mcp.INVALID_PARAMS,
-                          "The list of tools is one page, and has no "
-                          "cursor.")
-        return {"tools": [tool.listed() for tool in TOOLS
-                          if tool.key == key], **_KEPT}
+        return _METHODS[message.method](self.memory, message, key, gone)
 
 
 def permit(message: Message, key: str) -> None:
     """Raises Refusal for a method there is not, and for a tool that is not
     for this key. That there is no such tool is not told here: HTTP has it
     for a success, an answer to the message, whose ID is in its body."""
-    if message.method not in (mcp.DISCOVER, mcp.LIST_TOOLS, mcp.CALL_TOOL):
+    if message.method not in _METHODS:
         raise mcp.no_method()
     if message.method == mcp.CALL_TOOL:
         tool = _tool(message)
@@ -214,6 +198,35 @@ def _tool(message: Message) -> Tool | None:
     """The tool that a call names, or None where there is none."""
     return next((tool for tool in TOOLS
                  if tool.name == message.params["name"]), None)
+
+
+def _discover(memory: Memory, message: Message, key: str,
+              gone: Callable[[], bool]) -> dict[str, Any]:
+    told = {"instructions": INSTRUCTIONS} if key == AGENT else {}
+    return {"supportedVersions": [mcp.REVISION],
+            "capabilities": {"tools": {}}, **told, **_KEPT}
+
+
+def _list_tools(memory: Memory, message: Message, key: str,
+                gone: Callable[[], bool]) -> dict[str, Any]:
+    if message.params.get("cursor") is not None:
+        raise Refusal(200, mcp.INVALID_PARAMS,
+                      "The list of tools is one page, and has no cursor.")
+    return {"tools": [tool.listed() for tool in TOOLS if tool.key == key],
+            **_KEPT}
+
+
+def _call_tool(memory: Memory, message: Message, key: str,
+               gone: Callable[[], bool]) -> dict[str, Any]:
+    tool = _tool(message)
+    if tool is None:
+        raise Refusal(200, mcp.INVALID_PARAMS, "There is no such tool.")
+    return call(tool, memory, message.params.get("arguments"), gone)
+
+
+# The methods that there are, each with what gives its result.
+_METHODS = {mcp.DISCOVER: _discover, mcp.LIST_TOOLS: _list_tools,
+            mcp.CALL_TOOL: _call_tool}
 
 
 class _Rate:

@@ -713,6 +713,19 @@ def test_an_unknown_method_is_not_found(agent, method):
     assert (answer.status, answer.code) == (404, -32601)
 
 
+def test_a_method_is_known_by_what_answers_it_alone(server, agent,
+                                                    monkeypatch):
+    """One more is told to a caller that waits, and is given its own result,
+    by being added there and nowhere else."""
+    monkeypatch.setitem(mcp_server._METHODS, "ping",
+                        lambda memory, message, key, gone: {"by": key})
+    assert agent.ask("ping").result["by"] == "agent"
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(_asking(server, Mcp_Method=["ping"]))
+        assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+
+
 def test_a_notification_is_taken_with_no_body(agent):
     answer = agent.send(message("notifications/cancelled", id=None,
                                 meta=None))
