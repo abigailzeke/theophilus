@@ -789,7 +789,6 @@ class Theophilus:
                                      requested_by="schedule"),
                              "scheduler"),
             scheduled.request_rollup, open_session=scheduled.open_session,
-            read_messages=scheduled.read_messages,
             day_start_hour=scheduled.day_start_hour, turn=self.turn,
             wake=recorder.wake(lambda: self.worker.wake(), "scheduler"),
             clock=clock, log=self.log,

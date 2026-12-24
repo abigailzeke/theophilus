@@ -195,9 +195,10 @@ class FakeMemory:
     order they were recorded, and with before, those older than the
     message that holds it, each with its attachments and its place in that
     order of recording, and open_session the session of the one recorded
-    last while it is not wrapped up. retrieve refuses what the memory
-    refuses, as far as the rows arranged let it tell, and gives those rows to
-    every other search. begin_consolidation closes a session that holds a
+    last while it is not wrapped up, and, given older_than, where that one
+    is from before it. retrieve refuses what the memory refuses, as far as
+    the rows arranged let it tell, and gives those rows to every other
+    search. begin_consolidation closes a session that holds a
     message and queues one task, of the kind "extract", whose prompt holds
     the session's messages; taken before the parties are named, it fails.
     request_rollup gives rollup_tasks, as the number of tasks it queued,
@@ -410,12 +411,16 @@ class FakeMemory:
             newest = [at for at in newest if (kept[at].time, at) < mark]
         return tuple(kept[at] for at in newest[:limit])
 
-    def open_session(self) -> str | None:
+    def open_session(self, older_than: datetime | None = None) -> str | None:
         self._check_open()
-        if not self.messages or \
-                self.messages[-1].session in self._closed_sessions:
+        if not self.messages:
             return None
-        return self.messages[-1].session
+        last = self._held(self.messages[-1])
+        if last.session in self._closed_sessions:
+            return None
+        if older_than is not None and last.time >= older_than:
+            return None
+        return last.session
 
     def search_tool(self) -> SearchTool:
         self._check_open()

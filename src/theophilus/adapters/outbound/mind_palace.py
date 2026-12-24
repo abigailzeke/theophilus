@@ -79,7 +79,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from mindpalace import (
     RETRIEVE_DESCRIPTION,
@@ -151,6 +151,14 @@ _REASONS = {
 }
 
 
+class _Last(NamedTuple):
+    """The message recorded last: its ID, which grows in the order of
+    recording, its session and its time."""
+    id: int
+    session: str
+    time: datetime
+
+
 class MindPalaceMemory:
     """The Memory port, with Mind Palace opened on directory at first use,
     with the key from secret_store. Safe to call from several threads, as
@@ -170,9 +178,9 @@ class MindPalaceMemory:
         self._palace: Any = None
         self._opening = threading.Lock()
         self._retrying = threading.Lock()
-        # The ID and the session of the message recorded last, None until one
-        # is recorded or looked for; the lock is held as it is replaced.
-        self._last: tuple[int, str] | None = None
+        # The message recorded last, None until one is recorded or looked
+        # for; the lock is held as it is replaced.
+        self._last: _Last | None = None
         self._recording = threading.Lock()
 
     def set_parties(self, parties: Parties) -> None:
@@ -216,7 +224,8 @@ class MindPalaceMemory:
                     raise SessionClosed(str(refused)) from refused
                 raise AttachmentRefused(str(refused)) from refused
             if recorded.created:
-                self._recorded_last((recorded.id, recorded.session))
+                self._recorded_last(_Last(recorded.id, recorded.session,
+                                          recorded.time))
             last = self._last_recorded(palace)
         # A message held has the given sender and job: the memory refuses
         # any other.
@@ -226,7 +235,7 @@ class MindPalaceMemory:
                                 tuple(_attachment(attachment) for attachment
                                       in recorded.attachments),
                                 place=recorded.id),
-                        recorded.created, last[0] == recorded.id)
+                        recorded.created, last.id == recorded.id)
 
     def read_messages(self, limit: int = 100,
                       before: str | None = None) -> tuple[Message, ...]:
@@ -278,12 +287,15 @@ class MindPalaceMemory:
         with self._open() as palace:
             return palace.forget_attachment(id)
 
-    def open_session(self) -> str | None:
+    def open_session(self, older_than: datetime | None = None) -> str | None:
         with self._open() as palace:
             last = self._last_recorded(palace)
-            if last is None or palace.consolidation_of(last[1]) is not None:
+            if last is None or \
+                    palace.consolidation_of(last.session) is not None:
                 return None
-            return last[1]
+            if older_than is not None and last.time >= older_than:
+                return None
+            return last.session
 
     def search_tool(self) -> SearchTool:
         # The tool is the package's and needs no open memory: the caller
@@ -424,16 +436,15 @@ class MindPalaceMemory:
             with _unavailable():
                 palace.close()
 
-    def _last_recorded(self, palace: MindPalace) -> tuple[int, str] | None:
-        """Return the ID and the session of the message recorded last, or
-        None with no message."""
+    def _last_recorded(self, palace: MindPalace) -> _Last | None:
+        """Return the message recorded last, or None with no message."""
         if self._last is None:
-            self._recorded_last(max(((message.id, message.session)
-                                     for message in _newest_first(palace)),
-                                    default=None))
+            self._recorded_last(max(
+                (_Last(message.id, message.session, message.time)
+                 for message in _newest_first(palace)), default=None))
         return self._last
 
-    def _recorded_last(self, last: tuple[int, str] | None) -> None:
+    def _recorded_last(self, last: _Last | None) -> None:
         """Keep last, unless a later one was recorded meanwhile."""
         with self._recording:
             if last is not None and (self._last is None or

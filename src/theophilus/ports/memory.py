@@ -374,7 +374,7 @@ class Memory(Protocol):
         conversation ID, its job and its attachments, read with it."""
         ...
 
-    def open_session(self) -> str | None:
+    def open_session(self, older_than: datetime | None = None) -> str | None:
         """Return the open session: the session of the message recorded last,
         by its place and whatever the time of any, unless it has been wrapped
         up.
@@ -382,7 +382,10 @@ class Memory(Protocol):
         Returns None when the memory holds no message, or that message's
         session has been wrapped up. After a restart, this is how
         Theophilus learns the open session, from the memory alone: None
-        means the next message starts a session with a new ID."""
+        means the next message starts a session with a new ID. With
+        older_than, an aware datetime compared by the instant it names,
+        returns the open session only where that same message is from before
+        it."""
         ...
 
     def search_tool(self) -> SearchTool:

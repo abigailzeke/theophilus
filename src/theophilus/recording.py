@@ -353,9 +353,13 @@ MEMORY = Table(Memory, "memory", (
         else {}),
     "forget_attachment": Member(
         "info", lambda call: {"removed": call.result} if _ok(call) else {}),
+    # None older than a time given says nothing of whether one is open: it
+    # may be, with a message since.
     "open_session": Member(
         "debug",
-        lambda call: {"open": call.result is not None} if _ok(call) else {},
+        lambda call: {"open": call.result is not None}
+        if _ok(call) and (call.result is not None or
+                          call.arg(0, "older_than") is None) else {},
         session=lambda call: call.result if _ok(call) else None),
     "search_tool": Member("debug"),
     "retrieve": Member(

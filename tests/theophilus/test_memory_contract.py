@@ -447,6 +447,22 @@ def test_the_last_message_and_the_open_session_are_by_the_order_recorded(
     assert record(*third).last
 
 
+def test_the_open_session_is_older_than_a_time_where_its_last_message_is(
+        memory):
+    after = AT + timedelta(milliseconds=1)
+    assert memory.open_session(older_than=after) is None
+    # The one recorded last says so, though the one before it is newer.
+    memory.record_message(said("s-1", "Good morning.",
+                               time=AT + timedelta(days=10)))
+    assert memory.open_session(older_than=after) is None
+    memory.record_message(said("s-1", "Book the train."))
+    assert memory.open_session(older_than=after) == "s-1"
+    # By the instant, whatever the offset, and never at that instant.
+    assert memory.open_session(older_than=AT.astimezone(timezone.utc)) is None
+    memory.begin_consolidation("s-1")
+    assert memory.open_session(older_than=after) is None
+
+
 def test_a_wrap_up_queues_one_task_that_holds_the_sessions_messages(memory):
     memory.set_parties(LARK_AND_ANA)
     memory.record_message(said("s-1", "Book the train to Florence."))

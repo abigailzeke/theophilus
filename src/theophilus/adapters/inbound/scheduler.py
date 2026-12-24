@@ -3,9 +3,9 @@ function, requests the memory's rollups, and calls the Forgetting.
 
   at start     The files no message named in time are forgotten, and
                uploads/ is swept. A session left open across the start of
-               a day (its newest message is from before the latest start)
-               is wrapped up; one with a message since is left open. Then
-               the rollups are requested.
+               a day (the message recorded last is from before the latest
+               start) is wrapped up; one with a message since is left open.
+               Then the rollups are requested.
   at the hour  The files no message named in time are forgotten. The same
                wrap-up for the open session, by that start of a day, so a
                late hour, after a machine slept through it, leaves a
@@ -57,7 +57,6 @@ from time import monotonic
 from typing import Any
 
 from theophilus.ports.log import Entry, Log
-from theophilus.ports.memory import Message
 
 # The kinds of rollup, in the order they are requested.
 ROLLUPS = ("day", "week", "month", "year")
@@ -78,20 +77,20 @@ class Scheduler:
     """The timer. It calls wrap_up with the session to close, and
     request_rollup with a kind of period.
 
-    open_session returns the open session, or None; read_messages the
-    newest messages; and day_start_hour the hour a day starts. turn is the
-    lock a message's turn holds, and wake wakes the Worker. clock returns
-    the time, an aware datetime. wait waits a number of seconds and returns
-    True if the Scheduler was stopped meanwhile; by default it waits on the
-    Scheduler's own stop. log is the Log port for its entries; with None,
-    they are not recorded. forget forgets the files no message named in
-    time, and, called with sweep True, also clears uploads/ of what nothing
-    names; it returns how many, and does nothing unless given."""
+    open_session, given older_than, a time, returns the open session where
+    the message recorded last is from before it, or None; and day_start_hour
+    the hour a day starts. turn is the lock a message's turn holds, and wake
+    wakes the Worker. clock returns the time, an aware datetime. wait waits
+    a number of seconds and returns True if the Scheduler was stopped
+    meanwhile; by default it waits on the Scheduler's own stop. log is the
+    Log port for its entries; with None, they are not recorded. forget
+    forgets the files no message named in time, and, called with sweep True,
+    also clears uploads/ of what nothing names; it returns how many, and
+    does nothing unless given."""
 
     def __init__(self, wrap_up: Callable[[str], None],
                  request_rollup: Callable[[str], int], *,
-                 open_session: Callable[[], str | None],
-                 read_messages: Callable[[int], tuple[Message, ...]],
+                 open_session: Callable[..., str | None],
                  day_start_hour: Callable[[], int],
                  turn: threading.Lock,
                  wake: Callable[[], None] = lambda: None,
@@ -106,7 +105,6 @@ class Scheduler:
         self.request_rollup = request_rollup
         self.forget = forget
         self.open_session = open_session
-        self.read_messages = read_messages
         self.day_start_hour = day_start_hour
         self.turn = turn
         self.wake = wake
@@ -154,8 +152,8 @@ class Scheduler:
     def at_day_start(self, start: datetime | None = None) -> None:
         """Handle the start of a day: start, or the latest by the clock when
         None. Forgets the files no message named in time, wraps up the open
-        session if its newest message is from before start, and requests
-        the rollups if nothing was wrapped up."""
+        session if the message recorded last is from before start, and
+        requests the rollups if nothing was wrapped up."""
         if start is None:
             start = latest_start(self.clock(), self.day_start_hour())
         self._forgetting(sweep=False)
@@ -223,8 +221,8 @@ class Scheduler:
             self._record("forgot", "info", {"count": count})
 
     def _wrap_up_open(self, before: datetime) -> bool:
-        """Wrap up the open session, holding the turn, if its newest message
-        is from before before, and wake the Worker.
+        """Wrap up the open session, holding the turn, if the message
+        recorded last is from before before, and wake the Worker.
 
         Returns True, or False when there was nothing to wrap up."""
         if not self.turn.acquire(blocking=False):
@@ -237,11 +235,8 @@ class Scheduler:
                 "waited_ms": round((monotonic() - began) * 1000)})
         self._wrapping.set()
         try:
-            session = self.open_session()
+            session = self.open_session(older_than=before)
             if session is None:
-                return False
-            newest = self.read_messages(1)
-            if newest and newest[0].time >= before:
                 return False
             self.wrap_up(session)
         finally:

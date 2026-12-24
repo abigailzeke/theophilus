@@ -355,6 +355,35 @@ def test_a_session_left_open_across_the_hour_is_wrapped_up_at_start(
             restarted.memory.read_messages()} == {session}
 
 
+@pytest.mark.parametrize("closed", [True, False],
+                         ids=["in a session closed since", "in the open one"])
+@pytest.mark.parametrize("before, after, restart", [
+    (timedelta(days=10), timedelta(0), FRIDAY),
+    (timedelta(0), timedelta(days=-1), NOON - timedelta(hours=3))],
+    ids=["fast, and put right", "set back"])
+def test_a_clock_that_was_set_holds_off_no_wrap_up_once_a_message_is_recorded(
+        tmp_path, started, before, after, restart, closed):
+    config = placed(tmp_path)
+    named(config)
+    right, skew = running_from(NOON), [before]
+    earlier = started(config, runner=ModelRunner(),
+                      held=lambda: right() + skew[0])
+    said(earlier, "m-1", FIRST)
+    if closed:
+        assert request(earlier, "POST", "/api/new-session", {})[0] == 200
+    skew[0] = after
+    said(earlier, "m-2", FIRST)
+    session = earlier.memory.open_session()
+    newest, *_ = earlier.memory.read_messages()
+    assert newest.time > restart > earlier.memory.read_messages(
+        1000)[-1].time
+    earlier.stop()
+    restarted = started(config, runner=ModelRunner(),
+                        held=running_from(restart))
+    assert restarted.memory.open_session() is None
+    assert restarted.memory.consolidation_requested_by(session) == "schedule"
+
+
 def test_a_session_with_a_message_since_the_hour_is_left_open_at_start(
         tmp_path, started):
     config = placed(tmp_path)
