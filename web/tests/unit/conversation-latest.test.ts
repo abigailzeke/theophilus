@@ -1,8 +1,14 @@
-// The conversation and its way back to the latest message, as jsdom sees
-// them, over a scroller whose heights the test sets: scrolled far up, the
-// way back is shown, and a reply arriving moves nothing; a press carries
-// the conversation to its end on the frames that fake timers hold, the way
-// back goes, and the conversation follows the reply arriving again.
+// The conversation, its end and its way back to the latest message, as
+// jsdom sees them, over a scroller whose heights the test sets, padded by
+// what lies under the App's top as the App pads it, and a ResizeObserver
+// that hears of the messages' height on the frame after it changed, as a
+// browser's does: it opens at its end, whatever the view's size becomes
+// meanwhile; scrolled far up, the way back is shown, and a reply arriving
+// moves nothing; a press carries the conversation to its end on the frames
+// that fake timers hold, the way back goes, and the conversation follows the
+// reply arriving again. Scrolled up by a little, or with the scroll not yet
+// told, a reply moves nothing either, and the way back is shown once it has
+// arrived. What grows with no word of it is followed too.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,10 +22,29 @@ vi.mock('../../src/app', async () => {
   return { store: held.fake.store, api: held.fake.api }
 })
 
+let observers: Array<{ notice: () => void; watched: Element[] }> = []
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+  observers = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      own: { notice: () => void; watched: Element[] }
+      constructor(notice: () => void) {
+        this.own = { notice, watched: [] }
+        observers.push(this.own)
+      }
+      observe(element: Element) {
+        this.own.watched.push(element)
+      }
+      disconnect() {
+        this.own.watched = []
+      }
+    },
+  )
 })
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   document.body.innerHTML = ''
 })
@@ -36,7 +61,10 @@ const pending = (reply: string): Pending => ({
 })
 
 // The conversation 600 tall over what it holds, `content`, which a reply
-// arriving adds to, its place clamped as a browser clamps it.
+// arriving adds to, its place clamped as a browser clamps it. Once it is at
+// its end the App gives it its place under the top, which changes nothing it
+// shows, and which no observer tells of.
+const UNDER = 61
 async function conversation(content: number) {
   await import('../../src/app')
   const fake = held.fake!
@@ -52,32 +80,85 @@ async function conversation(content: number) {
   const scroller = root.querySelector<HTMLElement>('[data-testid=conversation-view]')!
   let place = 0
   let tall = content
+  let high = 600
+  let under = 0
+  const column = root.querySelector('[data-place]')!.parentElement!
   Object.defineProperties(scroller, {
-    clientHeight: { get: () => 600 },
-    scrollHeight: { get: () => tall },
-    scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - 600, value))) },
+    clientHeight: { get: () => high + under },
+    scrollHeight: { get: () => tall + under },
+    scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - high, value))) },
   })
-  // Each waits for the frame on which the way back reads the scroller.
+  Object.defineProperty(column, 'clientHeight', { get: () => tall })
+  // The notices of a part's size, as an observer gives them.
+  const told = (part: Element) => {
+    for (const { notice, watched } of observers) if (watched.includes(part)) notice()
+  }
+  // A frame's notices of the messages' height, where it has changed, and the
+  // next frame, on which the way back reads the scroller.
+  let drawn = 0
+  const frame = async () => {
+    if (tall !== drawn) told(column)
+    drawn = tall
+    vi.advanceTimersToNextFrame()
+    await nextTick()
+  }
+  await frame()
+  under = UNDER
+  scroller.style.paddingTop = `${UNDER}px`
+  // The view made `less` shorter in the frame its last scroll is told in: a
+  // browser tells the scroll first, and then the size.
+  const shortened = (less: number) => {
+    high -= less
+    scroller.dispatchEvent(new Event('scroll'))
+    told(scroller)
+  }
+  const below = () => tall - place - high
   const scrollTo = async (top: number) => {
     scroller.scrollTop = top
     scroller.dispatchEvent(new Event('scroll'))
-    vi.advanceTimersToNextFrame()
-    await nextTick()
+    await frame()
   }
   const arriving = async (reply: string, grows: number) => {
     tall += grows
     fake.store.state.pending = [pending(reply)]
     await nextTick()
     await nextTick()
-    vi.advanceTimersToNextFrame()
-    await nextTick()
+    await frame()
   }
-  return { fake, root, app, scroller, scrollTo, arriving, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
+  const growing = async (grows: number) => {
+    tall += grows
+    await frame()
+  }
+  return { fake, root, app, scroller, scrollTo, shortened, below, arriving, growing, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
 }
+
+describe('the conversation\'s end', () => {
+  it('is where it opens, also when the view is given its size only once it has been laid out, and it follows the reply from there', async () => {
+    const { fake, app, shortened, below, arriving } = await conversation(5000)
+    // A phone's safe areas, over and under the App.
+    shortened(62 + 34)
+    const opened = below()
+    await arriving('The morning.\n\nThe afternoon.\n\n', 800)
+    const following = below()
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ opened, following }).toEqual({ opened: 0, following: 0 })
+  })
+
+  it('is left by a scroll of the user’s own, which a change of the view\'s size does not undo', async () => {
+    const { fake, app, scroller, scrollTo, shortened } = await conversation(5000)
+    await scrollTo(1000)
+    shortened(96)
+    const place = scroller.scrollTop
+    app.unmount()
+    fake.store.state.pending = []
+    expect(place).toBe(1000)
+  })
+})
 
 describe('the conversation\'s way back to the latest message', () => {
   it('is shown scrolled far up, where a reply arriving moves nothing; a press carries the conversation to its end, the way back goes, and the conversation follows the reply again', async () => {
-    const { fake, app, scroller, scrollTo, arriving, button } = await conversation(5000)
+    const { fake, app, scroller, scrollTo, below, arriving, button } = await conversation(5000)
     await scrollTo(0)
     const up = { shown: button() !== null, top: scroller.scrollTop }
     await arriving('The morning.\n\nThe afternoon.\n\n', 1000)
@@ -87,9 +168,9 @@ describe('the conversation\'s way back to the latest message', () => {
     await nextTick()
     for (let frame = 0; frame < 120; frame += 1) vi.advanceTimersToNextFrame()
     await nextTick()
-    const pressed = { shown: button() !== null, below: scroller.scrollHeight - scroller.scrollTop - 600 }
+    const pressed = { shown: button() !== null, below: below() }
     await arriving('The morning.\n\nThe afternoon.\n\nThe evening.\n\n', 800)
-    const following = { below: scroller.scrollHeight - scroller.scrollTop - 600 }
+    const following = { below: below() }
     app.unmount()
     fake.store.state.pending = []
     expect({ up, arrived, pressed, following }).toEqual({
@@ -98,6 +179,35 @@ describe('the conversation\'s way back to the latest message', () => {
       pressed: { shown: false, below: 0 },
       following: { below: 0 },
     })
+  })
+
+  it('leaves the conversation where the user has scrolled it, by a little and with the scroll not yet told, as a reply arrives, and is shown once it has', async () => {
+    const { fake, app, scroller, scrollTo, arriving, button } = await conversation(5000)
+    await scrollTo(4400)
+    scroller.scrollTop = 4360
+    await arriving('The morning.\n\nThe afternoon.\n\n', 100)
+    const untold = { top: scroller.scrollTop, shown: button() !== null }
+    await scrollTo(4500)
+    await scrollTo(4460)
+    // The frames the button's leaving waits.
+    for (let frame = 0; frame < 3; frame += 1) vi.advanceTimersToNextFrame()
+    await nextTick()
+    const nothingNew = { top: scroller.scrollTop, shown: button() !== null }
+    await arriving('The morning.\n\nThe afternoon.\n\nThe evening.\n\n', 100)
+    const told = { top: scroller.scrollTop, shown: button() !== null }
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ untold, nothingNew, told }).toEqual({ untold: { top: 4360, shown: true }, nothingNew: { top: 4460, shown: false }, told: { top: 4460, shown: true } })
+  })
+
+  it('is not needed for what grows with no word of it: at its end the conversation follows it', async () => {
+    const { fake, app, scroller, scrollTo, growing } = await conversation(5000)
+    await scrollTo(4400)
+    await growing(44)
+    const top = scroller.scrollTop
+    app.unmount()
+    fake.store.state.pending = []
+    expect(top).toBe(4444)
   })
 
   it('is not shown within one screen of the end, nor at it', async () => {

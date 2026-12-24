@@ -1,0 +1,139 @@
+// Whether the conversation follows its end, for the conversation's scroller,
+// and the one place where it is decided.
+//
+// The conversation follows its end while the view stands at it. Whenever the
+// end may have moved, as a reply arrives or the view resizes, the view is
+// read where it then stands, against the end as it was before, and is taken
+// to the new end only from there. So a user who has scrolled up stays where
+// they are, by however little and by whatever means they scrolled, also when
+// the browser has yet to say that they did.
+//
+// The browser moves a view that resizes too, and may say that it was
+// scrolled before it says that it has another size: as a phone is turned the
+// view is laid out at one size and then at another, and is left where the
+// end was for that moment. So where a view that follows has another height
+// than when it was last read, its place is not the user's doing, and it is
+// taken along from any.
+//
+// The user is taken along again once they have scrolled back down to the
+// end: the one there was when they set out for it, since a reply moves the
+// end on while a scroll is on its way, and a key's or a wheel's stops where
+// the end had been. They are, too, once the view has opened down to its end,
+// as when a phone's keyboard falls, since all they were reading is still in
+// it. An end that comes up to them, as content under them goes or is wrapped
+// anew, is not one they went back to.
+import { useResizeObserver } from '@vueuse/core'
+import { onScopeDispose, readonly, ref, type Ref } from 'vue'
+
+// How far from the end the view may stand and be at it, in points: a browser
+// gives its place in fractions of one, and its heights in whole ones.
+const ROUNDING = 1
+
+const endOf = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clientHeight
+
+// The height a box has for what it holds, within its padding, as its
+// observer reads it. The view's is what it shows below the App's top, which
+// it passes under, and is padded by.
+function roomOf(box: HTMLElement): number {
+  const { paddingTop, paddingBottom } = getComputedStyle(box)
+  return box.clientHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0)
+}
+
+// For a scroller and the `content` in it. `following` says whether the view
+// follows, to be read alone. `told` hears it whenever that or the end may
+// have changed, and with it whether anything has arrived below since the
+// view left its end. scrolled() is for a scroll of the user's, and changed()
+// for a change of the content, once it is on the page; a change of either's
+// size is seen here. The App moves the view by toEnd(), from wherever it
+// stands, and by moveBy(), over content that may have been added above it,
+// and says placed() where it has moved it otherwise: it then follows if it
+// was put at the end.
+export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTMLElement | null>, told: (following: boolean, arrived: boolean) => void) {
+  const following = ref(true)
+  let arrived = false
+  // The end the view is read against: as it was when the view last followed
+  // it, or last stood still.
+  let end = 0
+  // The view's width and its room, and its content's, as they were last read.
+  let sizes = { width: 0, room: 0, content: 0 }
+  // Where a view that does not follow stood on the last frame, and the next
+  // frame it is looked at on.
+  let stood = 0
+  let looking = 0
+
+  function tell() {
+    arrived &&= !following.value
+    told(following.value, arrived)
+    if (!following.value) looking ||= requestAnimationFrame(look)
+  }
+  // Frame by frame, until the view stands where it stood on the frame before.
+  function look() {
+    looking = 0
+    const element = scroller.value
+    if (!element || following.value) return
+    if (element.scrollTop === stood) end = endOf(element)
+    else {
+      stood = element.scrollTop
+      looking = requestAnimationFrame(look)
+    }
+  }
+  // Reads the sizes, and says whether the view has another room since they
+  // were last read, whether it has opened over the same content, and whether
+  // that has grown. At another width the content is wrapped anew, and what
+  // became of either says nothing of the other.
+  function measure(element: HTMLElement) {
+    const was = sizes
+    sizes = { width: element.clientWidth, room: roomOf(element), content: content.value ? roomOf(content.value) : 0 }
+    const wrapped = sizes.width !== was.width
+    return { resized: sizes.room !== was.room, opened: !wrapped && sizes.room > was.room, grown: !wrapped && sizes.content > was.content }
+  }
+  // Reads the view where it stands. Only a scroll of the user's takes them
+  // back to the end: a travel of the App's passes where the end had been, and
+  // goes on to where it is.
+  function read(byScroll: boolean) {
+    const element = scroller.value
+    if (!element) return
+    const { scrollTop } = element
+    const now = endOf(element)
+    const { resized, opened, grown } = measure(element)
+    // At the end as it is, and at that or as it was.
+    const atEnd = scrollTop >= now - ROUNDING
+    const back = atEnd || scrollTop >= end - ROUNDING
+    if (following.value) following.value = back || resized
+    else following.value = (byScroll && back && scrollTop > stood) || (opened && atEnd)
+    if (following.value) {
+      if (!atEnd) element.scrollTop = element.scrollHeight
+      end = now
+    }
+    arrived ||= grown
+    tell()
+  }
+  const scrolled = () => read(true)
+  // A view that follows is taken along at once, so that nothing finds it
+  // short of its end before the next frame. One that does not is not read
+  // now: it could be laid out between two of the App's renders, whose
+  // clamping would move it.
+  function changed() {
+    if (following.value) read(false)
+    else tell()
+  }
+  function placed() {
+    const element = scroller.value
+    if (!element) return
+    measure(element)
+    end = endOf(element)
+    following.value = element.scrollTop >= end - ROUNDING
+    tell()
+  }
+  function toEnd() {
+    if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
+    placed()
+  }
+  function moveBy(distance: number) {
+    if (scroller.value) scroller.value.scrollTop += distance
+    placed()
+  }
+  useResizeObserver([scroller, content], () => read(false))
+  onScopeDispose(() => cancelAnimationFrame(looking))
+  return { following: readonly(following), scrolled, changed, placed, toEnd, moveBy }
+}

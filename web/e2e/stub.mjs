@@ -19,7 +19,8 @@
 // first, each with its ID, and read newest first by level, part, before
 // and after; one message's are
 // read oldest first. A switch gives 503 log_unavailable on both. Every
-// reading of them is kept in logReads, with its query.
+// reading of them is kept in logReads, with its query, and, of the list,
+// how many entries it was given.
 //
 // The agent's first words: when the test has scripted them,
 // confirming the names or reading an empty conversation with the names
@@ -488,15 +489,19 @@ export function createStub({ root, fixtures }) {
   }
 
   // Records a message with its files, objects, attaching each of the
-  // stub's own to it in its place.
+  // stub's own to it in its place, unless it holds its ID already. Returns
+  // the message as it holds it.
   function record(sender, text, id, files = []) {
     if (state.session === null) state.session = hex()
-    if (id !== null && state.messages.some((message) => message.id === id)) return
-    state.messages.push({ id, sender, text, time: new Date().toISOString(), files })
+    const known = id === null ? undefined : state.messages.find((message) => message.id === id)
+    if (known) return known
+    const message = { id, sender, text, time: new Date().toISOString(), files }
+    state.messages.push(message)
     files.forEach((file, position) => {
       const upload = held.get(file.id)
       if (upload && id !== null) Object.assign(upload, { message: id, position })
     })
+    return message
   }
 
   // A message as the server gives it: with its files, none where it has
@@ -585,9 +590,12 @@ export function createStub({ root, fixtures }) {
           turn.end()
           return false
         }
-        record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object))
-        turn.event('recorded', {})
+        turn.recorded(record('user', words, body.id, (body.files ?? []).map((id) => held.get(id).object)))
         return true
+      },
+      // Says that a message of the turn is recorded: whose, and its time.
+      recorded({ sender, time }) {
+        turn.event('recorded', { sender, time })
       },
       event(name, data) {
         write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
@@ -633,7 +641,7 @@ export function createStub({ root, fixtures }) {
       reply(text, tokens = null, window = null) {
         if (ended) return
         for (const id of [...state.waiting.keys()]) settle(id, { withdrawn: 'turn_ended' })
-        if (text.trim() || presented.length) record('agent', text, null, [...presented])
+        if (text.trim() || presented.length) turn.recorded(record('agent', text, null, [...presented]))
         state.context = { tokens, window }
         turn.event('reply', { text, context_tokens: tokens, context_window: window })
         turn.end()
@@ -1040,7 +1048,8 @@ export function createStub({ root, fixtures }) {
       return json(res, 200, { id, entries: all.slice(-1000).map(shown), complete: all.length <= 1000 })
     }
     const query = new URLSearchParams(search)
-    logReads.push({ path: pathname, query: { level: query.get('level'), components: query.getAll('component'), before: query.get('before'), after: query.get('after'), limit: query.get('limit') } })
+    const reading = { path: pathname, given: 0, query: { level: query.get('level'), components: query.getAll('component'), before: query.get('before'), after: query.get('after'), limit: query.get('limit') } }
+    logReads.push(reading)
     const level = query.get('level') ?? 'info'
     if (!Object.hasOwn(LEVELS, level)) return refuse(res, 400, 'bad_request', 'level is one of debug, info, warning and error.')
     const components = query.getAll('component')
@@ -1059,6 +1068,7 @@ export function createStub({ root, fixtures }) {
       .filter((entry) => entry.id < before && entry.id > after)
       .reverse()
     const page = matching.slice(0, limit)
+    reading.given = page.length
     return json(res, 200, {
       entries: page.map(shown),
       before: matching.length > limit ? page[page.length - 1].id : null,

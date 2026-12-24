@@ -196,6 +196,10 @@ export interface StreamHandlers {
   // version before that event, by the first event of the reply. A stream
   // that is open tells nothing of it, since a keep-alive may open it.
   started?: () => void
+  // Called with each message of the turn as the server says that it is
+  // recorded: who sent it, and its time, as the conversation's messages
+  // give them. One of a version before it said so never does.
+  recorded?: (sender: ServerMessage['sender'], time: string) => void
   text?: (piece: string) => void
   // Called with each file the agent presents in the turn, as it does,
   // shaped as the conversation's files are, its direction `presented`.
@@ -379,10 +383,10 @@ function refusal(status: number, body: unknown): Refusal {
   }
 }
 
-// Sends a message and reads the reply stream: `recorded`, `text` pieces and
-// permission events, then one `reply` or `error`. A stream that ends before
-// either is `broken`. The body is {id, text}, with `files` only when the
-// message carries any.
+// Sends a message and reads the reply stream: `recorded` for the message
+// and then for its reply, `text` pieces and permission events, then one
+// `reply` or `error`. A stream that ends before either is `broken`. The body
+// is {id, text}, with `files` only when the message carries any.
 export async function send(fetcher: Fetch, id: string, text: string, files: readonly string[], handlers: StreamHandlers, signal?: AbortSignal): Promise<Outcome> {
   const outcome = await streamed(
     fetcher,
@@ -522,6 +526,9 @@ async function streamed(fetcher: Fetch, path: string, init: RequestInit, handler
       handlers.started?.()
     }
     switch (event.event) {
+      case 'recorded':
+        if ((shaped.sender === 'user' || shaped.sender === 'agent') && typeof shaped.time === 'string') handlers.recorded?.(shaped.sender, shaped.time)
+        return false
       case 'text':
         if (typeof shaped.text === 'string') handlers.text?.(shaped.text)
         return false

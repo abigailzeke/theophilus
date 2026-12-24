@@ -2,14 +2,15 @@
 // when it is offered, and the travel that carries the conversation to its
 // end once it is taken.
 //
-// It is offered while more than one whole screen of the conversation lies
-// below what is shown, a screen being what the scroller shows below the
-// App's top, and never while the conversation follows its end or travels
-// there. The travel is a smooth scroll that reads the end afresh on every
-// frame, so that a reply arriving, or anything else that changes the
-// conversation's height, never leaves it short of the end; a scroll of the
-// user's own takes over at once; and under reduced motion it arrives on its
-// first frame.
+// It is offered once something has arrived below since the user left the
+// end, however near it they are, and otherwise while more than one whole
+// screen of the conversation lies below what is shown, a screen being what
+// the scroller shows below the App's top; and never while the conversation
+// follows its end or travels there. The travel is a smooth scroll that reads
+// the end afresh on every frame, so that a reply arriving, or anything else
+// that changes the conversation's height, never leaves it short of the end;
+// a scroll of the user's own takes over at once; and under reduced motion it
+// arrives on its first frame.
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
 import { underTop } from './viewport'
 
@@ -62,10 +63,11 @@ export function travelToEnd(element: HTMLElement, ended: () => void, reduced = f
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
-// The way back for a scroller. `shown` while it is offered; see(following)
-// after anything that may have moved the view or the end, with whether the
-// conversation follows its end; travel(ended) takes it, and calls `ended`
-// once the travel is over, at the end or where the user took over;
+// The way back for a scroller. `shown` while it is offered;
+// see(following, arrived) after anything that may have moved the view or the
+// end, with whether the conversation follows its end, and whether anything
+// has arrived below since it left it; travel(ended) takes it, and calls
+// `ended` once the travel is over, at the end or where the user took over;
 // travelling() while it is on its way. What see() is told is read on the
 // next frame, as the browser lays the conversation out, so that it never
 // lays out a conversation caught between two of the App's renders, whose
@@ -75,13 +77,15 @@ export function useLatest(scroller: Ref<HTMLElement | null>) {
   const shown = ref(false)
   let stop: (() => void) | null = null
   let follows = true
+  let below = false
   let reading = 0
-  function see(following: boolean) {
+  function see(following: boolean, arrived: boolean) {
     follows = following
+    below = arrived
     reading ||= requestAnimationFrame(() => {
       reading = 0
       const element = scroller.value
-      shown.value = !stop && !follows && element !== null && farFromEnd(element, underTop(element))
+      shown.value = !stop && !follows && element !== null && (below || farFromEnd(element, underTop(element)))
     })
   }
   function travel(ended: () => void) {

@@ -354,9 +354,9 @@ const UNDER_TOP = '-mt-[var(--top-height,0px)] pt-[var(--top-height,0px)] scroll
 // of the top's height resizes the scroller in the same layout, as it did;
 // the height held here then moves only the scroller's upper edge and its
 // padding, together, which moves none of its content and changes no size
-// its own observers read. A way back to the conversation holds it at once,
-// as the conversation's own top is drawn, before the conversation is
-// placed, so that the placing is not taken for a view that then resized.
+// its own observers read. A way back to a view holds it at once, as the
+// view's own top is drawn, so that the view is placed as it will stand,
+// though for the same reason its place would be the same without.
 const shell = useTemplateRef<HTMLElement>('shell')
 const header = useTemplateRef<HTMLElement>('header')
 const holdTop = (height: number) => shell.value?.style.setProperty('--top-height', `${height}px`)

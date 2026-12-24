@@ -46,6 +46,7 @@ const pending = (status: Pending['status'], reply: string): Pending => ({
   failure: null,
   afterWrapUp: false,
   waits: 0,
+  recordedAt: status === 'answered' ? { agent: new Date().toISOString() } : {},
 })
 
 const REPLY = 'The Baptistery opens at 8:15.\n\nThen the Duomo:\n\n1. The dome\n2. The terraces\n\nShall I book the dome?'

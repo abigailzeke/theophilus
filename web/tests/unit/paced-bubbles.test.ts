@@ -91,7 +91,9 @@ async function ask(text = 'Plan my Friday.') {
   await drawnNow()
   const turn = {
     handlers,
+    // A reply is recorded before the server says that it is whole.
     end: async (outcome: Outcome) => {
+      handlers.recorded?.('agent', new Date().toISOString())
       resolve(outcome)
       await drawnNow()
     },

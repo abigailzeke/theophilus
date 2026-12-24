@@ -276,48 +276,69 @@ try {
     await close()
   }
 
-  // 4. Five thousand rows paged in, then followed: work and memory.
+  // 4. Five thousand rows paged in, then followed: what each step touches,
+  // what it costs, and memory. Every entry has a time of its own, the newer
+  // ones the next milliseconds after the newest held, so that no day begins
+  // between them. The log opens with no poll of its own begun, so that a step
+  // is itself alone.
   {
     const { stub, page, close } = await fresh(PHONE, { entries: false })
     const now = Date.now()
     const list = []
-    for (let i = 0; i < 5000; i += 1) list.push({ at: now - (5000 - i) * 60000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: `echo ${i}` } })
+    for (let i = 0; i < 5000; i += 1) list.push({ at: now - (4999 - i) * 60000, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command: `echo ${i}` } })
     stub.keepEntries(list)
+    await page.evaluate(() => {
+      window.__every = window.setInterval
+      window.setInterval = () => 0
+    })
     await openLog(page)
     await page.waitForSelector('[data-testid=log-entry-row]')
-    // What a step takes of the processor on the page's main thread, in
-    // seconds, up to the frame that draws what it changed. It is the
-    // thread's own time and not the clock's, so its waits for the processor
-    // are no part of it. The garbage of what came before is collected first,
-    // and the drive asks again only when the page changes, not at every
-    // frame. Of three steps of a kind the least is read: a busy machine can
-    // still slow one of them, and a redraw of every row is slow each time.
+    await page.evaluate(() => (window.setInterval = window.__every))
+    // What a step touches, counted and not timed, so that it is the same on
+    // a busy machine: the entries it reads of the log, as the stub gives
+    // them, and the rows it draws, up to the frame that shows them. A row
+    // writes its entry's time of day, to the second, whenever it is drawn,
+    // which nothing else here does, so a row held and drawn again is
+    // counted, whether or not its words change. And what a step costs, which
+    // is more than it draws: how many times it calls a function of the App's
+    // code, Vue's among them, as the browser's engine counts them.
+    await page.evaluate(() => {
+      const parts = Intl.DateTimeFormat.prototype.formatToParts
+      window.__rowsDrawn = new Set()
+      Intl.DateTimeFormat.prototype.formatToParts = function (date) {
+        if (this.resolvedOptions().second) window.__rowsDrawn.add(date.getTime())
+        return parts.call(this, date)
+      }
+    })
     const cdp = await page.createCDPSession()
-    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' })
-    const spent = async () => (await cdp.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'TaskDuration').value
-    const work = async (step) => {
-      await cdp.send('HeapProfiler.collectGarbage')
-      const before = await spent()
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false })
+    const calls = async () => (await cdp.send('Profiler.takePreciseCoverage')).result
+      .filter(({ url }) => url.includes('/assets/'))
+      .reduce((sum, { functions }) => sum + functions.reduce((all, { ranges }) => all + ranges[0].count, 0), 0)
+    const touched = async (step) => {
+      const reads = stub.logReads.length
+      await page.evaluate(() => window.__rowsDrawn.clear())
+      await calls()
       await step()
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      return Number(((await spent()) - before).toFixed(2))
+      const drawn = await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.__rowsDrawn.size)))))
+      return { touched: `${stub.logReads.slice(reads).reduce((sum, { given }) => sum + given, 0)} read, ${drawn} drawn`, calls: await calls() }
     }
     const pages = []
     for (let pageIndex = 0; pageIndex < 49; pageIndex += 1) {
       const count = await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length)
-      pages.push(await work(async () => {
+      pages.push({ held: count, ...(await touched(async () => {
         await page.click('[data-testid=log-older]')
         await page.waitForFunction((before) => document.querySelectorAll('[data-testid=log-entry-row]').length > before, { timeout: 60000, polling: 'mutation' }, count)
-      }))
+      })) })
     }
     const metrics = await page.metrics()
     // A newer entry is read at once, as the App reads when the page is shown
-    // again, beside its own small reads of the conversation, so that the
-    // measure holds no wait for the next poll, of up to LOG_POLL.
+    // again, and not at the next poll, up to LOG_POLL later.
     const newer = []
-    for (const command of ['one more', 'two more', 'three more']) {
-      newer.push(await work(async () => {
-        stub.addEntry({ component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command } })
+    for (const [index, command] of ['one more', 'two more', 'three more'].entries()) {
+      newer.push(await touched(async () => {
+        stub.addEntry({ at: now + index + 1, component: 'agent', name: 'tool_called', level: 'info', fields: { tool: 'Bash', command } })
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
         await page.waitForFunction((words) => document.querySelector('[data-testid=entry-says]')?.textContent.includes(words), { timeout: 20000, polling: 'mutation' }, command)
       }))
@@ -327,8 +348,18 @@ try {
     await page.$eval('[data-testid=log-screen]', (element) => { element.scrollTop = element.scrollHeight / 2 })
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scrolled = Date.now() - t0
-    const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), firstPage: pages[0], lastPages: pages.slice(-3), newer, scrolled }
-    record('5,000 rows paged in: the last page and a newer entry each take under half a second of the processor', Math.min(...seen.lastPages) < 0.5 && Math.min(...seen.newer) < 0.5, JSON.stringify(seen))
+    const seen = { rows: await page.$$eval('[data-testid=log-entry-row]', (rows) => rows.length), nodes: metrics.Nodes, heapMB: Math.round(metrics.JSHeapUsedSize / 1e6), pages: [...new Set(pages.map((each) => each.touched))], newer: newer.map((each) => each.touched), scrolled }
+    record('5,000 rows paged in: every page reads and draws its own hundred entries, and a newer entry itself, with no row held drawn again',
+      seen.rows === 5003 && pages.every((each) => each.touched === '100 read, 100 drawn') && newer.every((each) => each.touched === '1 read, 1 drawn'), JSON.stringify(seen))
+    // What a step costs for each entry held already, since the days are
+    // grouped again over all of them: the last page's, past what the first
+    // cost, which held one page, and a newer entry's. In a trial they made 191
+    // and 312 calls, and one more look at the ID of every entry held added 17.
+    // An earlier page holds too few for what else a page costs to be nothing.
+    const [first, last] = [pages[0], pages.at(-1)]
+    const cost = { page: (last.calls - first.calls) / (last.held - first.held), newer: Math.max(...newer.map((each) => each.calls)) / 5000 }
+    record('5,000 rows paged in: for each entry held already, the last page makes at most 200 calls of the App\'s code, and a newer entry 320', cost.page <= 200 && cost.newer <= 320,
+      `the last page ${cost.page.toFixed(1)}, a newer entry ${cost.newer.toFixed(1)}`)
     await close()
   }
 

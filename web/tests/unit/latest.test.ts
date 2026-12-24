@@ -164,24 +164,35 @@ describe('the way back for a scroller', () => {
       vi.advanceTimersToNextFrame()
       seen.push(latest.shown.value)
     }
-    latest.see(false)
+    latest.see(false, false)
     seen.push(latest.shown.value)
     look()
-    latest.see(true)
+    latest.see(true, false)
     look()
     element.scrollTop = 5000 - 600 - 500
-    latest.see(false)
+    latest.see(false, false)
     look()
     scope.stop()
     expect(seen).toEqual([false, true, false, false])
   })
 
+  it('is shown however near the end the view is once something has arrived below, until the conversation follows its end again', () => {
+    const { latest, scope } = way(600, 5000, 4360)
+    const seen = ([[false, false], [false, true], [true, false]] as const).map(([following, arrived]) => {
+      latest.see(following, arrived)
+      vi.advanceTimersToNextFrame()
+      return latest.shown.value
+    })
+    scope.stop()
+    expect(seen).toEqual([false, true, false])
+  })
+
   it('reads the scroller once a frame, as it is on that frame, however often it is told', () => {
     const { latest, element, reads, scope } = way(600, 5000, 4400)
-    latest.see(false)
+    latest.see(false, false)
     element.scrollTop = 0
-    latest.see(true)
-    latest.see(false)
+    latest.see(true, false)
+    latest.see(false, false)
     const before = reads()
     vi.advanceTimersToNextFrame()
     const read = { before, after: reads(), shown: latest.shown.value }
@@ -191,13 +202,13 @@ describe('the way back for a scroller', () => {
 
   it('goes as its travel begins, is not shown again on the way, and calls back once the travel is over at the end', () => {
     const { latest, element, scope } = way(600, 5000, 0)
-    latest.see(false)
+    latest.see(false, false)
     vi.advanceTimersToNextFrame()
-    const ended = vi.fn(() => latest.see(true))
+    const ended = vi.fn(() => latest.see(true, false))
     latest.travel(ended)
     const going = { shown: latest.shown.value, travelling: latest.travelling() }
     frames(element, () => false, 3)
-    latest.see(false)
+    latest.see(false, false)
     vi.advanceTimersToNextFrame()
     const onTheWay = latest.shown.value
     frames(element, () => ended.mock.calls.length > 0)

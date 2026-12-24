@@ -2,9 +2,11 @@
 // context of its own, as two devices are, in headless Chrome: for each kind of
 // notice, the second App changes with no reload and no click. Each check is
 // named, and fails when the second App shows what it would have shown before
-// it was kept live. Run after `npm run build`, as part of `npm run e2e`,
-// or alone, node e2e/live.mjs: the server is started with PYTHON, and with
-// PYTHONPATH set here to the repository's src and tests/theophilus.
+// it was kept live. The Mac's clock is behind the server's, so that a time
+// it told by its own could not be the server's. Run after `npm run build`,
+// as part of `npm run e2e`, or alone, node e2e/live.mjs: the server is
+// started with PYTHON, and with PYTHONPATH set here to the repository's src
+// and tests/theophilus.
 //
 // The App's tick every three seconds, which reads the waiting requests and
 // stops a stream silent for 45 seconds, runs as it does in the App, but
@@ -34,10 +36,13 @@ const PYTHON = python()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 const MAC = { width: 1100, height: 800, deviceScaleFactor: 1 }
 const REPLY_END = 'a few more words to end it.'
-// How long, in milliseconds, a page loads nothing under /api/ but its
-// stream of notices before it counts as settled: well past the 50 ms the
-// App gathers notices for before it reads.
+// How long, in milliseconds, a page whose stream of notices is open loads
+// nothing else under /api/ before it counts as settled: well past the 50 ms
+// the App gathers notices for before it reads.
 const SETTLED = 300
+// How far, in milliseconds, the Mac's clock is behind the server's: more
+// than the minute a time is shown to.
+const BEHIND = 5 * 60000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-live-'))
@@ -86,16 +91,17 @@ async function step(name, run, after) {
 }
 
 // A device: a page in a browser context of its own, its requests counted,
-// its loads under /api/ in flight but its stream of notices, and when one
-// last began or ended; its tick every three seconds to be held off while a
-// check needs it, and a mark that a reload would wipe.
-async function device(name, viewport) {
+// its loads under /api/ in flight but its stream of notices, that stream
+// while it is open, and when one last began or ended; its clock, `behind`
+// the server's by that many milliseconds; its tick every three seconds to be
+// held off while a check needs it, and a mark that a reload would wipe.
+async function device(name, viewport, behind = 0) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.emulate({ viewport, userAgent: await browser.userAgent() })
   const requests = []
   const loading = new Set()
-  const one = { name, page, context, requests, loading, lastLoad: Date.now() }
+  const one = { name, page, context, requests, loading, stream: null, lastLoad: Date.now() }
   page.on('request', (request) => {
     const where = new URL(request.url())
     if (!where.pathname.startsWith('/api/')) return
@@ -103,13 +109,30 @@ async function device(name, viewport) {
     if (where.pathname !== '/api/notices') loading.add(request)
     one.lastLoad = Date.now()
   })
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname !== '/api/notices') return
+    one.stream = response.request()
+    one.lastLoad = Date.now()
+  })
   const ended = (request) => {
+    if (one.stream === request) one.stream = null
     if (loading.delete(request)) one.lastLoad = Date.now()
   }
   page.on('requestfinished', ended)
   page.on('requestfailed', ended)
   await listen(page, { label: name })
   await measure(page)
+  await page.evaluateOnNewDocument((behind) => {
+    const Real = Date
+    window.Date = class extends Real {
+      constructor(...given) {
+        super(...(given.length ? given : [Real.now() - behind]))
+      }
+      static now() {
+        return Real.now() - behind
+      }
+    }
+  }, behind)
   await page.evaluateOnNewDocument(() => {
     const every = window.setInterval
     window.setInterval = (call, milliseconds, ...rest) =>
@@ -125,11 +148,14 @@ async function device(name, viewport) {
 }
 
 // Waits until a device has settled: what an earlier step set going has
-// ended, and so has any read a notice it heard asked for.
+// ended, and so has any read a notice it heard asked for. One whose stream
+// of notices is closed is not: the App reads again as it opens another. The
+// server closes the oldest stream past the most it keeps, which can be the
+// phone's when the Mac's is opened again.
 async function settled(one, timeout = 5000) {
   const until = Date.now() + timeout
-  while (one.loading.size || Date.now() - one.lastLoad < SETTLED) {
-    if (Date.now() > until) throw new Error(`${one.name} was still loading ${[...one.loading].map((request) => new URL(request.url()).pathname).join(', ')}`)
+  while (one.stream === null || one.loading.size || Date.now() - one.lastLoad < SETTLED) {
+    if (Date.now() > until) throw new Error(`${one.name} ${one.stream ? 'was' : 'had no stream of notices, and was'} still loading ${[...one.loading].map((request) => new URL(request.url()).pathname).join(', ')}`)
     await sleep(25)
   }
 }
@@ -192,7 +218,7 @@ async function send(page, text) {
 let a
 let b
 try {
-  a = await device('the Mac', MAC)
+  a = await device('the Mac', MAC, BEHIND)
   b = await device('the phone', PHONE)
 
   await step('names confirmed on one App take the other on from its first start, with no reload', async () => {

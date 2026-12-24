@@ -2,12 +2,13 @@
 // it, over a scroller whose heights the test sets: where the conversation
 // is short enough to show whole, so that nothing scrolls and no scroll is
 // heard, it still follows a reply that arrives afterwards and grows past
-// what it shows, as it did before the way back placed the message; the
-// message is found by what it is before its control's id, which may be
-// gone or have come to name another message; and where the message has
-// left the page, the view stays and the focus goes to the conversation
-// itself, which can take it back from a request's dialog or another
-// window until the focus moves on in the page.
+// what it shows, as it did before the way back placed the message; far from
+// its end, it stays at the message as a reply arrives; the message is found
+// by what it is before its control's id, which may be gone or have come to
+// name another message; and where the message has left the page, the view
+// stays and the focus goes to the conversation itself, which can take it
+// back from a request's dialog or another window until the focus moves on in
+// the page.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -81,7 +82,7 @@ describe('the conversation brought back to a message from its log', () => {
   })
 })
 
-describe('the way back to a message whose control is gone', () => {
+describe('the way back to a message, its control there or gone', () => {
   async function shown() {
     await import('../../src/app')
     const fake = held.fake!
@@ -103,6 +104,22 @@ describe('the way back to a message whose control is gone', () => {
     place = 1000
     return { fake, root, app, view, scroller, place: () => place }
   }
+
+  it('leaves the conversation at the message as a reply arrives, whatever size the view has come to have since it mounted', async () => {
+    const { fake, root, app, view, scroller, place } = await shown()
+    scroller.scrollTop = 0
+    root.querySelector('[data-place] [data-testid=message-text]')!.id = 'more-k-p1'
+    view.backTo('more-k-p1')
+    await nextTick()
+    await nextTick()
+    fake.store.state.pending = [pending('The morning.\n\nThe afternoon.\n\n')]
+    await nextTick()
+    await nextTick()
+    const after = place()
+    app.unmount()
+    fake.store.state.pending = []
+    expect(after).toBe(0)
+  })
 
   it('takes no focus at rest, and where the message has left the page leaves the view where it is and gives the focus to the conversation itself, for that moment alone', async () => {
     const { fake, app, view, scroller, place } = await shown()

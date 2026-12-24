@@ -1,0 +1,593 @@
+// Whether the conversation follows its end (lib/following.ts), over a
+// scroller whose sizes the test sets, padded by what lies under the App's
+// top, and whose place is clamped as a browser clamps it, on frames held by
+// fake timers, with a ResizeObserver that calls back when the test says that
+// a size changed.
+
+import { effectScope, isReadonly, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useFollowing } from '../../src/lib/following'
+
+let observers: Array<{ notice: () => void; watched: Element[] }> = []
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+  observers = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      own: { notice: () => void; watched: Element[] }
+      constructor(notice: () => void) {
+        this.own = { notice, watched: [] }
+        observers.push(this.own)
+      }
+      observe(element: Element) {
+        this.own.watched.push(element)
+      }
+      disconnect() {
+        this.own.watched = []
+      }
+    },
+  )
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
+
+// A scroller that shows 600 of `content` below what of it lies under the
+// App's top, following from its end, as it does once mounted. scroll() moves
+// the view as the user does, and the browser has yet to say so; grow() adds
+// to what it holds, at its foot, and fit() gives the view another height;
+// under() is the App giving it its place under a top of another height,
+// which changes nothing it shows and is told by nobody; turn() is a phone
+// turned, which lays the view out at its new width and, for a moment, at the
+// height it is given besides, before its own;
+// resized() is the browser's word that a size changed; rest() lets the view
+// stand still for two frames; and reads() is how often its height was read.
+function conversation(content: number) {
+  // In the page, since jsdom reads the style of a part outside it only once.
+  const element = document.body.appendChild(document.createElement('main'))
+  const column = element.appendChild(document.createElement('div'))
+  let place = 0
+  let tall = content
+  let height = 600
+  let width = 390
+  let top = 0
+  let read = 0
+  const clamped = (value: number) => Math.max(0, Math.min(tall - height, value))
+  const under = (by: number) => {
+    top = by
+    element.style.paddingTop = `${by}px`
+  }
+  under(61)
+  Object.defineProperties(element, {
+    clientWidth: { get: () => width },
+    clientHeight: { get: () => height + top },
+    scrollHeight: {
+      get: () => {
+        read += 1
+        return Math.round(Math.max(tall, height) + top)
+      },
+    },
+    scrollTop: { get: () => place, set: (value: number) => (place = clamped(value)) },
+  })
+  Object.defineProperty(column, 'clientHeight', { get: () => Math.round(tall) })
+  const heard: Array<{ follows: boolean; arrived: boolean }> = []
+  const scope = effectScope()
+  const following = scope.run(() => useFollowing(ref(element), ref(column), (follows, arrived) => heard.push({ follows, arrived })))!
+  following.toEnd()
+  return {
+    ...following,
+    element,
+    column,
+    scope,
+    scroll: (by: number) => (place += by),
+    grow: (by: number) => {
+      tall += by
+      place = clamped(place)
+    },
+    fit: (to: number) => {
+      height = to
+      place = clamped(place)
+    },
+    under,
+    turn: (to: { width: number; height: number; tall: number }, first = height) => {
+      width = to.width
+      tall = to.tall
+      height = first
+      place = clamped(place)
+      height = to.height
+      place = clamped(place)
+    },
+    rest: () => {
+      vi.advanceTimersToNextFrame()
+      vi.advanceTimersToNextFrame()
+    },
+    resized: () => observers.filter(({ watched }) => watched.length).forEach(({ notice }) => notice()),
+    top: () => place,
+    below: () => Math.round(tall) - height - place,
+    follows: () => heard.at(-1)?.follows,
+    arrived: () => heard.at(-1)?.arrived,
+    reads: () => read,
+  }
+}
+
+// Each way the end can move that is not the content's: the box to type in
+// grows, and is emptied; a phone's keyboard rises, and falls; the App's top
+// grows by a banner, first pushing the view and then holding it beneath it,
+// and the banner goes; a phone is turned on its side, and back; and a window
+// is made larger, by way of one larger still, and small again.
+type View = ReturnType<typeof conversation>
+const SIDE = { width: 844, height: 220, tall: 3400 }
+const UPRIGHT = { width: 390, height: 600, tall: 5000 }
+const MOVES: Record<string, Array<(view: View) => void>> = {
+  box: [(view) => view.fit(480), (view) => view.fit(600)],
+  keyboard: [(view) => view.fit(300), (view) => view.fit(600)],
+  top: [(view) => view.fit(530), (view) => view.under(131), (view) => view.under(61), (view) => view.fit(600)],
+  turned: [(view) => view.turn(SIDE), (view) => view.turn(UPRIGHT)],
+  window: [(view) => view.turn({ width: 1280, height: 700, tall: 3400 }, 760), (view) => view.turn(UPRIGHT)],
+}
+// A browser's word of a view that has another size: that it was scrolled,
+// and that it was resized, in either order.
+const TOLD: Record<string, (view: View) => void> = {
+  'the scroll first': (view) => (view.scrolled(), view.resized()),
+  'the size first': (view) => (view.resized(), view.scrolled()),
+}
+const everyMove = Object.keys(MOVES).flatMap((move) => Object.keys(TOLD).map((told) => ({ move, told })))
+
+describe('a view at the end of the conversation', () => {
+  it.each(everyMove)('stays at it through each other way the end can move, and follows from there: $move, told $told', ({ move, told }) => {
+    const view = conversation(5000)
+    const below: number[] = []
+    for (const step of MOVES[move]!) {
+      step(view)
+      TOLD[told]!(view)
+      below.push(view.below())
+    }
+    view.grow(120)
+    view.changed()
+    below.push(view.below())
+    view.scope.stop()
+    expect({ below, follows: view.follows() }).toEqual({ below: below.map(() => 0), follows: true })
+  })
+
+  it('is left by the first scroll of the user\'s, once the App has given it its place under the top, of which nothing is told', () => {
+    const { scrolled, changed, scroll, under, grow, top, follows, scope } = conversation(5000)
+    under(123)
+    scroll(-40)
+    scrolled()
+    grow(120)
+    changed()
+    scope.stop()
+    expect({ top: top(), follows: follows() }).toEqual({ top: 4360, follows: false })
+  })
+
+  it('is taken along as a reply is drawn, as the content is seen to have grown, and as the view resizes', () => {
+    const { changed, resized, grow, fit, below, follows, scope } = conversation(5000)
+    const seen: number[] = [below()]
+    grow(120)
+    changed()
+    seen.push(below())
+    grow(40)
+    resized()
+    seen.push(below())
+    fit(300)
+    resized()
+    seen.push(below())
+    scope.stop()
+    expect({ seen, follows: follows() }).toEqual({ seen: [0, 0, 0, 0], follows: true })
+  })
+
+  it('follows from the first words, in a conversation shown whole that then grows past the view', () => {
+    const { changed, grow, top, scope } = conversation(400)
+    grow(900)
+    changed()
+    scope.stop()
+    expect(top()).toBe(700)
+  })
+
+  it('stands at it within a point, since the browser rounds a height and not a place', () => {
+    const { scrolled, changed, grow, below, scope } = conversation(5000.6)
+    scrolled()
+    const short = below()
+    grow(100)
+    changed()
+    scope.stop()
+    expect({ short: short > 0 && short < 1, after: below() < 1 }).toEqual({ short: true, after: true })
+  })
+
+  it('is still at it where it was drawn past the end, as a phone lets it be for a moment, while a reply arrives', () => {
+    const { scrolled, changed, scroll, grow, below, scope } = conversation(5000)
+    scroll(30)
+    scrolled()
+    scroll(-10)
+    grow(200)
+    changed()
+    scope.stop()
+    expect(below()).toBe(0)
+  })
+
+  it('is still at it where the content shrank under it, and is taken along as it grows again', () => {
+    const { changed, resized, grow, top, scope } = conversation(5000)
+    grow(-300)
+    resized()
+    const shrunk = top()
+    grow(100)
+    changed()
+    scope.stop()
+    expect({ shrunk, grown: top() }).toEqual({ shrunk: 4100, grown: 4200 })
+  })
+})
+
+describe('a view scrolled up', () => {
+  it('stays where it is, by however little it was scrolled and before the browser has said so, however the growth is heard of', () => {
+    const stood = [2, 40, 95, 96, 1500].flatMap((by) =>
+      (['changed', 'resized'] as const).map((how) => {
+        const view = conversation(5000)
+        view.scroll(-by)
+        view.grow(120)
+        view[how]()
+        view.scrolled()
+        view.grow(120)
+        view.changed()
+        view.resized()
+        view.scope.stop()
+        return { by: 4400 - view.top() === by, follows: view.follows() }
+      }),
+    )
+    expect(stood).toEqual(stood.map(() => ({ by: true, follows: false })))
+  })
+
+  it('is not taken along on its way back down, until it is back at the end', () => {
+    const { scrolled, changed, scroll, rest, grow, top, follows, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    const seen: Array<[number, boolean | undefined]> = []
+    for (const by of [210, 50, 38, 2]) {
+      scroll(by)
+      scrolled()
+      rest()
+      seen.push([top(), follows()])
+    }
+    grow(100)
+    changed()
+    seen.push([top(), follows()])
+    scope.stop()
+    expect(seen).toEqual([[4310, false], [4360, false], [4398, false], [4400, true], [4500, true]])
+  })
+
+  it('is back at the end once at the one there was as the user set out for it, though a reply has moved it on, frame after frame, on the way', () => {
+    const { scrolled, changed, resized, scroll, rest, grow, below, follows, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    rest()
+    for (let frame = 0; frame < 3; frame += 1) {
+      scroll(100)
+      grow(80)
+      scrolled()
+      vi.advanceTimersToNextFrame()
+      changed()
+      resized()
+    }
+    scope.stop()
+    expect({ below: below(), follows: follows() }).toEqual({ below: 0, follows: true })
+  })
+
+  it('stays where it is scrolled on to past where the end had been, once it has stood still since a reply moved the end', () => {
+    const { scrolled, changed, resized, scroll, rest, grow, top, follows, scope } = conversation(5000)
+    scroll(-500)
+    scrolled()
+    scroll(200)
+    scrolled()
+    rest()
+    grow(3000)
+    changed()
+    resized()
+    rest()
+    scroll(400)
+    scrolled()
+    rest()
+    grow(100)
+    changed()
+    scope.stop()
+    expect({ top: top(), follows: follows() }).toEqual({ top: 4500, follows: false })
+  })
+
+  it('is taken along from the frame it is back at the end, though what then grows is first heard of by its size', () => {
+    const { scrolled, resized, scroll, grow, below, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    scroll(300)
+    scrolled()
+    vi.advanceTimersToNextFrame()
+    grow(100)
+    vi.advanceTimersToNextFrame()
+    resized()
+    scope.stop()
+    expect(below()).toBe(0)
+  })
+
+  it.each(everyMove.filter(({ move }) => move !== 'turned' && move !== 'window'))('stays where it is through each other way the end can move, by however little it was scrolled: $move, told $told', ({ move, told }) => {
+    const stood = [2, 40, 96, 1500].map((by) => {
+      const view = conversation(5000)
+      view.scroll(-by)
+      view.scrolled()
+      view.rest()
+      const tops = MOVES[move]!.map((step) => {
+        step(view)
+        TOLD[told]!(view)
+        view.rest()
+        return view.top()
+      })
+      view.scope.stop()
+      return { stayed: tops.every((top) => top === 4400 - by), follows: view.follows(), arrived: view.arrived() }
+    })
+    expect(stood).toEqual(stood.map(() => ({ stayed: true, follows: false, arrived: false })))
+  })
+
+  // Laid out at once at its new size; at its new width first; and told of
+  // that too, with the view taller for as long, by what a phone's status area
+  // no longer takes.
+  const TURNS: Array<Array<(view: View) => void>> = [
+    [(view) => view.turn(SIDE, SIDE.height)],
+    [(view) => view.turn(SIDE)],
+    [(view) => view.turn({ ...SIDE, height: 675 }), (view) => view.turn(SIDE)],
+  ]
+  it.each(Object.keys(TOLD))('is not taken along from where a phone that is turned left it, though that is the end, or was for a moment, told %s', (told) => {
+    const turned = TURNS.map((steps) => {
+      const view = conversation(5000)
+      view.scroll(-40)
+      view.scrolled()
+      view.rest()
+      const after = [steps, MOVES.turned!.slice(1)].map((moves) => {
+        for (const move of moves) {
+          move(view)
+          TOLD[told]!(view)
+        }
+        view.rest()
+        return { below: view.below(), follows: view.follows(), arrived: view.arrived() }
+      })
+      view.scope.stop()
+      return after
+    })
+    const left = { follows: false, arrived: false }
+    expect(turned).toEqual([
+      [{ below: 0, ...left }, { below: 1220, ...left }],
+      [{ below: 380, ...left }, { below: 1600, ...left }],
+      [{ below: 455, ...left }, { below: 1675, ...left }],
+    ])
+  })
+
+  it.each(Object.keys(TOLD))('is taken along again where the view has opened down to its end, as a phone\'s keyboard falls, told %s', (told) => {
+    const view = conversation(5000)
+    view.fit(300)
+    view.resized()
+    view.scroll(-200)
+    view.scrolled()
+    view.rest()
+    view.fit(600)
+    TOLD[told]!(view)
+    const fell = { below: view.below(), follows: view.follows() }
+    view.grow(120)
+    view.changed()
+    view.scope.stop()
+    expect({ fell, after: view.below() }).toEqual({ fell: { below: 0, follows: true }, after: 0 })
+  })
+
+  it('stays where the browser put it when what was under it goes and the end comes up to it, and is not taken along from there', () => {
+    const { scrolled, changed, resized, scroll, rest, grow, top, follows, scope } = conversation(5000)
+    scroll(-20)
+    scrolled()
+    rest()
+    grow(-50)
+    resized()
+    scrolled()
+    rest()
+    grow(100)
+    changed()
+    resized()
+    const stayed = { top: top(), follows: follows() }
+    scroll(100)
+    scrolled()
+    scope.stop()
+    expect({ stayed, back: follows() }).toEqual({ stayed: { top: 4350, follows: false }, back: true })
+  })
+
+  it('is back at the end where that came up as the user went down to it', () => {
+    const { scrolled, scroll, rest, grow, below, follows, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    rest()
+    scroll(270)
+    grow(-50)
+    scrolled()
+    scope.stop()
+    expect({ below: below(), follows: follows() }).toEqual({ below: 0, follows: true })
+  })
+
+  it('is left to the next frame when a reply is drawn, with nothing laid out before', () => {
+    const { scrolled, changed, scroll, grow, reads, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    const before = reads()
+    grow(120)
+    changed()
+    scope.stop()
+    expect(reads() - before).toBe(0)
+  })
+
+  it('goes to the end where the App takes it there, and is taken along from then on', () => {
+    const { scrolled, changed, toEnd, scroll, grow, below, scope } = conversation(5000)
+    scroll(-2000)
+    scrolled()
+    grow(120)
+    toEnd()
+    const there = below()
+    grow(120)
+    changed()
+    scope.stop()
+    expect({ there, after: below() }).toEqual({ there: 0, after: 0 })
+  })
+})
+
+describe('what has arrived below a view that has left its end', () => {
+  it('is said once something has, by however little the user scrolled and also where that is not yet told, and until they are back at the end', () => {
+    const { scrolled, changed, resized, toEnd, scroll, grow, arrived, scope } = conversation(5000)
+    scroll(-40)
+    scrolled()
+    grow(-24)
+    resized()
+    const seen = [arrived()]
+    grow(24)
+    changed()
+    resized()
+    seen.push(arrived())
+    grow(-24)
+    resized()
+    seen.push(arrived())
+    scroll(40)
+    scrolled()
+    seen.push(arrived())
+    scroll(-40)
+    grow(24)
+    changed()
+    seen.push(arrived())
+    toEnd()
+    scroll(-40)
+    scrolled()
+    seen.push(arrived())
+    scope.stop()
+    expect(seen).toEqual([false, true, true, false, true, false])
+  })
+
+  it('is not what the view was taken along to before the user left the end, nor older messages added above', () => {
+    const { scrolled, changed, resized, moveBy, scroll, grow, arrived, scope } = conversation(1700)
+    grow(120)
+    changed()
+    scroll(-300)
+    scrolled()
+    resized()
+    const left = arrived()
+    grow(2500)
+    moveBy(2500)
+    resized()
+    const above = arrived()
+    grow(24)
+    resized()
+    scope.stop()
+    expect({ left, above, below: arrived() }).toEqual({ left: false, above: false, below: true })
+  })
+
+  it('is no room made at the foot of the content, which holds nothing', () => {
+    const { column, scrolled, resized, scroll, grow, arrived, scope } = conversation(5000)
+    scroll(-40)
+    scrolled()
+    grow(56)
+    column.style.paddingBottom = '56px'
+    resized()
+    scope.stop()
+    expect(arrived()).toBe(false)
+  })
+})
+
+describe('whether the view follows, for another part of the App', () => {
+  it('is as it is told, and is only read', () => {
+    const { following, scrolled, scroll, scope } = conversation(5000)
+    const seen = [following.value]
+    scroll(-40)
+    scrolled()
+    seen.push(following.value)
+    scroll(40)
+    scrolled()
+    seen.push(following.value)
+    scope.stop()
+    expect({ seen, readOnly: isReadonly(following) }).toEqual({ seen: [true, false, true], readOnly: true })
+  })
+})
+
+describe('a view the App moves', () => {
+  it('over older messages added above it stays with what it showed, though that now stands past where the end was', () => {
+    const { scrolled, changed, resized, moveBy, scroll, grow, top, follows, scope } = conversation(1700)
+    scroll(-1100)
+    scrolled()
+    grow(2500)
+    moveBy(2500)
+    scrolled()
+    resized()
+    grow(80)
+    changed()
+    resized()
+    scope.stop()
+    expect({ top: top(), follows: follows() }).toEqual({ top: 2500, follows: false })
+  })
+
+  it('is left to a travel of the App\'s that a reply outruns, past where the end had been, until it is put at the end', () => {
+    const { element, scrolled, resized, placed, scroll, rest, grow, below, follows, scope } = conversation(5000)
+    scroll(-900)
+    scrolled()
+    rest()
+    const seen: number[] = []
+    for (let frame = 0; frame < 3; frame += 1) {
+      vi.advanceTimersToNextFrame()
+      element.scrollTop += 400
+      grow(200)
+      resized()
+      seen.push(below())
+    }
+    element.scrollTop = 1e6
+    placed()
+    scope.stop()
+    expect({ seen, there: below(), follows: follows() }).toEqual({ seen: [700, 500, 300], there: 0, follows: true })
+  })
+
+  it('follows where a travel of the App\'s has put it at the end, though it stood there on the frame before', () => {
+    const { scrolled, changed, placed, scroll, rest, grow, below, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    rest()
+    scroll(300)
+    changed()
+    rest()
+    placed()
+    grow(100)
+    changed()
+    scope.stop()
+    expect(below()).toBe(0)
+  })
+
+  it('is read where it was put: near the end it stays there, and at the end it follows', () => {
+    const put = [-30, 0].map((by) => {
+      const { moveBy, changed, resized, grow, top, follows, scope } = conversation(5000)
+      moveBy(by)
+      const told = follows()
+      resized()
+      grow(120)
+      changed()
+      resized()
+      scope.stop()
+      return { told, top: top() }
+    })
+    expect(put).toEqual([{ told: false, top: 4370 }, { told: true, top: 4520 }])
+  })
+})
+
+describe('what is watched of the conversation', () => {
+  it('is no longer read on a frame once the scope that watched it ends', () => {
+    const { scrolled, scroll, reads, rest, scope } = conversation(5000)
+    scroll(-300)
+    scrolled()
+    vi.advanceTimersToNextFrame()
+    scope.stop()
+    const before = reads()
+    rest()
+    expect(reads() - before).toBe(0)
+  })
+
+  it('is the size of the scroller and of its content, until the scope that watched them ends', () => {
+    const { element, column, scope } = conversation(5000)
+    const during = observers.flatMap(({ watched }) => watched)
+    scope.stop()
+    expect({ during: [during.length, during[0] === element, during[1] === column], after: observers.flatMap(({ watched }) => watched) }).toEqual({ during: [2, true, true], after: [] })
+  })
+})

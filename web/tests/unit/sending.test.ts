@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildEntries } from '../../src/lib/conversation'
+import type { Outcome, StreamHandlers } from '../../src/lib/api'
+import { buildEntries, entryTime } from '../../src/lib/conversation'
 import { failureFor } from '../../src/lib/store'
 import { W } from '../../src/lib/words'
 import { fake, settle } from './fake'
@@ -218,5 +219,67 @@ describe('what a message does on each failure', () => {
     await settle()
     expect(calls.unsaved).toBe(1)
     expect(store.state.context).toEqual({ tokens: 100, window: 1000 })
+  })
+})
+
+describe('the time of a message and of its reply', () => {
+  // The server's, on another day than this device's clock tells.
+  const HERS = '2020-01-02T23:59:58.123+08:00'
+  const HIS = '2020-01-03T00:04:05.678+08:00'
+
+  // A store with one message sent, whose turn the test drives, and the
+  // times the conversation is drawn with.
+  async function sent() {
+    const made = fake()
+    let turn: StreamHandlers = {}
+    let end: (outcome: Outcome) => void = () => {}
+    made.world.steps.push((_id, _text, handlers) => {
+      turn = handlers
+      return new Promise((resolve) => (end = resolve))
+    })
+    made.store.send('Plan the trip')
+    await settle()
+    const times = () => buildEntries(made.store.state.server, made.store.state.pending, made.store.state.notes, null, made.store.state.answering).map(entryTime)
+    return { ...made, times, turn: () => turn, end: async (outcome: Outcome) => (end(outcome), settle()) }
+  }
+
+  it('are those the server recorded them with, and a reply being written has none', async () => {
+    const { times, turn, end } = await sent()
+    turn().started?.()
+    turn().recorded?.('user', HERS)
+    turn().text?.('Fine.')
+    expect(times()).toEqual([HERS, null])
+    turn().recorded?.('agent', HIS)
+    await end({ kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10 })
+    expect(times()).toEqual([HERS, HIS])
+  })
+
+  it('are the same once the conversation is read again, as another device reads it', async () => {
+    const { store, world, times, turn, end } = await sent()
+    turn().recorded?.('user', HERS)
+    turn().recorded?.('agent', HIS)
+    await end({ kind: 'reply', text: 'Fine.', contextTokens: 1, contextWindow: 10 })
+    const here = times()
+    world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: 'Fine.', time: HIS }, { id: 'id1', sender: 'user', text: 'Plan the trip', time: HERS }] }
+    await store.readMessages()
+    expect(store.state.pending).toEqual([])
+    expect(times()).toEqual(here)
+  })
+
+  it('are not yet a reply’s that another device was sent and this one waits for', async () => {
+    const { store, world } = fake()
+    world.messages = { session: 's1', messages: [{ id: 'm1', sender: 'user', text: 'Plan the trip', time: HERS }], answering: 'm1' }
+    await store.readMessages()
+    expect(buildEntries(store.state.server, [], [], null, store.state.answering).map(entryTime)).toEqual([HERS, null])
+  })
+
+  it('are a new message’s own when one is sent as new', async () => {
+    const { store, world, times, turn, end } = await sent()
+    turn().recorded?.('user', HERS)
+    await end({ kind: 'error', error: 'already_sent', message: '' })
+    expect(times()).toEqual([HERS])
+    world.steps.push(() => ({ kind: 'unreachable' }))
+    await store.sendAsNew(store.state.pending[0])
+    expect(times()).not.toEqual([HERS])
   })
 })

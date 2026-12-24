@@ -542,9 +542,9 @@ class ApiServer:
     start serves it on a thread of its own, and stop ends it.
 
     chat: the Chat turn. Called with the text, the conversation ID,
-        on_text and recorded, which it tells once the message is recorded,
-        and files, the IDs of a message's files, only when it names any;
-        returns the Reply.
+        on_text and recorded, which it tells each message of the turn once
+        it is recorded, and files, the IDs of a message's files, only when
+        it names any; returns the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -1518,12 +1518,17 @@ class _Handler(BaseHTTPRequestHandler):
         files a list of one to MOST_FILES distinct strings, the IDs POST
         /api/files gave; any other body is 400 "bad_request". With files,
         text may be empty or white space alone, and is kept as the empty
-        text. Responds with server-sent events: "recorded", {}, once the
-        message is recorded, before the reply begins, so that the App knows
-        that the server has it; "text" for each piece as it comes; then one
+        text. Responds with server-sent events: "recorded", {"sender",
+        "time"}, once the message is recorded, before the reply begins, so
+        that the App knows that the server has it; "text" for each piece as
+        it comes; "recorded" again, once the reply is recorded; then one
         "reply", {"text", "context_tokens", "context_window"}, or one
-        "error", {"error", "message"}. A message refused, or sent before and
-        answered, has no "recorded". In between:
+        "error", {"error", "message"}. Each "recorded" says who sent the
+        message, "user" or "agent", and its time, as GET /api/messages gives
+        them, so that a message has one time on every device. A message
+        refused, or sent before and answered, has no "recorded", and neither
+        has a reply with no words and no files, which is not recorded. In
+        between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -2423,9 +2428,12 @@ class _Events:
         if self._thread is not None:
             self._thread.join()
 
-    def recorded(self) -> None:
-        """Send "recorded": the message this stream answers is recorded."""
-        self.send("recorded", {})
+    def recorded(self, message: Message) -> None:
+        """Send "recorded" for a message of the turn that is recorded: who
+        sent it, and its time, as GET /api/messages gives them."""
+        shown = _shown(message)
+        self.send("recorded", {"sender": shown["sender"],
+                               "time": shown["time"]})
 
     def text(self, piece: str) -> None:
         self.send("text", {"text": piece})
