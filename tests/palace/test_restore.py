@@ -21,7 +21,7 @@ from palace.outbound.sqlite import (
 from palace.ports.db import StorageUnavailable
 from support import MEMORY_KEY, added, at_once, record, said
 from test_serve import service  # noqa: F401
-from test_upgrade import make_first
+from test_upgrade import make_older
 
 
 def _edit(find, replace):
@@ -296,21 +296,25 @@ def _an_empty_file(service):
     return "earlier version"
 
 
-def _version_1(service):
+def _version_1(service, version=1):
     service.start()
     service.end()
     (service.folder / "memory.db").unlink()
     (service.folder / "keys" / "memory.key").write_text(MEMORY_KEY)
-    make_first(service.folder, "The harbour")
+    make_older(service.folder, version, "The harbour")
     return "earlier version, which the service upgrades as it starts"
 
 
-def _version_3(service):
+def _version_2(service):
+    return _version_1(service, 2)
+
+
+def _a_later_version(service):
     _two_versions(service)
     service.end()
     key = (service.folder / "keys" / "memory.key").read_text()
     connection = driver.connect(service.folder / "memory.db", key)
-    connection.execute("PRAGMA user_version = 3")
+    connection.execute(f"PRAGMA user_version = {schema.VERSION + 1}")
     connection.close()
     return "written by a newer release"
 
@@ -324,7 +328,7 @@ def _nothing_kept(service):
 @pytest.mark.parametrize("wrong", [
     _no_folder, _an_empty_folder, _a_folder_open_to_others,
     _a_key_open_to_others, _no_key, _another_key, _an_empty_file, _version_1,
-    _version_3, _nothing_kept])
+    _version_2, _a_later_version, _nothing_kept])
 def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
                                                                    wrong):
     """It makes no folder, no key and no memory, and upgrades none."""

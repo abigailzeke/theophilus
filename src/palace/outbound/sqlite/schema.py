@@ -44,11 +44,12 @@ A version of the instructions has text, the whole of them, and edits, the
 JSON list of {"find", "replace"} that made it, empty for one that was
 restored. moments is a view of the current version of each moment.
 
-Every kind of record that is searched, messages and moments, is a table or a
-view with id, time and utc_offset, and has two full-text indexes, each named
-for it and each without a copy of the text: _text holds the text as it is,
-and _characters the form characters.py gives it, for what the first does not
-hold as it reads. A trigger writes both in the transaction of the row. The
+Every kind of record that is searched is a table or a view with id, and has
+two full-text indexes, each named for it and each without a copy of the text:
+_text holds the text as it is, and _characters the form characters.py gives
+it, for what the first does not hold as it reads. A message and a moment have
+time and utc_offset beside, by which a search bounds them, and an episode has
+days of its own. A trigger writes both in the transaction of the row. The
 second form is made by by_character, a function that the adapter gives each
 of its connections: without it no row is written at all, so that none is in
 one index and not in the other. It takes the bytes of a text, in UTF-8, since
@@ -60,7 +61,91 @@ the one before in both.
 characters_rules holds, in its one row, the rules that the second indexes were
 made by, as characters.py numbers them. A file that has others, or none yet, is
 opened once they are filled again out of the records, in the transaction of the
-upgrade where there is one. So a change of those rules needs no step."""
+upgrade where there is one. So a change of those rules needs no step.
+
+Version 3. The records that a run of the consolidation makes, the run itself,
+and the people they are about. No row of them is changed or deleted, but for a
+run's own while it works and those of set_aside.
+
+entities has a person's number, and role for the two parties, user or agent,
+of which there is one each. relationships has the two entities, the one of the
+lower number first. entity_profile_versions and relationship_profile_versions
+are the tables of versions of their profiles, with what a version has in
+version 2, and:
+
+  name, other_names
+               of an entity alone, its name and a JSON list of its others
+  line         who the entity is, or what the two are to each other
+  facts, state, essence, for_each_other
+               the parts in prose, the last of a relationship alone, each
+               empty while nothing is known
+
+entity_profiles is a view of the current version of each entity's. An entity
+and a relationship are there only with the first version of their profile,
+which each refers to as the transaction ends. Every name is one line, and only
+a party's, which a host gives, may hold what else controls a text.
+
+runs has one row a run, which changes while the run works, and one run works
+at a time:
+
+  id, task     its number, and its ID to the host, 32 hexadecimal digits
+  state        working, completed or failed
+  requested_by, requested_at, requested_offset
+               who asked for it, and when, as the request says
+  through, after
+               the last message it takes in, and the one up to which it takes
+               in none, where the request named one
+  started_at, started_offset, ended_at, ended_offset
+  provider, model
+               what it was started with
+  last_model, usage
+               the model its last call ran on, and the JSON object that the
+               last call to report the account's usage told of it
+  function     the function it is at
+  count, counted_by
+               how often the step it is at has ended the service, or ended in
+               a fault of the service's own, and the release that counted it
+  failure, failure_message, failure_until, failure_until_offset
+               its failure's kind, the sentence that says it, and when a limit
+               ends, where that was told
+  day_start_hour
+               the hour a day started as it began
+
+Once it has ended it is not changed, but that the count of a failed one is
+cleared. steps has a row for each thing a run has stored: the function; the
+first and the last of the messages it was given, and the part, from 1, of one
+that was read in parts; and the model's answer. set_aside has the messages
+that could not be read, each with the part, where it was read in parts, the
+run that set it aside, how often it was tried, and the provider and the model
+of the last time.
+
+day_start holds, in its one row, the hour a day starts and what gave it, as it
+was with the first episode, which is refused without it.
+
+episodes has an episode's run, its kind, whether it is lasting, who said it
+and its text; first_message, the first of its messages in the log, by which
+the episodes are in the order of the log, and whose time is the episode's;
+day, the day it was said on; told_from and told_to, the time it tells of as it
+was told; and told_first_day and told_last_day, the days of that time.
+other_phrasings is reserved, and an empty list. Beside it:
+
+  episode_messages  the messages it came from
+  episode_entities  the entities it names, each with subject, whether the
+                    episode is about it
+  episode_mentions  the names of whatever else it names, the same way: place,
+                    from 1, is the order they were given in, and alike what a
+                    name has in common with every other that is one with it,
+                    as ports/names.py says, so that an episode has it once
+
+An episode is written whole. The rows beside it come first, and the episode's
+own last, which is refused where they have no message or no subject, or more
+than twelve names between them; from then on none is added. Its indexes have
+two columns, text and mentions, the names with a divider between each two, so
+that no word is found that begins in one name and ends in the next.
+episode_texts is a view of what they hold.
+
+The parties of the log that is there are made by the step itself, and by
+former_names, a function that the adapter gives its connections too."""
 
 from collections.abc import Callable
 
@@ -198,13 +283,350 @@ _VERSION_2 = (
     ) STRICT""",
 )
 
-STEPS = (_VERSION_1, _VERSION_2)
+# What the tables of version 3 say alike. A time as two columns hold it, the
+# hour of a day, and how a version was made.
+_TIME = """{0} TEXT{2} CHECK (
+            strftime('%Y-%m-%dT%H:%M:%fZ', {0}) IS {0}),
+        {1} INTEGER{2} CHECK (
+            {1} BETWEEN -1439 AND 1439)"""
+_HOUR = """INTEGER NOT NULL CHECK (
+            {0} BETWEEN 0 AND 23)"""
+_MADE = f"""{_TIME.format('made_at', 'made_offset', ' NOT NULL')},
+        made_by TEXT NOT NULL CHECK (made_by <> ''),
+        made_from INTEGER CHECK (made_from < version)"""
+
+# One line of a length: what holds no line break, whatever makes one, and one
+# that holds no other character of control either, which JSON would write as
+# six. length counts a text only as far as its first NUL.
+_LINE = """
+            {0} <> '' AND length({0}) <= {1}
+            AND {0} NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'"""
+_PLAIN = """{0} NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr({0}, char(0)) = 0"""
+
+# A day, and a time told of in one of its four forms, of a year there is.
+_DAY = "TEXT{1} CHECK (date({0}) IS {0})"
+_TOLD = """TEXT CHECK (
+            length({0}) IN (4, 7, 10, 16) AND {0} >= '0001'
+            AND strftime('%Y-%m-%dT%H:%M',
+            {0} || substr('0001-01-01T00:00', length({0}) + 1)) IS
+            {0} || substr('0001-01-01T00:00', length({0}) + 1))"""
+
+# An episode's own rows are written before it, and are looked for by its
+# number as the transaction ends.
+_OF_AN_EPISODE = """episode INTEGER NOT NULL
+            REFERENCES episodes (id) DEFERRABLE INITIALLY DEFERRED"""
+
+
+def _unchanged(table: str, what: str) -> tuple[str, str]:
+    """The triggers that refuse any change of a row of a table, and any
+    deletion of one."""
+    return (
+        f"""CREATE TRIGGER {table}_not_deleted
+    BEFORE DELETE ON {table}
+    BEGIN SELECT RAISE(ABORT, '{what} is never deleted'); END""",
+        f"""CREATE TRIGGER {table}_not_changed
+    BEFORE UPDATE ON {table}
+    BEGIN SELECT RAISE(ABORT, '{what} is never changed'); END""")
+
+
+def _in_order(table: str, of: str) -> str:
+    """The trigger that refuses a version out of its number."""
+    return f"""CREATE TRIGGER {table}_in_order
+    BEFORE INSERT ON {table}
+    WHEN NEW.version IS NOT (
+        SELECT coalesce(max(version), 0) + 1 FROM {table}
+        WHERE {of} = NEW.{of})
+    BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END"""
+
+
+_VERSION_3 = (
+    """CREATE TABLE entities (
+        id INTEGER PRIMARY KEY,
+        role TEXT UNIQUE CHECK (role IN ('user', 'agent')),
+        first_version INTEGER NOT NULL AS (1),
+        FOREIGN KEY (id, first_version)
+            REFERENCES entity_profile_versions (entity, version)
+            DEFERRABLE INITIALLY DEFERRED
+    ) STRICT""",
+    *_unchanged("entities", "an entity"),
+    f"""CREATE TABLE entity_profile_versions (
+        entity INTEGER NOT NULL REFERENCES entities (id),
+        version INTEGER NOT NULL,
+        {_MADE},
+        name TEXT NOT NULL CHECK ({_LINE.format('name', 200)}),
+        other_names TEXT NOT NULL CHECK (
+            json_valid(other_names) AND json_type(other_names) = 'array'),
+        line TEXT NOT NULL CHECK ({_LINE.format('line', 200)}
+            AND {_PLAIN.format('line')}),
+        facts TEXT NOT NULL,
+        state TEXT NOT NULL,
+        essence TEXT NOT NULL,
+        PRIMARY KEY (entity, version),
+        FOREIGN KEY (entity, made_from)
+            REFERENCES entity_profile_versions (entity, version),
+        CHECK ((made_from IS NULL) = (version = 1))
+    ) STRICT""",
+    *_unchanged("entity_profile_versions", "a version"),
+    _in_order("entity_profile_versions", "entity"),
+    f"""CREATE TRIGGER entity_profile_versions_names
+    BEFORE INSERT ON entity_profile_versions BEGIN
+        SELECT RAISE(ABORT, 'a name is one line of 1 to 200 characters')
+            FROM json_each(NEW.other_names) WHERE type <> 'text'
+                OR NOT ({_LINE.format('value', 200)});
+        SELECT RAISE(ABORT, 'a name holds no control character')
+            FROM (SELECT NEW.name AS value UNION ALL
+                SELECT value FROM json_each(NEW.other_names))
+            WHERE NOT ({_PLAIN.format('value')}) AND NOT EXISTS (
+                SELECT 1 FROM entities
+                WHERE id = NEW.entity AND role IS NOT NULL);
+    END""",
+    """CREATE VIEW entity_profiles AS
+    SELECT id, role, version, name, other_names, line, facts, state, essence
+    FROM entities JOIN entity_profile_versions ON entity = id
+    WHERE version = (SELECT max(version) FROM entity_profile_versions
+        WHERE entity = id)""",
+    """CREATE TABLE relationships (
+        id INTEGER PRIMARY KEY,
+        first INTEGER NOT NULL REFERENCES entities (id),
+        second INTEGER NOT NULL REFERENCES entities (id),
+        first_version INTEGER NOT NULL AS (1),
+        UNIQUE (first, second),
+        CHECK (first < second),
+        FOREIGN KEY (id, first_version)
+            REFERENCES relationship_profile_versions (relationship, version)
+            DEFERRABLE INITIALLY DEFERRED
+    ) STRICT""",
+    *_unchanged("relationships", "a relationship"),
+    f"""CREATE TABLE relationship_profile_versions (
+        relationship INTEGER NOT NULL REFERENCES relationships (id),
+        version INTEGER NOT NULL,
+        {_MADE},
+        line TEXT NOT NULL CHECK ({_LINE.format('line', 200)}
+            AND {_PLAIN.format('line')}),
+        facts TEXT NOT NULL,
+        state TEXT NOT NULL,
+        essence TEXT NOT NULL,
+        for_each_other TEXT NOT NULL,
+        PRIMARY KEY (relationship, version),
+        FOREIGN KEY (relationship, made_from)
+            REFERENCES relationship_profile_versions (relationship, version),
+        CHECK ((made_from IS NULL) = (version = 1))
+    ) STRICT""",
+    *_unchanged("relationship_profile_versions", "a version"),
+    _in_order("relationship_profile_versions", "relationship"),
+    f"""CREATE TABLE runs (
+        id INTEGER PRIMARY KEY,
+        task TEXT NOT NULL UNIQUE CHECK (
+            length(task) = 32 AND task NOT GLOB '*[^0-9a-f]*'),
+        state TEXT NOT NULL CHECK (
+            state IN ('working', 'completed', 'failed')),
+        requested_by TEXT NOT NULL CHECK (
+            requested_by IN ('user', 'share', 'clock', 'full')),
+        {_TIME.format('requested_at', 'requested_offset', ' NOT NULL')},
+        through INTEGER NOT NULL REFERENCES messages (id),
+        after INTEGER REFERENCES messages (id) CHECK (after <= through),
+        {_TIME.format('started_at', 'started_offset', ' NOT NULL')},
+        {_TIME.format('ended_at', 'ended_offset', '')},
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT NOT NULL CHECK (model <> ''),
+        last_model TEXT CHECK (last_model <> ''),
+        usage TEXT CHECK (
+            json_valid(usage) AND json_type(usage) = 'object'),
+        function TEXT CHECK (function <> ''),
+        count INTEGER NOT NULL CHECK (count >= 0),
+        counted_by TEXT NOT NULL CHECK (counted_by <> ''),
+        failure TEXT CHECK (failure IN (
+            'provider_unavailable', 'model_unavailable', 'provider_limited',
+            'output_refused', 'settings_unreadable', 'storage_failed',
+            'service_fault')),
+        failure_message TEXT CHECK (failure_message <> ''),
+        {_TIME.format('failure_until', 'failure_until_offset', '')},
+        day_start_hour {_HOUR.format('day_start_hour')},
+        CHECK ((state = 'working') = (ended_at IS NULL)),
+        CHECK ((ended_at IS NULL) = (ended_offset IS NULL)),
+        CHECK ((state = 'failed') = (failure IS NOT NULL)),
+        CHECK ((failure IS NULL) = (failure_message IS NULL)),
+        CHECK (failure IS NOT NULL OR failure_until IS NULL),
+        CHECK ((failure_until IS NULL) = (failure_until_offset IS NULL))
+    ) STRICT""",
+    """CREATE UNIQUE INDEX runs_one_working ON runs (state)
+    WHERE state = 'working'""",
+    """CREATE TRIGGER runs_not_deleted BEFORE DELETE ON runs
+    BEGIN SELECT RAISE(ABORT, 'a run is never deleted'); END""",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, function, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    """CREATE TRIGGER runs_count_cleared BEFORE UPDATE OF count, counted_by
+    ON runs WHEN OLD.state = 'completed'
+        OR OLD.state = 'failed' AND NEW.count <> 0
+    BEGIN SELECT RAISE(ABORT, 'the count of a failed run is only cleared');
+    END""",
+    """CREATE TABLE steps (
+        id INTEGER PRIMARY KEY,
+        run INTEGER NOT NULL REFERENCES runs (id),
+        function TEXT NOT NULL CHECK (function <> ''),
+        first_message INTEGER REFERENCES messages (id),
+        last_message INTEGER REFERENCES messages (id),
+        part INTEGER CHECK (part > 0),
+        answer TEXT NOT NULL CHECK (json_valid(answer)),
+        CHECK ((first_message IS NULL) = (last_message IS NULL)),
+        CHECK (first_message <= last_message),
+        CHECK (part IS NULL OR first_message IS NOT NULL
+            AND first_message = last_message)
+    ) STRICT""",
+    "CREATE INDEX steps_of_a_run ON steps (run)",
+    *_unchanged("steps", "a step"),
+    """CREATE TABLE set_aside (
+        message INTEGER NOT NULL REFERENCES messages (id),
+        part INTEGER CHECK (part > 0),
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT NOT NULL CHECK (model <> '')
+    ) STRICT""",
+    """CREATE UNIQUE INDEX set_aside_once
+    ON set_aside (message, ifnull(part, 0))""",
+    f"""CREATE TABLE day_start (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        hour {_HOUR.format('hour')},
+        set_by TEXT NOT NULL CHECK (set_by IN ('default', 'file', 'variable'))
+    ) STRICT""",
+    *_unchanged("day_start", "the hour kept"),
+    f"""CREATE TABLE episodes (
+        id INTEGER PRIMARY KEY,
+        run INTEGER NOT NULL REFERENCES runs (id),
+        first_message INTEGER NOT NULL REFERENCES messages (id),
+        day {_DAY.format('day', ' NOT NULL')},
+        kind TEXT NOT NULL CHECK (kind IN ('happened', 'said', 'asked')),
+        lasting INTEGER NOT NULL CHECK (lasting IN (0, 1)),
+        said_by TEXT NOT NULL CHECK (said_by IN ('user', 'agent')),
+        text TEXT NOT NULL CHECK ({_LINE.format('text', 500)}
+            AND {_PLAIN.format('text')}),
+        other_phrasings TEXT NOT NULL DEFAULT '[]' CHECK (
+            other_phrasings = '[]'),
+        told_from {_TOLD.format('told_from')},
+        told_to {_TOLD.format('told_to')},
+        told_first_day {_DAY.format('told_first_day', '')},
+        told_last_day {_DAY.format('told_last_day', '')},
+        CHECK ((told_first_day IS NULL)
+            = (told_from IS NULL AND told_to IS NULL)),
+        CHECK ((told_first_day IS NULL) = (told_last_day IS NULL)),
+        CHECK (told_first_day <= told_last_day)
+    ) STRICT""",
+    "CREATE INDEX episodes_in_the_log ON episodes (first_message, id)",
+    *_unchanged("episodes", "an episode"),
+    f"""CREATE TABLE episode_messages (
+        {_OF_AN_EPISODE},
+        message INTEGER NOT NULL REFERENCES messages (id),
+        PRIMARY KEY (episode, message)
+    ) STRICT, WITHOUT ROWID""",
+    f"""CREATE TABLE episode_entities (
+        {_OF_AN_EPISODE},
+        entity INTEGER NOT NULL REFERENCES entities (id),
+        subject INTEGER NOT NULL CHECK (subject IN (0, 1)),
+        PRIMARY KEY (episode, entity)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE INDEX episode_entities_by_entity
+    ON episode_entities (entity, episode)""",
+    f"""CREATE TABLE episode_mentions (
+        {_OF_AN_EPISODE},
+        place INTEGER NOT NULL CHECK (place > 0),
+        name TEXT NOT NULL CHECK ({_LINE.format('name', 200)}
+            AND {_PLAIN.format('name')}),
+        alike TEXT NOT NULL CHECK (alike <> ''),
+        subject INTEGER NOT NULL CHECK (subject IN (0, 1)),
+        PRIMARY KEY (episode, place)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE UNIQUE INDEX episode_mentions_by_name
+    ON episode_mentions (alike, episode)""",
+    *(statement for table in ("messages", "entities", "mentions")
+      for statement in (
+          *_unchanged(f"episode_{table}", "an episode"),
+          f"""CREATE TRIGGER episode_{table}_before_it
+    BEFORE INSERT ON episode_{table}
+    WHEN EXISTS (SELECT 1 FROM episodes WHERE id = NEW.episode)
+    BEGIN SELECT RAISE(ABORT, 'an episode is written whole'); END""")),
+    """CREATE TRIGGER episodes_whole BEFORE INSERT ON episodes BEGIN
+        SELECT RAISE(ABORT, 'an episode needs the hour a day starts')
+            WHERE NOT EXISTS (SELECT 1 FROM day_start);
+        SELECT RAISE(ABORT, 'an episode stands at the first of its messages')
+            WHERE NEW.first_message IS NOT (SELECT min(message)
+                FROM episode_messages WHERE episode = NEW.id);
+        SELECT RAISE(ABORT, 'an episode is about something it names')
+            WHERE NOT EXISTS (SELECT 1 FROM episode_entities
+                    WHERE episode = NEW.id AND subject)
+                AND NOT EXISTS (SELECT 1 FROM episode_mentions
+                    WHERE episode = NEW.id AND subject);
+        SELECT RAISE(ABORT, 'an episode names at most twelve')
+            WHERE (SELECT count(*) FROM episode_entities
+                    WHERE episode = NEW.id)
+                + (SELECT count(*) FROM episode_mentions
+                    WHERE episode = NEW.id) > 12;
+    END""",
+    f"""CREATE VIEW episode_texts AS
+    SELECT id, text, (
+        SELECT coalesce(group_concat(name, ' {characters.DIVIDER} '
+            ORDER BY place), '')
+        FROM episode_mentions WHERE episode = episodes.id) AS mentions
+    FROM episodes""",
+    f"""CREATE VIRTUAL TABLE episodes_text USING fts5 (
+        text, mentions, content = 'episode_texts', content_rowid = 'id',
+        {TOKENIZE})""",
+    f"""CREATE VIRTUAL TABLE episodes_characters USING fts5 (
+        text, mentions, {_ALONE},
+        {characters.TOKENIZE})""",
+    """CREATE TRIGGER episodes_indexed AFTER INSERT ON episodes BEGIN
+        INSERT INTO episodes_text (rowid, text, mentions)
+            SELECT id, text, mentions FROM episode_texts WHERE id = NEW.id;
+        INSERT INTO episodes_characters (rowid, text, mentions)
+            SELECT id, by_character(CAST(text AS BLOB)),
+                by_character(CAST(mentions AS BLOB))
+            FROM episode_texts WHERE id = NEW.id;
+    END""",
+    # The parties of the log that is there, in the order of their first
+    # messages, as record_message makes them.
+    """INSERT INTO entities (id, role)
+    SELECT row_number() OVER (ORDER BY min(id)), sender
+    FROM messages GROUP BY sender""",
+    """INSERT INTO entity_profile_versions (entity, version, made_at,
+        made_offset, made_by, name, other_names, line, facts, state, essence)
+    SELECT id, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), (
+            SELECT utc_offset FROM messages ORDER BY id DESC LIMIT 1),
+        'upgrade', (
+            SELECT name FROM messages WHERE sender = role
+            ORDER BY id DESC LIMIT 1), (
+            SELECT former_names(CAST(name AS BLOB) ORDER BY id)
+            FROM messages WHERE sender = role),
+        CASE role WHEN 'user' THEN 'The user.' ELSE 'The agent.' END,
+        '', '', ''
+    FROM entities""",
+    """INSERT INTO relationships (id, first, second)
+    SELECT 1, min(id), max(id) FROM entities HAVING count(*) = 2""",
+    """INSERT INTO relationship_profile_versions (relationship, version,
+        made_at, made_offset, made_by, line, facts, state, essence,
+        for_each_other)
+    SELECT relationships.id, 1, made_at, made_offset, made_by,
+        'The user and the agent.', '', '', '', ''
+    FROM relationships JOIN entity_profile_versions ON entity = first""",
+)
+
+STEPS = (_VERSION_1, _VERSION_2, _VERSION_3)
 
 VERSION = len(STEPS)
 
-# The text of a record of each kind, as its triggers give it to the second
-# index of that kind.
-_TEXTS = {"messages": "text", "moments": "what || char(10, 10) || note"}
+# For each kind of record that is searched, where its triggers take what they
+# give to its second index from, and what that is for each column of it.
+_TEXTS = {
+    "messages": ("messages", {"text": "text"}),
+    "moments": ("moments", {"text": "what || char(10, 10) || note"}),
+    "episodes": ("episode_texts", {"text": "text", "mentions": "mentions"})}
 
 
 def version_of(connection: Connection) -> int:
@@ -266,12 +688,14 @@ def upgrade(connection: Connection, keep: Callable[[], None]) -> None:
 def _fill(connection: Connection) -> None:
     """Make the second index of each kind anew, out of the records that are
     there."""
-    for kind, text in _TEXTS.items():
+    for kind, (source, texts) in _TEXTS.items():
         index = f"{kind}_characters"
+        forms = (f"by_character(CAST({text} AS BLOB))"
+                 for text in texts.values())
         connection.execute(
             f"INSERT INTO {index} ({index}) VALUES ('delete-all')")
         connection.execute(
-            f"INSERT INTO {index} (rowid, text) "
-            f"SELECT id, by_character(CAST({text} AS BLOB)) FROM {kind}")
+            f"INSERT INTO {index} (rowid, {', '.join(texts)}) "
+            f"SELECT id, {', '.join(forms)} FROM {source}")
     connection.execute("REPLACE INTO characters_rules (one, form, unicode) "
                        "VALUES (1, ?, ?)", characters.RULES)

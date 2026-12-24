@@ -44,3 +44,11 @@ LOG_ENTRIES = 200
 # in characters.
 MATCH = 200 * TOKEN
 PART = 6_000 * TOKEN
+
+# What a message's text is cut at in a page of an episode's, in characters.
+QUOTED = 2_000 * TOKEN
+
+# The people that a list is asked to be about, and the names that are given in
+# the place of one that nobody holds.
+ABOUT = 5
+NEAREST = 5

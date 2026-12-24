@@ -102,8 +102,9 @@ _LEFT = ("<fraction>", "<super>")
 TOKENIZE = ("tokenize = \"porter unicode61 remove_diacritics 2 "
             "categories 'L* N* Co M*'\"")
 
-# A character for private use, which is a token and is in no word.
-_DIVIDER = "\ue000"
+# A character for private use, which is a token in both indexes and is in no
+# word.
+DIVIDER = "\ue000"
 
 # The categories, in Unicode 3.2, of what the first index may take for a
 # letter though it is none: what that version did not have, and what is for
@@ -160,14 +161,14 @@ def plain(word: str) -> str:
 def indexed(text: str) -> str:
     """What the second index holds of a text: its tokens, with a space after
     each but the last."""
-    return " ".join(f"{looked_for(word)} {_DIVIDER}"
+    return " ".join(f"{looked_for(word)} {DIVIDER}"
                     for _, word in _held(text))
 
 
 def looked_for(word: str) -> str:
     """The tokens of a word, in whatever script it is written, with a space
     between them."""
-    return " ".join(each.strip(INSIDE) or _DIVIDER
+    return " ".join(each.strip(INSIDE) or DIVIDER
                     for each in _TOKEN.findall(plain(word)))
 
 

@@ -22,6 +22,12 @@ from typing import Any
 from palace.core import limits
 from palace.core.cursors import cursor_of, longest, places_of
 from palace.core.edits import edited
+from palace.core.episodes import (
+    episode_number,
+    episode_row,
+    no_episode,
+    start_hour,
+)
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
@@ -33,7 +39,7 @@ from palace.core.failures import (
     Failure,
     invalid,
 )
-from palace.core.ids import MESSAGE, MOMENT, number_of, shown_id
+from palace.core.ids import EPISODE, MESSAGE, MOMENT, number_of, shown_id
 from palace.core.json_text import size
 from palace.core.matches import (
     KINDS,
@@ -49,15 +55,10 @@ from palace.core.moments import (
     row_of,
     said,
 )
+from palace.core.parties import named
+from palace.core.people import meant
 from palace.core.texts import kept_text, seen_text, with_line_feeds
-from palace.core.times import (
-    day_ends,
-    day_of,
-    day_starts,
-    given_day,
-    given_time,
-    shown_time,
-)
+from palace.core.times import Days, given_days, given_time, shown_time
 from palace.core.versions import Clock, made_now
 from palace.core.words import words as words_of
 from palace.ports.db import (
@@ -113,9 +114,11 @@ class _Unheard:
 
 
 class Memory:
-    """The memory in database. day_start_hour gives the hour a day starts,
-    and is asked each time it is needed. log is told of what the agent
-    writes, and clock gives the time, an aware one."""
+    """The memory in database. day_start_hour gives the hour a day starts by
+    the settings, and is asked each time it is needed, before a unit opens:
+    it holds until the memory keeps one of its own, with the first episode.
+    log is told of what the agent writes, and clock gives the time, an aware
+    one."""
 
     def __init__(self, database: Database, day_start_hour: Callable[[], int],
                  log: Log = _Unheard(),
@@ -128,9 +131,11 @@ class Memory:
     def record_message(self, key: str, time: str, sender: str, name: str,
                        text: str, attachments: Sequence[dict[str, str]] = ()
                        ) -> dict[str, Any]:
-        """Append one message to the log. A key that is held already returns
-        the message as it was first recorded, when it is the same message
-        whatever its time and its sender's name, and is refused otherwise."""
+        """Append one message to the log, with what it makes of the party
+        that it is of. A key that is held already returns the message as it
+        was first recorded, when it is the same message whatever its time and
+        its sender's name, and is refused otherwise: neither names
+        anybody."""
         moment = given_time(time, "time")
         _one_line(name, "name")
         for place, each in enumerate(attachments):
@@ -145,6 +150,7 @@ class Memory:
             held = unit.message_of_key(key)
             if held is None:
                 number, created = unit.add_message(given), True
+                named(unit, self._clock, sender, name)
             elif _content(held) == _content(given):
                 number, created = held.number, False
             else:
@@ -158,33 +164,26 @@ class Memory:
                     *, gone: Gone = _waiting) -> dict[str, Any]:
         """A page of the records that hold any of the words, of those from
         first_day to last_day, both included."""
-        first, last = (
-            None if day is None else given_day(day, f"The {which} day")
-            for day, which in ((first_day, "first"), (last_day, "last")))
-        if first and last and first > last:
-            raise invalid("The first day is after the last. Give the "
-                          "earlier of the two as the first.")
+        first, last = given_days(first_day, last_day)
         search = [words, sorted(kinds), first_day, last_day]
         looked_for = words_of(words)
         places = None if cursor is None else places_of(search, kinds, cursor)
         if not looked_for:
             return {"rows": [], "next": None}
-        hour = self._day_start_hour()
+        running = self._day_start_hour()
         with _read(_SEARCH_LATE, _SEARCH_WAITED), \
                 self._database.reading(limits.READING, gone) as unit:
             places = places or begins(unit, kinds)
-            found = found_in_turn(
-                unit, places, looked_for,
-                since=day_starts(first, hour) if first else None,
-                before=day_ends(last, hour) if last else None)
+            found = found_in_turn(unit, places, looked_for, Days(
+                first, last, start_hour(unit, running)))
         # Nothing is held up while the parts to give are looked for.
-        rows = _fitting(self._matches(found[:limits.PAGE], looked_for, hour,
-                                      gone), kinds)
+        rows = _fitting(self._matches(found[:limits.PAGE], looked_for, gone),
+                        kinds)
         return {"rows": rows, "next": cursor_of(search, places_after(
             places, found[:len(rows)])) if len(rows) < len(found) else None}
 
     def _matches(self, found: Sequence[Match], words: Sequence[str],
-                 hour: int, gone: Gone) -> list[dict[str, Any]]:
+                 gone: Gone) -> list[dict[str, Any]]:
         """The row of each match: the record's text, or when it is long
         the part of it round the words found, or its beginning, which the row
         then says, when none was."""
@@ -201,8 +200,10 @@ class Memory:
                 beginning = not where
             rows.append({
                 "id": shown_id(match.kind, match.number),
-                "day": day_of(match.time, hour).isoformat(),
-                "said_by": match.said_by, "text": text[start:end],
+                "day": match.day.isoformat(), "said_by": match.said_by,
+                "text": text[start:end],
+                "mentions": None if match.mentions is None else
+                list(match.mentions),
                 "cut": end - start < len(text), "beginning": beginning,
                 "stale": False})
         return rows
@@ -249,6 +250,59 @@ class Memory:
                           f"{len(parts)}. Ask for one from 1 to "
                           f"{len(parts)}.")
         return _part(message, parts[part - 1], part, len(parts))
+
+    def list_episodes(self, about: Sequence[str] = (),
+                      first_day: str | None = None,
+                      last_day: str | None = None, kind: str | None = None,
+                      lasting: bool | None = None, cursor: str | None = None,
+                      *, gone: Gone = _waiting) -> dict[str, Any]:
+        """A page of the episodes, the last in the order of the log first: of
+        those that name everyone in about, that were said on a day from
+        first_day to last_day, both included, or tell of one, and that are of
+        the kind and lasting or not, as each of these is given."""
+        first, last = given_days(first_day, last_day)
+        asked = ["list_episodes", about, first_day, last_day, kind, lasting]
+        before = None if cursor is None else \
+            places_of(asked, (EPISODE,), cursor)[EPISODE]
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            people = unit.entities() if about else []
+            newest, after = before or (unit.newest_episode(), None)
+            found = unit.episodes(
+                newest=newest, after=after, most=limits.PAGE + 1,
+                about=[meant(people, each, f"about[{place}]")
+                       for place, each in enumerate(about)],
+                first=first, last=last, kind=kind, lasting=lasting)
+        rows = _fitting([episode_row(episode) for episode in
+                         found[:limits.PAGE]], (EPISODE,))
+        return {"rows": rows, "next": cursor_of(asked, {
+            EPISODE: (newest, found[len(rows) - 1].number)})
+            if len(rows) < len(found) else None}
+
+    def read_episode(self, id: str, cursor: str | None = None, *,
+                     gone: Gone = _waiting) -> dict[str, Any]:
+        """One episode, and a page of the messages it came from, in the order
+        of the log. A long message is cut, and is read by read_message."""
+        number = episode_number(id)
+        asked = ["read_episode", id]
+        before = None if cursor is None else \
+            places_of(asked, (MESSAGE,), cursor)[MESSAGE]
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            episode = unit.episode(number)
+            if episode is None:
+                raise no_episode()
+            newest, given = before or (episode.messages[-1], 0)
+            messages = [unit.message(each) for each in
+                        episode.messages[given:given + limits.PAGE]]
+        held = {"episode": episode_row(episode),
+                "messages": {"rows": [], "next": None}}
+        rows = _quoted(messages, limits.RESULT - size(held)
+                       - longest((MESSAGE,)))
+        given += len(rows)
+        return {**held, "messages": {"rows": rows, "next": cursor_of(
+            asked, {MESSAGE: (newest, given)})
+            if given < len(episode.messages) else None}}
 
     def read_instructions(self, version: int | None = None, *,
                           gone: Gone = _waiting) -> dict[str, Any]:
@@ -436,15 +490,36 @@ def _fitting(rows: Sequence[dict[str, Any]],
 def _part(message: Message, text: str, part: int,
           parts: int) -> dict[str, Any]:
     """The result of read_message: the message's row, with this text."""
+    return {"message": _message_row(message, text, parts > 1),
+            "part": part, "parts": parts}
+
+
+def _message_row(message: Message, text: str, cut: bool) -> dict[str, Any]:
     return {
-        "message": {
-            "id": shown_id(MESSAGE, message.number),
-            "time": shown_time(message.time), "sender": message.sender,
-            "name": message.name, "text": text, "cut": parts > 1,
-            "attachments": [{"name": each.name, "media_type":
-                             each.media_type} for each in
-                            message.attachments]},
-        "part": part, "parts": parts}
+        "id": shown_id(MESSAGE, message.number),
+        "time": shown_time(message.time), "sender": message.sender,
+        "name": message.name, "text": text, "cut": cut,
+        "attachments": [{"name": each.name, "media_type": each.media_type}
+                        for each in message.attachments]}
+
+
+def _quoted(messages: Sequence[Message], room: int) -> list[dict[str, Any]]:
+    """The rows of the messages, each with its text up to QUOTED, up to the
+    one that would pass room. The first is given all the same, with as much
+    of its text as there is room for, so that every page goes on: beside the
+    largest row of an episode there is some for the largest message."""
+    rows: list[dict[str, Any]] = []
+    for message in messages:
+        text = message.text[:limits.QUOTED]
+        if not rows:
+            text = _within(text, room - size(_message_row(
+                message, "", False)) - 1)
+        row = _message_row(message, text, len(text) < len(message.text))
+        room -= size(row) + 1
+        if room < 0:
+            break
+        rows.append(row)
+    return rows
 
 
 def _parts(text: str, most: int, room: int) -> list[str]:
@@ -452,18 +527,22 @@ def _parts(text: str, most: int, room: int) -> list[str]:
     fewer where it would otherwise take more than room as it is written."""
     parts, start = [], 0
     while start < len(text) or not parts:
-        length = min(most, len(text) - start)
-        if size(text[start:start + length]) - 2 > room:
-            # The longest that fits, by halves: a longer part never takes
-            # less room.
-            fits, over = 1, length
-            while over - fits > 1:
-                middle = (fits + over) // 2
-                if size(text[start:start + middle]) - 2 > room:
-                    over = middle
-                else:
-                    fits = middle
-            length = fits
-        parts.append(text[start:start + length])
-        start += length
+        parts.append(_within(text[start:start + most], room))
+        start += len(parts[-1])
     return parts
+
+
+def _within(text: str, room: int) -> str:
+    """The text, or where it would take more than room as it is written the
+    longest beginning of it that does not, of one character at the least."""
+    if size(text) - 2 <= room:
+        return text
+    # By halves: a longer one never takes less room.
+    fits, over = 1, len(text)
+    while over - fits > 1:
+        middle = (fits + over) // 2
+        if size(text[:middle]) - 2 > room:
+            over = middle
+        else:
+            fits = middle
+    return text[:fits]

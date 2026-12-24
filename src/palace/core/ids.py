@@ -7,6 +7,8 @@ _ID = re.compile(r"([a-z]+):([1-9][0-9]*)")
 
 MESSAGE = "message"
 MOMENT = "moment"
+ENTITY = "entity"
+EPISODE = "episode"
 
 INSTRUCTIONS = "instructions"
 
