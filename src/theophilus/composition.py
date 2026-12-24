@@ -866,7 +866,8 @@ class Theophilus:
         self.api = ApiServer(
             chat=self.chat, naming=self.naming, names=self._api_names,
             default_agent_name=DEFAULT_AGENT_NAME,
-            # What the App asks first of the conversation.
+            # Asked first by each read of the messages, which so finds the
+            # record level where it can be.
             open_session=recorder.passing(
                 _first(self._catch_up, shown.open_session)),
             read_messages=recorder.passing(shown.read_messages),
