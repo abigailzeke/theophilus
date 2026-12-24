@@ -104,8 +104,10 @@ _NEEDED = _GENERIC | {"id", "title"}
 _OPTIONAL = _GENERIC_OPTIONAL | {"count", "tool", "asks"}
 
 # What reads a tool's ID: given one, returns the tool's kind and its name, or
-# None for an ID that is no tool's.
+# None for an ID that is no tool's; and what such an ID looks like, for
+# whoever writes a definition and is refused.
 ReadTool = Callable[[str], tuple[str, str] | None]
+TOOL_ID = "connection:fares"
 
 
 class DefinitionRefused(ValueError):
@@ -170,11 +172,7 @@ def definitions_of(data: Any, read_tool: ReadTool) -> Definitions:
             raise DefinitionRefused("two definitions have one ID, or show "
                                     "one tool")
     generic = data["tool"]
-    if not isinstance(generic, dict) or not _GENERIC <= set(generic) or \
-            not set(generic) <= _GENERIC | _GENERIC_OPTIONAL:
-        raise DefinitionRefused(
-            f"the generic definition holds {', '.join(sorted(_GENERIC))}, "
-            f"and may hold {', '.join(sorted(_GENERIC_OPTIONAL))}")
+    _held("the generic definition", generic, _GENERIC, _GENERIC_OPTIONAL)
     # Its ID and its title are each tool's own.
     return Definitions(panels, definition_of(
         {**generic, "id": "tool", "title": "Tool"}, read_tool))
@@ -182,11 +180,7 @@ def definitions_of(data: Any, read_tool: ReadTool) -> Definitions:
 
 def definition_of(data: Any, read_tool: ReadTool) -> Definition:
     """Return the definition data, a JSON object, holds."""
-    if not isinstance(data, dict) or not _NEEDED <= set(data) or \
-            not set(data) <= _NEEDED | _OPTIONAL:
-        raise DefinitionRefused(
-            f"a definition holds {', '.join(sorted(_NEEDED))}, and may hold "
-            f"{', '.join(sorted(_OPTIONAL))}")
+    _held(_named(data), data, _NEEDED, _OPTIONAL)
     id, source, shown = data["id"], data["source"], data["shown"]
     mark, size, count = data["mark"], data["size"], data.get("count", False)
     if not is_line(id) or not is_line(data["title"]):
@@ -210,7 +204,8 @@ def definition_of(data: Any, read_tool: ReadTool) -> Definition:
                                 f"shown by default")
     tool, asks = data.get("tool"), data.get("asks")
     if tool is not None and (not is_line(tool) or read_tool(tool) is None):
-        raise DefinitionRefused(f"{id}: its tool is a tool's ID")
+        raise DefinitionRefused(f"{id}: its tool is a tool's ID, its kind "
+                                f"and its name, as {TOOL_ID}")
     if asks is not None and (source != PROVIDER or
                              not isinstance(asks, dict)):
         raise DefinitionRefused(f"{id}: asks is an object, of a definition "
@@ -228,6 +223,31 @@ def definition_of(data: Any, read_tool: ReadTool) -> Definition:
     return Definition(id, data["title"], mark, size, source, shown, blocks,
                       _lead(id, data.get("lead"), blocks),
                       _rows(id, data, blocks), count, tool, asks)
+
+
+def _named(data: Any) -> str:
+    """What a refusal calls the definition data holds: its ID; its title,
+    where it has no ID that is one line; or, with neither, a definition."""
+    given = data if isinstance(data, dict) else {}
+    return next((given[name] for name in ("id", "title")
+                 if is_line(given.get(name))), "a definition")
+
+
+def _held(whose: str, data: Any, needed: frozenset[str],
+          optional: frozenset[str]) -> None:
+    """Refuse data, which a refusal calls whose, unless it is an object of
+    every member needed, and of no other but those that are optional."""
+    if not isinstance(data, dict):
+        raise DefinitionRefused(f"{whose} is an object of "
+                                f"{', '.join(sorted(needed))}")
+    if missing := needed - set(data):
+        raise DefinitionRefused(f"{whose}: it has no "
+                                f"{', '.join(sorted(missing))}")
+    if others := set(data) - needed - optional:
+        raise DefinitionRefused(f"{whose}: it may not hold "
+                                f"{', '.join(sorted(others))}, since each "
+                                f"member is one of "
+                                f"{', '.join(sorted(needed | optional))}")
 
 
 def _lead(id: str, given: Any,

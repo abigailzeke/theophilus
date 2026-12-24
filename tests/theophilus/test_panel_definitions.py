@@ -22,6 +22,7 @@ from theophilus.panel_definitions import (
     SIZES,
     SOURCES,
     TOOL,
+    TOOL_ID,
     DefinitionRefused,
 )
 from theophilus.tool_registry import KINDS, kind_and_name, tool_id
@@ -163,10 +164,30 @@ def test_a_definition_of_another_form_is_refused(changed):
 
 @pytest.mark.parametrize("missing", ["id", "title", "mark", "size",
                                      "source", "shown", "blocks"])
-def test_a_definition_without_a_member_it_needs_is_refused(missing):
-    with pytest.raises(DefinitionRefused, match="a definition holds"):
+def test_a_definition_without_a_member_it_needs_is_told_which(missing):
+    with pytest.raises(DefinitionRefused) as raised:
         definition_of({key: value for key, value in EVENTS.items()
                        if key != missing})
+    # And whose it is, by its title where the ID is what is missing.
+    whose = "Events" if missing == "id" else "events"
+    assert str(raised.value) == f"{whose}: it has no {missing}"
+
+
+def test_a_definition_is_told_each_member_it_lacks_and_each_it_may_not_hold():
+    for data, said in (
+            ({"id": "events", "title": "Events", "shown": False},
+             "events: it has no blocks, mark, size, source"),
+            ({"mark": "mail"}, "a definition: it has no blocks, id, shown, "
+                               "size, source, title"),
+            ({**EVENTS, "interval": 15, "colour": "green"},
+             "events: it may not hold colour, interval, since each member is "
+             "one of asks, blocks, count, id, lead, mark, rows, shown, size, "
+             "source, title, tool"),
+            (["events"], "a definition is an object of blocks, id, mark, "
+                         "shown, size, source, title")):
+        with pytest.raises(DefinitionRefused) as raised:
+            definition_of(data)
+        assert str(raised.value) == said
 
 
 # What it says it is, and what leads.
@@ -340,7 +361,10 @@ def test_a_tool_whose_id_the_registry_cannot_read_is_refused(tool):
     # So that where a panel's tool comes from is always known.
     with pytest.raises(DefinitionRefused) as raised:
         definition_of({**EVENTS, "tool": tool}, read_tool=kind_and_name)
-    assert str(raised.value) == "events: its tool is a tool's ID"
+    assert str(raised.value) == ("events: its tool is a tool's ID, its kind "
+                                 "and its name, as connection:fares")
+    # What it is told such an ID looks like is one.
+    assert kind_and_name(TOOL_ID) == ("connection", "fares")
 
 
 def test_what_a_tools_id_is_is_for_the_reader_given_to_say():
@@ -392,6 +416,18 @@ def altered(change):
 def test_definitions_of_another_form_are_refused(change):
     with pytest.raises(DefinitionRefused):
         definitions_of(altered(change))
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda data: data["tool"].pop("size"), "it has no size"),
+    (lambda data: data["tool"].update(count=True),
+     "it may not hold count, since each member is one of blocks, lead, mark, "
+     "rows, shown, size, source")], ids=["no size", "a count"])
+def test_the_generic_definition_is_told_as_its_own_what_is_wrong(change,
+                                                                 said):
+    with pytest.raises(DefinitionRefused) as raised:
+        definitions_of(altered(change))
+    assert str(raised.value) == f"the generic definition: {said}"
 
 
 def test_the_generic_panel_may_hold_a_list_with_a_lead_as_any_other():
