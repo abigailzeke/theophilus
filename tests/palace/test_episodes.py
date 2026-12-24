@@ -605,7 +605,8 @@ def test_an_episode_is_read_as_it_was_written(memory, database):
     assert (held.number, held.run, held.messages) == (1, 1, (1, 2))
     assert held.entities == {1: False, mara: True}
     assert held.names == {1: "Ines", mara: "Mara"}
-    assert held.mentions == {"the Petrel": True, "Lisbon": False}
+    assert [*held.mentions.items()] == [("the Petrel", True),
+                                        ("Lisbon", False)]
     assert (held.kind, held.lasting, held.said_by, held.text) == (
         "asked", True, "agent", "Mara took \"the ferry\".")
     assert (held.told_from, held.told_to) == ("2026-11", "2026-12-01")

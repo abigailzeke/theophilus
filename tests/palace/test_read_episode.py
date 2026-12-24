@@ -109,11 +109,10 @@ def test_the_largest_episode_has_room_for_the_largest_message(memory,
     """Of twelve names, the two parties' written with six characters for each
     one, beside messages whose names and attachments are all written so."""
     largest = [{"name": "\x01" * 255, "media_type": "\x01" * 100}] * 10
-    for place in range(3):
-        for sender in ("user", "agent"):
-            memory.record_message(**said(
-                f"{sender} {place}", "\x01" * 9_000, sender=sender,
-                name="\x01" * 200, attachments=largest))
+    for place in range(6):
+        memory.record_message(**said(
+            str(place), "\x01" * 9_000, name="\x01" * 200,
+            sender=("user", "agent")[place % 2], attachments=largest))
     people = [person(database, f"{place}" + '"' * 199) for place in range(10)]
     for mentions in (0, 5, 10):
         id = told(database, '"' * 500, messages=range(1, 7), about=(
@@ -127,6 +126,33 @@ def test_the_largest_episode_has_room_for_the_largest_message(memory,
         for page in pages:
             [row] = page["messages"]["rows"]
             assert row["text"] and row["cut"] and size_of(page) > 31_900
+
+
+def test_a_message_that_just_fits_beside_the_episode_is_given_whole(
+        memory, database):
+    """And one that is longer by a character is cut, and given all the
+    same: no page is left empty."""
+    largest = [{"name": "\x01" * 255, "media_type": "\x01" * 100}] * 10
+
+    def texts(*given):
+        first = memory.record_message(**said(
+            f"{given}", given[0], attachments=largest))["message_id"]
+        for text in given[1:]:
+            memory.record_message(**said(text, text, attachments=largest))
+        number = int(first.split(":")[1])
+        return told(database, messages=range(number, number + len(given)))
+
+    # Of characters written as six, and then of quotes, so that the room ends
+    # before two thousand tokens do.
+    [row] = _messages(_pages(memory, texts("\x01" * 8_000)))
+    edge = 6 * len(row["text"]) // 2
+    assert row["cut"] is True and edge < 8_000
+    rows = _messages(_pages(memory, texts(*(
+        '"' * length + "a" * odd for length in range(edge - 6, edge + 6)
+        for odd in (0, 1)))))
+    assert len(rows) == 24
+    assert [row["cut"] for row in rows] == sorted(row["cut"] for row in rows)
+    assert {row["cut"] for row in rows} == {False, True}
 
 
 @pytest.mark.parametrize("id, kind", [
