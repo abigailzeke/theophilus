@@ -72,8 +72,8 @@ def test_it_ships_with_the_package_beside_the_use_cases():
     assert DESCRIPTION == shipped.read_text(encoding="utf-8").rstrip("\n")
 
 
-def test_its_two_paragraphs_are_under_178_words_and_47():
-    assert len(f"{HEADING}\n\n{CAN}".split()) < 178
+def test_its_two_paragraphs_are_under_199_words_and_47():
+    assert len(f"{HEADING}\n\n{CAN}".split()) < 199
     assert len(WRITES.split()) < 47
 
 
@@ -282,12 +282,25 @@ def test_it_sends_what_can_wait_to_the_queue_by_the_tools_it_names(started):
     assert queue["shown"] and queue["failure"] is None
 
 
-def test_it_says_eight_sentences_of_what_the_agent_can_do_each_held_here():
+def test_it_says_a_line_that_begins_with_a_mark_is_quoted_and_not_the_users():
+    assert ("present each file with present_file. In a message of the user's, "
+            "a line that begins with > is quoted, and is not the user's own "
+            "words. Put questions") in DESCRIPTION
+    # The words of what is quoted reach the agent as the text of the message
+    # has them, and the server marks none of them.
+    provider = FakeProvider([REPLY])
+    text = "> Which night suits dinner with Nina?\nTuesday at 20:00"
+    turn(FakeMemory(), provider)(text, "m-1")
+    assert provider.submissions[0].text == text
+
+
+def test_it_says_nine_sentences_of_what_the_agent_can_do_each_held_here():
     said = re.split(r"(?<=\.)\s+", CAN)
     openings = ("You are the agent of Theophilus, version 1",
                 "Every message is kept.", "What the memory holds is below",
                 "It is updated when a day starts",
                 "You can search the memory", "Files the user sends",
+                "In a message of the user's, a line that begins with >",
                 "Put questions that can wait",
                 "Theophilus gives no way yet")
     assert len(said) == len(openings)
