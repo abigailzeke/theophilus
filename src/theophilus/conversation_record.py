@@ -123,7 +123,9 @@ class KeptMemory:
     None. reads is the same memory as the record is filled and brought level
     from it, which logs what fails too, since whoever called made no such
     read; memory when None. fell_behind is told an error of this class's own
-    work, which nobody has logged, once until the record is level again. An
+    work, which nobody has logged, once until the record is level again.
+    added is told each time the record took messages that it had lacked,
+    since whoever recorded them announced them before they could be read. An
     operation of the Memory port that is not written here changes nothing
     the App reads of the conversation, and goes to the memory as it is."""
 
@@ -131,12 +133,14 @@ class KeptMemory:
                  names: Callable[[], Parties | None],
                  reads: Memory | None = None,
                  fell_behind: Callable[[Exception], None] =
-                 lambda error: None) -> None:
+                 lambda error: None,
+                 added: Callable[[], None] = lambda: None) -> None:
         self._inner = memory
         self._reads = memory if reads is None else reads
         self._record = record
         self._names = names
         self._tell = fell_behind
+        self._added = added
         # Held through a write of the memory and of the record after it, so
         # that the record takes the writes in the memory's order.
         self._lock = threading.RLock()
@@ -235,12 +239,16 @@ class KeptMemory:
     def _is_level(self) -> bool:
         return self._level == self._record.openings
 
-    def _levelled(self, opening: int) -> None:
-        """Take the record as level with the memory in this opening of it.
-        By now every message was looked at since the start."""
+    def _levelled(self, opening: int, done: Levelled) -> Levelled:
+        """Take the record as level with the memory in this opening of it,
+        and return what was done. By now every message was looked at since
+        the start."""
         self._level = opening
         self._all_looked_at = True
         self._told = None
+        if done.added:
+            self._added()
+        return done
 
     def _behind(self, error: Exception) -> None:
         """Leave the record behind for an error, and tell one that nobody
@@ -277,8 +285,7 @@ class KeptMemory:
             # Tried again at the next start, and not before every message.
             self._fill_failed = True
             return None
-        self._levelled(self._record.openings)
-        return Levelled(True, added)
+        return self._levelled(self._record.openings, Levelled(True, added))
 
     def _repair(self) -> Levelled | None:
         names = self._names()
@@ -311,8 +318,7 @@ class KeptMemory:
                 self._record.consolidation_state(opened) is not None:
             # An older memory was put back, in which it was not wrapped up.
             self._record.save_update(opened, None)
-        self._levelled(opening)
-        return Levelled(False, len(missing))
+        return self._levelled(opening, Levelled(False, len(missing)))
 
     # What the memory holds, as the record keeps it.
 

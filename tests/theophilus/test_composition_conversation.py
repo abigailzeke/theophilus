@@ -37,7 +37,7 @@ from theophilus.adapters.outbound.key_file import (
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import StartRefused, Theophilus, configuration
 from theophilus.conversation_record import KeptMemory
-from theophilus.ports.memory import MemoryUnavailable
+from theophilus.ports.memory import MemoryUnavailable, Message
 from theophilus.user_settings import UserSettings
 
 # Two hours after the last message, on the same day.
@@ -329,6 +329,30 @@ def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
     said(theophilus, "m-2", "And now?")
     read = json.loads(get(theophilus, "/api/messages")[2])
     assert [message["text"] for message in read["messages"]][1] == "And now?"
+
+
+def test_every_open_app_is_told_of_what_the_memorys_return_adds(
+        filled, begin, monkeypatch):
+    """A reply stopped between the two writes, and a start without the
+    memory after it."""
+    config, _ = filled
+    palace = MindPalaceMemory(config.memory_dir,
+                              KeyFileSecretStore(key_of(config)))
+    palace.record_message(Message("s-open", LATER, "agent",
+                                  "Nougat, by all means."))
+    palace.close()
+    back = without_its_key(config)
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)
+    theophilus = begin(config)
+    listening = Listening(Served(theophilus))
+    assert listening.head()[0] == 200
+    listening.events(1)
+    assert "Nougat" not in str(get(theophilus, "/api/messages")[2])
+    back()
+    assert [data["kind"] for _, data in listening.events(2, timeout=60)] == \
+        ["message", "memory"]
+    listening.close()
+    assert "Nougat" in str(get(theophilus, "/api/messages")[2])
 
 
 @pytest.mark.parametrize("record", ["read", "shut"])

@@ -34,8 +34,9 @@ What the parts share:
   the record level with the memory before anything else is done with it, and
   so does each message and each file of the user's before it is taken, in
   front of the Chat turn and of the API server's recording of a file: where
-  that cannot be done it is refused, with nothing written (see
-  theophilus.conversation_record).
+  that cannot be done it is refused, with nothing written. What the record
+  then takes that it had lacked is announced as a message, so that every
+  open App reads it (see theophilus.conversation_record).
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
   written, and every wrap-up. "Update now" during a reply is refused with
@@ -286,7 +287,7 @@ from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.log import Log, trace_of
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import MEMORY as MEMORY_CHANGED
-from theophilus.ports.notices import SERVERS
+from theophilus.ports.notices import MESSAGE, SERVERS
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
@@ -589,6 +590,10 @@ class Theophilus:
             AgentPhoto(configuration.settings_dir), "api_server",
             "agent_photo")
 
+        # The notice board: every part that changes what the App reads
+        # announces to it, and the API server serves it to every open App.
+        self.notices = NoticeBoard()
+
         # The conversation record, and the memory with that record kept
         # level with it, each behind a proxy for each caller; and the two
         # keys behind one for what opens the files.
@@ -626,7 +631,8 @@ class Theophilus:
             # Each of these reads goes with a call that has its own entry.
             reads=recorder.proxy(palace, "memory", "memory",
                                  failures_alone=True),
-            fell_behind=fell_behind)
+            fell_behind=fell_behind,
+            added=lambda: self.notices.announce(MESSAGE))
         del palace
         self._bring_level = recorder.proxy(
             memory, "theophilus", "conversation").bring_level
@@ -684,11 +690,8 @@ class Theophilus:
         self.usage = _LatestUsage(clock, recorder.proxy(
             UsageFile(configuration.settings_dir), "theophilus",
             "usage_store"))
-        # The notice board: every part that changes what the App reads
-        # announces to it, and the API server serves it to every open App.
-        # servers_seen holds the MCP servers the latest message's run named,
-        # in the process only, announced as they are kept.
-        self.notices = NoticeBoard()
+        # The MCP servers the latest message's run named, in the process
+        # only, announced as they are kept.
         self.servers_seen = _ServersSeen(
             clock, recorder.proxy(self.notices, "provider", "notices"))
         # The Chat turn's provider. It gets the Tool server's address and

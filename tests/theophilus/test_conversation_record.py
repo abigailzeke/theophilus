@@ -433,6 +433,34 @@ def test_an_error_of_the_keepers_own_is_told_once_and_leaves_it_behind(
     assert told == ["RuntimeError", "KeyError", "KeyError"]
 
 
+def test_what_the_record_had_lacked_is_told_as_it_is_added(unfilled):
+    told = []
+    record = Failing(unfilled.record)
+    unfilled.memory = KeptMemory(unfilled.palace, record,
+                                 names=lambda: NAMES,
+                                 added=lambda: told.append(
+                                     unfilled.shown.read_messages(1)[0].text))
+    unfilled.memory.bring_level()
+    assert told == ["Reply to: Question 19."]
+    # What is recorded in both is announced by whoever recorded it.
+    unfilled.memory.record_message(said("s-open", 800, "One more.", "last"))
+    record.failing.add("add_messages")
+    reply(unfilled.memory)
+    assert len(told) == 1
+    # By the next message's check, or by any write that finds it behind.
+    record.failing.clear()
+    unfilled.memory.bring_level()
+    record.failing.add("add_messages")
+    reply_at(unfilled.memory, 805)
+    record.failing.clear()
+    upload(unfilled.memory)
+    assert told[1:] == ["Gladly."] * 2
+    unfilled.memory.bring_level()
+    unfilled.record._drop()
+    unfilled.memory.bring_level()
+    assert len(told) == 3
+
+
 def test_what_a_port_raises_is_its_own_and_is_not_told_again(kept,
                                                              monkeypatch):
     told = []
