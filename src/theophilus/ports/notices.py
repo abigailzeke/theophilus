@@ -12,7 +12,8 @@ one source: the reads.
   reply_ended  a reply ended, its words recorded or not
   permission   a permission request raised, answered or withdrawn
   session      a session wrapped up, by "Update now" or at the start of a
-               day
+               day, or what the App reads of the sessions brought up to
+               date
   names        the names confirmed, or the agent's photo set or removed
   settings     a grant saved or removed, every-shell-command turned on or
                off, or a role's model chosen

@@ -37,7 +37,8 @@ What the parts share:
   that cannot be done it is refused, with nothing written. A record that is
   behind is brought level before the App reads the messages too, where it
   can be. What the record then takes that it had lacked is announced as a
-  message, so that every open App reads it (see
+  message and as a session's, so that every open App reads it, the one
+  whose message brought the record level too (see
   theophilus.conversation_record).
 - The turn: one lock. A message's turn holds it from before its session
   is chosen until its reply is recorded, First words while its words are
@@ -291,7 +292,7 @@ from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.log import Log, trace_of
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import MEMORY as MEMORY_CHANGED
-from theophilus.ports.notices import MESSAGE, SERVERS
+from theophilus.ports.notices import MESSAGE, SERVERS, SESSION
 from theophilus.ports.provider import CONVERSATION, MEMORY, SUBAGENTS, Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.ports.usage_store import UsageStore, UsageUnavailable
@@ -627,6 +628,13 @@ class Theophilus:
                 fields={"error": type(error).__name__,
                         "trace": trace_of(error)})
 
+        def added() -> None:
+            # An App passes over the messages announced in a turn of its
+            # own, which may be what brought the record level, and no
+            # session's.
+            for kind in (MESSAGE, SESSION):
+                self.notices.announce(kind)
+
         palace = MindPalaceMemory(configuration.memory_dir, keys,
                                   may_open=lambda: not gone())
         memory = KeptMemory(
@@ -635,8 +643,7 @@ class Theophilus:
             # Each of these reads goes with a call that has its own entry.
             reads=recorder.proxy(palace, "memory", "memory",
                                  failures_alone=True),
-            fell_behind=fell_behind,
-            added=lambda: self.notices.announce(MESSAGE))
+            fell_behind=fell_behind, added=added)
         del palace
         self._bring_level = recorder.proxy(
             memory, "theophilus", "conversation").bring_level

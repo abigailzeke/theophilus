@@ -393,10 +393,35 @@ def test_every_open_app_is_told_of_what_the_memorys_return_adds(
     listening.events(1)
     assert "Nougat" not in str(get(theophilus, "/api/messages")[2])
     back()
-    assert [data["kind"] for _, data in listening.events(2, timeout=60)] == \
-        ["message", "memory"]
+    assert [data["kind"] for _, data in listening.events(3, timeout=60)] == \
+        ["message", "session", "memory"]
     listening.close()
     assert "Nougat" in str(get(theophilus, "/api/messages")[2])
+
+
+def test_the_app_whose_message_brings_the_record_level_is_told_of_it_too(
+        filled, begin, monkeypatch):
+    """It passes over the messages announced in a turn of its own, by the
+    number its stream begins with, and reads for a session's."""
+    monkeypatch.setattr(adapter, "BUSY_TIMEOUT", 0.05)
+    config, _ = filled
+    theophilus = begin(config)
+    let_go = writing_elsewhere(config)
+    theophilus.memory.record_message(Message(
+        "s-open", LATER, "agent", "Nougat, by all means."))
+    let_go()
+    listening = Listening(Served(theophilus))
+    listening.head()
+    listening.events(1)
+    status, headers, _ = call(theophilus, "POST", "/api/messages", json.dumps(
+        {"id": "m-1", "text": "Hello?"}).encode(),
+        {"Content-Type": "application/json"})
+    assert status == 200
+    told = [(data["notice"], data["kind"])
+            for _, data in listening.events(3, timeout=60)]
+    listening.close()
+    assert [kind for _, kind in told] == ["message", "session", "message"]
+    assert told[1][0] > int(headers["Theophilus-Notice"])
 
 
 def test_an_upload_under_way_as_the_memory_comes_back_arrives(
