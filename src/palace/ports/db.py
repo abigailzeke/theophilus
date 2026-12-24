@@ -6,7 +6,7 @@ once its unit has ended. The core counts and names records and knows what a
 day is, and the adapter knows how records are stored, searched and
 encrypted."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -243,10 +243,11 @@ class Database(Protocol):
         ...
 
     def places(self, texts: Sequence[str], words: Sequence[str], most: int,
-               seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
+               seconds: float, gone: Gone) -> Iterator[list[tuple[int, int]]]:
         """For each text, where the words stand in the part of it, of at
         most `most` characters, that a search for them ranks first: the
         start and the end of each, in order, or none when no part holds one.
         It needs no unit and holds nothing up, and has so many seconds for
-        all the texts, as reading has."""
+        all the texts, as reading has: each text's places are given as they
+        are found, and OutOfTime ends those that are left."""
         ...

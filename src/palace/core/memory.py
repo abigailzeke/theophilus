@@ -210,16 +210,19 @@ class Memory:
     def _places(self, texts: Sequence[str], words: Sequence[str], gone: Gone
                 ) -> Sequence[Sequence[tuple[int, int]]]:
         """Where the words stand in each of the texts. When that takes too
-        long to find it is given for none, so that each is given by its
-        beginning, and what the search found is not lost for it."""
+        long to find it is given for those it was found in by then, and for
+        none of the rest, so that each of these is given by its beginning,
+        and nothing that was found is lost for it."""
+        found: list[Sequence[tuple[int, int]]] = []
         with _read(_SEARCH_LATE):
             try:
-                return self._database.places(texts, words, limits.MATCH,
-                                             limits.READING, gone)
+                for places in self._database.places(
+                        texts, words, limits.MATCH, limits.READING, gone):
+                    found.append(places)
             except OutOfTime:
                 if gone():
                     raise
-        return [()] * len(texts)
+        return found + [()] * (len(texts) - len(found))
 
     def read_message(self, id: str, part: int = 1, *,
                      gone: Gone = _waiting) -> dict[str, Any]:

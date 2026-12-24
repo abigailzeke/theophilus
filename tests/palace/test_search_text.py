@@ -10,7 +10,7 @@ import threading
 import time
 import unicodedata
 from datetime import UTC, datetime
-from itertools import zip_longest
+from itertools import islice, zip_longest
 
 import pytest
 
@@ -20,6 +20,7 @@ from palace.core.failures import Failure
 from palace.core.matches import KINDS
 from palace.core.memory import Memory
 from palace.outbound.sqlite import characters, driver, search
+from palace.ports.db import OutOfTime
 from palace.ports.words import UNSEEN, is_mark
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
 
@@ -1085,6 +1086,40 @@ def test_with_no_time_for_the_parts_each_text_is_given_by_its_beginning(
         assert whole.startswith(text) and 700 < len(text) <= 800
     for row in page["rows"]:
         assert row["cut"] is row["beginning"] is (row["text"] != given[3])
+
+
+def test_what_was_placed_when_the_time_ran_out_is_given_round_its_words(
+        memory, database, monkeypatch):
+    """The best matches are, since they are looked in first, and the rest are
+    given by their beginning."""
+    long = [f"{'left ' * 1_000}{'harbour ' * times}" for times in (4, 3, 2, 1)]
+    record(memory, *long)
+    places = database.places
+
+    def ended(texts, words, most, seconds, gone):
+        yield from islice(places(texts, words, most, 60, gone), 2)
+        raise OutOfTime
+
+    monkeypatch.setattr(database, "places", ended)
+    rows = memory.search_text("harbour")["rows"]
+    assert [row["id"][-1] for row in rows] == ["1", "2", "3", "4"]
+    assert ["harbour" in row["text"] for row in rows] == [
+        not row["beginning"] for row in rows] == [True, True, False, False]
+    assert all(row["cut"] for row in rows)
+
+
+def test_the_places_in_each_text_are_given_as_they_are_found(database,
+                                                             monkeypatch):
+    """What ends the looking takes nothing back."""
+    monkeypatch.setattr(driver, "_ASKED_EVERY", 0)
+    gone = threading.Event()
+    found = database.places(
+        ["The harbour", "A harbour", f"{'left ' * 20_000}harbour"],
+        ["harbour"], 800, 60, gone.is_set)
+    assert next(found) == [(4, 11)] and next(found) == [(2, 9)]
+    gone.set()
+    with pytest.raises(OutOfTime):
+        next(found)
 
 
 def test_but_whoever_has_gone_meanwhile_is_given_nothing(memory, database,

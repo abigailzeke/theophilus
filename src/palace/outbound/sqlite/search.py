@@ -58,8 +58,9 @@ def merged(first: Sequence[int], second: Sequence[int]) -> list[int]:
 
 
 def places(texts: Sequence[str], words: Sequence[str], most: int,
-           seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
-    """Where the words stand in each text, by the indexes' own tokenizers.
+           seconds: float, gone: Gone) -> Iterator[list[tuple[int, int]]]:
+    """Where the words stand in each text, by the indexes' own tokenizers,
+    as each is found.
 
     A text is cut into parts that overlap by half, and the parts are
     searched as records are, in a database in this process's memory alone,
@@ -67,7 +68,6 @@ def places(texts: Sequence[str], words: Sequence[str], most: int,
     searched = {index: expression for index, expression in zip(
         (_WHOLE, _BY_CHARACTER), expressions(words), strict=True)
         if expression}
-    found = []
     with closing(driver.scratch()) as connection, driver.translated(), \
             driver.ended_after(connection, seconds, gone):
         for index, tokenize in ((_WHOLE, schema.TOKENIZE),
@@ -83,9 +83,9 @@ def places(texts: Sequence[str], words: Sequence[str], most: int,
                     f"INSERT INTO {index} (rowid, text) VALUES (?, ?)",
                     ((start, held) for start, part in parts.items()
                      if (held := form(part))))
-            found.append(_in_the_best_part(connection, parts, searched))
+            found = _in_the_best_part(connection, parts, searched)
             connection.execute("ROLLBACK")
-    return found
+            yield found
 
 
 def _in_the_best_part(connection: driver.Connection, parts: dict[int, str],

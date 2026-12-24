@@ -122,7 +122,7 @@ class SqliteDatabase(Database):
                                 time.monotonic() - begun) from error
 
     def places(self, texts: Sequence[str], words: Sequence[str], most: int,
-               seconds: float, gone: Gone) -> list[list[tuple[int, int]]]:
+               seconds: float, gone: Gone) -> Iterator[list[tuple[int, int]]]:
         return search.places(texts, words, most, seconds, gone)
 
     @contextmanager
