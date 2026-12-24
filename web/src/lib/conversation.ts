@@ -16,8 +16,8 @@
 //
 // entryTime(entry) returns an entry's time: its record's on the server, so
 // that it is the same on every device. A message has the time this device
-// first drew it until its record's is known, and a reply being written has
-// none.
+// first drew it until its record's is known. A reply has none until then:
+// neither one being written, nor one that was empty, which is never recorded.
 // earlierRuns(messages) returns the earlier messages as runs, one per
 // session, never mixed with these. Nothing here reads the store or calls
 // the server.
@@ -65,10 +65,9 @@ function drawnAt(id: string): string {
   return time
 }
 
-// The time of a message of a turn, its own or its reply's, while only this
-// device holds it: its record's, once the stream has said it.
+// A message's time while only this device holds it: its record's, once the
+// stream has said it.
 const sentAt = (each: Pending) => each.recordedAt?.user ?? drawnAt(each.id)
-const repliedAt = (each: Pending) => each.recordedAt?.agent ?? drawnAt(`${each.id} reply`)
 
 // Each message's time, by the entry drawn for it.
 const times = new WeakMap<Entry, string>()
@@ -165,7 +164,7 @@ export function buildEntries(
     if (each.status === 'streaming') {
       entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: true, empty: false, about, sure: each.sure })
     } else if (each.status === 'answered') {
-      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about }, repliedAt(each))
+      entries.push({ type: 'agent', key, text: each.reply, ...files, streaming: false, empty: emptyReply(each.reply, each.presented), about }, each.recordedAt?.agent)
     }
   }
 

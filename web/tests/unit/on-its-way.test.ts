@@ -37,6 +37,8 @@ afterEach(async () => {
 })
 
 const reply = (text: string): Outcome => ({ kind: 'reply', text, contextTokens: 1, contextWindow: 10 })
+// The time the server recorded a reply with, which it says before the reply.
+const RECORDED = '2020-01-03T00:04:05.678+08:00'
 
 // How long, in milliseconds, the status stands empty before it is given words.
 const STOOD = 100
@@ -133,7 +135,7 @@ describe('the dots on his side', () => {
     expect(first).toBe(true)
     // What comes next is still on its way, so the dots stand for it.
     expect(tiles).toEqual([['reply-tile', true], ['typing', false]])
-    expect(await drawn(() => end(reply('The Baptistery opens at 8:15.')))).toMatchObject({ dots: 0, tiles: 1, ended: true, said: [''] })
+    expect(await drawn(() => (turn().recorded?.('agent', RECORDED), end(reply('The Baptistery opens at 8:15.'))))).toMatchObject({ dots: 0, tiles: 1, ended: true, said: [''] })
   })
 
   it('stand under a card while the reply still arrives, as under his words, and go at its end, when its time comes', async () => {
@@ -146,14 +148,14 @@ describe('the dots on his side', () => {
     expect(root.querySelector('[data-testid=typing]')?.className.includes('rounded-tl-tile-tail')).toBe(false)
     expect(await drawn(() => turn().text?.('Here is the plan.\n\n'))).toMatchObject({ dots: 3, cards: 1, tiles: 1, ended: false })
     expect(parts()).toEqual(['reply-tile', 'file-card', 'typing'])
-    expect(await drawn(() => end(reply('Here is the plan.')))).toMatchObject({ dots: 0, cards: 1, tiles: 1, ended: true, said: [''] })
+    expect(await drawn(() => (turn().recorded?.('agent', RECORDED), end(reply('Here is the plan.'))))).toMatchObject({ dots: 0, cards: 1, tiles: 1, ended: true, said: [''] })
   })
 
   it('stand under a reply of a card alone, whose time comes once it has ended', async () => {
     const { drawn, turn, end } = await sent()
     await drawn(() => turn().started?.())
     expect(await drawn(() => turn().file?.(PLAN))).toMatchObject({ dots: 3, cards: 1, ended: false })
-    expect(await drawn(() => end(reply('')))).toMatchObject({ dots: 0, cards: 1, tiles: 0, ended: true, said: [''] })
+    expect(await drawn(() => (turn().recorded?.('agent', RECORDED), end(reply(''))))).toMatchObject({ dots: 0, cards: 1, tiles: 0, ended: true, said: [''] })
   })
 
   it('give way to a permission request, under his words and under a card, and stand again once it is settled', async () => {
@@ -173,8 +175,17 @@ describe('the dots on his side', () => {
     const menu = () => [...root.querySelectorAll('[data-testid=agent-message] [data-testid=message-menu] > *')].map((each) => each.getAttribute('datetime') ?? each.textContent?.trim())
     await drawn(() => root.querySelector<HTMLElement>('[data-testid=agent-message] [data-testid=message-text]')?.click())
     expect(menu()).toEqual([W.log.whatHappened])
-    await drawn(() => (turn().recorded?.('agent', '2020-01-03T00:04:05.678+08:00'), end(reply('It opens at 8:15.'))))
+    await drawn(() => (turn().recorded?.('agent', RECORDED), end(reply('It opens at 8:15.'))))
     expect(menu()).toEqual(['2020-01-02T16:04:05.678Z', W.log.whatHappened])
+  })
+
+  it('give way to the App’s own words where the reply was empty, with no time under them or in their menu, since it has no record', async () => {
+    const { root, all, drawn, turn, end } = await sent()
+    await drawn(() => turn().started?.())
+    expect(await drawn(() => end(reply('')))).toMatchObject({ timed: true, dots: 0, tiles: 0, cards: 0, ended: false, said: [''] })
+    expect(all('[data-testid=empty-reply]').map((each) => each.textContent)).toEqual([W.conversation.emptyReply])
+    await drawn(() => root.querySelector<HTMLElement>('[data-testid=agent-message] [data-testid=message-text]')?.click())
+    expect(all('[data-testid=agent-message] [data-testid=message-menu] > *').map((each) => each.textContent?.trim())).toEqual([W.log.whatHappened])
   })
 
   it('come and go with one status, on the page before her message and after the reply, and never inside the words that are busy', async () => {
