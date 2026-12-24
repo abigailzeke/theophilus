@@ -944,6 +944,8 @@ def _asking(server, **names):
      (400, -32020)),
     ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["record_message"]},
      (403, -32602)),
+    ({"Authorization": [f"Bearer {HOST_KEY}"], "Mcp_Method": ["tools/call"],
+      "Mcp_Name": ["search_text"]}, (403, -32602)),
     ({"Content_Length": ["0"]}, (400, -32700))])
 def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
         server, names, told):
@@ -957,8 +959,11 @@ def test_no_go_ahead_is_given_to_what_the_headers_already_refuse(
     {"Mcp_Method": ["tools/call"], "Mcp_Name": ["search_text"]},
     {"Mcp_Method": ["tools/call"], "Mcp_Name": [
         f"=?base64?{base64.b64encode(b'search_text').decode()}?="]},
+    {"Authorization": [f"Bearer {HOST_KEY}"], "Mcp_Method": ["tools/call"],
+     "Mcp_Name": ["record_message"]},
     {"Mcp_Method": ["notifications/cancelled"]}])
 def test_a_go_ahead_is_given_to_what_may_yet_be_right(server, names):
+    """By the key that it carries, the host's or the agent's."""
     with socket.create_connection(("127.0.0.1", server.port),
                                   timeout=5) as caller:
         caller.sendall(_asking(server, **names))
