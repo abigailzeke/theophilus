@@ -152,8 +152,8 @@ def test_where_a_tool_comes_from_is_known_though_nothing_knows_the_tool(
 @pytest.mark.parametrize("kind", KINDS)
 def test_where_a_tool_comes_from_is_known_by_its_entry_whatever_its_id(
         world, kind):
-    # As of a connector that a run names by no name at all, whose ID is none
-    # the registry reads. None is of a panel that shows no tool alone.
+    # Of one whose ID is none that the registry reads as well, as no source
+    # gives. None is of a panel that shows no tool alone.
     nameless = Entry(tool_id(kind, ""), kind, "", CONNECTED, ())
     world.tools = [nameless]
     assert kind_and_name(nameless.id) is None

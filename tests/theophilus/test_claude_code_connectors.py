@@ -238,6 +238,18 @@ def test_an_entry_that_is_not_a_server_is_left_out():
          "from": "server_list"},)]
 
 
+@pytest.mark.parametrize("name", ["", " ", " \t\n"], ids=ascii)
+def test_a_server_with_no_name_is_left_out_and_a_named_one_kept(name):
+    # By the one rule of what a server's name is, whoever lists it.
+    assert [[server["name"] for server in servers] for servers in seen([
+        {"name": name, "status": "connected", "source": "claudeai"},
+        {"name": "claude.ai Example Mail", "status": "connected",
+         "source": "claudeai"},
+        {"name": name, "status": "connected", "source": "dynamic"},
+        {"name": " fares", "status": "connected", "source": "dynamic"}])
+        ] == [["claude.ai Example Mail", " fares"]]
+
+
 def test_a_run_that_named_none_hands_none():
     assert seen([]) == [()]
 
