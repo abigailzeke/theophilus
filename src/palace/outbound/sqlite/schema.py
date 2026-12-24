@@ -55,7 +55,12 @@ one index and not in the other. It takes the bytes of a text, in UTF-8, since
 the driver hands a function a text only as far as its first NUL. Of a moment,
 what and note are its text, as two paragraphs, so that no word is found that
 begins in the one and ends in the other. Its new version takes the place of
-the one before in both."""
+the one before in both.
+
+characters_rules holds, in its one row, the rules that the second indexes were
+made by, as characters.py numbers them. A file that has others, or none yet, is
+opened once they are filled again out of the records, in the transaction of the
+upgrade where there is one. So a change of those rules needs no step."""
 
 from collections.abc import Callable
 
@@ -183,16 +188,23 @@ _VERSION_2 = (
     BEGIN SELECT RAISE(ABORT, 'a version is one more than the last'); END""",
     f"""CREATE VIRTUAL TABLE messages_characters USING fts5 (
         text, {_ALONE}, {characters.TOKENIZE})""",
-    """INSERT INTO messages_characters (rowid, text)
-        SELECT id, by_character(CAST(text AS BLOB)) FROM messages""",
     """CREATE TRIGGER messages_indexed_by_character AFTER INSERT ON messages
     BEGIN INSERT INTO messages_characters (rowid, text)
         VALUES (NEW.id, by_character(CAST(NEW.text AS BLOB))); END""",
+    """CREATE TABLE characters_rules (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        form INTEGER NOT NULL,
+        unicode TEXT NOT NULL
+    ) STRICT""",
 )
 
 STEPS = (_VERSION_1, _VERSION_2)
 
 VERSION = len(STEPS)
+
+# The text of a record of each kind, as its triggers give it to the second
+# index of that kind.
+_TEXTS = {"messages": "text", "moments": "what || char(10, 10) || note"}
 
 
 def version_of(connection: Connection) -> int:
@@ -216,20 +228,30 @@ def version_of(connection: Connection) -> int:
     return version
 
 
+def has_the_rules(connection: Connection) -> bool:
+    """Whether the second indexes of a file of VERSION were made by the rules
+    that this code and this Python have."""
+    return connection.execute("SELECT form, unicode FROM characters_rules"
+                              ).fetchone() == characters.RULES
+
+
 def upgrade(connection: Connection, keep: Callable[[], None]) -> None:
-    """Bring the file to VERSION in one transaction, so that one that is
-    stopped leaves the file as it was. A file that is not empty is first
-    kept by keep, which is called once nobody else can write to it."""
-    if version_of(connection) == VERSION:
+    """Bring the file to VERSION, and its second indexes to the rules of this
+    code, in one transaction, so that one that is stopped leaves the file as
+    it was. A file of an earlier version is first kept by keep, which is
+    called once nobody else can write to it."""
+    if version_of(connection) == VERSION and has_the_rules(connection):
         return
     connection.execute("BEGIN IMMEDIATE")
     try:
         version = version_of(connection)
-        if version:
+        if 0 < version < VERSION:
             keep()
         for step in STEPS[version:]:
             for statement in step:
                 connection.execute(statement)
+        if not has_the_rules(connection):
+            _fill(connection)
         connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
         connection.execute(f"PRAGMA user_version = {VERSION}")
         connection.execute("COMMIT")
@@ -237,3 +259,17 @@ def upgrade(connection: Connection, keep: Callable[[], None]) -> None:
         if connection.in_transaction:
             connection.execute("ROLLBACK")
         raise
+
+
+def _fill(connection: Connection) -> None:
+    """Make the second index of each kind anew, out of the records that are
+    there."""
+    for kind, text in _TEXTS.items():
+        index = f"{kind}_characters"
+        connection.execute(
+            f"INSERT INTO {index} ({index}) VALUES ('delete-all')")
+        connection.execute(
+            f"INSERT INTO {index} (rowid, text) "
+            f"SELECT id, by_character(CAST({text} AS BLOB)) FROM {kind}")
+    connection.execute("REPLACE INTO characters_rules (one, form, unicode) "
+                       "VALUES (1, ?, ?)", characters.RULES)

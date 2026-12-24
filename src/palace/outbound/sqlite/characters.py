@@ -35,7 +35,11 @@ The second holds such a word too, by itself.
 
 A single line break between two characters of these scripts is passed over,
 since a line that is wrapped there is broken inside a word as well as after
-one. Two line breaks end a paragraph, and divide."""
+one. Two line breaks end a paragraph, and divide.
+
+What a text is made into rests on this code and on the Unicode of the Python
+that runs it, which is another in each version of Python. A file therefore
+says by which RULES its index was made."""
 
 import re
 import unicodedata
@@ -43,6 +47,11 @@ from collections.abc import Iterator
 
 from palace.outbound.sqlite import spellings
 from palace.ports.words import INSIDE, UNSEEN, is_mark, words_in
+
+# What the forms are made by: the number of this code's own rules, which goes
+# up by one with every change of what any text is made into, and the version of
+# Unicode that says what is a letter, a digit or a mark.
+RULES = (1, unicodedata.unidata_version)
 
 # Han, Hiragana, Katakana, Bopomofo and Yi, and the scripts of Unicode's
 # line-breaking class SA, by the blocks they are in: the first and the last

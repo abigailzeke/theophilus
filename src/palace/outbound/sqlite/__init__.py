@@ -7,7 +7,10 @@ and one unit at a time uses it, by the turns that turns.py gives.
 
 A file of an earlier version is upgraded as it is opened, once a copy of it
 lies beside it, memory.before-upgrade.db for memory.db, encrypted with the
-same key. One copy is kept, until the next upgrade replaces it."""
+same key. One copy is kept, until the next upgrade replaces it. A file whose
+second indexes were made by other rules, as another version of Python has
+them, has those filled again as it is opened, and no copy is made for that,
+since no record is changed."""
 
 import errno
 import json
@@ -71,7 +74,7 @@ class SqliteDatabase(Database):
 
     def open(self) -> None:
         """Open the file, made when it is absent, and brought to this
-        release's version when it is of an earlier one. Raises
+        release's version, and to its rules, when it has others. Raises
         StorageUnavailable when it cannot, whatever the driver met, which
         every unit then does too, with the file left as it was. It can then
         be opened again."""
@@ -79,7 +82,7 @@ class SqliteDatabase(Database):
 
     def open_as_it_is(self, see: Callable[[Unit], None]) -> None:
         """Open the file as open does, but only one that is there and is of
-        this release's version, so that nothing is made and nothing
+        this release's version and rules, so that nothing is made and nothing
         upgraded. see is first given a unit that cannot write, and when it
         raises, the file is not opened and its log is left where it lies."""
         self._open(lambda: self._as_it_is(see))
@@ -162,6 +165,11 @@ class SqliteDatabase(Database):
                 raise StorageUnavailable(
                     OTHER_VERSION, "its file is of an earlier version, which "
                                    "the service upgrades as it starts")
+            if not schema.has_the_rules(connection):
+                raise StorageUnavailable(
+                    OTHER_VERSION, "its index was made by other rules, as "
+                                   "another version of Python has them, and "
+                                   "the service makes it anew as it starts")
 
         def seen(connection: driver.Connection) -> None:
             connection.execute("BEGIN")

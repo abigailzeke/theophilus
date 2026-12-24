@@ -310,6 +310,18 @@ def _version_3(service):
     return "written by a newer release"
 
 
+def _an_index_of_other_rules(service):
+    """As a Python of another version leaves it, with which this one would
+    write no moment that it finds again."""
+    _two_versions(service)
+    service.end()
+    key = (service.folder / "keys" / "memory.key").read_text()
+    connection = driver.connect(service.folder / "memory.db", key)
+    connection.execute("UPDATE characters_rules SET unicode = '9.0.0'")
+    connection.close()
+    return "another version of Python has them, and the service makes it anew"
+
+
 def _nothing_kept(service):
     service.start()
     service.end()
@@ -319,7 +331,7 @@ def _nothing_kept(service):
 @pytest.mark.parametrize("wrong", [
     _no_folder, _an_empty_folder, _a_folder_open_to_others,
     _a_key_open_to_others, _no_key, _another_key, _an_empty_file, _version_1,
-    _version_3, _nothing_kept])
+    _version_3, _an_index_of_other_rules, _nothing_kept])
 def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
                                                                    wrong):
     """It makes no folder, no key and no memory, and upgrades none."""

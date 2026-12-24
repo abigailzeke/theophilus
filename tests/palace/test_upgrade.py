@@ -1,20 +1,28 @@
 """The upgrade of a memory of version 1, from a file made by that version's
 own statements: what it keeps, the copy it leaves, and what a stop or a full
-disk leaves behind."""
+disk leaves behind. And an index made by other rules than today's, which is
+made anew."""
 
 import os
 import resource
 import stat
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from palace.core.failures import Failure
 from palace.core.memory import Memory
 from palace.outbound import sqlite
-from palace.outbound.sqlite import SqliteDatabase, driver, schema
+from palace.outbound.sqlite import (
+    SqliteDatabase,
+    characters,
+    driver,
+    schema,
+)
 from palace.ports.db import StorageUnavailable
 from support import MEMORY_KEY, said
 
@@ -130,11 +138,14 @@ VERSION_2 = (
         text, content = '', contentless_delete = 1, """
     """tokenize = "porter unicode61 remove_diacritics 2 categories """
     """'L* N* Co M*'")""",
-    """INSERT INTO messages_characters (rowid, text)
-        SELECT id, by_character(CAST(text AS BLOB)) FROM messages""",
     """CREATE TRIGGER messages_indexed_by_character AFTER INSERT ON messages
     BEGIN INSERT INTO messages_characters (rowid, text)
-        VALUES (NEW.id, by_character(CAST(NEW.text AS BLOB))); END""")
+        VALUES (NEW.id, by_character(CAST(NEW.text AS BLOB))); END""",
+    """CREATE TABLE characters_rules (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        form INTEGER NOT NULL,
+        unicode TEXT NOT NULL
+    ) STRICT""")
 
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
@@ -225,8 +236,7 @@ def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
 def test_the_statements_of_a_version_are_never_edited():
     """What a release has made of a file is not changed by an edit of what
     made it. A change is a step of its own. Until version 2 is in a release,
-    its statements may change here and in the code together, and so may what
-    by_character makes of a text."""
+    its statements may change here and in the code together."""
     assert schema.STEPS[:2] == (VERSION_1, VERSION_2)
 
 
@@ -247,9 +257,12 @@ def test_the_statements_of_a_version_are_never_edited():
     ("\u092e\u093e\u0901 \u095b\u0940", "\u092e\u093e\u0902 | \u091c\u0940 |"),
     ("\u0939\u093f\u0928\u094d\u0926\u0940",
      "\u0939\u093f\u0902\u0926\u0940 |")])
-def test_nor_is_what_by_character_makes_of_a_text(first, text, form):
-    """The index of every message that is there was filled with it, so that
-    a change of it is a step that fills the index again."""
+def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
+    """The index of every record that is there was filled with it, so that a
+    change of it takes the next number, and the index is filled again. Until
+    version 2 is in a release, the first may change here and in the code
+    together."""
+    assert characters.RULES == (1, unicodedata.unidata_version)
     database = _opened(first)
     [held] = database._connection.execute(
         "SELECT by_character(CAST(? AS BLOB))", (text,)).fetchone()
@@ -268,6 +281,8 @@ def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
         held.append((
             set(database._connection.execute(
                 "SELECT type, name, tbl_name, sql FROM sqlite_master")),
+            database._connection.execute(
+                "SELECT * FROM characters_rules").fetchall(),
             *(database._connection.execute(f"PRAGMA {each}").fetchone()
               for each in ("application_id", "user_version",
                            "journal_mode"))))
@@ -342,6 +357,117 @@ def test_an_upgrade_that_another_made_meanwhile_is_not_made_again(first):
     schema.upgrade(Late(), lambda: None)
     connection.close()
     _keeps_every_message(first)
+
+
+# An index that was made by other rules.
+
+NOW = characters.RULES
+
+
+def _index(database):
+    """All that the second index of each kind holds, and the rules by which
+    the file says that it was made."""
+    connection = database._connection
+    held = {"rules": connection.execute(
+        "SELECT form, unicode FROM characters_rules").fetchall()}
+    for table, in connection.execute(
+            "SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL%' "
+            "AND name LIKE '%characters'").fetchall():
+        connection.execute(f"CREATE VIRTUAL TABLE temp.held USING fts5vocab "
+                           f"(main, {table}, instance)")
+        held[table] = connection.execute(
+            "SELECT doc, offset, term FROM temp.held ORDER BY doc, offset"
+            ).fetchall()
+        connection.execute("DROP TABLE temp.held")
+    return held
+
+
+def _made_by(folder, monkeypatch, rules):
+    """A memory in a folder, made by the code of these rules, and what its
+    index holds. By others than today's a character in Tokyo's name is no
+    letter, as one that Unicode has not assigned yet is none, so that it
+    divides the name; and each record has a word that it has not today."""
+    folder.mkdir()
+    indexed = characters.indexed
+    with monkeypatch.context() as patched:
+        if rules != NOW:
+            patched.setattr(characters, "RULES", rules)
+            patched.setattr(characters, "indexed", lambda text: "%s older" %
+                            indexed(text.replace("\u6771", "\ufffd")))
+        database = _opened(folder)
+        memory = Memory(database, lambda: 4)
+        for place, text in enumerate((*TEXTS, "\u4eac", "a\x00 \u6771\u4eac")):
+            memory.record_message(**said(f"k{place}", text))
+        memory.keep_moment("A boat \u4eac", "Why")
+        memory.keep_moment("\u6771\u4eac", "Why", "moment:1")
+        memory.keep_moment("\u6771", "\u4eac")
+        held = _index(database)
+        database.close()
+    return held
+
+
+@pytest.mark.parametrize("rules", [
+    (NOW[0], "14.0.0"), (NOW[0], "99.0.0"), (NOW[0] - 1, NOW[1]),
+    (NOW[0] + 1, NOW[1])])
+def test_an_index_made_by_other_rules_is_made_anew(tmp_path, monkeypatch,
+                                                   rules):
+    """As it is opened by a Python with a later Unicode or an earlier one, or
+    by another release: it then holds what the index of a memory made by it
+    does, for every kind of record, and finds what was written."""
+    folder, now = tmp_path / "other", _made_by(tmp_path / "now", monkeypatch,
+                                               NOW)
+    before = _made_by(folder, monkeypatch, rules)
+    assert before["rules"] == [rules] and now["rules"] == [NOW]
+    assert all(before[index] != held for index, held in now.items())
+    assert {*now} == {"rules", *(f"{kind}_characters" for kind in schema._TEXTS)}
+    database = _opened(folder)
+    assert _index(database) == now
+    memory = Memory(database, lambda: 4)
+    assert {row["id"] for row in memory.search_text("\u6771\u4eac")["rows"]} \
+        == {"message:3", "message:5", "moment:1"}
+    # What is written next is found too, and the next start changes nothing.
+    memory.record_message(**said("next", "\u6771\u4eac"))
+    assert len(memory.search_text("\u6771\u4eac")["rows"]) == 4
+    database.close()
+    # No record was changed, and no copy is made.
+    assert _names(folder) == ["memory.db"]
+
+
+def test_an_index_made_by_the_same_rules_is_left_as_it_is(tmp_path,
+                                                          monkeypatch):
+    held = _made_by(tmp_path / "now", monkeypatch, NOW)
+    monkeypatch.setattr(characters, "indexed", lambda text: "another")
+    path = tmp_path / "now" / "memory.db"
+    before = path.read_bytes()
+    database = _opened(path.parent)
+    assert _index(database) == held
+    database.close()
+    assert path.read_bytes() == before
+
+
+def test_an_index_that_could_not_be_made_anew_is_the_one_there_was(
+        tmp_path, monkeypatch):
+    """Whole, with its rules, and the next start makes it."""
+    now = _made_by(tmp_path / "now", monkeypatch, NOW)
+    folder = tmp_path / "other"
+    before = _made_by(folder, monkeypatch, (0, "14.0.0"))
+    indexed, made = characters.indexed, []
+
+    def stopped(text):
+        made.append(text)
+        return indexed(text) if len(made) < 7 else 1 / 0
+
+    with monkeypatch.context() as patched:
+        patched.setattr(characters, "indexed", stopped)
+        with pytest.raises(StorageUnavailable):
+            _opened(folder)
+    assert len(made) == 7
+    connection = driver.connect(folder / "memory.db", MEMORY_KEY)
+    assert _index(SimpleNamespace(_connection=connection)) == before
+    connection.close()
+    database = _opened(folder)
+    assert _index(database) == now
+    database.close()
 
 
 # A stop, and a disk with no room.
