@@ -437,28 +437,34 @@ onBeforeUnmount(() => {
       <header
         ref="header"
         data-testid="top"
-        class="relative z-top flex max-h-2/5 flex-none flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(4),env(safe-area-inset-right))] pb-top-foot pl-[max(--spacing(4),env(safe-area-inset-left))] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))]"
+        class="relative z-top flex max-h-2/5 flex-none flex-col"
       >
         <ScrollEdge data-testid="top-ground" />
-        <template v-if="view === 'conversation'">
-          <ConversationTop @open-agent="agentShown = true" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
-          <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 md:mx-auto md:w-full md:max-w-column">
-            <CircleAlertIcon />
-            <AlertDescription>{{ state.banner }}</AlertDescription>
-            <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
-          </Alert>
-        </template>
-        <!-- The way back, and in the reader its share control at the row's
-             end. -->
-        <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
-          <Glass>
-            <Button id="back-to-conversation" class="gap-1 pr-4 pl-2 text-base font-semibold" :aria-label="backNamed" @click="back">
-              <ChevronLeftIcon class="size-icon" />{{ backWords }}
-            </Button>
-          </Glass>
-          <Glass v-if="view === 'reader' && topShares">
-            <ReaderShare data-testid="reader-share" :reader="reader" />
-          </Glass>
+        <!-- What the top holds, which scrolls where it is taller than its
+             room. It reaches 4 past the top's foot, where it takes no
+             press, so that the shadow of a glass runs out there by itself
+             and is not cut in a line at the foot. -->
+        <div class="pointer-events-none -mb-1 flex min-h-0 flex-col overflow-y-auto pt-[calc(env(safe-area-inset-top)+--spacing(2))] pr-[max(--spacing(4),env(safe-area-inset-right))] pb-[calc(var(--spacing-top-foot)+--spacing(1))] pl-[max(--spacing(4),env(safe-area-inset-left))] max-[22rem]:pr-[max(--spacing(2.5),env(safe-area-inset-right))] max-[22rem]:pl-[max(--spacing(2.5),env(safe-area-inset-left))] *:pointer-events-auto">
+          <template v-if="view === 'conversation'">
+            <ConversationTop @open-agent="agentShown = true" @open-settings="openSettings" @open-files="openFiles" @update="askUpdate" />
+            <Alert v-if="state.banner" data-testid="banner" variant="destructive" role="alert" class="mt-2 md:mx-auto md:w-full md:max-w-column">
+              <CircleAlertIcon />
+              <AlertDescription>{{ state.banner }}</AlertDescription>
+              <AlertAction><Button variant="outline" @click="store.refresh()">{{ W.tryAgain }}</Button></AlertAction>
+            </Alert>
+          </template>
+          <!-- The way back, and in the reader its share control at the row's
+               end. -->
+          <div v-else data-testid="top-row" class="flex items-center justify-between gap-2">
+            <Glass>
+              <Button id="back-to-conversation" class="gap-1 pr-4 pl-2 text-base font-semibold" :aria-label="backNamed" @click="back">
+                <ChevronLeftIcon class="size-icon" />{{ backWords }}
+              </Button>
+            </Glass>
+            <Glass v-if="view === 'reader' && topShares">
+              <ReaderShare data-testid="reader-share" :reader="reader" />
+            </Glass>
+          </div>
         </div>
       </header>
 
