@@ -11,15 +11,17 @@ import { cn } from '@/lib/utils'
 // sharp without a step.
 // Where each gives way is a share of the theme's top-foot, the room between
 // what floats there and the foot: the first two are whole down to the foot
-// of what floats, so that no letter is read beside it, and only the last
-// begins to give way above that. Where the theme has the ground solid, as
-// where nothing can be blurred, the ground holds its strength down to there
-// too, and hides what passes by itself.
+// of what floats, so that no letter is read beside it, and give way over all
+// of that room, the first to the very foot and the next to a third above it,
+// so that the blur begins from nothing. Only the last begins to give way
+// higher. Where the theme has the ground solid, as where nothing can be
+// blurred, the ground holds its strength down to there too, and hides what
+// passes by itself.
 const props = defineProps<{ class?: HTMLAttributes['class'] }>()
 
 const LAYERS = [
-  'backdrop-blur-[2px] mask-b-from-[calc(100%-var(--spacing-top-foot)*4/9)] mask-b-to-100%',
-  'backdrop-blur-[4px] mask-b-from-[calc(100%-var(--spacing-top-foot)*2/3)] mask-b-to-100%',
+  'backdrop-blur-[2px] mask-b-from-[calc(100%-var(--spacing-top-foot))] mask-b-to-100%',
+  'backdrop-blur-[4px] mask-b-from-[calc(100%-var(--spacing-top-foot))] mask-b-to-[calc(100%-var(--spacing-top-foot)/3)]',
   'backdrop-blur-[8px] mask-b-from-[calc(100%-var(--spacing-top-foot)*14/9)] mask-b-to-[calc(100%-var(--spacing-top-foot)/3)]',
 ]
 </script>

@@ -102,9 +102,11 @@ export function topStyle() {
   }
   const glasses = [...header.querySelectorAll('[data-slot=glass]')].map((glass) => glass.getBoundingClientRect()).sort((one, other) => one.left - other.left)
   const room = header.getBoundingClientRect()
+  // The sides are those of the part that holds them, the one after the ground.
+  const sides = getComputedStyle(ground.nextElementSibling)
   glasses.forEach((glass, at) => {
     if (Math.abs(glass.top - room.top - 8) > 0.5) problems.push(`a glass ${glass.top - room.top} below the top's upper edge, where the row stands 8 below it`)
-    if (glass.left < room.left + parseFloat(top.paddingLeft) - 0.5 || glass.right > room.right - parseFloat(top.paddingRight) + 0.5) problems.push(`a glass from ${glass.left} to ${glass.right}, past the top's room`)
+    if (glass.left < room.left + parseFloat(sides.paddingLeft) - 0.5 || glass.right > room.right - parseFloat(sides.paddingRight) + 0.5) problems.push(`a glass from ${glass.left} to ${glass.right}, past the top's room`)
     if (at && glass.left - glasses[at - 1].right < 4) problems.push(`a glass ${glass.left - glasses[at - 1].right} from the one before it, where they stand 4 apart at the least`)
   })
   const line = header.querySelector('[data-testid=memory-line]')
@@ -155,6 +157,19 @@ async function groundDrawn(page, scroller) {
   return { alpha, edge: rows[0], themeColour, strength: given.strength }
 }
 
+// How dark the shadow of the top's first glass is, of 255, in the row just
+// above the top's foot and in the one just below it, read from pixels over a
+// view all white, under the middle of the glass.
+async function shadowAtFoot(page, scroller) {
+  const clip = await page.$eval(`${TOP} [data-slot=glass]`, (glass) => {
+    const { left, width } = glass.getBoundingClientRect()
+    return { x: Math.round(left + width / 2) - 4, y: document.querySelector('[data-testid=top]').getBoundingClientRect().bottom - 2, width: 8, height: 4 }
+  })
+  const rows = await page.evaluate(rowsOf, await overColour(page, scroller, 'white', () => page.screenshot({ clip, encoding: 'base64' })))
+  const [above, below] = [rows[rows.length / 2 - 1], rows[rows.length / 2]].map(([r, g, b]) => 255 - (r + g + b) / 3)
+  return { above, below }
+}
+
 // The top's look over `scroller`, a line for each thing found wrong: its
 // style, as topStyle reads it, each of its glasses, as the kit's page reads
 // one, and the top as drawn. At the top's upper edge the ground is at full
@@ -164,9 +179,11 @@ async function groundDrawn(page, scroller) {
 // more than 0.02 from one row to the next and falling by no more than 0.1:
 // to the theme's strength 40% of the way down, to within 0.03, no stronger
 // than that anywhere below, so that what passes is seen, and at the foot at
-// most 0.08, with no line there. And over a view all black and all white, in
-// either theme, every word of the top holds 4.5 to 1, and every mark and the
-// circle of the initial 3 to 1.
+// most 0.08, with no line there, nor one where the shadow of a glass would be
+// cut: it runs on below the foot, at half its strength just above it at the
+// least. And over a view all black and all white, in either theme, every word
+// of the top holds 4.5 to 1, and every mark and the circle of the initial 3
+// to 1.
 export async function topLook(page, scroller) {
   const problems = await page.evaluate(topStyle)
   problems.push(...(await page.$$eval(`${TOP} [data-slot=glass]`, glassLook)))
@@ -181,6 +198,8 @@ export async function topLook(page, scroller) {
   const strongest = Math.max(...alpha.slice(bend))
   if (!(strongest <= strength + 0.03)) problems.push(`the ground below that is up to ${at(strongest)}, where the theme gives ${strength}`)
   if (alpha.at(-1) > 0.08) problems.push(`the ground at the top's foot is ${at(alpha.at(-1))}, where it is at most 0.08`)
+  const shadow = await shadowAtFoot(page, scroller)
+  if (!(shadow.above >= 1 && shadow.below * 2 >= shadow.above)) problems.push(`the shadow of a glass is ${at(shadow.above)} of 255 just above the top's foot and ${at(shadow.below)} just below it, where it is not cut`)
   for (const over of ['black', 'white']) {
     const inks = await heldOver(page, scroller, over)
     if (!inks.length) problems.push('the top has no words')
