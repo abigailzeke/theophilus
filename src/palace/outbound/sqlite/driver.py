@@ -133,9 +133,13 @@ def copied(path: Path, key: str, copy: Path) -> None:
     code in this driver, so that a full disk is not told from the rest. The
     bytes alone are never copied: to open the file by any other means lets
     go of the locks that this process holds on it."""
-    with translated(), closing(connect(path, key,
-                                       reading=True)) as connection:
-        connection.execute("VACUUM INTO ?", (str(copy),))
+    try:
+        with translated(), closing(connect(path, key,
+                                           reading=True)) as connection:
+            connection.execute("VACUUM INTO ?", (str(copy),))
+    finally:
+        # A disk with no room leaves it beside what was written.
+        copy.with_name(f"{copy.name}-journal").unlink(missing_ok=True)
 
 
 def scratch() -> Connection:

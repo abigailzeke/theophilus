@@ -198,10 +198,15 @@ def test_nothing_is_upgraded_that_the_copy_does_not_hold(first, monkeypatch):
 # name, in the middle of the upgrade, and just before it is committed.
 KILLED = {
     "in the copy": """
-        def copied(path, key, copy):
-            copy.write_bytes(b"half of it" * 1_000)
-            os._exit(9)
-        driver.copied = copied""",
+        connect = driver.connect
+        journal = Path(sys.argv[1] + "-journal")
+        def connected(path, key, *, reading=False):
+            connection = connect(path, key, reading=reading)
+            if reading:
+                connection.set_progress_handler(
+                    lambda: journal.exists() and os._exit(9), 1)
+            return connection
+        driver.connect = connected""",
     "after the copy": """
         keep = SqliteDatabase._keep_copy
         def killed(self, key):
@@ -233,12 +238,13 @@ def test_a_start_killed_on_the_way_leaves_the_older_memory(first, where):
         {KILLED[where].strip()}
         SqliteDatabase(Path({str(first / "memory.db")!r}),
                        lambda: {MEMORY_KEY!r}).open()"""
-    assert subprocess.run([sys.executable, "-c", script], timeout=60
-                          ).returncode == 9
+    unfinished = first / f".{COPY}.new"
+    assert subprocess.run([sys.executable, "-c", script, str(unfinished)],
+                          timeout=60).returncode == 9
     assert _version(first / "memory.db") == 1
     # The copy is whole or is not there.
     if where == "in the copy":
-        assert not (first / COPY).exists()
+        assert not (first / COPY).exists() and unfinished.exists()
     else:
         assert _version(first / COPY) == 1
     _keeps_every_message(first)
@@ -262,14 +268,31 @@ def _no_room_for_the_copy(monkeypatch, limit):
 
 
 def _a_full_disk_for_the_copy(monkeypatch, limit):
-    """What SQLite says of a disk with no room, which no test can fill."""
-    def full(path, key, copy):
-        copy.write_bytes(b"half of it" * 1_000)
-        error = driver.Error("database or disk is full")
-        error.sqlite_errorcode = 13
-        raise error
+    """What SQLite does and leaves on a disk with no room, as was seen on
+    one: no test can fill a disk."""
+    connect = driver.connect
 
-    monkeypatch.setattr(driver, "copied", full)
+    class Full:
+        def __init__(self, connection):
+            self.close = connection.close
+
+        def execute(self, statement, given):
+            assert statement == "VACUUM INTO ?"
+            for left in given[0], f"{given[0]}-journal":
+                Path(left).write_bytes(b"half of it" * 1_000)
+            error = driver.Error("database or disk is full")
+            error.sqlite_errorcode = 13
+            raise error
+
+    looks = []
+
+    def connected(path, key, *, reading=False):
+        """The first to read looks at the file, and the second copies it."""
+        connection = connect(path, key, reading=reading)
+        looks.append(reading)
+        return Full(connection) if looks.count(True) == 2 else connection
+
+    monkeypatch.setattr(driver, "connect", connected)
 
 
 def _no_room_for_the_upgrade(monkeypatch, limit):
