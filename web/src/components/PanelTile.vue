@@ -150,6 +150,7 @@ const line = computed(() => {
           :now="now"
           :agent="agent"
           :most="rows"
+          :count="glance.count"
           :takes-replies="takesReplies"
           :quoted="quoted"
           class="-mx-4 mt-1 -mb-2.5 dark:[--color-border-subtle:var(--color-border)]"

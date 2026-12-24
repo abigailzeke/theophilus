@@ -34,7 +34,8 @@
 // be read, since that is said of it, and is no state of its own.
 //
 // How many things in it wait for the user is what its source counts, and is
-// counted from no block here.
+// counted from no block here; and where that is more than its list holds, it
+// is what says how many more there are.
 //
 // Its sentence is what a screen reader hears after the panel's title: how
 // many things wait; the panel's own words, each isolated, and the joining
@@ -43,7 +44,7 @@
 // and how old that is.
 
 import { shareReading } from './context'
-import { failsByState, inTurn, onlyLine, sentenceFor, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
+import { failsByState, inTurn, moreAfter, onlyLine, sentenceFor, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
 import { momentParts, momentWords, type Moment, type MomentParts } from './moments'
 import type { Kind, Mark } from './panel-mark'
 import { relativeTime } from './relative'
@@ -87,6 +88,9 @@ export interface Glance {
   // the questions that wait after it; or, where the first block is neither,
   // what the second holds, where that is a list or pairs.
   after: Following[]
+  // How many more there are of what the first item or question that leads is
+  // one of, or 0.
+  more: number
   // How many rows of its first block a wide tile shows, or null where it
   // shows its lead: the panel asks for none, that block has none, or the
   // state of its tool comes first.
@@ -139,17 +143,18 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   // heard after it, as every failure is.
   const lead: Lead = state && isLost && led.kind === 'status' ? { ...led, note: failure } : led
   const after = afterOf(first, now) ?? footOf(second, now)
+  const more = lead.kind === 'item' ? moreAfter(1, 1 + after.length, count) : 0
   const rows = first?.kind === 'list' || first?.kind === 'questions' ? panel.rows : null
   const asOf = panel.asOf ?? (panel.failure !== null && panel.blocks.length ? panel.at : null)
   const aged = asOf && !state ? relativeTime(asOf, now, 'behind') : null
   const brief = count === null && !isLost && (state ? state.tone === 'good' || state.tone === 'waiting' : panel.tool === null && line !== null)
 
   const waits = count === null ? null : closed(W.dashboard.forYou(count))
-  const said = sentenceOf(led, after, SAY_WHEN.has(panel.lead), isNext(first))
+  const said = sentenceOf(led, after, more, SAY_WHEN.has(panel.lead), isNext(first))
   // Of a panel that holds nothing, why leads, and is said already.
   const why = first ? failure : null
   const since = aged && closed(W.dashboard.asOf(aged.long))
-  return { title, mark, kind, lead, after, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), brief, quiet: brief && !state, failure, wasRead, old, sentence: joined(waits, said, why, since), standing: joined(waits, why, since) }
+  return { title, mark, kind, lead, after, more, rows, count, asOf, age: aged?.short ?? null, ground: groundOf(panel, lead, old), brief, quiet: brief && !state, failure, wasRead, old, sentence: joined(waits, said, why, since), standing: joined(waits, why, since) }
 }
 
 // How old what a panel shows is, in full, as "As of today at 06:10", for a
@@ -239,9 +244,9 @@ function secondLine({ note, time }: SecondLine): string[] {
 // leads, a question say, it would be heard as the answer.
 const SAY_WHEN: ReadonlySet<ListLead> = new Set<ListLead>(['time', 'picture'])
 
-// `when` is whether the first item's time is said, and `next` whether the
-// one after it is what is next.
-function sentenceOf(lead: Lead, after: readonly Following[], when: boolean, next: boolean): string {
+// `more` is how many there are after the first item, `when` whether its time
+// is said, and `next` whether the one after it is what is next.
+function sentenceOf(lead: Lead, after: readonly Following[], more: number, when: boolean, next: boolean): string {
   switch (lead.kind) {
     case 'nothing':
       return lead.text
@@ -258,7 +263,7 @@ function sentenceOf(lead: Lead, after: readonly Following[], when: boolean, next
       const wrote = lead.by === 'who' && lead.note !== null ? spoken.of(name, isolated(lead.note)) : name
       const said = when ? dated(name, lead.time) : closed(wrote)
       if (!second) return said
-      if (lead.by !== 'time') return `${said} ${spoken.more(after.length)}.`
+      if (lead.by !== 'time') return `${said} ${spoken.more(more)}.`
       const following = isolated(second.title)
       return `${said} ${dated(next ? spoken.next(following) : following, second.time)}`
     }

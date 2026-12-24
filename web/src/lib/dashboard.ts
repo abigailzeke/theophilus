@@ -284,6 +284,12 @@ export const failsByState = ({ tool, state, failure, unanswered }: ReadPanel): b
 // answered, each in the order it was asked.
 export const inTurn = (items: readonly Question[]): Question[] => [...items.filter((item) => !item.answered), ...items.filter((item) => item.answered)]
 
+// How many more there are after the first `shown` of the things a block
+// holds, `held` of them, or 0 after the last: of those, or, where the panel's
+// source counts more, of all it counts, since a list holds only the first of
+// them.
+export const moreAfter = (shown: number, held: number, count: number | null): number => (held > shown ? Math.max(held, count ?? 0) - shown : 0)
+
 // The line of a panel that holds one line of text and nothing else, or
 // null.
 export function onlyLine({ blocks: [first, ...rest] }: Panel): string | null {

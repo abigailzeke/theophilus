@@ -21,7 +21,7 @@ const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'qu
 const SIZES = ['small', 'wide', 'tall']
 const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
 // Those that show rows: how many, and what the row under them says.
-const ROWS = { 'three-asked': [3, null], 'ten-asked': [3, '5 more · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more'], agenda: [3, '3 more'], errands: [3, '1 more'], 'asked-kept': [1, null], 'asked-to-read': [3, null] }
+const ROWS = { 'three-asked': [3, null], 'ten-asked': [3, '5 more questions · 2 answered'], standing: [3, null], 'all-answered': [3, null], club: [2, '2 more questions'], agenda: [3, '3 more items'], errands: [3, '1 more item'], letters: [3, '31 more items'], 'asked-kept': [1, null], 'asked-to-read': [3, null] }
 // Those with no more to say than that they are there, and what they say.
 const BRIEF = { empty: 'No files yet.', 'empty-wide': 'No files yet.', 'never-pending': 'Still connecting', connected: 'Connected', 'connected-wide': 'Connected · 7 tools', 'connected-kept': 'Connected', 'connected-first': '', off: 'Turned off', 'tool-account': 'Connected', 'tool-connection': 'Connected', 'tool-built-in': 'Connected', 'tool-own': 'Connected', 'tool-new': 'Connected' }
 // Each other state, and the ground it stands on.
@@ -111,7 +111,7 @@ export default async function panelTile(kit) {
 
   const rows = []
   for (const [each, [shown, rest]] of Object.entries(ROWS)) rows.push(...(await page.$eval(state(`tile-${each}`), rowsInTile, { shown, rest, isRead: each === 'asked-to-read' })).map((problem) => `${each}: ${problem}`))
-  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each question whole with one line under it and a circle at its end where a reply is taken, then how many more there are; and none of them the control the title is', rows.length === 0, rows.join(' | '))
+  check('a wide tile that is asked for rows has the first of them from the start of its head to its end, each question whole with one line under it and a circle at its end where a reply is taken, then how many more there are, and of what, by its source\'s number where that is more than it holds; and none of them the control the title is', rows.length === 0, rows.join(' | '))
 
   // What is heard of a tile, as Chrome's accessibility tree has it.
   const heardOf = async (name) => {
@@ -125,7 +125,7 @@ export default async function panelTile(kit) {
   check('a screen reader hears of a tile a heading that is one button, by the title and the glance\'s sentence, and nothing of what is drawn beside it', JSON.stringify(lines) === JSON.stringify([`heading ${name}`, `button ${name}`]), JSON.stringify(lines))
   const inRows = (await heardOf('tile-ten-asked')).filter((line) => /^(heading|button) /.test(line))
   const asked = ['Which night suits dinner with Nina?', 'Is this map ready to print?', 'What is missing from the packing list?']
-  check('and of one with rows, its title and how many wait, and then each question as a reply to it and what the rest are', JSON.stringify(inRows) === JSON.stringify(['heading Work queue: 8 for you.', 'button Work queue: 8 for you.', ...asked.flatMap((question) => [`heading Reply: ${question}`, `button Reply: ${question}`]), 'button 5 more · 2 answered']), JSON.stringify(inRows))
+  check('and of one with rows, its title and how many wait, and then each question as a reply to it and what the rest are', JSON.stringify(inRows) === JSON.stringify(['heading Work queue: 8 for you.', 'button Work queue: 8 for you.', ...asked.flatMap((question) => [`heading Reply: ${question}`, `button Reply: ${question}`]), 'button 5 more questions · 2 answered']), JSON.stringify(inRows))
   const keptName = await page.$eval(`${state('tile-asked-kept')} [data-testid=tile-title]`, (title) => title.getAttribute('aria-label').replace(/[\u2068\u2069]/g, ''))
   check('and of one that could not be read again, why and how old it is', keptName === 'Work queue: 1 for you. The work queue cannot be read. As of 20 minutes ago.', keptName)
 
@@ -152,7 +152,7 @@ export default async function panelTile(kit) {
   }
   await page.keyboard.press('Enter')
   const byKey = await page.$eval(pressed, (root) => root.dataset.pressed.split(' ').at(-1))
-  check('Tab goes on to each of its questions, in turn, and to the row that counts the rest, each with the theme\'s ring round its own row; and Enter there is the tile\'s press', JSON.stringify(reached) === JSON.stringify([...asked.map((question) => `Reply: ${question}`), '5 more · 2 answered']) && byKey === 'press', JSON.stringify({ reached, byKey }))
+  check('Tab goes on to each of its questions, in turn, and to the row that counts the rest, each with the theme\'s ring round its own row; and Enter there is the tile\'s press', JSON.stringify(reached) === JSON.stringify([...asked.map((question) => `Reply: ${question}`), '5 more questions · 2 answered']) && byKey === 'press', JSON.stringify({ reached, byKey }))
   await page.evaluate(() => document.activeElement?.blur())
 
   // One that is asked for again, as the page says what was read: what is

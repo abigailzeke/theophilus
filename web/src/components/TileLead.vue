@@ -62,7 +62,7 @@ const wrote = ({ day, hour }: MomentParts) => (day === D.today && hour !== null 
 // The time of a second line, after what is said of it or by itself.
 const second = (note: string | null, time: MomentParts) => (note === null ? timed(time) : within(time))
 // What stands under a title: when it is, and how many more there are.
-const under = (time: MomentParts | null) => [time && beside(time), props.glance.after.length && D.spoken.more(props.glance.after.length)].filter(Boolean).join(D.between)
+const under = (time: MomentParts | null) => [time && beside(time), props.glance.more && D.spoken.more(props.glance.more)].filter(Boolean).join(D.between)
 </script>
 
 <template>

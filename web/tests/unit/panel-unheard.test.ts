@@ -37,9 +37,10 @@ const AGENT = 'Lark'
 // What the App says beside a panel's own words: an opened status's name; why
 // it could not be filled, whole; and, of a question, what it asks for, an
 // answer where the App does not know, whose a suggestion or a reason is, that
-// it is answered, and that a press on it is a reply.
+// it is answered, and that a press on it is a reply; and, of a tile's rows,
+// what there is more of.
 const OPENED_ITS_OWN = ['Status', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
-const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply']
+const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply', 'item', 'items', 'question', 'questions']
 
 // What leads the panel, as its rule has it, in the words that must be drawn
 // of it: for a time its hour, or its day where that is whole; for whoever

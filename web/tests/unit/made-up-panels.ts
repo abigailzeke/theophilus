@@ -116,18 +116,23 @@ export function rule(panel: Given): Given {
 
 // The rows a wide tile of a panel shows in place of what leads it, each by
 // what it says first, and what the row under them says, or "" where there is
-// none; or null where it shows what leads: the panel asks for none, its first
+// none: how many more there are, of those it holds or, where its source counts
+// more than those, of what that counts, and how many are answered, each by
+// what the block is of; or null where it shows what leads: the panel asks for none, its first
 // block has none, or the state of its tool comes first.
 export function rowsOf(panel: Given): { rows: string[]; rest: string } | null {
   const [first] = blocksOf(panel)
-  const { rows: most, tool, state } = panel
+  const { rows: most, tool, state, count } = panel
   if (!most || (tool && state && state !== 'connected') || (first?.kind !== 'list' && first?.kind !== 'questions')) return null
   const items = first.items as Given[]
   const asked = first.kind === 'questions' ? waiting(items) : items
   const inTurn = [...asked, ...items.filter((each) => !asked.includes(each))]
-  const under = inTurn.slice(most as number)
-  const more = under.filter((each) => asked.includes(each)).length
-  return { rows: inTurn.slice(0, most as number).map(({ title, question }) => (title ?? question) as string), rest: [more && `${more} more`, under.length > more && `${under.length - more} answered`].filter(Boolean).join(' · ') }
+  const [over, under] = [inTurn.slice(0, most as number), inTurn.slice(most as number)]
+  const left = under.filter((each) => asked.includes(each)).length
+  const more = left && Math.max(asked.length, (count as number) || 0) - over.filter((each) => asked.includes(each)).length
+  const answered = under.length - left
+  const word = (many: number) => `${first.kind === 'list' ? 'item' : 'question'}${many === 1 ? '' : 's'}`
+  return { rows: over.map(({ title, question }) => (title ?? question) as string), rest: [more && `${more} more ${word(more)}`, answered && `${answered}${more ? '' : ` ${word(answered)}`} answered`].filter(Boolean).join(' · ') }
 }
 
 // Whether a panel's tile is half as high: nothing in it waits, and it says no

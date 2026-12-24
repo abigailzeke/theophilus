@@ -122,7 +122,8 @@ export const TOOLS = Object.fromEntries([['account', 'Google Drive'], ['connecti
 // Those that ask for their first rows on a wide tile: the questions, three,
 // ten of which two are answered, as they stand, and all of them answered;
 // those of another tool, two at a time; a list, and one whose items each
-// have a state; and one that could not be read again.
+// have a state; one whose source counts more than its list holds; and one
+// that could not be read again.
 const inRows = { size: 'wide', rows: 3 }
 export const threeAsked = held({ ...asking(ASKED), ...inRows })
 export const tenAsked = held({ ...asking([...ASKED, ...MORE_ASKED], [8, 11]), ...inRows })
@@ -131,9 +132,10 @@ export const allAnswered = held({ ...asking(ASKED, [4, 5, 6]), ...inRows })
 export const club = held({ ...asking([{ number: 1, asks: 'answer', question: 'Which chapter is next?', suggestion: 'Chapter four' }, { number: 2, asks: 'review', question: 'Are these notes right to send?', file: 'notes-on-chapter-three.md', file_name: 'notes-on-chapter-three.md' }, { number: 3, question: 'Thursday or Friday?' }, { number: 4, question: 'Who brings the wine?' }]), title: 'Reading group', mark: 'tool', size: 'wide', rows: 2 })
 export const agenda = held({ ...calendar, ...inRows, blocks: [list(...EVENTS, ...['Boboli Gardens', 'Walking tour', 'Flight home'].map((name, index) => ({ title: name, time: at(21 + index, 9) })))] })
 export const errands = held({ title: 'Errands', mark: 'tool', ...inRows, blocks: [DONE] })
+export const letters = held({ ...mail, ...inRows, lead: 'who', count: 34, blocks: [list(...LETTERS.items, ...Array.from({ length: 7 }, (_, index) => ({ title: `Letter ${index + 4}`, time: at(13, 9) })))] })
 export const askedKept = held({ ...asking(ASKED.slice(0, 1)), ...inRows, failure: 'queue_unread' }, { at: new Date(2027, 3, 15, 7, 56) })
 
-export const ROWS = { threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, askedKept }
+export const ROWS = { threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, letters, askedKept }
 
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })

@@ -7,8 +7,10 @@
 //
 // An opened panel draws each of its blocks whole. A tile draws one in part:
 // of a list or of questions, the first `most`, each question in short, and
-// a row that says how many more there are, and by `more` that it was
-// pressed.
+// a row that says how many more there are, and of what, and by `more` that it
+// was pressed. `count` is how many things in the panel wait for the user, as
+// its source counts them, or null: where they are more than the block holds,
+// that row counts the rest of those.
 //
 // With `takesReplies`, for whoever does something with one, a question can
 // be pressed, which `reply` says with its number; without it, nothing in a
@@ -18,11 +20,11 @@
 import { computed } from 'vue'
 import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
-import { inTurn, type Block, type ListedItem, type Question } from '../lib/dashboard'
+import { inTurn, moreAfter, type Block, type ListedItem, type Question } from '../lib/dashboard'
 import { momentWords, type Moment } from '../lib/moments'
 import { W, endsSentence, isolated } from '../lib/words'
 
-const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean }>(), { quoted: () => [] })
+const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; count?: number | null; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean }>(), { count: null, quoted: () => [] })
 const emit = defineEmits<{ reply: [number: number]; more: [] }>()
 
 const when = (moment: Moment) => momentWords(moment, props.now, W.dashboard)
@@ -59,14 +61,16 @@ const inOrder = computed(() => (props.block.kind === 'questions' ? inTurn(props.
 const questions = computed<BlockQuestion[]>(() => inOrder.value.map(asked))
 
 // What a block shown in part is given besides: how many of its rows are
-// shown, and what the row under them says: how many more there are, and how
-// many of the rest are answered.
+// shown, and what the row under them says: how many more there are, those
+// answered apart, and how many of the rest are answered.
 const part = computed(() => {
-  const { most, block } = props
+  const { most, block, count } = props
   if (most === undefined || (block.kind !== 'list' && block.kind !== 'questions')) return {}
-  const answered = inOrder.value.slice(most).filter((item) => item.answered).length
-  const more = block.items.length - most - answered
-  return { most, rest: [more > 0 && W.dashboard.spoken.more(more), answered > 0 && W.dashboard.answeredCount(answered)].filter(Boolean).join(W.dashboard.between), onMore: () => emit('more') }
+  const answeredAmong = (items: readonly Question[]) => items.filter(({ answered }) => answered).length
+  const more = moreAfter(most, block.items.length - answeredAmong(inOrder.value), count)
+  const answered = answeredAmong(inOrder.value.slice(most))
+  const said = [more && W.dashboard.moreOf[block.kind](more), answered && (more ? W.dashboard.answeredCount(answered) : W.dashboard.questionsAnswered(answered))]
+  return { most, rest: said.filter(Boolean).join(W.dashboard.between), onMore: () => emit('more') }
 })
 
 // A status's second line: a row of what is said of a time and the time; or,

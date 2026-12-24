@@ -30,7 +30,7 @@ function runs(element: Node): string[] {
 
 // What an opened panel of these blocks draws, each block by its handle and
 // its words, its agent named Lark.
-async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; takesReplies?: boolean; quoted?: number[]; old?: boolean; onReply?: (number: number) => void; onMore?: () => void } = {}) {
+async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; count?: number | null; takesReplies?: boolean; quoted?: number[]; old?: boolean; onReply?: (number: number) => void; onMore?: () => void } = {}) {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, ...given }] })!
   made?.unmount()
   made = await mount(() => h('div', drawnBlocks(panel).map((block) => h(DashboardBlock, { block, now: NOW, agent, ...more }))))
@@ -90,10 +90,19 @@ describe('a block of an opened panel', () => {
     const items = Array.from({ length: 5 }, (_, at) => ({ title: `Thing ${at + 1}` }))
     let pressed = 0
     const part = async (most?: number) => (await drawn({ blocks: [{ kind: 'list', items }] }, 'Lark', { most, onMore: () => (pressed += 1) }))[0].slice(1)
-    expect([await part(2), await part(4)]).toEqual([['Thing 1', 'Thing 2', '3 more'], ['Thing 1', 'Thing 2', 'Thing 3', 'Thing 4', '1 more']])
+    expect([await part(2), await part(4)]).toEqual([['Thing 1', 'Thing 2', '3 more items'], ['Thing 1', 'Thing 2', 'Thing 3', 'Thing 4', '1 more item']])
     made!.root.querySelector('button')!.click()
     expect(pressed).toBe(1)
     for (const most of [5, 9, undefined]) expect([await part(most), made!.root.querySelector('button')]).toEqual([items.map(({ title }) => title), null])
+  })
+
+  it('counts what is left of all its source counts, where that is more than the block holds, and never fewer than it holds', async () => {
+    const list = { blocks: [{ kind: 'list', items: Array.from({ length: 10 }, (_, at) => ({ title: `Thing ${at + 1}` })) }] }
+    const rest = async (given: Record<string, unknown>, count: number | null, most = 3) => (await drawn(given, 'Lark', { most, count }))[0].at(-1)
+    expect([await rest(list, 34), await rest(list, 1234), await rest(list, 10), await rest(list, 4), await rest(list, null)]).toEqual(['31 more items', '1,231 more items', '7 more items', '7 more items', '7 more items'])
+    // Of questions, it counts those that wait: one answered is counted apart.
+    const asked = { blocks: [{ kind: 'questions', items: Array.from({ length: 6 }, (_, at) => ({ number: at + 1, question: `Question ${at + 1}?`, answered: at < 2 })) }] }
+    expect([await rest(asked, 4), await rest(asked, 20), await rest(asked, 20, 5)]).toEqual(['1 more question · 2 answered', '17 more questions · 2 answered', '1 question answered'])
   })
 
   it('says the tool’s state before its blocks only where it is not connected, or where they are a line alone', async () => {
@@ -212,9 +221,9 @@ describe('a block of an opened panel', () => {
     const items = questions({ suggestion: 'Tuesday', why: 'It is free.', file: 'a.png', file_name: 'a.png', picture: 'a.png' }, { asks: 'review', why: 'It closes at five.', file: 'b.png', file_name: 'b.png', picture: 'b.png' }, { why: 'It is late.' }, {}, { answered: true }, { answered: true })
     const asked = 'Which night suits dinner with Nina?'
     const part = async (most: number) => (await drawn(items, 'Lark', { most }))[0].slice(1)
-    expect(await part(3)).toEqual([asked, 'To answer:', by, 'Tuesday', asked, 'To review:', 'b.png', asked, 'To answer:', '1 more · 2 answered'])
+    expect(await part(3)).toEqual([asked, 'To answer:', by, 'Tuesday', asked, 'To review:', 'b.png', asked, 'To answer:', '1 more question · 2 answered'])
     expect(made!.root.querySelector('img')).toBeNull()
-    expect([(await part(4)).at(-1), (await part(5)).at(-1), (await part(2)).at(-1)]).toEqual(['2 answered', '1 answered', '2 more · 2 answered'])
+    expect([(await part(4)).at(-1), (await part(5)).at(-1), (await part(2)).at(-1)]).toEqual(['2 questions answered', '1 question answered', '2 more questions · 2 answered'])
     expect((await part(6)).at(-1)).toBe(`Answered · Waiting for ${isolated('Lark')}`)
   })
 

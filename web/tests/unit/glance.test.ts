@@ -164,9 +164,18 @@ describe('what a glance has of a panel’s rows, of what waits in it and of its 
   it('is the number its source gives, heard first, whatever the panel holds, and never a count of what it holds', () => {
     const asked = { blocks: [{ kind: 'questions', items: ASKED.map((question, at) => ({ number: at + 1, question })) }] }
     expect([glance(asked).count, says(asked)]).toEqual([null, `${ASKED[0]} 1 more.`])
-    expect([glance({ ...asked, count: 34 }).count, says({ ...asked, count: 34 })]).toEqual([34, `34 for you. ${ASKED[0]} 1 more.`])
+    expect([glance({ ...asked, count: 34 }).count, says({ ...asked, count: 34 })]).toEqual([34, `34 for you. ${ASKED[0]} 33 more.`])
     expect(says({ count: 1, lead: 'who', blocks: [{ kind: 'list', items: MAIL }] })).toBe('1 for you. Casa Lucerna: Your arrival on Monday. 2 more.')
     expect(says({ count: 2, tool: 'account:mail', state: 'needs sign-in' })).toBe('2 for you. Needs sign-in.')
+  })
+
+  it('is how many more there are after the one that leads: of those it holds, or of those its source counts where they are more, and none after the last it holds', () => {
+    const letters = (held: number, count: number | null) => glance({ count, blocks: [{ kind: 'list', items: Array.from({ length: held }, (_, at) => ({ title: `Letter ${at + 1}` })) }] })
+    expect([[10, null], [10, 34], [10, 4], [2, 2], [1, 34], [1, null]].map(([held, count]) => letters(held!, count).more)).toEqual([9, 33, 9, 1, 0, 0])
+    expect(says({ count: 34, blocks: [{ kind: 'list', items: MAIL }] })).toBe('34 for you. Casa Lucerna. 33 more.')
+    const asked = (count: number) => glance({ count, blocks: [{ kind: 'questions', items: [true, false, false, false].map((answered, at) => ({ number: at + 1, question: 'Which?', answered })) }] }).more
+    expect([asked(3), asked(20)]).toEqual([2, 19])
+    expect(glance({ count: 34, blocks: [status()] }).more).toBe(0)
   })
 
   it('is the time its server gives, whether or not it could be read again, or else, once it could not, when it was read; and none of what holds nothing', () => {

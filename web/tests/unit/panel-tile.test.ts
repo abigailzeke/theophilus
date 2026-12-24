@@ -290,9 +290,16 @@ describe('a tile that shows rows', () => {
     const { root, part } = await tile(asked(), 'wide', { agent: 'Lark' })
     expect([part('tile-lead'), part('tile-rows')!.closest('[aria-hidden=true]')]).toEqual([null, null])
     expect(rowsOf(part).map((row) => drawnRuns(row))).toEqual([['Which night?', `${isolated('Lark')} suggests:`, 'Tuesday'], ['Is this map ready?', 'map.png']])
-    expect(root.querySelector('[data-slot=block-more]')!.textContent!.trim()).toBe('1 more')
-    expect((await tile(asked(9), 'wide')).root.querySelector('[data-slot=block-more]')!.textContent!.trim()).toBe('1 answered')
+    expect(root.querySelector('[data-slot=block-more]')!.textContent!.trim()).toBe('1 more question')
+    expect((await tile(asked(9), 'wide')).root.querySelector('[data-slot=block-more]')!.textContent!.trim()).toBe('1 question answered')
     for (const size of ['small', 'tall'] as const) expect([(await tile(asked(), size)).part('tile-rows'), made!.root.querySelector('[data-testid=tile-lead]') !== null]).toEqual([null, true])
+  })
+
+  it('counts the rest by its source’s number, wherever it says how many more there are, so that none it says is less than that beside its title', async () => {
+    const letters = { rows: 3, count: 34, ...list('title', ...Array.from({ length: 10 }, (_, at) => ({ title: `Letter ${at + 1}` }))) }
+    const { root, part } = await tile(letters, 'wide')
+    expect([part('tile-count')!.textContent, rowsOf(part).length, root.querySelector('[data-slot=block-more]')!.textContent!.trim()]).toEqual(['34', 3, '31 more items'])
+    expect((await tile(letters)).lead()).toEqual(['Letter 1', '33 more'])
   })
 
   it('is named by its title, how many wait and how it stands, since its rows are heard by themselves', async () => {
@@ -305,7 +312,7 @@ describe('a tile that shows rows', () => {
   it('says which question was pressed, where it takes replies, and that the tile was, by its title and by the row that counts the rest; and does nothing itself', async () => {
     const { root, part, said } = await tile(asked(), 'wide', { takesReplies: true })
     const controls = [...root.querySelectorAll<HTMLElement>('button')]
-    expect(controls.map((control) => control.getAttribute('aria-label') ?? control.textContent!.trim())).toEqual([`${isolated('Mine')}: 3 for you.`, `Reply: ${isolated('Which night?')}`, `Reply: ${isolated('Is this map ready?')}`, '1 more'])
+    expect(controls.map((control) => control.getAttribute('aria-label') ?? control.textContent!.trim())).toEqual([`${isolated('Mine')}: 3 for you.`, `Reply: ${isolated('Which night?')}`, `Reply: ${isolated('Is this map ready?')}`, '1 more question'])
     for (const control of controls) control.click()
     expect(said).toEqual(['press', 'reply 7', 'reply 8', 'press'])
     expect(rowsOf(part).length).toBe(2)
