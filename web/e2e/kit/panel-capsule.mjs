@@ -26,6 +26,7 @@ const CLOSED = {
   'share': ['Weekly usage', '24%', FILL, 'ring'],
   'status': ['Memory', 'Up to date', FILL, 'mark'],
   'pair': ['Trip budget', ['Left to spend:', '£366'], FILL, 'mark'],
+  'questions': ['Work queue', '3 for you', FILL, 'mark'],
   'line': ['Weather', 'Rain from 15:00, clearing by the evening.', FILL, 'mark'],
   'loading': ['Google Calendar', null, FILL, 'mark'],
   'kept': ['Casa Lucerna', 'Your arrival on Monday', FILL, 'monogram', 'Could not refresh.'],
@@ -49,7 +50,7 @@ const CLOSED = {
 const CORNERS = { who: 'mail', kept: 'mail', again: 'mail', picture: 'files', lost: 'files' }
 const LONGS = ['long', 'long-who', 'long-status', 'long-pair']
 // Each open: how many blocks it draws, and its mark's colour.
-const OPEN = { time: 1, who: 1, picture: 1, title: 1, share: 1, status: 2, pair: 1, line: 2, loading: 0, kept: 1, 'kept-well': 1, again: 1, never: 1, 'never-pending': 1, empty: 1, nothing: 1, wanting: 2, wrong: 2, 'wanting-kept': 1, 'wrong-kept': 1, connected: 2, off: 2, unlit: 1, lost: 1 }
+const OPEN = { time: 1, who: 1, picture: 1, title: 1, share: 1, status: 2, pair: 1, questions: 1, line: 2, loading: 0, kept: 1, 'kept-well': 1, again: 1, never: 1, 'never-pending': 1, empty: 1, nothing: 1, wanting: 2, wrong: 2, 'wanting-kept': 1, 'wrong-kept': 1, connected: 2, off: 2, unlit: 1, lost: 1 }
 
 export default async function panelCapsule(kit) {
   const { page, mode, check, state, section, press, tabTo, settle, shoot } = kit
@@ -75,12 +76,14 @@ export default async function panelCapsule(kit) {
   // The name in Chrome's accessibility tree, closed and open, and what
   // describes one that could not be read again.
   const names = []
-  for (const each of ['capsule-who', 'capsule-open-who', 'capsule-kept', 'capsule-open-kept']) {
+  for (const each of ['capsule-who', 'capsule-open-who', 'capsule-kept', 'capsule-open-kept', 'capsule-questions', 'capsule-open-questions']) {
     const heard = await page.accessibility.snapshot({ root: await page.$(`${state(each)} [data-testid=capsule-control]`) })
     names.push([heard?.role, heard?.name?.replace(/[\u2068\u2069]/g, ''), heard?.description ?? null, Boolean(heard?.expanded), heard?.children?.length ?? 0])
   }
   const name = 'Gmail: Casa Lucerna: Your arrival on Monday. 2 more.'
-  check('a screen reader hears one button: closed, by the title and the glance\'s sentence; open, by the title alone, and why it is not newer after it', JSON.stringify(names) === JSON.stringify([['button', name, null, false, 0], ['button', 'Gmail', null, true, 0], ['button', `${name} Could not refresh.`, null, false, 0], ['button', 'Gmail', 'Could not refresh.', true, 0]]), JSON.stringify(names))
+  check('a screen reader hears one button: closed, by the title and the glance\'s sentence; open, by the title alone, and why it is not newer after it', JSON.stringify(names) === JSON.stringify([['button', name, null, false, 0], ['button', 'Gmail', null, true, 0], ['button', `${name} Could not refresh.`, null, false, 0], ['button', 'Gmail', 'Could not refresh.', true, 0], ['button', 'Work queue: 3 for you. Which night suits dinner with Nina?', null, false, 0], ['button', 'Work queue', null, true, 0]]), JSON.stringify(names))
+  const suggested = await page.$eval(`${state('capsule-open-questions')} [data-slot=item-description]`, (line) => line.textContent.trim().replace(/[\u2068\u2069]/g, ''))
+  check('capsule-open-questions: what is suggested in a question is said as the agent\'s, by its name', suggested === 'Lark suggests: Tuesday at 20:00. Wednesday is the night before your early train.', suggested)
 
   // Six, over a stand-in for the conversation: one opens at a press in its
   // place, and closes at the next, by a finger and by the keyboard.

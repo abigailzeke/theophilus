@@ -14,7 +14,7 @@ import { atWidths, fixtures, lowestOf, pointedAt, wholeWords } from './panel-loo
 
 export { fixtures }
 
-const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'line']
+const KINDS = ['time', 'who', 'picture', 'title', 'share', 'status', 'pair', 'questions', 'line']
 const SIZES = ['small', 'wide', 'tall']
 const EACH = SIZES.flatMap((size) => KINDS.map((kind) => ({ state: `tile-${kind}-${size}`, kind, size, ground: kind === 'status' ? 'well' : 'plain', faint: kind === 'status' })))
 // Each state, and the ground it stands on.
@@ -235,6 +235,7 @@ function leadLook(root, { kind, size }) {
     share: [['24%', large, 600, ink], ['Resets', xs, 400, grey], ['Sunday at 09:00', xs, 400, grey]],
     status: [['Up to date', stated, 600, lit], ['Next update', xs, 400, lit], ['tomorrow at 04:00', xs, 400, lit]],
     pair: [['£366', stated, 600, ink], ['Left to spend', xs, 400, grey]],
+    questions: [['3 for you', base, 500, ink]],
     line: [['Rain from 15:00, clearing by the evening.', base, 500, ink]],
   }
   const drawn = window.e2e.texts(lead, { anywhere: true }).filter((element) => !element.closest('[data-slot=monogram]'))

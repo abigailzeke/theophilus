@@ -50,9 +50,20 @@ export const share = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kin
 export const shareAlone = held({ title: 'Context', mark: 'context', blocks: [{ kind: 'meter', label: 'This session', share: 0.09 }, { kind: 'pairs', pairs: [{ name: 'Used', value: '18,000 of 200,000 tokens' }] }] })
 export const status = held({ title: 'Memory', mark: 'memory', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }, { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4, 2) }] }] })
 export const pair = held({ title: 'Trip budget', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Left to spend', value: '£366' }, { name: 'Spent', value: '£234' }] }] })
+export const questions = held({
+  title: 'Work queue', mark: 'queue',
+  blocks: [{
+    kind: 'questions',
+    items: [
+      { number: 4, asks: 'answer', question: 'Which night suits dinner with Nina?', suggestion: 'Tuesday at 20:00', why: 'Wednesday is the night before your early train.', time: at(14, 21, 5) },
+      { number: 5, asks: 'review', question: 'Is this map ready to print?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: PICTURE, file_name: 'oltrarno-map.png', picture: PICTURE, changed: at(15, 8, 10), time: at(15, 8, 11) },
+      { number: 6, asks: 'comment', question: 'What is missing from the packing list?', why: 'The suitcase closes tonight.', file: 'packing-list.md', file_name: 'packing-list.md', time: at(15, 8, 12) },
+    ],
+  }],
+})
 export const line = held({ title: 'Weather', mark: 'tool', tool: 'connection:weather', state: 'connected', blocks: [text('Rain from 15:00, clearing by the evening.'), text('Wind from the west.')] })
 
-export const KINDS = { time, who, picture, title, share, status, pair, line }
+export const KINDS = { time, who, picture, title, share, status, pair, questions, line }
 
 // What is not as it should be, or not there yet.
 export const loading = held({ ...calendar, state: null, tool: null }, { at: null })
