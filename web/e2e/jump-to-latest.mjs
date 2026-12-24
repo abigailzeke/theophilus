@@ -346,15 +346,16 @@ const WAYS = {
   'a wheel': { up: (page) => wheel(page, 40), back: (page) => wheel(page, -2000) },
   'a key': { up: (page) => key(page, 'ArrowUp'), back: (page) => key(page, 'End') },
 }
-// Each other way the end moves on a phone, there and back: five more lines
-// typed in the box, and deleted; the keyboard, risen and fallen, as the
-// window it leaves; the banner, as the server falls silent and answers again;
-// and the phone, turned on its side and back.
+// The phone's window at another size, and its messages kept from the App.
 async function windowOf(page, size) {
   await page.setViewport({ ...PHONE, ...size })
   await sleep(SETTLED)
 }
 const silent = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
+// Each other way the end moves on a phone, there and back: five more lines
+// typed in the box, and deleted; the keyboard, risen and fallen, as the
+// window it leaves; the banner, as the server falls silent and answers again;
+// and the phone, turned on its side and back.
 const MOVES = {
   'the box grows by five lines': async (page) => {
     await page.click('#composer-text')
