@@ -1,0 +1,214 @@
+// What the drives of a panel's tile and of its capsule both read, on the
+// kit's pages of the two (kit/pages/panel-tile.vue, panel-capsule.vue).
+
+import { fileURLToPath } from 'node:url'
+
+// The picture both pages' panels lead by, served at the route the App makes
+// its address of.
+export const fixtures = {
+  files: {
+    '/api/outputs/block-picture.svg': { type: 'image/svg+xml', path: fileURLToPath(new URL('./block-picture.svg', import.meta.url)) },
+  },
+}
+
+// The widths a phone may have, the narrowest first.
+export const WIDTHS = [320, 360, 390, 430]
+
+// Runs `look` with the page at each width in turn, then gives the page its
+// own again; and returns what each found, a line for each problem, by its
+// width.
+export async function atWidths({ page, mode, settle }, look) {
+  const found = []
+  for (const width of WIDTHS) {
+    await page.setViewport({ ...mode.viewport, width })
+    await settle()
+    found.push(...(await look(width)).map((problem) => `at ${width}, ${problem}`))
+  }
+  await page.setViewport(mode.viewport)
+  await settle()
+  return found
+}
+
+// The least contrast, from pixels, of every word and every mark drawn in
+// what `selector` finds, against what is behind it: each word at 4.5 to 1,
+// and each icon and each share's ring or bar at 3 to 1. The words and the
+// marks are hidden, a picture is read, and every pixel of the box each had is
+// held against its ink, so that a ground that is a gradient, a fill let
+// through, or a mark laid faint behind the words counts as it is drawn.
+// `over` is a colour put behind the whole of it meanwhile. With `isShaded`
+// something is laid over the words too, as the pointer's shade is, and each
+// one's ink is read from a second picture, in which its box is filled with
+// it; without, it is the ink the page computes.
+async function fromPixels(page, selector, over, isShaded) {
+  const { items, clip } = await page.$eval(selector, hide, over)
+  const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: true })
+  const behind = await picture()
+  if (isShaded) await page.$eval(selector, fill)
+  const filled = isShaded ? await picture() : null
+  const least = await page.evaluate(leastOf, behind, filled, clip, items)
+  await page.$eval(selector, show)
+  const words = least.filter((each) => each.meant === 4.5)
+  const marks = least.filter((each) => each.meant === 3)
+  const lowest = (some) => Math.min(...some.map((each) => each.least))
+  return { problems: least.filter((each) => !(each.least >= each.meant)).map((each) => `${each.least.toFixed(2)}: ${each.what}`), words: lowest(words), marks: lowest(marks), read: least.length }
+}
+
+// The least contrast, so, of what each of `selectors` finds, one after
+// another: the lowest of the words and of the marks, and a line for each
+// problem, by the state it is of. `at`, where it is given, puts the pointer
+// where it is to be before each is read, and gives what says whether it was
+// there to the end.
+export async function lowestOf(page, selectors, { over = null, at = null } = {}) {
+  const found = { words: Infinity, marks: Infinity, problems: [] }
+  for (const selector of selectors) {
+    const what = selector.replace(/^.*kit-([a-z-]+).*$/, '$1')
+    const isThere = await at?.(selector)
+    const { words, marks, problems, read } = await fromPixels(page, selector, over, at !== null)
+    if (at && !(await isThere())) found.problems.push(`${what}: the pointer is not on it`)
+    if (!read) found.problems.push(`${what}: nothing read`)
+    found.problems.push(...problems.map((problem) => `${what}, ${problem}`))
+    found.words = Math.min(found.words, words)
+    found.marks = Math.min(found.marks, marks)
+  }
+  return found
+}
+
+// Puts the mouse on the control that `control` finds in what a selector
+// finds, and gives what says whether it is there still.
+export const pointedAt = ({ page, settle }, control) => async (selector) => {
+  await page.hover(`${selector} ${control}`)
+  await settle()
+  return () => page.$eval(`${selector} ${control}`, (element) => element.matches(':hover'))
+}
+
+// Runs in the page: what is drawn of each word and each mark, with its ink,
+// and then neither.
+function hide(root, over) {
+  const items = []
+  const shownOf = (rect, from) => {
+    let { left, top, right, bottom } = rect
+    for (let at = from; at && at !== root.parentElement; at = at.parentElement) {
+      if (getComputedStyle(at).overflow === 'visible') continue
+      const clip = at.getBoundingClientRect()
+      left = Math.max(left, clip.left)
+      top = Math.max(top, clip.top)
+      right = Math.min(right, clip.right)
+      bottom = Math.min(bottom, clip.bottom)
+    }
+    return right - left > 1 && bottom - top > 1 ? { x: left + scrollX, y: top + scrollY, width: right - left, height: bottom - top } : null
+  }
+  const add = (what, meant, rects, element, ink) => {
+    const boxes = rects.map((rect) => shownOf(rect, element)).filter(Boolean)
+    if (boxes.length) element.dataset.ink = ink
+    items.push(...boxes.map((box) => ({ what, meant, ink, ...box })))
+  }
+  for (const element of window.e2e.texts(root, { anywhere: true })) {
+    for (const node of element.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      add(`"${node.textContent.trim().slice(0, 30)}"`, 4.5, [...range.getClientRects()], element, getComputedStyle(element).color)
+    }
+  }
+  const marks = [...root.querySelectorAll('svg')].filter((svg) => !window.e2e.unseen(svg) && getComputedStyle(svg.parentElement).opacity === '1' && getComputedStyle(svg).opacity === '1')
+  for (const svg of marks) {
+    if (svg.closest('[data-slot=spinner]')) continue
+    const share = svg.closest('[data-slot=progress], [data-testid=meter-bar]') && svg.querySelector('circle:last-of-type, rect:last-of-type')
+    const { stroke, fill, color } = getComputedStyle(share || svg)
+    add(share ? 'a share’s ring or bar' : `the icon ${svg.closest('[data-testid]')?.dataset.testid}`, 3, [svg.getBoundingClientRect()], svg, [stroke, share ? fill : color].find((ink) => ink.startsWith('rgb')))
+    svg.dataset.hidden = svg.style.visibility
+    svg.style.visibility = 'hidden'
+  }
+  root.style.setProperty('-webkit-text-fill-color', 'transparent')
+  if (over) root.style.backgroundColor = over
+  const box = root.getBoundingClientRect()
+  return { items, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
+}
+
+// Runs in the page, after hide(): each word and each mark as a box of its
+// ink, where it stands among what is over it and under it.
+function fill(root) {
+  for (const element of root.querySelectorAll('[data-ink]')) {
+    element.style.backgroundColor = element.dataset.ink
+    if (element.dataset.hidden === undefined) continue
+    element.style.visibility = element.dataset.hidden
+    for (const part of element.children) part.style.visibility = 'hidden'
+  }
+}
+
+function show(root) {
+  root.style.removeProperty('-webkit-text-fill-color')
+  root.style.removeProperty('background-color')
+  for (const element of root.querySelectorAll('[data-ink]')) {
+    element.style.removeProperty('background-color')
+    delete element.dataset.ink
+  }
+  for (const svg of root.querySelectorAll('svg[data-hidden]')) {
+    svg.style.visibility = svg.dataset.hidden
+    for (const part of svg.children) part.style.removeProperty('visibility')
+    delete svg.dataset.hidden
+  }
+}
+
+// Runs in the page: the least contrast of each item, its ink that in the
+// middle of its box in the second picture, where there is one.
+async function leastOf(behind, filled, clip, items) {
+  const read = async (picture) => {
+    const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+    canvas.drawImage(image, 0, 0)
+    const { data } = canvas.getImageData(0, 0, image.width, image.height)
+    const at = (column, row) => {
+      const first = (row * image.width + column) * 4
+      return { r: data[first], g: data[first + 1], b: data[first + 2] }
+    }
+    return { scale: image.width / clip.width, at }
+  }
+  const { scale, at } = await read(behind)
+  const inks = filled && await read(filled)
+  return items.map(({ what, meant, ink, x, y, width, height }) => {
+    const [left, top] = [(x - clip.x) * scale, (y - clip.y) * scale]
+    const [right, bottom] = [left + width * scale, top + height * scale]
+    const drawn = inks ? inks.at(Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)) : window.kit.parse(ink)
+    let least = Infinity
+    for (let row = Math.ceil(top); row < Math.floor(bottom); row += 1) {
+      for (let column = Math.ceil(left); column < Math.floor(right); column += 1) least = Math.min(least, window.kit.ratio(drawn, at(column, row)))
+    }
+    return { what, meant, least }
+  })
+}
+
+// Runs in the page, on a tile's or a capsule's state: every line of words
+// that is drawn is drawn whole, neither its top nor its foot cut away; and,
+// where `unbroken`, no word of them goes on in the line below.
+export function wholeWords(root, unbroken = true) {
+  const problems = []
+  for (const element of window.e2e.texts(root, { anywhere: true })) {
+    for (const node of element.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue
+      const words = node.textContent
+      let clip = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
+      for (let at = element; at && at !== root; at = at.parentElement) {
+        if (getComputedStyle(at).overflow === 'visible') continue
+        const box = at.getBoundingClientRect()
+        clip = { left: Math.max(clip.left, box.left), top: Math.max(clip.top, box.top), right: Math.min(clip.right, box.right), bottom: Math.min(clip.bottom, box.bottom) }
+      }
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      for (const line of range.getClientRects()) {
+        const isOut = line.left >= clip.right - 0.5 || line.right <= clip.left + 0.5 || line.top >= clip.bottom - 1.5 || line.bottom <= clip.top + 1.5
+        // A line's box may stand a point past what cuts it, its letters not.
+        if (!isOut && (line.top < clip.top - 1.5 || line.bottom > clip.bottom + 1.5)) problems.push(`a line of "${words.trim().slice(0, 24)}" from ${line.top.toFixed(1)} to ${line.bottom.toFixed(1)}, drawn from ${clip.top.toFixed(1)} to ${clip.bottom.toFixed(1)}`)
+      }
+      if (!unbroken) continue
+      for (const found of words.matchAll(/[\p{L}\p{N}:%£,.’]+/gu)) {
+        range.setStart(node, found.index)
+        range.setEnd(node, found.index + found[0].length)
+        const tops = new Set([...range.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top)))
+        if (tops.size > 1) problems.push(`"${found[0]}" broken over ${tops.size} lines`)
+      }
+    }
+  }
+  return problems
+}

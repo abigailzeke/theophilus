@@ -7,9 +7,10 @@
 // a panel's own by hand, in a file that is here or in a new one.
 //
 // The code is found and not listed: each file under src that imports the
-// dashboard, the glance or the marks, each component those draw with, and
-// each helper of lib/ that any of them runs, and those it runs in turn, but
-// for lib/words.ts, whose words are every view's and name each panel.
+// dashboard, a glance or the marks, or that draws a panel as a tile or as a
+// capsule, each component those draw with, and each helper of lib/ that any
+// of them runs, and those it runs in turn, but for lib/words.ts, whose words
+// are every view's and name each panel.
 // It is read as the compilers read it, a component's template among it, so
 // that no comment counts and no string is passed over but the path of an
 // import, which is no branch on a panel though a module may have the name of
@@ -19,13 +20,15 @@
 // by which it would tell one panel from another. The one
 // place where the words of the marks stand, which are also the IDs of
 // panels, is the table of lib/panel-mark.ts, which nothing else may take a
-// word out of.
+// word out of, but for the table of their icons in PanelMark.vue, which is
+// held to have a row for each mark and for nothing else.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
+import { MARKS } from '../../src/lib/panel-mark'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SERVER = path.resolve(ROOT, '../src/theophilus')
@@ -43,7 +46,13 @@ const titleOf = (id) => panels.find((panel) => panel.id === id).title
 // What every panel is drawn from.
 const DASHBOARD = 'src/lib/dashboard.ts'
 const TABLE = 'src/lib/panel-mark.ts'
-const ROOTS = [DASHBOARD, 'src/lib/glance.ts', TABLE]
+const ROOTS = [DASHBOARD, 'src/lib/glance.ts', 'src/lib/panel-glance.ts', TABLE]
+// What a panel is drawn as, whole: what draws with one of these draws a
+// panel, whatever else it imports.
+const DRAWN_AS = ['src/components/PanelTile.vue', 'src/components/PanelCapsule.vue']
+const ICONS = 'src/components/PanelMark.vue'
+// The table of icons, its rows apart.
+const ROWS = /^(const ICONS: Record<Mark, Component> = \{)([^}]*)\}/m
 
 // A file as the compilers have it: its script, and its template's.
 function codeOf(file, source) {
@@ -96,7 +105,7 @@ function drawnFrom(files) {
   const read = new Map([...files].map(([file, source]) => [file, readOf(file, source)]))
   const leads = (file, given = 'imports') => read.get(file)[given].map((each) => ledTo(files, file, each)).filter(Boolean)
   const found = new Set(ROOTS)
-  for (const file of files.keys()) if (leads(file).some((to) => ROOTS.includes(to))) found.add(file)
+  for (const file of files.keys()) if (leads(file).some((to) => ROOTS.includes(to) || DRAWN_AS.includes(to))) found.add(file)
   for (const file of found) for (const to of leads(file)) if (to.startsWith('src/components/')) found.add(to)
   const helpers = new Set(found)
   for (const file of helpers) for (const to of leads(file, 'run')) if (to.startsWith('src/lib/') && to !== WORDS) helpers.add(to)
@@ -109,7 +118,8 @@ const FORBIDDEN = [...new Set(NAMES.map(wordsOf))]
 
 // What the code every panel is drawn from says of one panel or one tool,
 // each by its file and the name or the literal.
-function saidOfOne(files) {
+function saidOfOne(given) {
+  const files = new Map(given).set(ICONS, given.get(ICONS).replace(ROWS, '$1}'))
   const table = files.get(TABLE)
   const cut = new Map(files).set(TABLE, table.replace(/^export const MARKS = \[[^\]]*\]/m, 'export const MARKS = []'))
   return drawnFrom(cut).flatMap(([file, { names, keys, literals }, isHelper]) => {
@@ -126,10 +136,15 @@ describe('the code every panel is drawn from', () => {
     expect(saidOfOne(SRC)).toEqual([])
   })
 
-  it('is found by what it imports: the three it all comes from, what takes from them, and the components those draw with', () => {
+  it('is found by what it imports: the four it all comes from, what takes from them or draws a panel, and the components those draw with', () => {
     const found = drawnFrom(SRC).map(([file]) => file)
-    expect(found).toEqual(expect.arrayContaining([...ROOTS, 'src/components/DashboardBlock.vue', ...filesOf('src/components/ui/block')]))
+    expect(found).toEqual(expect.arrayContaining([...ROOTS, ...DRAWN_AS, ...['DashboardBlock', 'PanelTile', 'TileLead', 'PanelCapsule', 'PanelPicture', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
     expect(found).not.toContain('src/lib/words.ts')
+  })
+
+  it('has a row of the table of icons for each mark, and none for anything else', () => {
+    const rows = ROWS.exec(SRC.get(ICONS))[2].trim().split(/,\s*/).filter(Boolean)
+    expect(rows.map((row) => /^(\w+): \w+$/.exec(row)?.[1])).toEqual([...MARKS])
   })
 
   // Each a file nobody has written yet, or a line in one that is here.
@@ -144,6 +159,11 @@ describe('the code every panel is drawn from', () => {
     ['the beginning of a tool’s ID', 'src/components/Tile.vue', tile('const mail = (name: string) => props.id === `connection:${name}`'), 'connection:'],
     ['a word taken out of the table', 'src/components/Tile.vue', `<script setup lang="ts">\nimport { MARKS } from '../lib/panel-mark'\nconst own = MARKS[1]\n</script>`, 'MARKS'],
     ['a constant beside the table', TABLE, `${SRC.get(TABLE)}\nexport const ${NAMES[2].toUpperCase()} = MARKS[1]\n`, NAMES[2].toUpperCase()],
+    ['a mark asked for by its word beside the icons', ICONS, SRC.get(ICONS).replace('const props =', `const isOwn = (mark: Mark) => mark === '${NAMES[2]}'\nconst props =`), NAMES[2]],
+    ['a view that draws panels as tiles, and imports nothing else of them', 'src/components/BoardView.vue', `<script setup lang="ts">\nimport PanelTile from './PanelTile.vue'\n</script>\n<template><PanelTile v-for="panel in panels" :size="panel.id === '${NAMES[0]}' ? 'tall' : 'small'" /></template>`, NAMES[0]],
+    ['a view that draws them as capsules', 'src/components/QuickLook.vue', `<script setup lang="ts">\nimport PanelCapsule from '@/components/PanelCapsule.vue'\nconst isLast = (panel: { title: string }) => panel.title === '${NAMES[1]}'\n</script>\n<template><PanelCapsule /></template>`, NAMES[1]],
+    ['a part that takes only what a tile and a capsule both take', 'src/lib/folded.ts', `import { usePanelGlance } from './panel-glance'\nexport const isFolded = (id: string) => id === '${NAMES[2]}' && Boolean(usePanelGlance)`, NAMES[2]],
+    ['a line of the tile itself', 'src/components/PanelTile.vue', SRC.get('src/components/PanelTile.vue').replace('const props =', `const isLit = (title: string) => title === '${NAMES[3]}'\nconst props =`), NAMES[3]],
     ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
   ])('would be found out by %s', (_, file, source, said) => {
     expect(saidOfOne(new Map(SRC).set(file, source))).toContain(`${file}: ${said}`)

@@ -17,10 +17,13 @@
 //   text as itself;
 // - it holds none, and says so, or why it could not be filled.
 //
-// Its ground is what its state is worth in colour: `well` for a status of
-// the server's own that is good; `wanting` for a tool that needs the user;
-// `wrong` for a failure; and `plain` for the rest, a connected tool among
-// them, since that a tool is connected is no news.
+// Its ground is what its state is worth in colour: `wanting` for a tool that
+// needs the user; `wrong` for a status that is wrong, that of a tool that
+// failed among them, and for a panel that could not be filled and has
+// nothing to show; `well` for a status of the server's own that is good,
+// where no later read of it failed; and `plain` for the rest: a connected
+// tool, since that one is connected is no news, and a panel that could not
+// be read again and still shows what it held, since that is not what failed.
 //
 // Its sentence is what a screen reader hears after the panel's title: the
 // panel's own words, each isolated, and the joining words of W.dashboard;
@@ -111,10 +114,10 @@ function leadOf(block: Block, by: ListLead, now: Date): Lead {
 }
 
 function groundOf({ tool, failure }: ReadPanel, lead: Lead): Ground {
+  if (lead.kind === 'nothing') return failure === null ? 'plain' : 'wrong'
   const tone = lead.kind === 'status' ? lead.tone : null
-  if (tone === 'wanting') return 'wanting'
-  if (failure !== null || tone === 'wrong') return 'wrong'
-  return tone === 'good' && tool === null ? 'well' : 'plain'
+  if (tone === 'wanting' || tone === 'wrong') return tone
+  return tone === 'good' && tool === null && failure === null ? 'well' : 'plain'
 }
 
 // The sentence. Whatever ends one by itself, as a question does, is given no
@@ -125,8 +128,8 @@ const closed = (words: string) => (endsSentence(words) ? words : `${words}.`)
 // A time at a sentence's start, "Today at 18:30", and among other words,
 // "today at 18:30".
 const NAMED = new Map<string, string>([[W.dashboard.today, spoken.today], [W.dashboard.yesterday, spoken.yesterday], [W.dashboard.tomorrow, spoken.tomorrow]])
-const timed = ({ day, hour }: MomentParts) => (hour === null ? day : W.dashboard.at(day, hour))
-const within = ({ day, hour }: MomentParts) => timed({ day: NAMED.get(day) ?? day, hour })
+export const timed = ({ day, hour }: MomentParts): string => (hour === null ? day : W.dashboard.at(day, hour))
+export const within = ({ day, hour }: MomentParts): string => timed({ day: NAMED.get(day) ?? day, hour })
 
 function dated(name: string, time: MomentParts | null): string {
   if (!time) return closed(name)

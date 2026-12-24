@@ -1,0 +1,97 @@
+// Panels of the dashboard for the kit's pages of the tile and the capsule,
+// made up, each as the server would answer it and shaped as the App shapes
+// it (lib/dashboard.ts), then held as the dashboard holds one. It is
+// Thursday 15 April 2027, at 08:16. Nothing here is anyone's.
+import { panelsOf, type HeldPanel } from '@/lib/dashboard'
+
+export const NOW = new Date(2027, 3, 15, 8, 16)
+const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
+
+type Given = Record<string, unknown>
+export function held(given: Given, more: Partial<HeldPanel> = {}): HeldPanel {
+  const [panel] = panelsOf({ panels: [{ id: 'one', title: 'A tool', shown: true, blocks: [], ...given }] })!
+  return { ...panel, at: NOW, refreshing: false, saving: false, notSaved: null, ...more }
+}
+const text = (line: string) => ({ kind: 'text', text: line })
+const list = (...items: Given[]) => ({ kind: 'list', items })
+
+// The picture the stub serves to the drives of both pages, by its path
+// under outputs/; and, in its place, one that cannot be loaded.
+const PICTURE = 'block-picture.svg'
+const NONE = 'data:image/png;base64,AAAA'
+
+const EVENTS = [
+  { title: 'Call with Nina', time: at(15, 18, 30) },
+  { title: 'Flight to Florence', note: 'London Gatwick', time: at(19, 7, 10) },
+  { title: 'Uffizi, timed entry', time: at(20, 8, 15) },
+]
+const calendar = { title: 'Google Calendar', mark: 'calendar', lead: 'time', tool: 'account:calendar', state: 'connected' }
+const mail = { title: 'Gmail', mark: 'mail', lead: 'who', tool: 'account:mail', state: 'connected' }
+const LETTERS = list(
+  { title: 'Casa Lucerna', note: 'Your arrival on Monday', detail: 'Asks what time you arrive, to have the keys ready.', time: at(15, 7, 52) },
+  { title: 'Nina Moreau', note: 'Which night for dinner?', detail: 'Can book Tuesday or Wednesday, and needs to know today.', time: at(15, 7, 20) },
+  { title: 'Elena Conti', note: 'Walking tour, Thursday 22 April', detail: 'Holds two places until Friday if you confirm.', time: at(14, 16, 5) },
+)
+const drive = { title: 'Google Drive', mark: 'tool', tool: 'account:drive' }
+
+export const time = held({ ...calendar, blocks: [list(...EVENTS)] })
+export const who = held({ ...mail, blocks: [LETTERS] })
+export const picture = held({
+  title: 'Recent files', mark: 'files', lead: 'picture',
+  blocks: [list({ title: 'oltrarno-map.png', time: at(15, 8, 10), picture: PICTURE }, { title: 'florence-itinerary.md', time: at(14, 19, 48) }, { title: 'trip-budget.csv', time: at(12, 20, 15) })],
+})
+export const title = held({
+  title: 'Reading list', mark: 'tool', lead: 'title',
+  blocks: [list({ title: 'The Stones of Florence', note: 'Mary McCarthy', time: at(14, 21) }, { title: 'A Room with a View' }, { title: 'Brunelleschi’s Dome' })],
+})
+export const share = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind: 'meter', label: 'Week', share: 0.24, resets_at: at(18, 9) }] })
+export const shareAlone = held({ title: 'Context', mark: 'context', blocks: [{ kind: 'meter', label: 'This session', share: 0.09 }, { kind: 'pairs', pairs: [{ name: 'Used', value: '18,000 of 200,000 tokens' }] }] })
+export const status = held({ title: 'Memory', mark: 'memory', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }, { kind: 'pairs', pairs: [{ name: 'Last update', time: at(15, 4, 2) }] }] })
+export const pair = held({ title: 'Trip budget', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Left to spend', value: '£366' }, { name: 'Spent', value: '£234' }] }] })
+export const line = held({ title: 'Weather', mark: 'tool', tool: 'connection:weather', state: 'connected', blocks: [text('Rain from 15:00, clearing by the evening.'), text('Wind from the west.')] })
+
+export const KINDS = { time, who, picture, title, share, status, pair, line }
+
+// What is not as it should be, or not there yet.
+export const loading = held({ ...calendar, state: null, tool: null }, { at: null })
+export const kept = held({ ...mail, failure: 'failed', blocks: [LETTERS] }, { at: new Date(2027, 3, 15, 7, 56) })
+// A status that was good when it was read, and could not be read again.
+export const keptWell = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable', blocks: [{ kind: 'status', tone: 'good', text: 'Up to date', note: 'Next update', time: at(16, 4) }] })
+export const again = { ...kept, refreshing: true }
+export const never = held({ title: 'Memory', mark: 'memory', failure: 'memory_unavailable' }, { at: null })
+// Never read either, and its tool has a state to show.
+export const neverPending = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'pending', failure: 'failed' }, { at: null })
+// Never read, which a read that is answered fills.
+export const unread = held({ title: 'Weekly usage', mark: 'usage', failure: 'unreachable' }, { at: null })
+export const empty = held({ title: 'Recent files', mark: 'files', lead: 'picture', blocks: [text('No files yet.')] })
+export const nothing = held({ title: 'Reading list', mark: 'tool' })
+export const wanting = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', blocks: [text('4 tools')] })
+export const wrong = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'failed', blocks: [text('4 tools')] })
+export const wantingKept = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'needs sign-in', failure: 'failed' })
+export const wrongKept = held({ title: 'Trains', mark: 'tool', tool: 'connection:trains', state: 'failed', failure: 'failed' })
+export const connected = held({ ...drive, state: 'connected', blocks: [text('7 tools')] })
+export const off = held({ ...drive, title: 'Example Board', state: 'disabled', blocks: [text('3 tools')] })
+export const unlit = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'status', tone: 'wrong', text: 'Disk full', note: 'Last copy', time: at(12, 3) }] })
+export const lost = structuredClone(picture)
+if (lost.blocks[0].kind === 'list') lost.blocks[0].items[0].picture = NONE
+
+export const STATES = { loading, kept, keptWell, again, never, neverPending, empty, nothing, wanting, wrong, wantingKept, wrongKept, connected, off, unlit, lost }
+
+// Ten events, and words as long as the server lets any be.
+export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })
+const LONG = 'A line of as many words as the server lets one hold, far more than anyone would write to be read at a glance, though a stranger may, and then one of no break: '.padEnd(200, 'long')
+export const long = held({ title: LONG, mark: 'tool', lead: 'title', failure: 'unreachable', blocks: [list({ title: LONG, note: LONG, detail: LONG, time: at(14, 21) }, { title: LONG })] })
+export const longWho = held({ title: LONG, mark: 'mail', lead: 'who', blocks: [list({ title: LONG, note: LONG, detail: LONG, time: at(14, 21) })] })
+export const longStatus = held({ title: LONG, mark: 'tool', blocks: [{ kind: 'status', tone: 'wrong', text: LONG, note: LONG, time: at(14, 21) }] })
+export const longWanting = held({ title: LONG, mark: 'tool', tool: 'connection:trains', state: 'needs sign-in' })
+export const longWell = held({ title: LONG, mark: 'memory', blocks: [{ kind: 'status', tone: 'good', text: LONG }] })
+export const longPicture = held({ title: LONG, mark: 'files', lead: 'picture', failure: 'unreachable', blocks: [list({ title: LONG, time: at(14, 21), picture: PICTURE })] })
+export const longLine = held({ title: LONG, mark: 'tool', blocks: [text(LONG)] })
+export const longPair = held({ title: LONG, mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: LONG, value: LONG }] }] })
+// A pair whose name alone is longer than its line is wide.
+export const longName = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Time since the last copy that was checked against what it was made from, file by file, on both of the disks', value: '3 days' }] }] })
+// The App's own longest single words at the largest sizes.
+export const wide = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Last copy', time: at(21, 4) }] }] })
+export const full = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind: 'meter', label: 'Week', share: 1, resets_at: at(21, 9) }] })
+
+export const LONGS = { many, long, longWho, longStatus, longWanting, longWell, longPicture, longLine, longPair, longName, wide, full }
