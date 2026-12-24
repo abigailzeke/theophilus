@@ -19,7 +19,8 @@
 // first, each with its ID, and read newest first by level, part, before
 // and after; one message's are
 // read oldest first. A switch gives 503 log_unavailable on both. Every
-// reading of them is kept in logReads, with its query.
+// reading of them is kept in logReads, with its query, and, of the list,
+// how many entries it was given.
 //
 // The agent's first words: when the test has scripted them,
 // confirming the names or reading an empty conversation with the names
@@ -1040,7 +1041,8 @@ export function createStub({ root, fixtures }) {
       return json(res, 200, { id, entries: all.slice(-1000).map(shown), complete: all.length <= 1000 })
     }
     const query = new URLSearchParams(search)
-    logReads.push({ path: pathname, query: { level: query.get('level'), components: query.getAll('component'), before: query.get('before'), after: query.get('after'), limit: query.get('limit') } })
+    const reading = { path: pathname, given: 0, query: { level: query.get('level'), components: query.getAll('component'), before: query.get('before'), after: query.get('after'), limit: query.get('limit') } }
+    logReads.push(reading)
     const level = query.get('level') ?? 'info'
     if (!Object.hasOwn(LEVELS, level)) return refuse(res, 400, 'bad_request', 'level is one of debug, info, warning and error.')
     const components = query.getAll('component')
@@ -1059,6 +1061,7 @@ export function createStub({ root, fixtures }) {
       .filter((entry) => entry.id < before && entry.id > after)
       .reverse()
     const page = matching.slice(0, limit)
+    reading.given = page.length
     return json(res, 200, {
       entries: page.map(shown),
       before: matching.length > limit ? page[page.length - 1].id : null,
