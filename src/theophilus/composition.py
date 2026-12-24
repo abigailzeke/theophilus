@@ -89,8 +89,7 @@ What the parts share:
 - A message's files: kept in the Workspace through the Files port, which
   the API server stores and serves them through, and recorded in the
   memory. The Scheduler forgets those no message named in time, at start
-  and at the start of each day, and sweeps uploads/ at start, before the
-  API server serves.
+  and at the start of each day.
 - A file the agent presents: the Tool server's present tool reads it
   through the Files port, records it in the memory for the message the
   API server is answering, the one it names in "answering", and publishes
@@ -177,14 +176,13 @@ The start, in order:
    memory, at its first start, or brought level with it; the memory is
    given the saved names, if any, by set_parties; the Worker starts and
    recovers the tasks left running; the Scheduler does what is due at
-   start, the forgetting of files and the sweep of uploads/ among it; the
-   Tool server serves; and the API server serves.
+   start, the forgetting of files among it; the Tool server serves; and
+   the API server serves.
 
 A memory whose database is missing or empty, while the conversation record
 holds a message or cannot be read, is gone, and cannot be used: none is made
-anew, in which the agent would remember nothing of what the App shows, and
-by which every file sent would be swept away. Where the user means to begin
-again, the record's file goes too.
+anew, in which the agent would remember nothing of what the App shows. Where
+the user means to begin again, the record's file goes too.
 
 A memory that cannot be opened or used refuses the start, unless the
 record holds a conversation to show. Then the start goes on without the

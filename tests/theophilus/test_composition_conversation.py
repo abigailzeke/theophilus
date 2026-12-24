@@ -1009,32 +1009,6 @@ def test_a_reply_the_record_did_not_take_is_read_once_it_can_be(
                               "conversation.bring_level"]
 
 
-# The uploads.
-
-
-@pytest.mark.parametrize("record", ["level", "gone", "empty", "shut"])
-def test_no_upload_is_removed_that_the_memory_names_whatever_the_record_says(
-        filled, begin, record):
-    config, _ = filled
-    if record != "level":
-        without_a_conversation(config, record)
-    uploads = config.workspace / "uploads/2026-12-03"
-    (uploads / "00000000000000ff.png").write_bytes(b"named by nothing")
-    days_later = running_from(LATER + timedelta(days=2))
-    for path in uploads.iterdir():
-        os.utime(path, (AT.timestamp(), AT.timestamp()))
-    begin(config).stop()
-    theophilus = Theophilus(config, runner=holding(),
-                            clock=days_later)
-    theophilus.start()
-    theophilus.stop()
-    # The two that wait are forgotten a day on, and the sent one's file is
-    # removed; what a message names stays, and what nothing names goes.
-    assert sorted(path.name[-5] for path in uploads.iterdir()) == \
-        ["1", "2", "5"]
-    assert (config.workspace / "outputs/7.png").exists()
-
-
 # What the log and an answer hold.
 
 

@@ -1,7 +1,7 @@
 """A message's files as the composition root wires them: kept in the
 Workspace through the Files port's adapter, behind a recording proxy for
 each caller, recorded in the real memory, served after a restart, and
-forgotten, swept and cleared at the start after a day.
+forgotten and cleared at the start after a day.
 
 The whole path is Theophilus wired on a temporary directory, as
 test_composition.py wires it, with the provider's adapter replaying a
@@ -90,7 +90,7 @@ def test_a_file_goes_in_with_a_message_and_is_served_after_a_restart(
     assert read["messages"][-1]["files"] == [plan]
 
 
-def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
+def test_after_a_day_the_start_forgets_and_clears(tmp_path, started):
     config = placed(tmp_path)
     runner = WordsRefused(FakeRunner(recorded("message-resumed")))
     theophilus = started(config, runner=runner)
@@ -102,9 +102,9 @@ def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
     theophilus.stop()
     uploads = config.workspace / "uploads"
     day = next(uploads.iterdir())
-    # What a crash left: a file whose row was forgotten, and a store cut
-    # off. And the agent's own file, which is never removed.
-    (day / "2123456789abcdef.txt").write_text("forgotten already")
+    # A store that a stop cut off; and a file that nobody knows of, and the
+    # agent's own, neither of which is ever removed.
+    (day / "2123456789abcdef.txt").write_text("the user's own")
     (day / ".3123456789abcdef.k3j2.part").write_bytes(b"half")
     (config.workspace / "outputs").mkdir()
     (config.workspace / "outputs" / "plan.md").write_text("# Plan")
@@ -112,7 +112,8 @@ def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
     a_day_on = timedelta(hours=25)
     again = started(config, runner=WordsRefused(FakeRunner()),
                     clock=lambda: datetime.now().astimezone() + a_day_on)
-    assert sorted(os.listdir(day)) == [f"{kept['id']}.md"]
+    assert sorted(os.listdir(day)) == sorted(
+        [f"{kept['id']}.md", "2123456789abcdef.txt"])
     assert (config.workspace / "outputs" / "plan.md").exists()
     assert call(again, "GET", f"/api/files/{kept['id']}")[0] == 200
     assert call(again, "GET", f"/api/files/{waiting['id']}")[0] == 404
@@ -126,7 +127,7 @@ def test_after_a_day_the_start_forgets_sweeps_and_clears(tmp_path, started):
         for kept_entry in again.log.read(
             level="debug", components=frozenset({"scheduler"}),
             limit=200).entries
-        if kept_entry.entry.name == "forgot"]) == [("forgot", {"count": 2})]
+        if kept_entry.entry.name == "forgot"]) == [("forgot", {"count": 1})]
 
 
 def test_the_files_calls_are_logged_with_no_name_and_a_refusal_as_a_warning(
