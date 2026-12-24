@@ -71,6 +71,29 @@ def test_a_host_the_settings_name_is_answered(memory, serve):
     assert agent.send(DISCOVER, host="palace").status == 403
 
 
+@pytest.mark.parametrize("target, told", [
+    (b"http://localhost:%d/mcp", (200, None)),
+    (b"HTTP://LOCALHOST:%d/mcp", (200, None)),
+    (b"http://example.com/mcp", (403, -32600)),
+    (b"http://localhost:1/mcp", (403, -32600)),
+    (b"http://me@localhost:%d/mcp", (403, -32600)),
+    # An address with no host in it, and one that Python would find in what
+    # begins with a character that shows nothing.
+    (b"http:///mcp", (403, -32600)), (b"http:/mcp", (403, -32600)),
+    (b"\1//example.com/mcp", (403, -32600)),
+    # A path alone, by the standard library's own reckoning.
+    (b"//example.com/mcp", (404, -32600))])
+def test_a_target_that_is_a_whole_address_is_held_to_its_host(server, target,
+                                                              told):
+    """As Host is, which is held to it still: a request names this server
+    wherever it names one."""
+    whole = _discover(server).replace(
+        b" /mcp ", b" %s " % target.replace(b"%d", b"%d" % server.port))
+    assert _told(server, whole) == told
+    other = whole.replace(b"Host: localhost", b"Host: example.com")
+    assert _told(server, other) == ((403, -32600) if told[0] == 200 else told)
+
+
 @pytest.mark.parametrize("origin", [
     "http://127.0.0.1", "null", "", "https://example.com"])
 def test_any_origin_is_forbidden(agent, origin):

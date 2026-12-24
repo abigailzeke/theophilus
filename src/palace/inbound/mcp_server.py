@@ -8,14 +8,15 @@ being opened.
 
 A request is held to these checks in this order, and the first that fails
 answers it: its first line, as the standard library reads it, and its
-headers, as HTTP has them; its path, Host, Origin, HTTP method, key and rate;
-its body's type, length, size and arrival; then the message, its headers, its
-_meta, its revision, its method, its tool and the tool's arguments. A caller
-that waits to be told to send its body is told so only where what its headers
-say of the message passes these last checks too. Every refusal is a JSON-RPC
-error, with the request's ID once that is known. One that comes before the
-body was read never reads it: what the caller is still sending is dropped for
-LINGER seconds, so that the refusal reaches it.
+headers, as HTTP has them; its path, Host, with the host that its first line
+may name, Origin, HTTP method, key and rate; its body's type, length, size
+and arrival; then the message, its headers, its _meta, its revision, its
+method, its tool and the tool's arguments. A caller that waits to be told to
+send its body is told so only where what its headers say of the message
+passes these last checks too. Every refusal is a JSON-RPC error, with the
+request's ID once that is known. One that comes before the body was read
+never reads it: what the caller is still sending is dropped for LINGER
+seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once. When no place is free, one whose key
@@ -450,11 +451,15 @@ class _Handler(BaseHTTPRequestHandler):
     def _sender(self) -> str:
         """Hold the request to every check before its body, and return whose
         key it carries."""
-        if _path(self.path) != PATH:
+        path, named = _target(self.path)
+        if path != PATH:
             raise Refusal(404, mcp.INVALID_REQUEST,
                           f"The endpoint is {PATH}.")
+        # By RFC 9112, 3.2.2, the host of a target counts in place of Host.
+        # Here each that is named is one of this server's.
         hosts = self._given("Host")
-        if len(hosts) != 1 or hosts[0].lower() not in self.mcp_server.hosts:
+        if len(hosts) != 1 or not self.mcp_server.hosts.issuperset(
+                host.lower() for host in hosts + named):
             raise Refusal(403, mcp.INVALID_REQUEST,
                           "This server does not answer to that Host.")
         if self._given("Origin"):
@@ -676,11 +681,15 @@ class _Request:
         return self._arriving.read(count)
 
 
-def _path(target: str) -> str | None:
+def _target(target: str) -> tuple[str | None, list[str]]:
+    """The path of a request's target, None where it cannot be taken apart,
+    and the hosts it names: none where it is a path alone, and else, as a
+    whole address, one, be it an empty one."""
     try:
-        return urlsplit(target).path
+        parts = urlsplit(target)
     except ValueError:
-        return None
+        return None, []
+    return parts.path, [] if target.startswith("/") else [parts.netloc]
 
 
 def tell(error: Exception) -> None:
