@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import type { Thing } from '@/lib/wall'
-import { nextTick, useTemplateRef, watch } from 'vue'
+import { nextTick, onBeforeUpdate, onUpdated, useTemplateRef, watch } from 'vue'
 import { useDrag } from '@/lib/drag'
 import { glideAll } from '@/lib/motion'
 import { cn } from '@/lib/utils'
@@ -91,6 +91,19 @@ watch(held, (id) => {
 watch([order, held], ([, now], [, was]) => {
   const others = [...items].filter(([id]) => id !== now && id !== was)
   void glideAll(others.map(([, item]) => item), nextTick)
+})
+
+// What has the focus loses it as its thing is written elsewhere in the page,
+// and is given it back once the wall is drawn, which may be more than once
+// for one change.
+let focused: HTMLElement | null = null
+onBeforeUpdate(() => {
+  const { activeElement } = document
+  if (activeElement instanceof HTMLElement && list.value!.contains(activeElement)) focused = activeElement
+})
+onUpdated(() => {
+  if (document.activeElement === document.body) focused?.focus({ preventScroll: true })
+  focused = null
 })
 </script>
 

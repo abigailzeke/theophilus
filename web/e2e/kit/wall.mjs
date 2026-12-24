@@ -12,7 +12,7 @@
 // lands where the dashes were; one brought back to its own place leaves the order as it was; Escape,
 // and a gesture the system takes, put it back; what lifted a box presses
 // nothing; and under reduced motion nothing glides. By single presses a box
-// goes later, earlier and first. A box
+// goes later, earlier and first, and keeps the focus where it has it. A box
 // as high as what it holds follows it, and stretches none beside it.
 //
 // Last, the work of one frame of a drag at forty is measured with the
@@ -268,6 +268,19 @@ export default async function wall(kit) {
   const steps = [(await look(12)).drawn.split(',').indexOf('4')]
   for (const name of ['later', 'later', 'earlier', 'first', 'earlier']) steps.push(await pressed(name))
   check('by single presses a box goes later, earlier and first, and no earlier than that', steps[1] > steps[0] && steps[2] > steps[1] && steps[3] < steps[2] && steps[4] === 0 && steps[5] === 0, steps.join())
+
+  // The same with the focus on the box, as by a keyboard.
+  await page.$eval(`${root(12)} [aria-label="Box 4"]`, (button) => button.focus({ preventScroll: true }))
+  const kept = []
+  for (const name of ['later', 'later', 'earlier', 'first']) {
+    const { drawn: before, top } = await look(12)
+    await page.$eval(part(12, name), (button) => button.click())
+    await settle()
+    const now = await look(12)
+    kept.push({ name, moved: now.drawn !== before, still: now.top === top, focus: await page.evaluate(() => document.activeElement.getAttribute('aria-label')) })
+  }
+  check('a box that has the focus keeps it through every step, on a page that is still', kept.every(({ moved, still, focus }) => moved && still && focus === 'Box 4'), JSON.stringify(kept))
+  await page.evaluate(() => document.activeElement.blur())
 
   // A box still on its way glides on from where it has got to.
   const jump = await page.$eval(root(12), glidesOn)

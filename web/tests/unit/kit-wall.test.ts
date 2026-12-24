@@ -13,6 +13,8 @@ const shown = reactive<{ things: Thing[]; rest: number | null; byMouse: boolean 
 const wall = ref<InstanceType<typeof Wall> | null>(null)
 let said: string[]
 let takes: boolean
+// What a page does as a thing is drawn anew.
+let drawnAnew: () => void
 let root: HTMLElement
 let unmount: () => void
 
@@ -20,6 +22,7 @@ beforeEach(async () => {
   Object.assign(Element.prototype, { animate: vi.fn(), getAnimations: () => [], setPointerCapture: vi.fn(), releasePointerCapture: vi.fn(), hasPointerCapture: () => true })
   said = []
   takes = true
+  drawnAnew = () => {}
   Object.assign(shown, { things: [thing('a'), thing('wide', 2), thing('b'), thing('c')], rest: 250, byMouse: false })
   const made = await mount(() => h(Wall, {
     ref: wall,
@@ -27,6 +30,9 @@ beforeEach(async () => {
     rest: shown.rest,
     byMouse: shown.byMouse,
     'data-testid': 'its-own',
+    // Read by the caller as it draws, as a page's own controls read it: the
+    // wall is then drawn again before the page is seen.
+    'aria-description': wall.value?.drawn.join(),
     class: 'mt-3',
     onLift: (id) => said.push(`lift ${id}`),
     onCarry: (order) => said.push(`carry ${order}`),
@@ -35,7 +41,7 @@ beforeEach(async () => {
       if (takes) shown.things = order.map((id) => shown.things.find((each) => each.id === id)!)
     },
     onPutBack: () => said.push('put back'),
-  }, { default: ({ id, held }: { id: string; held: boolean }) => h('button', `${id}${held ? ', held' : ''}`) }))
+  }, { default: ({ id, held }: { id: string; held: boolean }) => h('button', { onVnodeUpdated: () => drawnAnew() }, `${id}${held ? ', held' : ''}`) }))
   root = made.root
   unmount = made.unmount
   vi.useFakeTimers()
@@ -63,6 +69,21 @@ describe('the wall', () => {
     const { drawn, held, stepped, first } = wall.value!
     await lift('b')
     expect({ held, drawn, later: stepped('a', 1), none: stepped('a', -1), first: first('c'), then: wall.value!.held }).toEqual({ held: null, drawn: ['a', 'b', 'wide', 'c'], later: ['wide', 'a', 'b', 'c'], none: null, first: ['c', 'a', 'wide', 'b'], then: 'b' })
+  })
+
+  it('leaves the focus with what has it, as its thing goes a step earlier or later, and gives it to nothing that had none', async () => {
+    const step = async (by: -1 | 1) => {
+      const order = wall.value!.stepped('b', by)!
+      shown.things = order.map((id) => shown.things.find((each) => each.id === id)!)
+      await nextTick()
+      return [words().indexOf('b'), document.activeElement === document.body ? null : document.activeElement!.textContent]
+    }
+    const free = await step(-1)
+    ;[...root.querySelectorAll('button')].find((button) => button.textContent === 'b')!.focus()
+    expect([free, await step(1), await step(1), await step(-1), await step(-1)]).toEqual([[0, null], [1, 'b'], [3, 'b'], [1, 'b'], [0, 'b']])
+    // Where the page gives it to another meanwhile, it stays with that one.
+    drawnAnew = () => [...root.querySelectorAll('button')].find((button) => button.textContent === 'c')!.focus()
+    expect(await step(1)).toEqual([1, 'c'])
   })
 })
 
