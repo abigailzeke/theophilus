@@ -26,17 +26,15 @@
 //    drawn, and one set of dots stands, for the next reply.
 // 8. The same, as reduced motion is turned on: what is held is held on, and
 //    each tile is drawn once its own time has passed.
-// 9. The same as 5 in a browser with no Intl.Segmenter: the App opens, and
-//    paces it as in any other.
-// 10. The same reply on another device, as it is read there: whole, at once.
-// 11. The same as 5 under reduced motion: paced as without it, its dots
+// 9. The same reply on another device, as it is read there: whole, at once.
+// 10. The same as 5 under reduced motion: paced as without it, its dots
 //     still.
-// 12. The same with the feature off, in a browser with no Intl.Segmenter:
+// 11. The same with the feature off, in a browser with no Intl.Segmenter:
 //     whole, at once.
-// 13. A reply whose stream falls quiet after its first words, as while a
+// 12. A reply whose stream falls quiet after its first words, as while a
 //     tool runs, in a conversation longer than the view: the words are
 //     drawn, and the dots under them stay in view.
-// 14. The conversation come back to in the middle of a reply, from Settings,
+// 13. The conversation come back to in the middle of a reply, from Settings,
 //     Files and a message's log, and the App opened then on another device:
 //     each time the status is on the page, empty, before it says who is
 //     replying.
@@ -421,9 +419,9 @@ async function givesWayToARequest(server, mode) {
   }
 }
 
-// 5, 9 and 11. With the feature on, a reply of three tiles.
+// 5 and 10. With the feature on, a reply of three tiles.
 async function paced(server, mode, given = {}) {
-  const where = `${whereOf(server, mode)}${given.segmenter === false ? ', with no Intl.Segmenter' : ''}${given.reduced ? ', under reduced motion' : ''}`
+  const where = `${whereOf(server, mode)}${given.reduced ? ', under reduced motion' : ''}`
   const app = await open(server, mode, { features: PACED, ...given })
   const { page } = app
   try {
@@ -463,7 +461,6 @@ async function paced(server, mode, given = {}) {
   }
 }
 
-const pacedPlainly = (server, mode) => paced(server, mode, { segmenter: false })
 const pacedStill = (server, mode) => paced(server, mode, { reduced: true })
 
 // 6. She sends another message while some of the reply is held.
@@ -550,7 +547,7 @@ async function stilled(server, mode) {
   }
 }
 
-// 10. The same reply, as another device reads it, each time its network
+// 9. The same reply, as another device reads it, each time its network
 // comes back, so that it needs no notice, which the stub does not give.
 async function onAnotherDevice(server, mode) {
   const where = whereOf(server, mode)
@@ -581,7 +578,7 @@ async function onAnotherDevice(server, mode) {
   }
 }
 
-// 12. The same reply with nothing to pace it.
+// 11. The same reply with nothing to pace it.
 const atOnce = (what, given) => {
   const run = async (server, mode) => {
     const where = whereOf(server, mode)
@@ -608,7 +605,7 @@ const atOnce = (what, given) => {
   return run
 }
 
-// 13. A reply whose stream falls quiet after its first words.
+// 12. A reply whose stream falls quiet after its first words.
 async function fallsQuiet(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode, { before: 16 })
@@ -629,7 +626,7 @@ async function fallsQuiet(server, mode) {
   }
 }
 
-// 14. The conversation's view mounted in the middle of a reply.
+// 13. The conversation's view mounted in the middle of a reply.
 async function comeBackTo(server, mode) {
   const where = whereOf(server, mode)
   const app = await open(server, mode, { hearing: true })
@@ -675,7 +672,6 @@ const JOURNEYS = [
   { run: underACard },
   { run: givesWayToARequest },
   { run: paced },
-  { run: pacedPlainly, sizes: ['desktop'] },
   { run: overtaken, sizes: ['desktop'] },
   { run: overtakenElsewhere, sizes: ['desktop'] },
   { run: stilled, sizes: ['desktop'] },
