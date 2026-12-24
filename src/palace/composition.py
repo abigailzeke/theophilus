@@ -47,6 +47,7 @@ from palace.folder import Folder, FolderRefused
 from palace.inbound.mcp_check import answers
 from palace.inbound.mcp_server import PATH, McpServer
 from palace.names import CODE, PRODUCT, release
+from palace.outbound.claude_code import ClaudeCode
 from palace.outbound.sqlite import SqliteDatabase
 from palace.ports.db import (
     IN_USE,
@@ -54,8 +55,9 @@ from palace.ports.db import (
     KEY_REFUSED,
     StorageUnavailable,
 )
+from palace.ports.provider import Provider
 from palace.service_log import ServiceLog
-from palace.settings import Fault, Settings, SettingsReader
+from palace.settings import VARIABLE, Fault, Settings, SettingsReader
 
 DIR = "PALACE_DIR"
 
@@ -197,6 +199,7 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     # The hour a day starts is read each time it is needed, since it takes
     # effect at once.
     memory = Memory(database, lambda: settings.read().day_start_hour, log)
+    providers = _providers(folder, environ, read)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and
     # then holds the event's own lock. So another thread sets it.
@@ -217,10 +220,25 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     opened = _opened(database, stopping)
     log.add("started", release=release(), memory_opened=opened)
     stopping.wait()
+    # The calls of a model first, since what the server waits for may wait
+    # for one.
+    for provider in providers.values():
+        provider.stop()
     server.stop()
     database.close()
     log.add("stopped", release=release(), memory_opened=opened)
     return 0
+
+
+def _providers(folder: Folder, environ: Mapping[str, str],
+               read: Settings) -> dict[str, Provider]:
+    """The providers of this release, by the names that the settings have
+    them by. None is given a variable of this service's."""
+    theirs = {name: value for name, value in environ.items()
+              if not name.startswith(VARIABLE)}
+    return {"claude_code": ClaudeCode(read.claude_program,
+                                      read.claude_config_dir, theirs,
+                                      folder.calls)}
 
 
 def _faults_told(log: ServiceLog, faults: Sequence[Fault],

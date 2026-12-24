@@ -6,9 +6,10 @@
   core                     the standard library, the core and the ports
   inbound                  the standard library, itself, the core and the
                            names
-  outbound                 the standard library, itself and the ports; and
-                           the database's adapter alone, in the module that
-                           is its face, whole_file, for the copy of a memory
+  outbound                 each adapter the standard library, itself and the
+                           ports, and no adapter another; and the
+                           database's alone, in the module that is its face,
+                           whole_file, for the copy of a memory
   the smaller parts        the standard library, and of the package only
                            whole_file, for keys, the settings and the
                            service's log, and the ports, for these last two,
@@ -17,7 +18,8 @@
                            module that reads the environment
   the driver               sqlcipher3, the one package from outside the
                            standard library, in one module alone
-  the protocol             known to inbound alone
+  the protocol             known to inbound alone, but for the one flag by
+                           which Claude Code is given no server of it
 
 An import made by a call is read as any other when the source names its
 module, and breaks the rule when it does not."""
@@ -80,7 +82,10 @@ MAY = {
     "palace.ports": ("palace.ports",),
     "palace.core": ("palace.core", "palace.ports"),
     "palace.inbound": ("palace.inbound", "palace.core", "palace.names"),
-    "palace.outbound": ("palace.outbound", "palace.ports"),
+    "palace.outbound": (),
+    "palace.outbound.sqlite": ("palace.outbound.sqlite", "palace.ports"),
+    "palace.outbound.claude_code": ("palace.outbound.claude_code",
+                                    "palace.ports"),
     "palace.names": (), "palace.whole_file": (), "palace.folder": (),
     "palace.settings": ("palace.whole_file", "palace.ports"),
     "palace.keys": ("palace.whole_file",),
@@ -123,8 +128,9 @@ def reads_the_environment(source):
 def test_the_parts_the_rules_name_are_there():
     assert {*MAY, DRIVER, "palace.composition", "palace.__main__",
             "palace.names", "palace.ports.db", "palace.ports.log",
-            "palace.ports.words", "palace.ports.settings",
-            "palace.core.memory",
+            "palace.ports.words", "palace.ports.provider",
+            "palace.ports.settings", "palace.core.memory",
+            "palace.outbound.claude_code",
             "palace.inbound.mcp_server"} <= set(PALACE)
 
 
@@ -158,12 +164,35 @@ def test_the_environment_is_read_by_the_composition_root_alone():
             if reads_the_environment(source)] == ["palace.composition"]
 
 
+# The words of the protocol, and the one module that has one of them in the
+# name of a flag, which is not looked at there.
+PROTOCOL = ("jsonrpc", "json-rpc", "2026-07-28", "tools/call", "mcp-",
+            "modelcontextprotocol")
+FLAG = {"palace.outbound.claude_code": '"--strict-mcp-config"'}
+
+
+def knows_the_protocol(name, source):
+    source = source.replace(FLAG.get(name, "\0"), "", 1).lower()
+    return any(word in source for word in PROTOCOL)
+
+
 def test_the_protocol_is_known_to_the_inbound_part_alone():
-    words = ("jsonrpc", "json-rpc", "2026-07-28", "tools/call", "mcp-",
-             "modelcontextprotocol")
     assert [name for name, source in PALACE.items()
-            if any(word in source.lower() for word in words)
+            if knows_the_protocol(name, source)
             and not _under(name, "palace.inbound")] == []
+
+
+@pytest.mark.parametrize("name, source", [
+    ("palace.outbound.claude_code", '"Mcp-Name"'),
+    ("palace.outbound.claude_code",
+     '"--strict-mcp-config" "--strict-mcp-config"'),
+    ("palace.outbound.claude_code", '"--strict-mcp-config=x"'),
+    ("palace.outbound.claude_code.child", '"--strict-mcp-config"'),
+    ("palace.core.memory", '"--strict-mcp-config"')])
+def test_the_flag_hides_no_other_word_of_the_protocol(name, source):
+    assert knows_the_protocol(name, source)
+    assert not knows_the_protocol("palace.outbound.claude_code",
+                                  '"--strict-mcp-config"')
 
 
 def _strings(source):
@@ -191,6 +220,15 @@ def test_the_products_name_comes_from_one_constant():
     ("palace.core.memory", "from palace.whole_file import write_whole"),
     ("palace.outbound.sqlite", "from palace.core.words import words"),
     ("palace.outbound.sqlite", "from palace.keys import read_key"),
+    ("palace.outbound.sqlite",
+     "from palace.outbound.claude_code import child"),
+    ("palace.outbound.claude_code",
+     "from palace.outbound.sqlite import driver"),
+    ("palace.outbound.claude_code",
+     "from palace.settings import SettingsReader"),
+    ("palace.outbound.claude_code.child",
+     "from palace.whole_file import write_whole"),
+    ("palace.ports.provider", "from palace.settings import MODEL_NAME"),
     ("palace.outbound.sqlite.driver", "import palace.whole_file"),
     ("palace.outbound.provider", "from palace.whole_file import write_whole"),
     ("palace.ports.words", "from palace.core import words"),

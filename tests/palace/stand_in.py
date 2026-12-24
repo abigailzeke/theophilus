@@ -1,0 +1,157 @@
+"""A program that stands in the place of claude: it prints what a test tells
+it to, and ends, or does not, as the test says. No model is called.
+
+StandIn is the test's side of it. Run as a program, this file is the other
+side: it does what the plan it is given says, each time that it is started,
+and keeps what it was given in a file for the test to read."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+
+class StandIn:
+    """The program at path, in a folder of its own. does gives it a plan:
+
+    events   what it prints, a line each, a string as it is and anything
+             else as JSON
+    code     the exit code it ends with
+    then     what it does in place of ending: "waits" for ever, "floods",
+             printing lines without end, or "pours", printing one line that
+             has none
+    deaf     whether it passes over the request to end
+    unread   whether it leaves its standard input unread
+    child    a child it starts first, in its own group, which holds its
+             output open: "waits", or "deaf", which also passes over the
+             request to end
+    litter   whether it leaves files in its folder"""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir()
+        self._seen = self.folder / "seen"
+        self._seen.mkdir()
+        self._plan = self.folder / "plan.json"
+        self.path = self.folder / "claude"
+        self.path.write_text(
+            "#!/bin/sh\n"
+            f"exec '{sys.executable}' -I '{__file__}' '{self.folder}' "
+            '"$@"\n')
+        self.path.chmod(0o755)
+        self.does()
+
+    def does(self, *events, **plan):
+        new = self._plan.with_suffix(".new")
+        new.write_text(json.dumps({"events": events, **plan}))
+        new.replace(self._plan)
+        return self
+
+    def starts(self):
+        """How many times it was started."""
+        return len(list(self._seen.glob("*.json")))
+
+    def seen(self, count=1):
+        """What it was given at each of its starts, once there were so
+        many, in the order they came: arguments, environ, folder, inside,
+        which is what its folder held, input, process and child."""
+        until = time.monotonic() + 30
+        while self.starts() < count:
+            assert time.monotonic() < until
+            time.sleep(0.005)
+        found = sorted(self._seen.glob("*.json"),
+                       key=lambda path: path.stat().st_mtime_ns)
+        assert len(found) == count
+        return [json.loads(path.read_text("utf-8")) for path in found]
+
+
+class Time:
+    """The time that passes while an adapter waits, which the test holds. A
+    wait ends once what it waits for has come, or once the test says that
+    its time is up; asked has the seconds of each."""
+
+    def __init__(self):
+        self.asked = []
+        self._up = threading.Event()
+
+    def is_up(self):
+        self._up.set()
+
+    def wait(self, event, seconds):
+        self.asked.append(seconds)
+        until = time.monotonic() + 30
+        while not event.wait(0.005):
+            assert time.monotonic() < until
+            if self._up.is_set():
+                return False
+        return True
+
+
+def alive(process):
+    """Whether there is a process of this number."""
+    try:
+        os.kill(process, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def gone(process):
+    """Whether a process is gone, or soon is: the system takes a moment to
+    clear one that was killed and whose parent is not the test."""
+    until = time.monotonic() + 20
+    while alive(process):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.005)
+    return True
+
+
+_CHILD = {"waits": "import signal; print('', end='', flush=True); "
+                   "signal.pause()",
+          "deaf": "import signal; signal.signal(signal.SIGTERM, "
+                  "signal.SIG_IGN); print('begun', file=__import__('sys')"
+                  ".stderr, flush=True); signal.pause()"}
+
+
+def _run(folder, arguments):
+    plan = json.loads((folder / "plan.json").read_text())
+    if plan.get("deaf"):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    child = None
+    if plan.get("child"):
+        started = subprocess.Popen(
+            [sys.executable, "-I", "-c", _CHILD[plan["child"]]],
+            stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if plan["child"] == "deaf":
+            started.stderr.readline()
+        child = started.pid
+    if plan.get("litter"):
+        Path("inside").mkdir()
+        Path("inside", "left").write_text("left")
+    given = None if plan.get("unread") else \
+        sys.stdin.buffer.read().decode("utf-8")
+    seen = {"arguments": arguments, "environ": dict(os.environ),
+            "folder": os.getcwd(), "inside": os.listdir(), "input": given,
+            "process": os.getpid(), "child": child}
+    for event in plan["events"]:
+        print(event if isinstance(event, str) else json.dumps(event),
+              flush=True)
+    new = folder / "seen" / f"{os.getpid()}.new"
+    new.write_text(json.dumps(seen), "utf-8")
+    new.rename(new.with_suffix(".json"))
+    then = plan.get("then")
+    if then == "waits":
+        while True:
+            signal.pause()
+    while then in ("floods", "pours"):
+        sys.stdout.write("and more of it" + "\n" * (then == "floods"))
+    os._exit(plan.get("code", 0))
+
+
+if __name__ == "__main__":
+    _run(Path(sys.argv[1]), sys.argv[2:])
