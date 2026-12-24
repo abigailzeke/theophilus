@@ -34,7 +34,8 @@ and sizes. A file the memory holds no attachment for, one whose ID is not
 of a file's ID's form, or one it will not attach to this message, raises
 the memory's AttachmentRefused before anything is submitted. Each file is
 kept, by keep, before the message is recorded, so that from then on nothing
-removes it, whatever becomes of the record. A turn begins by forgetting the
+removes it, whatever becomes of the record. Where one cannot be, FileNotKept
+is raised, and nothing is recorded or submitted. A turn begins by forgetting the
 presented attachments of its own conversation ID that no reply holds, left
 by a turn of the same message that failed, so a turn sent again starts
 clean.
@@ -155,6 +156,11 @@ class AlreadySent(Exception):
         self.session = session
 
 
+class FileNotKept(Exception):
+    """A file of the message's could not be kept, since the folder it lies in
+    cannot be written to. Nothing was recorded or submitted."""
+
+
 def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               *, on_text: Callable[[str], None] | None = None,
               memory: Memory, provider: Provider,
@@ -174,11 +180,11 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     names, or None; new_session returns a new session's ID; clock returns
     the time, an aware datetime; notices is the Notices port, which hears
     each change; keep is told the path of each file the message is about to
-    carry; recorded is told once the message is recorded, before it is
-    submitted; written is told the conversation ID once the reply is
-    written, before the files presented in its turn are read; opening
-    returns what the agent is told as the provider's conversation begins,
-    or the empty text."""
+    carry, and raises OSError where it cannot be kept; recorded is told once
+    the message is recorded, before it is submitted; written is told the
+    conversation ID once the reply is written, before the files presented in
+    its turn are read; opening returns what the agent is told as the
+    provider's conversation begins, or the empty text."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
@@ -193,8 +199,11 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     context = memory.build_context(session)
     message = Message(session, clock(), "user", text, conversation_id,
                       attachments=attachments)
-    for attachment in attachments:
-        keep(attachment.path)
+    try:
+        for attachment in attachments:
+            keep(attachment.path)
+    except OSError as error:
+        raise FileNotKept("a file of the message's was not kept") from error
     try:
         held = memory.record_message(message)
     except SessionClosed:

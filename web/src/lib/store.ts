@@ -334,6 +334,7 @@ export function failureFor(outcome: Outcome, models: ModelRole | null = null): F
     case 'call_failed':
     case 'timed_out':
     case 'memory_unavailable':
+    case 'file_not_kept':
     case 'failed':
     case 'busy':
     case 'bad_request':

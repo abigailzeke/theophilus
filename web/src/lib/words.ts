@@ -78,6 +78,7 @@ const FAILURES: Record<string, string> = {
   ConversationKeyFileRefused: 'the conversation key cannot be read',
   // Files, the agent's photo and what a request carries.
   FileRefused: 'the file is not supported',
+  FileNotKept: 'the folder of its files cannot be written to',
   PhotoRefused: 'the image is not supported',
   BodyRefused: 'what was sent is incomplete or not valid',
   NotRead: 'the file cannot be read',
@@ -1520,6 +1521,7 @@ export const W = {
       no_access: 'Theophilus cannot access the conversation file, so this message was not sent. Check the permissions of the file and its folder, then resend.',
       failed: 'The conversation could not be updated, so this message was not sent.',
     } as Record<string, string>,
+    file_not_kept: 'Theophilus cannot write to the folder of this message’s files, so the message was not sent. Check the permissions of the folders under uploads in the Workspace, then resend.',
     already_sent: 'This message was already sent, so it is not sent again.',
     id_taken: 'This message’s ID is already in use, so it was not sent.',
     failed: 'Something went wrong. This message has no reply.',

@@ -90,6 +90,33 @@ def test_a_file_goes_in_with_a_message_and_is_served_after_a_restart(
     assert read["messages"][-1]["files"] == [plan]
 
 
+def test_a_message_whose_files_folder_cannot_be_written_says_so_and_waits(
+        tmp_path, started):
+    config = placed(tmp_path)
+    runner = WordsRefused(FakeRunner(recorded("message-resumed")))
+    theophilus = started(config, runner=runner)
+    named(theophilus)
+    plan = upload(theophilus, MARKDOWN, "plan.md")
+    message = {"id": "m-1", "text": "Here.", "files": [plan["id"]]}
+    [day] = (config.workspace / "uploads").iterdir()
+    day.chmod(0o500)
+    try:
+        assert send(theophilus, message) == (200, [("error", {
+            "error": "file_not_kept",
+            "message": "The folder that holds the message's files cannot be "
+                       "written to, so the message was not sent."})])
+        # Nothing of it is recorded anywhere, and nothing was submitted.
+        assert theophilus.memory.read_messages(1) == ()
+        assert theophilus.record.read_messages(1) == ()
+        assert runner.starts == []
+    finally:
+        day.chmod(0o700)
+    status, streamed = send(theophilus, message)
+    assert (status, streamed[-1][0]) == (200, "reply")
+    read = json.loads(call(theophilus, "GET", "/api/messages")[2])
+    assert read["messages"][-1]["files"] == [plan]
+
+
 def test_after_a_day_the_start_forgets_and_clears(tmp_path, started):
     config = placed(tmp_path)
     runner = WordsRefused(FakeRunner(recorded("message-resumed")))

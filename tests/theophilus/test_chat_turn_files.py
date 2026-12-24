@@ -15,7 +15,7 @@ from test_chat_turn import AT, CONTEXT, LARK_AND_ANA, REPLY, Logged, turn
 from theophilus.ports.memory import Attachment, AttachmentRefused, Message
 from theophilus.ports.provider import Attached, Reply, Submission, \
     Unavailable
-from theophilus.use_cases.chat_turn import MessageRefused
+from theophilus.use_cases.chat_turn import FileNotKept, MessageRefused
 
 PIER = Attachment("0123456789abcdef", "sent",
                   "uploads/2026-12-10/0123456789abcdef.jpg", "pier.jpg",
@@ -87,6 +87,24 @@ def test_each_file_is_kept_before_its_message_is_recorded(memory):
     assert kept == []
     answer("Look at these.", "m-1", (PLAN.id, PIER.id))
     assert kept == [PLAN.path, PIER.path]
+
+
+def test_a_message_whose_file_cannot_be_kept_is_neither_recorded_nor_sent(
+        memory):
+    provider = FakeProvider([REPLY])
+    refusing = [PermissionError(13, "not allowed", "/a/secret/place")]
+
+    def keep(path):
+        if path == PIER.path and refusing:
+            raise refusing.pop()
+
+    answer = partial(turn(memory, provider), keep=keep)
+    with pytest.raises(FileNotKept) as raised:
+        answer("Look at these.", "m-1", (PLAN.id, PIER.id))
+    assert "secret" not in str(raised.value)
+    assert (memory.messages, provider.submissions) == ([], [])
+    # Sent again once it can be, it is taken.
+    assert answer("Look at these.", "m-1", (PLAN.id, PIER.id)) == REPLY
 
 
 def test_a_message_with_no_files_is_submitted_with_none(memory):

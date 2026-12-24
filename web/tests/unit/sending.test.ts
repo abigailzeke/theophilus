@@ -6,7 +6,7 @@ import { fake, settle } from './fake'
 
 describe('the sentence of each failure', () => {
   it('is a sentence of its own for every error event and every refusal of a sent message', () => {
-    const errors = ['no_names', 'provider_unavailable', 'call_failed', 'timed_out', 'memory_unavailable', 'already_sent', 'id_taken', 'failed']
+    const errors = ['no_names', 'provider_unavailable', 'call_failed', 'timed_out', 'memory_unavailable', 'file_not_kept', 'already_sent', 'id_taken', 'failed']
     const refusals = [
       'bad_request', 'not_json', 'message_refused', 'origin_refused', 'not_found', 'method_not_allowed', 'request_timeout',
       'busy', 'wrapping_up', 'length_required', 'too_large', 'unsupported_media_type', 'host_refused', 'memory_unavailable', 'unreadable', 'invalid_character',
@@ -55,6 +55,7 @@ describe('what a message does on each failure', () => {
     ['call_failed', W.failure.call_failed],
     ['timed_out', 'The agent reached the time limit before replying, so this message has no reply. Any changes it made remain.'],
     ['memory_unavailable', W.failure.memory_unavailable],
+    ['file_not_kept', 'Theophilus cannot write to the folder of this message’s files, so the message was not sent. Check the permissions of the folders under uploads in the Workspace, then resend.'],
     ['failed', W.failure.failed],
   ] as const) {
     it(`after an error of the kind ${kind}, is sent again with the same ID at the user's press`, async () => {

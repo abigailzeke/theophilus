@@ -161,6 +161,7 @@ from theophilus.ports.provider import (
 from theophilus.ports.secret_store import MemoryKeyUnavailable
 from theophilus.use_cases.chat_turn import (
     AlreadySent,
+    FileNotKept,
     MessageRefused,
     NoNames,
 )
@@ -472,6 +473,8 @@ TOLD = {
                  "reply.",
     "memory_unavailable": "The memory is unavailable.",
     CONVERSATION_UNAVAILABLE: "The conversation cannot be opened.",
+    "file_not_kept": "The folder that holds the message's files cannot be "
+                     "written to, so the message was not sent.",
     "already_sent": "This message was sent before, and is not sent again.",
     "id_taken": "Another message holds this message's ID.",
     "failed": "Something went wrong, and the message has no reply.",
@@ -537,6 +540,7 @@ KINDS = (
     (MemoryUnavailable, "memory_unavailable"),
     (MemoryKeyUnavailable, "memory_unavailable"),
     (ConversationUnavailable, CONVERSATION_UNAVAILABLE),
+    (FileNotKept, "file_not_kept"),
     (AlreadySent, "already_sent"),
     (ConversationIdTaken, "id_taken"),
 )
@@ -1672,7 +1676,10 @@ class _Handler(BaseHTTPRequestHandler):
         nothing is submitted; after its stream has begun, as while it
         waits for the first words, it ends with an "error" of that kind.
         So a malformed body is refused first, then "busy" and
-        "wrapping_up", and only then, inside the turn, these."""
+        "wrapping_up", and only then, inside the turn, these. One whose
+        file cannot be kept, since the folder it lies in cannot be written
+        to, ends with an "error" of the kind "file_not_kept", with nothing
+        recorded or submitted."""
         body = self._body()
         if body is None:
             return
