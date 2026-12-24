@@ -16,7 +16,8 @@ Unicode's properties say which those are:
     Cf                           what controls the text round it, but for the
                                  signs of Prepended_Concatenation_Mark
     Co, Cn                       what is for private use, and what is not
-                                 assigned, by the Unicode of this Python
+                                 assigned, by the Unicode of this Python, but
+                                 for an emoji that is newer than it
 
 It has no property for the few others that are drawn as a blank, which are
 named here. A space of any width is a space, and is kept."""

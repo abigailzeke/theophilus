@@ -8,6 +8,7 @@ import unicodedata
 
 import pytest
 
+from palace.core import emoji
 from palace.core.failures import Failure
 from palace.core.texts import hides
 from palace.ports.words import UNSEEN
@@ -177,15 +178,17 @@ def _flag(letters, end="\U000e007f"):
     "\u034f", "\u200e", "\u202e", "\u2066", "\u3164", "\u115f", "\uffa0",
     "\u180b", "\u2028", "\u2029",
     # What is for private use, in each of its places, and what is not
-    # assigned: a letter, an emoji to come, and what never will be.
-    "\ue000", "\uf8ff", "\U000f0000", "\U0010fffd", "\u0378", "\U0001f8ff",
-    "\U0001f1ad\ufe0f\U0001fc00", "\uffff",
+    # assigned: a letter, a symbol that is to be no emoji, by itself and
+    # after one, and what never will be.
+    "\ue000", "\uf8ff", "\U000f0000", "\U0010fffd", "\u0378", "\U0001fbff",
+    "\u2600\ufe0f\U0001fbff", "\uffff",
     # What is drawn as a blank: of Braille, of an annotation, of an object,
     # of hieroglyphs, of Khitan and of music.
     "\u2800", "\ufff9", "\ufffa", "\ufffb", "\ufffc", "\U00013430",
     "\U00013441", "\U00016fe4", "\U0001d159",
     # The choice of how a character is drawn, where there is no emoji.
-    "\ufe0f", "\u845b\U000e0100", "1\ufe0f", "a\ufe0f",
+    # A star was a picture to Unicode once, and is none.
+    "\ufe0f", "\u845b\U000e0100", "1\ufe0f", "a\ufe0f", "\u2605\ufe0f",
     # What is no whole emoji, or is more than one.
     "\U0001f469\u200d", "\u200d\U0001f680", "a\u200d\U0001f680",
     "\U0001f469\u200d\u200d\U0001f680", "\u2600\ufe0f\ufe0f", "\u2600\ufe0e",
@@ -214,8 +217,15 @@ def test_a_character_that_shows_nothing_is_refused(memory, log, name,
     "\U0001f469\U0001f3fd\u200d\u2708\ufe0f", "1\ufe0f\u20e3#\ufe0f\u20e3",
     _flag("gbeng") + _flag("gbsct") + _flag("gbwls"),
     "\U0001f1f8\U0001f1ec", "\u2600\ufe0f\u2764\ufe0f",
-    # The newest emoji there is, and signs that control and show themselves.
-    "\U0001fae9", "\u0600", "\u06dd",
+    # Emoji of Unicode 16, 17 and 18, each with its selector too, and two
+    # people with a cloud of 17 between them.
+    "\U0001fae9", "\U0001fae9\ufe0f", "\U0001faea\U0001faeb\ufe0f",
+    "\U0001f9d1\u200d\U0001faef\u200d\U0001f9d1",
+    # The places kept for those to come, in a colour of skin and joined.
+    "\U0001faec\ufe0f", "\U0001fafb\U0001f3fd", "\U0001f8ff",
+    "\U0001f469\u200d\U0001fc00\ufe0f",
+    # Signs that control and show themselves.
+    "\u0600", "\u06dd",
     # Every script, its marks among them, and blanks of other widths.
     "\u0e19\u0e49\u0e33", "\u0939\u093f\u0928\u094d\u0926\u0940",
     "\u0645\u0631\u062d\u0628\u0627", "e\u0301", "\u6771\u4eac\u3000\u99c5",
@@ -229,11 +239,14 @@ def test_what_the_user_sees_is_kept(memory, shown):
 
 def test_what_shows_nothing_is_decided_by_unicode():
     """Of what it calls a format all but the signs that show themselves is
-    refused, and of all that is no format and no selector six characters."""
+    refused, of what it has not assigned all but the places of an emoji, and
+    of all that is no format and no selector six characters."""
     signs, blanks = set(), set()
     for character in map(chr, range(sys.maxunicode + 1)):
         category = unicodedata.category(character)
-        if category in ("Zl", "Zp", "Co", "Cn"):
+        if category == "Cn" and emoji.SEQUENCES.fullmatch(character):
+            assert not hides(character), ascii(character)
+        elif category in ("Zl", "Zp", "Co", "Cn"):
             assert hides(character), ascii(character)
         elif category == "Cf" and not hides(character):
             signs.add(unicodedata.name(character))
@@ -246,6 +259,20 @@ def test_what_shows_nothing_is_decided_by_unicode():
         "BRAILLE PATTERN BLANK", "OBJECT REPLACEMENT CHARACTER",
         "EGYPTIAN HIEROGLYPH FULL BLANK", "EGYPTIAN HIEROGLYPH HALF BLANK",
         "KHITAN SMALL SCRIPT FILLER", "MUSICAL SYMBOL NULL NOTEHEAD"}
+
+
+def test_an_emoji_is_what_unicode_18_says():
+    """As many characters as its emoji-data.txt counts, those that it keeps
+    for the emoji to come among them, all in the two places they are in."""
+    pictures = [code for code in range(sys.maxunicode + 1)
+                if emoji.SEQUENCES.fullmatch(chr(code))]
+    assert len(pictures) == 2_830
+    # The places that it keeps, and what is newer than this Python.
+    unnamed = [code for code in pictures
+               if not unicodedata.name(chr(code), "")]
+    assert len(unnamed) >= 1_426 and all(
+        0x1F000 <= code < 0x1FB00 or 0x1FC00 <= code <= 0x1FFFD
+        for code in unnamed)
 
 
 # The two joiners.
