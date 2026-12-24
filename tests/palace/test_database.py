@@ -530,6 +530,32 @@ def _indexed(connection):
         "moments_characters")}
 
 
+def test_every_row_is_in_both_its_indexes_and_each_is_whole(memory,
+                                                            database):
+    """Whatever its script, after a write that was undone, and for a moment
+    after its versions."""
+    record(memory, "harbour", TOKYO, "", attachments=[
+        {"name": "a", "media_type": "b"}])
+    for version in range(1, 5):
+        memory.keep_moment(f"{TOKYO}, {version}", "harbour",
+                           "moment:1" if version > 1 else None)
+    memory.keep_moment("harbour", "Why")
+    with pytest.raises(RuntimeError):
+        with database.writing() as unit:
+            unit.add_message(NewMessage("k", datetime.now(timezone.utc),
+                                        "user", "Ines", TOKYO, ()))
+            raise RuntimeError
+    connection = database._connection
+    assert _indexed(connection) == {
+        "messages_text": [1, 2, 3], "messages_characters": [1, 2, 3],
+        "moments_text": [1, 2], "moments_characters": [1, 2]}
+    for name in _indexed(connection):
+        connection.execute(f"INSERT INTO {name} ({name}, rank) "
+                           f"VALUES ('integrity-check', 1)")
+    assert connection.execute("PRAGMA integrity_check").fetchall() == [
+        ("ok",)]
+
+
 def test_no_row_is_written_that_only_one_index_would_hold(tmp_path):
     """The second form is made by a function of the adapter's. Whoever
     opens the file without it can write neither a message nor a moment."""

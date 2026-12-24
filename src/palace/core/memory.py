@@ -33,8 +33,22 @@ from palace.core.failures import (
     Failure,
     invalid,
 )
-from palace.core.ids import MESSAGE, number_of, shown_id
+from palace.core.ids import MESSAGE, MOMENT, number_of, shown_id
 from palace.core.json_text import size
+from palace.core.matches import (
+    KINDS,
+    Match,
+    begins,
+    found_in_turn,
+    places_after,
+)
+from palace.core.moments import (
+    moment_number,
+    no_moment,
+    no_room,
+    row_of,
+    said,
+)
 from palace.core.texts import kept_text, with_line_feeds
 from palace.core.times import (
     day_ends,
@@ -53,14 +67,12 @@ from palace.ports.db import (
     Gone,
     Instructions,
     Message,
+    Moment,
     NewMessage,
     OutOfTime,
     StorageUnavailable,
 )
 from palace.ports.log import Log
-
-# The kinds of record a search covers.
-KINDS = (MESSAGE,)
 
 # What follows a failure of the storage, for the model that reads it.
 _GO_ON = (" Go on without it, tell the user that the memory cannot be read "
@@ -75,7 +87,7 @@ _NOT_KEPT = (" Nothing was kept. Tell the user that the memory cannot be "
 # Every other read finds what it gives at once, so that only its wait is
 # long.
 _SEARCH_LATE = ("The search took too long, and was stopped. Give fewer words, "
-                "or words that fewer messages hold.")
+                "or words that fewer records hold.")
 _SEARCH_WAITED = ("The search could not be made in time, because the memory "
                   "was at work on something else. Ask for it again, with the "
                   "same words.")
@@ -154,45 +166,42 @@ class Memory:
                           "earlier of the two as the first.")
         search = [words, sorted(kinds), first_day, last_day]
         looked_for = words_of(words)
-        before = None if cursor is None else places_of(search, kinds, cursor)
+        places = None if cursor is None else places_of(search, kinds, cursor)
         if not looked_for:
             return {"rows": [], "next": None}
         hour = self._day_start_hour()
         with _read(_SEARCH_LATE, _SEARCH_WAITED), \
                 self._database.reading(limits.READING, gone) as unit:
-            newest, given = before[MESSAGE] if before else (
-                unit.newest_message(), 0)
-            found = unit.search_messages(
-                looked_for, newest=newest, skip=given, most=limits.PAGE + 1,
+            places = places or begins(unit, kinds)
+            found = found_in_turn(
+                unit, places, looked_for,
                 since=day_starts(first, hour) if first else None,
                 before=day_ends(last, hour) if last else None)
         # Nothing is held up while the parts to give are looked for.
-        rows = _fitting(
-            self._matches(found[:limits.PAGE], looked_for, hour, gone),
-            kinds)
-        more = len(rows) < len(found)
-        return {"rows": rows, "next": cursor_of(
-            search, {MESSAGE: (newest, given + len(rows))}) if more else None}
+        rows = _fitting(self._matches(found[:limits.PAGE], looked_for, hour,
+                                      gone), kinds)
+        return {"rows": rows, "next": cursor_of(search, places_after(
+            places, found[:len(rows)])) if len(rows) < len(found) else None}
 
-    def _matches(self, found: Sequence[Message], words: Sequence[str],
+    def _matches(self, found: Sequence[Match], words: Sequence[str],
                  hour: int, gone: Gone) -> list[dict[str, Any]]:
-        """The row of each match: the message's text, or when it is long
+        """The row of each match: the record's text, or when it is long
         the part of it round the words found."""
-        long = [message.text for message in found
-                if len(message.text) > limits.MATCH]
+        long = [match.text for match in found
+                if len(match.text) > limits.MATCH]
         with _read(_SEARCH_LATE):
             places = iter(self._database.places(
                 long, words, limits.MATCH, limits.READING, gone)
                 if long else ())
         rows = []
-        for message in found:
-            text, start, end = message.text, 0, len(message.text)
+        for match in found:
+            text, start, end = match.text, 0, len(match.text)
             if end > limits.MATCH:
                 start, end = excerpt(text, next(places), limits.MATCH)
             rows.append({
-                "id": shown_id(MESSAGE, message.number),
-                "day": day_of(message.time, hour).isoformat(),
-                "said_by": message.sender, "text": text[start:end],
+                "id": shown_id(match.kind, match.number),
+                "day": day_of(match.time, hour).isoformat(),
+                "said_by": match.said_by, "text": text[start:end],
                 "cut": end - start < len(text), "stale": False})
         return rows
 
@@ -281,6 +290,73 @@ class Memory:
                           settled=0)
         return {"version": held.version, "characters": len(held.text),
                 "limit": limits.INSTRUCTIONS}
+
+    def read_moments(self, id: str | None = None, cursor: str | None = None,
+                     *, gone: Gone = _waiting) -> dict[str, Any]:
+        """A page of the moments as they are now, in the order they were
+        first kept, or of every version of one moment, the newest first."""
+        number = None if id is None else moment_number(id, "id")
+        asked = ["read_moments", id]
+        before = None if cursor is None else \
+            places_of(asked, (MOMENT,), cursor)[MOMENT]
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            if number is None:
+                current = unit.moments()
+                newest, given = before or (
+                    current[-1].number if current else 0, 0)
+                found = [moment for moment in current
+                         if moment.number <= newest][given:]
+            else:
+                moment = unit.moment(number)
+                if moment is None:
+                    raise no_moment()
+                newest, given = before or (moment.version, 0)
+                found = unit.moment_versions(number, newest=newest,
+                                             skip=given, most=limits.PAGE + 1)
+        rows = _fitting([row_of(moment) for moment in
+                         found[:limits.PAGE]], (MOMENT,))
+        return {"rows": rows, "next": cursor_of(asked, {
+            MOMENT: (newest, given + len(rows))})
+            if len(rows) < len(found) else None}
+
+    def keep_moment(self, what: str, note: str, replaces: str | None = None
+                    ) -> dict[str, Any]:
+        """Keep a moment, or with replaces write the next version of that
+        one. One that is kept already in the same words is returned as it
+        is. At the limit a new one is refused, with those there are."""
+        number = None if replaces is None else moment_number(replaces,
+                                                             "replaces")
+        what, note = (said(text, name) for text, name in (
+            (what, "what"), (note, "note")))
+        with _stored(_NOT_KEPT), self._database.writing() as unit:
+            current = unit.moments()
+            replaced = next((moment for moment in current
+                             if moment.number == number), None)
+            if number is not None and replaced is None:
+                raise no_moment()
+            held = next((moment for moment in current
+                         if (moment.what, moment.note) == (what, note)), None)
+            written = held is None
+            if held is None:
+                if replaced is None and len(current) >= limits.MOMENTS:
+                    raise no_room(current)
+                making = made_now(unit, self._clock, "keep_moment",
+                                  replaced.version if replaced else None)
+                held = Moment(
+                    what, note, making.time, unit.newest_message() or None,
+                    replaced.number if replaced else
+                    current[-1].number + 1 if current else 1,
+                    replaced.version + 1 if replaced else 1)
+                unit.add_moment(held.number, held.version, held, making)
+        id = shown_id(MOMENT, held.number)
+        if written:
+            self._log.add("moment_replaced" if replaced else "moment_kept",
+                          moment=id, version=held.version)
+        return {"moment_id": id, "version": held.version,
+                "count": len(current) + (
+                    1 if written and replaced is None else 0),
+                "limit": limits.MOMENTS}
 
 
 @contextmanager

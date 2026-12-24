@@ -1,18 +1,22 @@
 """search_text: what it finds, in scripts written with spaces and without,
-the part of a text it gives, the days it looks in, and its pages."""
+the part of a text it gives, the days it looks in, the moments among the
+messages, and its pages."""
 
 import base64
 import json
 import re
 import threading
 import time
+from datetime import UTC, datetime
+from itertools import zip_longest
 
 import pytest
 
 from palace.core import cursors, limits
 from palace.core.cursors import longest
 from palace.core.failures import Failure
-from palace.core.memory import KINDS, Memory
+from palace.core.matches import KINDS
+from palace.core.memory import Memory
 from palace.outbound.sqlite import characters, driver, search
 from palace.ports.words import is_mark
 from support import LONG_TEXT, SLOW_WORDS, begun, record, said
@@ -442,6 +446,101 @@ def test_the_second_index_holds_nothing_of_the_other_scripts(text):
     assert characters.indexed(text) == ""
 
 
+# The moments among the messages.
+
+def test_a_moment_is_a_row_with_the_day_it_was_kept(database):
+    memory = Memory(database, lambda: 4, clock=lambda: datetime(
+        2026, 12, 24, 19, 59, tzinfo=UTC))
+    record(memory, "a", time="2026-12-07T18:15:00.000+08:00")
+    memory.keep_moment("The harbour at noon", "She laughed")
+    row = {"id": "moment:1", "day": "2026-12-24", "said_by": None,
+           "text": "The harbour at noon\nShe laughed", "cut": False,
+           "stale": False}
+    for words in ("harbour", "laughing", "noon she"):
+        assert memory.search_text(words) == {"rows": [row], "next": None}
+    # 03:59 of the 25th by the newest message's clock is of the 24th.
+    for days, found in (({"first_day": "2026-12-24"}, [row]),
+                        ({"last_day": "2026-12-24"}, [row]),
+                        ({"first_day": "2026-12-25"}, []),
+                        ({"last_day": "2026-12-23"}, [])):
+        assert memory.search_text("harbour", **days)["rows"] == found
+
+
+def test_the_current_version_of_a_moment_alone_is_searched(memory):
+    """By both indexes, and by each word of the one before no more."""
+    memory.keep_moment(f"The harbour {MET_AT_TOKYO}", "First")
+    memory.keep_moment(f"A boat {BRING_WATER}", "Second", "moment:1")
+    for gone in ("harbour", "first", TOKYO, "\u4f1a"):
+        assert memory.search_text(gone)["rows"] == []
+    for there in ("boat", "second", WATER):
+        [row] = memory.search_text(there)["rows"]
+        assert row["id"] == "moment:1"
+        assert row["text"] == f"A boat {BRING_WATER}\nSecond"
+
+
+def test_the_kinds_narrow_a_search_to_those_they_name(memory):
+    record(memory, "harbour")
+    memory.keep_moment("harbour", "Why")
+
+    def found(*kinds):
+        return [row["id"] for row in memory.search_text(
+            "harbour", kinds)["rows"]]
+
+    assert found("message") == ["message:1"]
+    assert found("moment") == ["moment:1"]
+    assert found("moment", "message") == found("message", "moment") == \
+        ["message:1", "moment:1"]
+
+
+def _both(memory, messages, moments):
+    """As many messages and moments that a search for harbour finds, and the
+    ID of each in the order that its kind is ranked in."""
+    record(memory, *["harbour"] * messages)
+    for place in range(moments):
+        memory.keep_moment("harbour", f"{place:03}")
+    return ([f"message:{number}" for number in range(messages, 0, -1)],
+            [f"moment:{number}" for number in range(moments, 0, -1)])
+
+
+@pytest.mark.parametrize("messages, moments", [
+    (40, 30), (70, 3), (2, 30), (15, 15), (0, 30), (16, 15)])
+def test_a_page_takes_one_of_each_kind_in_turn(memory, messages, moments):
+    """Over all the pages as if they were one, until one kind has no more,
+    and each match is given once."""
+    ranked = _both(memory, messages, moments)
+    in_turn = [each for pair in zip_longest(*ranked) for each in pair if each]
+    pages = _pages(memory, "harbour")
+    assert [row["id"] for page in pages for row in page["rows"]] == in_turn
+    assert all(len(page["rows"]) == 30 for page in pages[:-1])
+
+
+def test_a_page_goes_on_with_the_kind_whose_turn_it_is(memory):
+    """Though the page before it ended in the middle of a turn, since its
+    rows are long."""
+    record(memory, *["harbour " + '"' * 780] * 50)
+    for place in range(30):
+        memory.keep_moment(f"harbour {place:03}", '"' * 299)
+    pages = _pages(memory, "harbour")
+    kinds = [row["id"].split(":")[0] for page in pages
+             for row in page["rows"]]
+    assert any(len(page["rows"]) % 2 for page in pages[:-1])
+    assert kinds == ["message", "moment"] * 30 + ["message"] * 20
+
+
+def test_what_is_kept_between_two_pages_is_not_given(memory):
+    ranked = _both(memory, 25, 10)
+    first = memory.search_text("harbour")
+    record(memory, "harbour at last")
+    memory.keep_moment("harbour", "at last")
+    second = memory.search_text("harbour", cursor=first["next"])
+    assert sorted(row["id"] for row in first["rows"] + second["rows"]) == \
+        sorted([*ranked[0], *ranked[1]])
+
+
+def test_the_longest_cursor_of_each_search_has_its_room():
+    assert longest(["message"]) == 84 and longest(KINDS) == 152
+
+
 def _pages(memory, words, **asked):
     pages = [memory.search_text(words, **asked)]
     while pages[-1]["next"]:
@@ -534,6 +633,26 @@ def test_a_forged_cursor_is_an_invalid_argument(memory, held):
         memory.search_text("harbour", ["message"],
                            cursor=_forged(held, ["message"]))
     assert failure.value.kind == "invalid_argument"
+
+
+@pytest.mark.parametrize("held", [
+    [["message", 1, 0]], [["moment", 1, 0]],
+    [["message", 1, 0], ["moment", 1, -1]]])
+def test_a_forged_cursor_of_two_kinds_holds_both_of_them(memory, held):
+    record(memory, "harbour")
+    with pytest.raises(Failure) as failure:
+        memory.search_text("harbour", cursor=_forged(held, sorted(KINDS)))
+    assert failure.value.kind == "invalid_argument"
+
+
+def test_a_forged_cursor_that_fits_gives_nothing_that_is_not_there(memory):
+    record(memory, "harbour")
+    most = 2 ** 63 - 1
+    for given, count in ((0, 1), (1, 0), (most, 0)):
+        page = memory.search_text("harbour", cursor=_forged(
+            [["message", most, given], ["moment", most, given]],
+            sorted(KINDS)))
+        assert len(page["rows"]) == count and page["next"] is None
 
 
 # The time it takes. Each bound is far below what a search takes that is not

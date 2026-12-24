@@ -1,4 +1,5 @@
-"""The versions of the records that the agent writes: how one comes to be made."""
+"""The versions of the records that the agent writes, the moments and the
+instructions: how a version comes to be made."""
 
 from collections.abc import Callable
 from datetime import datetime

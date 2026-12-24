@@ -2,6 +2,8 @@
 the MCP server does. They know the ports alone.
 
   memory      the function of each tool
+  matches     what a search finds, over every kind of record
+  moments     a moment as the agent gives it and is given it
   edits       the edits of a text
   texts       the text that the agent writes to be kept
   versions    how a version is made

@@ -142,6 +142,9 @@ def test_what_the_agent_writes_is_on_disk_once_its_result_is_given(service):
     """Killed outright after the result of each write, the service has it
     when it is started again, and the call sent again makes no other."""
     writes = [
+        ("keep_moment", {"what": "The harbour", "note": "Why"}, 1),
+        ("keep_moment", {"what": "The pier", "note": "Why",
+                         "replaces": "moment:1"}, 2),
         ("edit_instructions", {"version": 0, "edits": added("Be brief.")},
          1),
         ("edit_instructions", {"version": 1, "edits": added("Be kind.")},
@@ -156,6 +159,9 @@ def test_what_the_agent_writes_is_on_disk_once_its_result_is_given(service):
         assert service.end() == (0, "")
     service.start()
     agent = service.agent
+    assert [row["what"] for row in agent.call(
+        "read_moments", id="moment:1").held["rows"]] == ["The pier",
+                                                         "The harbour"]
     assert agent.call("read_instructions").held["instructions"] == {
         "version": 2, "text": "Be brief.\n\nBe kind."}
 
@@ -165,12 +171,20 @@ def test_the_log_tells_of_what_was_written_and_of_nothing_in_it(service):
     wrote nothing."""
     service.start()
     agent = service.agent
+    given = {"what": "Zelda", "note": "Zelda"}
+    for more in ({}, {}, {"replaces": "moment:9"}, {"note": ""}):
+        agent.call("keep_moment", **{**given, **more})
+    for _ in range(2):
+        agent.call("keep_moment", what="Zelda again", note="Zelda",
+                   replaces="moment:1")
     for version in (0, 0, 7):
         agent.call("edit_instructions", version=version,
                    edits=added("Zelda"))
     service.end()
     assert [(line["kind"], line["facts"])
             for line in service.lines()[1:-1]] == [
+        ("moment_kept", {"moment": "moment:1", "version": 1}),
+        ("moment_replaced", {"moment": "moment:1", "version": 2}),
         ("instructions_edited", {"version": 1, "settled": 0})]
     assert "Zelda" not in (service.folder / "log.jsonl").read_text()
 
@@ -190,6 +204,7 @@ def test_an_older_memory_is_upgraded_by_a_start(service):
     service.start()
     for words in ("harbour", "\u6771\u4eac"):
         assert service.agent.call("search_text", words=words).held["rows"]
+    assert service.agent.call("keep_moment", what="a", note="b").held
     assert service.end() == (0, "")
     assert (service.folder / COPY).exists()
 
@@ -202,14 +217,15 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     (service.folder / f".{COPY}.new").mkdir()
     before = (service.folder / "memory.db").read_bytes()
     service.start()
-    assert len(service.agent.ask("tools/list").result["tools"]) == 4
+    assert len(service.agent.ask("tools/list").result["tools"]) == 6
     told = json.loads(service.host.call("record_message",
                                         **said("k", "a")).failure)
     assert (told["kind"], told["reason"]) == ("storage_unavailable",
                                               "no_access")
-    for tool, given in (("read_instructions", {}),
+    for tool, given in (("read_moments", {}), ("read_instructions", {}),
                         ("search_text", {"words": "a"}),
                         ("read_message", {"id": "message:1"}),
+                        ("keep_moment", {"what": "a", "note": "b"}),
                         ("edit_instructions", {"version": 0,
                                                "edits": added("a")})):
         assert "unavailable" in service.agent.call(tool, **given).failure

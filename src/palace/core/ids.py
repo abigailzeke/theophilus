@@ -5,6 +5,7 @@ import re
 _ID = re.compile(r"([a-z]+):([1-9][0-9]*)")
 
 MESSAGE = "message"
+MOMENT = "moment"
 
 # The largest number a record can have, which is the largest the database
 # stores.

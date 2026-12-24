@@ -22,6 +22,11 @@ WORD_PARTS = 8
 INSTRUCTIONS = 2_000 * TOKEN
 EDITS = 20
 
+# The moments there may be, and the longest what and note of one, in
+# characters.
+MOMENTS = 30
+MOMENT = 300
+
 # How long a tool may read the database, and how long it may then look for
 # the words in what it found, in seconds.
 READING = 3.0

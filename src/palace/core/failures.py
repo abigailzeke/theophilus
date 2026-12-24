@@ -2,11 +2,14 @@
 
 Each has a kind, which a host acts on, and a message. A function of the
 agent's words its message for the model: what is wrong, and what to do
-next. No message holds a value it was given."""
+next. No message holds a value it was given, nor anything that is stored,
+but for a LIMIT_REACHED, which gives the agent the moments to choose
+from."""
 
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"
 UNKNOWN_MESSAGE = "unknown_message"
+UNKNOWN_RECORD = "unknown_record"
 VERSION_CONFLICT = "version_conflict"
 LIMIT_REACHED = "limit_reached"
 OUT_OF_TIME = "out_of_time"
