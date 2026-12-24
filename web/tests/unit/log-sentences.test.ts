@@ -411,7 +411,7 @@ describe('a sentence for every entry of the design', () => {
   it('says the call that deletes a file in the outputs folder by what came of it, and never by the file', () => {
     const done = (name: string, fields: Record<string, LogValue> = {}) => says('api_server', name, fields, 'ok')
     expect([done('files.remove_output', { result: 'removed' }), done('files.remove_output', { result: 'gone' })]).toEqual(['Deleted a file in the outputs folder.', 'Could not delete a file in the outputs folder: it is no longer there.'])
-    expect(says('api_server', 'files.remove_output', {}, 'PermissionError')).toBe('Deleting a file in the outputs folder failed: PermissionError.')
+    expect(says('api_server', 'files.remove_output', {}, 'PermissionError')).toBe('Deleting a file in the outputs folder failed: access was denied.')
   })
 
   it('says a file the agent presented by its path in the Workspace, and the call that presented it by the path it was given', () => {
