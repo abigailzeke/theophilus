@@ -7,8 +7,8 @@
 // moves nothing; a press carries the conversation to its end on the frames
 // that fake timers hold, the way back goes, and the conversation follows the
 // reply arriving again. Scrolled up by a little, or with the scroll not yet
-// told, a reply moves nothing either. What grows with no word of it is
-// followed too.
+// told, a reply moves nothing either, and the way back is shown once it has
+// arrived. What grows with no word of it is followed too.
 
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -88,6 +88,7 @@ async function conversation(content: number) {
     scrollHeight: { get: () => tall + under },
     scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - high, value))) },
   })
+  Object.defineProperty(column, 'clientHeight', { get: () => tall })
   // The notices of a part's size, as an observer gives them.
   const told = (part: Element) => {
     for (const { notice, watched } of observers) if (watched.includes(part)) notice()
@@ -180,18 +181,23 @@ describe('the conversation\'s way back to the latest message', () => {
     })
   })
 
-  it('leaves the conversation where the user has scrolled it, by a little and with the scroll not yet told, as a reply arrives', async () => {
-    const { fake, app, scroller, scrollTo, arriving } = await conversation(5000)
+  it('leaves the conversation where the user has scrolled it, by a little and with the scroll not yet told, as a reply arrives, and is shown once it has', async () => {
+    const { fake, app, scroller, scrollTo, arriving, button } = await conversation(5000)
     await scrollTo(4400)
     scroller.scrollTop = 4360
     await arriving('The morning.\n\nThe afternoon.\n\n', 100)
-    const untold = scroller.scrollTop
-    await scrollTo(4360)
+    const untold = { top: scroller.scrollTop, shown: button() !== null }
+    await scrollTo(4500)
+    await scrollTo(4460)
+    // The frames the button's leaving waits.
+    for (let frame = 0; frame < 3; frame += 1) vi.advanceTimersToNextFrame()
+    await nextTick()
+    const nothingNew = { top: scroller.scrollTop, shown: button() !== null }
     await arriving('The morning.\n\nThe afternoon.\n\nThe evening.\n\n', 100)
-    const told = scroller.scrollTop
+    const told = { top: scroller.scrollTop, shown: button() !== null }
     app.unmount()
     fake.store.state.pending = []
-    expect({ untold, told }).toEqual({ untold: 4360, told: 4360 })
+    expect({ untold, nothingNew, told }).toEqual({ untold: { top: 4360, shown: true }, nothingNew: { top: 4460, shown: false }, told: { top: 4460, shown: true } })
   })
 
   it('is not needed for what grows with no word of it: at its end the conversation follows it', async () => {

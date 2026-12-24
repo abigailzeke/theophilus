@@ -1,5 +1,6 @@
 // The way back to the latest message: a round button with a down arrow,
-// centred a small step above the box, offered while more than one whole
+// centred a small step above the box, offered once something has arrived
+// below since the user left the end, and otherwise while more than one whole
 // screen of the conversation lies below what is shown. The built App,
 // against the stub, in headless Chrome, at a phone's size and a desktop's,
 // in light and in dark. It is not shown at the end, at the opening or in a
@@ -700,10 +701,12 @@ try {
           await drawn(page, 2)
           const later = await view(page)
           record(`${how}: the conversation stays where it was left`, left.below > 1 && later.top === left.top && later.below > left.below, JSON.stringify({ left, later }))
+          record(`${how}: less than a screen from the end, the way back is shown, since more has arrived there`, later.below < later.height && (await shown(page)), JSON.stringify(later))
           await WAYS[way].back(page)
           await drawn(page, 2)
           const back = await view(page)
-          record(`${how}: back at the end, the conversation follows it again`, back.below < 1 && back.top > later.top, JSON.stringify({ later, back }))
+          await sleep(SETTLED)
+          record(`${how}: back at the end, the conversation follows it again, and the way back is gone`, back.below < 1 && back.top > later.top && !(await shown(page)), JSON.stringify({ later, back }))
           reply.ended = true
         } catch (error) {
           record(`${how}: the walk`, false, error.message.split('\n')[0])

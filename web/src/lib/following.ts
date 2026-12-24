@@ -40,27 +40,30 @@ function roomOf(box: HTMLElement): number {
 }
 
 // For a scroller and the `content` in it. `following` says whether the view
-// follows, to be read alone, and `told` hears it whenever that or the end
-// may have changed. scrolled() is for a scroll of the user's, and changed()
+// follows, to be read alone. `told` hears it whenever that or the end may
+// have changed, and with it whether anything has arrived below since the
+// view left its end. scrolled() is for a scroll of the user's, and changed()
 // for a change of the content, once it is on the page; a change of either's
 // size is seen here. The App moves the view by toEnd(), from wherever it
 // stands, and by moveBy(), over content that may have been added above it,
 // and says placed() where it has moved it otherwise: it then follows if it
 // was put at the end.
-export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTMLElement | null>, told: (following: boolean) => void) {
+export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTMLElement | null>, told: (following: boolean, arrived: boolean) => void) {
   const following = ref(true)
+  let arrived = false
   // The end the view is read against: as it was when the view last followed
   // it, or last stood still.
   let end = 0
-  // The view's width and its room, as they were last read.
-  let sizes = { width: 0, room: 0 }
+  // The view's width and its room, and its content's, as they were last read.
+  let sizes = { width: 0, room: 0, content: 0 }
   // Where a view that does not follow stood on the last frame, and the next
   // frame it is looked at on.
   let stood = 0
   let looking = 0
 
   function tell() {
-    told(following.value)
+    arrived &&= !following.value
+    told(following.value, arrived)
     if (!following.value) looking ||= requestAnimationFrame(look)
   }
   // Frame by frame, until the view stands where it stood on the frame before.
@@ -75,12 +78,14 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     }
   }
   // Reads the sizes, and says whether the view has another room since they
-  // were last read, and whether it has opened over the same content, which
-  // at another width is wrapped anew.
+  // were last read, whether it has opened over the same content, and whether
+  // that has grown. At another width the content is wrapped anew, and what
+  // became of either says nothing of the other.
   function measure(element: HTMLElement) {
     const was = sizes
-    sizes = { width: element.clientWidth, room: roomOf(element) }
-    return { resized: sizes.room !== was.room, opened: sizes.width === was.width && sizes.room > was.room }
+    sizes = { width: element.clientWidth, room: roomOf(element), content: content.value ? roomOf(content.value) : 0 }
+    const wrapped = sizes.width !== was.width
+    return { resized: sizes.room !== was.room, opened: !wrapped && sizes.room > was.room, grown: !wrapped && sizes.content > was.content }
   }
   // Reads the view where it stands. Only a scroll of the user's takes them
   // back to the end: a travel of the App's passes where the end had been, and
@@ -90,7 +95,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     if (!element) return
     const { scrollTop } = element
     const now = endOf(element)
-    const { resized, opened } = measure(element)
+    const { resized, opened, grown } = measure(element)
     // At the end as it is, and at that or as it was.
     const atEnd = scrollTop >= now - ROUNDING
     const back = atEnd || scrollTop >= end - ROUNDING
@@ -100,6 +105,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
       if (!atEnd) element.scrollTop = element.scrollHeight
       end = now
     }
+    arrived ||= grown
     tell()
   }
   const scrolled = () => read(true)

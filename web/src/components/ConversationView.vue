@@ -8,9 +8,9 @@
 // failure notes, and the three dots of a reply on its way. The agent's
 // portrait and name appear once the start of the conversation is reached.
 // Suggested answers appear under the first agent message; they fill
-// MessageComposer and send nothing. While the user has scrolled far up, the
-// way back to the latest message stands over the conversation's foot
-// (JumpToLatest).
+// MessageComposer and send nothing. Once the user has scrolled up, and is
+// far from the end or something has arrived there since, the way back to the
+// latest message stands over the conversation's foot (JumpToLatest).
 //
 // A message's files are drawn with it, in either direction (MessageFiles):
 // hers above her words, and his after his. A picture opens in the viewer,
@@ -358,8 +358,8 @@ function actionLabel(action: string | null): string {
 // Keeps the newest message in view as content arrives and as the view
 // resizes, as when MessageComposer grows or the phone is rotated, unless the
 // user has scrolled up to read (lib/following.ts); and offers the way back to
-// it while the user is far from it (lib/latest.ts), whose travel there is no
-// scroll of the user's own.
+// it once something has arrived there since, or the user is far from it
+// (lib/latest.ts), whose travel there is no scroll of the user's own.
 const { shown: latestShown, see: seeLatest, travel: toLatest, travelling } = useLatest(scroller)
 const { scrolled, changed, placed, toEnd, moveBy } = useFollowing(scroller, column, seeLatest)
 function onScroll() {

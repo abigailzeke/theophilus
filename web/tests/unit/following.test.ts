@@ -72,9 +72,10 @@ function conversation(content: number) {
     },
     scrollTop: { get: () => place, set: (value: number) => (place = clamped(value)) },
   })
-  const heard: boolean[] = []
+  Object.defineProperty(column, 'clientHeight', { get: () => Math.round(tall) })
+  const heard: Array<{ follows: boolean; arrived: boolean }> = []
   const scope = effectScope()
-  const following = scope.run(() => useFollowing(ref(element), ref(column), (follows) => heard.push(follows)))!
+  const following = scope.run(() => useFollowing(ref(element), ref(column), (follows, arrived) => heard.push({ follows, arrived })))!
   following.toEnd()
   return {
     ...following,
@@ -106,7 +107,8 @@ function conversation(content: number) {
     resized: () => observers.filter(({ watched }) => watched.length).forEach(({ notice }) => notice()),
     top: () => place,
     below: () => Math.round(tall) - height - place,
-    follows: () => heard.at(-1),
+    follows: () => heard.at(-1)?.follows,
+    arrived: () => heard.at(-1)?.arrived,
     reads: () => read,
   }
 }
@@ -319,9 +321,9 @@ describe('a view scrolled up', () => {
         return view.top()
       })
       view.scope.stop()
-      return { stayed: tops.every((top) => top === 4400 - by), follows: view.follows() }
+      return { stayed: tops.every((top) => top === 4400 - by), follows: view.follows(), arrived: view.arrived() }
     })
-    expect(stood).toEqual(stood.map(() => ({ stayed: true, follows: false })))
+    expect(stood).toEqual(stood.map(() => ({ stayed: true, follows: false, arrived: false })))
   })
 
   // Laid out at once at its new size; at its new width first; and told of
@@ -344,12 +346,12 @@ describe('a view scrolled up', () => {
           TOLD[told]!(view)
         }
         view.rest()
-        return { below: view.below(), follows: view.follows() }
+        return { below: view.below(), follows: view.follows(), arrived: view.arrived() }
       })
       view.scope.stop()
       return after
     })
-    const left = { follows: false }
+    const left = { follows: false, arrived: false }
     expect(turned).toEqual([
       [{ below: 0, ...left }, { below: 1220, ...left }],
       [{ below: 380, ...left }, { below: 1600, ...left }],
@@ -426,6 +428,66 @@ describe('a view scrolled up', () => {
     changed()
     scope.stop()
     expect({ there, after: below() }).toEqual({ there: 0, after: 0 })
+  })
+})
+
+describe('what has arrived below a view that has left its end', () => {
+  it('is said once something has, by however little the user scrolled and also where that is not yet told, and until they are back at the end', () => {
+    const { scrolled, changed, resized, toEnd, scroll, grow, arrived, scope } = conversation(5000)
+    scroll(-40)
+    scrolled()
+    grow(-24)
+    resized()
+    const seen = [arrived()]
+    grow(24)
+    changed()
+    resized()
+    seen.push(arrived())
+    grow(-24)
+    resized()
+    seen.push(arrived())
+    scroll(40)
+    scrolled()
+    seen.push(arrived())
+    scroll(-40)
+    grow(24)
+    changed()
+    seen.push(arrived())
+    toEnd()
+    scroll(-40)
+    scrolled()
+    seen.push(arrived())
+    scope.stop()
+    expect(seen).toEqual([false, true, true, false, true, false])
+  })
+
+  it('is not what the view was taken along to before the user left the end, nor older messages added above', () => {
+    const { scrolled, changed, resized, moveBy, scroll, grow, arrived, scope } = conversation(1700)
+    grow(120)
+    changed()
+    scroll(-300)
+    scrolled()
+    resized()
+    const left = arrived()
+    grow(2500)
+    moveBy(2500)
+    resized()
+    const above = arrived()
+    grow(24)
+    resized()
+    scope.stop()
+    expect({ left, above, below: arrived() }).toEqual({ left: false, above: false, below: true })
+  })
+
+  it('is no room made at the foot of the content, which holds nothing', () => {
+    const { column, scrolled, resized, scroll, grow, arrived, scope } = conversation(5000)
+    scroll(-40)
+    scrolled()
+    grow(56)
+    column.style.paddingBottom = '56px'
+    resized()
+    scope.stop()
+    expect(arrived()).toBe(false)
   })
 })
 
