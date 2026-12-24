@@ -7,8 +7,8 @@
 // a panel's own by hand, in a file that is here or in a new one.
 //
 // The code is found and not listed: each file under src that imports the
-// dashboard, a glance or the marks, or that draws a panel as a tile or as a
-// capsule, each component those draw with, and each helper of lib/ that any
+// dashboard, a glance or the marks, or that draws a panel as a tile or
+// opened, each component those draw with, and each helper of lib/ that any
 // of them runs, and those it runs in turn, but for lib/words.ts, whose words
 // are every view's and name each panel.
 // It is read as the compilers read it, a component's template among it, so
@@ -47,9 +47,9 @@ const titleOf = (id) => panels.find((panel) => panel.id === id).title
 const DASHBOARD = 'src/lib/dashboard.ts'
 const TABLE = 'src/lib/panel-mark.ts'
 const ROOTS = [DASHBOARD, 'src/lib/glance.ts', 'src/lib/panel-glance.ts', TABLE]
-// What a panel is drawn as, whole: what draws with one of these draws a
-// panel, whatever else it imports.
-const DRAWN_AS = ['src/components/PanelTile.vue', 'src/components/PanelCapsule.vue']
+// What a panel is drawn as, a tile or, opened, its blocks: what draws with
+// one of these draws a panel, whatever else it imports.
+const DRAWN_AS = ['src/components/PanelTile.vue', 'src/components/DashboardBlock.vue']
 const ICONS = 'src/components/PanelMark.vue'
 // The table of icons, its rows apart.
 const ROWS = /^(const ICONS: Record<Mark, Component> = \{)([^}]*)\}/m
@@ -138,7 +138,7 @@ describe('the code every panel is drawn from', () => {
 
   it('is found by what it imports: the four it all comes from, what takes from them or draws a panel, and the components those draw with', () => {
     const found = drawnFrom(SRC).map(([file]) => file)
-    expect(found).toEqual(expect.arrayContaining([...ROOTS, ...DRAWN_AS, ...['DashboardBlock', 'PanelTile', 'TileLead', 'PanelCapsule', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'picture', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
+    expect(found).toEqual(expect.arrayContaining([...ROOTS, ...DRAWN_AS, ...['TileLead', 'PanelMark'].map((name) => `src/components/${name}.vue`), ...['block', 'monogram', 'picture', 'skeleton'].flatMap((part) => filesOf(`src/components/ui/${part}`))]))
     expect(found).not.toContain('src/lib/words.ts')
   })
 
@@ -161,8 +161,8 @@ describe('the code every panel is drawn from', () => {
     ['a constant beside the table', TABLE, `${SRC.get(TABLE)}\nexport const ${NAMES[2].toUpperCase()} = MARKS[1]\n`, NAMES[2].toUpperCase()],
     ['a mark asked for by its word beside the icons', ICONS, SRC.get(ICONS).replace('const props =', `const isOwn = (mark: Mark) => mark === '${NAMES[2]}'\nconst props =`), NAMES[2]],
     ['a view that draws panels as tiles, and imports nothing else of them', 'src/components/BoardView.vue', `<script setup lang="ts">\nimport PanelTile from './PanelTile.vue'\n</script>\n<template><PanelTile v-for="panel in panels" :size="panel.id === '${NAMES[0]}' ? 'tall' : 'small'" /></template>`, NAMES[0]],
-    ['a view that draws them as capsules', 'src/components/QuickLook.vue', `<script setup lang="ts">\nimport PanelCapsule from '@/components/PanelCapsule.vue'\nconst isLast = (panel: { title: string }) => panel.title === '${NAMES[1]}'\n</script>\n<template><PanelCapsule /></template>`, NAMES[1]],
-    ['a part that takes only what a tile and a capsule both take', 'src/lib/folded.ts', `import { usePanelGlance } from './panel-glance'\nexport const isFolded = (id: string) => id === '${NAMES[2]}' && Boolean(usePanelGlance)`, NAMES[2]],
+    ['a view that draws one opened, by its blocks, and imports nothing else of it', 'src/components/PanelView.vue', `<script setup lang="ts">\nimport DashboardBlock from '@/components/DashboardBlock.vue'\nconst isLast = (panel: { title: string }) => panel.title === '${NAMES[1]}'\n</script>\n<template><DashboardBlock /></template>`, NAMES[1]],
+    ['a part that takes only what every small surface takes', 'src/lib/folded.ts', `import { usePanelGlance } from './panel-glance'\nexport const isFolded = (id: string) => id === '${NAMES[2]}' && Boolean(usePanelGlance)`, NAMES[2]],
     ['a line of the tile itself', 'src/components/PanelTile.vue', SRC.get('src/components/PanelTile.vue').replace('const props =', `const isLit = (title: string) => title === '${NAMES[3]}'\nconst props =`), NAMES[3]],
     ['a line of the glance itself', 'src/lib/glance.ts', `${SRC.get('src/lib/glance.ts')}\nexport const isLit = (title: string) => title === '${NAMES[3]}'\n`, NAMES[3]],
   ])('would be found out by %s', (_, file, source, said) => {

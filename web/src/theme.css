@@ -262,8 +262,8 @@
   --radius-notice: var(--radius-md);
   --radius-well: var(--radius-sm);
   --radius-portrait: 50%;
-  /* A panel of the dashboard, as a tile or as a capsule: its corner, and
-     the least height of a tile. */
+  /* The tile of a panel of the dashboard: its corner, and its least
+     height. */
   --radius-panel: 28px;
   --min-height-panel: 8.25rem;
 
@@ -282,12 +282,6 @@
   --z-index-top: 10;
   --z-index-menu: 30;
   --z-index-dialog: 40;
-
-  /* How strong the ground of a capsule, the popover's, is over what passes
-     beneath it, black in light and white in dark at the worst, where the
-     capsule's words hold 4.5 to 1 by it alone. The layer that holds the
-     capsules blurs what passes, and no capsule does. */
-  --opacity-fill: 85%;
 }
 
 /* Shadows through the elevations below, so that dark can change them:
@@ -304,7 +298,6 @@
   --shadow-card: var(--elevation-md);
   --shadow-menu: var(--elevation-lg);
   --shadow-dialog: var(--elevation-xl);
-  --shadow-fill: var(--elevation-fill);
 }
 
 @layer theme {
@@ -354,9 +347,6 @@
 
   /* The elevations in light, which the shadows above are drawn through. */
   :root {
-    /* A capsule's: a pale line inside its edge and a fine dark one round
-       it, by which it is seen on a ground as pale as itself. */
-    --elevation-fill: inset 0 0 0 1px rgb(255 255 255 / 0.6), 0 0 0 0.5px rgb(16 24 20 / 0.1), 0 2px 10px rgb(16 24 20 / 0.07);
     --elevation-xs: 0 1px 2px rgb(16 24 20 / 0.06);
     --elevation-sm: 0 1px 2px rgb(16 24 20 / 0.05), 0 2px 10px rgb(16 24 20 / 0.05);
     --elevation-md: 0 4px 14px rgb(16 24 20 / 0.08), 0 1px 3px rgb(16 24 20 / 0.06);
@@ -401,8 +391,6 @@
       --color-ring: var(--blue-300);
       --color-scrim: rgb(0 0 0 / 0.55);
 
-      --opacity-fill: 92%;
-      --elevation-fill: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 10px rgb(0 0 0 / 0.35);
       --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.4);
       --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 10px rgb(0 0 0 / 0.3);
       --elevation-md: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);

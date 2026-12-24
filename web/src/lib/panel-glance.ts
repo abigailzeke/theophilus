@@ -1,5 +1,5 @@
-// What a tile and a capsule both take of a panel as the dashboard holds it
-// (lib/dashboard.ts), so that the two say one thing of it: its glance
+// What a small surface, as a tile, takes of a panel as the dashboard holds it
+// (lib/dashboard.ts), so that every one says one thing of it: its glance
 // (lib/glance.ts), and what a screen reader hears.
 //
 // A panel never read, or that could not be, is being read for the first

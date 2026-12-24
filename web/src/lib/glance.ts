@@ -1,7 +1,6 @@
-// A panel at a glance: what a small surface says of it, a tile of the board
-// or a capsule over the conversation, each drawn from this and from nothing
-// else. It is words and facts, and never a class, an icon or a size, which
-// are the drawing's.
+// A panel at a glance: what a small surface, as a tile of the board, says of
+// it, drawn from this and from nothing else. It is words and facts, and
+// never a class, an icon or a size, which are the drawing's.
 //
 // glanceOf() is made of what the panel is given with (lib/dashboard.ts) and
 // knows none by its name, so that a tool the App has never heard of is said

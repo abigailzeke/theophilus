@@ -1,12 +1,10 @@
-// Panels of the dashboard for the kit's pages of the tile and the capsule,
-// made up, each as the server would answer it and shaped as the App shapes
-// it (lib/dashboard.ts), then held as the dashboard holds one. It is
-// Thursday 15 April 2027, at 08:16. Nothing here is anyone's.
+// Panels of the dashboard for the kit's page of the tile, made up, each as
+// the server would answer it and shaped as the App shapes it
+// (lib/dashboard.ts), then held as the dashboard holds one. It is Thursday
+// 15 April 2027, at 08:16. Nothing here is anyone's.
 import { panelsOf, type HeldPanel } from '@/lib/dashboard'
 
 export const NOW = new Date(2027, 3, 15, 8, 16)
-// The agent's name, by which an open capsule says whose a suggestion is.
-export const AGENT = 'Lark'
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
 
 type Given = Record<string, unknown>
@@ -17,8 +15,8 @@ export function held(given: Given, more: Partial<HeldPanel> = {}): HeldPanel {
 const text = (line: string) => ({ kind: 'text', text: line })
 const list = (...items: Given[]) => ({ kind: 'list', items })
 
-// The picture the stub serves to the drives of both pages, by its path
-// under outputs/; and, in its place, one that cannot be loaded.
+// The picture the stub serves to the page's drive, by its path under
+// outputs/; and, in its place, one that cannot be loaded.
 const PICTURE = 'block-picture.svg'
 const NONE = 'data:image/png;base64,AAAA'
 

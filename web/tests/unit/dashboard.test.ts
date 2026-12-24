@@ -503,11 +503,10 @@ describe('an order of the panels', () => {
   })
 })
 
-// The board and the quick look hold one dashboard. Each case passes from
-// one to the other: the second opened before the first lets go, as a view
-// that opens over another is, whichever of the two then closes first; or
-// the first closed just before the second opens, as one view in another's
-// place is.
+// Any two views hold one dashboard. Each case passes from one to the other:
+// the second opened before the first lets go, as a view that opens over
+// another is, whichever of the two then closes first; or the first closed
+// just before the second opens, as one view in another's place is.
 describe('one dashboard held by two views', () => {
   it('keeps everything where the one view closes as the next opens: its panels, a read in flight, and a choice and an order on their way', async () => {
     const one = await opened(panel('one'), panel('two'))

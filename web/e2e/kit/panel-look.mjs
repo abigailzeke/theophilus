@@ -1,9 +1,9 @@
-// What the drives of a panel's tile and of its capsule both read, on the
-// kit's pages of the two (kit/pages/panel-tile.vue, panel-capsule.vue).
+// What the drive of a panel's tile reads, on the kit's page of it
+// (kit/pages/panel-tile.vue).
 
 import { fileURLToPath } from 'node:url'
 
-// The picture both pages' panels lead by, served at the route the App makes
+// The picture the page's panels lead by, served at the route the App makes
 // its address of.
 export const fixtures = {
   files: {
@@ -33,14 +33,13 @@ export async function atWidths({ page, mode, settle }, look) {
 // what `selector` finds, against what is behind it: each word at 4.5 to 1,
 // and each icon and each share's ring or bar at 3 to 1. The words and the
 // marks are hidden, a picture is read, and every pixel of the box each had is
-// held against its ink, so that a ground that is a gradient, a fill let
-// through, or a mark laid faint behind the words counts as it is drawn.
-// `over` is a colour put behind the whole of it meanwhile. With `isShaded`
-// something is laid over the words too, as the pointer's shade is, and each
-// one's ink is read from a second picture, in which its box is filled with
-// it; without, it is the ink the page computes.
-async function fromPixels(page, selector, over, isShaded) {
-  const { items, clip } = await page.$eval(selector, hide, over)
+// held against its ink, so that a ground that is a gradient, or a mark laid
+// faint behind the words, counts as it is drawn. With `isShaded` something is
+// laid over the words too, as the pointer's shade is, and each one's ink is
+// read from a second picture, in which its box is filled with it; without,
+// it is the ink the page computes.
+async function fromPixels(page, selector, isShaded) {
+  const { items, clip } = await page.$eval(selector, hide)
   const picture = () => page.screenshot({ clip, encoding: 'base64', captureBeyondViewport: true })
   const behind = await picture()
   if (isShaded) await page.$eval(selector, fill)
@@ -58,12 +57,12 @@ async function fromPixels(page, selector, over, isShaded) {
 // problem, by the state it is of. `at`, where it is given, puts the pointer
 // where it is to be before each is read, and gives what says whether it was
 // there to the end.
-export async function lowestOf(page, selectors, { over = null, at = null } = {}) {
+export async function lowestOf(page, selectors, { at = null } = {}) {
   const found = { words: Infinity, marks: Infinity, problems: [] }
   for (const selector of selectors) {
     const what = selector.replace(/^.*kit-([a-z-]+).*$/, '$1')
     const isThere = await at?.(selector)
-    const { words, marks, problems, read } = await fromPixels(page, selector, over, at !== null)
+    const { words, marks, problems, read } = await fromPixels(page, selector, at !== null)
     if (at && !(await isThere())) found.problems.push(`${what}: the pointer is not on it`)
     if (!read) found.problems.push(`${what}: nothing read`)
     found.problems.push(...problems.map((problem) => `${what}, ${problem}`))
@@ -83,7 +82,7 @@ export const pointedAt = ({ page, settle }, control) => async (selector) => {
 
 // Runs in the page: what is drawn of each word and each mark, with its ink,
 // and then neither.
-function hide(root, over) {
+function hide(root) {
   const items = []
   const shownOf = (rect, from) => {
     let { left, top, right, bottom } = rect
@@ -120,7 +119,6 @@ function hide(root, over) {
     svg.style.visibility = 'hidden'
   }
   root.style.setProperty('-webkit-text-fill-color', 'transparent')
-  if (over) root.style.backgroundColor = over
   const box = root.getBoundingClientRect()
   return { items, clip: { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height } }
 }
@@ -138,7 +136,6 @@ function fill(root) {
 
 function show(root) {
   root.style.removeProperty('-webkit-text-fill-color')
-  root.style.removeProperty('background-color')
   for (const element of root.querySelectorAll('[data-ink]')) {
     element.style.removeProperty('background-color')
     delete element.dataset.ink
@@ -179,9 +176,9 @@ async function leastOf(behind, filled, clip, items) {
   })
 }
 
-// Runs in the page, on a tile's or a capsule's state: every line of words
-// that is drawn is drawn whole, neither its top nor its foot cut away; and,
-// where `unbroken`, no word of them goes on in the line below.
+// Runs in the page, on a tile's state: every line of words that is drawn is
+// drawn whole, neither its top nor its foot cut away; and, where `unbroken`,
+// no word of them goes on in the line below.
 export function wholeWords(root, unbroken = true) {
   const problems = []
   for (const element of window.e2e.texts(root, { anywhere: true })) {

@@ -2,7 +2,7 @@
 // caller's class gives it, which stays where the picture cannot be loaded,
 // with a file's icon in it or with nothing; and when a lost one is tried
 // again. How it looks is held where it is drawn, by the drives of the kit's
-// blocks and of a panel's tile and capsule.
+// blocks and of a panel's tile.
 
 import { h, nextTick, reactive } from 'vue'
 import { afterEach, expect, it } from 'vitest'
