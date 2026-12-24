@@ -1,5 +1,6 @@
-// The conversation and its way back to the latest message, as jsdom sees
-// them, over a scroller whose heights the test sets: scrolled far up, the
+// The conversation, its end and its way back to the latest message, as
+// jsdom sees them, over a scroller whose heights the test sets: it opens at
+// its end, whatever the view's size becomes meanwhile; scrolled far up, the
 // way back is shown, and a reply arriving moves nothing; a press carries
 // the conversation to its end on the frames that fake timers hold, the way
 // back goes, and the conversation follows the reply arriving again.
@@ -15,11 +16,22 @@ vi.mock('../../src/app', async () => {
   return { store: held.fake.store, api: held.fake.api }
 })
 
+// The notice a browser gives of the view's size, as it is observed and each
+// time it changes.
+let noticeSize = () => {}
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(notice: () => void) {
+      noticeSize = notice
+    }
+    observe() {}
+    disconnect() {}
+  })
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
 
@@ -51,11 +63,21 @@ async function conversation(content: number) {
   const scroller = root.querySelector<HTMLElement>('[data-testid=conversation-view]')!
   let place = 0
   let tall = content
+  let high = 600
   Object.defineProperties(scroller, {
-    clientHeight: { get: () => 600 },
+    clientHeight: { get: () => high },
     scrollHeight: { get: () => tall },
-    scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - 600, value))) },
+    scrollTop: { get: () => place, set: (value: number) => (place = Math.max(0, Math.min(tall - high, value))) },
   })
+  noticeSize()
+  // The view made `less` shorter in the frame its last scroll is told in: a
+  // browser tells the scroll first, and then the size.
+  const shortened = (less: number) => {
+    high -= less
+    scroller.dispatchEvent(new Event('scroll'))
+    noticeSize()
+  }
+  const below = () => tall - place - high
   // Each waits for the frame on which the way back reads the scroller.
   const scrollTo = async (top: number) => {
     scroller.scrollTop = top
@@ -71,8 +93,32 @@ async function conversation(content: number) {
     vi.advanceTimersToNextFrame()
     await nextTick()
   }
-  return { fake, root, app, scroller, scrollTo, arriving, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
+  return { fake, root, app, scroller, scrollTo, shortened, below, arriving, button: () => root.querySelector<HTMLButtonElement>('[data-testid=jump-to-latest-button]') }
 }
+
+describe('the conversation\'s end', () => {
+  it('is where it opens, also when the view is given its size only once it has been laid out, and it follows the reply from there', async () => {
+    const { fake, app, shortened, below, arriving } = await conversation(5000)
+    // A phone's safe areas, over and under the App.
+    shortened(62 + 34)
+    const opened = below()
+    await arriving('The morning.\n\nThe afternoon.\n\n', 800)
+    const following = below()
+    app.unmount()
+    fake.store.state.pending = []
+    expect({ opened, following }).toEqual({ opened: 0, following: 0 })
+  })
+
+  it('is left by a scroll of the user’s own, which a change of the view\'s size does not undo', async () => {
+    const { fake, app, scroller, scrollTo, shortened } = await conversation(5000)
+    await scrollTo(1000)
+    shortened(96)
+    const place = scroller.scrollTop
+    app.unmount()
+    fake.store.state.pending = []
+    expect(place).toBe(1000)
+  })
+})
 
 describe('the conversation\'s way back to the latest message', () => {
   it('is shown scrolled far up, where a reply arriving moves nothing; a press carries the conversation to its end, the way back goes, and the conversation follows the reply again', async () => {

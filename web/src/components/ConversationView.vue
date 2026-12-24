@@ -358,11 +358,16 @@ function actionLabel(action: string | null): string {
 // scrolled up to read; and offers the way back to it while the user is far
 // from it (lib/latest.ts), which, once taken, ends as a scroll of the
 // user's own would.
+//
+// Only a scroll of the view at the size it is known to have (`kept`) says
+// whether the user has: a browser moves the view as it changes its size, and
+// says so before its new size is noticed, as when a phone gives the App its
+// safe areas only after it has first been laid out.
 let following = true
 const { shown: latestShown, see: seeLatest, travel: toLatest, travelling } = useLatest(scroller)
 function onScroll() {
   const element = scroller.value
-  if (!element || travelling()) return
+  if (!element || travelling() || sizeOf(element) !== kept) return
   following = element.scrollHeight - element.scrollTop - element.clientHeight < 96
   seeLatest(following)
 }
@@ -412,8 +417,8 @@ function bringBack(find: () => { control: HTMLElement; place: HTMLElement } | nu
     }
     element.scrollTop += found.place.getBoundingClientRect().top - at(element)
     found.control.focus({ preventScroll: true })
-    onScroll()
     kept = sizeOf(element)
+    onScroll()
   })
 }
 function backTo(control: string, { message, edge }: { message?: Omit<OpenedFrom, 'control'>; edge?: () => number } = {}) {
