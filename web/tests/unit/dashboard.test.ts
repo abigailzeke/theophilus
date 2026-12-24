@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { createApi, type Result } from '../../src/lib/api'
 import { createDashboard, drawnBlocks, inTurn, panelsOf, sentenceFor, type Panel } from '../../src/lib/dashboard'
+import { glanceOf } from '../../src/lib/glance'
 import { W } from '../../src/lib/words'
 import { settle } from './fake'
 
@@ -278,6 +279,17 @@ describe('the dashboard', () => {
     one.dashboard.refresh()
     await one.read(ok(...given))
     expect(one.state.panels.map(({ failure, unanswered, at }) => [failure, unanswered, at])).toEqual([[null, false, one.clock.now], [null, false, one.clock.now]])
+  })
+
+  it('gives each panel’s glance, once it could not be read again, that it failed and how old what it holds is, but no age to a tool’s state', async () => {
+    const one = await opened(panel('usage'), panel('fares', { tool: 'connection:fares', state: 'needs sign-in', blocks: [] }))
+    const { at } = one.state.panels[0]
+    one.clock.now = new Date('2026-12-23T12:20:00Z')
+    const glances = () => one.state.panels.map((each) => glanceOf(each, one.clock.now)).map(({ failure, asOf, age }) => [failure, asOf, age])
+    expect(glances()).toEqual([[null, null, null], [null, null, null]])
+    one.dashboard.refresh()
+    await one.read(UNREACHABLE)
+    expect(glances()).toEqual([['The server is not responding.', at, '20m ago'], ['The server is not responding.', null, null]])
   })
 
   it('reads once more after a read that was out as a notice came, once for however many came', async () => {
