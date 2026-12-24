@@ -123,7 +123,7 @@ try {
       await shellTurn()(turn)
     })
     await send(page, 'Second.')
-    await page.waitForSelector('[data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     const before = answers(stub).length
     if (label === 'a mouse') {
       await page.mouse.move(allow.x, allow.y)

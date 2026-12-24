@@ -10,6 +10,7 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttachedFile } from '../../src/lib/files'
 import { attached } from './attached'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 // The log's store reads from a server that never answers, so the log
@@ -80,7 +81,7 @@ async function app() {
   made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
   made.store.state.earlier = null
   made.world.messages = { session: 's1', messages: [{ id: 'a1', sender: 'user', text: 'Hello', time: '2026-12-13T21:14:00+08:00', files: [PLAN] }], first_words: false }
-  window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+  media(desktop)
   const { default: App } = await import('../../src/App.vue')
   const root = document.createElement('div')
   document.body.append(root)

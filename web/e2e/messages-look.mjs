@@ -90,11 +90,12 @@ export function tilesLook() {
 // Where his replies stand, now that none carries a portrait, in every
 // state a reply is in, open or earlier: no portrait in it; each of its
 // tiles beginning where the column's room begins, the edge her messages
-// stand against on the other side; its typing indicator's dots 18 in, as
-// in a tile's padding, and the words of its time, at rest or in its menu,
-// 4 in, as hers are 4 in from her edge; no tile wider than a reply
-// reaches, 90% of that room, as A draws a reply's row; and a tile whose
-// paragraph its width breaks onto a second line reaching it.
+// stand against on the other side; its three dots where a tile's words
+// begin, past the tile's edge and its padding, and the words of its time,
+// at rest or in its menu, 4 in, as hers are 4 in from her edge; no tile
+// wider than a reply reaches, 90% of that room, as A draws a reply's row;
+// and a tile whose paragraph its width breaks onto a second line reaching
+// it.
 export function repliesLook() {
   const step = parseFloat(window.e2e.themed('width', '--spacing'))
   const problems = []
@@ -117,9 +118,9 @@ export function repliesLook() {
     const style = getComputedStyle(column)
     const left = column.getBoundingClientRect().left + column.clientLeft + parseFloat(style.paddingLeft)
     const reach = 0.9 * (column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
-    const tiles = [...message.querySelectorAll('[data-testid=reply-tile], [data-testid=empty-reply]')]
-    const dot = message.querySelector('[data-testid=typing-dot]')
-    if (!tiles.length && !dot) problems.push(`${where} with nothing drawn`)
+    const tiles = [...message.querySelectorAll('[data-testid=reply-tile], [data-testid=empty-reply], [data-testid=typing]')]
+    const dot = message.querySelector('[data-slot=typing-dot]')
+    if (!tiles.length) problems.push(`${where} with nothing drawn`)
     tiles.forEach((tile, at) => {
       const box = tile.getBoundingClientRect()
       near(`${where}'s tile ${at + 1}, its left from the column's room`, box.left - left, 0)
@@ -127,7 +128,7 @@ export function repliesLook() {
       const broken = [...tile.querySelectorAll('p')].some((paragraph) => !paragraph.querySelector('br') && paragraph.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(paragraph).lineHeight))
       if (broken) near(`${where}'s tile ${at + 1}, its words broken by its width, its width`, box.width, reach)
     })
-    if (dot) near(`${where}'s typing indicator, its first dot from the column's room`, dot.getBoundingClientRect().left - left, 4.5 * step)
+    if (dot) near(`${where}'s dots, the first from the column's room`, dot.getBoundingClientRect().left - left, 1 + 3.5 * step)
     for (const time of message.querySelectorAll('time')) near(`${where}'s time, its words from the column's room`, wordsLeft(time) - left, step)
   })
   return problems

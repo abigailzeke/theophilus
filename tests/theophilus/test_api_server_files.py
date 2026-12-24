@@ -668,7 +668,7 @@ def test_a_busy_turn_is_refused_before_a_file_is_looked_for(world):
 
 def test_unknown_file_is_an_error_event_once_the_stream_has_begun(
         workspace):
-    def chat(text, conversation_id, files=(), *, on_text):
+    def chat(text, conversation_id, files=(), *, on_text, recorded):
         # Long enough for the stream to begin with a keep-alive.
         time.sleep(0.3)
         raise AttachmentRefused("the memory's own words, with an ID")
@@ -688,7 +688,7 @@ def test_files_are_passed_to_the_chat_turn_only_when_a_message_names_any(
         workspace):
     calls = []
 
-    def chat(text, conversation_id, *, on_text):
+    def chat(text, conversation_id, *, on_text, recorded):
         # A Chat turn of before files, as a drive's server has one.
         calls.append((text, conversation_id))
         return REPLY

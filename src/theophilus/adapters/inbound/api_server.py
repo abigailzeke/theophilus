@@ -535,9 +535,10 @@ class ApiServer:
 
     start serves it on a thread of its own, and stop ends it.
 
-    chat: the Chat turn. Called with the text, the conversation ID and
-        on_text, and files, the IDs of a message's files, only when it
-        names any; returns the Reply.
+    chat: the Chat turn. Called with the text, the conversation ID,
+        on_text and recorded, which it tells once the message is recorded,
+        and files, the IDs of a message's files, only when it names any;
+        returns the Reply.
     naming: Naming, which confirms the two names.
     names: returns the confirmed names, or None.
     default_agent_name: the agent's label until the names are confirmed.
@@ -614,6 +615,9 @@ class ApiServer:
     board: the file board, which the reply's stream of each message
         watches for the files presented in its turn. With None, a board of
         its own, to which nothing is published.
+    features: returns the names of the features on trial that the settings
+        file turns on, which the App is told with the names. None by
+        default.
     """
 
     def __init__(self, *,
@@ -666,8 +670,11 @@ class ApiServer:
                  Callable[[str], Attachment | None] | None = None,
                  clock: Callable[[], datetime] =
                  lambda: datetime.now().astimezone(),
-                 board: FileBoard | None = None) -> None:
+                 board: FileBoard | None = None,
+                 features: Callable[[], tuple[str, ...]] =
+                 lambda: ()) -> None:
         self.chat = chat
+        self.features = features
         self.board = board if board is not None else FileBoard()
         self.files = files
         self.outputs = None if files is None else Outputs(files)
@@ -1494,10 +1501,12 @@ class _Handler(BaseHTTPRequestHandler):
         files a list of one to MOST_FILES distinct strings, the IDs POST
         /api/files gave; any other body is 400 "bad_request". With files,
         text may be empty or white space alone, and is kept as the empty
-        text. Responds with server-sent
-        events: "text" for each piece as it comes, then one "reply",
-        {"text", "context_tokens", "context_window"}, or one "error",
-        {"error", "message"}. In between:
+        text. Responds with server-sent events: "recorded", {}, once the
+        message is recorded, before the reply begins, so that the App knows
+        that the server has it; "text" for each piece as it comes; then one
+        "reply", {"text", "context_tokens", "context_window"}, or one
+        "error", {"error", "message"}. A message refused, or sent before and
+        answered, has no "recorded". In between:
 
           permission          a permission request starts to wait; the
                               request as GET /api/permissions lists it
@@ -1531,7 +1540,8 @@ class _Handler(BaseHTTPRequestHandler):
         notice. The permission events alone are also announced to every
         open App, since another device may answer. A quiet stream carries
         a comment every keep_alive seconds, so that a proxy does not close
-        it.
+        it; one may come before the message is recorded, and tells nothing
+        of it.
 
         One message is answered at a time: another is refused at once with
         409 "busy", or "wrapping_up" while a wrap-up holds the turn. A
@@ -1603,6 +1613,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # Chat turn of before files is called as it always was.
                 reply = api.chat(body["text"], body["id"],
                                  on_text=events.text,
+                                 recorded=events.recorded,
                                  **({"files": tuple(body["files"])}
                                     if "files" in body else {}))
                 # Hold the numbers before the permission events are drained,
@@ -2359,8 +2370,9 @@ class _LastContext:
 class _Events:
     """The server-sent events of one message's reply.
 
-    The response's headers go out with the first event. Between begin and
-    end, a keep-alive comment is sent whenever keep_alive seconds pass
+    The response's headers go out with the first event or keep-alive
+    comment, and ask a proxy in between to hold nothing back. Between begin
+    and end, a keep-alive comment is sent whenever keep_alive seconds pass
     without a write. Once the caller has gone, events are dropped and
     nothing is raised, so the turn runs to its end. An event that is not
     serialisable as JSON raises."""
@@ -2374,7 +2386,7 @@ class _Events:
         self._last = time.monotonic()
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
-        # Extra response headers, besides Content-Type and Cache-Control.
+        # Extra response headers, besides those of every event stream.
         self.headers: dict[str, str] = {}
 
     @property
@@ -2391,6 +2403,10 @@ class _Events:
         self._done.set()
         if self._thread is not None:
             self._thread.join()
+
+    def recorded(self) -> None:
+        """Send "recorded": the message this stream answers is recorded."""
+        self.send("recorded", {})
 
     def text(self, piece: str) -> None:
         self.send("text", {"text": piece})
@@ -2439,6 +2455,7 @@ class _Events:
                 handler.send_header("Content-Type",
                                     "text/event-stream; charset=utf-8")
                 handler.send_header("Cache-Control", "no-store")
+                handler.send_header("X-Accel-Buffering", "no")
                 for name, value in self.headers.items():
                     handler.send_header(name, value)
                 handler.end_headers()
@@ -2873,14 +2890,19 @@ def _names(api: ApiServer) -> dict[str, Any]:
     """GET /api/names: {"confirmed", "agent", "user", "photo"}.
 
     Before the names are confirmed, "agent" is the default label and
-    "user" null. "photo" is the photo's version, or null."""
+    "user" null. "photo" is the photo's version, or null. While the
+    settings file turns on any feature on trial, "features" lists the names
+    of those that are on: the App reads this answer first of all as it
+    starts. With none on, the answer has no such member."""
     names = api.names()
     if names is None:
         read = {"confirmed": False, "agent": api.default_agent_name,
                 "user": None}
     else:
         read = {"confirmed": True, "agent": names.agent, "user": names.user}
-    return {**read, **_photo_member(api)}
+    features = api.features()
+    return {**read, **_photo_member(api),
+            **({"features": list(features)} if features else {})}
 
 
 def _photo_member(api: ApiServer) -> dict[str, str | None]:

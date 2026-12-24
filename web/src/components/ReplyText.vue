@@ -9,19 +9,25 @@
 // session's reply, its tiles are the pale ones, and its words, links and
 // marks take their grey.
 //
+// While `more` of it is to come, the three dots stand after its last tile,
+// in a tile of their own, where its next words will stand. Before any tile
+// they are the reply's first. Given `drawn`, its first `drawn` tiles alone
+// are drawn.
+//
 // The tiles are for the eye alone: the reply is one message, named once by
 // whoever draws it, and reply-text holds its words alone.
 import { computed } from 'vue'
+import { TypingDots } from '@/components/ui/typing-dots'
 import { replyTiles } from '../lib/markdown'
 import AgentTile from './AgentTile.vue'
 
-const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean; sure?: number }>()
+const props = defineProps<{ text: string; quiet?: boolean; arriving?: boolean; sure?: number; more?: boolean; drawn?: number }>()
 
 const tiles = computed(() => {
   const cut = replyTiles(props.text, !props.arriving, props.sure)
   // A whole reply with no block to draw, as one that is a horizontal rule
   // alone, keeps one empty tile.
-  return cut.length || props.arriving ? cut : ['']
+  return cut.length || props.arriving ? cut.slice(0, props.drawn) : ['']
 })
 
 // A's rhythm for a reply's Markdown inside a tile: the tile's own size and
@@ -36,9 +42,10 @@ const PROSE =
 </script>
 
 <template>
-  <div v-if="tiles.length" data-testid="reply-text" class="flex min-w-0 flex-col items-start gap-1">
+  <div v-if="tiles.length || more" data-testid="reply-text" class="flex min-w-0 flex-col items-start gap-1">
     <AgentTile v-for="(html, index) in tiles" :key="index" data-testid="reply-tile" :quiet="quiet" :first="index === 0">
       <div v-if="html" :class="PROSE" v-html="html"></div>
     </AgentTile>
+    <AgentTile v-if="more" data-testid="typing" aria-hidden="true" :first="!tiles.length"><TypingDots /></AgentTile>
   </div>
 </template>

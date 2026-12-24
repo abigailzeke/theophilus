@@ -156,10 +156,10 @@ async function run(theme) {
     await page.type('#name-user', 'Ines')
 
     // The first words, as they are written: their paragraph, not yet
-    // whole, is not drawn, and the typing indicator stands for it.
+    // whole, is not drawn, and the three dots stand for it.
     await page.click('[data-testid=names-form] button[type=submit]')
     await page.waitForSelector('#composer-text')
-    await page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    await page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     assert.equal(await page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
     assert.equal(await page.$eval('#composer-text', (box) => box.placeholder), 'Message Rowan')
     assert.equal(await page.$eval('#open-settings', (button) => button.getAttribute('aria-label')), 'Settings')
@@ -177,7 +177,7 @@ async function run(theme) {
     await screen('02-first-words-writing', 'the first words being written')
     release()
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'How would you like me to be?')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
     // The value of the context's ring, in the box to type in: 2,000 of
     // 200,000 tokens is 1%.
     await page.waitForFunction(() => document.querySelector('[data-testid=context-ring] [role=meter]')?.getAttribute('aria-valuenow') === '1')

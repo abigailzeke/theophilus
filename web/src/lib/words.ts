@@ -939,9 +939,9 @@ export const W = {
     you: 'You',
     sending: 'Sending…',
     emptyReply: 'The reply was empty.',
-    // Accessible name of the typing indicator, shown in the agent's place
-    // while a reply is on its way.
-    typing: (agent: string) => (agent ? `${agent} is typing` : 'The agent is typing'),
+    // Said once to screen readers, politely, while a reply is on its way,
+    // beside the three dots, which they pass over.
+    replying: (agent: string) => (agent ? `${agent} is replying` : 'The agent is replying'),
     // Name of the round button with a down arrow that takes the
     // conversation back to its latest message.
     latest: 'Jump to latest',

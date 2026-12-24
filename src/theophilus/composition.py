@@ -744,7 +744,8 @@ class Theophilus:
             port=self.configuration.port, hosts=self.configuration.hosts,
             notices=self.notices, files=self._files_of["api_server"],
             record_attachment=api.record_attachment,
-            attachment=api.attachment, clock=self._clock, board=self.board)
+            attachment=api.attachment, clock=self._clock, board=self.board,
+            features=_features_of(self._api_settings))
         self._lock_file = _locked(self.configuration.memory_dir)
             # Run files a killed process left, cleared once no other start
             # holds this memory.
@@ -935,6 +936,14 @@ def _names_of(settings: Any) -> Callable[[], Parties | None]:
     def names() -> Parties | None:
         return settings.read().names
     return names
+
+
+def _features_of(settings: Any) -> Callable[[], tuple[str, ...]]:
+    """Return a reader of the names of the features on trial that are on,
+    through one caller's settings proxy."""
+    def features() -> tuple[str, ...]:
+        return settings.read().features_on
+    return features
 
 
 def _models_of(settings: Any) -> Callable[[], dict[str, str]]:

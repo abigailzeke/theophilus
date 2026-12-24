@@ -254,6 +254,22 @@ def test_with_no_names_saved_the_start_names_no_party(tmp_path):
     assert log == [("recover_tasks",)]
 
 
+def test_a_feature_the_settings_file_turns_on_reaches_the_app_as_it_starts(
+        tmp_path, started):
+    config = placed(tmp_path)
+    config.settings_dir.mkdir(mode=0o700)
+    settings = UserSettings(config.settings_dir)
+    settings.save_names(Parties("Lark", "Ana Lima"))
+    theophilus = started(config)
+    assert "features" not in request(theophilus, "GET", "/api/names")[1]
+    # Written by the user's hand while the server runs.
+    settings.path.write_text(json.dumps({
+        **json.loads(settings.path.read_text()),
+        "features": {"paced_bubbles": True}}))
+    assert request(theophilus, "GET", "/api/names")[1]["features"] == [
+        "paced_bubbles"]
+
+
 def test_a_memory_the_key_does_not_open_stops_the_start(tmp_path, started):
     config = placed(tmp_path)
     started(config).stop()
@@ -297,8 +313,9 @@ def test_shutdown_stops_the_run_in_flight_and_closes_the_memory(tmp_path):
     theophilus.stop()
     sending.join(20)
     assert runner.runs[0].stopped.is_set()
-    assert answered == [(200, [("error", {"error": "call_failed",
-                                          "message": TOLD["call_failed"]})])]
+    assert answered == [(200, [
+        ("recorded", {}), ("error", {"error": "call_failed",
+                                     "message": TOLD["call_failed"]})])]
     with pytest.raises(MemoryUnavailable):
         theophilus.memory.read_messages()
     with pytest.raises(ConnectionRefusedError):
@@ -397,8 +414,8 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
     status, sent = request(theophilus, "POST", "/api/messages",
                            {"id": "m-1", "text": FIRST})
     assert status == 200
-    *pieces, (last, reply) = sent
-    assert len(pieces) > 1
+    first, *pieces, (last, reply) = sent
+    assert first == ("recorded", {}) and len(pieces) > 1
     assert "".join(data["text"] for _, data in pieces) == FIRST_REPLY
     assert last == "reply" and reply["text"] == FIRST_REPLY
     assert 0 < reply["context_tokens"] < reply["context_window"]
@@ -482,7 +499,7 @@ def test_the_entry_point_serves_until_a_signal_stops_it(tmp_path,
                     {"agent": "Lark", "user": "Ana Lima"})[0] == 200
         status, data = http(address, "POST", "/api/messages",
                             {"id": "m-1", "text": "Good morning."})
-        assert (status, events(data)) == (200, [("error", {
+        assert (status, events(data)) == (200, [("recorded", {}), ("error", {
             "error": "provider_unavailable",
             "message": TOLD["provider_unavailable"]})])
         process.send_signal(signal_number)

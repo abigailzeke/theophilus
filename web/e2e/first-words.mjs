@@ -156,7 +156,7 @@ async function run(variant) {
 
     // Written as any message of the agent's is, with Send held.
     await waitText(page, '[data-testid=agent-message] [data-testid=message-text]', 'Good evening, Sam. I am Theo.')
-    assert.ok(await page.$('[data-testid=replying]'), 'the first words are shown as being written')
+    assert.ok(await page.$('[data-testid=agent-message] [aria-busy=true]'), 'the first words are shown as being written')
     assert.equal(await page.$('[data-testid=conversation-none]'), null, 'the line for an empty session is gone while they are written')
     assert.equal(await page.$('[data-testid=user-message] [data-testid=message-text]'), null, 'no message of the user’s comes before them')
     await page.type('#composer-text', 'Calm and brief, please.')
@@ -193,7 +193,7 @@ async function run(variant) {
     await sampling
     const parts = drawn.filter((text) => text.includes('I keep our') && !text.includes('How would you like me to be?'))
     assert.deepEqual(parts, [], 'a paragraph is drawn only once it is whole')
-    await page.waitForFunction(() => !document.querySelector('[data-testid=replying]'))
+    await page.waitForFunction(() => !document.querySelector('[data-testid=agent-message] [aria-busy=true]'))
     await waitText(page, '[data-testid=context-ring] [data-testid=meter-ring-says]', '6%')
     assert.equal(stub.state.firstWordsStarts, 1)
     assert.deepEqual(
@@ -316,8 +316,8 @@ async function run(variant) {
     await second.page.click('[data-testid=names-form] button[type=submit]')
     await second.page.waitForSelector('#composer-text')
     // Being written, and then failed: nothing of their unfinished paragraph
-    // is drawn, the typing indicator standing for it.
-    await second.page.waitForSelector('[data-testid=agent-message] [data-testid=replying]')
+    // is drawn, the three dots standing for it.
+    await second.page.waitForSelector('[data-testid=agent-message] [aria-busy=true]')
     assert.equal(await second.page.$('[data-testid=agent-message] [data-testid=reply-tile]'), null, 'nothing of a paragraph not yet whole is drawn')
     assert.deepEqual(await second.page.evaluate(repliesLook), [], `${variant.name}: a reply of its dots alone, where it stands`)
     await waitFor(() => failing.state.firstWordsStarts === 1 && failing.state.writing === null)

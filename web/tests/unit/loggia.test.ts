@@ -18,6 +18,7 @@ import { W } from '../../src/lib/words'
 import { request } from './fake'
 import { heard } from './forms'
 import { pastTheMountingMillisecond } from './kit-mount'
+import { desktop, media } from './media'
 
 // The store the conversation and Update now are drawn from: the fake
 // API's, held here so that each test can set what the server holds.
@@ -315,8 +316,7 @@ describe('"Update now", at the top, in New session’s place', () => {
     fake.store.state.streaming = false
     const newSession = vi.spyOn(fake.api, 'newSession')
     newSession.mockClear()
-    // jsdom has no matchMedia: a device with a keyboard and a pointer.
-    window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+    media(desktop)
     const { default: App } = await import('../../src/App.vue')
     const { root, app } = mounted(App)
     await flush()

@@ -45,8 +45,11 @@ const props = defineProps<{
 
 const version = computed(() => (props.photo !== undefined ? props.photo : (store.state.names?.photo ?? null)))
 const photoSrc = computed(() => (version.value && version.value !== store.photoFailure.version ? photoPath(version.value) : null))
-function loadFailed() {
-  if (version.value) store.photoFailed(version.value)
+// Notes the version the photo asked for, since its failure may come once
+// another has been set, or none.
+function loadFailed(event: Event) {
+  const { version: asked } = (event.currentTarget as HTMLElement).dataset
+  if (asked) store.photoFailed(asked)
 }
 
 // The name's first letter or digit, capitalised.
@@ -72,6 +75,6 @@ const initial = computed(() => {
     <span data-testid="portrait-fallback" class="absolute inset-0 grid place-items-center bg-niche-bottom bg-linear-to-b from-niche-top to-niche-bottom font-heading text-[42cqw] leading-none font-medium text-niche-foreground"
       ><span data-testid="portrait-initial">{{ initial }}</span></span
     >
-    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="absolute inset-0 size-full object-cover" :src="photoSrc" alt="" decoding="async" @error="loadFailed" />
+    <img v-if="photoSrc" :key="photoSrc" data-testid="portrait-photo" class="absolute inset-0 size-full object-cover" :src="photoSrc" :data-version="version" alt="" decoding="async" @error="loadFailed" />
   </span>
 </template>
