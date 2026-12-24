@@ -172,7 +172,7 @@ def test_a_request_that_may_be_read_in_two_ways_is_refused(server, name,
 
 
 def test_a_length_that_is_no_number_is_refused(agent):
-    for length in ("-5", "+5", "0x10", "1.5", ""):
+    for length in ("-5", "+5", "0x10", "1.5", "5\xb2", ""):
         answer = agent.send(DISCOVER, content_length=length)
         assert (answer.status, answer.code) == (400, -32600)
 
@@ -193,6 +193,15 @@ def test_a_body_over_eight_mebibytes_is_refused(agent):
     assert agent.send(DISCOVER, body=padded.ljust(largest)).status == 200
     answer = agent.send(DISCOVER, body=padded.ljust(largest + 1))
     assert answer.status == 413
+
+
+def test_a_body_shorter_than_its_length_is_refused(server):
+    """Though what there is of it is a whole message: its caller ended it
+    before it was done."""
+    length = len(json.dumps(DISCOVER))
+    sent = _discover(server).replace(b"Content-Length: %d" % length,
+                                     b"Content-Length: %d" % (length + 1))
+    assert _told(server, sent) == (400, -32600)
 
 
 HEAD = (f"POST /mcp HTTP/1.1\r\nHost: localhost:%d\r\nAuthorization: Bearer "
@@ -360,6 +369,7 @@ def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
     ("a:\r" * 5_000, 400),
     # A line that is no header of HTTP's, whatever comes after it.
     ("no colon", 400), (": no name", 400), ("\xff\0: \xfe\0", 400),
+    ("\xff: a", 400), ("X\0: a", 400),
     ("X-More : a blank before the colon", 400), ("X-More\t: and a tab", 400),
     ("X-More: a\r\n b", 400),
     (" X-More: a", 400), ("From here: to there", 400),
