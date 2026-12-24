@@ -3,8 +3,9 @@
 Each has a kind, which a host acts on, and a message. A function of the
 agent's words its message for the model: what is wrong, and what to do
 next. No message holds a value it was given, nor anything that is stored,
-but for a LIMIT_REACHED, which gives the agent the moments to choose from. A
-character that cannot be seen is named by its code point."""
+but for a LIMIT_REACHED, which gives the agent the moments to choose from, and
+an UNKNOWN_NAME, which gives it the names that are nearest. A character that
+cannot be seen is named by its code point."""
 
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"
@@ -14,6 +15,7 @@ VERSION_CONFLICT = "version_conflict"
 LIMIT_REACHED = "limit_reached"
 OUT_OF_TIME = "out_of_time"
 STORAGE_UNAVAILABLE = "storage_unavailable"
+UNKNOWN_NAME = "unknown_name"
 
 
 class Failure(Exception):

@@ -1,10 +1,12 @@
-"""An episode: how it is written, on the day it was said, and the hour a day
-starts, which is kept with the first."""
+"""An episode: how it is written, on the day it was said, and the row by which
+it is given; and the hour a day starts, which is kept with the first."""
 
 from dataclasses import replace
+from typing import Any
 
-from palace.core.times import day_of, days_told_of
-from palace.ports.db import DayStart, NewEpisode, Unit
+from palace.core.ids import ENTITY, EPISODE, shown_id
+from palace.core.times import day_of, days_told_of, shown_time
+from palace.ports.db import DayStart, Episode, NewEpisode, Unit
 from palace.ports.names import alike
 
 
@@ -41,3 +43,16 @@ def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
         name: any(subject for other, subject in episode.mentions.items()
                   if alike(other) == each)
         for each, name in held.items()})
+
+
+def episode_row(episode: Episode) -> dict[str, Any]:
+    """No event joins it yet."""
+    return {
+        "id": shown_id(EPISODE, episode.number),
+        "day": episode.day.isoformat(), "time": shown_time(episode.time),
+        "from": episode.told_from, "to": episode.told_to,
+        "kind": episode.kind, "lasting": episode.lasting,
+        "said_by": episode.said_by, "text": episode.text,
+        "entities": [{"id": shown_id(ENTITY, number), "name": name}
+                     for number, name in episode.names.items()],
+        "mentions": list(episode.mentions), "event": None}

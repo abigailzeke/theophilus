@@ -22,7 +22,7 @@ from typing import Any
 from palace.core import limits
 from palace.core.cursors import cursor_of, longest, places_of
 from palace.core.edits import edited
-from palace.core.episodes import start_hour
+from palace.core.episodes import episode_row, start_hour
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
@@ -34,7 +34,7 @@ from palace.core.failures import (
     Failure,
     invalid,
 )
-from palace.core.ids import MESSAGE, MOMENT, number_of, shown_id
+from palace.core.ids import EPISODE, MESSAGE, MOMENT, number_of, shown_id
 from palace.core.json_text import size
 from palace.core.matches import (
     KINDS,
@@ -51,6 +51,7 @@ from palace.core.moments import (
     said,
 )
 from palace.core.parties import named
+from palace.core.people import meant
 from palace.core.texts import kept_text, seen_text, with_line_feeds
 from palace.core.times import Days, given_days, given_time, shown_time
 from palace.core.versions import Clock, made_now
@@ -243,6 +244,34 @@ class Memory:
                           f"{len(parts)}.")
         return _part(message, parts[part - 1], part, len(parts))
 
+    def list_episodes(self, about: Sequence[str] = (),
+                      first_day: str | None = None,
+                      last_day: str | None = None, kind: str | None = None,
+                      lasting: bool | None = None, cursor: str | None = None,
+                      *, gone: Gone = _waiting) -> dict[str, Any]:
+        """A page of the episodes, the last in the order of the log first: of
+        those that name everyone in about, that were said on a day from
+        first_day to last_day, both included, or tell of one, and that are of
+        the kind and lasting or not, as each of these is given."""
+        first, last = given_days(first_day, last_day)
+        asked = ["list_episodes", about, first_day, last_day, kind, lasting]
+        before = None if cursor is None else \
+            places_of(asked, (EPISODE,), cursor)[EPISODE]
+        with _read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            people = unit.entities() if about else []
+            newest, after = before or (unit.newest_episode(), None)
+            found = unit.episodes(
+                newest=newest, after=after, most=limits.PAGE + 1,
+                about=[meant(people, each, f"about[{place}]")
+                       for place, each in enumerate(about)],
+                first=first, last=last, kind=kind, lasting=lasting)
+        rows = _fitting([episode_row(episode) for episode in
+                         found[:limits.PAGE]], (EPISODE,))
+        return {"rows": rows, "next": cursor_of(asked, {
+            EPISODE: (newest, found[len(rows) - 1].number)})
+            if len(rows) < len(found) else None}
+
     def read_instructions(self, version: int | None = None, *,
                           gone: Gone = _waiting) -> dict[str, Any]:
         """The instructions as they are, or as that version has them, and
@@ -429,15 +458,17 @@ def _fitting(rows: Sequence[dict[str, Any]],
 def _part(message: Message, text: str, part: int,
           parts: int) -> dict[str, Any]:
     """The result of read_message: the message's row, with this text."""
+    return {"message": _message_row(message, text, parts > 1),
+            "part": part, "parts": parts}
+
+
+def _message_row(message: Message, text: str, cut: bool) -> dict[str, Any]:
     return {
-        "message": {
-            "id": shown_id(MESSAGE, message.number),
-            "time": shown_time(message.time), "sender": message.sender,
-            "name": message.name, "text": text, "cut": parts > 1,
-            "attachments": [{"name": each.name, "media_type":
-                             each.media_type} for each in
-                            message.attachments]},
-        "part": part, "parts": parts}
+        "id": shown_id(MESSAGE, message.number),
+        "time": shown_time(message.time), "sender": message.sender,
+        "name": message.name, "text": text, "cut": cut,
+        "attachments": [{"name": each.name, "media_type": each.media_type}
+                        for each in message.attachments]}
 
 
 def _parts(text: str, most: int, room: int) -> list[str]:
@@ -445,18 +476,22 @@ def _parts(text: str, most: int, room: int) -> list[str]:
     fewer where it would otherwise take more than room as it is written."""
     parts, start = [], 0
     while start < len(text) or not parts:
-        length = min(most, len(text) - start)
-        if size(text[start:start + length]) - 2 > room:
-            # The longest that fits, by halves: a longer part never takes
-            # less room.
-            fits, over = 1, length
-            while over - fits > 1:
-                middle = (fits + over) // 2
-                if size(text[start:start + middle]) - 2 > room:
-                    over = middle
-                else:
-                    fits = middle
-            length = fits
-        parts.append(text[start:start + length])
-        start += length
+        parts.append(_within(text[start:start + most], room))
+        start += len(parts[-1])
     return parts
+
+
+def _within(text: str, room: int) -> str:
+    """The text, or where it would take more than room as it is written the
+    longest beginning of it that does not, of one character at the least."""
+    if size(text) - 2 <= room:
+        return text
+    # By halves: a longer one never takes less room.
+    fits, over = 1, len(text)
+    while over - fits > 1:
+        middle = (fits + over) // 2
+        if size(text[:middle]) - 2 > room:
+            over = middle
+        else:
+            fits = middle
+    return text[:fits]

@@ -233,7 +233,7 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     (service.folder / f".{COPY}.new").mkdir()
     before = (service.folder / "memory.db").read_bytes()
     service.start()
-    assert len(service.agent.ask("tools/list").result["tools"]) == 6
+    assert len(service.agent.ask("tools/list").result["tools"]) == 7
     told = json.loads(service.host.call("record_message",
                                         **said("k", "a")).failure)
     assert (told["kind"], told["reason"]) == ("storage_unavailable",
@@ -241,6 +241,7 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     for tool, given in (("read_moments", {}), ("read_instructions", {}),
                         ("search_text", {"words": "a"}),
                         ("read_message", {"id": "message:1"}),
+                        ("list_episodes", {}),
                         ("keep_moment", {"what": "a", "note": "b"}),
                         ("edit_instructions", {"version": 0,
                                                "edits": added("a")})):

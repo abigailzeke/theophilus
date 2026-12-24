@@ -41,3 +41,8 @@ PAGE = 30
 # in characters.
 MATCH = 200 * TOKEN
 PART = 6_000 * TOKEN
+
+# The people that a list is asked to be about, and the names that are given in
+# the place of one that nobody holds.
+ABOUT = 5
+NEAREST = 5

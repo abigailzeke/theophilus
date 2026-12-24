@@ -4,8 +4,9 @@ the MCP server does, and the command restore. They know the ports alone.
   memory      the function of each tool
   matches     what a search finds, over every kind of record
   moments     a moment as the agent gives it and is given it
-  episodes    how an episode is written, on the day it was said
+  episodes    how an episode is written, and as the agent is given it
   parties     the user and the agent, made and named by their messages
+  people      whom a name or an ID stands for
   edits       the edits of a text
   texts       the text that the agent writes to be kept
   emoji       the emoji made with characters that show nothing
