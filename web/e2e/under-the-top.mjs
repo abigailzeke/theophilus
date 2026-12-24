@@ -16,16 +16,18 @@
 // from pixels over a view made black in light and white in dark, that ground
 // is the page's own at full strength at the top's upper edge, the
 // theme-color, and falls evenly from there to nothing at its foot, where no
-// line is drawn; and where the page is drawn beneath a phone's status area,
-// it is whole over that area, and falls evenly from its foot. Over a view all
-// black and all white each word of the top holds 4.5 to 1, and each mark and
-// the circle of the agent's initial 3 to 1. The words and marks hold it too,
-// taken off, against the least favourable pixel of their boxes while his
-// text, her tile, and a picture of his and one of hers, black in light and
-// white in dark, pass behind them; the memory line is in the ink. As his text
-// and her tile pass beneath the top, their letters are seen between the
-// glasses as much as the height lets them be: a quarter, half and three
-// quarters of the way down, by a quarter, by half and by three quarters.
+// line is drawn; and so it falls where the page is drawn beneath a phone's
+// status area, from the screen's own edge, behind the clock, which holds 4.5
+// to 1 over whatever passes beneath it, while no word and no control of the
+// top stands in that area, over any view. Over a view all black and all white
+// each word of the top holds 4.5 to 1, and each mark and the circle of the
+// agent's initial 3 to 1. The words and marks hold it too, taken off, against
+// the least favourable pixel of their boxes while his text, her tile, and a
+// picture of his and one of hers, black in light and white in dark, pass
+// behind them; the memory line is in the ink. As his text and her tile pass
+// beneath the top, their letters are seen between the glasses as much as the
+// height lets them be: a quarter, half and three quarters of the way down, by
+// a quarter, by half and by three quarters.
 // Where nothing is blurred, in a browser without the property or while the
 // user asks for less transparency or for more contrast, nothing of one is
 // seen there, nor through a glass, the arrow's to the latest message among
@@ -88,6 +90,9 @@ const profile = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-'))
 const pictures = await mkdtemp(path.join(tmpdir(), 'theophilus-under-the-top-pictures-'))
 const PICTURE = { light: path.join(pictures, 'black.png'), dark: path.join(pictures, 'white.png') }
 const SIDES = [768, 576]
+// A document, which the Files view lists and the reader draws.
+const DOCUMENT = path.join(pictures, 'plan.md')
+await writeFile(DOCUMENT, '# The plan\n\nThe first train leaves at 8:15.\n')
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -433,20 +438,90 @@ async function whereNothingIsBlurred({ size, viewport, theme }) {
   }
 }
 
-// 8. The page drawn beneath a phone's status area, which the ground hides
-// whole, and from whose foot it falls.
+// Puts the banner in the top, as the server falls silent, and gives what lets
+// the server answer again. The banner stays until the App next reads.
+async function bannerShown(page) {
+  const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
+  await page.setRequestInterception(true)
+  page.on('request', silence)
+  refuse('net::ERR_FAILED', '/api/messages')
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.waitForSelector(`${TOP} [data-testid=banner]`)
+  return async () => {
+    page.off('request', silence)
+    await page.setRequestInterception(false)
+  }
+}
+
+// 8. The page drawn beneath a phone's status area, up to the screen's own
+// edge, as from an iPhone's home screen. The phone draws its clock and its
+// signs there, over the page, black in light and white in dark, and no
+// browser here draws them: what is read is what lies where they stand, over a
+// view of the clock's own colour, than which nothing that passes is read
+// against less well. The area is an iPhone 17's, on whose screen the clock
+// and the signs stand from 26 to 39 below the edge.
 const STATUS_AREA = 62
+const CLOCK = { y: 25, height: 15 }
+const CLOCK_INK = { light: { colour: 'black', ink: [0, 0, 0, 1] }, dark: { colour: 'white', ink: [255, 255, 255, 1] } }
+// The words, the controls, the glasses and the band of an alert that the top
+// holds, how many they are, and those that begin above the area's foot.
+const heldInTheTop = (page) =>
+  page.$eval(TOP, (top, foot) => {
+    const parts = [...top.querySelectorAll('button, a, [data-slot=glass], [data-slot=alert]'), ...window.e2e.texts(top)]
+    const above = parts.filter((part) => part.getBoundingClientRect().top < foot).map((part) => part.id || part.dataset.testid || part.textContent.trim())
+    return { parts: parts.length, above }
+  }, STATUS_AREA)
 async function beneathTheStatusArea({ size, viewport, theme }) {
   const mode = `${size}, ${theme}`
-  const { page, close } = await open({ viewport, theme }, { withEarlier: false })
+  const { page, stub, close } = await open({ viewport, theme }, { withEarlier: false })
+  stub.state.outputs = [{ path: 'plan.md', at: DOCUMENT, changed: Date.now() }]
   try {
     const session = await page.createCDPSession()
     await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: STATUS_AREA } })
     await page.waitForFunction((area) => document.querySelector('[data-testid=top]').getBoundingClientRect().height > area + 44, {}, STATUS_AREA)
     await sleep(SETTLED)
     const { alpha } = await groundDrawn(page, CONVERSATION)
-    const furthest = furthestFromEven(alpha, STATUS_AREA * viewport.deviceScaleFactor)
-    record(`${mode}: where the page is drawn beneath the phone's status area, the top's ground is whole over all of it, and falls evenly from its foot to nothing at the top's`, furthest.off <= 0.02, JSON.stringify({ rows: alpha.length, ...furthest }))
+    const furthest = furthestFromEven(alpha)
+    record(`${mode}: where the page is drawn beneath the phone's status area, the top's ground is whole at the screen's own edge, and falls evenly from there to nothing at the top's foot`,
+      furthest.off <= 0.02, JSON.stringify({ rows: alpha.length, ...furthest }))
+    const { colour, ink } = CLOCK_INK[theme]
+    const [clock] = await overColour(page, CONVERSATION, colour, () => leastUnder(page, [{ ...CLOCK, x: 0, width: viewport.width, ink }]))
+    console.log(`  ${mode}: the phone's clock and signs, ${colour}, ${clock.ratio.toFixed(2)} to 1 at the least over a view all ${colour}`)
+    record(`${mode}: with the page beneath the phone's status area, the clock and the signs that the phone draws there, in ${colour}, hold 4.5 to 1 over the least favourable that can pass beneath them, a view all ${colour}`, clock.ratio >= 4.5, `${clock.ratio.toFixed(2)} to 1`)
+
+    // Every view, by way of one another, and last the conversation with the
+    // banner under its row.
+    const held = {}
+    const read = async (view) => {
+      await sleep(SETTLED)
+      held[view] = await heldInTheTop(page)
+    }
+    await read('the conversation')
+    await page.click('#open-files')
+    await page.waitForSelector('[data-testid=file-link]')
+    await read('the Files view')
+    await page.click('[data-testid=file-link]')
+    await page.waitForSelector(`${TOP} [data-testid=reader-share]`)
+    await read('the reader')
+    await page.click('#back-to-conversation')
+    await page.waitForSelector('[data-testid=file-link]')
+    await page.click('#back-to-conversation')
+    await page.waitForSelector('#open-settings')
+    await page.click('#open-settings')
+    await openSections(page, 'log')
+    await read('Settings')
+    await page.click('#open-log')
+    await page.waitForSelector(LOG)
+    await read('the log')
+    await page.click('#back-to-conversation')
+    await page.waitForSelector(SETTINGS)
+    await page.click('#back-to-conversation')
+    await page.waitForSelector(CONVERSATION)
+    const answered = await bannerShown(page)
+    await read('the banner')
+    await answered()
+    record(`${mode}: with the page beneath the phone's status area, no word, control, glass or band of the top's own stands in that area, over every view and with the banner`,
+      Object.values(held).every(({ parts, above }) => parts >= 3 && above.length === 0), JSON.stringify(held))
   } catch (error) {
     record(`${mode}: beneath the phone's status area, the walk`, false, error.message.split('\n')[0])
   } finally {
@@ -512,18 +587,12 @@ try {
       await page.$eval(CONVERSATION, (scroller) => (scroller.scrollTop = scroller.scrollHeight))
       await sleep(SETTLED)
       const grownFrom = await page.$eval('[data-testid=top]', (top) => top.getBoundingClientRect().height)
-      await page.setRequestInterception(true)
-      const silence = (request) => (new URL(request.url()).pathname === '/api/messages' ? request.abort() : request.continue())
-      page.on('request', silence)
-      refuse('net::ERR_FAILED', '/api/messages')
       await watchEnd(page)
-      await page.evaluate(() => window.dispatchEvent(new Event('online')))
-      await page.waitForSelector('[data-testid=top] [data-testid=banner]')
+      const answered = await bannerShown(page)
       await sleep(400)
       const ends = await endsWatched(page)
       const grownTo = await page.$eval('[data-testid=top]', (top) => top.getBoundingClientRect().height)
-      page.off('request', silence)
-      await page.setRequestInterception(false)
+      await answered()
       record(`${mode}: while the top grows by the banner, the conversation stands at its end in every frame, as it is about to be painted`,
         grownTo > grownFrom + 20 && ends.length > 3 && ends.every((below) => below < 1), JSON.stringify({ grownFrom, grownTo, frames: ends.length, worst: Math.max(...ends) }))
 

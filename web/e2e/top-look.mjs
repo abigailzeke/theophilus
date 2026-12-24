@@ -156,11 +156,11 @@ export async function groundDrawn(page, scroller) {
 }
 
 // The row of `alpha`, the ground's share row by row, that is furthest from
-// an even fade, from whole at the row `from` to none at the last: how far
-// off it is, which it is and what it is there.
-export function furthestFromEven(alpha, from = 0) {
+// an even fade, from whole at the first to none at the last: how far off it
+// is, which it is and what it is there.
+export function furthestFromEven(alpha) {
   return alpha.reduce((most, value, row) => {
-    const even = row < from ? 1 : 1 - (row + 0.5 - from) / (alpha.length - from)
+    const even = 1 - (row + 0.5) / alpha.length
     return Math.abs(value - even) > most.off ? { off: Math.abs(value - even), row, value, even } : most
   }, { off: 0, row: 0, value: alpha[0], even: 1 })
 }
@@ -182,14 +182,14 @@ async function shadowAtFoot(page, scroller) {
 // style, as topStyle reads it, each of its glasses, as the kit's page reads
 // one, and the top as drawn. At the top's upper edge the ground is at full
 // strength, to within 0.02, in the theme-color to within 2 in each channel,
-// so that a phone's status area, which the system paints in it, and the top
-// read as one surface. From there it falls evenly to nothing at the foot: in
-// every row it is within 0.02 of a fade that loses the same in each, so that
-// it has one strength over no stretch and ends in no line, nor in one where
-// the shadow of a glass would be cut: that runs on below the foot, at half
-// its strength just above it at the least. And over a view all black and all
-// white, in either theme, every word of the top holds 4.5 to 1, and every
-// mark and the circle of the initial 3 to 1.
+// so that a status area above the page, which a phone's system paints in it,
+// and the top read as one surface. From there it falls evenly to nothing at
+// the foot: in every row it is within 0.02 of a fade that loses the same in
+// each, so that it has one strength over no stretch and ends in no line, nor
+// in one where the shadow of a glass would be cut: that runs on below the
+// foot, at half its strength just above it at the least. And over a view all
+// black and all white, in either theme, every word of the top holds 4.5 to 1,
+// and every mark and the circle of the initial 3 to 1.
 export async function topLook(page, scroller) {
   const problems = await page.evaluate(topStyle)
   problems.push(...(await page.$$eval(`${TOP} [data-slot=glass]`, glassLook)))
