@@ -7,8 +7,10 @@ port, and only when the forgetting took, since a message may have attached
 it in between. A presented one's file is the agent's, and stays.
 
 A file is removed on what Theophilus knows of it, and never for want of a
-word on it: one that no attachment names is left. The memory may be a new
-one, or an older one put back, which knows nothing of what was sent since.
+word on it. The memory may be a new one, or an older one put back, which
+knows nothing of what was sent since. So waits is asked of each attachment
+too, which nothing is forgotten without; and the Files port removes none
+that a message was ever to carry. A file that no attachment names is left.
 
 The time is the clock's, an aware datetime, and what a port raises is
 raised. It announces nothing: an attachment no message names is in no
@@ -27,13 +29,16 @@ KEPT_FOR = timedelta(hours=24)
 
 def forgetting(*, memory: Memory, files: Files,
                clock: Callable[[], datetime],
+               waits: Callable[[str], bool] = lambda id: True,
                notices: Notices = UNHEARD) -> int:
     """Forget each attachment recorded more than KEPT_FOR ago that no
     message has named, removing a sent one's file once its forgetting
-    took. Returns how many were forgotten."""
+    took. waits returns whether the attachment with an ID is known, beyond
+    the memory's own word, to wait for its message still. Returns how many
+    were forgotten."""
     done = 0
     for attachment in memory.unattached_attachments(clock() - KEPT_FOR):
-        if memory.forget_attachment(attachment.id):
+        if waits(attachment.id) and memory.forget_attachment(attachment.id):
             done += 1
             if attachment.direction == "sent":
                 files.remove(attachment.path)

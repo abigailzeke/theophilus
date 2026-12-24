@@ -165,7 +165,7 @@ CASES = [(part, member) for part, interface in sorted(ALL.items())
 # What is recorded only when it fails: each goes with a call of the
 # memory's, or with a read of the App's, that has an entry of its own.
 SILENT = {f"conversation.{member}" for member in (
-    "add_messages", "add_waiting", "close", "count_at", "filled",
+    "add_messages", "add_waiting", "close", "count", "count_at", "filled",
     "forget_attachment", "holds", "save_update", "unfinished", "waiting")}
 
 

@@ -253,6 +253,10 @@ class SqliteConversation:
             return db.execute("SELECT 1 FROM messages WHERE id = ?",
                               (id,)).fetchone() is not None
 
+    def count(self) -> int:
+        with self._reading() as db:
+            return db.execute("SELECT count(*) FROM messages").fetchone()[0]
+
     def count_at(self, instant: datetime) -> int:
         with self._reading() as db:
             return db.execute("SELECT count(*) FROM messages WHERE time = ?",

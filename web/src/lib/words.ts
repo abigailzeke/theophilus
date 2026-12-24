@@ -767,6 +767,7 @@ const CALLS: Record<string, Call> = {
   'conversation.filled': plainCall('Opened the conversation', 'Opening the conversation'),
   'conversation.add_messages': plainCall('Added messages to the conversation', 'Adding a message to the conversation'),
   'conversation.holds': plainCall('Looked for a message in the conversation', 'Looking for a message in the conversation'),
+  'conversation.count': plainCall('Counted the conversation’s messages', 'Counting the conversation’s messages'),
   'conversation.count_at': plainCall('Counted messages in the conversation', 'Counting messages in the conversation'),
   'conversation.waiting': plainCall('Read the conversation’s files not yet sent', 'Reading the conversation’s files not yet sent'),
   'conversation.add_waiting': plainCall('Added a file to the conversation', 'Adding a file to the conversation'),
@@ -775,6 +776,7 @@ const CALLS: Record<string, Call> = {
   'conversation.save_update': plainCall('Recorded a memory update in the conversation', 'Recording a memory update in the conversation'),
   'conversation.attachment': plainCall('Read a file of the conversation', 'Reading a file of the conversation'),
   'conversation.close': plainCall('Closed the conversation', 'Closing the conversation'),
+  'conversation.waits_in_both': plainCall('Checked that a file was never sent', 'Checking that a file was never sent'),
   'files.keep': plainCall('Kept a file sent with your message', 'Keeping a file sent with your message'),
   'files.clear_unfinished': {
     done: (f) => [t((f.count('deleted') ?? 0) > 0 ? `Removed unfinished uploads: ${counted(f.count('deleted') ?? 0, 'file', 'files')}` : 'Found no unfinished uploads')],

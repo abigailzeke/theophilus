@@ -90,7 +90,7 @@ What the parts share:
   the API server stores and serves them through, and recorded in the
   memory. The Chat turn has each file a message is about to carry kept,
   and the Scheduler forgets those no message named in time, at start and at
-  the start of each day.
+  the start of each day, by the memory's word and the conversation record's.
 - A file the agent presents: the Tool server's present tool reads it
   through the Files port, records it in the memory for the message the
   API server is answering, the one it names in "answering", and publishes
@@ -646,8 +646,8 @@ class Theophilus:
                                  failures_alone=True),
             fell_behind=fell_behind, added=added)
         del palace
-        self._bring_level = recorder.proxy(
-            memory, "theophilus", "conversation").bring_level
+        self._kept = recorder.proxy(memory, "theophilus", "conversation")
+        self._bring_level = self._kept.bring_level
         memory_of = {caller: recorder.proxy(memory, caller, "memory")
                      for caller in ("chat_turn", "first_words", "naming",
                                     "wrap_up", "memory_task", "worker",
@@ -831,7 +831,8 @@ class Theophilus:
             clock=clock, log=self.log,
             forget=recorder.passing(partial(
                 forgetting, memory=scheduled,
-                files=self._files_of["scheduler"], clock=clock)))
+                files=self._files_of["scheduler"], clock=clock,
+                waits=self._kept.waits_in_both)))
         self.api: ApiServer | None = None
         self.tools: ToolServer | None = None
         self._lock_file: int | None = None

@@ -59,10 +59,15 @@ error in this module's own work is one more way for the record to be
 unavailable, and no other: it is told once, by its class, and raised as
 ConversationUnavailable.
 
+The record may hold more than the memory, where an older memory was put
+back. waits_in_both tells of a file only while the two hold the same
+messages, since either alone may be the older one.
+
 A message is kept with its sender's name as it is when the message is
 recorded, and one the record is filled or repaired with takes the name as
 it is then."""
 
+import contextlib
 import itertools
 import threading
 from collections.abc import Callable, Iterable, Iterator
@@ -143,6 +148,8 @@ class KeptMemory:
         # Which opening of the record is level with the memory, by its
         # number: any later one is behind until it is brought level.
         self._level: int | None = None
+        # Whether the memory held every message of the record as it was.
+        self._same = False
         self._fill_failed = False
         # The class of the error last told, until the record is level.
         self._told: type[Exception] | None = None
@@ -234,13 +241,25 @@ class KeptMemory:
                 f"the record was not brought level: "
                 f"{type(error).__name__}") from error
 
+    def waits_in_both(self, id: str) -> bool:
+        """Return whether a file is known to wait for its message still: the
+        record says so as well, and holds the messages that the memory
+        holds. False where that cannot be told."""
+        with self._lock, contextlib.suppress(ConversationUnavailable):
+            return self._record.filled() and self._is_level() and \
+                self._same and any(held.id == id
+                                   for held in self._record.waiting())
+        return False
+
     def _is_level(self) -> bool:
         return self._level == self._record.openings
 
-    def _levelled(self, opening: int, done: Levelled) -> Levelled:
+    def _levelled(self, opening: int, same: bool, done: Levelled) -> Levelled:
         """Take the record as level with the memory in this opening of it,
-        and return what was done."""
+        and return what was done. same is whether the memory holds every
+        message of the record too."""
         self._level = opening
+        self._same = same
         self._told = None
         if done.added:
             self._added()
@@ -281,16 +300,20 @@ class KeptMemory:
             # Tried again at the next start, and not before every message.
             self._fill_failed = True
             return None
-        return self._levelled(self._record.openings, Levelled(True, added))
+        return self._levelled(self._record.openings, True,
+                              Levelled(True, added))
 
     def _repair(self) -> Levelled | None:
         names = self._names()
         if names is None:
             return None
         opening = self._record.openings
-        missing = [message for instant in self._instants(names)
-                   for message in instant
-                   if not self._record.holds(message.id)]
+        held = 0
+        missing: list[RecordedMessage] = []
+        for instant in self._instants(names):
+            held += len(instant)
+            missing += (message for message in instant
+                        if not self._record.holds(message.id))
         if missing:
             self._record.add_messages(missing)
         waited = {attachment.id for attachment in self._record.waiting()}
@@ -306,7 +329,8 @@ class KeptMemory:
                 self._record.consolidation_state(opened) is not None:
             # An older memory was put back, in which it was not wrapped up.
             self._record.save_update(opened, None)
-        return self._levelled(opening, Levelled(False, len(missing)))
+        return self._levelled(opening, self._record.count() == held,
+                              Levelled(False, len(missing)))
 
     # What the memory holds, as the record keeps it.
 

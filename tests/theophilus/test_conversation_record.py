@@ -547,6 +547,56 @@ def test_what_the_record_had_lacked_is_told_as_it_is_added(unfilled):
     assert len(told) == 3
 
 
+# What is known to wait for its message.
+
+
+def test_a_file_is_known_to_wait_only_where_both_say_so_and_are_level(kept):
+    record = failing(kept)
+    assert not kept.memory.waits_in_both(file(6).id)
+    kept.memory.bring_level()
+    assert [number for number in range(1, 9)
+            if kept.memory.waits_in_both(file(number).id)] == [6, 7]
+    record.failing.add("add_messages")
+    reply(kept.memory)
+    assert not kept.memory.waits_in_both(file(6).id)
+    record.failing.clear()
+    kept.memory.bring_level()
+    assert kept.memory.waits_in_both(file(6).id)
+    record.failing.add("waiting")
+    assert not kept.memory.waits_in_both(file(6).id)
+    record.failing.clear()
+    kept.memory.record_message(said("s-open", 806, "", "with-it",
+                                    attachments=(file(6, minutes=230),)))
+    assert not kept.memory.waits_in_both(file(6).id)
+    kept.file.unlink()
+    assert not kept.memory.waits_in_both(file(7).id)
+
+
+@pytest.mark.parametrize("since", ["sent with a message", "never sent"])
+def test_nothing_is_known_to_wait_beside_an_older_memory(kept, tmp_path,
+                                                         since):
+    """The record has a message that the memory lacks, whatever became of the
+    file: and no later message changes that."""
+    kept.close()
+    older = shutil.copy(kept.root / "palace.db", tmp_path / "older.db")
+    kept = Kept(kept.root)
+    kept.memory.bring_level()
+    kept.memory.record_message(said(
+        "s-open", 800, "Later.", "later", attachments=(
+            file(6, minutes=230),) if since == "sent with a message" else ()))
+    kept.close()
+    shutil.copy(older, kept.root / "palace.db")
+    kept = Kept(kept.root)
+    kept.memory.bring_level()
+    exchanged(kept.memory, "s-open", 900, "And on.")
+    assert kept.memory.bring_level() is None
+    assert file(6).id in waits(
+        kept.palace.unattached_attachments(AT + timedelta(days=9)))
+    for number in (6, 7):
+        assert not kept.memory.waits_in_both(file(number).id)
+    kept.close()
+
+
 def test_what_a_port_raises_is_its_own_and_is_not_told_again(kept,
                                                              monkeypatch):
     told = []
@@ -604,7 +654,8 @@ def test_every_operation_is_followed_or_changes_nothing_the_app_reads():
     here, and not passed on unseen."""
     followed = {name for name, value in vars(KeptMemory).items()
                 if callable(value) and not name.startswith("_") and
-                "call" not in value.__code__.co_name} - {"bring_level"}
+                "call" not in value.__code__.co_name} - {
+                    "bring_level", "waits_in_both"}
     assert followed == {
         "record_message", "record_attachment", "forget_attachment",
         "begin_consolidation", "next_task", "complete_task", "fail_task",

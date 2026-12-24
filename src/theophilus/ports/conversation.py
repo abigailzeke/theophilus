@@ -192,6 +192,10 @@ class Conversation(ConversationReads, Protocol):
         """Return whether a message has this ID."""
         ...
 
+    def count(self) -> int:
+        """Return how many messages the record holds."""
+        ...
+
     def count_at(self, instant: datetime) -> int:
         """Return how many messages of one instant the record holds."""
         ...

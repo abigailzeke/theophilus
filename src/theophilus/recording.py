@@ -466,9 +466,9 @@ CONVERSATION = Table(Conversation, "conversation", (), {
     "fill": Member(
         "debug", lambda call: {"count": call.result} if _ok(call) else {}),
     **{name: Member(recorded=_failed_alone) for name in (
-        "filled", "add_messages", "holds", "count_at", "waiting",
+        "filled", "add_messages", "holds", "count", "count_at", "waiting",
         "add_waiting", "forget_attachment", "unfinished", "save_update",
-        "close")},
+        "close", "waits_in_both")},
     "bring_level": Member(
         "info", lambda call: {"created": call.result.filled,
                               "count": call.result.added}

@@ -1,8 +1,9 @@
 """The Forgetting, against the fakes of the Memory and Files ports: an
 attachment no message named within a day is forgotten, and a sent one's
-file removed once its forgetting took; and no other file under uploads/ is
-touched. And the Scheduler, which calls it at start and at the start of each
-day, and records it."""
+file removed once its forgetting took, unless it is not known to wait for
+its message still; and no other file under uploads/ is touched. And the
+Scheduler, which calls it at start and at the start of each day, and
+records it."""
 
 import threading
 from datetime import date, datetime, timedelta, timezone
@@ -42,8 +43,8 @@ def files():
     return FakeFiles()
 
 
-def forget(memory, files, now=LATER):
-    return forgetting(memory=memory, files=files, clock=lambda: now)
+def forget(memory, files, now=LATER, **given):
+    return forgetting(memory=memory, files=files, clock=lambda: now, **given)
 
 
 def test_kept_for_a_day():
@@ -110,6 +111,22 @@ def test_a_file_named_as_it_is_forgotten_is_never_removed(files):
     named = sent(memory, files, "0123456789abcdef")
     assert forget(memory, files) == 0
     assert files.removed == [] and named.path in files.files
+
+
+def test_only_what_is_known_to_wait_beyond_the_memorys_word_is_forgotten(
+        memory, files):
+    """An older memory holds as waiting what was sent since."""
+    waits = sent(memory, files, "0123456789abcdef")
+    unsure = sent(memory, files, "1123456789abcdef")
+    unsure_too = presented(memory, files, "2123456789abcdef")
+    asked = []
+    assert forget(memory, files, waits=lambda id: asked.append(id) or
+                  id == waits.id) == 1
+    assert sorted(asked) == [waits.id, unsure.id, unsure_too.id]
+    assert files.removed == [waits.path]
+    for left in (unsure, unsure_too):
+        assert memory.attachment(left.id) == left
+        assert left.path in files.files
 
 
 def test_a_file_that_a_message_was_to_carry_stays_whatever_the_memory_says(
