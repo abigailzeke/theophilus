@@ -77,9 +77,8 @@ const SETTLED = 350
 // and 35 more for each of its characters.
 const REPLY = ['The dome is free at 10:30 on Friday.', 'I would go up first, before the heat. Shall I book it?', 'The Baptistery is next door, and opens at 8:15.']
 const WAITS = [2590, 2345]
-// A reply of five tiles, and how long each after the first would wait by
-// itself, longer together than the 10 s a reply's tiles are held at the
-// most: with the feature on, some of it is held for all of them.
+// A reply of five tiles, and how long each after the first waits: with the
+// feature on, some of it is held for 12.6 s.
 const LONG = [
   REPLY[0],
   'Go up first. It is cool then. The queue is short. The light is good.',
