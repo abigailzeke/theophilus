@@ -559,6 +559,34 @@ def test_the_hour_is_kept_once_and_for_good(connection):
             connection.execute(statement)
 
 
+def test_whatever_works_out_a_day_keeps_to_the_hour_that_was_kept(database):
+    """The day of a message, what bounds a search, and the next episode,
+    though the settings give another hour by then."""
+    hour = [4]
+    memory = Memory(database, lambda: hour[0])
+    record(memory, "harbour", time="2026-12-07T03:30:00+08:00")
+
+    def days():
+        [row] = memory.search_text("harbour", ["message"])["rows"]
+        found = [day for day in ("2026-12-06", "2026-12-07") if
+                 memory.search_text("harbour", ["message"], day, day)["rows"]]
+        assert found == [row["day"]]
+        return row["day"]
+
+    assert days() == "2026-12-06"
+    hour[0] = 3
+    assert days() == "2026-12-07"
+    hour[0] = 4
+    told(database, start=DayStart(4, "variable"))
+    hour[0] = 0
+    assert days() == "2026-12-06"
+    told(database, start=DayStart(0, "file"), told_from="2026-12-07T03:30")
+    assert _held(database, "episode:2").day == date(2026, 12, 6)
+    assert database._connection.execute(
+        "SELECT told_first_day, told_last_day FROM episodes WHERE id = 2"
+        ).fetchall() == [("2026-12-06", "2026-12-06")]
+
+
 # An episode as the core writes it.
 
 def _held(database, id="episode:1"):

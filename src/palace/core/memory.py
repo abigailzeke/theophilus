@@ -22,6 +22,7 @@ from typing import Any
 from palace.core import limits
 from palace.core.cursors import cursor_of, longest, places_of
 from palace.core.edits import edited
+from palace.core.episodes import start_hour
 from palace.core.excerpts import excerpt
 from palace.core.failures import (
     KEY_CONFLICT,
@@ -51,14 +52,7 @@ from palace.core.moments import (
 )
 from palace.core.parties import named
 from palace.core.texts import kept_text, seen_text, with_line_feeds
-from palace.core.times import (
-    day_ends,
-    day_of,
-    day_starts,
-    given_day,
-    given_time,
-    shown_time,
-)
+from palace.core.times import Days, given_days, given_time, shown_time
 from palace.core.versions import Clock, made_now
 from palace.core.words import words as words_of
 from palace.ports.db import (
@@ -114,9 +108,11 @@ class _Unheard:
 
 
 class Memory:
-    """The memory in database. day_start_hour gives the hour a day starts,
-    and is asked each time it is needed. log is told of what the agent
-    writes, and clock gives the time, an aware one."""
+    """The memory in database. day_start_hour gives the hour a day starts by
+    the settings, and is asked each time it is needed, before a unit opens:
+    it holds until the memory keeps one of its own, with the first episode.
+    log is told of what the agent writes, and clock gives the time, an aware
+    one."""
 
     def __init__(self, database: Database, day_start_hour: Callable[[], int],
                  log: Log = _Unheard(),
@@ -162,33 +158,26 @@ class Memory:
                     *, gone: Gone = _waiting) -> dict[str, Any]:
         """A page of the records that hold any of the words, of those from
         first_day to last_day, both included."""
-        first, last = (
-            None if day is None else given_day(day, f"The {which} day")
-            for day, which in ((first_day, "first"), (last_day, "last")))
-        if first and last and first > last:
-            raise invalid("The first day is after the last. Give the "
-                          "earlier of the two as the first.")
+        first, last = given_days(first_day, last_day)
         search = [words, sorted(kinds), first_day, last_day]
         looked_for = words_of(words)
         places = None if cursor is None else places_of(search, kinds, cursor)
         if not looked_for:
             return {"rows": [], "next": None}
-        hour = self._day_start_hour()
+        running = self._day_start_hour()
         with _read(_SEARCH_LATE, _SEARCH_WAITED), \
                 self._database.reading(limits.READING, gone) as unit:
             places = places or begins(unit, kinds)
-            found = found_in_turn(
-                unit, places, looked_for,
-                since=day_starts(first, hour) if first else None,
-                before=day_ends(last, hour) if last else None)
+            found = found_in_turn(unit, places, looked_for, Days(
+                first, last, start_hour(unit, running)))
         # Nothing is held up while the parts to give are looked for.
-        rows = _fitting(self._matches(found[:limits.PAGE], looked_for, hour,
-                                      gone), kinds)
+        rows = _fitting(self._matches(found[:limits.PAGE], looked_for, gone),
+                        kinds)
         return {"rows": rows, "next": cursor_of(search, places_after(
             places, found[:len(rows)])) if len(rows) < len(found) else None}
 
     def _matches(self, found: Sequence[Match], words: Sequence[str],
-                 hour: int, gone: Gone) -> list[dict[str, Any]]:
+                 gone: Gone) -> list[dict[str, Any]]:
         """The row of each match: the record's text, or when it is long
         the part of it round the words found, or its beginning, which the row
         then says, when none was."""
@@ -205,8 +194,8 @@ class Memory:
                 beginning = not where
             rows.append({
                 "id": shown_id(match.kind, match.number),
-                "day": day_of(match.time, hour).isoformat(),
-                "said_by": match.said_by, "text": text[start:end],
+                "day": match.day.isoformat(), "said_by": match.said_by,
+                "text": text[start:end],
                 "cut": end - start < len(text), "beginning": beginning,
                 "stale": False})
         return rows
