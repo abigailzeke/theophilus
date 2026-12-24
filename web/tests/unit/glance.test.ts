@@ -90,7 +90,7 @@ describe('what leads a panel at a glance', () => {
   it('is, of a panel that holds nothing, that there is nothing to show, or why it could not be filled', () => {
     expect(glance({})).toMatchObject({ lead: { kind: 'nothing', text: 'Nothing to show.' }, failure: null, sentence: 'Nothing to show.' })
     expect(['memory_unavailable', 'queue_unread', 'failed', 'constructor'].map((failure) => glance({ failure, at: null })).map(({ lead, failure, sentence }) => [lead, failure, sentence])).toEqual(
-      ['The memory is unavailable.', 'The work queue cannot be read.', 'Could not load this panel.', 'Could not load this panel.'].map((words) => [{ kind: 'nothing', text: words }, words, words]),
+      ['The memory is unavailable.', 'The work queue cannot be read.', 'Could not load.', 'Could not load.'].map((words) => [{ kind: 'nothing', text: words }, words, words]),
     )
   })
 
@@ -116,10 +116,10 @@ describe('whether a panel could be read', () => {
   })
 
   it('is that nothing of it could be loaded, where it never was: that is what it says, by itself or under the state of a tool that was there to be asked, and is no brief thing to say', () => {
-    expect(stood(glance({ failure: 'failed', at: NEVER }))).toEqual({ failure: 'Could not load this panel.', wasRead: false, old: false, age: null, brief: false, says: 'Could not load this panel.' })
+    expect(stood(glance({ failure: 'failed', at: NEVER }))).toEqual({ failure: 'Could not load.', wasRead: false, old: false, age: null, brief: false, says: 'Could not load.' })
     for (const [state, words] of [['connected', 'Connected'], ['not seen', 'Not checked yet'], ['constructor', 'constructor']]) {
-      expect(glance({ tool: 'account:drive', state, failure: 'failed', at: NEVER }).lead).toMatchObject({ kind: 'status', text: words, note: 'Could not load this panel.' })
-      expect(drive(state, { at: NEVER })).toEqual({ failure: 'Could not load this panel.', wasRead: false, old: false, age: null, brief: false, says: `${words}. Could not load this panel.` })
+      expect(glance({ tool: 'account:drive', state, failure: 'failed', at: NEVER }).lead).toMatchObject({ kind: 'status', text: words, note: 'Could not load.' })
+      expect(drive(state, { at: NEVER })).toEqual({ failure: 'Could not load.', wasRead: false, old: false, age: null, brief: false, says: `${words}. Could not load.` })
     }
   })
 

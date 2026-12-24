@@ -36,7 +36,7 @@ const AGES = { kept: ['20m ago', 'failed'], 'kept-small': ['20m ago', 'failed'],
 // Every state of the page that has the failure's mark; and what those say of
 // which nothing could be loaded, all of it there to be read.
 const FAILED = ['kept', 'kept-well', 'kept-below', 'kept-small', 'connected-kept', 'asked-kept', 'wanting-silent', 'never', 'never-connected', 'never-seen', 'long', 'long-wide', 'long-picture', 'long-asked']
-const WHY = { never: ['The memory is unavailable.'], 'never-connected': ['Connected', 'Could not load this panel.'], 'never-seen': ['Not checked yet', 'Could not load this panel.'] }
+const WHY = { never: ['The memory is unavailable.'], 'never-connected': ['Connected', 'Could not load.'], 'never-seen': ['Not checked yet', 'Could not load.'] }
 const COUNTS = { 'three-asked': '3', 'ten-asked': '8', standing: '2', 'all-answered': null, club: '4', counted: '4', 'counted-line': '2', 'questions-small': '3', kept: null }
 // Those whose words are as long as the server lets any be.
 const LONGS = ['long', 'long-who', 'long-status', 'long-wanting', 'long-well', 'long-line', 'long-pair', 'long-picture', 'long-asked', 'long-brief', 'long-wide', 'long-who-wide']

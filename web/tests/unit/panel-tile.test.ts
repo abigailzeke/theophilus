@@ -349,7 +349,7 @@ describe('a tile’s failure', () => {
   })
   const READ = new Date(2027, 3, 15, 7, 56)
   const LINE = { blocks: [{ kind: 'text', text: '7 tools' }] }
-  const [WHY, NOT_AGAIN, SILENT] = ['Could not load this panel.', 'Could not refresh.', 'The server is not responding.']
+  const [WHY, NOT_AGAIN, SILENT] = ['Could not load.', 'Could not refresh.', 'The server is not responding.']
 
   it('is its mark and its age where the panel was read before, and its mark and why, in the same words as are heard, where nothing of it could be loaded', async () => {
     const status = { blocks: [{ kind: 'status', tone: 'good', text: 'Updated' }] }

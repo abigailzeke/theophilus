@@ -47,7 +47,7 @@ const FAILURES: Record<string, string> = { memory_unavailable: 'The memory is un
 // Why a panel is said not to have been filled, or null, as where how its tool
 // stands is why; and whether it is that nothing of it could be loaded.
 export const failed = ({ tool, state, failure, unanswered, at = NOW }: Given) =>
-  failure && !(tool && NOT_READY.includes(state as string) && !unanswered) ? (FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load this panel.')) : null
+  failure && !(tool && NOT_READY.includes(state as string) && !unanswered) ? (FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load.')) : null
 const isLost = (panel: Given) => failed(panel) !== null && panel.at === null
 const STATES: Record<string, string> = { 'connected': 'Connected', 'needs sign-in': 'Needs sign-in', 'failed': 'Failed', 'pending': 'Still connecting', 'disabled': 'Turned off', 'not seen': 'Not checked yet' }
 

@@ -1381,7 +1381,7 @@ export const W = {
     // Why a panel could not be filled, by the server's word for it; and,
     // where there is none for it here, that a panel never read could not be
     // loaded, or that one read before could not be refreshed.
-    notLoaded: 'Could not load this panel.',
+    notLoaded: 'Could not load.',
     notRefreshed: 'Could not refresh.',
     notFilledFor: {
       unreachable: 'The server is not responding.',
