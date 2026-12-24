@@ -37,6 +37,7 @@ async function opened() {
 
 const SHUT = 'The conversation cannot be opened.'
 const DOWN = 'The memory is unavailable. You can read the conversation, but not send a message.'
+const BEHIND = 'Some of the conversation is not shown yet. It is saved and will appear here.'
 
 describe('the banner', () => {
   it('says nothing while all is well', async () => {
@@ -114,12 +115,43 @@ describe('the banner', () => {
     expect(await one.read({ memory: null })).toBe(null)
   })
 
+  it('says that something is not shown while the server says so, and no longer', async () => {
+    const one = await opened()
+    one.world.messages = { session: 's1', messages: [{ id: 'm-1', sender: 'user', text: 'Hello.', time: AT }], behind: true }
+    expect(await one.read({})).toBe(BEHIND)
+    expect(one.store.state.behind).toBe(true)
+    // What the user reads of it is shown as ever.
+    expect(one.store.state.server.map((message) => message.text)).toEqual(['Hello.'])
+    // It is graver than a memory that is down, which hides nothing.
+    expect(await one.read({ memory: refused('memory_unavailable') })).toBe(BEHIND)
+    one.world.messages = { ...one.world.messages, behind: false }
+    expect(await one.read({})).toBe(DOWN)
+    expect(await one.read({ memory: null })).toBe(null)
+    // A server from before it said so has nothing to say.
+    delete one.world.messages.behind
+    expect(await one.read({})).toBe(null)
+    expect(one.store.state.behind).toBe(false)
+  })
+
+  it('keeps the agent’s first words shown while the server’s messages lack them', async () => {
+    const one = await opened()
+    one.store.state.firstWords = { text: 'Hello. I am Rowan.', done: true }
+    one.world.messages = { session: null, messages: [], behind: true }
+    await one.read({})
+    expect(one.store.state.firstWords).toEqual({ text: 'Hello. I am Rowan.', done: true })
+    one.world.messages = { session: 's1', messages: [{ id: null, sender: 'agent', text: 'Hello. I am Rowan.', time: AT }] }
+    await one.read({})
+    expect(one.store.state.firstWords).toBe(null)
+  })
+
   it('takes the causes in one order, whatever else holds', () => {
-    const says = (silent: boolean, shut: string | null, memoryDown: boolean) => bannerFor({ silent, shut, memoryDown } satisfies Causes)
-    for (const shut of [null, 'key_missing']) for (const down of [false, true]) expect(says(true, shut, down)).toBe(W.serverSilent)
-    for (const down of [false, true]) expect(says(false, '', down)).toBe(SHUT)
-    expect(says(false, null, true)).toBe(DOWN)
-    expect(says(false, null, false)).toBe(null)
+    const says = (silent: boolean, shut: string | null, behind: boolean, memoryDown: boolean) => bannerFor({ silent, shut, behind, memoryDown } satisfies Causes)
+    const either = [false, true]
+    for (const shut of [null, 'key_missing']) for (const behind of either) for (const down of either) expect(says(true, shut, behind, down)).toBe(W.serverSilent)
+    for (const behind of either) for (const down of either) expect(says(false, '', behind, down)).toBe(SHUT)
+    for (const down of either) expect(says(false, null, true, down)).toBe(BEHIND)
+    expect(says(false, null, false, true)).toBe(DOWN)
+    expect(says(false, null, false, false)).toBe(null)
   })
 })
 

@@ -302,9 +302,11 @@ const UNREADABLE: ReadonlySet<string> = new Set(['conversation_unavailable', 'me
 
 // Why the banner is shown. `shut` is the server's reason for a conversation
 // that cannot be read, '' where it gave none, or null for one that can.
+// `behind` is whether one that can lacks something that was recorded.
 export interface Causes {
   silent: boolean
   shut: string | null
+  behind: boolean
   memoryDown: boolean
 }
 
@@ -312,6 +314,7 @@ export interface Causes {
 export function bannerFor(causes: Causes): string | null {
   if (causes.silent) return W.serverSilent
   if (causes.shut !== null) return Object.hasOwn(W.conversationShut, causes.shut) ? W.conversationShut[causes.shut] : W.conversationShutOther
+  if (causes.behind) return W.conversationBehind
   return causes.memoryDown ? W.memoryDown : null
 }
 
@@ -468,6 +471,9 @@ export function createStore(deps: Deps) {
     // Why the conversation cannot be read: the server's reason, '' where it
     // gave none, or null while it can. None of it is then shown.
     shut: null as string | null,
+    // Whether the conversation as it is shown lacks something that was
+    // recorded, as the server last said: an empty one is then not described.
+    behind: false,
     // True from "Update now" until the read after it finishes, so an empty
     // session is not described before the server says whether an earlier
     // session exists.
@@ -703,14 +709,16 @@ export function createStore(deps: Deps) {
 
   // What the banner tells of, from the reads and the messages that meet it:
   // a server that is silent, a conversation that cannot be read, which is
-  // state.shut, and a memory that is down. The banner is written here
+  // state.shut, one that lacks something that was recorded, which is
+  // state.behind, and a memory that is down. The banner is written here
   // alone, and says the gravest. A good read of each clears its own, and a
   // message that is answered the memory's.
   const causes = { silent: false, memoryDown: false }
-  function met({ shut = state.shut, ...change }: Partial<Causes>): void {
+  function met({ shut = state.shut, behind = state.behind, ...change }: Partial<Causes>): void {
     Object.assign(causes, change)
     state.shut = shut
-    state.banner = bannerFor({ ...causes, shut })
+    state.behind = behind
+    state.banner = bannerFor({ ...causes, shut, behind })
   }
 
   // The conversation cannot be read, for `reason`: none of it is shown any
@@ -741,7 +749,7 @@ export function createStore(deps: Deps) {
       else if (UNREADABLE.has(result.error)) showNone(result.reason ?? '')
       return notices.ended('messages', from, 'failed')
     }
-    met({ silent: false, shut: null })
+    met({ silent: false, shut: null, behind: result.data.behind === true })
     if (ended === turnsEnded) state.answering = result.data.answering
     const list: ServerMessage[] = [...result.data.messages].reverse().map(withFiles)
     const held = (id: string) => list.some((message) => message.sender === 'user' && message.id === id)
@@ -780,9 +788,9 @@ export function createStore(deps: Deps) {
     state.server = list
     takeEarlier(result.data.earlier, former)
     // With no watch running, the server's messages now hold the first
-    // words, so the streamed copy goes. A watch starts while the server
-    // reports the words in progress.
-    if (!watching) state.firstWords = null
+    // words, so the streamed copy goes, unless they lack something still. A
+    // watch starts while the server reports the words in progress.
+    if (!watching && !state.behind) state.firstWords = null
     if (result.data.first_words === true && !watching && !state.streaming) void watchFirstWords()
     // Drop a pending message once the server holds it with its reply,
     // unless it is still in flight.

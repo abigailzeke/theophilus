@@ -22,8 +22,9 @@
 // where the memory was updated, by whom, with their times under them, the
 // failed one and the one after a retry; an update the server refuses, its
 // sentence on a row of its own under the top's; and the banner, of a server
-// that does not answer, of a conversation that cannot be opened and of a
-// memory that is down, each until its cause ends. At each screen it
+// that does not answer, of a conversation that cannot be opened, of a memory
+// that is down and of a conversation that lacks something, each until its
+// cause ends. At each screen it
 // measures the contrast of every piece of text against what is behind it,
 // 4.5 to 1, the amber bar against its track, 3 to 1, and the size of every
 // control, 44 by 44 points; it
@@ -480,7 +481,19 @@ async function walk(theme, viewport, name) {
     await bandRow(tab, '[data-testid=banner]')
     await looks(tab, 'band', '[data-testid=banner]')
     await screen('13-banner-memory', 'the banner of a memory that is down')
+
+    // 10. A conversation that lacks something that was recorded: the banner
+    // says so, over all that it has, and goes once it lacks nothing.
     stub.state.memoryDown = false
+    stub.state.conversationBehind = true
+    await again()
+    await waitText(tab, banner, 'Some of the conversation is not shown yet. It is saved and will appear here.')
+    await sleep(200)
+    assert.deepEqual((await said()).slice(0, shown.length), shown, 'what it has is shown')
+    await bandRow(tab, '[data-testid=banner]')
+    await looks(tab, 'band', '[data-testid=banner]')
+    await screen('14-banner-behind', 'the banner of a conversation that lacks something')
+    stub.state.conversationBehind = false
     await again()
     await tab.waitForFunction(() => !document.querySelector('[data-testid=top] [data-testid=banner]'))
     return `${name}: the first start, the first message and its suggestions, the top, Update now, the lines of the memory; lowest contrast ${lowest.contrast.toFixed(2)} (${lowest.where})`

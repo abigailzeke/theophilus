@@ -54,6 +54,10 @@ export interface Messages {
   // Whether the agent's first words are being written. If so, the App
   // streams them.
   first_words: boolean
+  // Whether the conversation as it is given lacks something that was
+  // recorded, which the server adds as soon as it can. Left out by a server
+  // from before it said so.
+  behind?: boolean
   // The first page of messages before the open session, or null when there
   // is none.
   earlier: EarlierPage | null

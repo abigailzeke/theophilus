@@ -173,7 +173,7 @@ const opening = computed(() => state.server.length < 1000 && !more.value)
 // Whether to show the empty-session line: not when there are earlier
 // messages, and not while the server has yet to say whether there are
 // (`renewing`).
-const none = computed(() => !state.server.length && !state.pending.length && !state.firstWords && !runs.value.length && !state.renewing && state.shut === null)
+const none = computed(() => !state.server.length && !state.pending.length && !state.firstWords && !runs.value.length && !state.renewing && state.shut === null && !state.behind)
 
 // "Show earlier messages": the older page is inserted above, and what the
 // reader is looking at stays where it is on screen. The anchor is the first

@@ -899,6 +899,9 @@ export const W = {
   opening: 'Loading…',
   serverSilent: 'The server is not responding.',
   memoryDown: 'The memory is unavailable. You can read the conversation, but not send a message.',
+  // While the conversation as it is shown lacks something that was recorded:
+  // a message, or that a session was wrapped up.
+  conversationBehind: 'Some of the conversation is not shown yet. It is saved and will appear here.',
   // Why the conversation cannot be read, by the reason the server gives,
   // and for any other.
   conversationShut: {
