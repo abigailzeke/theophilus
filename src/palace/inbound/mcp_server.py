@@ -13,10 +13,11 @@ may name, Origin, HTTP method, key and rate; its body's type, length, size
 and arrival; then the message, its headers, its _meta, its revision, its
 method, its tool and the tool's arguments. A caller that waits to be told to
 send its body is told so only where what its headers say of the message
-passes these last checks too. Every refusal is a JSON-RPC error, with the
-request's ID once that is known. One that comes before the body was read
-never reads it: what the caller is still sending is dropped for LINGER
-seconds, so that the refusal reaches it.
+passes these last checks too, but for a tool that there is not, whose error
+is an answer of status 200 and is given to the whole message alone. Every
+refusal is a JSON-RPC error, with the request's ID once that is known. One
+that comes before the body was read never reads it: what the caller is still
+sending is dropped for LINGER seconds, so that the refusal reaches it.
 
 A connection carries one request, on a thread of its own, and is closed.
 At most CONNECTIONS are served at once. When no place is free, one whose key
@@ -176,8 +177,12 @@ class McpServer:
                gone: Callable[[], bool]) -> dict[str, Any]:
         """The result of a request that passed every check before its
         method. gone says whether its caller has gone."""
-        tool = called(message, key)
-        if tool is not None:
+        permit(message, key)
+        if message.method == mcp.CALL_TOOL:
+            tool = _tool(message)
+            if tool is None:
+                raise Refusal(200, mcp.INVALID_PARAMS,
+                              "There is no such tool.")
             return call(tool, self.memory, message.params.get("arguments"),
                         gone)
         if message.method == mcp.DISCOVER:
@@ -192,25 +197,23 @@ class McpServer:
                           if tool.key == key], **_KEPT}
 
 
-def called(message: Message, key: str) -> Tool | None:
-    """The tool that a request calls, or None where its method calls none.
-    Raises Refusal for a method there is not, and for a tool there is not or
-    that is not for this key."""
-    if message.method == mcp.CALL_TOOL:
-        return _tool(message.params["name"], key)
-    if message.method not in (mcp.DISCOVER, mcp.LIST_TOOLS):
+def permit(message: Message, key: str) -> None:
+    """Raises Refusal for a method there is not, and for a tool that is not
+    for this key. That there is no such tool is not told here: HTTP has it
+    for a success, an answer to the message, whose ID is in its body."""
+    if message.method not in (mcp.DISCOVER, mcp.LIST_TOOLS, mcp.CALL_TOOL):
         raise mcp.no_method()
-    return None
+    if message.method == mcp.CALL_TOOL:
+        tool = _tool(message)
+        if tool is not None and tool.key != key:
+            raise Refusal(403, mcp.INVALID_PARAMS,
+                          f"The tool {tool.name} is not for this key.")
 
 
-def _tool(name: str, key: str) -> Tool:
-    for tool in TOOLS:
-        if tool.name == name:
-            if tool.key != key:
-                raise Refusal(403, mcp.INVALID_PARAMS,
-                              f"The tool {name} is not for this key.")
-            return tool
-    raise Refusal(200, mcp.INVALID_PARAMS, "There is no such tool.")
+def _tool(message: Message) -> Tool | None:
+    """The tool that a call names, or None where there is none."""
+    return next((tool for tool in TOOLS
+                 if tool.name == message.params["name"]), None)
 
 
 class _Rate:
@@ -537,7 +540,7 @@ class _Handler(BaseHTTPRequestHandler):
         headers alone tell that the message will be."""
         promised = mcp.promised(self._repeated())
         if promised.id is not None:
-            called(promised, key)
+            permit(promised, key)
         self.send_response_only(100)
         self.end_headers()
 

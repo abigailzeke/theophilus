@@ -942,7 +942,6 @@ def _asking(server, **names):
      (400, -32020)),
     ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["=?base64?!?="]},
      (400, -32020)),
-    ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["none"]}, (200, -32602)),
     ({"Mcp_Method": ["tools/call"], "Mcp_Name": ["record_message"]},
      (403, -32602)),
     ({"Content_Length": ["0"]}, (400, -32700))])
@@ -964,6 +963,29 @@ def test_a_go_ahead_is_given_to_what_may_yet_be_right(server, names):
                                   timeout=5) as caller:
         caller.sendall(_asking(server, **names))
         assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+
+
+@pytest.mark.parametrize("key", [AGENT_KEY, HOST_KEY])
+@pytest.mark.parametrize("name", ["none", ""])
+def test_a_tool_there_is_not_is_told_to_a_caller_that_waits_as_to_any(
+        server, key, name):
+    """Once it has sent its body, which has the ID that the answer carries:
+    HTTP has such an answer for a success, and a client may give up at one
+    with no ID."""
+    sent = message("tools/call", {"name": name, "arguments": {}}, id="a-1")
+    body = json.dumps(sent).encode()
+    with socket.create_connection(("127.0.0.1", server.port),
+                                  timeout=5) as caller:
+        caller.sendall(_asking(
+            server, Authorization=[f"Bearer {key}"], Mcp_Name=[name],
+            Mcp_Method=["tools/call"], Content_Length=[str(len(body))]))
+        assert caller.recv(65536) == b"HTTP/1.1 100 Continue\r\n\r\n"
+        caller.sendall(body)
+        answer = b"".join(iter(lambda: caller.recv(65536), b""))
+    assert answer.startswith(b"HTTP/1.1 200 ")
+    told = json.loads(answer.partition(b"\r\n\r\n")[2])
+    assert (told["id"], told["error"]["code"]) == ("a-1", -32602)
+    assert told == Client(server.port, key).send(sent).json
 
 
 # The connections.
