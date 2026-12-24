@@ -17,27 +17,21 @@
 
 import { computed, onScopeDispose, reactive, watch } from 'vue'
 
-// The pace, in milliseconds: a tile waits `tile`, and `sentence` more for
-// each sentence in it, to `most`; and once the tiles of one reply have been
-// held, each from when it came, for `reply` in all, the rest of it is drawn
-// at once.
-export const PACE = { tile: 600, sentence: 500, most: 2500, reply: 10000 } as const
-
-// The sentences of some words, by the browser's own segmenter, or, in a
-// browser that has none, by the marks and the lines that end one.
-function sentencesOf(words: string): string[] {
-  if (!('Segmenter' in Intl)) return words.split(/[.!?]+\s+|[。！？]+|\n/)
-  const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' })
-  return [...segmenter.segment(words)].map(({ segment }) => segment)
-}
+// The pace, in milliseconds: a tile waits `tile`, and `character` more for
+// each character in it, `least` at the least and `most` at the most. Once
+// the tiles of one reply have been held, each from when it came, for `reply`
+// in all, each that is left waits `least`; and the wait that reaches it is
+// cut there, though never below `least`.
+export const PACE = { tile: 700, character: 35, least: 1000, most: 7000, reply: 30000 } as const
 
 // How long a tile waits, by the words of its HTML, as lib/markdown.ts gives
-// it. Each line of a list or of code counts as a sentence.
+// it. The space between two words, or two lines, counts as one character,
+// however the HTML writes it.
 export function waitOf(tile: string): number {
   const read = document.createElement('template')
   read.innerHTML = tile
-  const count = sentencesOf(read.content.textContent).filter((sentence) => sentence.trim()).length
-  return Math.min(PACE.tile + PACE.sentence * count, PACE.most)
+  const { length } = read.content.textContent.trim().replace(/\s+/g, ' ')
+  return Math.min(Math.max(PACE.tile + PACE.character * length, PACE.least), PACE.most)
 }
 
 // A reply as it stands now: its tiles, and whether it is whole.
@@ -107,7 +101,8 @@ export function usePace(given: Paced) {
   function hold(tile: string) {
     const now = performance.now()
     const began = wait?.began ?? now
-    const due = Math.min((last?.at ?? now) + waitOf(tile), began + PACE.reply - spent)
+    const since = last?.at ?? now
+    const due = Math.min(since + waitOf(tile), Math.max(since + PACE.least, began + PACE.reply - spent))
     rest()
     if (due > now) wait = { began, timer: setTimeout(release, due - now, began) }
     else release(began)
@@ -117,8 +112,7 @@ export function usePace(given: Paced) {
     last = null
     spent += performance.now() - began
     state.drawn += 1
-    if (spent >= PACE.reply) letGo()
-    else step()
+    step()
   }
 
   watch([asked, free, cut], step, { immediate: true })

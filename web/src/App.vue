@@ -37,11 +37,11 @@
 //   refused, and never opened by the browser in the App's place
 //   (lib/drop.ts).
 // - Each view's scroller passes under the top (UNDER_TOP) and is seen
-//   passing, blurred: the top's ground is the kit's ScrollEdge, the page's
-//   own ground at its upper edge, one surface with the phone's status area,
-//   and nothing at its foot, with no line there. Every word and every
-//   control of the top stands on a ground of its own over it, in the kit's
-//   Glass or in an Alert.
+//   passing, less the higher it is: the top's ground is the kit's
+//   ScrollEdge, a fade from the page's own ground, whole at the top's upper
+//   edge, one surface with the phone's status area, to nothing at its foot,
+//   with no line at either. Every word and every control of the top stands
+//   on a ground of its own over it, in the kit's Glass or in an Alert.
 // - The top's sides are the views' own side margin, so that on a phone the
 //   outer edge of whatever stands in it, a capsule, the way back or a band,
 //   is in line with the messages' and with what the other views hold. A

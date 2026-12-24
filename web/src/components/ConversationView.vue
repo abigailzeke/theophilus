@@ -32,7 +32,7 @@
 // they are; each reply cut into tiles by ReplyText, with its time once;
 // the App's own words in its outlined notes, centred and sealed.
 import { CircleAlertIcon } from '@lucide/vue'
-import { useDocumentVisibility, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
+import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -246,10 +246,10 @@ const worded = (entry: Extract<Entry, { type: 'user' | 'agent' }>) => entry.text
 
 // The pace of a reply's bubbles, on trial (lib/pace.ts): a reply told to
 // this device, to her last message from any, while the conversation is
-// seen, motion is not reduced, and nothing of his that is not words is
-// drawn, a card or a request.
+// seen and nothing of his that is not words is drawn, a card or a request.
+// Reduced motion has no say in it: a wait moves nothing, and the dots that
+// stand meanwhile are still by themselves (TypingDots).
 const visibility = useDocumentVisibility()
-const motion = usePreferredReducedMotion()
 const replyTo = (id: string) => entries.value.find((entry): entry is Reply => entry.type === 'agent' && entry.about?.id === id)
 // Her last message, passing over any that failed: one the server never had
 // is drawn below the server's own, whenever it was sent.
@@ -259,7 +259,6 @@ const pace = usePace({
   free: (id) =>
     featureOn(state.names, PACED_BUBBLES) &&
     visibility.value === 'visible' &&
-    motion.value !== 'reduce' &&
     id === lastSent.value &&
     !state.requests.length &&
     !replyTo(id)?.files,

@@ -990,10 +990,9 @@ async function pressed(tab) {
 // The looks of the top and the foot a user would notice gone, read from
 // computed style against the theme's tokens, as `what` names them: the
 // top with no ground or edge of its own, its ground the kit's scroll edge,
-// whose last layer is the page's own in a gradient, and the foot with
-// neither ground nor edge; each round button's face, at rest, held, or
-// filled with amber past half, on its glass; a band's fill and role; the
-// question's card; and the spinner,
+// the page's own in a gradient, and the foot with neither ground nor edge;
+// each round button's face, at rest, held, or filled with amber past half, on
+// its glass; a band's fill and role; the question's card; and the spinner,
 // turning or still.
 async function looks(tab, what, where = '') {
   // The pointer off every control, and past the kit's transitions, the
@@ -1046,10 +1045,10 @@ async function looks(tab, what, where = '') {
         const top = getComputedStyle(document.querySelector('[data-testid=top]'))
         want('the top\'s own ground', `${top.backgroundColor} ${top.backgroundImage}`, 'rgba(0, 0, 0, 0) none')
         want('the top\'s edges', [top.borderTopWidth, top.borderRightWidth, top.borderBottomWidth, top.borderLeftWidth].join(' '), '0px 0px 0px 0px')
-        const layer = document.querySelector('[data-testid=top] > [data-slot=scroll-edge]')?.lastElementChild
-        if (!layer) problems.push('the top has no ground of its own')
+        const edge = document.querySelector('[data-testid=top] > [data-slot=scroll-edge]')
+        if (!edge) problems.push('the top has no ground of its own')
         else {
-          const ground = getComputedStyle(layer).backgroundImage
+          const ground = getComputedStyle(edge).backgroundImage.replace('(in oklab, ', '(')
           want('the top\'s ground', ground.startsWith(`linear-gradient(${colour('background')} `) ? 'the page\'s, in a gradient' : ground, 'the page\'s, in a gradient')
         }
         const foot = getComputedStyle(document.querySelector('[data-testid=foot]'))
