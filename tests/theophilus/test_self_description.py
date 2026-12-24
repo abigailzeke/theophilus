@@ -283,7 +283,7 @@ def test_it_sends_what_can_wait_to_the_queue_by_the_tools_it_names(started):
     assert queue["shown"] and queue["failure"] is None
 
 
-def test_it_says_whose_the_words_of_a_quoted_line_are_only_where_that_is_told():
+def test_it_says_whose_a_quoted_lines_words_are_only_where_that_is_told():
     assert ("present each file with present_file. A line beginning with > is "
             "quoted; where Theophilus names a dashboard item, the words are "
             "that item's, not the user's. Put questions") in DESCRIPTION
