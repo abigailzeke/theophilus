@@ -1,15 +1,17 @@
 """The work queue (theophilus.work_queue): what an item is, each change of
-it and each one refused, what an answer of the user's is taken for, and the
-file it is kept in beside the settings, written whole; a file of the version
-before, read and written as this one's; and each thing in the file's place
-that is never written over. Every item is made up."""
+it and each one refused, what an answer of the user's is taken for and when
+it stands, and the file it is kept in beside the settings, written whole; a
+file of the version before, read and written as this one's; and each thing in
+the file's place that is never written over. Every item is made up."""
 
 import json
 import os
 import stat
 import threading
+import time
 from dataclasses import fields, replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import pytest
 
@@ -58,21 +60,30 @@ def held(queue):
     return json.loads(queue.path.read_text())["items"]
 
 
+def at_once(*changes):
+    """Make each change on a thread of its own, all at once."""
+    makers = [threading.Thread(target=change) for change in changes]
+    for maker in makers:
+        maker.start()
+    for maker in makers:
+        maker.join()
+
+
 # An item.
 
 
-def test_an_item_is_eight_fields_and_three_times_and_none_is_an_answer(
+def test_an_item_is_nine_fields_and_three_times_and_none_is_an_answer(
         queue):
     queue.add(DINNER, AT)
     assert [field.name for field in fields(Item)] == [
         "id", "kind", "question", "recommendation", "why", "file", "outcome",
-        "revision", "asked", "answered", "settled"]
+        "revision", "answered_by", "asked", "answered", "settled"]
     assert held(queue) == [{
         "id": 1, "kind": "answer",
         "question": "Which night suits dinner with Nina?",
         "recommendation": "Tuesday at 20:00",
         "why": "Wednesday is before the early train.", "file": None,
-        "outcome": None, "revision": 1,
+        "outcome": None, "revision": 1, "answered_by": None,
         "asked": "2026-12-12T09:30:00+01:00", "answered": None,
         "settled": None}]
 
@@ -152,7 +163,7 @@ def test_each_replacement_is_the_next_revision_whatever_it_changed(queue):
     assert made == [2, 3, 4, 5]
     # It is each item's own, and neither an answer nor a settling is one.
     assert queue.add(DINNER, AT).item.revision == 1
-    queue.answer({1: 5}, later(1))
+    queue.answer({1: 5}, "m-1", later(1))
     assert queue.settle(1, "Printed.", later(2)).item.revision == 5
 
 
@@ -162,7 +173,8 @@ def test_each_replacement_is_the_next_revision_whatever_it_changed(queue):
 def test_an_answer_leaves_when_it_was_first_given_and_the_item_open(queue):
     for asked in (DINNER, MAP, PACKING):
         queue.add(asked, AT)
-    assert queue.answer({3: 1, 1: 1}, later(5).replace(microsecond=250)) == \
+    given = later(5).replace(microsecond=250)
+    assert queue.answer({3: 1, 1: 1}, "m-1", given) == \
         Answered({1: True, 3: True}, (1, 3))
     assert [(item.id, item.answered) for item in queue.unsettled()] == [
         (1, later(5)), (2, None), (3, later(5))]
@@ -173,7 +185,7 @@ def test_an_answer_leaves_when_it_was_first_given_and_the_item_open(queue):
 def test_an_answered_item_is_one_of_the_ten_until_it_is_settled(queue):
     for at in range(MOST_OPEN):
         queue.add(DINNER, later(at))
-    queue.answer({number: 1 for number in range(1, 11)}, later(20))
+    queue.answer({number: 1 for number in range(1, 11)}, "m-1", later(20))
     assert refused(lambda: queue.add(MAP, later(21))) == "full"
     queue.settle(4, "Booked for two.", later(22))
     assert queue.add(MAP, later(23)).item.id == 11
@@ -181,9 +193,9 @@ def test_an_answered_item_is_one_of_the_ten_until_it_is_settled(queue):
 
 def test_a_second_answer_and_a_settling_leave_the_time_of_the_first(queue):
     queue.add(DINNER, AT)
-    queue.answer({1: 1}, later(5))
+    queue.answer({1: 1}, "m-1", later(5))
     before = queue.path.read_bytes()
-    assert queue.answer({1: 1}, later(9)) == Answered({1: True}, ())
+    assert queue.answer({1: 1}, "m-1", later(9)) == Answered({1: True}, ())
     assert queue.path.read_bytes() == before
     settled = queue.settle(1, "Booked for two.", later(12)).item
     assert (settled.answered, settled.settled) == (later(5), later(12))
@@ -196,11 +208,11 @@ def test_a_second_answer_and_a_settling_leave_the_time_of_the_first(queue):
     ids=["question", "suggestion", "file", "nothing"])
 def test_an_item_replaced_asks_again_whatever_was_replaced(queue, asked):
     queue.add(MAP, AT)
-    queue.answer({1: 1}, later(5))
+    queue.answer({1: 1}, "m-1", later(5))
     assert queue.change(1, asked).item.answered is None
     assert queue.unsettled()[0].answered is None
     # And the answer to what it asks now is another first one.
-    assert queue.answer({1: 2}, later(7)) == Answered({1: True}, (1,))
+    assert queue.answer({1: 2}, "m-1", later(7)) == Answered({1: True}, (1,))
     assert queue.unsettled()[0].answered == later(7)
 
 
@@ -215,7 +227,7 @@ def test_an_answer_to_another_revision_or_to_none_there_changes_no_byte(
     queue.change(1, PACKING)
     queue.settle(2, "Printed.", later(1))
     before = queue.path.read_bytes(), os.stat(queue.path).st_ino
-    assert queue.answer(quoted, later(5)) == Answered(taken, ())
+    assert queue.answer(quoted, "m-1", later(5)) == Answered(taken, ())
     assert (queue.path.read_bytes(), os.stat(queue.path).st_ino) == before
 
 
@@ -227,14 +239,95 @@ def test_the_answers_of_one_message_are_written_at_once(queue, monkeypatch):
     writing = os.replace
     monkeypatch.setattr(os, "replace", lambda *given: writes.append(1) or
                         writing(*given))
-    assert queue.answer({1: 1, 2: 1, 3: 1}, later(5)) == \
+    assert queue.answer({1: 1, 2: 1, 3: 1}, "m-1", later(5)) == \
         Answered({1: True, 2: False, 3: True}, (1, 3))
     assert writes == [1]
 
 
+def slowly_read(queue, monkeypatch):
+    """Have each change of queue read the file, and then be slow to go on,
+    so that two that did not wait for each other would lose one."""
+    read = queue._read
+    monkeypatch.setattr(queue, "_read",
+                        lambda: (read(), time.sleep(0.02))[0])
+
+
+def test_answers_given_at_once_are_all_kept(queue, monkeypatch):
+    for at in range(MOST_OPEN):
+        queue.add(DINNER, later(at))
+    slowly_read(queue, monkeypatch)
+    at_once(*(partial(queue.answer, {number: 1}, f"m-{number}", later(20))
+              for number in range(1, 11)))
+    assert [(item.id, item.answered_by) for item in queue.unsettled()] == [
+        (number, f"m-{number}") for number in range(1, 11)]
+
+
 def test_an_answer_to_a_queue_that_is_not_there_makes_no_file(queue):
-    assert queue.answer({1: 1}, AT) == Answered({}, ())
+    assert queue.answer({1: 1}, "m-1", AT) == Answered({}, ())
     assert not queue.path.exists()
+
+
+# An answer stands with its message.
+
+
+def test_an_item_keeps_which_message_first_answered_it(queue):
+    for asked in (DINNER, MAP):
+        queue.add(asked, AT)
+    queue.answer({1: 1}, "m-1", later(5))
+    queue.answer({1: 1, 2: 1}, "m-2", later(9))
+    assert [(item.answered_by, item.answered) for item in queue.unsettled()] \
+        == [("m-1", later(5)), ("m-2", later(9))]
+    # What is asked anew has no answer, and what is settled keeps its own.
+    assert queue.change(1, DINNER).item.answered_by is None
+    assert queue.settle(2, "Printed.", later(10)).item.answered_by == "m-2"
+
+
+def test_an_item_whose_message_has_no_reply_waits_again_as_it_was(queue):
+    for asked in (DINNER, MAP, PACKING):
+        queue.add(asked, AT)
+    queue.change(1, DINNER)
+    queue.answer({3: 1}, "m-1", later(5))
+    before, asked = queue.path.read_bytes(), []
+    queue.answer({1: 2, 2: 1, 3: 1}, "m-2", later(9))
+    assert queue.wait_again(lambda ids: asked.append(ids) or {"m-1"}) == \
+        (1, 2)
+    assert asked == [{"m-1", "m-2"}]
+    # At the revision it had, and as if it had not been answered; the item
+    # that an earlier message answered, which has a reply, stays so.
+    assert queue.path.read_bytes() == before
+    assert [(item.revision, item.answered) for item in queue.unsettled()] == [
+        (2, None), (1, None), (1, later(5))]
+    # The same message sent again is another first answer.
+    assert queue.answer({1: 2}, "m-2", later(9)) == Answered({1: True}, (1,))
+
+
+def test_nothing_is_asked_or_written_where_no_answer_has_to_go(queue):
+    def unasked(ids):
+        raise AssertionError("no item is answered")
+    assert queue.wait_again(unasked) == ()
+    assert not queue.path.exists()
+    for asked in (DINNER, MAP):
+        queue.add(asked, AT)
+    queue.answer({2: 1}, "m-1", later(5))
+    queue.settle(2, "Printed.", later(6))
+    before = queue.path.read_bytes(), os.stat(queue.path).st_ino
+    # One that is settled was answered, whatever became of the message.
+    assert queue.wait_again(unasked) == ()
+    queue.answer({1: 1}, "m-2", later(7))
+    answered = queue.path.read_bytes(), os.stat(queue.path).st_ino
+    assert answered != before
+    assert queue.wait_again(lambda ids: ids) == ()
+    assert (queue.path.read_bytes(), os.stat(queue.path).st_ino) == answered
+
+
+def test_what_waits_again_loses_no_change_made_at_once(queue, monkeypatch):
+    for at in range(MOST_OPEN - 1):
+        queue.add(DINNER, later(at))
+    queue.answer({1: 1}, "m-1", later(20))
+    slowly_read(queue, monkeypatch)
+    at_once(partial(queue.wait_again, lambda ids: ()),
+            partial(queue.add, MAP, later(21)))
+    assert [item.answered for item in queue.unsettled()] == [None] * MOST_OPEN
 
 
 def refused(call):
@@ -335,19 +428,22 @@ def test_the_longest_items_fit_in_what_is_read(queue):
 
 def test_a_write_that_fails_leaves_the_file_as_it_was(queue, tmp_path,
                                                       monkeypatch):
-    queue.add(DINNER, AT)
+    for asked in (DINNER, PACKING):
+        queue.add(asked, AT)
+    queue.answer({2: 1}, "m-1", AT)
 
     def full(*given):
         raise OSError(28, "No space left on device")
     monkeypatch.setattr(os, "replace", full)
     for change in (lambda: queue.add(MAP, AT), lambda: queue.change(1, MAP),
                    lambda: queue.settle(1, "Done.", AT),
-                   lambda: queue.answer({1: 1}, AT)):
+                   lambda: queue.answer({1: 1}, "m-2", AT),
+                   lambda: queue.wait_again(lambda ids: ())):
         with pytest.raises(OSError):
             change()
     monkeypatch.undo()
     assert [(item.question, item.answered) for item in queue.unsettled()] \
-        == [(DINNER.question, None)]
+        == [(DINNER.question, None), (PACKING.question, AT)]
     assert os.listdir(tmp_path) == [FILE_NAME]
 
 
@@ -364,12 +460,7 @@ def test_a_folder_that_cannot_be_flushed_after_it_fails_no_change(
 
 
 def test_changes_made_at_once_are_all_kept(queue):
-    makers = [threading.Thread(target=queue.add, args=(DINNER, AT))
-              for _ in range(MOST_OPEN)]
-    for maker in makers:
-        maker.start()
-    for maker in makers:
-        maker.join()
+    at_once(*[partial(queue.add, DINNER, AT)] * MOST_OPEN)
     assert [item.id for item in queue.unsettled()] == list(range(1, 11))
 
 
@@ -379,14 +470,15 @@ def test_changes_made_at_once_are_all_kept(queue):
 def an_item(**values):
     return {"id": 1, "kind": "answer", "question": "Which night?",
             "recommendation": None, "why": None, "file": None,
-            "outcome": None, "revision": 1, "asked": AT.isoformat(),
-            "answered": None, "settled": None, **values}
+            "outcome": None, "revision": 1, "answered_by": None,
+            "asked": AT.isoformat(), "answered": None, "settled": None,
+            **values}
 
 
 def an_older_item(**values):
     """An item as a file of version 1 holds it."""
     return {key: value for key, value in an_item(**values).items()
-            if key not in ("revision", "answered")}
+            if key not in ("revision", "answered_by", "answered")}
 
 
 def a_file(*items, **values):
@@ -417,8 +509,15 @@ NOT_QUEUES = {
     "true as a revision": a_file(an_item(revision=True)),
     "a revision of null": a_file(an_item(revision=None)),
     "nothing of an answer": a_file(without("answered")),
-    "answered with no zone": a_file(an_item(answered="2026-12-12T09:30:00")),
-    "answered as true": a_file(an_item(answered=True)),
+    "answered with no zone": a_file(an_item(
+        answered="2026-12-12T09:30:00", answered_by="m-1")),
+    "answered as true": a_file(an_item(answered=True, answered_by="m-1")),
+    "nothing of who answered": a_file(without("answered_by")),
+    "answered by none": a_file(an_item(answered=AT.isoformat())),
+    "answered by a message at no time": a_file(an_item(answered_by="m-1")),
+    **{f"answered by {by!r}": a_file(an_item(answered=AT.isoformat(),
+                                             answered_by=by))
+       for by in ("", 7, True, ["m-1"], "m-\ud800")},
     "an item of version 1": a_file(an_older_item()),
     "version 1 with an item of 2": a_file(an_item(), version=1),
     "version 1 with a revision": a_file(
@@ -446,7 +545,8 @@ def unread(queue):
     for call in (queue.unsettled, lambda: queue.settled(5),
                  lambda: queue.change(1, MAP),
                  lambda: queue.settle(1, "Done.", AT),
-                 lambda: queue.answer({1: 1}, AT)):
+                 lambda: queue.answer({1: 1}, "m-1", AT),
+                 lambda: queue.wait_again(lambda ids: ids)):
         with pytest.raises(QueueUnread) as raised:
             call()
         assert str(raised.value) == raised.value.reason
@@ -464,7 +564,7 @@ def test_the_form_these_files_break_is_read():
 def test_a_file_of_the_form_is_read(queue):
     queue.path.write_bytes(a_file(an_item(revision=4), an_item(
         id=7, outcome="Done.", answered=later(8).isoformat(),
-        settled=later(9).isoformat())))
+        answered_by="m-1", settled=later(9).isoformat())))
     assert [(item.id, item.revision) for item in queue.unsettled()] == [
         (1, 4)]
     assert [(item.id, item.outcome, item.answered, item.settled)
@@ -483,8 +583,9 @@ OLDER = a_file(an_older_item(), an_older_item(id=2, question="Which map?"),
 def test_a_file_of_version_1_is_read_as_one_with_nothing_answered(queue):
     queue.path.write_bytes(OLDER)
     items = (*queue.unsettled(), *queue.settled(5))
-    assert [(item.id, item.revision, item.answered) for item in items] == [
-        (1, 1, None), (2, 1, None), (5, 1, None)]
+    assert [(item.id, item.revision, item.answered, item.answered_by)
+            for item in items] == [
+        (1, 1, None, None), (2, 1, None, None), (5, 1, None, None)]
     assert (items[1].question, items[2].settled) == ("Which map?", later(9))
     # To read it writes nothing.
     assert queue.path.read_bytes() == OLDER
@@ -497,7 +598,7 @@ def test_a_file_of_version_1_is_read_as_one_with_nothing_answered(queue):
      {"id": 2, "revision": 2, "answered": None}),
     (lambda queue: queue.settle(2, "Done.", AT),
      {"id": 2, "revision": 1, "answered": None}),
-    (lambda queue: queue.answer({2: 1}, AT),
+    (lambda queue: queue.answer({2: 1}, "m-1", AT),
      {"id": 2, "revision": 1, "answered": AT.isoformat()})],
     ids=["added", "replaced", "settled", "answered"])
 def test_the_next_change_of_one_writes_it_as_version_2(queue, tmp_path,

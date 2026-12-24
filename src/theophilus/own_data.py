@@ -7,8 +7,11 @@ what the generic one does.
            the answer the agent recommends and why; the file it is about,
            with its name, its type, its size and, where it is one, its
            picture, with when that was last changed; when it was asked; and
-           whether the user has answered it. Each that is not answered waits
-           for the user, so this panel alone says how many things do
+           whether the user has answered it, which stands while the message
+           that did is being answered and once that has a reply. Each that is
+           not answered waits for the user, so this panel alone says how many
+           things do: none once each is answered, though each is still open,
+           and one of the ten there can be, until the agent settles it
   memory   how the memory's latest update stands and when it next is, and
            then when the memory was last updated, as
            conversation.memory_update gives them

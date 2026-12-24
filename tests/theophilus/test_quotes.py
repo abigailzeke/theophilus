@@ -36,8 +36,8 @@ class Panel:
         self.revised, self.there = revised, there
         self.heard = []
 
-    def hear(self, quoted, at):
-        self.heard.append((dict(quoted), at))
+    def hear(self, quoted, message, at):
+        self.heard.append((dict(quoted), message, at))
         return {number: self.there[number] == revision
                 for number, revision in quoted.items()
                 if number in self.there}
@@ -147,11 +147,11 @@ def test_each_panel_hears_its_own_all_at_once_at_the_messages_time(
         quotes, asking, shelf):
     quotes.hear(quotes.read([
         quote(asking, 4, revision=3), quote(shelf, 12, revision=9),
-        quote(asking, 1, revision=1)]), AT)
-    assert asking.heard == [({4: 3, 1: 1}, AT)]
-    assert shelf.heard == [({12: None}, AT)]
+        quote(asking, 1, revision=1)]), "m-1", AT)
+    assert asking.heard == [({4: 3, 1: 1}, "m-1", AT)]
+    assert shelf.heard == [({12: None}, "m-1", AT)]
     # A panel none of whose things is quoted hears nothing.
-    quotes.hear(quotes.read([quote(shelf, 1)]), AT)
+    quotes.hear(quotes.read([quote(shelf, 1)]), "m-2", AT)
     assert len(asking.heard) == 1 and len(shelf.heard) == 2
 
 
@@ -159,7 +159,7 @@ def test_the_agent_is_told_each_by_its_title_in_the_messages_order(
         quotes, asking, shelf):
     assert quotes.hear(quotes.read([
         quote(asking, 6, revision=1), quote(shelf, 12),
-        quote(asking, 4, revision=3)]), AT) == (
+        quote(asking, 4, revision=3)]), "m-1", AT) == (
         "Added by Theophilus, not written by the user. This message quotes:\n"
         f"{asking.title}, item 6, which changed after it was quoted\n"
         f"{shelf.title}, item 12\n"
@@ -170,15 +170,15 @@ def test_what_nobody_hears_and_what_is_gone_are_passed_over(quotes, asking,
                                                             shelf):
     gone = [quote("deaf", 1), quote(drawn(), 1), quote(asking, 5, revision=1),
             quote(shelf, 2)]
-    told = quotes.hear(quotes.read([*gone, quote(shelf, 1)]), AT)
+    told = quotes.hear(quotes.read([*gone, quote(shelf, 1)]), "m-1", AT)
     assert told.splitlines()[1:] == [f"{shelf.title}, item 1"]
     # With nothing left there is nothing to tell, not even who added it.
-    assert quotes.hear(quotes.read(gone), AT) == ""
+    assert quotes.hear(quotes.read(gone), "m-1", AT) == ""
 
 
 def test_a_message_that_quotes_nothing_is_heard_by_nobody(quotes, asking,
                                                           shelf):
-    assert quotes.hear((), AT) == ""
+    assert quotes.hear((), "m-1", AT) == ""
     assert asking.heard == shelf.heard == []
 
 
@@ -186,7 +186,7 @@ def test_a_row_of_a_panel_that_is_not_defined_is_named_as_the_table_is_made():
     with pytest.raises(ValueError, match=(
             "the table of what hears a message's quotes has a row for "
             "'nobody', and no panel of that ID is defined")):
-        Quotes({"nobody": Row(lambda quoted, at: {}, False)}, {"shelf": "S"})
+        Quotes({"nobody": Row(lambda *given: {}, False)}, {"shelf": "S"})
 
 
 # A row that fails.
@@ -200,8 +200,8 @@ class Faulty(Panel):
         super().__init__(False, {})
         self.fault = fault
 
-    def hear(self, quoted, at):
-        super().hear(quoted, at)
+    def hear(self, *given):
+        super().hear(*given)
         if isinstance(self.fault, BaseException):
             raise self.fault
         return self.fault
@@ -232,10 +232,31 @@ def test_a_row_that_fails_is_told_of_and_costs_no_other_its_quotes(
                     lambda panel, error: told.append((panel, type(error))))
     sent = {faulty.id: quote(faulty, 7), asking.id: quote(asking, 4,
                                                           revision=3)}
-    assert quotes.hear(quotes.read([sent[panel.id] for panel in rows]), AT) \
-        == ("Added by Theophilus, not written by the user. This message "
-            f"quotes:\n{asking.title}, item 4")
-    assert (faulty.heard, asking.heard) == ([({7: None}, AT)], [({4: 3}, AT)])
+    assert quotes.hear(quotes.read([sent[panel.id] for panel in rows]),
+                       "m-1", AT) == (
+        "Added by Theophilus, not written by the user. This message quotes:\n"
+        f"{asking.title}, item 4")
+    assert (faulty.heard, asking.heard) == (
+        [({7: None}, "m-1", AT)], [({4: 3}, "m-1", AT)])
     assert told == [(faulty.id, kind)]
     # Alone, it leaves nothing to tell.
-    assert quotes.hear(quotes.read([sent[faulty.id]]), AT) == ""
+    assert quotes.hear(quotes.read([sent[faulty.id]]), "m-1", AT) == ""
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["before", "after"])
+def test_each_row_is_told_that_a_message_has_no_reply_whatever_another_does(
+        first):
+    heard, told = [], []
+
+    def failing():
+        raise RuntimeError("quillmoss")
+    rows = [("faulty", Row(lambda *given: {}, False, failing)),
+            ("asking", Row(lambda *given: {}, True,
+                           lambda: heard.append("asking"))),
+            # And one that has nothing to undo then.
+            ("shelf", Row(lambda *given: {}, False))]
+    table = dict(rows if first else rows[::-1])
+    Quotes(table, dict.fromkeys(table, "A panel"),
+           lambda panel, error: told.append((panel, type(error)))
+           ).unanswered()
+    assert (heard, told) == (["asking"], [("faulty", RuntimeError)])

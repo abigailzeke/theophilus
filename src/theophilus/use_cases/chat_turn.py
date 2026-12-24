@@ -45,10 +45,12 @@ without words; a reply with neither is not recorded.
 A message may quote things, which quotes holds as whoever calls has them:
 the Chat turn reads nothing of them, and passes them on. Once the message is
 recorded, and before the rest of the submission is made, hear is given them,
-with the message's time as the memory holds it, and returns what the agent
-is told of them. So whatever is quoted has been heard as opening is read. A
-message that is refused or was answered already is never heard, and one
-submitted again is heard again.
+with the message's conversation ID and its time as the memory holds it, and
+returns what the agent is told of them. So whatever is quoted has been heard
+as opening is read. A message that is refused or was answered already is
+never heard, and one submitted again is heard again. Where a message that was
+heard ends with no reply recorded, whatever ended it, unanswered is told,
+before the Chat turn returns or raises. Neither hear nor unanswered raises.
 
 The provider is given, with each message, what hear returned, and what
 opening returns: what the agent is told, and the user did not write, when
@@ -172,8 +174,9 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               notices: Notices = UNHEARD,
               recorded: Callable[[], None] = lambda: None,
               written: Callable[[str], None] = lambda turn: None,
-              hear: Callable[[Sequence[Any], datetime], str] =
-              lambda quotes, at: "",
+              hear: Callable[[Sequence[Any], str, datetime], str] =
+              lambda quotes, message, at: "",
+              unanswered: Callable[[], None] = lambda: None,
               opening: Callable[[], str] = lambda: "") -> Reply:
     """Answer the user's message in the open session or a new one, and
     return the reply.
@@ -185,10 +188,11 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     datetime; notices is the Notices port, which hears each change; recorded
     is told once the message is recorded, before it is submitted; written is
     told the conversation ID once the reply is written, before the files
-    presented in its turn are read; hear is given quotes and the message's
-    time, and returns what the agent is told of them, or the empty text; and
-    opening returns what the agent is told as the provider's conversation
-    begins, or the empty text."""
+    presented in its turn are read; hear is given quotes, and the message's
+    conversation ID and time, and returns what the agent is told of them, or
+    the empty text; unanswered is told where the message, once heard, ends with
+    no reply recorded; and opening returns what the agent is told as the
+    provider's conversation begins, or the empty text."""
     if names() is None:
         raise NoNames("the user's name and the agent's are not both "
                       "confirmed yet")
@@ -217,21 +221,27 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     for left in memory.turn_attachments(conversation_id):
         memory.forget_attachment(left.id)
     notices.announce(REPLY_BEGUN)
-    quoting = hear(quotes, held.message.time)
-    reply = provider.submit(
-        Submission(session, _joined(description, context), text,
-                   attachments=_attached(held.message.attachments),
-                   quoting=quoting, opening=opening()),
-        on_text)
-    written(conversation_id)
-    presented = memory.turn_attachments(conversation_id)
-    if reply.text.strip() or presented:
-        _record_reply(memory, Message(
-            session, clock(), "agent",
-            reply.text if reply.text.strip() else "",
-            attachments=presented), new_session)
-        notices.announce(MESSAGE)
-    return reply
+    replied = False
+    try:
+        quoting = hear(quotes, conversation_id, held.message.time)
+        reply = provider.submit(
+            Submission(session, _joined(description, context), text,
+                       attachments=_attached(held.message.attachments),
+                       quoting=quoting, opening=opening()),
+            on_text)
+        written(conversation_id)
+        presented = memory.turn_attachments(conversation_id)
+        if reply.text.strip() or presented:
+            _record_reply(memory, Message(
+                session, clock(), "agent",
+                reply.text if reply.text.strip() else "",
+                attachments=presented), new_session)
+            replied = True
+            notices.announce(MESSAGE)
+        return reply
+    finally:
+        if not replied:
+            unanswered()
 
 
 def _named(memory: Memory, files: tuple[str, ...]

@@ -105,13 +105,18 @@ What the parts share:
   panel is shown; the dashboard, whose panel shows it; and the Chat turn,
   which gives the provider the open items to open a conversation with,
   while that panel is shown, and by whose messages the user answers. Each
-  change is announced to the notice board by whoever made it.
+  change is announced to the notice board by whoever made it. An answer
+  stands only with its message: where one has ended with no reply, which the
+  memory's record alone says, the items it answered wait again. That is read
+  as a message ends with none and, for one that a crash cut off, at start,
+  before the API server serves.
 - What a message quotes: the table of what hears it, a row for each panel
   whose things may be quoted, the work queue's alone today. The API server
   reads a message's quotes by it before the message is recorded, and the
-  Chat turn has each heard once it is, before the message is submitted.
-  Neither knows what a quote is of. The panels' definitions, made once here,
-  give the dashboard its panels and the agent the title of each quoted.
+  Chat turn has each heard once it is, before the message is submitted, and
+  has the rows told where the message then ends with no reply. Neither knows
+  what a quote is of. The panels' definitions, made once here, give the
+  dashboard its panels and the agent the title of each quoted.
 - Whose a tool call is: the Chat turn's provider reports each call of a
   message's run by its ID, with the subagent that made it, if one did.
   Callers is told first, and then the log; and the present tool and the
@@ -170,7 +175,8 @@ The start, in order:
 5. The Tool server's port is bound on the loopback address, at a port
    the system picks, and the Chat turn's provider is given its address.
 6. The orchestrator's start: the memory is given the saved names, if
-   any, by set_parties; the Worker starts and recovers the tasks left
+   any, by set_parties; each item of the work queue whose answer a crash
+   cut off waits again; the Worker starts and recovers the tasks left
    running; the Scheduler does what is due at start, the forgetting of
    files and the sweep of uploads/ among it; the Tool server serves; and
    the API server serves.
@@ -252,7 +258,11 @@ from theophilus.agent_photo import AgentPhoto
 from theophilus.callers import Callers
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
-from theophilus.conversation import memory_update, next_update_at
+from theophilus.conversation import (
+    memory_update,
+    next_update_at,
+    with_reply,
+)
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
@@ -690,13 +700,19 @@ class Theophilus:
             clock=clock)
         # What hears that a message quotes a thing of a panel, by the panel's
         # ID: a tool whose things are quoted has its row here. The agent is
-        # told of each by its panel's title.
+        # told of each by its panel's title. An answer to the queue stands
+        # only with its message, so its row is told where one has no reply.
         definitions = panel_definitions.shipped(tool_registry.kind_and_name)
         self.quotes = Quotes({
             own_data.QUEUE: Row(
                 partial(queue_tools.heard,
                         self._queue_of["chat_turn"].answer,
-                        notices_of["chat_turn"]), revised=True)},
+                        notices_of["chat_turn"]), revised=True,
+                unanswered=partial(
+                    queue_tools.unanswered,
+                    self._queue_of["chat_turn"].wait_again,
+                    partial(with_reply, memory_of["chat_turn"]),
+                    notices_of["chat_turn"]))},
             titles={panel.id: panel.title for panel in definitions.panels},
             failed=recorder.quotes_failed)
         self.chat = recorder.chat(_in_turn(
@@ -706,6 +722,7 @@ class Theophilus:
                     new_session=new_session, clock=clock,
                     notices=notices_of["chat_turn"],
                     written=self.board.close, hear=self.quotes.hear,
+                    unanswered=self.quotes.unanswered,
                     opening=partial(queue_tools.opening, self._queue_of[
                         "chat_turn"].unsettled, queue_shown)),
             self.guardrails))
@@ -845,6 +862,8 @@ class Theophilus:
         names = self._theophilus_names()
         if names is not None:
             self.memory.set_parties(names)
+        # A message that a crash cut off has ended with no reply.
+        self.quotes.unanswered()
         self._empty_directory = tempfile.mkdtemp(prefix="theophilus-memory-")
         self.memory_provider.empty_directory = self._empty_directory
         self.worker.start()

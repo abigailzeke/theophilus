@@ -596,8 +596,10 @@ def _of_item(call: Call) -> dict[str, Value]:
 # The work queue records its own entries too. Recorded: each change, by the
 # item's number and never a word of it, at warning when the file before it
 # was broken and is set aside, and with the reason when it could not be
-# written; each item newly answered, as an entry of its own, and answers that
-# could not be taken, as one; and a read that failed, with the word for why.
+# written; each item newly answered, and each that waits again since the
+# message that answered it has no reply, as an entry of its own, and either
+# that could not be done, as one; and a read that failed, with the word for
+# why.
 WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
     "unsettled": Member(recorded=lambda call: not _ok(call)),
     "settled": Member(recorded=lambda call: not _ok(call)),
@@ -613,6 +615,11 @@ WORK_QUEUE = Table(WorkQueue, "work_queue", (QueueRefused, QueueUnread), {
         each=lambda call: [{"item": id} for id in call.result.newly]
         if _ok(call) else [],
         recorded=lambda call: not _ok(call) or bool(call.result.newly)),
+    "wait_again": Member(
+        "warning", _unwritten,
+        each=lambda call: [{"item": id} for id in call.result]
+        if _ok(call) else [],
+        recorded=lambda call: not _ok(call) or bool(call.result)),
 }, own=True)
 
 # A notice is logged by its kind alone, at debug: what changed is in the

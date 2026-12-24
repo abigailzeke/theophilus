@@ -585,7 +585,7 @@ def quoting():
     heard = []
 
     def hears(panel):
-        return lambda quoted, at: heard.append((panel, quoted)) or {
+        return lambda quoted, message, at: heard.append((panel, quoted)) or {
             number: True for number in quoted}
 
     quotes = Quotes({"asked": Row(hears("asked"), True),

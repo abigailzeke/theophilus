@@ -26,6 +26,7 @@ from theophilus.queue_tools import (
     QueueTools,
     heard,
     opening,
+    unanswered,
 )
 from theophilus.tool_server import RESULTS as LOGGED
 from theophilus.tool_server import SEARCH_TOOL, UNASKED
@@ -449,7 +450,7 @@ ANSWERED = AT + timedelta(minutes=7)
 def answers(world, quoted):
     """What the queue says of the items quoted, each by its number and the
     revision it was quoted at, in a message of ANSWERED."""
-    return heard(world.queue.answer, world.notices, quoted, ANSWERED)
+    return heard(world.queue.answer, world.notices, quoted, "m-7", ANSWERED)
 
 
 def test_an_item_answered_is_announced_and_said_to_be_taken(world):
@@ -499,6 +500,46 @@ def test_a_queue_that_cannot_be_read_or_written_hears_nothing(world,
     assert answers(world, {1: 1}) == {}
     assert world.queue.path.read_bytes() == b"broken"
     assert world.notices.kinds == announced
+
+
+def test_an_item_whose_message_has_no_reply_is_announced_as_it_waits_again(
+        world):
+    for asked in (DINNER, PRINT):
+        world.added(**asked)
+    answers(world, {1: 1, 2: 1})
+    before, held = len(world.notices.kinds), []
+    world.notices.watch(lambda kind: held.append(
+        (kind, [item.answered for item in world.queue.unsettled()])))
+    # With a reply, nothing changes and nothing is announced.
+    unanswered(world.queue.wait_again, lambda ids: ids, world.notices)
+    assert len(world.notices.kinds) == before
+    # With none, both wait: once, and once that is kept.
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    assert held == [("queue", [None, None])]
+    assert told(world).startswith(WAITING) and ANSWERS not in told(world)
+
+
+def test_a_queue_that_cannot_be_read_or_written_is_left_and_not_announced(
+        world, monkeypatch):
+    world.added(**DINNER)
+    answers(world, {1: 1})
+    announced = list(world.notices.kinds)
+
+    def full(*given):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(os, "replace", full)
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    monkeypatch.undo()
+    assert world.queue.unsettled()[0].answered == ANSWERED
+    # And is as it should be once it is told again.
+    kept = world.queue.path.read_bytes()
+    world.queue.path.write_bytes(b"broken")
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    assert world.queue.path.read_bytes() == b"broken"
+    assert world.notices.kinds == announced
+    world.queue.path.write_bytes(kept)
+    unanswered(world.queue.wait_again, lambda ids: (), world.notices)
+    assert world.queue.unsettled()[0].answered is None
 
 
 def test_when_an_item_was_answered_is_read_and_its_revision_is_not(world):

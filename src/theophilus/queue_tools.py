@@ -1,7 +1,8 @@
 """The agent's tools for the work queue, as the Tool server serves them:
 their entries in its tool list, what each does with the arguments it is
-called with, and every word the Model reads of the queue; and heard, by
-which the queue hears that the user answered.
+called with, and every word the Model reads of the queue; and heard and
+unanswered, by which the queue hears that the user answered, and that the
+message that did may have no reply.
 
   queue_item   adds an item for the user, or replaces what an open one asks,
                and returns the open items, so that nothing is asked twice
@@ -27,10 +28,12 @@ conversation of its own begins: the items that wait for the user, and those
 the user has answered and the agent has not settled. The user answers in the
 conversation, by a message that quotes the items, and heard marks each as
 answered, and announces it, whether the queue's panel is shown or hidden. It
-settles none: that is the agent's alone."""
+settles none: that is the agent's alone. An answer stands only with its
+message, so where one has ended with no reply, unanswered has the items it
+answered wait for the user again, and announces that too."""
 
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -177,9 +180,9 @@ WHAT_IT_IS = {
        for name in ("question", "recommendation", "why", "outcome")},
 }
 
-# What an item is listed by: its fields but its number and its revision,
-# which is the server's own, in their order; and the open ones after a
-# change, in short.
+# What an item is listed by: its fields in their order, but its number, and
+# its revision and the message that answered it, which are the server's own;
+# and the open ones after a change, in short.
 FIELDS = ("kind", "question", "recommendation", "why", "file", "outcome")
 IN_SHORT = ("item", "kind", "question", "answered")
 
@@ -350,23 +353,45 @@ def opening(unsettled: Callable[[], Iterable[Item]],
     return "\n\n".join(part for part in told if part)
 
 
-def heard(answer: Callable[[Mapping[int, int], datetime], Answered],
-          notices: Notices, quoted: Mapping[int, int],
+def heard(answer: Callable[[Mapping[int, int], str, datetime], Answered],
+          notices: Notices, quoted: Mapping[int, int], message: str,
           at: datetime) -> Mapping[int, bool]:
-    """Hear that the user answered, at at, the items that quoted holds, each
-    number with the revision the user was shown. Returns, for each that the
-    queue has open, whether it was taken, or had changed since.
+    """Hear that the user answered, at at, by the message whose conversation
+    ID is message, the items that quoted holds, each number with the revision
+    the user was shown. Returns, for each that the queue has open, whether it
+    was taken, or had changed since.
 
     answer is the queue's own, WorkQueue.answer, and notices hears a change
     once it is made, where an item was newly answered. A queue that cannot
     be read, or written, hears none."""
     try:
-        answered = answer(quoted, at)
+        answered = answer(quoted, message, at)
     except (QueueUnread, OSError):
         return {}
     if answered.newly:
         notices.announce(QUEUE)
     return answered.taken
+
+
+def unanswered(wait_again: Callable[[Callable[[Collection[str]],
+                                              Collection[str]]],
+                                    tuple[int, ...]],
+               with_reply: Callable[[Collection[str]], Collection[str]],
+               notices: Notices) -> None:
+    """Hear that a message has ended with no reply, or may have: each item
+    that such a one answered waits for the user again.
+
+    wait_again is the queue's own, WorkQueue.wait_again; with_reply returns
+    which of the messages given it, by their conversation IDs, have a reply;
+    and notices hears a change once it is made. A queue that cannot be read,
+    or written, is left as it is until this is next called, as it is when
+    the server starts."""
+    try:
+        waiting = wait_again(with_reply)
+    except (QueueUnread, OSError):
+        return
+    if waiting:
+        notices.announce(QUEUE)
 
 
 def _told(what: str, line: str, items: Iterable[Item]) -> str:

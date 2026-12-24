@@ -188,9 +188,9 @@ class Heard:
         self.log = [] if log is None else log
         self.given = []
 
-    def hear(self, quotes, at):
+    def hear(self, quotes, message, at):
         self.log.append("hear")
-        self.given.append((quotes, at))
+        self.given.append((quotes, message, at))
         return f"Quoted: {len(quotes)}." if quotes else ""
 
     def opening(self):
@@ -212,7 +212,7 @@ def test_what_is_quoted_is_heard_after_the_record_and_before_the_opening(
         "provider.submit")] == [
         "memory.record_message", "recorded", "hear", "opening",
         "provider.submit", "memory.record_message"]
-    assert heard.given == [(quotes, AT)]
+    assert heard.given == [(quotes, "m-1", AT)]
     [submitted] = provider.submissions
     assert (submitted.text, submitted.quoting, submitted.opening) == (
         "Tuesday.", "Quoted: 2.", "Open: item 1.")
@@ -255,7 +255,51 @@ def test_a_message_submitted_again_is_heard_again_at_its_own_time(memory):
         answer("Tuesday.", "m-1")
     # The memory's time of it, which is when it was first recorded.
     answer("Tuesday.", "m-1")
-    assert heard.given == [(("one",), AT)] * 2
+    assert heard.given == [(("one",), "m-1", AT)] * 2
+
+
+@pytest.mark.parametrize("fails", [
+    Unavailable("the provider is not signed in"), CallFailed("exit code 1"),
+    KeyboardInterrupt()], ids=["not started", "midway", "stopped"])
+def test_what_was_heard_is_told_of_a_message_that_ends_with_no_reply(memory,
+                                                                     fails):
+    log, heard = [], Heard()
+    heard.log = log
+
+    class Failing(FakeProvider):
+        def submit(self, submission, on_text=None):
+            log.append("submit")
+            raise fails
+    with pytest.raises(type(fails)) as raised:
+        turn(memory, Failing())("Tuesday.", "m-1", quotes=("one",),
+                                hear=heard.hear,
+                                unanswered=lambda: log.append("unanswered"))
+    assert raised.value is fails
+    assert log == ["hear", "submit", "unanswered"]
+
+
+def test_a_reply_that_is_not_recorded_is_none(memory):
+    """One with neither words nor files, and one the memory cannot take."""
+    told = []
+    turn(memory, FakeProvider([Reply("", 21000, 1000000)]))(
+        "Tuesday.", "m-1", unanswered=lambda: told.append("empty"))
+    with pytest.raises(MemoryUnavailable):
+        turn(FailsTheReply(), FakeProvider([REPLY]))(
+            "Tuesday.", "m-1", unanswered=lambda: told.append("not taken"))
+    assert told == ["empty", "not taken"]
+
+
+def test_a_message_with_a_reply_or_never_heard_is_not_told_of(memory):
+    told = []
+    answer = partial(turn(memory, FakeProvider([REPLY])),
+                     unanswered=lambda: told.append(1))
+    answer("Tuesday.", "m-1")
+    for text, id, refused in (("Tuesday.", "m-1", AlreadySent),
+                              ("Friday.", "m-1", ConversationIdTaken),
+                              (" ", "m-2", MessageRefused)):
+        with pytest.raises(refused):
+            answer(text, id)
+    assert told == []
 
 
 def test_an_empty_context_is_submitted_as_the_self_description_alone():

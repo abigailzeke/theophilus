@@ -25,7 +25,8 @@ one source: the reads.
   panels       a panel of the dashboard shown or hidden, or the panels put
                in another order
   queue        an item of the work queue added, changed or settled by the
-               agent, or answered by the user
+               agent, or answered by the user; or waiting for the user again,
+               as the message that answered it ended with no reply
 
 A change is announced where it is made, after it is made, so a read begun
 after its notice arrives holds the change. announce never raises and

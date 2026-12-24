@@ -1591,10 +1591,12 @@ class _Handler(BaseHTTPRequestHandler):
         the user the message: it is recorded and sent as it came, a question
         quoted at the revision it still has is marked as answered, and the
         agent is told what is quoted, and which of it has changed since;
-        one of a thing that is gone is passed over. The text holds the words
-        of what is quoted, each line after "> ", for whoever reads the
+        one of a thing that is gone is passed over. A question so answered
+        waits again where the message ends with no reply. The text holds the
+        words of what is quoted, each line after "> ", for whoever reads the
         message: the server reads none of them, and GET /api/messages gives
-        no quotes, so a message sent again brings its quotes again.
+        no quotes, so a message sent again brings its quotes again, and one
+        that an App sends again after a reload, having kept none, has none.
 
         Responds with server-sent events: "recorded", {}, once the
         message is recorded, before the reply begins, so that the App knows
@@ -1856,7 +1858,8 @@ class _Handler(BaseHTTPRequestHandler):
           panels       a panel of the dashboard shown or hidden, or the
                        panels put in another order
           queue        an item of the work queue added, changed or settled
-                       by the agent, or answered by the user
+                       by the agent, or answered by the user; or waiting
+                       again, as the message that answered it had no reply
 
         A change is announced where it is made, once it is made, by the use
         case or by this server, so a read begun once its notice is heard
@@ -2931,7 +2934,10 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                the panel shows; [] for a panel that is hidden, that has
                nothing to say, or that could not be filled. A question is
                answered by a message that quotes it, by its number and its
-               revision (POST /api/messages)
+               revision (POST /api/messages), and is given as answered from
+               when that is sent; where it ends with no reply, the question
+               waits again, and the "queue" notice says so before the
+               message's stream ends
 
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what

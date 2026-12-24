@@ -198,7 +198,7 @@ def test_an_answered_item_is_shown_as_answered_and_no_longer_waits(own,
     for _ in range(3):
         queue.add(Asked("answer", "Which night?"), AT_FOUR)
     queue.change(2, Asked("answer", "Which day?"))
-    queue.answer({2: 2, 1: 1}, AT_FOUR + timedelta(hours=1))
+    queue.answer({2: 2, 1: 1}, "m-1", AT_FOUR + timedelta(hours=1))
     # In the order asked, those answered among them, and never the time.
     [block] = read_fitted(own, "queue")
     assert [(item["number"], item["revision"], item.get("answered"))
@@ -207,7 +207,7 @@ def test_an_answered_item_is_shown_as_answered_and_no_longer_waits(own,
     assert "answered" not in block["items"][2]
     assert own.read("queue").count == 1
     # With every one answered nothing waits, and each is still shown.
-    queue.answer({3: 1}, AT_FOUR)
+    queue.answer({3: 1}, "m-1", AT_FOUR)
     assert not own.read("queue").count
     assert len(read_fitted(own, "queue")[0]["items"]) == 3
 
@@ -218,7 +218,7 @@ def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
     for _ in range(10):
         queue.add(Asked("comment", line, line, line, f"outputs/{path}"),
                   AT_FOUR)
-    queue.answer({1: 1}, AT_FOUR)
+    queue.answer({1: 1}, "m-1", AT_FOUR)
     [block] = read_fitted(own, "queue")
     assert [item["number"] for item in block["items"]] == [*range(1, 11)]
     assert block["items"][0] == {

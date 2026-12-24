@@ -9,8 +9,9 @@ conversation; what an item recommends decides no permission; and no word of
 an item reaches the memory or the log. What the user answers, by a message
 that quotes an item, marks it as answered, on every device and after a
 restart, and is told to the agent; what has changed since it was quoted, or
-is gone, is not; and no quote costs the user the message. Every item is made
-up."""
+is gone, is not; and no quote costs the user the message. An answer stands
+with its message: where that fails, or is cut off by a stop or a crash, the
+item waits again. Every item is made up."""
 
 import json
 import os
@@ -25,6 +26,7 @@ import pytest
 
 from files_support import png
 from first_words_support import WordsRefused
+from log_support import eventually
 from test_claude_code import value
 from test_composition import placed, request, started  # noqa: F401
 from test_composition_dashboard import panels, show
@@ -445,6 +447,163 @@ def test_an_answer_is_heard_while_the_queues_panel_is_hidden(world):
     assert world.inputs()[-1] == f"Tuesday.\n\n{QUOTING}Work queue, item 1"
     show(world.theophilus, "queue", True)
     assert how(world) == ([(1, 1, True)], None)
+
+
+# An answer stands with its message.
+
+
+class Failing:
+    """runner, whose next message's runs fail: with OSError as they are
+    started, where midway is False, and else once the reply has begun, by
+    ending there. Whatever the queue's panel shows as a run is started is
+    kept in seen."""
+
+    def __init__(self, runner, world, midway):
+        self.runner, self.world, self.midway = runner, world, midway
+        self.seen = []
+
+    def __getattr__(self, name):
+        return getattr(self.runner, name)
+
+    def start(self, args, input, cwd):
+        self.seen.append(how(self.world))
+        if not self.midway:
+            raise OSError(2, "No such file or directory")
+        run = self.runner.start(args, input, cwd)
+        lines = list(run.output())
+        run.output = lambda: iter(lines[:len(lines) // 2])
+        return run
+
+
+def failed(world, midway=False, **sent):
+    """Send a message whose run fails, and give the last event of its stream
+    and what the panel showed while it was being answered."""
+    runs = world.theophilus.runs
+    working, runs._runner = runs._runner, Failing(world.runner, world, midway)
+    try:
+        status, stream = request(world.theophilus, "POST", "/api/messages",
+                                 sent)
+        assert (status, stream[0]) == (200, ("recorded", {}))
+        return stream[-1], runs._runner.seen
+    finally:
+        runs._runner = working
+
+
+@pytest.mark.parametrize("midway", [False, True],
+                         ids=["not started", "midway"])
+def test_an_answer_whose_message_fails_leaves_its_question_waiting(world,
+                                                                   midway):
+    world.message(("queue_item", DINNER), ("queue_item", MAP))
+    dinner, map = world.asked()
+    world.message(text="Yes, print it.", quotes=[quoted(map)])
+    before, stream = world.file.read_bytes(), world.theophilus.notices.listen()
+    sent = {"id": "m-9", "text": "Tuesday.",
+            "quotes": [quoted(dinner), quoted(map)]}
+    (kind, _), seen = failed(world, midway, **sent)
+    assert kind == "error"
+    # It counts as answered while its message is being answered, and waits
+    # again once that has failed, at its revision; what an earlier message
+    # answered, which has a reply, is still answered.
+    assert seen and all(each == ([(1, 1, True), (2, 1, True)], None)
+                        for each in seen)
+    assert how(world) == ([(1, 1, None), (2, 1, True)], 1)
+    assert world.file.read_bytes() == before
+    # An open App is told of both, and of the second before the end.
+    heard = kinds(stream)
+    assert heard.count("queue") == 2
+    assert heard.index("reply_ended") > max(
+        at for at, kind in enumerate(heard) if kind == "queue")
+    # The log says which waits again, by its number, under the message.
+    [entry] = log_of(world, "work_queue.wait_again")
+    assert (entry.level, entry.outcome, entry.message_id,
+            dict(entry.fields)) == (
+        "warning", "ok", "m-9", {"caller": "chat_turn", "item": 1})
+    # The same message sent again answers it, and has its reply.
+    status, stream = request(world.theophilus, "POST", "/api/messages", sent)
+    assert (status, stream[-1][0]) == (200, "reply")
+    assert how(world) == ([(1, 1, True), (2, 1, True)], None)
+    assert [entry[2:] for entry in answers_logged(world)] == [
+        (id, {"caller": "chat_turn", "item": item})
+        for id, item in (("m-2", 2), ("m-9", 1), ("m-9", 1))]
+
+
+def test_an_answer_whose_message_failed_is_none_after_another_message(world):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    failed(world, id="m-9", text="Tuesday.", quotes=[quoted(dinner)])
+    world.message(text="Are you there?")
+    assert how(world) == ([(1, 1, None)], 1)
+    world.theophilus.stop()
+    world.restart()
+    assert how(world) == ([(1, 1, None)], 1)
+    # The agent is told that it waits, as the next conversation begins.
+    assert request(world.theophilus, "POST", "/api/new-session", {})[0] == 200
+    world.message(text="Good evening.")
+    assert world.inputs()[-1].endswith(
+        "until the user answers:\n"
+        f'Item 1, for the user to answer: "{DINNER["question"]}"')
+
+
+def being_answered(world, **sent):
+    """Send a message whose run does not end, and return, once it is being
+    answered, the thread that waits for it and its stream, as a list."""
+    gate, ended = threading.Event(), []
+    world.runner.gate = gate
+    ran = len(world.runner.starts)
+    sending = threading.Thread(target=lambda: ended.append(request(
+        world.theophilus, "POST", "/api/messages", sent)))
+    sending.start()
+    assert eventually(lambda: len(world.runner.starts) > ran)
+    return sending, ended
+
+
+def test_an_answer_whose_message_is_stopped_with_the_server_waits_again(
+        world):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    before = world.file.read_bytes()
+    sending, ended = being_answered(world, id="m-9", text="Tuesday.",
+                                    quotes=[quoted(dinner)])
+    assert how(world) == ([(1, 1, True)], None)
+    world.theophilus.stop()
+    sending.join(20)
+    [(_, stream)] = ended
+    assert stream[-1][0] == "error"
+    assert world.file.read_bytes() == before
+    world.restart()
+    assert how(world) == ([(1, 1, None)], 1)
+
+
+@pytest.mark.parametrize("replied", [False, True],
+                         ids=["with no reply", "with its reply"])
+def test_an_answer_that_a_crash_left_stands_only_if_its_message_has_a_reply(
+        world, replied):
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    answer = {"id": "m-9", "text": "Tuesday.", "quotes": [quoted(dinner)]}
+    if replied:
+        status, stream = request(world.theophilus, "POST", "/api/messages",
+                                 answer)
+        assert (status, stream[-1][0]) == (200, "reply")
+        left = world.file.read_bytes()
+    else:
+        sending, _ = being_answered(world, **answer)
+        left = world.file.read_bytes()
+    world.theophilus.stop()
+    if not replied:
+        sending.join(20)
+        assert world.file.read_bytes() != left
+    # The file as a server that was killed there leaves it.
+    world.file.write_bytes(left)
+    assert json.loads(left)["items"][0]["answered_by"] == "m-9"
+    world.restart()
+    assert how(world) == (([(1, 1, True)], None) if replied
+                          else ([(1, 1, None)], 1))
+    # Said once, at the start, of no message.
+    kept = [entry for entry in log_of(world, "work_queue.wait_again")
+            if entry.message_id is None]
+    assert [dict(entry.fields) for entry in kept] == (
+        [] if replied else [{"caller": "chat_turn", "item": 1}])
 
 
 def test_a_quote_not_of_the_form_records_sends_and_answers_nothing(world):

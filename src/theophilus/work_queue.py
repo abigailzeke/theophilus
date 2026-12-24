@@ -2,7 +2,7 @@
 comment on, in a pile the user takes from when it suits, and the file it is
 kept in.
 
-An item has eight fields and three times. The fields:
+An item has nine fields and three times. The fields:
 
   id              its number, one more than the highest there is
   kind            one of KINDS: a question to answer, or a file to review
@@ -15,21 +15,32 @@ An item has eight fields and three times. The fields:
   outcome         what came of it, in one line, once it is settled
   revision        1 as it is added, and one more each time the agent
                   replaces it, whatever changed: the server's own
+  answered_by     the conversation ID of the message that answered it, or
+                  None while none has: the server's own too
 
 The times are asked, answered and settled, the last two None until they
 happen. An item with no settled time is unsettled, answered or not, and at
-most MOST_OPEN are. The user answers in the conversation, and the queue
-keeps when an item was first answered and never the answer. An answer names
-the revision it was given on, and is taken only for the item as that one
-has it, so that the answer to a question the agent has replaced meanwhile is
-none to the new one. To replace an item clears when it was answered, since
-it asks again. An answer is never a permission: nothing that decides a
-permission reads the queue.
+most MOST_OPEN are. The user answers in the conversation, by a message, and
+the queue keeps when an item was first answered and by which message, and
+never the answer. An answer names the revision it was given on, and is taken
+only for the item as that one has it, so that the answer to a question the
+agent has replaced meanwhile is none to the new one. To replace an item
+clears its answer, since it asks again. An answer is never a permission:
+nothing that decides a permission reads the queue.
+
+An answer takes effect with its message, as a change does with its
+transaction: it stands while that message is being answered, and once that
+message has a reply. An item whose message has ended with none waits again,
+at the revision it had, as if it had not been answered. Whether a message
+has a reply is the memory's to say, and is not kept here: whoever calls
+wait_again brings what says it, as a message ends with none and as the
+server starts, before anything reads the queue, for one that a crash cut
+off.
 
 The file is FILE_NAME in the directory it is given, the Settings file's.
 It is JSON, {"version": 2, "items": [...]}, each item an object of its
 fields and its times, in the order they were asked. One of version 1, whose
-items have neither a revision nor a time answered, is read as one in which
+items have no revision and nothing of an answer, is read as one in which
 each is at revision 1 and none has been answered, and is written as
 version 2 by the next change. What it holds may repeat what the user said,
 and is not encrypted: it is readable by its owner only, as the settings are.
@@ -52,7 +63,7 @@ import itertools
 import json
 import os
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
@@ -77,7 +88,7 @@ from theophilus.whole_file import (
 FILE_NAME = "work_queue.json"
 VERSION = 2
 _NOT_HELD: Mapping[int, Mapping[str, Any]] = {
-    1: {"revision": 1, "answered": None}, VERSION: {}}
+    1: {"revision": 1, "answered": None, "answered_by": None}, VERSION: {}}
 
 # The most bytes read of it: several times what every item at its longest
 # takes.
@@ -142,7 +153,7 @@ class Asked:
 
 @dataclass(frozen=True)
 class Item:
-    """An item of the queue: its eight fields and its three times, each time
+    """An item of the queue: its nine fields and its three times, each time
     an aware datetime, as the module's docstring says."""
     id: int
     kind: str
@@ -152,6 +163,7 @@ class Item:
     file: str | None
     outcome: str | None
     revision: int
+    answered_by: str | None
     asked: datetime
     answered: datetime | None
     settled: datetime | None
@@ -217,8 +229,8 @@ class WorkQueue:
                 raise QueueRefused(FULL)
             item = Item(id=1 + max((each.id for each in items), default=0),
                         **asdict(asked), outcome=None, revision=1,
-                        asked=_to_the_second(at), answered=None,
-                        settled=None)
+                        answered_by=None, asked=_to_the_second(at),
+                        answered=None, settled=None)
             _held_to_the_form(item)
             items = [*items, item]
             if broken is None:
@@ -236,8 +248,8 @@ class WorkQueue:
         with self._lock:
             items = self._read()
             item = _unsettled(items, id)
-            item = replace(item, **asdict(asked),
-                           revision=item.revision + 1, answered=None)
+            item = replace(_unanswered(item), **asdict(asked),
+                           revision=item.revision + 1)
             return Changed(item, _not_settled(self._put(items, item)))
 
     def settle(self, id: int, outcome: str, at: datetime) -> Changed:
@@ -250,12 +262,14 @@ class WorkQueue:
                            settled=_to_the_second(at))
             return Changed(item, _not_settled(self._put(items, item)))
 
-    def answer(self, quoted: Mapping[int, int], at: datetime) -> Answered:
-        """Take the user's answers, given at at, each to the unsettled item
-        of its number and on the revision that quoted has beside it. One
-        given on another revision than the item now has leaves the item as
-        it is, and an item answered already keeps the time it first was. All
-        are written at once, and nothing is where no item is newly answered.
+    def answer(self, quoted: Mapping[int, int], message: str,
+               at: datetime) -> Answered:
+        """Take the user's answers, given at at by the message whose
+        conversation ID is message, each to the unsettled item of its number
+        and on the revision that quoted has beside it. One given on another
+        revision than the item now has leaves the item as it is, and an item
+        answered already keeps its first answer's time and message. All are
+        written at once, and nothing is where no item is newly answered.
         Raises QueueUnread, and OSError when the file cannot be written."""
         with self._lock:
             items = self._read()
@@ -263,12 +277,36 @@ class WorkQueue:
                      if item.id in quoted]
             taken = {item.id: item.revision == quoted[item.id]
                      for item in asked}
-            newly = [replace(item, answered=_to_the_second(at))
+            newly = [replace(item, answered_by=message,
+                             answered=_to_the_second(at))
                      for item in asked
                      if taken[item.id] and item.answered is None]
             if newly:
                 self._put(items, *newly)
         return Answered(taken, tuple(item.id for item in newly))
+
+    def wait_again(self, with_reply: Callable[[Collection[str]],
+                                              Collection[str]]
+                   ) -> tuple[int, ...]:
+        """Have each unsettled item wait again whose answer's message has no
+        reply, and return their numbers. with_reply says which have one, of
+        the conversation IDs it is given, and is asked only where an
+        unsettled item is answered. A message that is still being answered
+        has none yet, so this is called while none is. Nothing is written
+        where no item waits again. Raises QueueUnread, OSError when the file
+        cannot be written, and what with_reply does."""
+        with self._lock:
+            items = self._read()
+            answered = [item for item in _not_settled(items)
+                        if item.answered_by is not None]
+            if not answered:
+                return ()
+            replied = with_reply({item.answered_by for item in answered})
+            waiting = [_unanswered(item) for item in answered
+                       if item.answered_by not in replied]
+            if waiting:
+                self._put(items, *waiting)
+        return tuple(item.id for item in waiting)
 
     def _put(self, items: Sequence[Item], *changed: Item) -> list[Item]:
         """Write items with each of changed in place of the one of its
@@ -355,6 +393,11 @@ def _unsettled(items: Sequence[Item], id: int) -> Item:
     raise QueueRefused(NO_ITEM)
 
 
+def _unanswered(item: Item) -> Item:
+    """item as one that has not been answered."""
+    return replace(item, answered=None, answered_by=None)
+
+
 def _by_settling(items: Sequence[Item]) -> list[Item]:
     """The settled items, in the order they were settled."""
     return sorted((item for item in items if item.settled is not None),
@@ -399,7 +442,15 @@ def _held_to_the_form(item: Item) -> None:
                 (item.recommendation, item.why, item.outcome)) and
             (item.file is None and item.kind not in ABOUT_A_FILE or
              is_output(item.file) and is_utf8(item.file)) and
+            (item.answered_by is None if item.answered is None
+             else _is_id(item.answered_by)) and
             item.asked is not None and
             all(at is None or at.utcoffset() is not None for at in times) and
             (item.outcome is None) == (item.settled is None)):
         raise ValueError("not an item of the form")
+
+
+def _is_id(value: object) -> bool:
+    """Whether value can be a message's conversation ID, as far as the file
+    needs it: a string that is not empty and that the file can hold."""
+    return isinstance(value, str) and value != "" and is_utf8(value)
