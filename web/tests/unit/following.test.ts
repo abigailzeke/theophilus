@@ -152,6 +152,24 @@ describe('a view at the end of the conversation', () => {
     expect({ below, follows: view.follows() }).toEqual({ below: below.map(() => 0), follows: true })
   })
 
+  it('stays at it where a reply is drawn once a phone that is turned has its new width, before it has its new height and before the browser has said either', () => {
+    const view = conversation(5000)
+    const below: number[] = []
+    let height = UPRIGHT.height
+    for (const to of [SIDE, UPRIGHT]) {
+      view.turn({ ...to, height })
+      view.grow(120)
+      view.changed()
+      below.push(view.below())
+      view.fit(to.height)
+      view.resized()
+      below.push(view.below())
+      height = to.height
+    }
+    view.scope.stop()
+    expect({ below, follows: view.follows() }).toEqual({ below: [0, 0, 0, 0], follows: true })
+  })
+
   it('is left by the first scroll of the user\'s, once the App has given it its place under the top, of which nothing is told', () => {
     const { scrolled, changed, scroll, under, grow, top, follows, scope } = conversation(5000)
     under(123)

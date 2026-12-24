@@ -11,9 +11,9 @@
 // The browser moves a view that resizes too, and may say that it was
 // scrolled before it says that it has another size: as a phone is turned the
 // view is laid out at one size and then at another, and is left where the
-// end was for that moment. So where a view that follows has another height
-// than when it was last read, its place is not the user's doing, and it is
-// taken along from any.
+// end was for that moment. So where a view that follows has another width or
+// another height than when it was last read, its place is not the user's
+// doing, and it is taken along from any.
 //
 // The user is taken along again once they have scrolled back down to the
 // end: the one there was when they set out for it, since a reply moves the
@@ -77,7 +77,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
       looking = requestAnimationFrame(look)
     }
   }
-  // Reads the sizes, and says whether the view has another room since they
+  // Reads the sizes, and says whether the view has another one since they
   // were last read, whether it has opened over the same content, and whether
   // that has grown. At another width the content is wrapped anew, and what
   // became of either says nothing of the other.
@@ -85,7 +85,7 @@ export function useFollowing(scroller: Ref<HTMLElement | null>, content: Ref<HTM
     const was = sizes
     sizes = { width: element.clientWidth, room: roomOf(element), content: content.value ? roomOf(content.value) : 0 }
     const wrapped = sizes.width !== was.width
-    return { resized: sizes.room !== was.room, opened: !wrapped && sizes.room > was.room, grown: !wrapped && sizes.content > was.content }
+    return { resized: wrapped || sizes.room !== was.room, opened: !wrapped && sizes.room > was.room, grown: !wrapped && sizes.content > was.content }
   }
   // Reads the view where it stands. Only a scroll of the user's takes them
   // back to the end: a travel of the App's passes where the end had been, and
