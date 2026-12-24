@@ -24,6 +24,7 @@ from conversation_support import (  # noqa: F401
     kept,
     read_by_the_app,
     said,
+    shape,
     unfilled,
 )
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
@@ -346,6 +347,16 @@ def level(kept):
     return by_the_record(kept) == by_the_memory(kept) and \
         waits(kept.record.waiting()) == waits(
             kept.palace.unattached_attachments(AT + timedelta(days=9)))
+
+
+def newest_and_all(kept, text):
+    """Whether an exchange that began with text is the newest the record
+    holds, whatever its time, with every message of the memory's."""
+    ours = kept.record.read_messages(1000)
+    return [message.text for message in ours[:2]] == \
+        [f"Reply to: {text}", text] and \
+        sorted(repr(shape(message)) for message in ours) == \
+        sorted(map(repr, kept.palace.read_messages(1000)))
 
 
 @each_step
@@ -896,7 +907,7 @@ def test_an_exchange_missed_under_a_clock_set_back_is_found_with_no_restart(
     exchanged(made.memory, "s-back", 130, "Is it still November?")
     record.failing.clear()
     assert made.memory.bring_level() == Levelled(False, 2)
-    assert level(made)
+    assert newest_and_all(made, "Is it still November?")
     made.close()
 
 
@@ -932,7 +943,7 @@ def test_an_exchange_said_under_a_clock_set_back_is_found_at_the_next_start(
     exchanged(kept.palace, "s-back", 130, "Is it still November?")
     again = kept.again()
     assert again.memory.bring_level() == Levelled(False, 2)
-    assert level(again)
+    assert newest_and_all(again, "Is it still November?")
     again.close()
 
 
@@ -1114,7 +1125,7 @@ def test_a_file_taken_away_while_the_server_runs_is_filled_again(kept):
     assert not kept.file.exists()
     assert kept.memory.bring_level().filled
     assert level(kept)
-    user_message(kept.memory)
+    reply_at(kept.memory, 805)
     assert level(kept)
 
 

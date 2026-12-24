@@ -120,7 +120,7 @@ def test_what_the_memory_refuses_is_refused_by_the_same_class(kept, call):
     assert refused[0] is refused[1]
 
 
-# The writes.
+# The writes, and the order they give.
 
 
 @pytest.fixture
@@ -139,6 +139,38 @@ def test_a_message_added_is_read_back_whole_and_undelivered(made):
     [held] = made.record.read_messages(1)
     assert (held.id, held.name, held.place, held.delivery, held.memory_id) \
         == ("m-1", NAMES.user, 1, "undelivered", None)
+
+
+def test_messages_are_read_in_the_order_they_were_recorded_whatever_their_time(
+        made):
+    """Among them one dated ahead by a clock that ran fast, and one dated
+    back; and none is left out of the page before another."""
+    said_at = (5, 6, 900, 7, -60, 8)
+    for number, minutes in enumerate(said_at):
+        made.record.add_messages((recorded(
+            f"s-{number // 4}", minutes, f"{number}.", id=f"m-{number}"),))
+    newest = [f"m-{number}" for number in reversed(range(len(said_at)))]
+    assert [held.id for held in made.record.read_messages(10)] == newest
+    for at, id in enumerate(newest):
+        for limit in (1, 10):
+            assert [held.id for held in made.record.read_messages(
+                limit, id)] == newest[at + 1:][:limit]
+    assert made.record.open_session() == "s-1"
+    made.record.save_update("s-1", SessionUpdate("pending", AT, "user"))
+    assert made.record.open_session() is None
+
+
+def test_a_fill_is_of_messages_newest_first_and_what_is_added_is_newer(
+        tmp_path):
+    made = Kept(tmp_path / "theo")
+    held = [recorded("s-1", minutes, f"{minutes}.", id=f"m-{minutes}")
+            for minutes in range(5)]
+    assert made.record.fill(reversed(held), (), ()) == 5
+    made.record.add_messages((recorded("s-1", -9, "Before.", id="m-b"),
+                              recorded("s-1", -8, "After.", id="m-a")))
+    assert [held.id for held in made.record.read_messages(10)] == \
+        ["m-a", "m-b", "m-4", "m-3", "m-2", "m-1", "m-0"]
+    made.close()
 
 
 def test_several_messages_are_added_whole_or_not_at_all(made):

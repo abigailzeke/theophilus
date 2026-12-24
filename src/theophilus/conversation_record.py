@@ -55,7 +55,9 @@ until the record is level. No read of the App's waits for it.
               stopped or failed between the two, and whatever a version of
               before the record wrote meanwhile. Every message the memory
               holds is looked at, since one said under a clock set back has
-              an earlier time than many that the record has.
+              an earlier time than many that the record has. Those it
+              lacked are added as the newest, since a record that is behind
+              takes no other until it is level.
 
 A record that is filled and cannot be brought level raises, so that whoever
 called takes no message. What is under way is not stopped by it: a write
@@ -361,7 +363,7 @@ class KeptMemory:
 
         def messages() -> Iterator[RecordedMessage]:
             for instant in self._instants(names):
-                for message in instant:
+                for message in reversed(instant):
                     sessions[message.session] = None
                     yield message
 
@@ -393,10 +395,10 @@ class KeptMemory:
         missing: list[RecordedMessage] = []
         for instant in self._instants(names):
             held += len(instant)
-            missing += (message for message in instant
+            missing += (message for message in reversed(instant)
                         if not self._record.holds(message.id))
         if missing:
-            self._write(self._record.add_messages, missing)
+            self._write(self._record.add_messages, missing[::-1])
         waited = {attachment.id for attachment in self._record.waiting()}
         for attachment in self._waiting():
             if attachment.id not in waited:

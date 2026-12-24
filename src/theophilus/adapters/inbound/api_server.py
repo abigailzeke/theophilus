@@ -815,8 +815,9 @@ class ApiServer:
         what the conversation's reads raise."""
         session = self.open_session()
         # The newest in a row. Other sessions lie between them and any more
-        # of its messages where an older memory was put back, or the clock
-        # was set back: those are among the earlier messages with the rest.
+        # of its messages where an older memory was put back, or, while the
+        # memory is what is read, the clock was set back: those are among the
+        # earlier messages with the rest.
         messages = [] if session is None else list(itertools.takewhile(
             lambda message: message.session == session,
             self.read_messages(READ_LIMIT)))

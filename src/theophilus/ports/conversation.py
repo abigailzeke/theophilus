@@ -28,6 +28,12 @@ as a reply is, takes one made of its instant and its place, by message_id:
 the same message always has the same ID, however often the record is filled
 again from the memory.
 
+The record's order of its messages is its own: the order in which they were
+recorded, and never that of their times, since a clock may be set. The newest
+is the last one recorded, and a message dated ahead hides none after it. The
+memory reads by the time alone, so what the record is filled with has the
+memory's order.
+
 A record is filled once, whole: until then it holds nothing, and filled is
 False, as it is where there is no record at all. A fill that is cut off
 leaves it as it was.
@@ -120,8 +126,8 @@ class ConversationReads(Protocol):
     def read_messages(self, limit: int = 100,
                       before: str | None = None) -> tuple[Message, ...]:
         """Return at most limit messages, newest first; with before, a
-        conversation ID, those older than the message that holds it.
-        Raises KeyError for one that no message holds."""
+        conversation ID, those older than the message that holds it, in the
+        same order. Raises KeyError for one that no message holds."""
         ...
 
     def open_session(self) -> str | None:
@@ -177,15 +183,16 @@ class Conversation(ConversationReads, Protocol):
         """Fill the record, in one write, making it where there is none,
         and return how many messages it then holds.
 
-        messages come in any order, waiting are the files that wait, and
+        messages come newest first, waiting are the files that wait, and
         updates are the sessions' that have one. Each is taken to its end
         before the next is begun. What any of them raises is raised, and
         nothing is kept. Raises ValueError for a record filled already."""
         ...
 
     def add_messages(self, messages: Iterable[RecordedMessage]) -> None:
-        """Add messages, all in one write, each with its attachments in
-        their order, which no longer wait."""
+        """Add messages, all in one write, in the order they were recorded,
+        as the newest the record holds; each with its attachments in their
+        order, which no longer wait."""
         ...
 
     def holds(self, id: str) -> bool:

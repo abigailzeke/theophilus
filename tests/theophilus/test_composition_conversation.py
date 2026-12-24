@@ -703,6 +703,25 @@ def test_a_message_said_under_a_clock_set_back_hides_none_after_it(config,
     assert shown[1:] == ["Is it still morning?"]
 
 
+def test_a_message_dated_ahead_by_a_clock_that_ran_fast_hides_none_after_it(
+        config, begin):
+    """The clock is set right, the session is wrapped up, and what is said
+    then is the newest, and not a day before what was said first."""
+    asked = ["Is it that late?", "No, it is not.", "And now?"]
+    theophilus = begin(config, at=LATER + timedelta(hours=5))
+    said(theophilus, "m-1", asked[0])
+    theophilus.stop()
+    theophilus = begin(config, at=LATER + timedelta(minutes=10))
+    said(theophilus, "m-2", asked[1])
+    assert call(theophilus, "POST", "/api/new-session", b"{}",
+                {"Content-Type": "application/json"})[0] == 200
+    said(theophilus, "m-3", asked[2])
+    read, shown = every_text(theophilus)
+    assert [message["text"] for message in read["messages"]][1:] == \
+        [asked[2]]
+    assert [text for text in shown if text in asked] == asked[::-1]
+
+
 @each_down
 @pytest.mark.parametrize("record", ["none", "empty", "shut"])
 def test_with_no_conversation_to_show_a_memory_down_refuses_the_start(

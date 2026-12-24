@@ -15,7 +15,7 @@ again.
 The file:
 
   sessions     one row a session, with its update once it has one
-  messages     one row a message, in the order of its instant and its place
+  messages     one row a message, numbered in the order they were recorded
   attachments  one row a file, with its message and its order there, or
                neither while it waits
   filled       one row, once the record is filled, with how many messages
@@ -24,7 +24,10 @@ The file:
                write before it, each made at random
 
 A time is kept as UTC to the millisecond, which sorts as text, with its
-own offset in minutes beside it. Every table is strict and every reference
+own offset in minutes beside it. Nothing is ordered by one, since a clock may
+be set: the newest message is the last one recorded, by its number. The fill
+is given the messages newest first, and so counts down, from 0; each message
+added later has the next number up. Every table is strict and every reference
 a foreign key. The schema refuses to change a message but for its delivery,
 to delete one, and to change or delete an attachment a message carries. It
 is made by STEPS, each of which takes a file from one version to the next,
@@ -129,7 +132,8 @@ _FIRST = (
     "CREATE INDEX sessions_unfinished ON sessions (session) "
     "WHERE state IS NOT 'done'",
     """CREATE TABLE messages (
-        id TEXT NOT NULL PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 200),
+        number INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE CHECK (length(id) BETWEEN 1 AND 200),
         session TEXT NOT NULL REFERENCES sessions (session),
         time TEXT NOT NULL,
         utc_offset INTEGER NOT NULL,
@@ -176,8 +180,8 @@ _FIRST = (
     ) STRICT""",
     "INSERT INTO written (id, mark, mark_before) "
     "VALUES (1, hex(randomblob(16)), '')",
-    """CREATE TRIGGER messages_not_changed BEFORE UPDATE OF id, session, time,
-        utc_offset, place, sender, name, text, job, conversation_id
+    """CREATE TRIGGER messages_not_changed BEFORE UPDATE OF number, id, session,
+        time, utc_offset, place, sender, name, text, job, conversation_id
     ON messages
     BEGIN SELECT RAISE(ABORT, 'only the delivery of a message changes');
     END""",
@@ -245,7 +249,7 @@ class SqliteConversation:
                 raise ValueError("a record is filled once")
             count = 0
             for message in messages:
-                _add_message(db, message)
+                _add_message(db, message, number=-count)
                 count += 1
             for attachment in waiting:
                 _add_attachment(db, attachment)
@@ -314,16 +318,16 @@ class SqliteConversation:
             _check_id(before)
         with self._reading() as db:
             if before is not None:
-                held = db.execute("SELECT time, place FROM messages WHERE "
+                held = db.execute("SELECT number FROM messages WHERE "
                                   "conversation_id = ?", (before,)).fetchone()
                 if held is None:
                     raise KeyError("no message holds that conversation ID")
-                where, given = "WHERE (time, place) < (?, ?) ", [*held]
+                where, given = "WHERE number < ? ", [*held]
             rows = db.execute(
                 f"SELECT id, session, time, utc_offset, sender, text, "
                 f"conversation_id, job, name, place, delivery, memory_id "
                 f"FROM messages {where}"
-                f"ORDER BY time DESC, place DESC LIMIT ?",
+                f"ORDER BY number DESC LIMIT ?",
                 (*given, limit)).fetchall()
             carried: dict[str, list[Attachment]] = {}
             for message, *row in db.execute(
@@ -343,8 +347,7 @@ class SqliteConversation:
         with self._reading() as db:
             newest = db.execute(
                 "SELECT session, state FROM messages JOIN sessions "
-                "USING (session) ORDER BY time DESC, place DESC "
-                "LIMIT 1").fetchone()
+                "USING (session) ORDER BY number DESC LIMIT 1").fetchone()
         return newest[0] if newest and newest[1] is None else None
 
     def attachment(self, id: str) -> Attachment | None:
@@ -708,16 +711,20 @@ def _check_id(id: str) -> None:
         raise ValueError(f"an ID is 1 to {ID_LENGTH} characters with no NUL")
 
 
-def _add_message(db: Any, message: RecordedMessage) -> None:
+def _add_message(db: Any, message: RecordedMessage,
+                 number: int | None = None) -> None:
+    """Add a message, with its files, as number, or, with None, as the
+    newest."""
     db.execute("INSERT INTO sessions (session) VALUES (?) "
                "ON CONFLICT DO NOTHING", (message.session,))
     db.execute(
-        "INSERT INTO messages (id, session, time, utc_offset, place, sender, "
-        "name, text, job, conversation_id, delivery, memory_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (message.id, message.session, *_kept(message.time), message.place,
-         message.sender, message.name, message.text, message.job,
-         message.conversation_id, message.delivery, message.memory_id))
+        "INSERT INTO messages (number, id, session, time, utc_offset, place, "
+        "sender, name, text, job, conversation_id, delivery, memory_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (number, message.id, message.session, *_kept(message.time),
+         message.place, message.sender, message.name, message.text,
+         message.job, message.conversation_id, message.delivery,
+         message.memory_id))
     for position, attachment in enumerate(message.attachments, start=1):
         _add_attachment(db, attachment)
         db.execute("UPDATE attachments SET message = ?, position = ? "
