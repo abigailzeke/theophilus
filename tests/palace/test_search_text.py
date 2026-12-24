@@ -369,7 +369,7 @@ def test_a_word_is_found_that_was_cut_without_meaning_to(memory, database,
         assert (start, end) == (2, 2 + len(each))
 
 
-def test_so_is_a_word_typed_with_what_shows_nothing(memory):
+def test_so_is_a_word_typed_with_what_shows_nothing(memory, database):
     """In the search as in the text, and in every script."""
     texts = ["\u0e20\u0e32\u0e29\u0e32\u200b\u0e44\u0e17\u0e22",
              "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22", "har\u00adbour",
@@ -380,7 +380,12 @@ def test_so_is_a_word_typed_with_what_shows_nothing(memory):
         for word in texts[first:first + 2]:
             assert sorted(_texts(memory.search_text(word))) == \
                 sorted(texts[first:first + 2])
+    # The fillers of Korean are letters, and by themselves no word.
+    record(memory, "\u3164 \uffa0")
     assert memory.search_text("\u3164 \uffa0")["rows"] == []
+    [[place]] = database.places([f"\u3164 {TOKYO}"], [TOKYO], 800, 60,
+                                lambda: False)
+    assert place == (2, 4)
 
 
 def test_what_shows_nothing_is_what_unicode_says():
@@ -595,6 +600,24 @@ def test_the_part_is_round_the_words_of_both_forms(memory):
     record(memory, text)
     [row] = memory.search_text(f"boat {TOKYO}")["rows"]
     assert "boat" in row["text"] and TOKYO in row["text"]
+
+
+def test_the_words_of_both_forms_are_marked_in_the_part_given(database):
+    """Each by the index that finds it, in the one part of the text."""
+    text = f"A boat to {TOKYO}\u99c5"
+    [places] = database.places([text], ["boat", TOKYO], 800, 60,
+                               lambda: False)
+    assert places == [(2, 6), (10, 12)]
+
+
+def test_the_part_given_is_the_first_indexs_best_where_it_has_one(database):
+    """Of a text that holds the words far apart, whichever comes first."""
+    for order in (1, -1):
+        held = ["the boat", f"{TOKYO}\u99c5"][::order]
+        text = f"{held[0]} {'left ' * 1_000}{held[1]}"
+        [[place]] = database.places([text], [TOKYO, "boat"], 800, 60,
+                                    lambda: False)
+        assert text[slice(*place)] == "boat"
 
 
 def test_where_a_word_stands_is_counted_in_the_text_as_it_is(database):

@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from palace.outbound.sqlite import driver
+
 HOST_KEY = "a1" * 32
 AGENT_KEY = "b2" * 32
 MEMORY_KEY = "c3" * 32
@@ -178,6 +180,24 @@ class Lines:
 
     def add(self, kind, **facts):
         self.lines.append((kind, facts))
+
+
+class Uncommitted:
+    """A connection whose every COMMIT fails, as on a disk with no room, and
+    which is the given one in all else."""
+
+    def __init__(self, connection):
+        self._connection = connection
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+    def execute(self, statement, *given):
+        if statement == "COMMIT":
+            error = driver.Error("database or disk is full")
+            error.sqlite_errorcode = 13
+            raise error
+        return self._connection.execute(statement, *given)
 
 
 def at_once(calls):

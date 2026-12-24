@@ -12,7 +12,8 @@ import pytest
 
 from palace.core.failures import Failure
 from palace.core.versions import restore
-from palace.outbound.sqlite import SqliteDatabase, driver
+from palace.outbound.sqlite import SqliteDatabase, driver, schema
+from palace.ports.db import StorageUnavailable
 from support import MEMORY_KEY, added, at_once, record, said
 from test_serve import service  # noqa: F401
 from test_upgrade import make_first
@@ -124,6 +125,28 @@ def test_an_edit_sent_again_after_a_restore_is_a_conflict(memory, database):
         memory.edit_instructions(1, _edit("One", "Two"))
     assert failure.value.kind == "version_conflict"
     assert memory.edit_instructions(3, _edit("One", "Two"))["version"] == 4
+
+
+def test_a_file_upgraded_after_the_look_at_it_is_refused(tmp_path,
+                                                         monkeypatch):
+    """By the service of a later release, which started meanwhile: what the
+    look found is looked at once more on the connection that writes."""
+    path, looked_at = tmp_path / "memory.db", driver.looked_at
+    database = SqliteDatabase(path, lambda: MEMORY_KEY)
+    database.open()
+    database.close()
+
+    def then_upgraded(*given):
+        found = looked_at(*given)
+        connection = driver.connect(path, MEMORY_KEY)
+        connection.execute(f"PRAGMA user_version = {schema.VERSION + 1}")
+        connection.close()
+        return found
+
+    monkeypatch.setattr(driver, "looked_at", then_upgraded)
+    with pytest.raises(StorageUnavailable) as told:
+        database.open_as_it_is(lambda unit: None)
+    assert told.value.reason == "other_version"
 
 
 # The command.

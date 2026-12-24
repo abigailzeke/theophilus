@@ -10,7 +10,7 @@ import pytest
 from palace.core import cursors, limits
 from palace.core.failures import Failure
 from palace.core.memory import Memory
-from support import at_once, record
+from support import Uncommitted, at_once, record
 
 
 def _kept(memory, *whats, **shared):
@@ -305,6 +305,23 @@ def test_what_a_cursor_holds_is_checked_beside_its_digest(memory, held,
         else:
             assert _refused(memory.read_moments, id=id, cursor=forged)[0] == \
                 "invalid_argument"
+
+
+def test_the_log_is_told_of_a_moment_once_it_is_committed(
+        memory, database, log, monkeypatch):
+    """And not of one whose words were written and whose commit failed."""
+    _kept(memory, "One")
+    del log.lines[:]
+    monkeypatch.setattr(database, "_connection",
+                        Uncommitted(database._connection))
+    for given in ({}, {"replaces": "moment:1"}):
+        kind, told = _refused(memory.keep_moment, what="Two", note="Why",
+                              **given)
+        assert kind == "storage_unavailable" and "Nothing was kept" in told
+    monkeypatch.undo()
+    assert log.lines == []
+    [row] = memory.read_moments()["rows"]
+    assert (row["what"], row["version"]) == ("One", 1)
 
 
 def test_a_write_that_cannot_be_made_says_so_and_logs_nothing(

@@ -5,7 +5,7 @@ version that is no longer the current one."""
 import pytest
 
 from palace.core.failures import Failure
-from support import added, at_once
+from support import Uncommitted, added, at_once
 
 
 def _edit(find, replace):
@@ -334,6 +334,19 @@ def test_an_edit_sent_again_after_someone_elses_is_a_conflict(memory):
         "version_conflict"
     assert _refused(memory, 1, _edit("Two", "Three"))[0] == \
         "version_conflict"
+
+
+def test_the_log_is_told_of_an_edit_once_it_is_committed(
+        memory, database, log, monkeypatch):
+    """And not of one that was written and whose commit failed."""
+    monkeypatch.setattr(database, "_connection",
+                        Uncommitted(database._connection))
+    with pytest.raises(Failure, match="Nothing was kept") as failure:
+        memory.edit_instructions(0, added("One."))
+    assert failure.value.kind == "storage_unavailable"
+    monkeypatch.undo()
+    assert log.lines == []
+    assert memory.read_instructions()["instructions"]["version"] == 0
 
 
 def test_an_edit_that_cannot_be_written_says_so_and_logs_nothing(
