@@ -472,10 +472,11 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
 
 def run_entry_point(tmp_path, **more):
     """Starts `python -m theophilus` in a process of its own, and gives it
-    once it listens, with its address."""
-    given = {**os.environ, **environment(tmp_path, **more),
-             "PYTHONPATH": str(SOURCE),
-             "THEOPHILUS_PROVIDER_COMMAND": str(tmp_path / "no-such-program")}
+    once it listens, with its address. Its provider's program does not
+    exist, unless more names one."""
+    given = {**os.environ, "PYTHONPATH": str(SOURCE),
+             "THEOPHILUS_PROVIDER_COMMAND": str(tmp_path / "no-such-program"),
+             **environment(tmp_path, **more)}
     process = subprocess.Popen([sys.executable, "-m", "theophilus"],
                                env=given, stderr=subprocess.PIPE, text=True)
     line = process.stderr.readline()

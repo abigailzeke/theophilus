@@ -54,6 +54,7 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'starting'],
   ['theophilus', 'memory_key_made'],
   ['theophilus', 'start_refused'],
+  ['theophilus', 'run_left'],
   ['theophilus', 'memory.set_parties'],
   ['theophilus', 'started'],
   ['theophilus', 'stopping'],
@@ -206,6 +207,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('guardrails', 'user_settings.add_grants', { saved: 1, grant_tool: 'Bash', subject: 'git' }, 'ok')).toBe('Saved a permission: every command that runs git, with any arguments.')
     expect(says('api_server', 'request', { method: 'POST', route: '/api/messages', status: 409, kind: 'busy' })).toBe('Answered the App’s request POST /api/messages: 409 (busy).')
     expect(says('log', 'dropped', { count: 3 })).toBe('Dropped 3 entries.')
+    expect(says('theophilus', 'run_left', { wait_seconds: 15 })).toBe('A run of the agent from before this start had not ended after 15 seconds.')
   })
 
   it('says of the dashboard which panel, by its ID, and never what it holds', () => {
@@ -310,7 +312,7 @@ describe('a sentence for every entry of the design', () => {
     ['worker', worker, 4],
     ['api_server', apiServer, 5],
     ['log', log, 5],
-    ['theophilus', composition, 6],
+    ['theophilus', composition, 7],
   ])('has a sentence for each entry that %s records of its own', (part, source, least) => {
     const call = part === 'theophilus' ? /\.record\("theophilus", "(\w+)"/g : /(?:\b_?record|_own)\(\s*(?:self\.api, |api, )?"(\w+)",/g
     const names = [...source.matchAll(call)].map(([, name]) => name)

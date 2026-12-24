@@ -1,9 +1,13 @@
 """The composition root's wiring of the wrap-up: the one lock for the turn,
 the Worker's start, its provider of its own, the lock file against two
-starts on one memory, the order of the shutdown, the Worker's call stopped
-at shutdown, and the turn a wrap-up waits for."""
+starts on one memory, the lock by which a start waits for the runs before
+it, the order of the shutdown, the Worker's call stopped at shutdown, and
+the turn a wrap-up waits for."""
 
+import contextlib
+import http.client
 import os
+import shlex
 import signal
 import stat
 import subprocess
@@ -17,7 +21,18 @@ import pytest
 
 import mindpalace
 from clocks import FRIDAY, NOON, holding_memory, running_from
-from test_composition import SOURCE, Spied, environment, placed, request
+from log_support import eventually, fake_log
+from run_support import at_work, folder, gone, stand_in
+from test_api_server import events
+from test_composition import (
+    SOURCE,
+    Spied,
+    environment,
+    http as sent_to,
+    placed,
+    request,
+    run_entry_point,
+)
 from test_wrap_up_whole_path import (
     AGENT,
     FIRST,
@@ -27,9 +42,13 @@ from test_wrap_up_whole_path import (
     said,
     settled,
 )
+from theophilus import composition
+from theophilus.adapters.outbound import child_process
 from theophilus.composition import (
     LOCK_FILE,
     MEMORY_TIMEOUT,
+    RUNS_LOCK,
+    RUNS_WAIT,
     StartRefused,
     Theophilus,
     configuration,
@@ -208,6 +227,90 @@ def test_a_crash_lets_go_of_the_lock(tmp_path, started):
         process.wait()
         process.stderr.close()
     started(config)
+
+
+# The runs before a start.
+
+
+def test_a_start_waits_longer_than_a_run_has_to_end():
+    assert RUNS_WAIT > child_process.GRACE
+
+
+def test_a_start_waits_for_a_run_that_is_still_being_ended(
+        folder, started, monkeypatch):
+    config = placed(folder, THEOPHILUS_RUN_DIR=str(folder / "runs"),
+                    THEOPHILUS_PROVIDER_COMMAND=shlex.join(
+                        stand_in(folder)))
+    earlier = started(config)
+    earlier.runs._runner.grace = 2
+    assert next(earlier.runs.start(["deaf"], "", None).output()) == "here"
+    earlier.stop()
+    assert at_work(folder)
+    # The files a run left are cleared once the run is gone.
+    cleared = []
+    monkeypatch.setattr(composition, "clear_run_files",
+                        lambda _: cleared.append(gone(folder, 0.5)))
+    started(config)
+    assert cleared == [True]
+    lock = config.memory_dir / RUNS_LOCK
+    assert stat.S_IMODE(lock.stat().st_mode) == 0o600
+
+
+def test_a_start_whose_wait_runs_out_goes_on_and_records_the_run_left(
+        folder, started, monkeypatch, fake_log):
+    config = placed(folder)
+    config.memory_dir.mkdir(mode=0o700)
+    monkeypatch.setattr(composition, "RUNS_WAIT", 1)
+    run = child_process.ChildProcessRunner(
+        stand_in(folder), lock=config.memory_dir / RUNS_LOCK).start(
+        ["stays"], "", None)
+    theophilus = started(config, log=fake_log)
+    [left] = fake_log.named("theophilus", "run_left")
+    assert (left.level, left.fields) == ("error", {"wait_seconds": 1})
+    assert request(theophilus, "GET", "/api/names")[0] == 200
+    assert at_work(folder)
+    run.stop()
+    assert run.wait() == 128 + signal.SIGTERM
+
+
+def test_a_server_killed_as_it_answers_leaves_no_run_and_the_next_answers(
+        folder):
+    named(placed(folder))
+    command = shlex.join(stand_in(folder, "claude"))
+    (folder / "hold").touch()
+    process, address = run_entry_point(folder,
+                                       THEOPHILUS_PROVIDER_COMMAND=command)
+
+    def send():
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            sent_to(address, "POST", "/api/messages",
+                    {"id": "m-1", "text": FIRST})
+
+    sending = threading.Thread(target=send)
+    try:
+        sending.start()
+        assert eventually((folder / "held").exists, 10)
+        process.send_signal(signal.SIGKILL)
+        assert process.wait(20) == -signal.SIGKILL
+    finally:
+        process.kill()
+        process.wait()
+        process.stderr.close()
+        sending.join(20)
+    assert gone(folder, 5)
+    (folder / "hold").unlink()
+    process, address = run_entry_point(folder,
+                                       THEOPHILUS_PROVIDER_COMMAND=command)
+    try:
+        status, data = sent_to(address, "POST", "/api/messages",
+                               {"id": "m-2", "text": FIRST})
+        assert (status, events(data)[-1][0]) == (200, "reply")
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(20) == 0
+    finally:
+        process.kill()
+        process.wait()
+        process.stderr.close()
 
 
 # The shutdown.

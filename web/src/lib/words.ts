@@ -392,6 +392,10 @@ const BY_PART: Record<string, Record<string, Say>> = {
     starting: (f) => [t('Startup began'), ...(f.text('version') !== null ? [t(', version '), s(f.text('version') ?? '')] : []), t('.')],
     memory_key_made: () => [t('Created the memory key on first start.')],
     start_refused: (f) => [t('Theophilus did not start'), ...(f.text('error') !== null || f.outcome === null ? error(f) : [t(': '), failure(f.outcome)]), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
+    run_left: (f) => {
+      const seconds = f.count('wait_seconds')
+      return [t(`A run of the agent from before this start had not ended${seconds !== null ? ` after ${counted(seconds, 'second', 'seconds')}` : ''}.`)]
+    },
     started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
     stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],
     stopped: (f) => [t(f.flag('in_time') === false ? 'Theophilus stopped before the reply in progress finished.' : 'Theophilus stopped.')],

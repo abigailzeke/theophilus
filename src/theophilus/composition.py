@@ -20,7 +20,8 @@ hands what a run does to the recorder. The Tool server and Guardrails get
 a log that stamps each entry with the message being answered. The API
 server gets Guardrails with each answer tied to its request's message;
 anything else the App does through it belongs to no message. The root
-records the start, a start refused (by its class), and the stop.
+records the start, a run that a server before it left, a start refused (by
+its class), and the stop.
 
 What the parts share:
 
@@ -175,10 +176,16 @@ The start, in order:
    of the process; the system releases it when the process ends, a crash
    included. A second start on the same memory is refused, with a
    message that names the directory.
-4. The files a crashed run left in THEOPHILUS_RUN_DIR are removed.
-5. The Tool server's port is bound on the loopback address, at a port
+4. The runs of a server that died before this one are waited for, since
+   two at once would split a conversation. The keeper of each run
+   (run_keeper.py) holds RUNS_LOCK, beside LOCK_FILE, until its run has
+   ended; the start takes it whole, and lets it go at once. After
+   RUNS_WAIT seconds it goes on all the same, and records "theophilus ·
+   run_left".
+5. The files a crashed run left in THEOPHILUS_RUN_DIR are removed.
+6. The Tool server's port is bound on the loopback address, at a port
    the system picks, and the Chat turn's provider is given its address.
-6. The orchestrator's start: the memory is given the saved names, if
+7. The orchestrator's start: the memory is given the saved names, if
    any, by set_parties; each item of the work queue whose answer a crash
    cut off waits again; the Worker starts and recovers the tasks left
    running; the Scheduler does what is due at start, the forgetting of
@@ -336,10 +343,17 @@ _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
 _HOST = re.compile(rf"(?:{_LABEL}(?:\.{_LABEL})*|\[[0-9A-Fa-f:.]+\])"
                    r"(?::([0-9]{1,5}))?")
 
-# In the memory's directory: the memory database's file, and the lock
-# file that keeps a second start off one memory.
+# In the memory's directory: the memory database's file; the lock file that
+# keeps a second start off one memory; and the one that the keeper of each
+# run holds until its run has ended.
 MEMORY_DATABASE = "palace.db"
 LOCK_FILE = "theophilus.lock"
+RUNS_LOCK = "runs.lock"
+
+# Seconds a start waits for the runs of a server before it to end: longer
+# than child_process.GRACE, which a keeper gives its run once that server
+# has died.
+RUNS_WAIT = 15
 
 # Seconds before a message's run is stopped, and a memory prompt's. A
 # memory answer for a whole segment of a session, 15,000 tokens by
@@ -589,7 +603,9 @@ class Theophilus:
             turn_limit=CHAT_TIMEOUT, clock=seconds, now=clock,
             log=recorder.stamped())
         if runner is None:
-            runner = ChildProcessRunner(configuration.provider_command)
+            runner = ChildProcessRunner(
+                configuration.provider_command,
+                lock=configuration.memory_dir / RUNS_LOCK)
         self.runs = _Runs(runner)
         # The model each role last ran on, held in the process only, and
         # the user's choice for each, read as each run starts.
@@ -862,8 +878,12 @@ class Theophilus:
             features=_features_of(self._api_settings),
             read_quotes=self.quotes.read)
         self._lock_file = _locked(self.configuration.memory_dir)
-            # Run files a killed process left, cleared once no other start
-            # holds this memory.
+        # No other start holds this memory, so whatever holds its runs' lock
+        # is a run that a server before this one left.
+        if not _runs_ended(self.configuration.memory_dir, RUNS_WAIT):
+            recorder.record("theophilus", "run_left", "error",
+                            fields={"wait_seconds": RUNS_WAIT})
+        # Run files a killed process left, cleared once no run reads them.
         if self.configuration.run_dir is not None:
             clear_run_files(str(self.configuration.run_dir))
         self.tools = ToolServer(
@@ -1353,6 +1373,30 @@ def _locked(directory: Path) -> int:
         os.close(descriptor)
         raise
     return descriptor
+
+
+def _runs_ended(directory: Path, wait: float) -> bool:
+    """Wait for every run on the memory in directory to end, at most wait
+    seconds, and return whether each has.
+
+    The keeper of each holds RUNS_LOCK, shared, until its run has ended. So
+    it is taken whole here, and let go at once. The file is made when
+    missing, readable by its owner only."""
+    ends = time.monotonic() + wait
+    descriptor = os.open(directory / RUNS_LOCK,
+                         os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                if time.monotonic() >= ends:
+                    return False
+            # flock itself waits without limit or not at all.
+            time.sleep(0.1)
+    finally:
+        os.close(descriptor)
 
 
 def _first_key(key: Path, database: Path) -> bool:
