@@ -24,7 +24,10 @@ the endpoint cannot be bound.
 restore writes straight to the memory's file, in the same way whether the
 service runs or not, and takes no part in the folder's lock. It makes no
 folder, no key and no memory, upgrades none, and leaves no line in the
-service's log. What it prints holds nothing of what a version says."""
+service's log. What it prints holds nothing of what a version says. A moment
+is restored by the service's own Python alone, since another may have other
+rules for the index of a search, and the instructions, which are in none, by
+any."""
 
 import argparse
 import ipaddress

@@ -82,9 +82,10 @@ class SqliteDatabase(Database):
 
     def open_as_it_is(self, see: Callable[[Unit], None]) -> None:
         """Open the file as open does, but only one that is there and is of
-        this release's version and rules, so that nothing is made and nothing
-        upgraded. see is first given a unit that cannot write, and when it
-        raises, the file is not opened and its log is left where it lies."""
+        this release's version, so that nothing is made and nothing upgraded,
+        and its indexes are left as they are, whatever rules made them. see is
+        first given a unit that cannot write, and when it raises, the file is
+        not opened and its log is left where it lies."""
         self._open(lambda: self._as_it_is(see))
 
     def _open(self, opened: Callable[[], driver.Connection]) -> None:
@@ -165,11 +166,6 @@ class SqliteDatabase(Database):
                 raise StorageUnavailable(
                     OTHER_VERSION, "its file is of an earlier version, which "
                                    "the service upgrades as it starts")
-            if not schema.has_the_rules(connection):
-                raise StorageUnavailable(
-                    OTHER_VERSION, "its index was made by other rules, as "
-                                   "another version of Python has them, and "
-                                   "the service makes it anew as it starts")
 
         def seen(connection: driver.Connection) -> None:
             connection.execute("BEGIN")
@@ -261,6 +257,16 @@ class SqliteUnit(Unit):
             (number, version, *_columns(making.time), making.by,
              making.source, moment.what, moment.note, *_columns(moment.kept),
              moment.last_message))
+
+    def ready_for_moments(self) -> None:
+        made, own = schema.rules_of(self.connection), characters.RULES
+        if made != own:
+            raise StorageUnavailable(
+                OTHER_VERSION,
+                "its index was made with Unicode {1} (rules {0}), and this "
+                "Python has Unicode {3} (rules {2}). Run this with the "
+                "service's Python, once the service has started with it"
+                .format(*made, *own))
 
     def moments(self) -> list[Moment]:
         return self._moments(f"SELECT {_CURRENT_MOMENT} FROM moments "

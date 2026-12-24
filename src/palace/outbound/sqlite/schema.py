@@ -228,11 +228,12 @@ def version_of(connection: Connection) -> int:
     return version
 
 
-def has_the_rules(connection: Connection) -> bool:
-    """Whether the second indexes of a file of VERSION were made by the rules
-    that this code and this Python have."""
+def rules_of(connection: Connection) -> tuple[int, str] | None:
+    """The rules that the second indexes of a file of VERSION were made by, as
+    characters.RULES has those of this code and this Python. None before they
+    are first filled."""
     return connection.execute("SELECT form, unicode FROM characters_rules"
-                              ).fetchone() == characters.RULES
+                              ).fetchone()
 
 
 def upgrade(connection: Connection, keep: Callable[[], None]) -> None:
@@ -240,7 +241,8 @@ def upgrade(connection: Connection, keep: Callable[[], None]) -> None:
     code, in one transaction, so that one that is stopped leaves the file as
     it was. A file of an earlier version is first kept by keep, which is
     called once nobody else can write to it."""
-    if version_of(connection) == VERSION and has_the_rules(connection):
+    if version_of(connection) == VERSION and \
+            rules_of(connection) == characters.RULES:
         return
     connection.execute("BEGIN IMMEDIATE")
     try:
@@ -250,7 +252,7 @@ def upgrade(connection: Connection, keep: Callable[[], None]) -> None:
         for step in STEPS[version:]:
             for statement in step:
                 connection.execute(statement)
-        if not has_the_rules(connection):
+        if rules_of(connection) != characters.RULES:
             _fill(connection)
         connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
         connection.execute(f"PRAGMA user_version = {VERSION}")

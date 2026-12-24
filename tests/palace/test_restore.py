@@ -11,8 +11,13 @@ from datetime import UTC, datetime
 import pytest
 
 from palace.core.failures import Failure
-from palace.core.versions import restore
-from palace.outbound.sqlite import SqliteDatabase, driver, schema
+from palace.core.versions import found, restore
+from palace.outbound.sqlite import (
+    SqliteDatabase,
+    characters,
+    driver,
+    schema,
+)
 from palace.ports.db import StorageUnavailable
 from support import MEMORY_KEY, added, at_once, record, said
 from test_serve import service  # noqa: F401
@@ -310,18 +315,6 @@ def _version_3(service):
     return "written by a newer release"
 
 
-def _an_index_of_other_rules(service):
-    """As a Python of another version leaves it, with which this one would
-    write no moment that it finds again."""
-    _two_versions(service)
-    service.end()
-    key = (service.folder / "keys" / "memory.key").read_text()
-    connection = driver.connect(service.folder / "memory.db", key)
-    connection.execute("UPDATE characters_rules SET unicode = '9.0.0'")
-    connection.close()
-    return "another version of Python has them, and the service makes it anew"
-
-
 def _nothing_kept(service):
     service.start()
     service.end()
@@ -331,7 +324,7 @@ def _nothing_kept(service):
 @pytest.mark.parametrize("wrong", [
     _no_folder, _an_empty_folder, _a_folder_open_to_others,
     _a_key_open_to_others, _no_key, _another_key, _an_empty_file, _version_1,
-    _version_3, _an_index_of_other_rules, _nothing_kept])
+    _version_3, _nothing_kept])
 def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
                                                                    wrong):
     """It makes no folder, no key and no memory, and upgrades none."""
@@ -341,6 +334,72 @@ def test_a_memory_it_cannot_use_exits_with_1_and_is_left_as_it_was(service,
     assert (ended.returncode, ended.stdout) == (1, "")
     assert told in ended.stderr and "Traceback" not in ended.stderr
     assert (_files(service) if service.folder.exists() else None) == before
+
+
+def _made_by(path, key, rules):
+    """Leave a memory as the code of these rules does, or a Python that has
+    another Unicode, by which this one would write a moment that is not found
+    as the others are."""
+    connection = driver.connect(path, key)
+    connection.execute("UPDATE characters_rules SET form = ?, unicode = ?",
+                       rules)
+    connection.close()
+
+
+@pytest.mark.parametrize("ended", [signal.SIGTERM, signal.SIGKILL])
+@pytest.mark.parametrize("form, unicode", [
+    (characters.RULES[0], "9.0.0"), (characters.RULES[0] - 1,
+                                     characters.RULES[1])])
+def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
+        service, form, unicode, ended):
+    """Whichever of the two is another. It is told what to do, which is true
+    of another Python than the service's and of one that the service has not
+    started with yet; and the instructions, which no index holds, are
+    restored whatever made it. Refused, it leaves even the log of a service
+    that was killed."""
+    _two_versions(service)
+    _made_by(service.folder / "memory.db",
+             (service.folder / "keys" / "memory.key").read_text(),
+             (form, unicode))
+    service.end(ended)
+    before = _files(service)
+    assert ("memory.db-wal" in before) == (ended == signal.SIGKILL)
+    refused = service.run("restore", "moment:1", "1")
+    assert (refused.returncode, refused.stdout) == (1, "")
+    assert refused.stderr == (
+        f"The memory is unavailable: its index was made with Unicode "
+        f"{unicode} (rules {form}), and this Python has Unicode "
+        f"{characters.RULES[1]} (rules {characters.RULES[0]}). Run this with "
+        f"the service's Python, once the service has started with it. "
+        f"Nothing was restored.\n")
+    assert _files(service) == before
+    restored = service.run("restore", "instructions", "1")
+    assert (restored.returncode, restored.stderr) == (0, "")
+    # What it was told to do is what helps.
+    service.start()
+    assert service.agent.call("read_instructions").held["instructions"] == {
+        "version": 3, "text": "Secret 1"}
+    assert service.run("restore", "moment:1", "1").returncode == 0
+    [row] = service.agent.call("search_text", words="secret",
+                               kinds=["moment"]).held["rows"]
+    assert row["text"] == "Secret 1\nWhy"
+
+
+def test_an_index_made_anew_after_the_look_at_it_takes_no_moment(memory,
+                                                                 database,
+                                                                 tmp_path):
+    """By a service that started meanwhile with another Python: the rules are
+    looked at in the transaction that writes."""
+    memory.keep_moment("One", "Why")
+    memory.keep_moment("Two", "Why", "moment:1")
+    beside = SqliteDatabase(tmp_path / "memory.db", lambda: MEMORY_KEY)
+    beside.open_as_it_is(lambda unit: found(unit, "moment:1", 1))
+    _made_by(tmp_path / "memory.db", MEMORY_KEY, (99, "99.0.0"))
+    with pytest.raises(StorageUnavailable, match="99.0.0") as told:
+        restore(beside, _clock, "moment:1", 1)
+    beside.close()
+    assert told.value.reason == "other_version"
+    assert memory.read_moments("moment:1")["rows"][0]["version"] == 2
 
 
 def test_what_a_stop_left_beside_the_file_is_restored_from(service):

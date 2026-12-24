@@ -34,7 +34,9 @@ def may_be_restored(record: str) -> bool:
 def found(unit: Unit, record: str, version: int
           ) -> tuple[Moment | Instructions, Moment | Instructions]:
     """The record's current version, and the one of this number. Raises
-    Failure for a record there is not and for a version it does not have."""
+    Failure for a record there is not and for a version it does not have, and
+    StorageUnavailable for a moment while none can be written. The
+    instructions are not searched, and can be written then."""
     moment = number_of(MOMENT, record)
     current = _version(unit, moment)
     if current is None:
@@ -43,6 +45,8 @@ def found(unit: Unit, record: str, version: int
     if not 0 < version <= current.version:
         raise invalid(f"{record} has no version {version}: the last is "
                       f"{current.version}.")
+    if moment is not None:
+        unit.ready_for_moments()
     return current, _version(unit, moment, version)
 
 

@@ -192,6 +192,12 @@ class Unit(Protocol):
         1 for a moment there was not."""
         ...
 
+    def ready_for_moments(self) -> None:
+        """Raises StorageUnavailable when a moment written now would not be
+        found as the others are, because what a search finds them by was made
+        by other rules than those it would be written by."""
+        ...
+
     def moments(self) -> list[Moment]:
         """The current version of every moment, in the order of their
         numbers. The core lets there be only so many."""
