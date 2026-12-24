@@ -10,7 +10,9 @@
                            the database's adapter alone, in the module that
                            is its face, whole_file, for the copy of a memory
   the smaller parts        the standard library, and of the package only
-                           whole_file, for keys and the service's log
+                           whole_file, for keys, the settings and the
+                           service's log, and the ports, for the settings,
+                           which are an adapter of theirs
   composition              imported by the entry point alone, and the one
                            module that reads the environment
   the driver               sqlcipher3, the one package from outside the
@@ -80,7 +82,8 @@ MAY = {
     "palace.inbound": ("palace.inbound", "palace.core", "palace.names"),
     "palace.outbound": ("palace.outbound", "palace.ports"),
     "palace.names": (), "palace.whole_file": (), "palace.folder": (),
-    "palace.settings": (), "palace.keys": ("palace.whole_file",),
+    "palace.settings": ("palace.whole_file", "palace.ports"),
+    "palace.keys": ("palace.whole_file",),
     "palace.service_log": ("palace.whole_file",),
     "palace.__main__": ("palace.composition",),
 }
@@ -120,7 +123,8 @@ def reads_the_environment(source):
 def test_the_parts_the_rules_name_are_there():
     assert {*MAY, DRIVER, "palace.composition", "palace.__main__",
             "palace.names", "palace.ports.db", "palace.ports.log",
-            "palace.ports.words", "palace.core.memory",
+            "palace.ports.words", "palace.ports.settings",
+            "palace.core.memory",
             "palace.inbound.mcp_server"} <= set(PALACE)
 
 
