@@ -1,0 +1,65 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 5.2,
+   "prompt_characters": 8029,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4180,
+    "written": 345
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Tomas rang Nadia on Monday 8 February 2027.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1,
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Tomas is coming to supper with Nadia on Thursday 11 February 2027.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-11",
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       1,
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

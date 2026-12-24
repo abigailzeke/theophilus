@@ -1,0 +1,70 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 8.3,
+   "prompt_characters": 7879,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4117,
+    "written": 740
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Tomas has sold his van.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Tomas's van"
+      ],
+      "subjects": [
+       2
+      ],
+      "named_subjects": [
+       "Tomas's van"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Tomas wants to borrow Nadia's bicycle on Sunday 2027-02-14.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-14",
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's bicycle"
+      ],
+      "subjects": [
+       2
+      ],
+      "named_subjects": [
+       "Nadia's bicycle"
+      ],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

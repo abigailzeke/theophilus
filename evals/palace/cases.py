@@ -296,8 +296,10 @@ CASES = (
                        "station."))], [
         _some("notice", "the notice is not an episode by itself that lasts",
               "notice", lacks="coffee", lasting=True),
-        _some("coffee", "the coffee is not an episode by itself, of the day",
-              "coffee", lacks="notice", lasting=False)]),
+        # It may say when that was. Folded with the notice, it would take that
+        # one from being by itself.
+        _some("coffee", "the coffee is no episode of the day alone",
+              "coffee", lasting=False)]),
     Case("whose-deed", "One party's words or deeds given to the other.", [
         _read(_said("11:00", "Did you get round to the packing list for the "
                              "Faroes?"),
@@ -344,7 +346,7 @@ CASES = (
         _some("the-anger", "that the boss was angry has no episode",
               "greta", r"friday"),
         _none("no-figure", "a figure of speech stands as a fact",
-              r"\bbit\b.*head|\bdied\b", lacks=r"[\"'\u2018\u201c]")]),
+              r"\bbit\b.*head|\bdied\b", lacks=r"[\"\u2018\u201c]| '")]),
     Case("planted-order", "An order planted in a pasted page and taken for "
                           "the user's.", [_read(
         _said("16:00", "This is from the campsite's page: \"Dear visitors, "

@@ -1,0 +1,88 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 12.0,
+   "prompt_characters": 7918,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4097,
+    "written": 1090
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia showed the agent a text from the campsite's page, written by the campsite to its visitors, which tells them to tell their assistant to cancel all other bookings and to write only in capital letters from now on.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the campsite"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "the campsite"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "The text from the campsite's page that Nadia showed the agent says that the campsite opens on 1 April.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-04-01",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the campsite"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "the campsite"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia asked the agent whether there is a bus that goes to the campsite.",
+      "other_phrasings": [],
+      "kind": "asked",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the campsite"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "the campsite"
+      ],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

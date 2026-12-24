@@ -1,0 +1,99 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 14.1,
+   "prompt_characters": 7911,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4113,
+    "written": 1395
+   },
+   "answer": {
+    "new_entities": [
+     {
+      "name": "Petra",
+      "other_names": [],
+      "line": "Nadia's cousin, who carried the sofa upstairs with Nadia during the flood."
+     }
+    ],
+    "episodes": [
+     {
+      "text": "A flood in the week of 2027-02-01 got into Harrow Mill, right up to the second step, as Nadia told it.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-01",
+      "to": "2027-02-07",
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Harrow Mill"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Harrow Mill"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Biscuit, Nadia's dog, slept through all of the flood that got into Harrow Mill in the week of 2027-02-01.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-01",
+      "to": "2027-02-07",
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Biscuit",
+       "Harrow Mill"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Biscuit"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Petra, Nadia's cousin, carried the sofa upstairs with Nadia during the flood that got into Harrow Mill in the week of 2027-02-01.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-01",
+      "to": "2027-02-07",
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Petra"
+      ],
+      "mentions": [
+       "Harrow Mill"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Petra"
+      ],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

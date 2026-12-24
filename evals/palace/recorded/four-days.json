@@ -1,0 +1,441 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 15.1,
+   "prompt_characters": 8064,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4200,
+    "written": 1529
+   },
+   "answer": {
+    "new_entities": [
+     {
+      "name": "Pennock",
+      "other_names": [],
+      "line": "The vet of Biscuit, Nadia's dog."
+     }
+    ],
+    "episodes": [
+     {
+      "text": "The top string of Nadia's cello snapped on the morning of 2027-02-08.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's cello"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Nadia's cello"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia said the Salt House, the restaurant on the quay, has shut for good.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Salt House"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Salt House"
+      ],
+      "messages": [
+       2
+      ]
+     },
+     {
+      "text": "Biscuit is Nadia's dog.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Biscuit"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Biscuit"
+      ],
+      "messages": [
+       3
+      ]
+     },
+     {
+      "text": "Pennock, the vet of Nadia's dog Biscuit, can see Nadia and Biscuit on 2027-02-09.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-09",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Pennock"
+      ],
+      "mentions": [
+       "Biscuit"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Pennock",
+       "Biscuit"
+      ],
+      "messages": [
+       3
+      ]
+     },
+     {
+      "text": "Nadia has bought Gannet, a canoe, from a man in Kell.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Gannet",
+       "Kell"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Gannet"
+      ],
+      "messages": [
+       4
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "function": "extract",
+   "seconds": 12.0,
+   "prompt_characters": 8872,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4594,
+    "written": 1210
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "When the top string of Nadia's cello snapped, it left a scratch on the varnish of the cello.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-08",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Nadia's cello"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Nadia's cello"
+      ],
+      "messages": [
+       5
+      ]
+     },
+     {
+      "text": "Nadia walked past the Salt House, the restaurant on the quay, in the rain.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Salt House"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       6
+      ]
+     },
+     {
+      "text": "Nadia said a man was feeding the gulls at the Salt House, the restaurant on the quay, when she walked past.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Salt House"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Salt House"
+      ],
+      "messages": [
+       6
+      ]
+     },
+     {
+      "text": "Nadia said Pennock was kind.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [],
+      "subjects": [
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       7
+      ]
+     },
+     {
+      "text": "Nadia said Gannet, the boat she bought, is a kayak and not a canoe, and that she had used the wrong word.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Gannet"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Gannet"
+      ],
+      "messages": [
+       8
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "function": "extract",
+   "seconds": 4.8,
+   "prompt_characters": 9164,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4714,
+    "written": 366
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia said somebody has painted a fish on the door of the Salt House, the restaurant on the quay.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Salt House"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Salt House"
+      ],
+      "messages": [
+       9
+      ]
+     },
+     {
+      "text": "Nadia patched Gannet, her kayak, on the afternoon of 2027-02-10.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": "2027-02-10",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Gannet"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Gannet"
+      ],
+      "messages": [
+       10
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "function": "extract",
+   "seconds": 6.0,
+   "prompt_characters": 9354,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4823,
+    "written": 527
+   },
+   "answer": {
+    "new_entities": [
+     {
+      "name": "Petra",
+      "other_names": [],
+      "line": "Nadia's cousin."
+     }
+    ],
+    "episodes": [
+     {
+      "text": "Nadia took a picture of the Salt House, the restaurant on the quay, for her cousin Petra.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Petra"
+      ],
+      "mentions": [
+       "Salt House"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Salt House",
+       "Petra"
+      ],
+      "messages": [
+       11
+      ]
+     },
+     {
+      "text": "Nadia still owes Pennock, the vet of her dog Biscuit, forty pounds.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1,
+       2
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Biscuit"
+      ],
+      "subjects": [
+       1,
+       2
+      ],
+      "named_subjects": [],
+      "messages": [
+       12
+      ]
+     },
+     {
+      "text": "Nadia said that Gannet, her kayak, floats.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "Gannet"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "Gannet"
+      ],
+      "messages": [
+       13
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

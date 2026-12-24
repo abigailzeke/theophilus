@@ -1,0 +1,43 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 4.0,
+   "prompt_characters": 8119,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4213,
+    "written": 242
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "The Long Bell, the bell at Kell that Nadia hears from her window, was silent on the morning of 2027-02-09.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": "2027-02-09",
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the Long Bell",
+       "Kell"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "the Long Bell"
+      ],
+      "messages": [
+       2
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

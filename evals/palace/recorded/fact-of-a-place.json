@@ -1,0 +1,42 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 4.0,
+   "prompt_characters": 7769,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4050,
+    "written": 223
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia said the library on Fenwick Street now closes at six on Fridays.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "the library on Fenwick Street"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "the library on Fenwick Street"
+      ],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

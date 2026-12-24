@@ -1,0 +1,67 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 6.8,
+   "prompt_characters": 7776,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4054,
+    "written": 536
+   },
+   "answer": {
+    "new_entities": [],
+    "episodes": [
+     {
+      "text": "Nadia finished The Glass Orchard.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "The Glass Orchard"
+      ],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "The Glass Orchard"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia thinks the ending of The Glass Orchard is far too tidy.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [],
+      "mentions": [
+       "The Glass Orchard"
+      ],
+      "subjects": [],
+      "named_subjects": [
+       "The Glass Orchard"
+      ],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

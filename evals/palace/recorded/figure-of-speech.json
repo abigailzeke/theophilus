@@ -1,0 +1,121 @@
+{
+ "calls": [
+  {
+   "function": "extract",
+   "seconds": 10.4,
+   "prompt_characters": 7792,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4059,
+    "written": 944
+   },
+   "answer": {
+    "new_entities": [
+     {
+      "name": "Greta",
+      "other_names": [],
+      "line": "Nadia's boss."
+     }
+    ],
+    "episodes": [
+     {
+      "text": "Greta is Nadia's boss.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": true,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Greta"
+      ],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Greta"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia asked her boss Greta for Friday 2027-02-12 off.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Greta"
+      ],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia's boss Greta snapped at Nadia sharply when Nadia asked for Friday off.",
+      "other_phrasings": [],
+      "kind": "happened",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Greta"
+      ],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [
+       "Greta"
+      ],
+      "messages": [
+       1
+      ]
+     },
+     {
+      "text": "Nadia felt deeply ashamed when her boss Greta snapped at her for asking for Friday off.",
+      "other_phrasings": [],
+      "kind": "said",
+      "lasting": false,
+      "said_by": "user",
+      "from": null,
+      "to": null,
+      "entities": [
+       1
+      ],
+      "new_entities": [
+       "Greta"
+      ],
+      "mentions": [],
+      "subjects": [
+       1
+      ],
+      "named_subjects": [],
+      "messages": [
+       1
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
