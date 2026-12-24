@@ -413,12 +413,14 @@ def test_a_word_is_found_inside_a_sentence_without_spaces(memory, text,
     ("\u0b2c\u0b21\u0b3c\u0b3f", "\u0b2c\u0b21\u0b3f"),
     # And in Punjabi: a film, by the letter in one character too; quick and
     # splendour, one who is generous and a friend, which are two words each;
-    # and Shiva, with the dot of the sh before its vowel and after it.
+    # and Shiva and a style, with the dot of the sh before its vowel and after
+    # it.
     ("\u0a2b\u0a3c\u0a3f\u0a32\u0a2e", "\u0a2b\u0a3f\u0a32\u0a2e"),
     ("\u0a5e\u0a3f\u0a32\u0a2e", "\u0a2b\u0a3f\u0a32\u0a2e"),
     ("\u0a24\u0a47\u0a1c\u0a3c", "\u0a24\u0a47\u0a1c"),
     ("\u0a38\u0a16\u0a3c\u0a40", "\u0a38\u0a16\u0a40"),
     ("\u0a38\u0a3c\u0a3f\u0a35", "\u0a38\u0a3f\u0a3c\u0a35"),
+    ("\u0a38\u0a3c\u0a48\u0a32\u0a40", "\u0a38\u0a48\u0a3c\u0a32\u0a40"),
     ("\u0a36\u0a3f\u0a70\u0a17\u0a3e\u0a30",
      "\u0a38\u0a3f\u0a70\u0a3c\u0a17\u0a3e\u0a30"),
     (unicodedata.normalize("NFD", "\uc11c\uc6b8"), "\uc11c\uc6b8")])
@@ -612,8 +614,9 @@ def test_where_a_character_stands_is_known_after_any_other():
     ("yes12\u20e3", ["yes", "12"]), ("boat\u20ddyard", ["boat", "yard"]),
     ("\u0939\u093f\u0902\u0926\u0940\u20dd", [
         "\u0939\u093f\u0902\u0926\u0940"]),
-    # A letter that shows nothing, as Korean's fillers do.
-    ("\u3164boat", ["boat"])])
+    # A letter that shows nothing, as Korean's fillers do, before a word, and
+    # between a digit and what encloses it.
+    ("\u3164boat", ["boat"]), ("boat1\u3164\u20e3", ["boat", "1"])])
 def test_a_sign_against_a_word_is_no_part_of_it(memory, database, text,
                                                 words):
     record(memory, text, "Something else")
@@ -897,6 +900,19 @@ def test_the_plain_form_of_a_plain_form_is_itself():
             assert characters.plain(form) == form, ascii(word)
             # And each of its characters has its place in the word.
             assert len(characters._places(word)) == len(form), ascii(word)
+
+
+def test_the_dot_of_punjabis_sh_is_read_after_any_vowel():
+    """And after the sign of a nasal, by itself and behind a vowel's: each is
+    the sh with its dot where it belongs, and no s."""
+    vowels = [chr(code) for code in range(0x0A00, 0x0A80) if unicodedata.name(
+        chr(code), "").startswith("GURMUKHI VOWEL SIGN")]
+    assert len(vowels) == 9
+    for signs in ("\u0a02", "\u0a70", *vowels, *(
+            vowel + nasal for vowel in vowels for nasal in "\u0a02\u0a70")):
+        late, right, none = (characters.plain(f"\u0a38{each}\u0a32") for each
+                             in (f"{signs}\u0a3c", f"\u0a3c{signs}", signs))
+        assert late == right != none, ascii(signs)
 
 
 def test_a_word_with_marks_for_vowels_is_found_whole(memory, database):
