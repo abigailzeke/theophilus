@@ -697,7 +697,8 @@ class Theophilus:
                 partial(queue_tools.heard,
                         self._queue_of["chat_turn"].answer,
                         notices_of["chat_turn"]), revised=True)},
-            titles={panel.id: panel.title for panel in definitions.panels})
+            titles={panel.id: panel.title for panel in definitions.panels},
+            failed=recorder.quotes_failed)
         self.chat = recorder.chat(_in_turn(
             partial(chat_turn, memory=memory_of["chat_turn"],
                     provider=self.provider,

@@ -14,8 +14,9 @@ imports it, so the functions that do the work record nothing themselves.
             for the work queue.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
-            agent's activity in a run, each file the agent presents, and
-            each panel of the dashboard filled.
+            agent's activity in a run, each file the agent presents, each
+            panel of the dashboard filled, and what hears a message's quotes
+            where that failed.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 
@@ -1161,6 +1162,18 @@ class Recorder:
                         fields={"panel": panel, "dropped": filled.dropped})
             return filled
         return _mark(recorded_filling)
+
+    # What a message quotes.
+
+    def quotes_failed(self, panel: str, error: BaseException) -> None:
+        """Record that what hears the quotes of a panel failed, as chat_turn
+        · quotes_failed, an error, by the panel's ID, the error's class and
+        where it happened. Never its message, nor a word of what is quoted.
+        """
+        self.record(CHAT_TURN_PART, "quotes_failed", "error",
+                    outcome=_class(error), stamp="context",
+                    fields={"panel": _panel(panel),
+                            "trace": trace_of(error)})
 
     # Guardrails.
 

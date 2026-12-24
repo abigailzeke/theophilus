@@ -35,6 +35,7 @@ from test_wrap_up_whole_path import ModelRunner
 from theophilus.composition import PERMISSION_TOOL
 from theophilus.guardrails import Waiting
 from theophilus.ports.log import COMPONENTS, FIELDS
+from theophilus.quotes import Row
 from theophilus.recording import TABLES
 from theophilus.tool_server import UNASKED
 from theophilus.work_queue import FILE_NAME, WorkQueue
@@ -386,6 +387,35 @@ def test_a_queue_that_cannot_be_read_or_written_costs_no_message(
                                      "errno": "ENOSPC"}),
         ("warning", "QueueUnread", "m-3", {"caller": "chat_turn",
                                            "reason": "not_a_queue"})]
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["before", "after"])
+@pytest.mark.parametrize("fault", [KeyError("quillmoss"), None], ids=repr)
+def test_a_row_that_fails_costs_neither_the_message_nor_the_queues_answer(
+        world, fault, first):
+    def faulty(*given):
+        if fault is not None:
+            raise fault
+
+    world.message(("queue_item", DINNER))
+    [dinner] = world.asked()
+    quotes = world.theophilus.quotes
+    rows = [("files", Row(faulty, False)), *quotes._table.items()]
+    quotes._table = dict(rows if first else rows[::-1])
+    quotes._titles["files"] = "Recent files"
+    world.message(text="Tuesday.", quotes=[{"panel": "files", "number": 1},
+                                           quoted(dinner)])
+    # The message was answered, and the queue heard its own.
+    assert world.inputs()[-1] == f"Tuesday.\n\n{QUOTING}Work queue, item 1"
+    assert how(world) == ([(1, 1, True)], None)
+    # The fault is in the log by its class and its panel, with no content.
+    [entry] = log_of(world, "quotes_failed")
+    assert (entry.component, entry.level, entry.outcome, entry.message_id) \
+        == ("chat_turn", "error",
+            "TypeError" if fault is None else "KeyError", "m-2")
+    assert {**entry.fields, "trace": ""} == {"panel": "files", "trace": ""}
+    assert "quotes.py" in entry.fields["trace"]
+    assert "quillmoss" not in str(entry)
 
 
 def test_an_answer_that_begins_a_conversation_is_heard_before_it_is_opened(

@@ -2,7 +2,8 @@
 message may have, who hears it, and what the agent is told. Two panels are
 made up as the test runs, each with an ID and a title that nobody has said
 and a row in the table: the things of one have a revision, as a question
-has, and those of the other have none, as a book has."""
+has, and those of the other have none, as a book has. And a row that fails,
+in each way a row can, which costs neither the message nor another row."""
 
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -181,6 +182,60 @@ def test_a_message_that_quotes_nothing_is_heard_by_nobody(quotes, asking,
     assert asking.heard == shelf.heard == []
 
 
-def test_a_row_of_a_panel_with_no_title_is_found_as_the_table_is_made():
-    with pytest.raises(KeyError):
-        Quotes({"nobody": Row(lambda quoted, at: {}, False)}, {})
+def test_a_row_of_a_panel_that_is_not_defined_is_named_as_the_table_is_made():
+    with pytest.raises(ValueError, match=(
+            "the table of what hears a message's quotes has a row for "
+            "'nobody', and no panel of that ID is defined")):
+        Quotes({"nobody": Row(lambda quoted, at: {}, False)}, {"shelf": "S"})
+
+
+# A row that fails.
+
+
+class Faulty(Panel):
+    """A panel whose row fails: it raises what fault is, or answers with
+    it."""
+
+    def __init__(self, fault):
+        super().__init__(False, {})
+        self.fault = fault
+
+    def hear(self, quoted, at):
+        super().hear(quoted, at)
+        if isinstance(self.fault, BaseException):
+            raise self.fault
+        return self.fault
+
+
+class Unreadable(dict):
+    """A mapping that cannot be read."""
+
+    def values(self):
+        raise RuntimeError("quillmoss")
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["before", "after"])
+@pytest.mark.parametrize("fault, kind", [
+    (RuntimeError("quillmoss"), RuntimeError), (KeyError(7), KeyError),
+    (OSError(28, "No space left on device"), OSError),
+    (AssertionError(), AssertionError), (None, TypeError), (True, TypeError),
+    ([7], TypeError), ("7", TypeError), ({7: None}, TypeError),
+    ({7: 1}, TypeError), ({7: "yes"}, TypeError),
+    (Unreadable({7: True}), RuntimeError)], ids=repr)
+def test_a_row_that_fails_is_told_of_and_costs_no_other_its_quotes(
+        asking, fault, kind, first):
+    faulty, told = Faulty(fault), []
+    rows = [faulty, asking] if first else [asking, faulty]
+    quotes = Quotes({panel.id: Row(panel.hear, panel.revised)
+                     for panel in rows},
+                    {panel.id: panel.title for panel in rows},
+                    lambda panel, error: told.append((panel, type(error))))
+    sent = {faulty.id: quote(faulty, 7), asking.id: quote(asking, 4,
+                                                          revision=3)}
+    assert quotes.hear(quotes.read([sent[panel.id] for panel in rows]), AT) \
+        == ("Added by Theophilus, not written by the user. This message "
+            f"quotes:\n{asking.title}, item 4")
+    assert (faulty.heard, asking.heard) == ([({7: None}, AT)], [({4: 3}, AT)])
+    assert told == [(faulty.id, kind)]
+    # Alone, it leaves nothing to tell.
+    assert quotes.hear(quotes.read([sent[faulty.id]]), AT) == ""

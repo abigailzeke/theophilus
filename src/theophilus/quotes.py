@@ -18,7 +18,17 @@ words the agent is told, and names no panel.
 A quote that is not of the form is refused before anything is done with its
 message. Any other never costs the user the message: one of a panel with no
 row, and one of a thing that is gone, is passed over, and the agent is told
-nothing of it."""
+nothing of it. So are those of a row that fails: each row is walked by
+itself, and one that raises, or that answers with what is no answer, is told
+to failed and taken as one that heard nothing, and the walk goes on to the
+next.
+
+Two limits are known. The walk is over before the provider is given the
+message, and nothing bounds it: a row that is slow holds the reply up, and
+one that never returns holds the turn, which no limit on a run's silence
+sees. And the words the agent is told stand in one text with the user's own,
+who can write the same: that marks nothing in a panel, which hears the
+quotes and never the text."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -75,12 +85,22 @@ class Row:
 class Quotes:
     """The quotes of messages, read and heard by table, a Row for each panel
     whose things may be quoted, by the panel's ID. titles holds the title of
-    each panel of table, by which the agent is told of it."""
+    each panel of table, by which the agent is told of it: a row of a panel
+    that has none raises ValueError, which names the row. failed is told of
+    each row that failed, by its panel's ID, with what it raised, and raises
+    nothing."""
 
-    def __init__(self, table: Mapping[str, Row],
-                 titles: Mapping[str, str]) -> None:
+    def __init__(self, table: Mapping[str, Row], titles: Mapping[str, str],
+                 failed: Callable[[str, Exception], None] =
+                 lambda panel, error: None) -> None:
+        for panel in table:
+            if panel not in titles:
+                raise ValueError(f"the table of what hears a message's "
+                                 f"quotes has a row for {panel!r}, and no "
+                                 f"panel of that ID is defined")
         self._table = dict(table)
         self._titles = {panel: titles[panel] for panel in table}
+        self._failed = failed
 
     def read(self, given: Any) -> tuple[Quote, ...] | None:
         """Return the quotes of a message, whose member for them is given, in
@@ -103,7 +123,7 @@ class Quotes:
         """Have each panel hear its quotes of a message, all at once, at the
         message's time, and return what the agent is told of them: QUOTING,
         and a line for each thing that is there, in the message's order. ""
-        where there is none."""
+        where there is none. Raises nothing that a row does."""
         quoted: dict[str, dict[int, int | None]] = {}
         for quote in quotes:
             if quote.panel in self._table:
@@ -111,13 +131,23 @@ class Quotes:
                     quote.revision
         taken = {(panel, number): each for panel, things in quoted.items()
                  for number, each in
-                 self._table[panel].hear(things, at).items()}
+                 self._heard(panel, things, at).items()}
         lines = [LINE.format(title=self._titles[quote.panel],
                              number=quote.number) +
                  ("" if taken[quote.panel, quote.number] else CHANGED)
                  for quote in quotes
                  if (quote.panel, quote.number) in taken]
         return "\n".join([QUOTING, *lines]) if lines else ""
+
+    def _heard(self, panel: str, things: Mapping[int, Any],
+               at: datetime) -> dict[int, bool]:
+        """What the row of panel answers of its things quoted; or nothing,
+        for one that failed."""
+        try:
+            return _answer(self._table[panel].hear(things, at))
+        except Exception as error:
+            self._failed(panel, error)
+            return {}
 
     def _is_quote(self, given: Any) -> bool:
         """Whether given is of the form of one quote."""
@@ -134,3 +164,13 @@ class Quotes:
         """Whether the things of the panel whose ID is panel have a
         revision, as far as the table knows it."""
         return panel in self._table and self._table[panel].revised
+
+
+def _answer(given: Any) -> dict[int, bool]:
+    """What a row answered, of the form Hear says. Raises TypeError for what
+    is no answer."""
+    if not isinstance(given, Mapping) or \
+            not all(isinstance(taken, bool) for taken in given.values()):
+        raise TypeError("a row answers whether each thing was taken, by its "
+                        "number")
+    return dict(given)
