@@ -10,6 +10,7 @@ import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { W } from '../../src/lib/words'
 import { heard } from './forms'
+import { desktop, media } from './media'
 
 const held = vi.hoisted(() => ({ fake: null as null | ReturnType<typeof import('./fake')['fake']> }))
 vi.mock('../../src/app', async () => {
@@ -57,7 +58,7 @@ async function app() {
   made.store.state.names = { confirmed: true, agent: 'Rowan', user: 'Ines', photo: null }
   made.world.photo = null
   made.world.messages = { session: 's1', messages: [], first_words: false }
-  window.matchMedia = ((query: string) => ({ matches: query.includes('hover') || query.includes('fine'), media: query })) as unknown as typeof window.matchMedia
+  media(desktop)
   // The fake's names are Agent and User's.
   made.api.names = async () => ({ ok: true, data: { confirmed: true, agent: 'Rowan', user: 'Ines', photo: made.world.photo } })
   const { default: App } = await import('../../src/App.vue')
