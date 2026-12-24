@@ -705,19 +705,22 @@ class Recorded:
     the composition root sets on an adapter after wiring reaches it. stamp
     is how an entry learns its message: "context", from the call's own
     thread, or "current", from the message being answered when the
-    thread has none."""
+    thread has none. With failures_alone, a call that succeeds leaves no
+    entry, for a caller whose calls each go with one that has its own."""
 
     __slots__ = ("inner", "_part", "_caller", "_recorder", "_table",
-                 "_stamp")
+                 "_stamp", "_failures_alone")
 
     def __init__(self, inner: Any, caller: str, recorder: "Recorder",
-                 table: Table, *, stamp: str = "context") -> None:
+                 table: Table, *, stamp: str = "context",
+                 failures_alone: bool = False) -> None:
         object.__setattr__(self, "inner", inner)
         object.__setattr__(self, "_part", table.part)
         object.__setattr__(self, "_caller", caller)
         object.__setattr__(self, "_recorder", recorder)
         object.__setattr__(self, "_table", table)
         object.__setattr__(self, "_stamp", stamp)
+        object.__setattr__(self, "_failures_alone", failures_alone)
 
     def __getattr__(self, name: str) -> Any:
         value = getattr(self.inner, name)
@@ -854,10 +857,12 @@ class Recorder:
             pass
 
     def proxy(self, inner: Any, caller: str, part: str, *,
-              stamp: str = "context") -> Recorded:
+              stamp: str = "context",
+              failures_alone: bool = False) -> Recorded:
         """Put inner behind a proxy of its own for caller, recorded by
         part's table."""
-        return Recorded(inner, caller, self, TABLES[part], stamp=stamp)
+        return Recorded(inner, caller, self, TABLES[part], stamp=stamp,
+                        failures_alone=failures_alone)
 
     def bound(self) -> Callable[[], None]:
         """Tie what this thread records from now on to the message being
@@ -909,7 +914,8 @@ class Recorder:
             duration = _milliseconds(began)
             table = proxy._table
             member = table.members.get(name, Member())
-            if not _safely(member.recorded, call, True):
+            if proxy._failures_alone and _ok(call) or \
+                    not _safely(member.recorded, call, True):
                 return
             if member.correlate is not None and held is not None:
                 try:

@@ -45,6 +45,7 @@ from theophilus.ports.memory import (
     Parties,
     SessionClosed,
 )
+from theophilus.user_settings import SettingsUnreadable
 
 WRITES = ("add_messages", "add_waiting", "forget_attachment", "save_update")
 
@@ -396,6 +397,71 @@ def test_messages_of_one_instant_are_told_apart_after_a_failed_write(kept):
     assert level(kept)
 
 
+def test_an_error_of_the_keepers_own_is_told_once_and_leaves_it_behind(
+        kept, monkeypatch):
+    told = []
+    kept.memory = KeptMemory(kept.palace, kept.record, names=lambda: NAMES,
+                             fell_behind=lambda error: told.append(
+                                 type(error).__name__))
+    kept.memory.bring_level()
+    failing = RuntimeError("SENTINEL")
+
+    def broken(message, place, names):
+        raise failing
+
+    monkeypatch.setattr(conversation_record, "_recorded", broken)
+    # What is under way is taken by the memory all the same.
+    reply(kept.memory)
+    upload(kept.memory)
+    assert kept.palace.read_messages(1)[0].text == "Gladly."
+    for _ in range(3):
+        with pytest.raises(ConversationUnavailable) as raised:
+            kept.memory.bring_level()
+        assert raised.value.reason == "failed"
+        assert "SENTINEL" not in str(raised.value)
+    assert told == ["RuntimeError"]
+    failing = KeyError("SENTINEL")
+    with pytest.raises(ConversationUnavailable):
+        kept.memory.bring_level()
+    assert told == ["RuntimeError", "KeyError"]
+    monkeypatch.undo()
+    assert kept.memory.bring_level() == Levelled(False, 1)
+    assert level(kept)
+    # Level again, the next is told, as the first was.
+    monkeypatch.setattr(conversation_record, "_recorded", broken)
+    reply_at(kept.memory, 805)
+    assert told == ["RuntimeError", "KeyError", "KeyError"]
+
+
+def test_what_a_port_raises_is_its_own_and_is_not_told_again(kept,
+                                                             monkeypatch):
+    told = []
+    record = Failing(kept.record)
+    kept.memory = KeptMemory(kept.palace, record, names=lambda: NAMES,
+                             fell_behind=told.append)
+    kept.memory.bring_level()
+    record.failing.add("add_messages")
+    reply(kept.memory)
+    with pytest.raises(ConversationUnavailable) as raised:
+        kept.memory.bring_level()
+    assert raised.value.reason == "disk_full"
+
+    def unreachable(*args):
+        raise MemoryUnavailable("away", reason="wrong_key")
+
+    def unreadable():
+        raise SettingsUnreadable("settings.json", "is not JSON")
+
+    record.failing.clear()
+    monkeypatch.setattr(kept.palace, "read_messages", unreachable)
+    with pytest.raises(MemoryUnavailable):
+        kept.memory.bring_level()
+    kept.memory._names = unreadable
+    with pytest.raises(SettingsUnreadable):
+        kept.memory.bring_level()
+    assert told == []
+
+
 def test_what_the_memory_refuses_is_in_neither(kept):
     before = by_the_record(kept)
     for refusal, call in [
@@ -484,8 +550,9 @@ def test_a_repair_that_fails_part_way_adds_no_message_and_is_done_again(
         real(some())
 
     monkeypatch.setattr(kept.record, add, broken)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ConversationUnavailable) as raised:
         kept.memory.bring_level()
+    assert isinstance(raised.value.__cause__, RuntimeError)
     monkeypatch.undo()
     assert len(ids(kept)) == before
     assert kept.memory.bring_level().added == 702

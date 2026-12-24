@@ -195,6 +195,19 @@ class Refused(Exception):
     pass
 
 
+def test_a_proxy_of_failures_alone_records_no_call_that_succeeds(fake_log):
+    given = dict(caller="memory", part="memory", failures_alone=True)
+    recorder = Recorder(fake_log)
+    recorder.proxy(Spy(), **given).consolidation_state("s-1")
+    assert fake_log.entries == []
+    with pytest.raises(Refused):
+        recorder.proxy(Spy(raising=Refused()),
+                       **given).consolidation_state("s-1")
+    [entry] = fake_log.entries
+    assert (entry.component, entry.name, entry.outcome) == \
+        ("memory", "memory.consolidation_state", "Refused")
+
+
 @pytest.mark.parametrize("part, member", CASES,
                          ids=[f"{part}.{member}" for part, member in CASES])
 def test_a_call_that_raises_is_recorded_by_its_class_and_raised_again(

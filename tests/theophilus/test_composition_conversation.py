@@ -36,6 +36,7 @@ from theophilus.adapters.outbound.key_file import (
 )
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.composition import StartRefused, Theophilus, configuration
+from theophilus.conversation_record import KeptMemory
 from theophilus.ports.memory import MemoryUnavailable
 from theophilus.user_settings import UserSettings
 
@@ -414,7 +415,8 @@ def test_a_memory_that_stays_down_is_logged_once_and_again_when_it_ends(
     assert eventually(lambda: len(tried) > 8, 60)
     first = said_of_it()
     assert first.count("memory_unavailable") == 1
-    assert len(first) == len(set(first)) <= 3
+    # The key, the read, the levelling and the memory, each once.
+    assert len(first) == len(set(first)) <= 4
     # Another cause is said, once too. The file is never missing, or the
     # next try would make a memory anew.
     palace = config.memory_dir / "palace.db"
@@ -591,6 +593,56 @@ def test_a_record_that_does_not_open_never_refuses_a_start_and_says_why(
     said(theophilus, "m-1", "Hello?")
     upload(theophilus, MARKDOWN, "plan.md")
     assert "Hello?" in str(get(theophilus, "/api/messages")[2])
+
+
+def test_an_error_of_the_keepers_own_refuses_no_start_and_is_logged_once(
+        filled, begin, monkeypatch):
+    """A fault that lasts, in the work between the two files: the App reads
+    the conversation, and is told why no message is taken."""
+    config, before = filled
+
+    def broken(self):
+        raise RuntimeError("SENTINEL")
+
+    monkeypatch.setattr(KeptMemory, "_save_updates", broken)
+    theophilus = begin(config)
+    assert everything(theophilus) == before
+    refused = {**SHUT, "reason": "failed"}
+    assert send(theophilus, {"id": "m-1", "text": "Hello?"}) == \
+        (200, [("error", refused)])
+    status, _, body = call(theophilus, "POST", "/api/files", MARKDOWN,
+                           {"X-File-Name": "plan.md"})
+    assert (status, json.loads(body)) == (503, refused)
+    assert "Hello?" not in str(theophilus.memory.read_messages(3))
+    [told] = eventually(lambda: [
+        kept.entry for kept in entries(theophilus)
+        if kept.entry.name == "conversation_behind"], 60)
+    assert (told.level, told.outcome, told.fields["error"]) == \
+        ("error", "RuntimeError", "RuntimeError")
+    assert "in broken" in told.fields["trace"]
+    assert "SENTINEL" not in repr(entries(theophilus))
+    monkeypatch.undo()
+    said(theophilus, "m-1", "Hello?")
+    assert "Hello?" in str(get(theophilus, "/api/messages")[2])
+
+
+def test_a_read_of_the_memory_that_fails_after_a_write_is_logged(
+        filled, begin, monkeypatch):
+    config, _ = filled
+    theophilus = begin(config)
+    palace = theophilus.memory.inner._inner
+
+    def failing(session):
+        raise MemoryUnavailable("SENTINEL", reason="database_failed")
+
+    monkeypatch.setattr(palace, "consolidation_state", failing)
+    theophilus.memory.begin_consolidation("s-open", "user")
+    [logged] = eventually(lambda: [
+        kept.entry for kept in entries(theophilus)
+        if kept.entry.name == "memory.consolidation_state" and
+        kept.entry.level == "error"], 60)
+    assert (logged.component, logged.outcome, logged.fields["reason"]) == \
+        ("memory", "MemoryUnavailable", "database_failed")
 
 
 def test_a_message_refused_builds_no_context_for_a_new_session(filled,

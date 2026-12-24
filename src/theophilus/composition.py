@@ -13,15 +13,17 @@ App still starts.
 
 Logging. Each adapter, User settings and the agent's photo is put at once
 behind a recording proxy for each caller, and no raw adapter is kept
-where a consumer can reach it. Each use case, and the Worker's wake, is
-behind a recording wrapper. Guardrails' immediate decisions are recorded
-by the wrapper round its request, and its waits and settlements by the
-recorder's watcher. The Chat turn's provider, which First words shares,
-hands what a run does to the recorder. The Tool server and Guardrails get
-a log that stamps each entry with the message being answered. The API
-server gets Guardrails with each answer tied to its request's message;
-anything else the App does through it belongs to no message. The root
-records the start, a start refused (by its class), and the stop.
+where a consumer can reach it. KeptMemory alone holds one, to pass on the
+calls that its own callers' proxies record, beside a proxy for the reads it
+makes itself. Each use case, and the Worker's wake, is behind a recording
+wrapper. Guardrails' immediate decisions are recorded by the wrapper round
+its request, and its waits and settlements by the recorder's watcher. The
+Chat turn's provider, which First words shares, hands what a run does to
+the recorder. The Tool server and Guardrails get a log that stamps each
+entry with the message being answered. The API server gets Guardrails with
+each answer tied to its request's message; anything else the App does
+through it belongs to no message. The root records the start, a start
+refused (by its class), and the stop.
 
 What the parts share:
 
@@ -609,10 +611,23 @@ class Theophilus:
             return not held and \
                 self._conversation_of["theophilus"].may_hold_a_conversation()
 
+        def fell_behind(error: Exception) -> None:
+            recorder.record(
+                "theophilus", "conversation_behind", "error",
+                outcome=type(error).__name__,
+                fields={"error": type(error).__name__,
+                        "trace": trace_of(error)})
+
+        palace = MindPalaceMemory(configuration.memory_dir, keys,
+                                  may_open=lambda: not gone())
         memory = KeptMemory(
-            MindPalaceMemory(configuration.memory_dir, keys,
-                             may_open=lambda: not gone()),
-            record_of["memory"], names=_names_of(settings_of["theophilus"]))
+            palace, record_of["memory"],
+            names=_names_of(settings_of["theophilus"]),
+            # Each of these reads goes with a call that has its own entry.
+            reads=recorder.proxy(palace, "memory", "memory",
+                                 failures_alone=True),
+            fell_behind=fell_behind)
+        del palace
         self._bring_level = recorder.proxy(
             memory, "theophilus", "conversation").bring_level
         memory_of = {caller: recorder.proxy(memory, caller, "memory")

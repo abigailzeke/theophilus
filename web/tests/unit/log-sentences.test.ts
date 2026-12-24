@@ -36,6 +36,7 @@ const LISTED: Array<[string, string]> = [
   ['theophilus', 'memory_unavailable'],
   ['theophilus', 'memory_start_failed'],
   ['theophilus', 'memory_available'],
+  ['theophilus', 'conversation_behind'],
   ['theophilus', 'conversation.bring_level'],
   ['theophilus', 'conversation.close'],
   ['theophilus', 'start_refused'],
@@ -198,6 +199,7 @@ describe('a sentence for every entry of the design', () => {
     expect(says('theophilus', 'conversation.bring_level', { created: true, count: 1240 }, 'ok')).toBe('Created the conversation’s own record: 1,240 messages.')
     expect(says('theophilus', 'conversation.bring_level', { created: false, count: 1 }, 'ok')).toBe('Added what the conversation’s record lacked: 1 message.')
     expect(says('memory', 'conversation.add_messages', { reason: 'disk_full' }, 'ConversationUnavailable')).toBe('Adding a message to the conversation failed: ConversationUnavailable.')
+    expect(says('theophilus', 'conversation_behind', { error: 'KeyError' }, 'KeyError')).toBe('The conversation’s record could not be brought up to date. It is tried again. Outcome: KeyError.')
     expect(says('api_server', 'conversation.read_messages', { count: 12 }, 'ok')).toBe(says('api_server', 'memory.read_messages', { count: 12 }, 'ok'))
   })
 

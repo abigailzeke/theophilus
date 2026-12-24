@@ -260,6 +260,7 @@ const BY_PART: Record<string, Record<string, Say>> = {
     memory_unavailable: () => [t('The memory is unavailable, and Theophilus runs without it.')],
     memory_start_failed: () => [t('The memory could not be started. It is tried again.')],
     memory_available: () => [t('The memory is available again.')],
+    conversation_behind: () => [t('The conversation’s record could not be brought up to date. It is tried again.')],
     start_refused: (f) => [t('Theophilus did not start'), ...error(f), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     started: (f) => [t(f.count('port') !== null ? `Theophilus started, listening on port ${f.count('port')}.` : 'Theophilus started.')],
     stopping: (f) => [t('Shutdown began'), ...(f.text('signal') !== null ? [t(' on '), s(f.text('signal') ?? '')] : []), t('.')],

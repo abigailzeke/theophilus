@@ -54,7 +54,10 @@ message and each file of the user's is taken:
 
 A record that is filled and cannot be brought level raises, so that whoever
 called takes no message. What is under way is not stopped by it: a write
-that follows the memory's never raises, and leaves the record behind.
+that follows the memory's never raises, and leaves the record behind. An
+error in this module's own work is one more way for the record to be
+unavailable, and no other: it is told once, by its class, and raised as
+ConversationUnavailable.
 
 A message is kept with its sender's name as it is when the message is
 recorded, and one the record is filled or repaired with takes the name as
@@ -84,6 +87,7 @@ from theophilus.ports.memory import (
     Recorded,
 )
 from theophilus.ports.secret_store import MemoryKeyUnavailable
+from theophilus.user_settings import SettingsUnreadable
 
 # The most messages one read of the memory returns.
 PAGE = 1000
@@ -97,6 +101,10 @@ _LATER = datetime(9999, 12, 31, tzinfo=timezone.utc)
 
 # What the memory raises when it cannot be opened or used.
 UNREACHABLE = (MemoryUnavailable, MemoryKeyUnavailable)
+
+# What whoever KeptMemory calls raises by its own rules, and logs itself.
+# Any other error is one of KeptMemory's own work.
+_KNOWN = (ConversationUnavailable, *UNREACHABLE, SettingsUnreadable)
 
 
 @dataclass(frozen=True)
@@ -112,15 +120,23 @@ class KeptMemory:
 
     memory is the Memory port the calls go to, record the Conversation
     port, which logs what fails, and names returns the confirmed names, or
-    None. An operation of the Memory port that is not written here changes
-    nothing the App reads of the conversation, and goes to the memory as it
-    is."""
+    None. reads is the same memory as the record is filled and brought level
+    from it, which logs what fails too, since whoever called made no such
+    read; memory when None. fell_behind is told an error of this class's own
+    work, which nobody has logged, once until the record is level again. An
+    operation of the Memory port that is not written here changes nothing
+    the App reads of the conversation, and goes to the memory as it is."""
 
     def __init__(self, memory: Memory, record: Conversation, *,
-                 names: Callable[[], Parties | None]) -> None:
+                 names: Callable[[], Parties | None],
+                 reads: Memory | None = None,
+                 fell_behind: Callable[[Exception], None] =
+                 lambda error: None) -> None:
         self._inner = memory
+        self._reads = memory if reads is None else reads
         self._record = record
         self._names = names
+        self._tell = fell_behind
         # Held through a write of the memory and of the record after it, so
         # that the record takes the writes in the memory's order.
         self._lock = threading.RLock()
@@ -130,6 +146,8 @@ class KeptMemory:
         # Whether every message was looked at since the start.
         self._all_looked_at = False
         self._fill_failed = False
+        # The class of the error last told, until the record is level.
+        self._told: type[Exception] | None = None
 
     # The writes the record follows.
 
@@ -188,8 +206,8 @@ class KeptMemory:
                     step(*args)
                 else:
                     self._repair()
-        except Exception:
-            self._level = None
+        except Exception as error:
+            self._behind(error)
 
     # Bringing it level.
 
@@ -200,19 +218,42 @@ class KeptMemory:
         A fill that fails raises nothing, since all is then as before there
         was a record. Raises ConversationUnavailable where a record that is
         filled, or cannot be opened, is not brought level, and what the
-        memory raises when it cannot be reached."""
+        memory or the names raise when they cannot be read."""
         with self._lock:
-            if not self._record.filled():
-                return self._fill()
-            return None if self._is_level() else self._repair()
+            try:
+                if not self._record.filled():
+                    return self._fill()
+                return None if self._is_level() else self._repair()
+            except _KNOWN:
+                raise
+            except Exception as error:
+                self._behind(error)
+                raise ConversationUnavailable(
+                    f"the record was not brought level: "
+                    f"{type(error).__name__}") from error
 
     def _is_level(self) -> bool:
         return self._level == self._record.openings
 
+    def _levelled(self, opening: int) -> None:
+        """Take the record as level with the memory in this opening of it.
+        By now every message was looked at since the start."""
+        self._level = opening
+        self._all_looked_at = True
+        self._told = None
+
+    def _behind(self, error: Exception) -> None:
+        """Leave the record behind for an error, and tell one that nobody
+        has logged, once."""
+        self._level = None
+        if not isinstance(error, _KNOWN) and type(error) is not self._told:
+            self._told = type(error)
+            self._tell(error)
+
     def _fill(self) -> Levelled | None:
         names = self._names()
         if self._fill_failed or \
-                names is None and self._inner.read_messages(1):
+                names is None and self._reads.read_messages(1):
             return None
         sessions: dict[str, None] = {}
 
@@ -236,8 +277,7 @@ class KeptMemory:
             # Tried again at the next start, and not before every message.
             self._fill_failed = True
             return None
-        self._level = self._record.openings
-        self._all_looked_at = True
+        self._levelled(self._record.openings)
         return Levelled(True, added)
 
     def _repair(self) -> Levelled | None:
@@ -266,8 +306,7 @@ class KeptMemory:
         for id in waited:
             self._record.forget_attachment(id)
         self._save_updates()
-        self._level = opening
-        self._all_looked_at = True
+        self._levelled(opening)
         return Levelled(False, len(missing))
 
     # What the memory holds, as the record keeps it.
@@ -284,13 +323,13 @@ class KeptMemory:
         """Yield every message the memory holds, the newest instant first,
         and within one in the order they were recorded. names are None only
         for a memory that holds none."""
-        for _, same in itertools.groupby(_newest_first(self._inner),
+        for _, same in itertools.groupby(_newest_first(self._reads),
                                          key=lambda message: message.time):
             yield [_recorded(message, place, names) for place, message
                    in enumerate(reversed(list(same)), start=1)]
 
     def _waiting(self) -> Iterable[Attachment]:
-        return self._inner.unattached_attachments(_LATER)
+        return self._reads.unattached_attachments(_LATER)
 
     def _save_updates(self) -> None:
         """Keep where the update of each session that is not done stands,
@@ -306,13 +345,13 @@ class KeptMemory:
         its wrap-up. When it was wrapped up, and by whom, never change, so
         they are taken from kept, the update kept of it, when that has the
         time."""
-        state = self._inner.consolidation_state(session)
+        state = self._reads.consolidation_state(session)
         if state is None:
             return None
         if kept is not None and kept.begun is not None:
             return SessionUpdate(state, kept.begun, kept.requested_by)
-        return SessionUpdate(state, self._inner.consolidation_begun(session),
-                             self._inner.consolidation_requested_by(session))
+        return SessionUpdate(state, self._reads.consolidation_begun(session),
+                             self._reads.consolidation_requested_by(session))
 
 
 def _passed_on(name: str) -> Callable[..., Any]:
