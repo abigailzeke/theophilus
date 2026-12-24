@@ -17,6 +17,7 @@ from theophilus.outputs import Outputs
 from theophilus.own_data import FILES_SHOWN, NO_USAGE, OwnData, tool_blocks
 from theophilus.panel_blocks import NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
+from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.memory import MemoryUnavailable, Parties
 from theophilus.ports.provider import Usage
 from theophilus.ports.secret_store import MemoryKeyUnavailable
@@ -115,15 +116,18 @@ def test_an_update_going_done_and_failed_each_say_how_it_stands(own, memory):
         {"kind": "pairs", "pairs": [last, NEXT]}]
 
 
-@pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
-def test_a_memory_that_is_unavailable_is_said_by_a_word(files, error):
+@pytest.mark.parametrize("error, word", [
+    (MemoryUnavailable, "memory_unavailable"),
+    (MemoryKeyUnavailable, "memory_unavailable"),
+    (ConversationUnavailable, "conversation_unavailable")])
+def test_a_memory_or_a_record_that_is_unavailable_is_said_by_a_word(
+        files, error, word):
     def broken():
         raise error("palace.db at /a/secret/place")
     own = OwnData(update=broken, usage=lambda: None, newest=lambda most: ())
     with pytest.raises(NotFilled) as raised:
         own.read("memory")
-    assert (raised.value.reason, str(raised.value)) == \
-        ("memory_unavailable", "memory_unavailable")
+    assert (raised.value.reason, str(raised.value)) == (word, word)
     assert own.read("usage") and own.read("files")
 
 

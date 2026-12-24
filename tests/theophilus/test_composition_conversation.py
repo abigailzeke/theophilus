@@ -1,0 +1,608 @@
+"""The conversation record on the whole path, with nothing faked but the
+Model: Theophilus on a temporary directory, with a real memory that holds a
+conversation of seven sessions, its record, and every answer over HTTP.
+What the App is sent is the same bytes from the memory and from the record;
+a start without the memory shows the conversation, and does the rest once
+the memory is back; and a record that cannot be used refuses a message and
+a file before anything is written."""
+
+import json
+import os
+import shutil
+import sqlite3
+import threading
+import time
+from datetime import timedelta
+from urllib.parse import quote
+
+import pytest
+from sqlcipher3 import dbapi2 as sqlcipher
+
+import theophilus.adapters.outbound.sqlite_conversation as adapter
+import theophilus.composition as composition
+from clocks import palace_of, running_from
+from conversation_support import AT, NAMES, WORDS, converse
+from files_support import MARKDOWN
+from log_support import eventually
+from test_composition import environment, placed
+from test_composition import started  # noqa: F401
+from test_composition_files import call, send, upload
+from test_composition_notices import Listening, Served
+from test_log_whole_path import entries
+from test_wrap_up_whole_path import ModelRunner, said
+from theophilus.adapters.outbound.key_file import (
+    KeyFileSecretStore,
+    create_memory_key,
+)
+from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.composition import StartRefused, Theophilus, configuration
+from theophilus.ports.memory import MemoryUnavailable
+from theophilus.user_settings import UserSettings
+
+# Two hours after the last message, on the same day.
+LATER = AT + timedelta(hours=6)
+GONE = {"error": "memory_unavailable", "message": "The memory is unavailable."}
+SHUT = {"error": "conversation_unavailable",
+        "message": "The conversation cannot be opened."}
+
+
+def key_of(config):
+    return config.memory_key_file
+
+
+def record_of(config):
+    return config.conversation_directory / adapter.FILE_NAME
+
+
+@pytest.fixture(scope="module")
+def _placed(tmp_path_factory):
+    """The folders of a version from before the record, with a
+    conversation, and a file under uploads/ for each it names."""
+    root = tmp_path_factory.mktemp("placed") / "theo"
+    config = placed(root)
+    for folder in (config.memory_dir, key_of(config).parent,
+                   config.settings_dir, config.workspace):
+        folder.mkdir(parents=True, mode=0o700)
+    create_memory_key(key_of(config),
+                      database=config.memory_dir / "palace.db")
+    memory = MindPalaceMemory(config.memory_dir,
+                              KeyFileSecretStore(key_of(config)))
+    converse(memory)
+    memory.close()
+    UserSettings(config.settings_dir).save_names(NAMES)
+    for number in range(1, 7):
+        path = config.workspace / f"uploads/2026-12-03/{number:016x}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"bytes of %d" % number)
+    (config.workspace / "outputs").mkdir()
+    for name in ("3.md", "4.md", "7.png"):
+        (config.workspace / "outputs" / name).write_text(name)
+    return root
+
+
+@pytest.fixture
+def config(_placed, tmp_path):
+    shutil.copytree(_placed, tmp_path / "theo")
+    return placed(tmp_path / "theo")
+
+
+def holding(**given):
+    """A Model that answers messages, and holds each prompt of the
+    memory's until it is stopped, so that no update moves by itself."""
+    return ModelRunner(answer=lambda prompt, schema: {}, hold=True, **given)
+
+
+@pytest.fixture
+def begin(started):  # noqa: F811
+    """Starts a Theophilus on config, a few hours after the conversation,
+    with a Model that holds every prompt of the memory's."""
+    def begin(config, **given):
+        given.setdefault("runner", holding())
+        return started(config, held=None, clock=running_from(LATER), **given)
+    return begin
+
+
+def get(theophilus, path):
+    status, headers, body = call(theophilus, "GET", path)
+    return status, headers["Content-Type"], body
+
+
+def everything(theophilus):
+    """Each answer of the server's that tells of the conversation, as its
+    bytes, by its path: the messages and every page before them, every
+    file, and how the memory's update stands."""
+    answers = {}
+
+    def ask(path):
+        answers[path] = get(theophilus, path)
+        return json.loads(answers[path][2])
+
+    earlier = ask("/api/messages")["earlier"]
+    while earlier["before"] is not None:
+        earlier = ask(f"/api/messages?before="
+                      f"{quote(earlier['before'], safe='')}")
+    ask("/api/memory")
+    ask("/api/unsaved-sessions")
+    for number in range(1, 9):
+        path = f"/api/files/{number:016x}"
+        answers[path] = get(theophilus, path)
+    [panel] = [panel for panel in ask("/api/dashboard")["panels"]
+               if panel["id"] == "memory"]
+    answers["panel"] = panel
+    del answers["/api/dashboard"]
+    return answers
+
+
+def uploads(config):
+    """Every file under uploads/."""
+    return sorted(path for path in (config.workspace / "uploads").rglob("*")
+                  if path.is_file())
+
+
+def unfillable(config):
+    """Leave the record no folder it may be made in."""
+    config.conversation_directory.chmod(0o500)
+
+
+# The same conversation.
+
+
+def test_every_answer_is_the_same_bytes_from_the_memory_and_the_record(
+        config, begin, tmp_path):
+    config = apart(config, tmp_path)
+    config.conversation_directory.mkdir()
+    unfillable(config)
+    first = begin(config)
+    before = everything(first)
+    first.stop()
+    assert not record_of(config).exists()
+    config.conversation_directory.chmod(0o700)
+    second = begin(config)
+    assert everything(second) == before
+    assert record_of(config).exists()
+    # Every page was read, and every file but the one no memory holds.
+    assert len([path for path in before if "before=" in path]) == 2
+    assert [answer[0] for path, answer in before.items()
+            if path.startswith("/api/files/")] == [200] * 7 + [404]
+    texts = str(before)
+    assert "Marzipan" in texts and "At once 1." in texts
+
+
+def apart(config, tmp_path):
+    """config with the record in a folder of its own."""
+    return configuration(environment(
+        tmp_path / "theo",
+        THEOPHILUS_CONVERSATION_DIR=str(tmp_path / "theo" / "conversation"),
+        THEOPHILUS_CONVERSATION_KEY_FILE=str(
+            tmp_path / "theo" / "key" / "record.key")))
+
+
+def test_the_record_and_its_key_lie_where_the_two_variables_say(
+        config, begin, tmp_path):
+    given = apart(config, tmp_path)
+    begin(given)
+    assert record_of(given) == tmp_path / "theo/conversation/conversation.db"
+    assert record_of(given).exists()
+    assert given.conversation_key == tmp_path / "theo/key/record.key"
+    assert given.conversation_key.stat().st_mode & 0o777 == 0o600
+    assert record_of(given).parent.stat().st_mode & 0o777 == 0o700
+    # And with neither set, in the Settings' folder and beside the
+    # memory's key.
+    assert record_of(config) == config.settings_dir / "conversation.db"
+    assert config.conversation_key == key_of(config).with_name(
+        "conversation.key")
+    assert given.conversation_key.read_text() != key_of(given).read_text()
+
+
+def test_the_app_reads_the_record_and_the_memory_until_it_is_filled(
+        config, begin, tmp_path):
+    config = apart(config, tmp_path)
+    config.conversation_directory.mkdir()
+    unfillable(config)
+
+    def read_as(theophilus):
+        get(theophilus, "/api/messages")
+        return {kept.entry.name for kept in eventually(lambda: [
+            kept for kept in entries(theophilus)
+            if kept.entry.component == "api_server" and
+            kept.entry.name.endswith(".read_messages")])}
+
+    first = begin(config)
+    assert read_as(first) == {"memory.read_messages"}
+    # A message is taken as before there was a record.
+    said(first, "m-1", "Nougat, then.")
+    first.stop()
+    config.conversation_directory.chmod(0o700)
+    first.log.close(1)
+    (config.settings_dir / "log.db").unlink()
+    second = begin(config)
+    assert read_as(second) == {"conversation.read_messages"}
+    assert "Nougat, then." in str(everything(second))
+
+
+# A start without the memory.
+
+
+def without_its_key(config):
+    key_of(config).rename(key_of(config).with_name("away"))
+
+    def back():
+        key_of(config).with_name("away").rename(key_of(config))
+    return back
+
+
+def with_a_wrong_key(config):
+    right = key_of(config).read_text()
+    key_of(config).write_text("ab" * 32)
+    return lambda: key_of(config).write_text(right)
+
+
+def of_another_version(config):
+    def version(number):
+        db = sqlcipher.connect(config.memory_dir / "palace.db",
+                               isolation_level=None)
+        db.execute(f"PRAGMA key = \"x'{key_of(config).read_text()}'\"")
+        [(was,)] = db.execute("PRAGMA user_version").fetchall()
+        db.execute(f"PRAGMA user_version = {number}")
+        db.close()
+        return was
+    was = version(99)
+    return lambda: version(was)
+
+
+DOWN = [without_its_key, with_a_wrong_key, of_another_version]
+each_down = pytest.mark.parametrize("down", DOWN,
+                                    ids=[down.__name__ for down in DOWN])
+
+
+@pytest.fixture
+def filled(config, begin):
+    """config once a first start has filled its record, with what the App
+    then read."""
+    theophilus = begin(config)
+    config_answers = everything(theophilus)
+    theophilus.stop()
+    return config, config_answers
+
+
+@each_down
+def test_with_the_memory_down_the_conversation_is_shown_and_no_message_taken(
+        filled, begin, monkeypatch, down):
+    config, before = filled
+    back = down(config)
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.05)
+    theophilus = begin(config)
+    shown = everything(theophilus)
+    for path, answer in before.items():
+        if path in ("/api/memory", "/api/unsaved-sessions"):
+            assert shown[path] == (503, answer[1], json.dumps(
+                GONE, separators=(",", ":")).encode()) or \
+                json.loads(shown[path][2]) == GONE
+        elif path == "panel":
+            assert shown[path]["failure"] == "memory_unavailable"
+        else:
+            assert shown[path] == answer, path
+    status, streamed = send(theophilus, {"id": "m-1", "text": "Hello?"})
+    assert (status, streamed) == (200, [("error", GONE)])
+    held = uploads(config)
+    status, _, body = call(theophilus, "POST", "/api/files", MARKDOWN,
+                           {"X-File-Name": "plan.md"})
+    assert (status, json.loads(body)) == (503, GONE)
+    assert uploads(config) == held
+
+    # The memory back, the rest of the start is done, once, and every open
+    # App is told.
+    listening = Listening(Served(theophilus))
+    assert listening.head()[0] == 200
+    listening.events(1)
+    done = []
+    for part in (theophilus.worker, theophilus.scheduler):
+        real = part.start
+        part.start = lambda real=real, part=part: (
+            done.append(type(part).__name__), real())
+    theophilus._memory_steps[2:] = [theophilus.worker.start,
+                                    theophilus.scheduler.start]
+    back()
+    assert listening.events(1)[0][1]["kind"] == "memory"
+    assert done == ["Worker", "Scheduler"]
+    assert not theophilus._memory_steps
+    theophilus._memory_thread.join(5)
+    assert not theophilus._memory_thread.is_alive()
+    listening.close()
+    after = everything(theophilus)
+    assert after == before
+    said(theophilus, "m-2", "And now?")
+    read = json.loads(get(theophilus, "/api/messages")[2])
+    assert [message["text"] for message in read["messages"]][1] == "And now?"
+
+
+def test_a_message_is_answered_as_soon_as_the_memory_is_back(filled, begin):
+    config, _ = filled
+    back = without_its_key(config)
+    theophilus = begin(config)
+    assert send(theophilus, {"id": "m-1", "text": "Hello?"})[1] == \
+        [("error", GONE)]
+    back()
+    said(theophilus, "m-1", "Hello?")
+    assert "Hello?" in str(get(theophilus, "/api/messages")[2])
+
+
+@each_down
+def test_a_memory_that_stays_down_is_logged_once_and_again_when_it_ends(
+        filled, begin, monkeypatch, down):
+    config, _ = filled
+    back = down(config)
+    tried = []
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.01)
+    real = Theophilus._memory_started
+
+    def counted(self, first=False):
+        tried.append(1)
+        return real(self, first)
+
+    monkeypatch.setattr(Theophilus, "_memory_started", counted)
+    theophilus = begin(config)
+    since = max(kept.id for kept in entries(theophilus)
+                if kept.entry.name == "starting")
+
+    def said_of_it(*names):
+        return [kept.entry.name for kept in entries(theophilus)
+                if kept.id > since and kept.entry.level == "error" or
+                kept.entry.name in names]
+
+    assert eventually(lambda: len(tried) > 8)
+    first = said_of_it()
+    assert first.count("memory_unavailable") == 1
+    assert len(first) == len(set(first)) <= 3
+    # Another cause is said, once too.
+    shutil.move(config.memory_dir / "palace.db", config.memory_dir / "away")
+    (config.memory_dir / "palace.db").write_bytes(b"no database" * 500)
+    if down is without_its_key:
+        back()
+    count = len(tried)
+    assert eventually(lambda: len(tried) > count + 8)
+    then = said_of_it()
+    assert then.count("memory_unavailable") == \
+        (2 if down is not with_a_wrong_key else 1)
+    shutil.move(config.memory_dir / "away", config.memory_dir / "palace.db")
+    if down is not without_its_key:
+        back()
+    assert eventually(lambda: "memory_available" in
+                      said_of_it("memory_available"))
+    assert said_of_it("memory_available").count("memory_available") == 1
+
+
+def test_a_stop_while_the_memory_is_waited_for_is_taken_at_once(filled,
+                                                                begin):
+    config, _ = filled
+    without_its_key(config)
+    theophilus = begin(config)
+    assert theophilus._memory_thread.is_alive()
+    began = time.monotonic()
+    theophilus.stop()
+    assert time.monotonic() - began < 10
+    assert not theophilus._memory_thread.is_alive()
+    with sqlite3.connect(config.settings_dir / "log.db") as db:
+        [(fields,)] = db.execute("SELECT fields FROM entries WHERE name = "
+                                 "'stopped' ORDER BY id DESC LIMIT 1")
+    assert json.loads(fields) == {
+        "in_time": True, "scheduler_stopped": True, "worker_stopped": True}
+
+
+def test_a_start_step_that_fails_for_another_cause_is_told_and_tried_again(
+        filled, begin, monkeypatch):
+    config, _ = filled
+    back = without_its_key(config)
+    monkeypatch.setattr(composition, "MEMORY_RETRY", 0.01)
+    theophilus = begin(config)
+    failing = threading.Event()
+    failing.set()
+
+    def broken():
+        if failing.is_set():
+            raise RuntimeError("SENTINEL")
+
+    theophilus._memory_steps[1:1] = [broken]
+    back()
+
+    def named(name):
+        return [kept.entry for kept in entries(theophilus)
+                if kept.entry.name == name]
+
+    assert eventually(lambda: named("memory_start_failed"))
+    time.sleep(0.2)
+    [failed] = named("memory_start_failed")
+    assert failed.outcome == "RuntimeError"
+    assert "SENTINEL" not in repr(failed)
+    failing.clear()
+    assert eventually(lambda: named("memory_available"))
+
+
+@each_down
+@pytest.mark.parametrize("record", ["none", "empty", "shut"])
+def test_with_no_conversation_to_show_a_memory_down_refuses_the_start(
+        filled, begin, down, record):
+    config, _ = filled
+    if record == "shut":
+        config.conversation_key.unlink()
+    else:
+        record_of(config).unlink()
+    if record == "empty":
+        keys = KeyFileSecretStore(key_of(config), config.conversation_key)
+        made = adapter.SqliteConversation(config.conversation_directory, keys)
+        made.fill((), (), ())
+        made.close()
+    down(config)
+    with pytest.raises((StartRefused, MemoryUnavailable)):
+        begin(config)
+
+
+# A record that cannot be used.
+
+
+def its_key_missing(config):
+    config.conversation_key.rename(config.conversation_key.with_name("lost"))
+
+    def back():
+        config.conversation_key.with_name("lost").rename(
+            config.conversation_key)
+    return back
+
+
+def its_key_open_to_others(config):
+    config.conversation_key.chmod(0o644)
+    return lambda: config.conversation_key.chmod(0o600)
+
+
+def its_file_no_database(config):
+    held = record_of(config).read_bytes()
+    record_of(config).write_bytes(b"A letter, and no database.\n" * 300)
+    return lambda: record_of(config).write_bytes(held)
+
+
+SHUTTING = [(its_key_missing, "key_missing"),
+            (its_key_open_to_others, "key_refused"),
+            (its_file_no_database, "key_or_file")]
+
+
+@pytest.mark.parametrize("shut, reason", SHUTTING,
+                         ids=[shut.__name__ for shut, _ in SHUTTING])
+def test_a_record_that_does_not_open_never_refuses_a_start_and_says_why(
+        filled, begin, shut, reason):
+    config, before = filled
+    back = shut(config)
+    theophilus = begin(config)
+    palace = theophilus.memory
+    messages = len(palace.read_messages(1000))
+    session = palace.open_session()
+    refused = {**SHUT, "reason": reason}
+    for path in before:
+        if path in ("panel", "/api/unsaved-sessions") or path.endswith("8"):
+            continue
+        status, _, body = get(theophilus, path)
+        assert (status, json.loads(body)) == (503, refused), path
+    [panel] = [panel for panel in json.loads(
+        get(theophilus, "/api/dashboard")[2])["panels"]
+        if panel["id"] == "memory"]
+    assert (panel["failure"], panel["blocks"]) == \
+        ("conversation_unavailable", [])
+
+    # A message and a file are refused with nothing written anywhere.
+    assert send(theophilus, {"id": "m-1", "text": "Hello?"}) == \
+        (200, [("error", refused)])
+    held = uploads(config)
+    status, _, body = call(theophilus, "POST", "/api/files", MARKDOWN,
+                           {"X-File-Name": "plan.md"})
+    assert (status, json.loads(body)) == (503, refused)
+    assert uploads(config) == held
+    assert len(palace.read_messages(1000)) == messages
+    assert palace.open_session() == session
+    assert len(palace.unattached_attachments(LATER)) == 2
+
+    # Put back, it is read and written with no restart.
+    back()
+    assert everything(theophilus) == before
+    said(theophilus, "m-1", "Hello?")
+    upload(theophilus, MARKDOWN, "plan.md")
+    assert "Hello?" in str(get(theophilus, "/api/messages")[2])
+
+
+def test_a_message_refused_builds_no_context_for_a_new_session(filled,
+                                                               begin):
+    config, _ = filled
+    theophilus = begin(config)
+    assert call(theophilus, "POST", "/api/new-session", b"{}",
+                {"Content-Type": "application/json"})[0] == 200
+    config.conversation_key.unlink()
+    theophilus.record.inner._drop()
+    held = built(theophilus)
+    assert send(theophilus, {"id": "m-1", "text": "Hello?"})[1][0][1][
+        "reason"] == "key_missing"
+    assert built(theophilus) == held
+
+
+def built(theophilus):
+    return palace_of(theophilus)._query("SELECT count(*) FROM contexts")
+
+
+def test_a_reply_under_way_as_the_record_is_shut_is_in_it_once_it_opens(
+        filled, begin):
+    config, _ = filled
+    gate = threading.Event()
+    theophilus = begin(config, runner=holding(gate=gate))
+    answered = []
+    asking = threading.Thread(target=lambda: answered.append(
+        send(theophilus, {"id": "m-1", "text": "Hello?"})))
+    asking.start()
+    assert eventually(lambda: theophilus.memory.read_messages(1)[0]
+                      .conversation_id == "m-1")
+    back = its_key_missing(config)
+    theophilus.record.inner._drop()
+    gate.set()
+    asking.join(20)
+    assert answered[0][1][-1][0] == "reply"
+    reply = theophilus.memory.read_messages(1)[0]
+    assert reply.sender == "agent"
+    back()
+    said(theophilus, "m-2", "And again?")
+    texts = [message["text"] for message in json.loads(
+        get(theophilus, "/api/messages")[2])["messages"]]
+    assert texts[1:4] == ["And again?", reply.text, "Hello?"]
+
+
+# The uploads.
+
+
+@pytest.mark.parametrize("record", ["level", "gone", "empty", "shut"])
+def test_no_upload_is_removed_that_the_memory_names_whatever_the_record_says(
+        filled, begin, record):
+    config, _ = filled
+    if record == "shut":
+        config.conversation_key.unlink()
+    if record in ("gone", "empty"):
+        record_of(config).unlink()
+    if record == "empty":
+        made = adapter.SqliteConversation(
+            config.conversation_directory,
+            KeyFileSecretStore(key_of(config), config.conversation_key))
+        made.fill((), (), ())
+        made.close()
+    uploads = config.workspace / "uploads/2026-12-03"
+    (uploads / "00000000000000ff.png").write_bytes(b"named by nothing")
+    days_later = running_from(LATER + timedelta(days=2))
+    for path in uploads.iterdir():
+        os.utime(path, (AT.timestamp(), AT.timestamp()))
+    begin(config).stop()
+    theophilus = Theophilus(config, runner=holding(),
+                            clock=days_later)
+    theophilus.start()
+    theophilus.stop()
+    # The two that wait are forgotten a day on, and the sent one's file is
+    # removed; what a message names stays, and what nothing names goes.
+    assert sorted(path.name[-5] for path in uploads.iterdir()) == \
+        ["1", "2", "5"]
+    assert (config.workspace / "outputs/7.png").exists()
+
+
+# What the log and an answer hold.
+
+
+def test_neither_key_nor_a_word_is_in_the_log_or_an_error(filled, begin,
+                                                          capfd):
+    config, _ = filled
+    theophilus = begin(config)
+    said(theophilus, "m-1", "Bergamot, please.")
+    keys = [key_of(config).read_text(), config.conversation_key.read_text()]
+    its_key_missing(config)
+    theophilus.record.inner._drop()
+    answers = [get(theophilus, "/api/messages")[2].decode(),
+               str(send(theophilus, {"id": "m-2", "text": "Bergamot?"}))]
+    theophilus.stop()
+    theophilus.log.close(1)
+    logged = b"".join(path.read_bytes() for path
+                      in config.settings_dir.glob("log.db*"))
+    said_aloud = "".join(capfd.readouterr())
+    for word in (*keys, *WORDS[:3], str(record_of(config))):
+        assert word.encode() not in logged, word
+        assert word not in str(answers), word
+        assert word not in said_aloud, word

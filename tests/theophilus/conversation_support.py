@@ -127,7 +127,9 @@ def converse(memory, more=0):
     memory.set_parties(NAMES)
     memory.record_message(said("s-first", 0, "Hello. I am Wren.",
                                "first_words", "agent", job="first_words"))
-    exchanged(memory, "s-first", 1, "Marzipan or nougat for the ferry?")
+    for number in range(25):
+        exchanged(memory, "s-first", 1 + number,
+                  f"Marzipan or nougat for the ferry? ({number})")
     ended(memory, "s-first", "user", NOTHING_FOUND)
 
     # Six messages of one instant, two of them with no ID.

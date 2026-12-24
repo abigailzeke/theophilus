@@ -158,10 +158,10 @@ def test_a_message_with_no_id_has_its_instant_and_place_for_one(kept):
         "2026-12-03T02:00:00.000Z/5": (5, "Wren"),
         "j-1": (6, "Ilse Maran")}
     # And the App is given none for it.
-    assert [message.conversation_id for message
-            in kept.shown.read_messages(1000)
-            if message.sender == "agent" and message.job is None] == \
-        [None] * 27
+    replies = [message for message in kept.shown.read_messages(1000)
+               if message.sender == "agent" and message.job is None]
+    assert len(replies) > 40
+    assert {message.conversation_id for message in replies} == {None}
 
 
 def test_a_message_recorded_later_has_the_id_a_fill_gives_it(kept):
