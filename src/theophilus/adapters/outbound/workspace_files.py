@@ -114,6 +114,10 @@ class WorkspaceFiles:
         return found is not None and self._in_uploads(found[0])
 
     def keep(self, path: str) -> bool:
+        # A file that is gone waits for nothing. One in a folder that cannot
+        # be entered may wait, and lstat raises for it.
+        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            os.lstat(os.path.join(self._root(), path))
         return self._unlinked(*self._names(path)[1:])
 
     def remove(self, path: str) -> bool:

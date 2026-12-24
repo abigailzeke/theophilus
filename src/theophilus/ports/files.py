@@ -153,7 +153,8 @@ class Files(Protocol):
     def keep(self, path: str) -> bool:
         """Have a sent file wait no longer, as a message is about to carry
         it, and return whether it waited. From then on it is never removed.
-        Raises OSError when that cannot be done."""
+        Raises OSError when that cannot be done, or cannot be told, as in a
+        folder that cannot be written to or entered."""
         ...
 
     def remove(self, path: str) -> bool:

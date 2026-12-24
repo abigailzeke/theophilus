@@ -14,6 +14,8 @@ import os
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
+import pytest
+
 from first_words_support import WordsRefused
 from files_support import MARKDOWN, photo
 from log_support import eventually
@@ -90,8 +92,9 @@ def test_a_file_goes_in_with_a_message_and_is_served_after_a_restart(
     assert read["messages"][-1]["files"] == [plan]
 
 
+@pytest.mark.parametrize("mode", [0o500, 0], ids=oct)
 def test_a_message_whose_files_folder_cannot_be_written_says_so_and_waits(
-        tmp_path, started):
+        tmp_path, started, mode):
     config = placed(tmp_path)
     runner = WordsRefused(FakeRunner(recorded("message-resumed")))
     theophilus = started(config, runner=runner)
@@ -99,7 +102,7 @@ def test_a_message_whose_files_folder_cannot_be_written_says_so_and_waits(
     plan = upload(theophilus, MARKDOWN, "plan.md")
     message = {"id": "m-1", "text": "Here.", "files": [plan["id"]]}
     [day] = (config.workspace / "uploads").iterdir()
-    day.chmod(0o500)
+    day.chmod(mode)
     try:
         assert send(theophilus, message) == (200, [("error", {
             "error": "file_not_kept",

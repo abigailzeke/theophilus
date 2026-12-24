@@ -426,6 +426,24 @@ def test_the_fake_removes_no_other_either():
     assert fake.remove(waits) is True and fake.remove(waits) is False
 
 
+@pytest.mark.parametrize("closed, mode", [
+    (UPLOADS, 0), (UPLOADS, 0o600), *((f"{UPLOADS}/2026-12-12", mode)
+                                      for mode in (0, 0o600, 0o300, 0o500))],
+    ids=lambda given: given if isinstance(given, str) else oct(given))
+def test_a_file_in_a_folder_that_is_closed_to_us_is_never_taken_as_kept(
+        files, workspace, closed, mode):
+    """One that cannot be entered, read or written: whether the file waits
+    cannot be told, or cannot be changed."""
+    path = files.store(iter([b"waits"]), ID, "txt", DAY)
+    (workspace / closed).chmod(mode)
+    try:
+        with pytest.raises(OSError):
+            files.keep(path)
+    finally:
+        (workspace / closed).chmod(0o700)
+    assert files.keep(path) is True
+
+
 def test_a_file_put_in_the_place_of_one_that_waits_is_not_removed(files,
                                                                   workspace):
     """By the user's own hand, or by a backup put back, whose copies of the
