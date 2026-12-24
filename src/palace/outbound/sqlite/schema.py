@@ -47,8 +47,8 @@ restored. moments is a view of the current version of each moment.
 Every kind of record that is searched, messages and moments, is a table or a
 view with id, time and utc_offset, and has two full-text indexes, each named
 for it and each without a copy of the text: _text holds the text as it is,
-and _characters the form characters.py gives it, for the scripts written
-without spaces. A trigger writes both in the transaction of the row. The
+and _characters the form characters.py gives it, for what the first does not
+hold as it reads. A trigger writes both in the transaction of the row. The
 second form is made by by_character, a function that the adapter gives each
 of its connections: without it no row is written at all, so that none is in
 one index and not in the other. It takes the bytes of a text, in UTF-8, since
