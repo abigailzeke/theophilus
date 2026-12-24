@@ -17,8 +17,12 @@ import { useWall } from '@/lib/wall'
 // and, with `by-mouse`, by a mouse without a rest. While it is in the hand it
 // stands over the others, the place it would take is marked, and those that
 // make way for it glide there, unless less motion is asked for.
-// What the finger came down on stays in the page until it lets go, since a
-// touch is heard no more once its element has left.
+//
+// What the finger came down on has to stay in the page until it lets go,
+// since a touch is heard no more once its element has left, and the thing is
+// then put back. So a caller that wants nothing in a held thing to answer
+// makes what it draws there `inert`, by the slot's `held`, and never takes a
+// control of it away, or draws it as something else, while a finger is down.
 //
 // It says that a thing was lifted; each order it would make as it goes; the
 // order it was dropped in, which may be the one it came from; and that it was
@@ -31,7 +35,9 @@ import { useWall } from '@/lib/wall'
 // things are drawn in, which is of this width alone and not one to keep, and
 // the orders that single presses make: `stepped`, one step earlier or later,
 // and `first`. Both give null for an ID that is not on the wall. `stepped`
-// gives null too where no order takes the thing that way.
+// gives null too where no order takes the thing that way: the first has no
+// earlier, and later may have none for one that is not the last, where the
+// grid closes the hole with it. A control for it is then shown as off.
 const props = withDefaults(defineProps<{
   things: readonly Thing[]
   rest?: number | null
