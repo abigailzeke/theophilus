@@ -4,7 +4,7 @@
 
 Theophilus is a self-hosted personal AI agent for one user. One Python process, the package `theophilus`, serves the App, runs the agent through Claude Code, decides its permission requests, and keeps its memory in Mind Palace, the package `mindpalace`, an in-process library over an encrypted SQLite database. Claude Code, the one provider, runs as a child process. The files that messages carry lie in the Workspace, behind the Files port, and the memory records each as an attachment of its message. The files the agent writes under `outputs/` are listed, served and deleted through the same port alone, with no attachment, no model and no memory.
 
-A second package, `palace`, is the memory as a service of its own, with a process, a database and an MCP server. It is being built beside the memory that Theophilus uses, and nothing calls it yet.
+A third package, `palace`, is the memory as a service of its own, with a process, a database and an MCP server. It is being built beside the memory that Theophilus uses, and nothing calls it yet.
 
 The path of one message:
 
