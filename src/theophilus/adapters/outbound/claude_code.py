@@ -27,10 +27,10 @@ A message Claude Code would read as a command is passed as text
 (as_message). A run Claude Code answers itself all the same raises
 Unavailable, and a model the API refuses raises ModelUnavailable.
 
-The program is started through a Runner, an interface of this adapter's
-own. The composition root always uses ChildProcessRunner
-(child_process.py), which starts the program as a child process, on a Mac
-and in the container alike.
+The program is started, and ended, through a Runner, an interface of this
+adapter's own: no process is known here. The composition root always uses
+ChildProcessRunner (child_process.py), which starts the program as a child
+process, on a Mac and in the container alike.
 
 Every flag and event shape is Claude Code's own, from its CLI reference
 and the Agent SDK reference at code.claude.com, as verified with Claude
@@ -486,20 +486,24 @@ class Run(Protocol):
 
     def output(self) -> Iterator[str]:
         """Each line of its standard output, without its line ending, as it
-        comes, until the program closes it."""
+        comes, until the program closes it or has ended. Every line the
+        program wrote before its end is given, and nobody else who holds
+        the output is waited for."""
         ...
 
     def wait(self) -> int:
-        """Wait for the program to end, and return its exit code: 128 plus
-        the signal's number when a signal ended it."""
+        """Wait for the program to end, and return its own exit code: 128
+        plus the signal's number when a signal ended it."""
         ...
 
     def errors(self) -> str:
-        """Its standard error, once it has ended."""
+        """Its standard error, once it has ended, by the rule of its
+        output."""
         ...
 
     def stop(self) -> None:
-        """Ends the run, if it has not ended."""
+        """Have the run ended, if it has not ended, and return at once: wait
+        says when it has. A second time does nothing."""
         ...
 
 
@@ -510,7 +514,8 @@ class Runner(Protocol):
               cwd: str | None) -> Run:
         """Start the program with args, in cwd, or where the Runner chooses
         when None, and write input to its standard input, then close it.
-        Raises OSError when the program cannot be started."""
+        Raises OSError when the program cannot be started, with the error's
+        own number where it, or cwd, is not there."""
         ...
 
 

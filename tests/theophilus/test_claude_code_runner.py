@@ -1,5 +1,6 @@
-"""The runner that starts the provider's program directly as a child
-process, run against small Python programs that stand in for it."""
+"""The runner that starts the provider's program as a child process, run
+against small Python programs that stand in for it. What its keeper ends and
+leaves is in test_run_keeper.py."""
 
 import os
 import signal
@@ -13,10 +14,10 @@ from theophilus.adapters.outbound.claude_code import ClaudeCodeProvider
 from theophilus.ports.provider import Submission, Unavailable
 
 
-def program(code):
+def program(code, **given):
     """A runner whose program runs code, with the run's arguments in
     sys.argv[1:]."""
-    return ChildProcessRunner((sys.executable, "-c", code))
+    return ChildProcessRunner((sys.executable, "-c", code), **given)
 
 
 def test_output_comes_line_by_line_as_it_is_written(tmp_path):
@@ -99,13 +100,11 @@ def test_stop_ends_the_run_and_its_children():
         pytest.fail("the run's child was left running")
 
 
-def test_a_run_that_ignores_sigterm_is_killed(monkeypatch):
-    from theophilus.adapters.outbound import child_process
-    monkeypatch.setattr(child_process._ChildRun, "GRACE", 0.2)
+def test_a_run_that_ignores_sigterm_is_killed():
     run = program("import signal, time\n"
                   "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                   "print('ready', flush=True)\n"
-                  "time.sleep(60)").start([], "", None)
+                  "time.sleep(60)", grace=0.2).start([], "", None)
     lines = run.output()
     assert next(lines) == "ready"
     run.stop()

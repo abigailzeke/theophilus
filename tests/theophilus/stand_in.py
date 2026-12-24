@@ -1,0 +1,138 @@
+"""A small program that stands in for Claude Code, and for what Claude Code
+starts. It is run, and never imported, as
+
+  python stand_in.py FOLDER ROLE [ARGUMENT ...]
+
+ROLE is one of the functions below. FOLDER is the test's own: every process
+of a test names it in its command line, so that run_support.py tells them
+from every other on the machine, and what a program starts is found again
+whatever became of the program. None of them lasts longer than a minute."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+FOLDER = Path(sys.argv[1])
+RECORDINGS = Path(__file__).resolve().parent / "recordings"
+
+
+def say(line):
+    print(line, flush=True)
+
+
+def child(role, **given):
+    subprocess.Popen([sys.executable, __file__, str(FOLDER), role], **given)
+
+
+def stays():
+    say("here")
+    time.sleep(60)
+
+
+def deaf():
+    """Stays, and ignores SIGTERM."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    stays()
+
+
+def with_a_deaf_child():
+    """Ends at SIGTERM, which its child, in its own group, ignores."""
+    child("deaf")
+    time.sleep(60)
+
+
+def deaf_with_a_tree():
+    """Ignores SIGTERM, with a child and a grandchild each in a process
+    group of its own, as Claude Code's shell commands are."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    child("with_a_child", process_group=0)
+    stays()
+
+
+def with_a_child():
+    child("stays", process_group=0)
+    stays()
+
+
+def server():
+    """A server with one run under way, whose lines it says again."""
+    from theophilus.adapters.outbound.child_process import ChildProcessRunner
+    run = ChildProcessRunner(
+        (sys.executable, __file__, str(FOLDER)), grace=0.3).start(
+        ["deaf_with_a_tree"], "", None)
+    for line in run.output():
+        say(line)
+
+
+def ends_by_itself():
+    """Ends with 3, and leaves a child in its group."""
+    child("stays", stdout=subprocess.DEVNULL)
+    sys.exit(3)
+
+
+def leaves_one_detached():
+    """Says a hundred lines and ends, once a child of a session of its own,
+    which holds the input, the output and the standard error, has begun. The
+    child stays."""
+    child(sys.argv[3], start_new_session=True)
+    for number in range(100):
+        say(f"line {number}")
+    while not (FOLDER / "begun").exists():
+        time.sleep(0.01)
+
+
+def quiet():
+    (FOLDER / "begun").touch()
+    time.sleep(60)
+
+
+def writes_on():
+    """Writes without a pause for five seconds, and then stays."""
+    ends = time.monotonic() + 5
+    while time.monotonic() < ends:
+        say("still writing")
+        (FOLDER / "begun").touch()
+    time.sleep(60)
+
+
+def tells_its_descriptors():
+    """Says which descriptors it has open beside its three, and stays."""
+    found = []
+    for descriptor in range(3, 256):
+        try:
+            os.fstat(descriptor)
+        except OSError:
+            continue
+        found.append(descriptor)
+    say(json.dumps(found))
+    time.sleep(60)
+
+
+def claude():
+    """Claude Code, with the Model behind it, as far as two messages need:
+    it knows no conversation, and answers the first message of a new one by
+    a recording. It has no first words. While FOLDER holds "hold", it
+    answers nothing: it starts a child that ignores SIGTERM, makes "held",
+    and stays."""
+    args = sys.argv[3:]
+    if args[args.index("--tools") + 1] == "":
+        sys.exit(1)
+    if (FOLDER / "hold").exists():
+        child("deaf")
+        (FOLDER / "held").touch()
+        time.sleep(60)
+    name = "message-resume-not-found" if "--resume" in args else \
+        "message-slash-unmatched"
+    recording = json.loads((RECORDINGS / f"{name}.json").read_text("utf-8"))
+    for line in recording["stdout"]:
+        say(line)
+    sys.stderr.write(recording["stderr"] or "")
+    sys.exit(recording["code"])
+
+
+if __name__ == "__main__":
+    globals()[sys.argv[2]]()

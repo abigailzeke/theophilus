@@ -1,41 +1,113 @@
-"""The runner that starts the provider's program as a child process. It is
-the Runner of claude_code.py, which says what a run is asked for."""
+"""The runner that starts the provider's program as a child process, and
+ends it.
 
+It is the Runner of claude_code.py, which says what a run is asked for.
+Each run is started under a keeper of its own (run_keeper.py), a small
+process that starts the program and holds the reading end of a pipe, the
+lifeline, whose other end is held here. Ending a run, for whatever reason,
+is closing that end, and the keeper does the rest: nothing here signals a
+run. The system closes it too when this process dies, whatever killed it,
+so a server that dies leaves no run behind it.
+
+The keeper tells, by another pipe, that the program has started, or why it
+could not be, and its exit code once it has ended. From then on nobody
+else who still holds the run's input, output or standard error is waited
+for: a process that the program left behind can hold all three. What the
+program wrote before its end is read all the same.
+
+A keeper that is itself killed ends nothing: its program goes on, and its
+run reads as ended by the signal that ended the keeper."""
+
+import contextlib
+import fcntl
+import io
 import os
-import signal
+import select
 import subprocess
+import sys
+import termios
 import threading
 from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+
+KEEPER = Path(__file__).with_name("run_keeper.py")
+
+# Seconds a program has to exit once it is told to, before it is killed.
+# Claude Code ends the shell commands it runs in that time, which are in
+# process groups of their own.
+GRACE = 10
+
+# The most read of a pipe at once: what a pipe holds on either system.
+PIPE_HOLDS = 65536
 
 
 class ChildProcessRunner:
-    """The Runner that starts the program as a child process, in a process
-    group of its own.
+    """The Runner that starts the program as a child process, under a keeper
+    of its own.
 
     program is the command the arguments follow, and env the environment,
-    or this process's own when None."""
+    or this process's own when None. lock is a file that each run's keeper
+    holds a shared lock on until the run has ended, so that whoever takes it
+    whole knows that no run is left; None is for no lock. grace is how many
+    seconds the program has to exit once it is told to."""
 
     def __init__(self, program: Sequence[str] = ("claude",),
-                 env: Mapping[str, str] | None = None) -> None:
+                 env: Mapping[str, str] | None = None, *,
+                 lock: Path | None = None, grace: float = GRACE) -> None:
         self.program = tuple(program)
         self.env = dict(env) if env is not None else None
+        self.lock = lock
+        self.grace = grace
 
     def start(self, args: Sequence[str], input: str,
               cwd: str | None) -> "_ChildRun":
-        process = subprocess.Popen(
-            [*self.program, *args], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
-            env=self.env, start_new_session=True)
-        return _ChildRun(process, input)
+        held, lifeline = _pipe()
+        report, told = _pipe()
+        # The keeper has its own copy of the two ends that are its.
+        with held, told:
+            try:
+                keeper = subprocess.Popen(
+                    [sys.executable, "-I", "-S", KEEPER,
+                     str(held.fileno()), str(told.fileno()),
+                     str(self.grace), str(os.getpgrp()),
+                     "" if self.lock is None else self.lock,
+                     os.curdir if cwd is None else cwd,
+                     *self.program, *args], bufsize=0,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, env=self.env,
+                    pass_fds=(held.fileno(), told.fileno()),
+                    start_new_session=True)
+            except BaseException:
+                lifeline.close()
+                report.close()
+                raise
+        started = report.read(1)
+        if started == b"\0":
+            return _ChildRun(keeper, lifeline, report, input)
+        with keeper, lifeline, report:
+            if not started:
+                raise OSError("its keeper ended before it could start it")
+            raise OSError(started[0], os.strerror(started[0]))
 
 
 class _ChildRun:
-    # Seconds a run has to end after SIGTERM before it is killed.
-    GRACE = 5
+    """One run, by its keeper.
 
-    def __init__(self, process: subprocess.Popen, input: str) -> None:
-        self._process = process
-        self._stderr: list[bytes] = []
+    lifeline is the end of the pipe that ends the run as it closes. report
+    can be read once the program has ended, whether the keeper gave its exit
+    code or died: whatever reads or writes another pipe of the run watches
+    it for that, and wait alone reads it, last."""
+
+    def __init__(self, keeper: subprocess.Popen, lifeline: io.FileIO,
+                 report: io.FileIO, input: str) -> None:
+        self._keeper = keeper
+        self._lifeline = lifeline
+        self._report = report
+        self._code: int | None = None
+        self._stdout, self._stderr = (
+            io.BufferedReader(_Written(pipe, report), PIPE_HOLDS)
+            for pipe in (keeper.stdout, keeper.stderr))
+        self._errors = b""
         self._writer = threading.Thread(target=self._write, args=(input,),
                                         daemon=True)
         self._reader = threading.Thread(target=self._read_errors,
@@ -44,45 +116,83 @@ class _ChildRun:
         self._reader.start()
 
     def _write(self, input):
-        try:
-            self._process.stdin.write(input.encode("utf-8"))
-        except OSError:
-            pass
-        finally:
-            try:
-                self._process.stdin.close()
-            except OSError:
-                pass
+        pipe = self._keeper.stdin
+        with contextlib.suppress(OSError), pipe:
+            # A write that waited could wait for whoever else holds the
+            # pipe, once the program has ended.
+            os.set_blocking(pipe.fileno(), False)
+            left = memoryview(input.encode("utf-8"))
+            while left and _before_the_end(pipe, select.POLLOUT,
+                                           self._report):
+                left = left[pipe.write(left) or 0:]
 
     def _read_errors(self):
-        for chunk in iter(lambda: self._process.stderr.read(65536), b""):
-            self._stderr.append(chunk)
+        self._errors = self._stderr.read()
 
     def output(self) -> Iterator[str]:
-        for line in self._process.stdout:
+        for line in self._stdout:
             yield line.decode("utf-8", "replace").rstrip("\r\n")
 
     def wait(self) -> int:
-        code = self._process.wait()
         self._reader.join()
         self._writer.join()
-        self._process.stdout.close()
-        self._process.stderr.close()
-        return 128 - code if code < 0 else code
+        if self._code is None:
+            told = self._report.read(1)
+            kept = self._keeper.wait()
+            self._code = told[0] if told else \
+                128 - kept if kept < 0 else kept
+            for pipe in (self._keeper.stdout, self._keeper.stderr,
+                         self._report, self._lifeline):
+                pipe.close()
+        return self._code
 
     def errors(self) -> str:
-        return b"".join(self._stderr).decode("utf-8", "replace")
+        return self._errors.decode("utf-8", "replace")
 
     def stop(self) -> None:
-        if self._process.poll() is not None:
-            return
-        try:
-            os.killpg(self._process.pid, signal.SIGTERM)
-            self._process.wait(self.GRACE)
-        except ProcessLookupError:
-            return
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(self._process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        self._lifeline.close()
+
+
+class _Written(io.RawIOBase):
+    """What a program writes to pipe, until it closes it or has ended,
+    whichever is first. report can be read once it has ended."""
+
+    def __init__(self, pipe: io.FileIO, report: io.FileIO) -> None:
+        self._pipe = pipe
+        self._report = report
+        # How much is left to read, once the program has ended: all it
+        # wrote is in the pipe by then.
+        self._left: int | None = None
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        if self._left is None:
+            if _before_the_end(self._pipe, select.POLLIN, self._report):
+                return self._pipe.readinto(buffer)
+            self._left = int.from_bytes(
+                fcntl.ioctl(self._pipe, termios.FIONREAD, bytes(4)),
+                sys.byteorder)
+        taken = self._pipe.readinto(memoryview(buffer)[:self._left])
+        self._left -= taken
+        return taken
+
+
+def _pipe() -> tuple[io.FileIO, io.FileIO]:
+    """A new pipe's reading and writing ends, each a file, which closes its
+    descriptor once however often it is closed."""
+    read, write = os.pipe()
+    return open(read, "rb", buffering=0), open(write, "wb", buffering=0)
+
+
+def _before_the_end(pipe: io.FileIO, event: int, report: io.FileIO) -> bool:
+    """Wait until pipe is ready for event, or the program has ended, and
+    return whether it has not.
+
+    By poll, which takes a descriptor of any number, where select() takes
+    none over 1,023."""
+    watched = select.poll()
+    watched.register(pipe, event)
+    watched.register(report, select.POLLIN)
+    return report.fileno() not in dict(watched.poll())
