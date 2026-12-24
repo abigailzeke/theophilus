@@ -495,7 +495,7 @@ function topShareLook() {
   if (share.parentElement.dataset.slot !== 'glass') problems.push('on no glass')
   const clear = 'rgba(0, 0, 0, 0)'
   if (Math.abs(parseFloat(face.width) - 36) > 0.5 || face.backgroundColor !== clear || face.borderTopColor !== clear) problems.push(`its face ${face.width} of ${face.backgroundColor} under ${face.borderTopColor}`)
-  const room = parseFloat(getComputedStyle(top).paddingRight)
+  const room = parseFloat(getComputedStyle(document.querySelector('[data-testid=top-row]').parentElement).paddingRight)
   if (Math.abs(top.getBoundingClientRect().right - room - box.right) > 1) problems.push(`its right edge ${box.right}, where the top's room ends at ${top.getBoundingClientRect().right - room}`)
   const back = document.querySelector('#back-to-conversation').getBoundingClientRect()
   if (Math.abs(back.top + back.height / 2 - (box.top + box.height / 2)) > 1) problems.push('not level with the way back')
