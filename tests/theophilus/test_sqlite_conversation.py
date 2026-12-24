@@ -564,6 +564,13 @@ def test_a_file_refused_with_a_journal_beside_it_is_left_as_it_was(kept,
             for name in lying(kept)} == held
 
 
+def test_a_file_that_may_not_be_read_says_so_with_a_journal_beside_it(kept):
+    kept.record.close()
+    kept.file.with_name("conversation.db-journal").touch(0o600)
+    kept.file.chmod(0)
+    assert refusal(reopened(kept)).reason == "no_access"
+
+
 def messages(count, since=1000):
     """As many messages to the open session, a minute apart, the first since
     minutes after AT."""
