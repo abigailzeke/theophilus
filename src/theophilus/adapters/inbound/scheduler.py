@@ -36,9 +36,10 @@ tell a message refused for it from one refused while another is answered.
 
 The clock and the way to wait are injected, so a test needs no real hour.
 The timer waits at most longest_wait seconds at a time and then reads the
-clock again, so a changed clock or a machine that slept is caught up
-within that much. A failed wrap-up at the hour is recorded by its class
-and tried again after the next wait, not a day later.
+clock again, and reckons the next start of a day from it, so a clock set
+back or forward or a machine that slept is caught up within that much. A
+failed wrap-up at the hour is recorded by its class and tried again after
+the next wait, not a day later.
 
 Log entries, through the Log port it is given: at_start (whether a
 session was wrapped up); at_day_start (the start due, and whether a
@@ -191,7 +192,10 @@ class Scheduler:
             try:
                 now = self.clock()
                 if due is None:
-                    due = next_start(now, self.day_start_hour())
+                    hour = self.day_start_hour()
+                if due is None or now < due:
+                    # Each time, since a clock set back brings it nearer.
+                    due = next_start(now, hour)
                 if now >= due:
                     # Kept until done, so a failed wrap-up is tried again
                     # after the next wait.

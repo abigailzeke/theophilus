@@ -360,6 +360,23 @@ def test_a_message_dated_ahead_holds_off_no_wrap_up_once_another_is_recorded(
     assert world.fake.open_session() is None
 
 
+def test_a_clock_put_right_brings_the_next_start_of_a_day_nearer(zone):
+    # A month fast as the timer first reads it, and put right in its wait.
+    clock = Clock(local(2027, 1, 10, 3, 0), until=local(2026, 12, 11, 4, 1))
+    world = World(clock)
+    world.said("s-1", local(2026, 12, 9, 22, 0))
+
+    def put_right(seconds):
+        world.scheduler._wait = clock.wait
+        clock.now = local(2026, 12, 10, 3, 58)
+        return False
+
+    world.scheduler._wait = put_right
+    world.scheduler.run()
+    assert world.done() == [("begin_consolidation", "s-1"), ("wake",),
+                            *ROLLUPS]
+
+
 # At start.
 
 
