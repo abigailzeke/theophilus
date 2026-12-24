@@ -230,6 +230,22 @@ def test_no_signal_is_ever_sent_to_a_process_that_is_not_a_runs(monkeypatch,
     assert sent == []
 
 
+@pytest.mark.parametrize("gone", [ProcessLookupError, PermissionError],
+                         ids=["as Linux says it", "as macOS may"])
+def test_a_process_or_a_group_that_is_gone_is_passed_over(monkeypatch, gone):
+    sent = []
+
+    def sends(*given):
+        sent.append(given)
+        raise gone
+
+    for name in ("kill", "killpg"):
+        monkeypatch.setattr(os, name, sends)
+    run_keeper._signal_process(500, signal.SIGSTOP)
+    run_keeper._signal_group(600, signal.SIGKILL, server=4242)
+    assert sent == [(500, signal.SIGSTOP), (600, signal.SIGKILL)]
+
+
 # Ending a run.
 
 
@@ -408,6 +424,16 @@ def test_a_detached_child_that_holds_the_output_does_not_hold_the_reply(
     assert run.wait() == 0
     assert time.monotonic() - began < 4
     assert lines == [f"line {number}" for number in range(100)]
+
+
+def test_an_output_that_the_program_closes_is_held_open_by_nobody(folder):
+    began = time.monotonic()
+    run = started(folder, "lets_go_of_its_output")
+    assert list(run.output()) == ["here"]
+    assert time.monotonic() - began < 3
+    # The program has not ended, nor its keeper.
+    assert len(at_work(folder)) == 2
+    assert run.wait() == 0
 
 
 def test_every_line_written_before_the_end_is_given_after_it(folder):

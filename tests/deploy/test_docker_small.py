@@ -89,6 +89,12 @@ def test_it_starts_again_unless_it_was_stopped():
     assert "    restart: unless-stopped" in COMPOSE.splitlines()
 
 
+def test_the_container_has_an_init():
+    # What a keeper ends has lost its parent, and becomes the first
+    # process's to reap, which the server is not and does not do.
+    assert "init: true" in block("theophilus")
+
+
 def test_the_container_runs_as_theo_and_not_as_root():
     users = re.findall(r"^USER (\S+)$", DOCKERFILE, re.M)
     assert users == ["theo:theo"]

@@ -122,6 +122,16 @@ def leaves_one_detached():
         time.sleep(0.01)
 
 
+def lets_go_of_its_output():
+    """Closes its output and its standard error, and ends four seconds
+    later."""
+    say("here")
+    with open(os.devnull, "w") as nothing:
+        for descriptor in (1, 2):
+            os.dup2(nothing.fileno(), descriptor)
+    time.sleep(4)
+
+
 def quiet():
     (FOLDER / "begun").touch()
     time.sleep(60)
