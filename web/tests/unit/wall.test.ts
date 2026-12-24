@@ -106,9 +106,9 @@ describe('a thing in the hand', () => {
     const own = { x: 86.5, y: 66 }
     const seen = [
       wall.carry(own),
-      wall.carry({ x: own.x + 92, y: own.y }),
+      wall.carry({ x: own.x + 95, y: own.y }),
       wall.carry({ x: own.x + 100, y: own.y }),
-      wall.carry({ x: own.x + 100, y: own.y }),
+      wall.carry({ x: own.x + 90, y: own.y }),
       wall.carry({ x: own.x + 185, y: own.y + 144 }),
     ]
     expect(seen).toEqual([null, null, ['b', 'a', 'c', 'd'], null, ['b', 'c', 'd', 'a']])

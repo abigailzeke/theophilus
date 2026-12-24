@@ -18,7 +18,7 @@
 // once a touch had begun (WebKit's bug 184250). It does nothing until a
 // thing is lifted.
 import { useEventListener } from '@vueuse/core'
-import { nextTick, onBeforeUnmount, type Ref } from 'vue'
+import { nextTick, type Ref } from 'vue'
 import { glide } from './motion'
 import { underTop } from './viewport'
 
@@ -127,7 +127,7 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
 
   function take({ thing, pointer, from, at }: Near) {
     forget()
-    // It may have gone while the finger rested.
+    // It may have gone while the finger rested, or the wall with it.
     if (!thing.place.isConnected) return
     const box = thing.place.getBoundingClientRect()
     lift(thing.id)
@@ -149,6 +149,7 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
     return { x: drawn.x - box.left - grip.x, y: drawn.y - box.top - grip.y }
   }
 
+  // Each frame, for as long as the thing is held and its wall is on the page.
   async function follow(now: number) {
     if (!hand || !wall.value) return
     const { thing, scroller, at, grip, size, scale } = hand
@@ -249,10 +250,5 @@ export function useDrag({ wall, thingAt, rest, byMouse, lift, heightOf, carry, d
   // of its own.
   useEventListener(wall, 'contextmenu', (event: Event) => (hand || (near && !near.isMouse)) && event.preventDefault())
   useEventListener(wall, 'dragstart', (event: Event) => (hand || near) && event.preventDefault())
-  onBeforeUnmount(() => {
-    forget()
-    cancelAnimationFrame(frame)
-    hand = null
-  })
   return { putBack: () => void letGo(putBack) }
 }
