@@ -375,7 +375,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _request(self) -> tuple[Message, str]:
         """The request, once it has passed every check before its method,
         and whose key it carries."""
-        self.raw_requestline = self.rfile.readline()
+        self.raw_requestline = self.rfile.first_line()
         if not self.raw_requestline:
             raise _Unread
         try:
@@ -595,6 +595,17 @@ class _Request:
         self._arriving = arriving
         self._lines = 0
         self._left = HEAD
+
+    def first_line(self) -> bytes:
+        """The first line of the head. One empty line before it is passed
+        over, as RFC 9112, 2.2, advises a server to do. A second is not, nor
+        a line of blanks, nor one that nothing comes after: it is then the
+        first line itself."""
+        line = self.readline()
+        if line in (b"\r\n", b"\n"):
+            self._lines = 0
+            line = self.readline() or line
+        return line
 
     def readline(self, most: int = -1) -> bytes:
         """The next line of the head. Raises Refusal when the head is over

@@ -267,8 +267,12 @@ def _told(server, sent):
     (b"GET //mcp?a", 403), (b"\x1c GET\xa0/mcp", 403),
     # And with that very version.
     (b"GET /mcp HTTP/0.9", 403),
-    # With nothing in it, by the standard library's own reckoning.
-    (b"", 400), (b" \t", 400), (b"\xa0\x1c", 400)])
+    # Of blanks alone, by the standard library's own reckoning, and empty
+    # behind the one empty line that is passed over.
+    (b" \t", 400), (b"\xa0\x1c", 400), (b"", 400),
+    # Behind that line it is refused as it is without it.
+    (b"\r\nPOST /" + b"a" * 20_000 + b" HTTP/1.1", 414),
+    (b"\r\nnothing", 400), (b"\nGET /", 404)])
 def test_a_first_line_that_cannot_be_read_is_refused_as_all_are(
         server, capsys, line, status):
     assert _told(server, line + b"\r\n\r\n") == (status, -32600)
@@ -292,14 +296,33 @@ def test_headers_that_cannot_be_read_are_refused_as_all_are(
     assert capsys.readouterr().err == ""
 
 
+def _discover(server):
+    """A whole request, as bytes."""
+    body = json.dumps(DISCOVER).encode()
+    head = HEAD.replace("100\r\n\r\n", f"{len(body)}\r\n") % server.port
+    return (f"{head}Mcp-Method: server/discover\r\n"
+            f"MCP-Protocol-Version: {REVISION}\r\n\r\n").encode() + body
+
+
+@pytest.mark.parametrize("empty", [b"\r\n", b"\n"])
+def test_one_empty_line_before_a_request_is_passed_over(server, capsys,
+                                                        empty):
+    """As RFC 9112 advises: the request is answered as it is without it. A
+    second is not, nor a line of blanks, nor one that nothing comes after."""
+    whole = _discover(server)
+    keyless = whole.replace(AGENT_KEY.encode(), b"0" * 64)
+    for sent, told in ((whole, (200, None)), (keyless, (401, -32600))):
+        assert _told(server, sent) == _told(server, empty + sent) == told
+    for sent in (empty * 2 + whole, b" " + empty + whole, empty,
+                 empty + b" " + empty + whole):
+        assert _told(server, sent) == (400, -32600), sent[:4]
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize("version", ["0.9", "1.0", "1.1", "1.9"])
 def test_an_answer_has_a_status_whatever_version_is_named(server, version):
-    body = json.dumps(DISCOVER).encode()
-    head = (HEAD.replace("HTTP/1.1", f"HTTP/{version}").replace(
-        "100\r\n\r\n", f"{len(body)}\r\n") % server.port)
-    assert _told(server, (f"{head}Mcp-Method: server/discover\r\n"
-                          f"MCP-Protocol-Version: {REVISION}\r\n\r\n"
-                          ).encode() + body) == (200, None)
+    assert _told(server, _discover(server).replace(
+        b"HTTP/1.1", f"HTTP/{version}".encode())) == (200, None)
 
 
 def test_more_than_the_rate_in_a_second_is_refused_for_that_key(memory,
