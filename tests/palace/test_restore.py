@@ -388,6 +388,21 @@ def test_a_moment_is_restored_by_the_rules_of_its_index_alone(
     assert row["text"] == "Secret 1\nWhy"
 
 
+def test_what_there_is_not_is_told_before_the_rules_of_the_index(memory,
+                                                                 database,
+                                                                 tmp_path):
+    """So that nobody starts the service again for a moment, or for a version
+    of one, that would be refused after it too."""
+    memory.keep_moment("One", "Why")
+    _made_by(tmp_path / "memory.db", MEMORY_KEY, (99, "99.0.0"))
+    for name, version, told in (("moment:2", 1, "There is no moment:2."),
+                                ("moment:1", 2, "has no version 2")):
+        with pytest.raises(Failure, match=told):
+            restore(database, _clock, name, version)
+    with pytest.raises(StorageUnavailable, match="99.0.0"):
+        restore(database, _clock, "moment:1", 1)
+
+
 def test_an_index_made_anew_after_the_look_at_it_takes_no_moment(memory,
                                                                  database,
                                                                  tmp_path):
