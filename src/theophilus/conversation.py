@@ -198,9 +198,15 @@ def memory_update(reads: Reads) -> dict[str, Any]:
         if at + 1 >= UPDATES_READ:
             break
     hour = int(reads.day_start_hour())
-    upcoming = _when(reads.next_day_start(hour))
     return {"latest": latest, "updated_at": updated_at,
-            "day_start_hour": hour, "next_update_at": upcoming}
+            "day_start_hour": hour,
+            "next_update_at": _when(reads.next_day_start(hour))}
+
+
+def next_update_at(reads: Reads) -> str | None:
+    """Return the next start of a day alone, as memory_update gives it, with
+    no message read for it; or None where there is none."""
+    return _when(reads.next_day_start(int(reads.day_start_hour())))
 
 
 def _wrapped(reads: Reads) -> Iterator[Message]:

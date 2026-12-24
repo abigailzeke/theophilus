@@ -13,10 +13,13 @@ import os
 import stat
 import threading
 import time
+from http.client import HTTPConnection
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
+from files_support import png
 from first_words_support import WordsRefused
 from log_support import eventually
 from test_claude_code import value
@@ -174,16 +177,55 @@ def test_what_the_agent_asks_is_in_the_first_panel_and_is_announced(world):
     assert next(iter(panels(world.theophilus))) == "queue"
     assert [{key: item[key] for key in item if key != "time"}
             for item in world.asked()] == [
-        {"title": DINNER["question"], "note": DINNER["recommendation"],
-         "detail": "To answer"},
-        {"title": MAP["question"], "detail": "To review: oltrarno-map.md"}]
+        {"number": 1, "asks": "answer", "question": DINNER["question"],
+         "suggestion": DINNER["recommendation"], "why": DINNER["why"]},
+        {"number": 2, "asks": "review", "question": MAP["question"],
+         "file": "oltrarno-map.md", "file_name": "oltrarno-map.md"}]
     # Answered in the conversation, and settled in the reply to it.
     [(_, error)] = world.message(
         ("settle_item", {"item": 1, "outcome": "Booked for Thursday."}),
         text="Thursday suits.")
     assert error is False
-    assert [item["title"] for item in world.asked()] == [MAP["question"]]
+    assert [item["question"] for item in world.asked()] == [MAP["question"]]
     assert kinds(stream).count("queue") == 1
+
+
+def served(world, path):
+    """What the API server serves of the file at path under outputs/: the
+    status and the bytes."""
+    connection = HTTPConnection(*world.theophilus.api.address, timeout=20)
+    connection.request("GET", f"/api/outputs/{quote(path, safe='')}")
+    response = connection.getresponse()
+    data = response.read()
+    connection.close()
+    return response.status, data
+
+
+def test_a_question_about_a_picture_shows_it_while_it_is_there(world):
+    path = world.places.workspace / "outputs/trips/map.png"
+    path.parent.mkdir()
+    path.write_bytes(png(7, 5))
+    world.message(("queue_item", {**MAP, "file": str(path)}))
+    [item] = world.asked()
+    assert (item["file"], item["picture"]) == ("trips/map.png",) * 2
+    assert item["file_name"] == "map.png"
+    # Made again under the same path, it is told from the one before.
+    nanoseconds = path.stat().st_mtime_ns
+    path.write_bytes(png(5, 7))
+    os.utime(path, ns=(nanoseconds, nanoseconds + 1))
+    [again] = world.asked()
+    assert again["changed"] > item["changed"]
+    assert {**again, "changed": item["changed"]} == item
+    path.write_bytes(png(7, 5))
+    # The App's one route for a file under outputs/ takes the path as it is
+    # given, and not with that folder's name.
+    assert served(world, item["picture"]) == (200, png(7, 5))
+    assert served(world, f"outputs/{item['picture']}")[0] == 410
+    # Gone, it leaves its question, which has no picture.
+    path.unlink()
+    [left] = world.asked()
+    assert left == {key: value for key, value in item.items()
+                    if key not in ("picture", "changed")}
 
 
 def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):
@@ -195,7 +237,7 @@ def test_only_the_agent_changes_it_and_a_subagent_may_read_it(world):
     assert [error for _, error in said] == [False, True, True, True, False]
     assert all("a subagent made this call" in text for text, _ in said[1:4])
     assert DINNER["question"] in said[4][0]
-    assert [item["title"] for item in world.asked()] == [DINNER["question"]]
+    assert [item["question"] for item in world.asked()] == [DINNER["question"]]
     # The log says whose each was, and why it came to nothing.
     logged = [each.entry for each in entries(world.theophilus)]
     assert [entry.fields.get("subagent") for entry in logged
@@ -215,7 +257,7 @@ def test_a_call_the_run_did_not_make_changes_nothing(world):
     world.theophilus.callers._wait = 0.2
     [(text, error)] = world.message(("queue_item", MAP, None))
     assert error and "who made this call could not be told" in text
-    assert [item["title"] for item in world.asked()] == [DINNER["question"]]
+    assert [item["question"] for item in world.asked()] == [DINNER["question"]]
 
 
 def test_a_call_that_comes_before_its_line_in_the_stream_is_the_agents(world):
@@ -282,7 +324,7 @@ def test_a_broken_queue_keeps_no_message_from_being_answered(world):
     assert (panel["blocks"], panel["failure"]) == ([], "queue_unread")
     [(text, error)] = world.message(("queue_item", DINNER))
     assert not error and "could not be read" in text
-    assert [item["title"] for item in world.asked()] == [DINNER["question"]]
+    assert [item["question"] for item in world.asked()] == [DINNER["question"]]
     assert world.file.with_name(f"{FILE_NAME}.broken-1").read_bytes() == \
         b"broken"
     [entry] = named(world.theophilus, "work_queue", "work_queue.add")
@@ -346,7 +388,7 @@ def test_an_action_an_open_item_recommends_still_asks_for_permission(world):
         ("queue_item", item), (PERMISSION_TOOL, push)))
     reply.start()
     assert waits.wait(10)
-    assert [row["note"] for row in world.asked()] == [item["recommendation"]]
+    assert [item["suggestion"] for item in world.asked()] == [item["recommendation"]]
     [asked] = request(world.theophilus, "GET", "/api/permissions")[1][
         "permissions"]
     assert (asked["tool"], asked["input"]) == ("Bash", push["input"])

@@ -13,6 +13,7 @@ import { W } from '../../src/lib/words'
 import { settle } from './fake'
 
 const TIME = '2026-12-24T04:00:00+08:00'
+const CHANGED = '2026-12-23T19:31:07.123456789+00:00'
 const panel = (id: string, given: Record<string, unknown> = {}) => ({ id, title: `The ${id}`, tool: null, state: null, shown: true, blocks: [{ kind: 'text', text: `What ${id} holds.` }], failure: null, ...given })
 const ok = (...panels: Record<string, unknown>[]): Result<unknown> => ({ ok: true, data: { panels } })
 const refused = (error: string, status = 500): Result<unknown> => ({ ok: false, kind: 'refused', status, error, message: '' })
@@ -68,6 +69,7 @@ describe('an answer', () => {
           blocks: [
             { kind: 'text', text: 'A line.' },
             { kind: 'list', items: [{ title: 'plan.md', time: TIME }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: '2026-12-24', until: '2026-12-25' }] },
+            { kind: 'questions', items: [{ number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', file_name: 'map.png', picture: 'trips/map.png', changed: CHANGED, time: TIME }, { number: 14, asks: 'comment', question: 'What is missing?', file_name: 'a list whose path no block takes.md', time: TIME }] },
             { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', time: TIME }] },
             { kind: 'meter', label: 'Week', share: 0.37, resets_at: TIME },
             { kind: 'meter', label: 'Context', share: 0.09 },
@@ -83,6 +85,13 @@ describe('an answer', () => {
       blocks: [
         { kind: 'text', text: 'A line.' },
         { kind: 'list', items: [{ title: 'plan.md', note: null, detail: null, time, picture: null }, { title: 'Lunch', note: 'The market', detail: 'With Nina', time: { date: new Date(2026, 11, 24), whole: true }, picture: null }] },
+        {
+          kind: 'questions',
+          items: [
+            { number: 2, asks: 'review', question: 'Is this map ready?', suggestion: 'Yes, print it', why: 'All four stops are on it.', file: 'trips/map.png', fileName: 'map.png', picture: `/api/outputs/trips%2Fmap.png?version=${encodeURIComponent(CHANGED)}`, time },
+            { number: 14, asks: 'comment', question: 'What is missing?', suggestion: null, why: null, file: null, fileName: 'a list whose path no block takes.md', picture: null, time },
+          ],
+        },
         { kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Next', value: time }] },
         { kind: 'meter', label: 'Week', share: 0.37, resetsAt: time },
         { kind: 'meter', label: 'Context', share: 0.09, resetsAt: null },
@@ -125,6 +134,40 @@ describe('an answer', () => {
     expect(shaped.map(({ id, title }) => [id, title])).toEqual([['one', 'The one'], ['five', 'The five']])
     expect(shaped[0].blocks).toEqual([{ kind: 'list', items: [{ title: 'kept', note: null, detail: null, time: null, picture: null }] }, { kind: 'text', text: 'kept' }])
     expect(shaped[1]).toMatchObject({ blocks: [], failure: null })
+  })
+
+  it('passes over a question with no number or no words, and takes one number once; one that asks for what this App does not know is to be answered', () => {
+    const asked = (...items: unknown[]) => {
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items }] })] })![0].blocks
+      return block?.kind === 'questions' && block.items.map(({ number, asks, question }) => [number, asks, question])
+    }
+    const one = { number: 1, asks: 'review', question: 'Is it ready?' }
+    for (const number of [undefined, null, 0, -1, 1.5, '1', NaN, 1e300]) expect(asked({ ...one, number })).toBe(false)
+    for (const question of [undefined, null, '', 7]) expect(asked({ ...one, question })).toBe(false)
+    expect(asked('one', null, { ...one, question: '' }, one, { ...one, question: 'Again?' }, { number: 3, question: 'Which night?' })).toEqual([[1, 'review', 'Is it ready?'], [3, 'answer', 'Which night?']])
+    expect(['answer', 'review', 'comment', 'sign', 'constructor', 7, null].map((asks) => asked({ ...one, asks }))).toEqual(['answer', 'review', 'comment', 'answer', 'answer', 'answer', 'answer'].map((asks) => [[1, asks, 'Is it ready?']]))
+  })
+
+  it('has of a question’s other fields those of their shape, its file by a path under outputs/ and never by an address', () => {
+    const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', suggestion: '', why: 7, file: 'https://example.com/map.png', file_name: 7, picture: '../map.png', time: 'soon' }, { number: 2, question: 'And this?', file: 'trips/map.png', picture: 'trips/map.png' }] }] })] })![0].blocks
+    expect(block).toEqual({
+      kind: 'questions',
+      items: [
+        { number: 1, asks: 'answer', question: 'Is it ready?', suggestion: null, why: null, file: null, fileName: null, picture: null, time: null },
+        { number: 2, asks: 'answer', question: 'And this?', suggestion: null, why: null, file: 'trips/map.png', fileName: null, picture: '/api/outputs/trips%2Fmap.png', time: null },
+      ],
+    })
+  })
+
+  it('has of a question’s picture another address once its file is changed, within one second too, and never by when it was asked', () => {
+    const address = (given: object) => {
+      const [block] = panelsOf({ panels: [panel('one', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Is it ready?', picture: 'map.png', time: TIME, ...given }] }] })] })![0].blocks
+      return block.kind === 'questions' && block.items[0].picture
+    }
+    const [one, again] = ['2026-12-23T01:12:44.123456788+00:00', '2026-12-23T01:12:44.123456789+00:00'].map((changed) => address({ changed }))
+    expect([one, again]).toEqual(['788', '789'].map((last) => `/api/outputs/map.png?version=2026-12-23T01%3A12%3A44.123456${last}%2B00%3A00`))
+    expect(address({ changed: '2026-12-23T01:12:44.123456788+00:00', time: '2026-12-24' })).toBe(one)
+    expect(address({})).toBe('/api/outputs/map.png')
   })
 
   it('is no dashboard without a list of panels', () => {

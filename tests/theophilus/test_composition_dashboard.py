@@ -4,11 +4,14 @@ of Claude Code through the fake runner of test_claude_code.py, its events
 given the servers, the tools and the week's usage a run with the
 connectors on names. What GET /api/dashboard gives on a server just
 started, after a run, and after a restart; that reading it starts no run
-and records nothing in the memory; and that no word of a panel and no key
-of a server reaches an answer or the log. Every name is made up."""
+and records nothing in the memory; that the context's panel holds the
+numbers GET /api/messages gives, at every moment of a session; and that no
+word of a panel and no key of a server reaches an answer or the log. Every
+name is made up."""
 
 import json
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from urllib.parse import quote
@@ -17,15 +20,20 @@ import pytest
 
 from clocks import FRIDAY, running_from
 from files_support import png
-from first_words_support import WordsRefused
+from first_words_support import WordsRefused, first_words_ended
 from log_support import eventually
-from test_claude_code import FakeRunner, changed
+from test_claude_code import FakeRunner, changed, recorded
 from test_claude_code_usage import week_of
 from test_composition import placed, request, started  # noqa: F401
 from test_log_whole_path import entries, named
 from test_recording_ports import members
+from theophilus.adapters.inbound.api_server import OpenSession
+from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
+from theophilus.adapters.outbound.sqlite_log import SqliteLog
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
-from theophilus.ports.notices import PANELS
+from theophilus.ports.log import LogUnavailable
+from theophilus.ports.memory import Message
+from theophilus.ports.notices import PANELS, SESSION
 from theophilus.recording import TABLES
 
 FIRST = "Remember the made-up word quillmoss. Reply in one sentence."
@@ -59,12 +67,14 @@ def a_run(servers=SERVERS):
     return changed("message-usage", change)
 
 
-def begun(tmp_path, started, *runs, **given):
+def begun(tmp_path, started, *runs, memory_runner=None, **given):
     """A Theophilus started with runs to replay, on a held Friday, and its
-    runner."""
+    runner, which starts the memory's own runs too, so that none is started
+    unseen, unless memory_runner is given."""
     runner = FakeRunner(*runs)
     return started(placed(tmp_path, **given), held=running_from(FRIDAY),
-                   runner=WordsRefused(runner)), runner
+                   runner=WordsRefused(runner),
+                   memory_runner=memory_runner), runner
 
 
 def answered(theophilus):
@@ -123,20 +133,21 @@ def test_a_server_just_started_has_its_own_panels_and_says_what_it_lacks(
         tmp_path, started):
     theophilus, runner = begun(tmp_path, started)
     given = panels(theophilus)
-    assert list(given) == ["queue", "memory", "usage", "files",
+    assert list(given) == ["queue", "memory", "context", "usage", "files",
                            "own:theophilus", *BUILT_IN]
-    assert [given[id]["blocks"] for id in ("queue", "memory", "usage",
-                                           "files")] == [
+    assert [given[id]["blocks"] for id in ("queue", "memory", "context",
+                                           "usage", "files")] == [
         [{"kind": "text", "text": "Nothing waiting."}],
         [{"kind": "status", "tone": "waiting", "text": "Not updated yet",
           "note": "Next update",
           "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
                    ).isoformat(timespec="seconds")}],
+        [{"kind": "text", "text": "No reading yet."}],
         [{"kind": "text", "text": "No usage reported yet."}],
         [{"kind": "text", "text": "No files yet."}]]
     assert all(panel["failure"] is None for panel in given.values())
     assert [id for id, panel in given.items() if panel["shown"]] == [
-        "queue", "memory", "usage", "files"]
+        "queue", "memory", "context", "usage", "files"]
     # The Tool server is registered from its own table, and no run has
     # named it yet; the built-in tools are in every run.
     assert given["own:theophilus"]["state"] == "not seen"
@@ -152,7 +163,7 @@ def test_a_run_gives_the_tools_their_states_and_the_usage_its_share(
     output(theophilus, "plan.md")
     output(theophilus, "days.md", 5)
     given = panels(theophilus)
-    assert list(given) == ["queue", "memory", "usage", "files",
+    assert list(given) == ["queue", "memory", "context", "usage", "files",
                            "own:theophilus", "connection:fares", MAIL, BOARD,
                            *BUILT_IN]
     assert {id: (given[id]["title"], given[id]["state"]) for id in (
@@ -251,7 +262,8 @@ def test_an_order_of_another_shape_leaves_one_entry_and_no_failed_read(
                     '"order": ["Zanzibar", "Zanzibar"]}')
     for _ in range(3):
         given = panels(theophilus)
-        assert list(given)[:4] == ["queue", "memory", "usage", "files"]
+        assert list(given)[:5] == ["queue", "memory", "context", "usage",
+                                   "files"]
         assert given["usage"]["shown"] is False
     # Shown or hidden, a panel leaves the order as it is, and it is met
     # again.
@@ -345,13 +357,312 @@ def test_a_picture_is_named_by_the_path_its_own_route_takes(tmp_path,
     connection.close()
 
 
-def test_an_unavailable_memory_fails_its_own_panel_alone(tmp_path, started):
+def test_an_unavailable_memory_fails_the_two_panels_it_fills_alone(
+        tmp_path, started):
     theophilus, _ = begun(tmp_path, started)
     theophilus.memory.close()
     given = panels(theophilus)
-    assert (given["memory"]["blocks"], given["memory"]["failure"]) == \
-        ([], "memory_unavailable")
+    for panel in ("memory", "context"):
+        assert (given[panel]["blocks"], given[panel]["failure"]) == \
+            ([], "memory_unavailable")
     assert given["usage"]["blocks"] and given["files"]["blocks"]
+
+
+# The context of the open session, which the API server holds.
+
+NO_READING = [{"kind": "text", "text": "No reading yet."}]
+
+
+def read_as(tokens, window, share):
+    """The context's blocks for the two numbers of a reply, on FRIDAY."""
+    return [
+        {"kind": "meter", "label": "This session", "share": share},
+        {"kind": "pairs", "pairs": [
+            {"name": "Used", "value": f"{tokens:,} of {window:,} tokens"},
+            {"name": "Next memory update",
+             "time": (FRIDAY.replace(hour=4) + timedelta(days=1)
+                      ).isoformat(timespec="seconds")}]},
+        {"kind": "text", "text": "Updating memory resets the context."}]
+
+
+# The numbers of the reply that a_run() gives.
+A_REPLY = read_as(23995, 1000000, 0.023995)
+
+
+def context(theophilus):
+    """The blocks of the context's panel, filled, once GET /api/messages is
+    found to give the two numbers they are made of, or not both."""
+    panel = panels(theophilus)["context"]
+    assert panel["failure"] is None
+    status, body = request(theophilus, "GET", "/api/messages")
+    assert status == 200
+    numbers = body["context_tokens"], body["context_window"]
+    if panel["blocks"] == NO_READING:
+        assert None in numbers
+    else:
+        [used, *_] = panel["blocks"][1]["pairs"]
+        assert used["value"] == "{:,} of {:,} tokens".format(*numbers)
+    return panel["blocks"]
+
+
+def sent(theophilus, ident):
+    status, stream = request(theophilus, "POST", "/api/messages",
+                             {"id": ident, "text": FIRST})
+    assert (status, stream[-1][0]) == (200, "reply")
+
+
+def no_memory_run():
+    """For the memory of a test that closes a session, whose update would
+    take a run meant for a message."""
+    return FakeRunner(refuse=OSError("no memory run here"))
+
+
+def updated(theophilus):
+    """"Update now", pressed, with a session to wrap up."""
+    status, body = request(theophilus, "POST", "/api/new-session", {})
+    assert status == 200 and body["wrapped_up"] is not None
+
+
+def test_the_context_is_the_last_replys_until_the_memory_is_updated(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started, a_run(), a_run(),
+                          memory_runner=no_memory_run())
+    assert context(theophilus) == NO_READING
+    answered(theophilus)
+    assert context(theophilus) == A_REPLY
+    updated(theophilus)
+    assert context(theophilus) == NO_READING
+    # A session begun with a message that has no reply yet has no reading.
+    theophilus.memory.record_message(Message("s-next", FRIDAY, "user",
+                                             "Good morning.", "m-2"))
+    assert context(theophilus) == NO_READING
+    sent(theophilus, "m-3")
+    assert context(theophilus) == A_REPLY
+
+
+def test_no_old_number_is_given_between_an_update_and_its_clearing(
+        tmp_path, started, monkeypatch):
+    """The notice is announced as the session closes, and the numbers are
+    cleared after it, so an App can read the dashboard between the two."""
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          memory_runner=no_memory_run())
+    answered(theophilus)
+    api, between = theophilus.api, []
+    announce, clear = theophilus.notices.announce, api.last_context.clear
+
+    def look(when):
+        # The numbers of the reply are held still.
+        assert api.last_context.of({"m-1"}) == (23995, 1000000)
+        between.append((when, context(theophilus)))
+
+    def announced(kind):
+        announce(kind)
+        if kind == SESSION:
+            look("as it is announced")
+
+    def cleared():
+        look("before it is cleared")
+        clear()
+    monkeypatch.setattr(theophilus.notices, "announce", announced)
+    monkeypatch.setattr(api.last_context, "clear", cleared)
+    updated(theophilus)
+    assert between == [("as it is announced", NO_READING),
+                       ("before it is cleared", NO_READING)]
+    assert context(theophilus) == NO_READING
+
+
+def test_an_update_at_the_start_of_a_day_which_clears_nothing_ends_it_too(
+        tmp_path, started):
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          memory_runner=no_memory_run())
+    answered(theophilus)
+    # As the Scheduler does, whose wrap-up the API server is not told of.
+    theophilus.wrap_up(theophilus.memory.open_session())
+    assert theophilus.api.last_context.of({"m-1"}) == (23995, 1000000)
+    assert context(theophilus) == NO_READING
+
+
+def test_after_a_restart_the_context_is_read_back_from_the_log(tmp_path,
+                                                               started):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, runner = begun(tmp_path, started)
+    # The dashboard is what reads them back, before any read of the messages.
+    assert panels(again)["context"]["blocks"] == A_REPLY
+    assert context(again) == A_REPLY
+    assert runner.starts == []
+
+
+def test_after_an_update_and_a_restart_the_context_has_no_reading(tmp_path,
+                                                                  started):
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          memory_runner=no_memory_run())
+    answered(theophilus)
+    updated(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, memory_runner=no_memory_run())
+    # The log still holds the reply's numbers, and nothing cleared them here.
+    assert [entry.fields["context_tokens"] for entry in named(
+        again, "chat_turn", "provider.submit")] == [23995]
+    assert panels(again)["context"]["blocks"] == NO_READING
+    assert context(again) == NO_READING
+
+
+def test_the_first_words_numbers_are_the_contexts_before_any_reply(tmp_path,
+                                                                   started):
+    runner = FakeRunner(recorded("message-resume-not-found"), a_run())
+    theophilus = started(placed(tmp_path), held=running_from(FRIDAY),
+                         runner=runner)
+    assert request(theophilus, "PUT", "/api/names",
+                   {"agent": "Lark", "user": "Ana Lima"})[0] == 200
+    assert first_words_ended(theophilus)
+    status, body = request(theophilus, "GET", "/api/messages")
+    assert [message["sender"] for message in body["messages"]] == ["agent"]
+    assert context(theophilus) == A_REPLY
+
+
+def test_during_a_reply_the_context_is_the_reply_before_its(tmp_path,
+                                                            started):
+    def change(event):
+        if event["type"] == "result":
+            for model in event["modelUsage"].values():
+                model["contextWindow"] = 200000
+    theophilus, runner = begun(tmp_path, started, a_run(),
+                               changed("message-usage", change))
+    answered(theophilus)
+    start, go = runner.start, threading.Event()
+
+    def held(*given):
+        run = start(*given)
+        run.gate = go
+        return run
+    runner.start = held
+    sending = threading.Thread(target=sent, args=(theophilus, "m-2"))
+    sending.start()
+    try:
+        # Its message is recorded, and its run has begun and says nothing.
+        assert eventually(lambda: len(runner.starts) == 2)
+        status, body = request(theophilus, "GET", "/api/messages")
+        assert (body["answering"], body["messages"][0]["id"]) == \
+            ("m-2", "m-2")
+        assert context(theophilus) == A_REPLY
+    finally:
+        go.set()
+        sending.join(20)
+    assert context(theophilus) == read_as(23995, 200000, 0.119975)
+
+
+def reading_back(monkeypatch, readers):
+    """Holds each reading of the log for the numbers until go is set.
+    Returns a wait for `readers` of them to have begun, which gives whether
+    they have, and go."""
+    read, go = SqliteLog.read_message, threading.Event()
+    reading = threading.Semaphore(0)
+
+    def held(self, *args, **kwargs):
+        reading.release()
+        go.wait(10)
+        return read(self, *args, **kwargs)
+    monkeypatch.setattr(SqliteLog, "read_message", held)
+    return lambda: all(reading.acquire(timeout=10)
+                       for _ in range(readers)), go
+
+
+def test_two_that_read_the_log_back_at_once_are_given_the_same(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started)
+    both, go = reading_back(monkeypatch, 2)
+    given = []
+    readers = [threading.Thread(target=lambda: given.append(
+        panels(again)["context"]["blocks"])) for _ in range(2)]
+    for reader in readers:
+        reader.start()
+    began = both()
+    go.set()
+    for reader in readers:
+        reader.join(20)
+    assert began and given == [A_REPLY, A_REPLY]
+    # What they read back is held, and the log is read for it no more.
+    monkeypatch.setattr(SqliteLog, "read_message", None)
+    assert context(again) == A_REPLY
+
+
+def test_an_update_while_the_log_is_read_back_leaves_no_reading(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started, memory_runner=no_memory_run())
+    one, go = reading_back(monkeypatch, 1)
+    given = []
+    reader = threading.Thread(target=lambda: given.append(
+        panels(again)["context"]["blocks"]))
+    reader.start()
+    began = one()
+    updated(again)
+    go.set()
+    reader.join(20)
+    # The panel had the session open, and the update came before the log.
+    assert began and given == [NO_READING]
+    assert context(again) == NO_READING
+
+
+def test_with_a_log_that_cannot_be_read_the_context_waits_for_one_that_can(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    theophilus.stop()
+    again, _ = begun(tmp_path, started)
+    with monkeypatch.context() as held:
+        def unreadable(*args, **kwargs):
+            raise LogUnavailable("the log cannot be opened")
+        held.setattr(SqliteLog, "read_message", unreadable)
+        assert context(again) == NO_READING
+    assert context(again) == A_REPLY
+
+
+def test_a_reply_that_gave_no_numbers_leaves_no_reading(tmp_path, started):
+    def change(event):
+        if event["type"] == "result":
+            event["modelUsage"] = {}
+    theophilus, _ = begun(tmp_path, started, a_run(),
+                          changed("message-usage", change))
+    answered(theophilus)
+    assert context(theophilus) == A_REPLY
+    # Never the reply's before it.
+    sent(theophilus, "m-2")
+    assert context(theophilus) == NO_READING
+
+
+def test_the_context_and_the_messages_are_read_by_one_function(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started)
+    monkeypatch.setattr(theophilus.api, "read_open_session",
+                        lambda: OpenSession("s-made-up", [], (18000, 200000)))
+    assert context(theophilus) == read_as(18000, 200000, 0.09)
+
+
+def test_the_context_costs_the_dashboard_one_reading_of_the_messages(
+        tmp_path, started, monkeypatch):
+    theophilus, _ = begun(tmp_path, started, a_run())
+    answered(theophilus)
+    read, made = MindPalaceMemory.read_messages, []
+
+    def counted(self, *args, **kwargs):
+        made.append(args)
+        return read(self, *args, **kwargs)
+    monkeypatch.setattr(MindPalaceMemory, "read_messages", counted)
+    # The memory's own panel makes the other.
+    panels(theophilus)
+    assert len(made) == 2
+    show(theophilus, "context", False)
+    made.clear()
+    panels(theophilus)
+    assert len(made) == 1
 
 
 def test_reading_it_starts_no_run_and_records_nothing(tmp_path, started):
@@ -378,17 +689,18 @@ def test_no_key_of_a_server_is_in_an_answer_and_no_word_of_a_panel_logged(
     def all_filled():
         found = named(theophilus, "dashboard", "panel_filled")
         return found if len({entry.fields["panel"]
-                             for entry in found}) >= 5 else None
+                             for entry in found}) >= 6 else None
     # The answer is given before its entries are written, so the wait is
-    # for all five panels, and a wait that ran out fails on what was found.
+    # for all six panels, and a wait that ran out fails on what was found.
     filled = eventually(all_filled) or named(theophilus, "dashboard",
                                              "panel_filled")
     assert {entry.fields["panel"] for entry in filled} == {
-        "queue", "memory", "usage", "files", "connection:fares"}
+        "queue", "memory", "context", "usage", "files", "connection:fares"}
     logged = json.dumps([[kept.entry.name, dict(kept.entry.fields)]
                          for kept in entries(theophilus)], default=str)
     for word in ("Zanzibar", "hidden", "0.37", str(RESETS), "Not updated",
-                 "Next update", "Recent files"):
+                 "Next update", "Recent files", "This session",
+                 "23,995", "Next memory update", "resets the context"):
         assert word not in logged, word
     # What the panels read is the dashboard's own in the log, and a panel
     # shown is announced as such.

@@ -50,6 +50,7 @@ class World:
             clock=self.clock, now=lambda: NOW)
         self.request_sent = request
         self.answers = []
+        self.answered = threading.Event()
         self.waiting = threading.Event()
         self.unwatch = self.guardrails.watch(
             lambda event: self.waiting.set()
@@ -70,6 +71,7 @@ class World:
                 if answer is not None:
                     break
             self.answers.append(answer)
+            self.answered.set()
             if text == "end the turn":
                 return Reply("Ended.")
         return Reply(json.dumps(answer))
@@ -223,10 +225,8 @@ def test_a_stream_that_has_gone_withdraws_nothing(world):
     [waiting] = world.http("GET", "/api/permissions")[1]["permissions"]
     assert world.http("POST", f"/api/permissions/{waiting['id']}",
                       {"answer": "allow"})[0] == 200
-    for _ in range(200):
-        if world.answers:
-            break
-        world.waiting.wait(0.025)
+    # The message's own thread has it a moment after the route has answered.
+    assert world.answered.wait(5)
     assert world.answers == [{"behavior": "allow"}]
 
 

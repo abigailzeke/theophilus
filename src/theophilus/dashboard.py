@@ -23,8 +23,8 @@ later changes nothing here."""
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Protocol
 
-from theophilus.panel_blocks import Fitted, NotFilled, fitted
-from theophilus.panel_definitions import Definition, Definitions
+from theophilus.panel_blocks import QUESTIONS, Fitted, NotFilled, fitted
+from theophilus.panel_definitions import OWN, Definition, Definitions
 from theophilus.tool_registry import NOT_SEEN, Entry
 
 # Why a panel could not be filled, for a failure that gives no word.
@@ -68,9 +68,14 @@ class Choices(Protocol):
 def fill(sources: Mapping[str, Source], definition: Definition,
          tool: Entry | None) -> Fitted:
     """Fill the panel of definition from its source, one of sources by its
-    name, and return the blocks that fit the definition."""
-    return fitted(sources[definition.source](definition, tool),
-                  definition.blocks)
+    name, and return the blocks that fit the definition.
+
+    That only the server's own panels ask the user is held as a definition
+    is read, and here once more, whatever definition is given: the questions
+    of any other source are dropped, and counted."""
+    allowed = {kind: fields for kind, fields in definition.blocks.items()
+               if kind != QUESTIONS or definition.source == OWN}
+    return fitted(sources[definition.source](definition, tool), allowed)
 
 
 class Dashboard:

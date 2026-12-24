@@ -1,4 +1,4 @@
-"""The blocks of a panel (theophilus.panel_blocks): the five kinds, their
+"""The blocks of a panel (theophilus.panel_blocks): the six kinds, their
 fields and their limits, and what fitted keeps and drops, whatever it is
 given. Every text is made up."""
 
@@ -7,12 +7,14 @@ import json
 import pytest
 
 from theophilus.panel_blocks import (
+    ASKS,
     KINDS,
     MOST_BLOCKS,
     MOST_ITEMS,
     TONES,
     Fitted,
     fitted,
+    is_number,
     is_path,
     is_share,
     is_time,
@@ -29,26 +31,40 @@ LIST = {"kind": "list", "items": [
      "time": AT, "until": "2026-12-23T13:00:00+08:00",
      "picture": "trips/naxos/pier 7.jpg"},
     {"title": "Museum day", "time": "2026-12-24"}]}
+QUESTIONS = {"kind": "questions", "items": [
+    {"number": 2, "asks": "review", "question": "Is this map ready?",
+     "suggestion": "Yes, print it", "why": "All four stops are on it.",
+     "file": "trips/map.png", "file_name": "map.png",
+     "picture": "trips/map.png",
+     "changed": "2026-12-23T01:12:44.123456789+00:00", "time": AT},
+    {"number": 3, "asks": "answer", "question": "Which night?", "time": AT},
+    {"number": 14, "asks": "comment", "question": "What is missing?",
+     "file": "packing list.md", "time": AT},
+    {"number": 15, "asks": "review", "question": "And this?",
+     "file_name": "a name whose path no block takes.png", "time": AT}]}
 PAIRS = {"kind": "pairs", "pairs": [{"name": "Tools", "value": "4"},
                                     {"name": "Next update", "time": AT}]}
 METER = {"kind": "meter", "label": "Week", "share": 0.42, "resets_at": AT}
 STATUS = {"kind": "status", "tone": "good", "text": "Updated",
           "note": "Next update", "time": AT}
-EACH = [TEXT, LIST, PAIRS, METER, STATUS]
+EACH = [TEXT, LIST, QUESTIONS, PAIRS, METER, STATUS]
 
 
 def items(*given):
     return {"kind": "list", "items": list(given)}
 
 
-def test_there_are_five_kinds_of_block():
+def test_there_are_six_kinds_of_block():
     assert ALL == {
         "text": {"text"},
         "list": {"title", "note", "detail", "time", "until", "picture"},
+        "questions": {"number", "asks", "question", "suggestion", "why",
+                      "file", "file_name", "picture", "changed", "time"},
         "pairs": {"name", "value", "time"},
         "meter": {"label", "share", "resets_at"},
         "status": {"tone", "text", "note", "time"}}
     assert TONES == ("good", "waiting", "wrong")
+    assert ASKS == ("answer", "review", "comment")
 
 
 def test_blocks_of_every_kind_that_fit_are_kept_as_they_are():
@@ -87,6 +103,37 @@ def test_an_item_that_does_not_fit_is_dropped_whole_and_the_others_kept(
         item):
     kept = {"title": "Museum day"}
     assert fitted([items(item, kept)], ALL) == Fitted((items(kept),), 1)
+
+
+@pytest.mark.parametrize("changed", [
+    {"number": None}, {"number": 0}, {"number": "2"}, {"number": True},
+    {"asks": None}, {"asks": "To review"}, {"asks": ["review"]},
+    {"question": None}, {"question": "Which\nnight?"}, {"question": ""},
+    {"suggestion": "x" * 201}, {"why": "two\nlines"}, {"why": 3},
+    {"file": "https://example.com/map.png"}, {"file": "../map.png"},
+    {"file": "trips/.map.png"}, {"file_name": "map\n.png"},
+    {"file_name": "map\u202egnp.png"}, {"file_name": " "},
+    {"file_name": "x" * 201}, {"changed": "just now"},
+    {"changed": 1797067800}, {"picture": "/map.png"},
+    {"picture": "//example.com/map.png"}, {"time": None}, {"time": "soon"},
+    {"answer": "Yes"}, {"title": "Is this map ready?"}], ids=repr)
+def test_a_question_that_does_not_fit_is_dropped_whole_and_the_others_kept(
+        changed):
+    whole, *others = QUESTIONS["items"]
+    given = {"kind": "questions", "items": [{**whole, **changed}, *others]}
+    assert fitted([given], ALL) == \
+        Fitted(({"kind": "questions", "items": others},), 1)
+
+
+@pytest.mark.parametrize("without", ["suggestion", "why", "file",
+                                     "file_name", "picture", "changed"])
+def test_a_question_may_be_without_each_field_it_does_not_need(without):
+    # And with it null is as without it.
+    whole = QUESTIONS["items"][0]
+    left = {key: value for key, value in whole.items() if key != without}
+    for given in (left, {**whole, without: None}):
+        assert fitted([{"kind": "questions", "items": [given]}], ALL) == \
+            Fitted(({"kind": "questions", "items": [left]},), 0)
 
 
 @pytest.mark.parametrize("pair", [
@@ -129,7 +176,8 @@ def test_a_field_that_is_null_is_as_one_left_out():
 
 
 def test_a_list_with_nothing_in_it_is_left_out_and_not_counted():
-    assert fitted([items(), {"kind": "pairs", "pairs": []}], ALL) == \
+    assert fitted([items(), {"kind": "pairs", "pairs": []},
+                   {"kind": "questions", "items": []}], ALL) == \
         Fitted((), 0)
 
 
@@ -142,6 +190,10 @@ def test_a_list_holds_at_most_ten_items_the_first_that_fit():
     assert MOST_ITEMS == 10
     assert fitted([items({}, *many)], ALL) == \
         Fitted((items(*many[:MOST_ITEMS]),), 3)
+    asked = [{**QUESTIONS["items"][1], "number": at}
+             for at in range(1, MOST_ITEMS + 3)]
+    assert fitted([{"kind": "questions", "items": asked}], ALL) == \
+        Fitted(({"kind": "questions", "items": asked[:MOST_ITEMS]},), 2)
 
 
 def test_a_panel_holds_at_most_six_blocks_the_first_that_fit():
@@ -166,6 +218,8 @@ def test_a_panel_takes_only_its_definitions_blocks_and_fields():
 @pytest.mark.parametrize("time, fits", [
     (AT, True), ("2026-12-23T09:30+00:00", True), ("2026-12-23", True),
     ("2026-12-23T09:30:00Z", True), ("2026-12-23T09:30:00.250-03:30", True),
+    ("2026-12-23T09:30:00.123456789+00:00", True),
+    ("2026-12-23T09:30:00.1234567890+00:00", False),
     ("2026-12-23T09:30:00", False), ("2026-12-23 09:30:00+08:00", False),
     ("2026-13-23", False), ("2026-02-30T09:30:00Z", False),
     ("20261223", False), ("2026-W52-3", False), ("today", False),
@@ -183,6 +237,13 @@ def test_a_time_has_its_offset_or_is_a_date_alone(time, fits):
     ids=lambda given: repr(given)[:24])
 def test_a_share_is_a_number_from_0_to_1(share, fits):
     assert is_share(share) is fits
+
+
+@pytest.mark.parametrize("number, fits", [
+    (1, True), (114, True), (0, False), (-1, False), (1.0, False),
+    (True, False), ("1", False), (None, False)])
+def test_a_number_is_a_whole_number_from_1(number, fits):
+    assert is_number(number) is fits
 
 
 @pytest.mark.parametrize("path, fits", [

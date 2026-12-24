@@ -1031,6 +1031,12 @@ def _is_json(text):
     return True
 
 
+def _nanoseconds(time):
+    """An aware datetime in nanoseconds since 1970, with none lost."""
+    since = time - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return since // timedelta(microseconds=1) * 1000
+
+
 class FakeFiles:
     """The Files port, in memory: each file by its path, relative to the
     Workspace, with its bytes and when it was changed, the time clock
@@ -1087,8 +1093,7 @@ class FakeFiles:
         if path not in self.files:
             return None
         data, changed = self.files[path]
-        return Opened(io.BytesIO(data), len(data),
-                      int(changed.timestamp()) * 10 ** 9)
+        return Opened(io.BytesIO(data), len(data), _nanoseconds(changed))
 
     def sent(self, path: str) -> bool:
         return path in self.files and path.startswith(f"{UPLOADS}/")
@@ -1106,8 +1111,7 @@ class FakeFiles:
                      if self.sent(path))
 
     def outputs(self, newest: int | None = None) -> tuple[Output, ...]:
-        listed = tuple(Output(path, len(data),
-                              int(changed.timestamp()) * 10 ** 9)
+        listed = tuple(Output(path, len(data), _nanoseconds(changed))
                        for path, (data, changed) in sorted(self.files.items())
                        if is_output(path))
         if newest is None or len(listed) <= newest:

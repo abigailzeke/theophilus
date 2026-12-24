@@ -542,6 +542,49 @@ def test_a_file_whose_first_bytes_cannot_be_read_is_no_picture_for_now(
     assert made.is_picture(newest) is True
 
 
+def test_the_file_at_a_path_is_as_it_is_listed_and_nothing_of_it_is_read(
+        files):
+    put(files, "trips/map.png", png(9, 11), minutes=3)
+    made, read = Outputs(files), read_of(files)
+    newest, = made.newest(1)
+    assert made.at(f"{OUTPUTS}/trips/map.png") == newest and read == {}
+    # So what is known of one is known of the other.
+    for _ in range(2):
+        assert made.is_picture(made.at(newest.path)) is True
+        assert made.is_picture(newest) is True
+    assert read == {newest.path: 12 + newest.bytes}
+
+
+def test_there_is_no_file_at_a_path_that_opens_none(files):
+    put(files, "trips/map.png", png(9, 11))
+    put(files, "locked.png", png(9, 11))
+    files.unreadable.add(f"{OUTPUTS}/locked.png")
+    made = Outputs(files)
+    for path in ("gone.png", "trips", "../map.png", ".map.png",
+                 "locked.png"):
+        assert made.at(f"{OUTPUTS}/{path}") is None
+    assert made.at("trips/map.png") is None
+
+
+def test_the_file_at_a_path_is_closed_and_a_link_is_none(tmp_path):
+    (tmp_path / OUTPUTS).mkdir()
+    (tmp_path / OUTPUTS / "map.png").write_bytes(png(9, 11))
+    (tmp_path / OUTPUTS / "link.png").symlink_to("map.png")
+    files, streams = WorkspaceFiles(tmp_path), []
+    opening = files.open_output
+
+    def kept(path):
+        opened = opening(path)
+        if not isinstance(opened, str):
+            streams.append(opened.stream)
+        return opened
+    files.open_output = kept
+    made = Outputs(files)
+    assert made.at(f"{OUTPUTS}/map.png") == made.newest(1)[0]
+    assert made.at(f"{OUTPUTS}/link.png") is None
+    assert [stream.closed for stream in streams] == [True]
+
+
 def test_a_file_gone_since_it_was_listed_is_no_picture(files):
     put(files, "pier.png", png(9, 11))
     made = Outputs(files)
@@ -553,3 +596,12 @@ def test_a_file_gone_since_it_was_listed_is_no_picture(files):
 def test_when_a_file_changed_is_said_to_the_second_in_utc():
     output = Output(f"{OUTPUTS}/plan.md", 4, nanoseconds(0) + 999_999_999)
     assert outputs.changed_at(output) == "2026-12-12T09:30:00+00:00"
+
+
+@pytest.mark.parametrize("past, said", [
+    (0, "00.000000000"), (1, "00.000000001"), (250_000_000, "00.250000000"),
+    (999_999_999, "00.999999999"), (-1, "59.999999999")])
+def test_when_a_file_changed_exactly_is_said_to_the_nanosecond(past, said):
+    at = Output(f"{OUTPUTS}/map.png", 4, nanoseconds(0) + past)
+    minute = "2026-12-12T09:29:" if past < 0 else "2026-12-12T09:30:"
+    assert outputs.changed_exactly_at(at) == f"{minute}{said}+00:00"

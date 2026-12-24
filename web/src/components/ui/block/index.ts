@@ -1,10 +1,11 @@
 import type { Component } from 'vue'
 import type { BadgeVariants } from '@/components/ui/badge'
-import { CheckIcon, CircleAlertIcon, ClockIcon, TriangleAlertIcon } from '@lucide/vue'
+import { CheckIcon, CircleAlertIcon, CircleQuestionMarkIcon, ClockIcon, EyeIcon, MessageSquareTextIcon, TriangleAlertIcon } from '@lucide/vue'
 
 export { default as BlockList } from './BlockList.vue'
 export { default as BlockMeter } from './BlockMeter.vue'
 export { default as BlockPairs } from './BlockPairs.vue'
+export { default as BlockQuestions } from './BlockQuestions.vue'
 export { default as BlockStatus } from './BlockStatus.vue'
 export { default as BlockText } from './BlockText.vue'
 
@@ -21,6 +22,33 @@ export interface BlockItem {
   // The last line, in grey.
   facts?: string | null
   // The address of its picture.
+  picture?: string | null
+}
+
+// What a question asks for, each by its mark: an answer, to review a file, or
+// to comment on one.
+export const BLOCK_ASKS: Record<'answer' | 'review' | 'comment', Component> = {
+  answer: CircleQuestionMarkIcon,
+  review: EyeIcon,
+  comment: MessageSquareTextIcon,
+}
+
+export interface BlockQuestion {
+  // What tells it from the others of its block.
+  number: number
+  asks: keyof typeof BLOCK_ASKS
+  // What it asks for, in words, for whoever cannot see the mark.
+  says: string
+  question: string
+  // The answer suggested: whose it is, as "Lark suggests:"; the suggestion,
+  // and the stop after it, or "" where it ends by itself; and why.
+  suggestion?: { by: string, words: string, stop: string, why?: string | null } | null
+  // A reason given where nothing is suggested: whose it is, as "Lark says:",
+  // and the reason.
+  reason?: { by: string, words: string } | null
+  // The name of the file it is about.
+  file?: string | null
+  // The address of that file's picture.
   picture?: string | null
 }
 

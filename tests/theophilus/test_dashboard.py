@@ -3,6 +3,7 @@ definitions, tools, choices and sources that are all made here. Every name
 is made up."""
 
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -21,6 +22,9 @@ from theophilus.tool_registry import (
 )
 
 LINE = {"kind": "text", "text": "Nothing yet."}
+ASKED = {"kind": "questions", "items": [
+    {"number": 1, "asks": "answer", "question": "Which night?",
+     "time": "2026-12-24T08:00:00+08:00"}]}
 FARES = Entry("connection:fares", CONNECTION, "fares", CONNECTED, ())
 DIARY = Entry("account:claude.ai Example Diary", ACCOUNT, "Example Diary",
               NEEDS_SIGN_IN)
@@ -354,6 +358,19 @@ def test_blocks_that_do_not_fit_the_definition_are_not_given(world):
     assert world.panel("weather")["blocks"] == [LINE]
     [definition, _] = DEFINITIONS.panels
     assert world.fill(definition, None) == Fitted((LINE,), 2)
+
+
+@pytest.mark.parametrize("source, given", [
+    ("own", Fitted((ASKED, LINE), 0)), ("tool", Fitted((LINE,), 1)),
+    ("provider", Fitted((LINE,), 1))])
+def test_only_the_servers_own_panel_asks_whatever_its_definition_takes(
+        world, source, given):
+    # A definition as none is read: what reads one refuses it.
+    definition = replace(DEFINITIONS.panels[0], source=source, blocks={
+        "text": {"text"}, "questions": {"number", "asks", "question",
+                                        "time"}})
+    world.blocks["weather"] = [ASKED, LINE]
+    assert world.fill(definition, None) == given
 
 
 def test_a_source_nobody_bound_fails_its_own_panel_alone(world):

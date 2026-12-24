@@ -101,12 +101,15 @@ def test_the_dashboard_is_read_again_on_a_notice_as_the_other_reads_are(
 
 def test_every_panel_is_given_the_hidden_among_them(world):
     assert world.panels() == [
-        {"id": "queue", "title": "Work queue", "mark": "queue",
-         "lead": "title", "tool": None, "state": None, "shown": True,
-         "failure": None, "blocks": [LINE]},
+        {"id": "queue", "title": "Work queue", "mark": "queue", "lead": None,
+         "tool": None, "state": None, "shown": True, "failure": None,
+         "blocks": [LINE]},
         {"id": "memory", "title": "Memory", "mark": "memory", "lead": None,
          "tool": None, "state": None, "shown": True, "failure": None,
          "blocks": []},
+        {"id": "context", "title": "Context", "mark": "context",
+         "lead": None, "tool": None, "state": None, "shown": True,
+         "failure": None, "blocks": [LINE]},
         {"id": "usage", "title": "Usage", "mark": "usage", "lead": None,
          "tool": None, "state": None, "shown": True, "failure": None,
          "blocks": [LINE]},
@@ -121,10 +124,10 @@ def test_every_panel_is_given_the_hidden_among_them(world):
 def test_a_panel_is_shown_and_hidden_and_the_dashboard_given_back(world):
     status, _, body = world.show(MAIL, True)
     assert status == 200 and body == {"panels": world.panels()}
-    assert [panel["shown"] for panel in body["panels"]] == [True] * 5
+    assert [panel["shown"] for panel in body["panels"]] == [True] * 6
     status, _, body = world.show("usage", False)
     assert [(panel["shown"], panel["blocks"]) for panel in body["panels"]
-            ][2] == (False, [])
+            ][3] == (False, [])
     kept = json.loads((world.folder / FILE_NAME).read_text())
     assert kept["shown"] == {MAIL: True, "usage": False}
 
@@ -149,16 +152,16 @@ def test_the_panels_are_put_in_an_order_and_the_dashboard_given_back(world):
     assert headers["Cache-Control"] == "no-store"
     assert [(panel["id"], panel["shown"]) for panel in body["panels"]] == [
         ("files", True), (MAIL, False), ("queue", True), ("memory", True),
-        ("usage", True)]
+        ("context", True), ("usage", True)]
     assert json.loads((world.folder / FILE_NAME).read_text()) == {
         "version": 1, "shown": {}, "order": ["files", MAIL]}
     assert world.server.notices.number() == 1
     # Showing or hiding one moves none.
     _, _, body = world.show("usage", False)
     assert [panel["id"] for panel in body["panels"]] == [
-        "files", MAIL, "queue", "memory", "usage"]
+        "files", MAIL, "queue", "memory", "context", "usage"]
     assert [panel["id"] for panel in world.arrange()[2]["panels"]] == [
-        "queue", "memory", "usage", "files", MAIL]
+        "queue", "memory", "context", "usage", "files", MAIL]
 
 
 @pytest.mark.parametrize("body", [
@@ -311,7 +314,7 @@ def test_an_order_is_logged_by_how_many_it_names_and_none_of_their_ids(
 def test_a_file_that_counts_as_no_choice_is_logged_with_why(world):
     (world.folder / FILE_NAME).write_text(f'{{"{WORD}": 1}}')
     assert [panel["shown"] for panel in world.panels()] == [
-        True, True, True, True, False]
+        True, True, True, True, True, False]
     [entry] = world.logged("dashboard.read")
     assert (entry.level, dict(entry.fields)) == (
         "warning", {"caller": "api_server", "reason": "not_choices"})
@@ -324,7 +327,7 @@ def test_each_panel_filled_is_logged_and_never_a_word_of_it(world):
     assert [(entry.level, entry.outcome, dict(entry.fields))
             for entry in filled] == [
         ("debug", "ok", {"panel": panel, "dropped": 0})
-        for panel in ("queue", "memory", "usage", "files")]
+        for panel in ("queue", "memory", "context", "usage", "files")]
     assert all(entry.duration_ms is not None for entry in filled)
     assert WORD not in repr(world.log.entries)
 
@@ -338,7 +341,7 @@ def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
     _, first, second, *_ = world.panels()
     assert (first["blocks"], first["failure"]) == ([], "failed")
     assert (second["blocks"], second["failure"]) == ([LINE], None)
-    _, memory, usage, _ = world.logged("panel_filled")
+    _, memory, context, *_ = world.logged("panel_filled")
     assert (memory.level, memory.outcome, memory.fields["panel"]) == (
         "error", "RuntimeError", "memory")
     # Where it failed, as any other unexpected failure is logged: by each
@@ -348,8 +351,8 @@ def test_what_does_not_fit_and_what_cannot_be_filled_are_logged(world):
                         memory.fields["trace"])
     assert memory.fields["trace"].splitlines()[-1].startswith(
         "test_api_server_dashboard.py:")
-    assert (usage.level, usage.outcome, dict(usage.fields)) == (
-        "warning", "ok", {"panel": "usage", "dropped": 2})
+    assert (context.level, context.outcome, dict(context.fields)) == (
+        "warning", "ok", {"panel": "context", "dropped": 2})
     assert WORD not in repr(world.log.entries)
 
 

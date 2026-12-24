@@ -13,7 +13,8 @@
 // - the panel holds a block, and the first of them leads: a list by the
 //   field its panel names, or by its title where its first item has none of
 //   that field; a meter by its share; a status by its text; pairs by the
-//   first of them; and a line of text as itself;
+//   first of them; questions by how many wait for the user; and a line of
+//   text as itself;
 // - it holds none, and says so, or why it could not be filled.
 //
 // Its ground is what its state is worth in colour: `well` for a status of
@@ -23,14 +24,15 @@
 //
 // Its sentence is what a screen reader hears after the panel's title: the
 // panel's own words, each isolated, and the joining words of W.dashboard;
-// and, where the panel could not be filled, why, at its end, so that what
-// it showed before is not heard as what it holds now.
+// the first question after how many there are; and, where the panel could
+// not be filled, why, at its end, so that what it showed before is not heard
+// as what it holds now.
 
 import { shareReading } from './context'
 import { onlyLine, sentenceFor, stateFirst, type Block, type ListLead, type ReadPanel, type Tone } from './dashboard'
 import { momentParts, type Moment, type MomentParts } from './moments'
 import type { Mark } from './panel-mark'
-import { W, isolated } from './words'
+import { W, endsSentence, isolated } from './words'
 
 // A second line: what is said of a time, as "Next update" or "Resets", and
 // the time; or either alone.
@@ -76,7 +78,7 @@ export function glanceOf(panel: ReadPanel, now: Date): Glance {
   const lead: Lead = first ? leadOf(first, panel.lead, now) : { kind: 'nothing', text: failure ?? W.dashboard.nothing }
   const items = first?.kind === 'list' ? first.items : []
   const after = items.slice(1).map(({ title, time }) => ({ title, time: apart(time, now) }))
-  const said = sentenceOf(lead, after, SAY_WHEN.has(panel.lead), isLater(items[1]?.time, items[0]?.time))
+  const said = first?.kind === 'questions' ? asking(first) : sentenceOf(lead, after, SAY_WHEN.has(panel.lead), isLater(items[1]?.time, items[0]?.time))
   const sentence = failure !== null && first ? `${closed(said)} ${failure}` : said
   return { title: panel.title, mark: panel.mark, lead, after, ground: groundOf(panel, lead), quiet: panel.tool === null && line !== null, failure, sentence }
 }
@@ -90,6 +92,8 @@ function leadOf(block: Block, by: ListLead, now: Date): Lead {
   switch (block.kind) {
     case 'text':
       return { kind: 'line', text: block.text }
+    case 'questions':
+      return { kind: 'line', text: W.dashboard.forYou(block.items.length) }
     case 'list': {
       const [item] = block.items
       const lacks = (by === 'time' || by === 'picture') && item[by] === null
@@ -113,12 +117,10 @@ function groundOf({ tool, failure }: ReadPanel, lead: Lead): Ground {
   return tone === 'good' && tool === null ? 'well' : 'plain'
 }
 
-// The sentence. Whatever ends one by itself, as a question does, in any
-// script and inside a quotation or a bracket too, is given no stop, and what
-// follows it begins a sentence of its own.
+// The sentence. Whatever ends one by itself, as a question does, is given no
+// stop, and what follows it begins a sentence of its own.
 const { spoken } = W.dashboard
-const ends = (words: string) => /[\p{Sentence_Terminal}…][\p{Pe}\p{Pf}"']*\u2069?$/u.test(words)
-const closed = (words: string) => (ends(words) ? words : `${words}.`)
+const closed = (words: string) => (endsSentence(words) ? words : `${words}.`)
 
 // A time at a sentence's start, "Today at 18:30", and among other words,
 // "today at 18:30".
@@ -128,13 +130,16 @@ const within = ({ day, hour }: MomentParts) => timed({ day: NAMED.get(day) ?? da
 
 function dated(name: string, time: MomentParts | null): string {
   if (!time) return closed(name)
-  return ends(name) ? `${name} ${timed(time)}.` : `${spoken.dated(name, within(time))}.`
+  return endsSentence(name) ? `${name} ${timed(time)}.` : `${spoken.dated(name, within(time))}.`
 }
 
 function secondLine({ note, time }: SecondLine): string[] {
   if (note === null) return time ? [`${timed(time)}.`] : []
   return [time ? `${isolated(note)} ${within(time)}.` : closed(isolated(note))]
 }
+
+// How many questions wait, and the first of them.
+const asking = ({ items }: Extract<Block, { kind: 'questions' }>) => `${closed(W.dashboard.forYou(items.length))} ${closed(isolated(items[0].question))}`
 
 // The leads a panel may name whose sentence says the first item's time,
 // whether or not that item has the field that leads. After a title that

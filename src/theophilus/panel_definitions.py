@@ -13,8 +13,10 @@ By its mark and its lead the App draws a panel small, by the one thing in
 it worth a glance, for a tool it has never heard of as for any other. The
 mark is one of MARKS and says what the panel is about, never a picture or a
 product: the App has an icon for each, and draws one it does not know as
-"tool". The lead is one of LEADS and says what of the first item of a list
-is drawn large:
+"tool". Each mark may be carried by the definitions of the sources beside it
+there: that of what the agent asks by the server's own alone, so that no
+other panel is drawn as that one. The lead is one of LEADS and says what of
+the first item of a list is drawn large:
 
   title    the item's title
   time     when it is
@@ -30,6 +32,9 @@ Each needs a field of the item, which the definition takes. The sources:
             switches it on: such a panel is never shown by default, and a
             definition that says otherwise is refused. What fills it can
             be a stranger's words, so it takes no picture of a file
+
+Only a definition whose source is own takes questions: a tool's server can
+be a stranger's too, and nothing but the agent asks the user for anything.
 
 A definition whose source is the provider may also hold "asks", an object
 of whatever its source is to be asked for. It is kept as given and not
@@ -50,7 +55,7 @@ from dataclasses import dataclass, replace
 from importlib import resources
 from typing import Any
 
-from theophilus.panel_blocks import KINDS, LIST, PICTURE
+from theophilus.panel_blocks import KINDS, LIST, PICTURE, QUESTIONS
 from theophilus.plain_text import is_line, one_line
 
 # The file of the definitions, beside this module.
@@ -62,8 +67,11 @@ TOOL = "tool"
 PROVIDER = "provider"
 SOURCES = (OWN, TOOL, PROVIDER)
 
-# What a panel is about, for the App's icon of it.
-MARKS = ("queue", "memory", "usage", "files", "calendar", "mail", "tool")
+# What a panel is about, for the App's icon of it, each with the sources
+# whose definitions may carry it.
+MARKS = {"queue": (OWN,),
+         **dict.fromkeys(("memory", "context", "usage", "files", "calendar",
+                          "mail", "tool"), SOURCES)}
 
 # What of a list's first item is drawn large, each with the field of an
 # item that it needs.
@@ -153,15 +161,19 @@ def definition_of(data: Any) -> Definition:
             f"a definition holds {', '.join(sorted(_NEEDED))}, and may hold "
             f"{', '.join(sorted(_OPTIONAL))}")
     id, source, shown = data["id"], data["source"], data["shown"]
+    mark = data["mark"]
     if not is_line(id) or not is_line(data["title"]):
         raise DefinitionRefused("a definition's ID and title are each one "
                                 "line")
-    if data["mark"] not in MARKS:
+    if not isinstance(mark, str) or mark not in MARKS:
         raise DefinitionRefused(f"{id}: its mark is one of "
                                 f"{', '.join(MARKS)}")
     if source not in SOURCES:
         raise DefinitionRefused(f"{id}: its source is one of "
                                 f"{', '.join(SOURCES)}")
+    if source not in MARKS[mark]:
+        raise DefinitionRefused(f"{id}: the mark {mark} is of a definition "
+                                f"whose source is {', '.join(MARKS[mark])}")
     if not isinstance(shown, bool):
         raise DefinitionRefused(f"{id}: shown is true or false")
     if source == PROVIDER and shown:
@@ -175,11 +187,16 @@ def definition_of(data: Any) -> Definition:
         raise DefinitionRefused(f"{id}: asks is an object, of a definition "
                                 f"whose source is {PROVIDER}")
     blocks = _blocks(id, data["blocks"])
+    if source != OWN and QUESTIONS in blocks:
+        raise DefinitionRefused(f"{id}: a definition whose source is not "
+                                f"{OWN} takes no {QUESTIONS}, since a "
+                                f"stranger's words can fill its panel, and "
+                                f"only the agent asks the user for anything")
     if source == PROVIDER and any(PICTURE in taken
                                   for taken in blocks.values()):
         raise DefinitionRefused(f"{id}: a panel the provider fills takes no "
                                 f"{PICTURE}")
-    return Definition(id, data["title"], data["mark"], source, shown, blocks,
+    return Definition(id, data["title"], mark, source, shown, blocks,
                       _lead(id, data.get("lead"), blocks), tool, asks)
 
 

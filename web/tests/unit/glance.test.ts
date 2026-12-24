@@ -27,6 +27,7 @@ const says = (given: Given) => plain(glance(given).sentence)
 
 const CALENDAR = [{ title: 'Call with Nina', time: at(15, 18, 30) }, { title: 'Flight to Florence', time: at(19, 7, 10), note: 'London Gatwick' }, { title: 'Uffizi, timed entry', time: at(20, 8, 15) }]
 const MAIL = [{ title: 'Casa Lucerna', note: 'Your arrival on Monday', detail: 'Asks what time you arrive.', time: at(15, 7, 52) }, { title: 'Nina Moreau', note: 'Which night for dinner?' }, { title: 'Elena Conti', note: 'Walking tour' }]
+const ASKED = ['Which night suits dinner with Nina?', 'Is this map ready to print?']
 const FILES = [{ title: 'map.png', time: at(15, 8, 10), picture: 'trips/map.png' }, ...['a.md', 'b.md', 'c.csv', 'd.md'].map((title) => ({ title, time: at(14, 19, 48) }))]
 
 describe('what leads a panel at a glance', () => {
@@ -68,6 +69,14 @@ describe('what leads a panel at a glance', () => {
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }, { name: 'Servers', value: '2' }] }] }).lead).toEqual({ kind: 'pair', name: 'Tools', value: '7' })
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Last update', time: '2027-04-14' }] }] }).lead).toEqual({ kind: 'pair', name: 'Last update', value: { day: 'Yesterday', hour: null } })
     expect(glance({ blocks: [text('No files yet.')] }).lead).toEqual({ kind: 'line', text: 'No files yet.' })
+  })
+
+  it('is how many questions wait for the user, with none of them beside it', () => {
+    const asked = ASKED.map((question, at) => ({ number: at + 7, asks: 'answer', question, suggestion: 'Tuesday', time: at ? undefined : NOW.toISOString() }))
+    expect(glance({ blocks: [{ kind: 'questions', items: asked }] })).toMatchObject({ lead: { kind: 'line', text: '2 for you' }, after: [], ground: 'plain', quiet: false })
+    expect(glance({ blocks: [{ kind: 'questions', items: asked.slice(1) }] }).lead).toEqual({ kind: 'line', text: '1 for you' })
+    // The first block alone is counted, and one passed over is not.
+    expect(glance({ blocks: [{ kind: 'questions', items: [...asked, { question: 'Of no number?' }] }, text('x')] }).lead).toEqual({ kind: 'line', text: '2 for you' })
   })
 
   it('is, of a panel that holds nothing, that there is nothing to show, or why it could not be filled', () => {
@@ -133,6 +142,9 @@ describe('a glance’s sentence', () => {
     ['a connected tool’s state', { tool: 'account:drive', state: 'connected', blocks: [text('7 tools')] }, 'Connected. 7 tools.'],
     ['a pair', { blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }] }] }, 'Tools: 7.'],
     ['a pair of a name and a time', { blocks: [{ kind: 'pairs', pairs: [{ name: 'Last update', time: at(14, 4) }] }] }, 'Last update: yesterday at 04:00.'],
+    ['questions', { blocks: [{ kind: 'questions', items: ASKED.map((question, at) => ({ number: at + 1, question, suggestion: 'Tuesday', why: 'Wednesday is taken.' })) }] }, '2 for you. Which night suits dinner with Nina?'],
+    ['a question that is no question', { blocks: [{ kind: 'questions', items: [{ number: 1, question: 'Choose a night for dinner' }] }] }, '1 for you. Choose a night for dinner.'],
+    ['questions that could not be read again', { failure: 'queue_unread', blocks: [{ kind: 'questions', items: [{ number: 1, question: ASKED[0] }] }] }, '1 for you. Which night suits dinner with Nina? The work queue cannot be read.'],
     ['a line', { blocks: [text('No usage reported yet.')] }, 'No usage reported yet.'],
   ])('of %s', (_, given, sentence) => {
     expect(says(given)).toBe(sentence)
@@ -157,6 +169,7 @@ describe('a glance’s sentence', () => {
     expect(list('who', ...MAIL).sentence).toBe(`${own('Casa Lucerna')}: ${own('Your arrival on Monday')}. 2 more.`)
     expect(glance({ blocks: [status({ note: 'Next update', time: at(16, 4) })] }).sentence).toBe(`${own('Updated')}. ${own('Next update')} tomorrow at 04:00.`)
     expect(glance({ blocks: [{ kind: 'pairs', pairs: [{ name: 'Tools', value: '7' }] }] }).sentence).toBe(`${own('Tools')}: ${own('7')}.`)
+    expect(glance({ blocks: [{ kind: 'questions', items: [{ number: 1, question: ASKED[0] }] }] }).sentence).toBe(`1 for you. ${own(ASKED[0])}`)
   })
 })
 
@@ -177,11 +190,12 @@ const item = () => ({ title: words(), note: words(), detail: words(), time: time
 const WHOLE: Record<string, () => Given> = {
   text: () => ({ text: words() }),
   list: () => ({ items: Array.from({ length: 1 + random(10) }, item) }),
+  questions: () => ({ items: Array.from({ length: 1 + random(10) }, (_, at) => ({ number: at + 1, asks: oneOf(['answer', 'review', 'comment', word()]), question: words(), suggestion: words(), why: words(), file: `${word()}/${word()}.png`, file_name: words(), picture: `${word()}/${word()}.png`, changed: time(), time: time() })) }),
   pairs: () => ({ pairs: Array.from({ length: 1 + random(10) }, () => (random(2) ? { name: words(), value: words() } : { name: words(), time: time() })) }),
   meter: () => ({ label: words(), share: random(1001) / 1000, resets_at: time() }),
   status: () => ({ tone: oneOf(['good', 'waiting', 'wrong']), text: words(), note: words(), time: time() }),
 }
-const FIELDS: Record<string, readonly string[]> = { none: [], text: ['text'], list: ['title', 'note', 'detail', 'time', 'picture'], pairs: ['name', 'value', 'time'], meter: ['label', 'share', 'resets_at'], status: ['tone', 'text', 'note', 'time'] }
+const FIELDS: Record<string, readonly string[]> = { none: [], text: ['text'], list: ['title', 'note', 'detail', 'time', 'picture'], questions: ['number', 'asks', 'question', 'suggestion', 'why', 'file', 'file_name', 'picture', 'changed', 'time'], pairs: ['name', 'value', 'time'], meter: ['label', 'share', 'resets_at'], status: ['tone', 'text', 'note', 'time'] }
 const OF_THE_PANEL = ['mark', 'lead', 'tool', 'state'] as const
 const FAILURES: Record<string, string> = { memory_unavailable: 'The memory is unavailable.', queue_unread: 'The work queue cannot be read.', unreachable: 'The server is not responding.', settings_unreadable: 'The settings file cannot be read.' }
 const failed = ({ failure, at = NOW }: Given) => (failure ? (FAILURES[failure as string] ?? (at ? 'Could not refresh.' : 'Could not load this panel.')) : null)
@@ -192,7 +206,7 @@ const STATES: Record<string, string> = { 'connected': 'Connected', 'needs sign-i
 // the first.
 function madeUp(kind: string, lead: string | null, state: string | null, without: string | null) {
   const [first] = kind === 'none' ? [] : [WHOLE[kind]()]
-  const thing = kind === 'list' || kind === 'pairs' ? (first![kind === 'list' ? 'items' : 'pairs'] as Given[])[0] : first
+  const [thing] = ((first?.items ?? first?.pairs ?? [first]) as (Given | undefined)[])
   if (without && thing) delete thing[without]
   const after = first && random(2) ? Array.from({ length: 1 + random(3) }, () => oneOf(Object.keys(WHOLE))).map((each) => ({ kind: each, ...WHOLE[each]() })) : []
   const panel: Given = { id: `${word()}:${word()}`, title: words(), mark: oneOf([...MARKS, word()]), lead, tool: `${word()}:${word()}`, state, shown: true, failure: null, blocks: first ? [{ kind, ...first }, ...after] : [] }
@@ -210,6 +224,7 @@ function rule(panel: Given): Given {
   const { tool, state, lead, blocks } = panel
   const held = (blocks as Given[]).filter(({ kind, ...rest }) => (NEEDS[kind as string] ?? []).every((field) => field in rest)).flatMap((block) => {
     if (block.kind === 'list') return [{ ...block, items: (block.items as Given[]).filter(({ title }) => title) }].filter(({ items }) => items.length)
+    if (block.kind === 'questions') return [{ ...block, items: (block.items as Given[]).filter(({ number, question }) => number && question) }].filter(({ items }) => items.length)
     if (block.kind === 'pairs') return [{ ...block, pairs: (block.pairs as Given[]).filter(({ name, value, time }) => name && (value || time)) }].filter(({ pairs }) => pairs.length)
     return [block]
   }) as Given[]
@@ -219,6 +234,7 @@ function rule(panel: Given): Given {
   if (tool && state && (alone || !first)) return { kind: 'status', tone: 'good', text: 'Connected', note: first?.text ?? null }
   if (!first) return { kind: 'nothing', text: failed(panel) ?? 'Nothing to show.' }
   if (first.kind === 'text') return { kind: 'line', text: first.text }
+  if (first.kind === 'questions') return { kind: 'line', text: `${(first.items as Given[]).length} for you` }
   if (first.kind === 'status') return { kind: 'status', tone: first.tone, text: first.text, note: first.note ?? null }
   if (first.kind === 'meter') return { kind: 'share', label: first.label, value: Math.round((first.share as number) * 100) }
   if (first.kind === 'pairs') return { kind: 'pair', name: (first.pairs as Given[])[0].name }
@@ -230,10 +246,10 @@ function rule(panel: Given): Given {
 const stringsOf = (given: unknown): string[] => (typeof given === 'string' ? [given] : given && typeof given === 'object' ? Object.values(given).flatMap(stringsOf) : [])
 
 // The words that may join a panel's own: those of the sentences' table; a
-// day, a month, an hour, a count and a share; and, for a panel that holds
-// nothing, that it does.
+// day, a month, an hour, a count and a share; for a panel that holds
+// nothing, that it does; and for one that asks, that it is for the user.
 const JOINING = new Set([
-  ...['Next', 'more', 'Resets', 'at', 'today', 'tomorrow', 'yesterday', 'Today', 'Tomorrow', 'Yesterday', 'Nothing', 'to', 'show'],
+  ...['Next', 'more', 'Resets', 'at', 'today', 'tomorrow', 'yesterday', 'Today', 'Tomorrow', 'Yesterday', 'Nothing', 'to', 'show', 'for', 'you'],
   ...['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
   ...['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
 ])

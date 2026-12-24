@@ -39,10 +39,19 @@ BLOCKS = [
     {"kind": "meter", "label": "Seats taken", "share": 0.42},
     {"kind": "pairs", "pairs": [{"name": "Gate", "value": "4"},
                                 {"name": "Opens", "time": AT}]},
+    {"kind": "questions", "items": [
+        {"number": 7, "asks": "review", "question": "Is this the pier?",
+         "suggestion": "Yes", "why": "It is the only one with a light.",
+         "file": "trips/pier 7.png", "file_name": "pier 7.png",
+         "picture": "trips/pier 7.png",
+         "changed": "2026-12-24T01:12:44.123456789+00:00",
+         "time": AT}]},
     {"kind": "text", "text": "No delay is known of."}]
 TAKEN = {"list": ["title", "note", "detail", "time", "until", "picture"],
          "status": ["tone", "text", "note", "time"],
          "meter": ["label", "share"], "pairs": ["name", "value", "time"],
+         "questions": ["number", "asks", "question", "suggestion", "why",
+                       "file", "file_name", "picture", "changed", "time"],
          "text": ["text"]}
 
 
@@ -193,4 +202,4 @@ def test_the_join_passes_on_the_mark_and_the_lead_and_reads_neither():
 
 def test_the_table_of_marks_is_the_one_place_that_holds_them():
     source = KNOWN["theophilus.panel_definitions"].read_text(encoding="utf-8")
-    assert named(source) == ["files", "memory", "queue", "usage"]
+    assert named(source) == ["context", "files", "memory", "queue", "usage"]

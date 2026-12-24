@@ -87,7 +87,9 @@ What the parts share:
   the servers seen; and the Chat turn's built-in tools. The Tool server's
   table comes before the servers seen, so that the agent's tools of it are
   the table's, whatever a run lists. The own data is read through proxies
-  of the dashboard's own, so the log has what it reads under "dashboard".
+  of the dashboard's own, so the log has what it reads under "dashboard",
+  but for the context's two numbers: the API server holds them, and reads
+  the open session for them as it does for GET /api/messages.
   What fills a panel is bound to its sources here, each by its word in a
   definition, and no source is the provider's: no run is started for a
   panel.
@@ -237,7 +239,7 @@ from theophilus.agent_photo import AgentPhoto
 from theophilus.callers import Callers
 from theophilus.claude_code_tools import TOOL_SERVER, tool_prefix
 from theophilus.connections import Connections, connectors_on
-from theophilus.conversation import memory_update
+from theophilus.conversation import memory_update, next_update_at
 from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
@@ -902,19 +904,24 @@ class Theophilus:
             servers_seen,
             lambda: tool_sources.built_in(TOOLS)))
         outputs = Outputs(self._files_of["dashboard"])
+        reads = SimpleNamespace(
+            open_session=memory.open_session,
+            read_messages=memory.read_messages,
+            consolidation_state=memory.consolidation_state,
+            consolidation_begun=memory.consolidation_begun,
+            consolidation_requested_by=memory.consolidation_requested_by,
+            failed_consolidations=memory.failed_consolidations,
+            day_start_hour=memory.day_start_hour,
+            next_day_start=self._next_day_start)
         data = own_data.OwnData(
             queue=self._queue_of["dashboard"].unsettled,
-            update=partial(memory_update, SimpleNamespace(
-                open_session=memory.open_session,
-                read_messages=memory.read_messages,
-                consolidation_state=memory.consolidation_state,
-                consolidation_begun=memory.consolidation_begun,
-                consolidation_requested_by=memory.consolidation_requested_by,
-                failed_consolidations=memory.failed_consolidations,
-                day_start_hour=memory.day_start_hour,
-                next_day_start=self._next_day_start)),
+            update=partial(memory_update, reads),
+            # Held by the API server, which is made at start.
+            context=lambda: self.api.read_open_session().context,
+            next_update=partial(next_update_at, reads),
             usage=self.usage.read,
-            newest=outputs.newest, is_picture=outputs.is_picture)
+            newest=outputs.newest, file_at=outputs.at,
+            is_picture=outputs.is_picture)
         sources = {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),

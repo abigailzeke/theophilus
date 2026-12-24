@@ -1,9 +1,11 @@
 """The server's own data for the dashboard (theophilus.own_data): what each
-of its four panels holds, what each says when the server has nothing yet,
+of its five panels holds, what each says when the server has nothing yet,
 and what the generic panel says of a tool. Every block is held to its
 panel's definition as it ships. Every file and time is made up."""
 
+import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -11,16 +13,18 @@ from fakes import DAY_START, FakeFiles, FakeMemory
 from files_support import png, png_of
 from test_api_server_earlier import Conversation
 from test_failed_consolidations import NOTHING_FOUND, fails_for_good
-from theophilus.conversation import memory_update
+from test_outputs import opened_of, read_of
+from theophilus.conversation import memory_update, next_update_at
 from theophilus.outputs import Outputs
 from theophilus.own_data import (
     FILES_SHOWN,
-    LIST_PICTURE_BYTES,
-    LIST_PICTURE_SIDE,
+    PANEL_PICTURE_BYTES,
+    PANEL_PICTURE_SIDE,
+    UPDATE_RESETS,
     OwnData,
     tool_blocks,
 )
-from theophilus.panel_blocks import NotFilled, fitted
+from theophilus.panel_blocks import Fitted, NotFilled, fitted
 from theophilus.panel_definitions import OWN, shipped
 from theophilus.ports.memory import MemoryUnavailable, Parties
 from theophilus.ports.provider import Usage
@@ -33,6 +37,9 @@ from theophilus.tool_registry import (
     Tool,
 )
 from theophilus.work_queue import Asked, QueueUnread, WorkQueue
+
+# The App's words.
+WORDS = Path(__file__).resolve().parents[2] / "web/src/lib/words.ts"
 
 AT_FOUR = datetime(2026, 12, 13, 4, 0,
                    tzinfo=timezone(timedelta(hours=8)))
@@ -76,10 +83,21 @@ def own(memory, files, queue):
     outputs = Outputs(files)
     made = OwnData(queue=queue.unsettled,
                    update=lambda: memory_update(Reads(memory)),
+                   context=lambda: made.numbers,
+                   next_update=lambda: next_update_at(Reads(memory)),
                    usage=lambda: made.held, newest=outputs.newest,
-                   is_picture=outputs.is_picture)
-    made.held = None
+                   file_at=outputs.at, is_picture=outputs.is_picture)
+    made.held, made.numbers = None, (None, None)
     return made
+
+
+def alone(**given):
+    """The server's own data with nothing in it, but for what is given."""
+    return OwnData(**{
+        "queue": lambda: (), "update": dict, "context": lambda: (None, None),
+        "next_update": lambda: None, "usage": lambda: None,
+        "newest": lambda most: (), "file_at": None, "is_picture": None,
+        **given})
 
 
 def read(own, panel):
@@ -105,7 +123,7 @@ def test_with_nothing_asked_the_queue_says_so(own):
         {"kind": "text", "text": "Nothing waiting."}]
 
 
-def test_each_open_item_is_a_row_in_the_order_asked(own, queue):
+def test_each_open_item_is_a_question_in_the_order_asked(own, queue):
     for minutes, asked in enumerate((
             Asked("answer", "Which night suits dinner with Nina?",
                   "Tuesday at 20:00", "Wednesday is before the early train."),
@@ -116,48 +134,148 @@ def test_each_open_item_is_a_row_in_the_order_asked(own, queue):
             Asked("answer", "Is the last page right?",
                   file="outputs/plan.pdf"))):
         queue.add(asked, AT_FOUR + timedelta(minutes=minutes))
-    rows = [
-        {"title": "Which night suits dinner with Nina?",
-         "note": "Tuesday at 20:00", "detail": "To answer",
+    asked = [
+        {"number": 1, "asks": "answer",
+         "question": "Which night suits dinner with Nina?",
+         "suggestion": "Tuesday at 20:00",
+         "why": "Wednesday is before the early train.",
          "time": "2026-12-13T04:00:00+08:00"},
-        {"title": "Is this map ready to print?", "note": "Yes, print it",
-         "detail": "To review: oltrarno-map.png",
+        # Of a file that is not there, as none here is: it is asked all the
+        # same, with no picture.
+        {"number": 2, "asks": "review",
+         "question": "Is this map ready to print?",
+         "suggestion": "Yes, print it", "why": None,
+         "file": "florence/oltrarno-map.png",
+         "file_name": "oltrarno-map.png",
          "time": "2026-12-13T04:01:00+08:00"},
-        {"title": "What is missing from the packing list?", "note": None,
-         "detail": "To comment on: packing-list.md",
+        {"number": 3, "asks": "comment",
+         "question": "What is missing from the packing list?",
+         "suggestion": None, "why": None, "file": "packing-list.md",
+         "file_name": "packing-list.md",
          "time": "2026-12-13T04:02:00+08:00"},
-        {"title": "Is the last page right?", "note": None,
-         "detail": "To answer: plan.pdf",
+        {"number": 4, "asks": "answer",
+         "question": "Is the last page right?", "suggestion": None,
+         "why": None, "file": "plan.pdf", "file_name": "plan.pdf",
          "time": "2026-12-13T04:03:00+08:00"}]
-    assert own.read("queue") == [{"kind": "list", "items": rows}]
+    assert own.read("queue") == [{"kind": "questions", "items": asked}]
+    # Each keeps its number as others are settled.
     queue.settle(2, "Printed.", AT_FOUR)
     [block] = own.read("queue")
-    assert block["items"] == rows[:1] + rows[2:]
+    assert block["items"] == asked[:1] + asked[2:]
 
 
-def test_a_full_queue_at_its_longest_is_shown_whole(own, queue):
-    line, name = "x" * 200, "y" * 251 + ".md"
+def test_a_full_queue_at_its_longest_is_shown_whole(own, queue, files):
+    line, path = "x" * 200, f"{'y' * 100}/{'z' * 95}.png"
+    files.put(f"outputs/{path}", png(), changed=RESETS)
     for _ in range(10):
-        queue.add(Asked("comment", line, line, line, f"outputs/{name}"),
+        queue.add(Asked("comment", line, line, line, f"outputs/{path}"),
                   AT_FOUR)
-    [block] = read(own, "queue")
-    assert len(block["items"]) == 10
-    detail = block["items"][0]["detail"]
-    assert detail.startswith("To comment on: yyy")
-    assert detail.endswith("y….md") and len(detail) == 200
-
-
-def test_a_file_whose_name_leaves_nothing_leaves_what_is_asked(own, queue):
-    queue.add(Asked("review", "Ready?", file="outputs/ \n"), AT_FOUR)
     [block] = own.read("queue")
-    assert block["items"][0]["detail"] == "To review:"
+    [definition] = [each for each in shipped().panels if each.id == "queue"]
+    assert fitted([block], definition.blocks) == Fitted((block,), 0)
+    assert [item["number"] for item in block["items"]] == [*range(1, 11)]
+    assert block["items"][0] == {
+        "number": 1, "asks": "comment", "question": line, "suggestion": line,
+        "why": line, "file": path, "file_name": f"{'z' * 95}.png",
+        "picture": path, "changed": "2026-12-21T01:00:00.000000000+00:00",
+        "time": "2026-12-13T04:00:00+08:00"}
 
 
-def test_a_queue_that_cannot_be_read_is_said_by_a_word(files):
+@pytest.mark.parametrize("path, name", [
+    (f"{'x' * 197}.png", f"{'x' * 195}….png"),
+    (f"{'long/' * 40}map.png", "map.png"), ("two\nlines/map.png", "map.png"),
+    ("map.png ", "map.png"), ("map\u202egnp.png", "map gnp.png"),
+    (" \n", None)], ids=ascii)
+def test_a_question_whose_files_path_no_block_takes_has_its_name_alone(
+        own, queue, files, path, name):
+    # Each is a file the user can open, so the queue takes it.
+    files.put(f"outputs/{path}", png())
+    queue.add(Asked("review", "Ready?", file=f"outputs/{path}"), AT_FOUR)
+    opened = opened_of(files)
+    [block] = own.read("queue")
+    assert block["items"] == [
+        {"number": 1, "asks": "review", "question": "Ready?",
+         "suggestion": None, "why": None,
+         **({"file_name": name} if name else {}),
+         "time": "2026-12-13T04:00:00+08:00"}]
+    assert opened == []
+
+
+def picture_asked(own):
+    """The picture of the one question asked, or None."""
+    [block] = own.read("queue")
+    [item] = block["items"]
+    assert item["file"] == "trips/map.png"
+    return item.get("picture")
+
+
+def test_a_question_has_its_files_picture_told_by_its_bytes_read_once(
+        own, queue, files):
+    path = "outputs/trips/map.png"
+    queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
+    assert picture_asked(own) is None  # Gone, or not made yet.
+    read = read_of(files)
+    files.put(path, png(), changed=RESETS)
+    for _ in range(3):
+        assert picture_asked(own) == "trips/map.png"
+    assert read == {path: 12 + len(png())}
+    # The files' panel is told of the same version with nothing read again.
+    [block] = own.read("files")
+    assert block["items"][0]["picture"] == "trips/map.png"
+    assert read == {path: 12 + len(png())}
+    # Another version of it is another file: a text, by its bytes.
+    files.put(path, b"# No picture", changed=RESETS + timedelta(minutes=1))
+    assert picture_asked(own) is None
+    files.remove_output(path)
+    assert picture_asked(own) is None
+
+
+def test_a_picture_made_again_is_told_from_the_one_before_by_when_it_changed(
+        own, queue, files):
+    path, asked = "outputs/trips/map.png", []
+    queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
+    for data, past in ((png(), timedelta(0)), (png(), timedelta(0)),
+                       (png(3, 4), timedelta(microseconds=1)),
+                       (b"# No picture", timedelta(seconds=1))):
+        files.put(path, data, changed=RESETS + past)
+        [block] = own.read("queue")
+        asked += block["items"]
+    # Within one second too, and with nothing else of the question changed;
+    # and a file that is no picture has no such time.
+    assert [item.pop("changed", None) for item in asked] == [
+        "2026-12-21T01:00:00.000000000+00:00",
+        "2026-12-21T01:00:00.000000000+00:00",
+        "2026-12-21T01:00:00.000001000+00:00", None]
+    assert asked[0] == asked[1] == asked[2] == {**asked[3], "picture":
+                                                "trips/map.png"}
+
+
+@pytest.mark.parametrize("data, shown", [
+    (png_of(1024 * 1024), True), (png_of(1024 * 1024 + 1), False),
+    (png(2048, 2048), True), (png(2049, 1), False), (png(1, 2049), False),
+    (png()[:-20], False), (b"%PDF-1.4", False)],
+    ids=["full", "heavy", "square", "wide", "high", "cut short", "a pdf"])
+def test_a_questions_picture_is_held_to_what_a_listed_ones_is(
+        own, queue, files, data, shown):
+    path = "outputs/trips/map.png"
+    files.put(path, data)
+    queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
+    assert (picture_asked(own) is not None) is shown
+
+
+def test_a_picture_that_cannot_be_read_now_leaves_its_question(own, queue,
+                                                               files):
+    path = "outputs/trips/map.png"
+    files.put(path, png())
+    files.unreadable.add(path)
+    queue.add(Asked("review", "Ready?", file=path), AT_FOUR)
+    assert picture_asked(own) is None
+
+
+def test_a_queue_that_cannot_be_read_is_said_by_a_word():
     def broken():
         raise QueueUnread("not_a_queue")
-    own = OwnData(queue=broken, update=dict, usage=lambda: None,
-                  newest=lambda most: (), is_picture=None)
+    own = alone(queue=broken)
     with pytest.raises(NotFilled) as raised:
         own.read("queue")
     assert (raised.value.reason, str(raised.value)) == \
@@ -201,16 +319,89 @@ def test_with_no_next_update_known_the_memory_has_no_second_line(own):
 
 
 @pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
-def test_a_memory_that_is_unavailable_is_said_by_a_word(files, error):
+def test_a_memory_that_is_unavailable_is_said_by_a_word(error):
     def broken():
         raise error("palace.db at /a/secret/place")
-    own = OwnData(queue=lambda: (), update=broken, usage=lambda: None,
-                  newest=lambda most: (), is_picture=None)
+    own = alone(update=broken)
     with pytest.raises(NotFilled) as raised:
         own.read("memory")
     assert (raised.value.reason, str(raised.value)) == \
         ("memory_unavailable", "memory_unavailable")
     assert own.read("queue") and own.read("usage") and own.read("files")
+
+
+# The context.
+
+RESET = {"kind": "text", "text": "Updating memory resets the context."}
+
+
+def test_the_context_is_its_share_then_what_it_is_made_of(own):
+    own.numbers = (18000, 200000)
+    assert read(own, "context") == [
+        {"kind": "meter", "label": "This session", "share": 0.09},
+        {"kind": "pairs", "pairs": [
+            {"name": "Used", "value": "18,000 of 200,000 tokens"},
+            {"name": "Next memory update",
+             "time": "2026-12-14T04:00:00+08:00"}]}, RESET]
+    # The time is the one the memory's own panel gives.
+    assert read(own, "memory")[0]["time"] == "2026-12-14T04:00:00+08:00"
+
+
+def test_the_app_says_the_same_of_an_update_in_settings():
+    # The App's words are a module of its own, in TypeScript, and the
+    # server's are here: nothing holds the two alike but this.
+    words = WORDS.read_text(encoding="utf-8")
+    assert re.findall(r"^ *contextResets: '([^']*)',$", words, re.M) == \
+        [UPDATE_RESETS]
+
+
+@pytest.mark.parametrize("numbers", [
+    (None, None), (18000, None), (None, 200000), (18000, 0), (18000, -1),
+    (-1, 200000)])
+def test_with_no_share_to_give_the_context_is_one_line(own, numbers):
+    own.numbers = numbers
+    assert read(own, "context") == [{"kind": "text",
+                                     "text": "No reading yet."}]
+
+
+@pytest.mark.parametrize("tokens, share", [(0, 0), (200000, 1),
+                                           (205120, 1)])
+def test_the_share_is_never_more_than_the_whole_and_the_numbers_are(
+        own, tokens, share):
+    own.numbers = (tokens, 200000)
+    meter, pairs, _ = read(own, "context")
+    assert meter["share"] == share
+    assert pairs["pairs"][0]["value"] == f"{tokens:,} of 200,000 tokens"
+
+
+def test_with_no_next_update_known_the_context_leaves_it_out():
+    own = alone(context=lambda: (18000, 200000))
+    assert read(own, "context") == [
+        {"kind": "meter", "label": "This session", "share": 0.09},
+        {"kind": "pairs", "pairs": [
+            {"name": "Used", "value": "18,000 of 200,000 tokens"}]}, RESET]
+
+
+@pytest.mark.parametrize("error", [MemoryUnavailable, MemoryKeyUnavailable])
+@pytest.mark.parametrize("read_of", ["context", "next_update"])
+def test_an_unavailable_memory_fails_the_context_as_it_does_its_own(error,
+                                                                    read_of):
+    def broken():
+        raise error("palace.db at /a/secret/place")
+    own = alone(**{"context": lambda: (18000, 200000), read_of: broken})
+    with pytest.raises(NotFilled) as raised:
+        own.read("context")
+    assert (raised.value.reason, str(raised.value)) == \
+        ("memory_unavailable", "memory_unavailable")
+    assert own.read("queue") and own.read("usage") and own.read("files")
+
+
+def test_the_next_update_is_told_with_no_message_read(memory):
+    Conversation(memory).session("s-0", 3)
+    reads = Reads(memory)
+    whole = memory_update(reads)["next_update_at"]
+    memory.read_messages = memory.open_session = None  # Never called for it.
+    assert next_update_at(reads) == whole == "2026-12-14T04:00:00+08:00"
 
 
 # The usage.
@@ -294,7 +485,7 @@ def test_a_picture_whose_path_no_block_takes_is_listed_without_it(own,
 
 def test_a_picture_too_large_for_a_list_is_listed_without_it(own, files):
     # The App loads each whole, for a square of 40 points.
-    assert (LIST_PICTURE_BYTES, LIST_PICTURE_SIDE) == (1024 * 1024, 2048)
+    assert (PANEL_PICTURE_BYTES, PANEL_PICTURE_SIDE) == (1024 * 1024, 2048)
     for at, (name, data) in enumerate((
             ("full.png", png_of(1024 * 1024)),
             ("heavy.png", png_of(1024 * 1024 + 1)),
