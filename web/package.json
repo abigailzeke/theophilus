@@ -1,7 +1,6 @@
 {
   "name": "theophilus-app",
   "private": true,
-  "version": "0.2.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
