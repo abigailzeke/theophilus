@@ -16,7 +16,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hou
 
 const panel = (given: Given) => panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, blocks: [], ...given }] })![0]
 // Read once before, unless the test says that it never was.
-const glance = ({ at = NOW, ...given }: Given): Glance => glanceOf({ ...panel(given), at: at as Date | null }, NOW)
+const glance = ({ at = NOW, unanswered = false, ...given }: Given): Glance => glanceOf({ ...panel(given), at: at as Date | null, unanswered: unanswered as boolean }, NOW)
 const list = (lead: string | null, ...items: Given[]) => glance({ lead, blocks: [{ kind: 'list', items }] })
 const status = (more: Given = {}) => ({ kind: 'status', tone: 'good', text: 'Updated', ...more })
 const text = (line: string) => ({ kind: 'text', text: line })

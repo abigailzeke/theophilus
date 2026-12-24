@@ -1,7 +1,8 @@
 // The dashboard as the App holds it (lib/dashboard.ts): what its shaping
 // takes and passes over of an untrusted answer; opening it, a failure and
 // trying again; a panel refreshed at its own control and by a notice, what
-// it showed kept, with its time, where it could not be; a panel shown and
+// it showed kept, with its time, where it could not be, and every panel's
+// where the dashboard could not be read at all; a panel shown and
 // hidden, and the panels put in an order, one change at a time; the one
 // dashboard held by two views, whichever opens and closes first; and
 // nothing read or kept once neither holds it.
@@ -254,17 +255,29 @@ describe('the dashboard', () => {
     expect([one.state.phase, one.asked()]).toEqual(['shown', 0])
   })
 
-  it('is read again by a notice with nothing said, and a read of it that fails changes nothing', async () => {
+  it('is read again by a notice with nothing said', async () => {
     const one = await opened(panel('memory'))
-    const { at } = one.state.panels[0]
     one.clock.now = new Date('2026-12-23T12:10:00Z')
     one.dashboard.refresh()
     expect(one.state).toMatchObject({ phase: 'shown', panels: [{ refreshing: false }] })
-    await one.read(UNREACHABLE)
-    expect(one.state).toMatchObject({ phase: 'shown', failure: null, panels: [{ failure: null, at }] })
-    one.dashboard.refresh()
     await one.read(ok(panel('memory', { blocks: [{ kind: 'text', text: 'Newer.' }] })))
     expect([texts(one.state.panels), one.state.panels[0].at]).toEqual([[['Newer.']], one.clock.now])
+  })
+
+  it.each([['no answer', UNREACHABLE, 'unreachable'], ['a refusal', refused('settings_unreadable'), 'settings_unreadable'], ['another body', { ok: true, data: [] } as Result<unknown>, 'failed']])('stays, where a later read of it gets %s, as it was read: each panel with what it held, how many waited, its time and its tool’s state, and why; and the next answer takes that away', async (_, answer, kind) => {
+    const given = [panel('memory', { count: 3, as_of: TIME }), panel('fares', { tool: 'connection:fares', state: 'needs sign-in', blocks: [] })]
+    const one = await opened(...given)
+    const { at } = one.state.panels[0]
+    expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([[null, false], [null, false]])
+    one.clock.now = new Date('2026-12-23T12:10:00Z')
+    one.dashboard.refresh()
+    await one.read(answer)
+    expect(one.state).toMatchObject({ phase: 'shown', failure: null, panels: [{ count: 3, asOf: new Date(TIME), at, state: null }, { count: null, asOf: null, at, state: 'needs sign-in' }] })
+    expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([[kind, true], [kind, true]])
+    expect(texts(one.state.panels)).toEqual([['What memory holds.'], []])
+    one.dashboard.refresh()
+    await one.read(ok(...given))
+    expect(one.state.panels.map(({ failure, unanswered, at }) => [failure, unanswered, at])).toEqual([[null, false, one.clock.now], [null, false, one.clock.now]])
   })
 
   it('reads once more after a read that was out as a notice came, once for however many came', async () => {
@@ -290,18 +303,18 @@ describe('a panel refreshed at its own control', () => {
     expect(one.state.panels.map(({ refreshing, at }) => [refreshing, at])).toEqual([[false, one.clock.now], [false, one.clock.now]])
   })
 
-  it('says why where the read fails, and keeps what it showed with its time; another panel says nothing', async () => {
+  it('says why where the read fails, and keeps what it showed with its time, as every other does, since none was read', async () => {
     const one = await opened(panel('memory'), panel('usage'))
     const { at } = one.state.panels[1]
     one.clock.now = new Date('2026-12-23T12:10:00Z')
     one.dashboard.refresh('usage')
     await one.read(UNREACHABLE)
-    expect(one.state.panels.map(({ failure, refreshing, at }) => ({ failure, refreshing, at }))).toEqual([{ failure: null, refreshing: false, at }, { failure: 'unreachable', refreshing: false, at }])
+    expect(one.state.panels.map(({ failure, refreshing, at }) => ({ failure, refreshing, at }))).toEqual([{ failure: 'unreachable', refreshing: false, at }, { failure: 'unreachable', refreshing: false, at }])
     expect(texts(one.state.panels)[1]).toEqual(['What usage holds.'])
     // The next answer, by a notice, takes the failure away.
     one.dashboard.refresh()
     await one.read(ok(panel('memory'), panel('usage')))
-    expect(one.state.panels[1]).toMatchObject({ failure: null, at: one.clock.now })
+    expect(one.state.panels.map(({ failure, at }) => [failure, at])).toEqual([[null, one.clock.now], [null, one.clock.now]])
   })
 
   it('waits for a read made after it was asked for, not for one that was out', async () => {
@@ -321,9 +334,13 @@ describe('a panel the server could not fill', () => {
     one.dashboard.refresh('memory')
     expect(one.state.panels[0]).toMatchObject({ refreshing: true, failure: 'memory_unavailable' })
     await one.read(UNREACHABLE)
-    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable' })
+    expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable', unanswered: true })
     one.dashboard.refresh('memory')
     expect(one.state.panels[0].failure).toBe('unreachable')
+    // One the server answered is its own again, and not the whole read's.
+    await one.read(ok(panel('memory', { blocks: [], failure: 'memory_unavailable' }), panel('usage')))
+    expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([['memory_unavailable', false], [null, false]])
+    one.dashboard.refresh('memory')
     await one.read(ok(panel('memory'), panel('usage')))
     expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: null })
   })

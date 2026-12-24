@@ -27,11 +27,10 @@
 //   next one opens in its place loses nothing; nothing is asked for while
 //   nothing is held;
 // - refresh() reads it again, as a notice asks, with the panels kept as
-//   they are shown until the answer comes; one that fails changes nothing.
-//   Given a panel's ID, as its own control asks, that panel is `refreshing`
-//   until the answer, and a read that fails is then its `failure`, as one
-//   it had before is until then. The server gives every panel in one
-//   answer, so each is as fresh as the one asked for;
+//   they are shown until the answer comes. Given a panel's ID, as its own
+//   control asks, that panel is `refreshing` until the answer. The server
+//   gives every panel in one answer, so each is as fresh as the one asked
+//   for, and one that does not come is every panel's `failure`;
 // - choose() shows or hides a panel. While the server answers, the panel
 //   is `saving`, and a choice it did not keep says why (`notSaved`);
 // - arrange() puts the panels in the order of the IDs given. Until the
@@ -48,9 +47,11 @@
 // last alone, since each is the whole order.
 //
 // Each panel says when what it shows was read (`at`), or that it never was.
-// Where a later answer says that a panel could not be filled, what it
-// showed stays, be it nothing, with how many things in it waited, the time
-// it is of and the kind of failure.
+// Where a later answer says that a panel could not be filled, or none
+// comes, what it showed stays, be it nothing, with how many things in it
+// waited, the time it is of and the kind of failure. The state of its tool
+// is that of the last answer: as new as the failure that came with it, and
+// as old as the rest where none came (`unanswered`).
 //
 // The dashboard is read once at a time. A read asked for while one is out,
 // or before whose answer a choice or an order was answered, is made once
@@ -159,9 +160,12 @@ export interface Panel {
   failure: string | null
 }
 
-// A panel with when what it shows was read, or null where it never was.
+// A panel with when what it shows was read, or null where it never was; and
+// whether it could not be read again since the dashboard could not, and not
+// since the server said so of it.
 export interface ReadPanel extends Panel {
   at: Date | null
+  unanswered: boolean
 }
 
 export interface HeldPanel extends ReadPanel {
@@ -351,7 +355,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     const at = now()
     held.panels = panels.map((panel) => {
       const before = panelOfId(panel.id)
-      const kept = { refreshing: before?.refreshing ?? false, saving: before?.saving ?? false, notSaved: before?.notSaved ?? null }
+      const kept = { unanswered: false, refreshing: before?.refreshing ?? false, saving: before?.saving ?? false, notSaved: before?.notSaved ?? null }
       if (panel.failure === null) return { ...panel, ...kept, at }
       // One that was hidden was not read, whatever its time.
       const { blocks, count, asOf, at: since } = panel.shown && before?.shown ? before : NEVER_READ
@@ -374,7 +378,7 @@ export function createDashboard(read: ReadDashboard, show: ShowPanel, order: Arr
     if (isDue) return void readNow()
     if ('kind' in answer && held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: answer.kind })
     for (const panel of held.panels) {
-      if (panel.refreshing && 'kind' in answer) panel.failure = answer.kind
+      if ('kind' in answer) Object.assign(panel, { failure: answer.kind, unanswered: true })
       panel.refreshing = false
     }
   }

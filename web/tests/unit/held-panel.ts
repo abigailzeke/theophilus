@@ -5,9 +5,9 @@
 import { panelsOf, type HeldPanel } from '../../src/lib/dashboard'
 import { NOW, type Given } from './made-up-panels'
 
-export function heldPanel({ at = NOW, refreshing = false, ...given }: Given & { at?: Date | null; refreshing?: boolean }): HeldPanel {
+export function heldPanel({ at = NOW, unanswered = false, refreshing = false, ...given }: Given & { at?: Date | null; unanswered?: boolean; refreshing?: boolean }): HeldPanel {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, blocks: [], ...given }] })!
-  return { ...panel, at, refreshing, saving: false, notSaved: null }
+  return { ...panel, at, unanswered, refreshing, saving: false, notSaved: null }
 }
 
 // The words an element draws, a run at a time, in the document's order: not
